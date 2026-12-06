@@ -1,28 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The push notifier with its HTTPS client, answered by the front (ocaml/web/push_watcher.ml, push_https.ml,
-// push_keystroke.ml, push_routes.ml) against server.py, end to end: what reaches a push service.
+// The push notifier with its HTTPS client, answered by mesh-web (ocaml/web/push_watcher.ml, push_https.ml,
+// push_keystroke.ml, push_routes.ml), end to end: what reaches a push service.
 //
-// Both servers send to the real push hosts on port 443 (webpush's allowlist admits nothing else), so the test
-// runs in a private user, network and mount namespace (`unshare -rnm`): only the loopback interface, an
-// /etc/hosts that names the push hosts 127.0.0.1, `hosts: files` in nsswitch.conf, and a local HTTPS push
-// service on 443 whose certificates come from a test CA that SSL_CERT_FILE names (OpenSSL's default context
-// for Python, ca-certs for the front). Nothing can leave the namespace. Without user namespaces, `ip` or
-// `openssl`, the test is skipped and says why.
+// The server sends to the real push hosts on port 443 (the allowlist admits nothing else), so the test runs in a
+// private user, network and mount namespace (`unshare -rnm`): only the loopback interface, an /etc/hosts that
+// names the push hosts 127.0.0.1, `hosts: files` in nsswitch.conf, and a local HTTPS push service on 443 whose
+// certificates come from a test CA that SSL_CERT_FILE names (ca-certs for mesh-web, OpenSSL's default context for
+// Python). Nothing can leave the namespace. Without user namespaces, `ip` or `openssl`, the test is skipped and
+// says why.
 //
-// server.py runs with the native PTY host and a fake `claude` whose state (~/.claude/sessions/<pid>.json) and
-// transcript (an AskUserQuestion) the test writes. The front cannot list sessions yet: its test server reads
-// the listing from a file (MESH_TEST_PUSH_LISTING), into which the test copies server.py's GET /api/sessions
-// several times a second; both notifiers then see the same listing. The front shares server.py's PTY host, so
-// /api/push/act types into the same fake claude.
+// The server runs with the native PTY host and a fake `claude` whose state (~/.claude/sessions/<pid>.json) and
+// transcript (an AskUserQuestion) the test writes; /api/push/act types into that fake claude.
 //
 // The push service answers by device: 201, 410 (the subscription is dropped), 500, 301 (never followed); a
 // second push host is served with a certificate of another CA, a third with a certificate for another name
 // (both refused by the clients: status 0). For every request it records the method, the path, the webpush
-// headers, the VAPID header (its JWT verified with the key the server announces, its claims compared) and the
-// payload decrypted with the device's private key (RFC 8291). Compared, for each step: the routes' answers,
-// push.json, the requests each push service device received (sorted), and the keys typed into the session.
+// headers, the VAPID header (its JWT verified with the key the server announces, its claims recorded) and the
+// payload decrypted with the device's private key (RFC 8291). Observed, for each step: the routes' answers,
+// push.json, the requests each push service device received (sorted), and the keys typed into the session. Each
+// observation must equal the one recorded in tests/fixtures/golden/web-front-push-watcher.json, which holds
+// server.py's. MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python
+// records server.py's observations while it exists).
 import assert from 'node:assert/strict';
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -32,14 +32,17 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import test from 'node:test';
-import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {removeScratch, REPO, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {fakeAgentPrologue} from './helpers/fake-agent.ts';
-import {accepts, sleep} from './web-front-lib.ts';
+import {sleep} from './web-front-lib.ts';
 
 const INSIDE = process.env.MESH_PUSH_WATCHER_NAMESPACE === '1';
-const NAME = 'the front\'s push notifier and HTTPS client deliver what server.py delivers';
+const NAME = 'the push notifier and HTTPS client deliver as recorded';
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-push-watcher.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const FCM = 'fcm.googleapis.com';
 const MOZ = 'updates.push.services.mozilla.com';   // served with a certificate of another CA
 const APPLE = 'web.push.apple.com';                  // served with a certificate for another name
@@ -185,27 +188,8 @@ function pushService(dir: string, keys: Map<string, string>, received: Received[
 
 // ------------------------------------------------------------------------------------------------ the servers
 
-const FRONT_PUSH_WEB = INSIDE ? nativeProbe('MESH_FRONT_PUSH_WEB') : '';
-
-async function startFront(env: NodeJS.ProcessEnv, port: number): Promise<{stop: () => Promise<void>; output: () => string}> {
-  let output = '';
-  const child: ChildProcess = spawn(FRONT_PUSH_WEB, [path.join(REPO, 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  const stop = async (): Promise<void> => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = new Promise(resolve => child.on('close', resolve));
-    child.kill('SIGTERM');
-    await closed;
-  };
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(port)) return {stop, output: () => output};
-    await sleep(25);
-  }
-  await stop();
-  throw new Error(`front_push_web did not listen:\n${output}`);
-}
+/** The first part of each device's path, for the server under test. */
+const SIDE = 'srv';
 
 async function until<T>(what: string, probe: () => T | undefined | false | Promise<T | undefined | false>, tries = 300): Promise<T> {
   for (let attempt = 0; attempt < tries; attempt += 1) {
@@ -237,197 +221,170 @@ done
   const pathEnv = `${path.join(fakes, 'bin')}:${process.env.PATH}`;
   const common = {PATH: pathEnv, SSL_CERT_FILE: path.join(certs, 'test-ca.pem'), MESH_ANSWER_BUTTONS: '1',
     MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe')};
-  const py = await scratchHome('push-watcher-py-', common);
-  const fr = await scratchHome('push-watcher-ocaml-', common);
-  const listingFile = path.join(fr.scratch, 'listing.json');
-  Object.assign(fr.env, {XDG_RUNTIME_DIR: py.env.XDG_RUNTIME_DIR, MESH_TEST_PUSH_LISTING: listingFile});
-  let python: ChildProcess | undefined;
+  const where = await scratchHome('push-watcher-', common);
+  let server: ChildProcess | undefined;
   let host: ChildProcess | undefined;
-  let front: {stop: () => Promise<void>; output: () => string} | undefined;
   let service: https.Server | undefined;
-  let copying = true;
-  let copier: Promise<void> | undefined;
   try {
-    const started = await runServer(py);
-    python = started.child;
+    const started = await runServer(where);
+    server = started.child;
     assert.equal(started.result.listened, true, started.result.output);
     const argv = nativePtyhost();
     host = spawn(argv[0]!, argv.slice(1), {cwd: REPO, stdio: 'ignore',
-      env: {PATH: pathEnv, HOME: py.home, XDG_RUNTIME_DIR: py.env.XDG_RUNTIME_DIR, LANG: 'C'}});
-    await until('the PTY host', () => fs.existsSync(path.join(py.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
-    const token = fs.readFileSync(path.join(py.confDir, 'token'), 'utf8').trim();
-    fs.mkdirSync(fr.confDir, {recursive: true, mode: 0o700});
-    fs.writeFileSync(path.join(fr.confDir, 'token'), `${token}\n`, {mode: 0o600});
-    for (const where of [py, fr]) {
-      const generation = path.join(where.confDir, 'cookie-generation');
-      if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
-    }
-    const call = async (where: Scratch, method: string, route: string, body?: unknown): Promise<{status: number; text: string}> => {
+      env: {PATH: pathEnv, HOME: where.home, XDG_RUNTIME_DIR: where.env.XDG_RUNTIME_DIR, LANG: 'C'}});
+    await until('the PTY host', () => fs.existsSync(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+    const generation = path.join(where.confDir, 'cookie-generation');
+    if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
+    const call = async (method: string, route: string, body?: unknown): Promise<{status: number; text: string}> => {
       const base = `http://127.0.0.1:${where.port}`;
       const response = await fetch(`${base}${route}`, {method, headers: {Authorization: `Bearer ${token}`, Origin: base,
         ...(body === undefined ? {} : {'Content-Type': 'application/json'})}, body: body === undefined ? undefined : JSON.stringify(body)});
       return {status: response.status, text: await response.text()};
     };
     // the session and its fake claude
-    const created = await call(py, 'POST', '/api/new', {preset: 'claude', cwd: py.home, name: 'q1'});
+    const created = await call('POST', '/api/new', {preset: 'claude', cwd: where.home, name: 'q1'});
     assert.equal(created.status, 200, created.text);
     await until('the fake claude', () => fs.existsSync(log('pid.log')));
     // the agent's pid as the listing names it (the session's claude, not a check of its version)
     const pid = await until('the claude row', async () => {
-      const listing = JSON.parse((await call(py, 'GET', '/api/sessions')).text);
+      const listing = JSON.parse((await call('GET', '/api/sessions')).text);
       return listing.mesh?.find((r: {id: string}) => r.id === 'q1')?.agent?.pid as number | undefined;
     });
     const sid = '6d0c8b9a-1111-4222-8333-444455556666';
-    const transcript = path.join(py.home, '.claude', 'projects', 'p', `${sid}.jsonl`);
+    const transcript = path.join(where.home, '.claude', 'projects', 'p', `${sid}.jsonl`);
     fs.mkdirSync(path.dirname(transcript), {recursive: true});
-    fs.mkdirSync(path.join(py.home, '.claude', 'sessions'), {recursive: true});
+    fs.mkdirSync(path.join(where.home, '.claude', 'sessions'), {recursive: true});
     const state = (status: string, waitingFor: string | null = null): void => {
-      const file = path.join(py.home, '.claude', 'sessions', `${pid}.json`);
+      const file = path.join(where.home, '.claude', 'sessions', `${pid}.json`);
       fs.writeFileSync(`${file}.tmp`, JSON.stringify({sessionId: sid, status, name: 'Fake question',
         statusUpdatedAt: Date.now(), ...(waitingFor ? {waitingFor} : {})}));
       fs.renameSync(`${file}.tmp`, file);
     };
-    const ask = (id: string): void => fs.appendFileSync(transcript, `${JSON.stringify({type: 'assistant', cwd: py.home,
+    const ask = (id: string): void => fs.appendFileSync(transcript, `${JSON.stringify({type: 'assistant', cwd: where.home,
       message: {id: `msg-${id}`, role: 'assistant', content: [{type: 'text', text: 'Which one, é?'},
         {type: 'tool_use', id, name: 'AskUserQuestion', input: {questions: [{question: 'Which one?', multiSelect: false,
           options: [{label: 'Left'}, {label: 'Right side'}, {label: 'Neither'}]}]}}]}})}\n`);
-    fs.writeFileSync(transcript, `${JSON.stringify({type: 'user', cwd: py.home, message: {role: 'user', content: 'start'}})}\n`);
+    fs.writeFileSync(transcript, `${JSON.stringify({type: 'user', cwd: where.home, message: {role: 'user', content: 'start'}})}\n`);
     state('busy');
-    // the front reads server.py's listing, copied several times a second
-    copier = (async () => {
-      while (copying) {
-        try {
-          const listing = await call(py, 'GET', '/api/sessions');
-          if (listing.status === 200) {
-            fs.writeFileSync(`${listingFile}.tmp`, listing.text);
-            fs.renameSync(`${listingFile}.tmp`, listingFile);
-          }
-        } catch { /* the server is stopping */ }
-        await sleep(300);
-      }
-    })();
     let lastRow = '';
     await until('the claude row', async () => {
-      const listing = JSON.parse((await call(py, 'GET', '/api/sessions')).text);
+      const listing = JSON.parse((await call('GET', '/api/sessions')).text);
       const row = listing.mesh?.find((r: {id: string}) => r.id === 'q1');
       lastRow = JSON.stringify(row);
       return row?.agent?.status === 'busy';
     }).catch(error => { throw new Error(`${error}: ${lastRow}\n${started.output().slice(-3000)}`); });
-    front = await startFront(fr.env, fr.port);
-    const sides: [string, Scratch][] = [['py', py], ['fr', fr]];
-    const keys = new Map<string, string>();
-    for (const [side, where] of sides) keys.set(side, JSON.parse((await call(where, 'GET', '/api/push/key')).text).key);
+    const keys = new Map<string, string>([[SIDE, JSON.parse((await call('GET', '/api/push/key')).text).key]]);
     const received: Received[] = [];
     service = await pushService(certs, keys, received);
 
-    const failures: string[] = [];
-    const same = (what: string, expected: unknown, actual: unknown): void => {
-      try { assert.deepEqual(actual, expected); }
-      catch { failures.push(`${what}:\n  python ${JSON.stringify(expected)}\n  front  ${JSON.stringify(actual)}`); }
+    const observed: Record<string, unknown> = {};
+    const keep = (what: string, value: unknown): void => {
+      assert.ok(!Object.hasOwn(observed, what), `one observation per name: ${what}`);
+      observed[what] = value;
     };
-    const canonFile = (side: string, where: Scratch): unknown => {
+    const canonFile = (): unknown => {
       const file = path.join(where.confDir, 'push.json');
-      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replaceAll(`/fcm/send/${side}/`, '/fcm/send/<side>/')
+      // the device's keys are drawn by this run
+      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replaceAll(`/fcm/send/${SIDE}/`, '/fcm/send/<side>/')
+        .replaceAll(UA_PUBLIC.toString('base64url'), '<p256dh>').replaceAll(AUTH.toString('base64url'), '<auth>')
         .replace(/"added": -?[\d.e+-]+/g, '"added": <t>') : null;
     };
-    const deliveredSince = (side: string, mark: number): unknown =>
-      received.slice(mark).filter(r => r.side === side).map(r => JSON.stringify(r.record)).sort();
-    const subscription = (side: string, device: string, host = FCM): Record<string, unknown> =>
-      ({endpoint: `https://${host}/fcm/send/${side}/${device}`, keys: {p256dh: UA_PUBLIC.toString('base64url'), auth: AUTH.toString('base64url')}});
-    /** One route call on both sides; the answers, push.json and what the push service received compared. */
-    const step = async (what: string, method: string, route: string, body: (side: string) => unknown, settle = 1500): Promise<void> => {
-      const views: unknown[] = [];
-      for (const [side, where] of sides) {
-        const mark = received.length;
-        const answer = await call(where, method, route, body(side));
-        await sleep(settle);
-        views.push({answer, file: canonFile(side, where), delivered: deliveredSince(side, mark)});
-      }
-      same(what, views[0], views[1]);
+    const deliveredSince = (mark: number): unknown =>
+      received.slice(mark).filter(r => r.side === SIDE).map(r => JSON.stringify(r.record)).sort();
+    const subscription = (device: string, host = FCM): Record<string, unknown> =>
+      ({endpoint: `https://${host}/fcm/send/${SIDE}/${device}`, keys: {p256dh: UA_PUBLIC.toString('base64url'), auth: AUTH.toString('base64url')}});
+    /** One route call; its answer, push.json and what the push service received are recorded. */
+    const step = async (what: string, method: string, route: string, body: unknown, settle = 1500): Promise<void> => {
+      const mark = received.length;
+      const answer = await call(method, route, body);
+      await sleep(settle);
+      keep(what, {answer, file: canonFile(), delivered: deliveredSince(mark)});
     };
 
     // The test notification through the real client, for each answer of the service.
     for (const device of ['ok', 'gone', 'err', 'moved'])
-      await step(`subscribe ${device}, test`, 'POST', '/api/push/subscribe', side => ({subscription: subscription(side, device), test: true}));
-    await step('subscribe: another CA', 'POST', '/api/push/subscribe', side => ({subscription: subscription(side, 'ok', MOZ), test: 1}));
-    await step('subscribe: another name', 'POST', '/api/push/subscribe', side => ({subscription: subscription(side, 'ok', APPLE), test: true}));
+      await step(`subscribe ${device}, test`, 'POST', '/api/push/subscribe', {subscription: subscription(device), test: true});
+    await step('subscribe: another CA', 'POST', '/api/push/subscribe', {subscription: subscription('ok', MOZ), test: 1});
+    await step('subscribe: another name', 'POST', '/api/push/subscribe', {subscription: subscription('ok', APPLE), test: true});
     for (const device of ['ok1', 'ok2', 'ok3'])
-      await step(`subscribe ${device}, details`, 'POST', '/api/push/subscribe', side => ({subscription: subscription(side, device), detail: true}));
+      await step(`subscribe ${device}, details`, 'POST', '/api/push/subscribe', {subscription: subscription(device), detail: true});
 
     // The notifier: the question (minimal to the devices without details, with buttons to the others).
     const mark = received.length;
     ask('toolu_question_1');
     state('waiting', 'input needed');
-    await until('the question on both sides', () => ['py', 'fr'].every(side =>
-      received.slice(mark).filter(r => r.side === side).length >= 6), 300).catch(error => {
-      throw new Error(`${error}\n${failures.join('\n')}\nreceived: ${JSON.stringify(received.map(r => [r.side, r.device]))}\n` +
-        `listing: ${fs.existsSync(listingFile) ? fs.readFileSync(listingFile, 'utf8').slice(0, 3000) : null}\nfront:\n${front!.output()}`);
+    await until('the question', () => received.slice(mark).filter(r => r.side === SIDE).length >= 6, 300).catch(error => {
+      throw new Error(`${error}\nreceived: ${JSON.stringify(received.map(r => [r.side, r.device]))}\n${started.output().slice(-3000)}`);
     });
     await sleep(6000);
-    same('the question', deliveredSince('py', mark), deliveredSince('fr', mark));
-    same('push.json after the question', canonFile('py', py), canonFile('fr', fr));
+    keep('the question', deliveredSince(mark));
+    keep('push.json after the question', canonFile());
 
     // The answer buttons: each detailed device got one token, bound to the question.
-    const tokens = (side: string): string[] => received.slice(mark)
-      .filter(r => r.side === side && r.token !== null).sort((x, y) => (x.device < y.device ? -1 : 1)).map(r => r.token!);
-    same('tokens issued', tokens('py').length, tokens('fr').length);
-    assert.equal(tokens('py').length, 3, 'three detailed devices, one token each');
+    const tokens = (): string[] => received.slice(mark)
+      .filter(r => r.side === SIDE && r.token !== null).sort((x, y) => (x.device < y.device ? -1 : 1)).map(r => r.token!);
+    assert.equal(tokens().length, 3, 'three detailed devices, one token each');
     const typed = (): string => (fs.existsSync(log('input.log')) ? fs.readFileSync(log('input.log'), 'utf8') : '');
-    const act = async (what: string, body: (side: string) => unknown): Promise<void> => {
-      const views: unknown[] = [];
-      for (const [side, where] of sides) {
-        const before = typed().length;
-        const answer = await call(where, 'POST', '/api/push/act', body(side));
-        await sleep(700);
-        views.push({answer, typed: typed().slice(before)});
-      }
-      same(what, views[0], views[1]);
+    const act = async (what: string, body: unknown): Promise<void> => {
+      const before = typed().length;
+      const answer = await call('POST', '/api/push/act', body);
+      await sleep(700);
+      keep(what, {answer, typed: typed().slice(before)});
     };
-    await act('act: not a choice (the token is spent)', side => ({token: tokens(side)[0], action: '5'}));
-    await act('act: a spent token', side => ({token: tokens(side)[0], action: 0}));
-    await act('act: an unknown token', () => ({token: 'x'.repeat(24), action: 0}));
-    await act('act: the second choice', side => ({token: tokens(side)[1], action: '1'}));
+    await act('act: not a choice (the token is spent)', {token: tokens()[0], action: '5'});
+    await act('act: a spent token', {token: tokens()[0], action: 0});
+    await act('act: an unknown token', {token: 'x'.repeat(24), action: 0});
+    await act('act: the second choice', {token: tokens()[1], action: '1'});
     // the session no longer waits on that question: nothing is typed
     state('busy');
     await sleep(1500);
-    await act('act: no longer waiting', side => ({token: tokens(side)[2], action: 0}));
+    await act('act: no longer waiting', {token: tokens()[2], action: 0});
 
     // The turn ends: "finished" once idle for 5 s, to every device.
-    await sleep(6500);   // busy for a whole round on both sides: then idle is the end of a turn
+    await sleep(6500);   // busy for a whole round: then idle is the end of a turn
     const finished = received.length;
     state('idle');
-    await until('the end of the turn on both sides', () => ['py', 'fr'].every(side =>
-      received.slice(finished).filter(r => r.side === side).length >= 6), 400);
+    await until('the end of the turn', () => received.slice(finished).filter(r => r.side === SIDE).length >= 6, 400);
     await sleep(6000);
-    same('finished', deliveredSince('py', finished), deliveredSince('fr', finished));
-    same('push.json at the end', canonFile('py', py), canonFile('fr', fr));
+    keep('finished', deliveredSince(finished));
+    keep('push.json at the end', canonFile());
 
     // No subscription left: the notifier forgets what it saw (a new watcher). A question asked meanwhile is
     // first sight for it; server.py's watcher records the question only from the second look, so the device
-    // subscribed later still gets it one round after: the front must do the same.
-    for (const [, where] of sides) {
-      const stored = JSON.parse(fs.readFileSync(path.join(where.confDir, 'push.json'), 'utf8')) as {endpoint: string}[];
-      for (const record of stored) await call(where, 'POST', '/api/push/unsubscribe', {endpoint: record.endpoint});
-    }
-    same('push.json, every device removed', canonFile('py', py), canonFile('fr', fr));
+    // subscribed later still gets it one round after: mesh-web must do the same.
+    const stored = JSON.parse(fs.readFileSync(path.join(where.confDir, 'push.json'), 'utf8')) as {endpoint: string}[];
+    for (const record of stored) await call('POST', '/api/push/unsubscribe', {endpoint: record.endpoint});
+    keep('push.json, every device removed', canonFile());
     await sleep(6000);
     ask('toolu_question_2');
     state('waiting', 'input needed');
     await sleep(11_000);
-    await step('subscribe again', 'POST', '/api/push/subscribe', side => ({subscription: subscription(side, 'ok')}));
+    await step('subscribe again', 'POST', '/api/push/subscribe', {subscription: subscription('ok')});
     const again = received.length;
     await sleep(12_000);
-    same('the device subscribed again', deliveredSince('py', again), deliveredSince('fr', again));
-    assert.deepEqual(failures, [], `${failures.join('\n')}\nfront:\n${front.output()}`);
+    keep('the device subscribed again', deliveredSince(again));
+
+    if (WRITE) {
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+      return;
+    }
+    const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+    const seen = JSON.parse(JSON.stringify(observed)) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(seen), Object.keys(recorded), 'the steps are the recorded ones');
+    const failures = Object.keys(recorded).filter(what => !isDeepStrictEqual(seen[what], recorded[what]))
+      .map(what => `${what}:\n  recorded ${JSON.stringify(recorded[what])}\n  mesh-web ${JSON.stringify(seen[what])}`);
+    assert.deepEqual(failures, [], `${failures.join('\n')}\nserver:\n${started.output().slice(-3000)}`);
   } finally {
-    copying = false;
-    await copier;
     service?.close();
-    await front?.stop();
-    if (python) await stopServer(python);
-    host?.kill('SIGKILL');
-    removeScratch(py.scratch);
-    removeScratch(fr.scratch);
+    if (server) await stopServer(server);
+    if (host && host.exitCode === null && host.signalCode === null) {
+      // the host writes under the home until it is gone
+      const gone = new Promise(resolve => host!.once('close', resolve));
+      host.kill('SIGKILL');
+      await gone;
+    }
+    removeScratch(where.scratch);
     fs.rmSync(certs, {recursive: true, force: true});
     fs.rmSync(fakes, {recursive: true, force: true});
   }

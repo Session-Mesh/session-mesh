@@ -971,9 +971,10 @@ Three more owners of `server.py`'s in-process state, for the step where the fron
   (`Push_keystroke`, `type_into`). `Push_watcher` is the notifier loop (`push_watcher`, `deliveries`: every 5 s,
   the listing's changes to every device, the answer buttons issued to the detailed ones) on a listing given to it,
   and `Push_https` its HTTPS client (`tls-eio`, the system's trust anchors through `ca-certs`, `SSL_CERT_FILE`
-  honoured as OpenSSL does, no redirect followed, 15 s). `mesh-web` runs the notifier on its native listing; the test
-  server runs it on a copy of `server.py`'s listing; `tests/web-front-push-watcher-differential.test.ts`
-  compares what both deliver to a local push service, in a private network namespace.
+  honoured as OpenSSL does, no redirect followed, 15 s). `mesh-web` runs the notifier on its native listing, the test
+  server on a listing read from a file; `tests/web-front-push-watcher.test.ts` checks what mesh-web delivers to a
+  local push service, in a private network namespace, against `server.py`'s deliveries, recorded in
+  `tests/fixtures/golden/web-front-push-watcher.json`.
 - `Open_queue`: `opens.OPENS` and its incarnation tables, on the hub's owner (`Front_state.Open_record`,
   `Open_discard`, `Open_snapshot`). `Open_routes` answers the board open and refresh and the demo open agent routes.
   `Open_routes.writes` adds the routes that queue to it or publish on the hub's signal registry: the board writes
