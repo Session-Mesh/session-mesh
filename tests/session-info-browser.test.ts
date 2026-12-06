@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import {test} from 'node:test';
 import {chromium, type BrowserContext} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
-import {sessionInfoFixture} from './session-info-lib.ts';
 
+// This end-to-end test needs Chromium, the MESH_NATIVE_PTYHOST and the native test frontend.
+// The full local gate supplies all three. The browser-only CI shards supply no mesh-web probe.
 const CHROMIUM = process.env.MESH_CHROMIUM || '';
 const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'set MESH_CHROMIUM to exercise Session Info' : false;
 const docs = 'https://docs.example.test';
@@ -27,6 +28,7 @@ async function openSession(ctx: BrowserContext, origin: string, token: string) {
 test('native Session Info renders synthetic links, follows the pane and refreshes authorization',
   {skip, timeout: 60_000}, async () => {
     assert.ok(CHROMIUM, 'Chromium is required');
+    const {sessionInfoFixture} = await import('./session-info-lib.ts');
     const fixture = await sessionInfoFixture();
     const {origin, token, flag} = fixture;
     let browser;
