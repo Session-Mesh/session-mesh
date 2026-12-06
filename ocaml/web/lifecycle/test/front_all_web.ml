@@ -18,7 +18,38 @@
    has no route, so starting it checks that the groups share the closed route
    table (tests/web-front-all-groups.test.ts). *)
 
+let test_session_info =
+  match Sys.getenv_opt "MESH_TEST_SESSION_INFO_FLAG" with
+  | None -> []
+  | Some flag ->
+      let module Info = Mesh_connector_host.Session_info in
+      let module Id = Mesh_mail_ids.Identity in
+      [ (fun (identity : Id.t) ->
+            let name = Mesh_mail_ids.Name.to_string identity.name in
+            let pause = flag ^ ".pause" in
+            if Sys.file_exists pause then
+              Eio_unix.run_in_systhread (fun () ->
+                  Out_channel.with_open_bin (flag ^ ".reading") ignore;
+                  let deadline = Unix.gettimeofday () +. 5. in
+                  while Sys.file_exists pause && Unix.gettimeofday () < deadline do
+                    Unix.sleepf 0.02
+                  done;
+                  if Sys.file_exists pause then failwith "session info fixture timed out");
+            fun () ->
+              if not (Sys.file_exists flag) then []
+              else
+                [ Info.{ label = "Guide <" ^ name ^ ">";
+                         url = "https://docs.example.test/guide/" ^ name;
+                         tooltip = Some "<img src=broken onerror=alert(1)>" };
+                  Info.{ label = "Reference";
+                         url = "https://docs.example.test/reference/" ^ name;
+                         tooltip = None };
+                  Info.{ label = "Invalid";
+                         url = "javascript:alert(1)";
+                         tooltip = None } ]) ]
+
 let () =
   Front_main.run ~extra_native:Lifecycle_routes.extra_native ~native_store_owner:Front_composition.store_owner
+    ~session_info_providers:test_session_info
     ~native_listing:true ~native_config:true ~native_wake:true ~native_push:true
     ~native_signin:true ~native_dictation:true ~native_events:true ()

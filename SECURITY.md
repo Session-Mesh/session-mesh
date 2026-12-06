@@ -834,6 +834,16 @@ nothing in the server: it still listens only on loopback, and the proxy must kee
   bytes match the type (never SVG), at most 5 MiB, no cookie or credential sent, 60 fetches per ten
   minutes at most. The browser itself never contacts GitHub; another image becomes a link.
 
+### Connector links in Session Info
+
+`GET /api/session-info` admits the owner's browser cookie and uses `Cache-Control: no-store`.
+The native front resolves the exact live incarnation from the PTY host before collecting
+connector contributions and again before publication. Each connector checks current read
+authorization synchronously at publication, after all providers have finished reading local
+state. Revocation applies at that last check. The host limits contributions to plain text and
+validated HTTPS links without credentials, queries or fragments. Opening Info performs no
+connector network requests. Clicking a link opens it without an opener or referrer.
+
 ### Forge watch pilot
 
 The optional native forge watch route accepts only a session token and binds

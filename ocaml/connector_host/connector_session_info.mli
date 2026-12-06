@@ -1,0 +1,26 @@
+(* SPDX-License-Identifier: AGPL-3.0-or-later *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
+
+(** Local display contributions for an exact live session. *)
+
+type row = { label : string; url : string; tooltip : string option }
+
+type 'identity provider = 'identity -> (unit -> row list)
+(** A trusted connector adapter reads bounded local state for the identity
+    established by the host. Its publication callback checks current read
+    authorization after all providers have finished reading. The callback
+    must finish synchronously without yielding and return no row when
+    authorization cannot be established. Neither phase may use the network
+    or mutate connector state. *)
+
+type 'identity t
+val empty : 'identity t
+val register : 'identity t -> 'identity provider -> 'identity t
+(** Install a contribution from an enabled provider during host composition. *)
+
+type prepared
+val prepare : 'identity t -> 'identity -> prepared
+
+val rows : prepared -> row list
+(** Publish up to 128 distinct validated HTTPS rows in deterministic order.
+    The host checks a bounded prefix of each provider's output. *)

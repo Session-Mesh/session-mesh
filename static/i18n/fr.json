@@ -785,6 +785,7 @@
   "pane.historyCwd": "{cwd} · historique",
   "pane.identity": "Identité du panneau",
   "pane.info": "Infos",
+  "pane.connectorLinks": "Liens de la session",
   "pane.kind.board": "board",
   "pane.kind.contextualDiff": "diff contextuel",
   "pane.kind.demo": "demo",

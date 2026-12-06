@@ -52,6 +52,7 @@
   codex_wake
   mail_wake
   mail_routes
+  session_info_route
   forge_watch_route
   forge_watch_provider
   forge_watch_runtime

@@ -7,6 +7,7 @@
 
 module Policy = Mesh_connector_registry
 module Process : module type of Connector_process
+module Session_info : module type of Connector_session_info
 
 type t
 type error = Policy of Policy.error | Read_only | Execution_failed

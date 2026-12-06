@@ -1,7 +1,7 @@
 (library
  (name mesh_connector_host)
- (modules mesh_connector_host connector_process)
- (libraries mesh_connector_registry threads yojson eio unix digestif))
+ (modules mesh_connector_host connector_process connector_session_info)
+ (libraries mesh_connector_registry threads yojson eio unix digestif uri))
 
 (test
  (name test_connector_host)

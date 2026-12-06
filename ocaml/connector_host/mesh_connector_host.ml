@@ -3,6 +3,7 @@
 
 module Policy = Mesh_connector_registry
 module Process = Connector_process
+module Session_info = Connector_session_info
 
 type error = Policy of Policy.error | Read_only | Execution_failed
 type executor = Yojson.Safe.t -> (Yojson.Safe.t, unit) result

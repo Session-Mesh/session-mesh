@@ -22,7 +22,7 @@
  (name front_all_web)
  (modules front_all_web)
  (optional)
- (libraries mesh_web_front mesh_web_lifecycle))
+ (libraries mesh_web_front mesh_web_lifecycle mesh_connector_host mesh_agent_mail eio_main unix))
 
 ; Test server: mesh-web's own body with the session-request store's owner
 ; opted in (native probe MESH_FRONT_PRODUCTION_WEB).

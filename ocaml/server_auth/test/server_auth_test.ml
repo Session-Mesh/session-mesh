@@ -750,7 +750,8 @@ let test_registry_matches_server_py () =
         | Route.Parts _
           when List.mem
                  (Route.pattern_text (Route.pattern r))
-                 ("/api/forge-watch/@self" :: Route_registry.static_public_files) ->
+                 ("/api/forge-watch/@self" :: "/api/session-info"
+                   :: Route_registry.static_public_files) ->
             None
         | Route.Parts _ | Route.Static_prefix _ ->
             let meth =
