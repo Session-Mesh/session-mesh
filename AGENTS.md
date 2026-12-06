@@ -36,12 +36,17 @@ compatible) or say in the description why it is unrelated. It runs only the test
 
 ## Branches, commits and pull requests
 
-- Every pull request targets `main`. Fixes reach `release/latest` through the backport workflow; open
-  a pull request against it by hand only when that workflow reports a conflicting cherry-pick on the
-  original pull request, following CONTRIBUTING.md, "Branches and versions".
-- A pull request to `main` carries exactly one label, `semver: patch` (a fix the released line should
-  also get, backported automatically after the merge) or `semver: minor` (everything else). If you
-  cannot set labels, state the intended one in the description. Changes to the CLA register files
+- Standalone pull requests and the bottom of a stack target `main`. Each higher pull request
+  targets the branch directly below it. Use a
+  [native GitHub stack](CONTRIBUTING.md#stacked-pull-requests) for dependent changes in the same
+  repository. Merge or queue only the bottom pull request, then wait for the next one to target
+  `main` and pass checks against it. Fixes reach `release/latest` through the backport workflow.
+  Open a pull request against it by hand only for a conflicting backport as described in
+  [Branches and versions](CONTRIBUTING.md#branches-and-versions).
+- Each standalone pull request to `main` and each layer of a stack carries exactly one label,
+  `semver: patch` (a fix the released line should also get, backported automatically after the
+  merge) or `semver: minor` (everything else). If you cannot set labels, state the intended one
+  in the description. Changes to the CLA register files
   (`CONTRIBUTORS.md`, `CLA.md`, `CLA-SIGNATORIES.md`, `tools/cla-check/MAINTAINERS`,
   `.github/CODEOWNERS`) reach `release/latest` whatever the label: after the merge, a workflow opens
   a pull request with these files alone.
@@ -49,8 +54,9 @@ compatible) or say in the description why it is unrelated. It runs only the test
   `changelog.d/<number>-<slug>.md` (format in `changelog.d/README.md`, checked by
   `node --experimental-strip-types tools/changelog/changelog.ts check`); a change no user sees
   says `Changelog: none: <reason>` on a line of the description.
-- Keep the branch linear on top of the tip of `main`: rebase, never merge `main` into it, no merge
-  commits. The `cla` check refuses anything else; the merge method is "Rebase and merge" only.
+- Keep branches linear by rebasing on their base branch. In a stack, rebase from the bottom up.
+  The `cla` check rejects merge commits and requires the branch to contain the tip of its base
+  when it changes the signatory register. Use "Rebase and merge" only.
 - Every commit author and committer address must be a maintainer's or have a line in
   `CLA-SIGNATORIES.md`. Never add or edit a line in that file for someone else: each contributor
   adds their own line in a commit authored with that address.
