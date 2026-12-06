@@ -7,9 +7,12 @@
 // client integration drive the same UI. tests/transport-ratchet.test.ts keeps every request and
 // terminal socket of static/ behind that adapter.
 //
-// So far the UI carries only `request` through its start context (requestLocal in static/app.js);
-// it does not yet accept another adapter at start or run checkTransport on one, and terminal sockets
-// still open in localTerminalSocket.
+// MeshUI.start({transport}) (static/app.js) takes an adapter, runs checkTransport on it once and keeps it
+// for the page's life; without one the local adapter is used. The UI calls open() before any effect,
+// shows that the transport is unavailable when open() rejects or onUnavailable fires, and calls
+// dispose() last when the page is disposed. It does not call openTerminal yet: terminal sockets still
+// open in localTerminalSocket, so under another adapter a terminal pane says it is not available and
+// opens nothing.
 //
 // Limits of v1: documents in frames (web, board and demo panes, /view), new tabs and downloads are
 // loaded by the browser itself, not through `request`. They go to the page's origin under

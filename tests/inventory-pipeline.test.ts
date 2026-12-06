@@ -69,7 +69,9 @@ function page(inventory: (page: Page) => Loader): Page {
   vm.runInContext(region('function validateInventorySnapshot(', '// One listing request at a time per tab'), context);
   vm.runInContext(region('function startInventory(', '// "Where are we"'), context);
   vm.runInContext(region('function refresh() {', '// ---------------------------------------------------------------- restore after'), context);
-  context.meshContext = Object.freeze({inventory: inventory(context)});
+  // The local start's 401 hook (MeshUI.start in app.js): leave for the sign-in page.
+  vm.runInContext(region('function signedOut() {', 'function localActionUnavailable() {'), context);
+  context.meshContext = Object.freeze({inventory: inventory(context), unauthenticated: context.leaveForLogin});
   return context;
 }
 
