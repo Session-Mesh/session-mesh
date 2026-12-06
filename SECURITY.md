@@ -498,6 +498,9 @@ this interface**, nothing more:
   already serves to the same user. The grant is checked again right before each chunk is sent:
   a revocation, an unpairing or a logout of every device ends the client's streams before it is
   acknowledged, and nothing the session prints after that reaches the client.
+  The exception is a `mesh-logout-all` run outside mesh-web while the sign-in state cannot be read: streams
+  already open then keep running until it can be read again, and end about 1 s later. A logout of every
+  device through the web route closes them at once even when the read fails.
 - Revocations are written to disk before they are acknowledged and hold after a restart. A
   `local-clients.json` that is not a `0600` file of your user, or does not parse, is set aside and
   the web server starts with no paired client.
