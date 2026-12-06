@@ -6,7 +6,11 @@
 // (descriptions and signed URLs, refusals with their status and text, served paths, listings,
 // pages byte for byte, the history bridge's offset, the constant tables). The probe is
 // ocaml/view/test/view_probe.exe; the Python side calls the module functions the routes call,
-// with the clock and the nonce fixed.
+// with the clock and the nonce fixed. The Python answers are recorded in tests/fixtures/golden/view-core.json and
+// view-core-deny.json (tests/helpers/golden.ts, the scratch directories and the checkout as placeholders): without
+// server.py, the probe is checked against them. The MAC of a signed URL covers the absolute path of its scope, which
+// changes with the scratch directory: it is masked on both sides (the probe's MACs are checked by the operations
+// that serve a capability computed here, and over HTTP by view-http-boundary.test.ts).
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -14,6 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
+import {Golden} from './helpers/golden.ts';
 import {nativeProbe, REPO} from './native-probe.ts';
 
 const NOW = 1800000000;
@@ -21,6 +26,10 @@ const TOKEN = 'differential-test-token';
 const EXP = NOW + 12 * 3600;
 
 type Op = Record<string, unknown>;
+
+/** [answers] with the MAC of every signed /view URL replaced by a mark. */
+const masked = (answers: unknown): any =>
+  JSON.parse(JSON.stringify(answers).replace(/(\/view\/v2\.[df]\.\d+\.)[0-9a-f]{32}/g, '$1<mac>'));
 
 const PYTHON = String.raw`
 import asyncio, json, os, re, sys
@@ -196,7 +205,7 @@ function cap(mode: 'f' | 'd', scope: string, exp = EXP): string {
 
 /** The throwaway tree: a home with a project, protected entries, links into them, and a folder outside. */
 function fixture(root: string): {home: string; conf: string; outside: string; shared: string} {
-  const home = path.join(root, 'home');
+  const home = path.join(root, 'userhome');
   const at = (...p: string[]): string => path.join(home, ...p);
   const write = (file: string, text = 'x'): void => {
     fs.mkdirSync(path.dirname(file), {recursive: true});
@@ -206,6 +215,7 @@ function fixture(root: string): {home: string; conf: string; outside: string; sh
   write(at('.claude.json'), '{}');
   write(at('.config', 'session-mesh', 'token'), 'secret');
   write(at('proj', 'README.md'), '# Readme\n</script><!-- {{src}} \u2028');
+  fs.utimesSync(at('proj', 'README.md'), 1_700_000_000, 1_700_000_000);   // its mtime is in a recorded answer
   write(at('proj', 'docs', 'a.md'), 'a');
   write(at('proj', 'docs', 'sub', 'b.md'), 'b');
   write(at('proj', 'docs', 'sub', 'deeper', 'c.md'), 'c');
@@ -348,7 +358,7 @@ function ops(home: string, outside: string, shared: string): Op[] {
     view(`${cap('f', `${home}/site`)}${home}/site`),
     view(`${cap('f', `${home}/badindex`)}${home}/badindex`),
     view(`${cap('f', `${proj}/README.md`, NOW)}${proj}/README.md`),
-    view(`${cap('f', `${proj}/README.md`).replace(/.$/, '0')}${proj}/README.md`),
+    view(`${cap('f', `${proj}/README.md`).replace(/.$/, last => (last === '0' ? '1' : '0'))}${proj}/README.md`),
     view(`v2.f.0123.${'0'.repeat(32)}${proj}/README.md`),
     view(`v3.f.${EXP}.${'0'.repeat(32)}${proj}/README.md`),
     view(`${cap('f', path.join(shared, 'doc.md'))}${path.join(shared, 'doc.md')}`),
@@ -440,12 +450,13 @@ test('the OCaml view library answers as view.py, codeview.py and browse.py', () 
     const request = {home, conf, now: NOW, token: TOKEN, static: path.join(REPO, 'static'),
       monaco: path.join(REPO, 'static', 'vendor', 'monaco'), scratch: scratchPython, ops: ops(home, outside, shared)};
     const env = {PATH: process.env.PATH, HOME: home, XDG_DATA_HOME: path.join(home, '.local', 'share'), LANG: 'C.UTF-8'};
-    const python = JSON.parse(execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', PYTHON, REPO],
-      {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8', maxBuffer: 1 << 28}));
+    const golden = new Golden('view-core', {'<root>': root, '<shared>': shared, '<repo>': REPO});
+    const python = golden.value('every operation', () => masked(JSON.parse(execFileSync(process.env.MESH_PYTHON || 'python3',
+      ['-I', '-c', PYTHON, REPO], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8', maxBuffer: 1 << 28}))));
     // each side starts with no session-opened document: the Python run wrote its table
     fs.rmSync(path.join(conf, 'session-opened-documents.json'), {force: true});
-    const native = JSON.parse(execFileSync(probe, [], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8',
-      maxBuffer: 1 << 28}));
+    const native = masked(JSON.parse(execFileSync(probe, [], {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8',
+      maxBuffer: 1 << 28})));
     assert.equal(native.length, request.ops.length);
     const security = fs.readFileSync(path.join(REPO, 'SECURITY.md'), 'utf8');
     const credentialSection = security.split('\n- **Well-known credential files.**')[1]?.split('\n\n')[0];
@@ -487,7 +498,7 @@ test('the deny-list is built from the same environment as view.configure', () =>
   const probe = nativeProbe('MESH_VIEW_PROBE');
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'view-deny-')));
   try {
-    const home = path.join(root, 'home');
+    const home = path.join(root, 'userhome');
     const conf = path.join(home, '.config', 'session-mesh');
     fs.mkdirSync(conf, {recursive: true});
     const request = {home, conf, now: NOW, token: TOKEN, static: path.join(REPO, 'static'), monaco: path.join(REPO, 'static'),
@@ -495,11 +506,13 @@ test('the deny-list is built from the same environment as view.configure', () =>
     const variants: Record<string, string>[] = [{}, {XDG_DATA_HOME: path.join(root, 'data')}, {XDG_DATA_HOME: ''},
       {OPENCODE_DB: '/elsewhere/oc.db'}, {OPENCODE_DB: 'custom/oc.db'}, {OPENCODE_DB: ':memory:'}, {OPENCODE_DB: ''},
       {OPENCODE_DB: 'x.db', XDG_DATA_HOME: path.join(root, 'data')}];
-    for (const extra of variants) {
+    const golden = new Golden('view-core-deny', {'<root>': root, '<repo>': REPO});
+    for (const [i, extra] of variants.entries()) {
       const env = {PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', ...extra};
       const run = (program: string, args: string[]): any => JSON.parse(execFileSync(program, args,
         {cwd: root, env, input: JSON.stringify(request), encoding: 'utf8'}))[0].deny;
-      assert.deepEqual(run(probe, []), run(process.env.MESH_PYTHON || 'python3', ['-I', '-c', PYTHON, REPO]), JSON.stringify(extra));
+      assert.deepEqual(run(probe, []), golden.value(`variant ${i}`, () => run(process.env.MESH_PYTHON || 'python3',
+        ['-I', '-c', PYTHON, REPO])), JSON.stringify(extra));
     }
   } finally {
     fs.rmSync(root, {recursive: true, force: true});
