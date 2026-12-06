@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The launch lines and values the real-binary tests (opencode-v2-real, pi-parallel-profiles-real,
-// vibe-config-merge) take from the launch helpers probe instead of server.py and agentmcp.py:
-// in each world of tests/helpers/launch-lines-worlds.ts the probe must answer what Python answered there,
-// recorded once in tests/fixtures/golden/launch-lines.json.
+// vibe-config-merge) take from the launch helpers probe instead of server.py and agentmcp.py, and the board bridge
+// sessions are told to use (board-mcp-switch): in each world of tests/helpers/launch-lines-worlds.ts the probe must
+// answer what Python answered there, recorded once in tests/fixtures/golden/launch-lines.json.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';

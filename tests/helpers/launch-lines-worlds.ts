@@ -4,7 +4,7 @@
 // The worlds of tests/launch-lines-native.test.ts: the launch lines and values the tests that drive a real agent
 // binary take from the launch helpers probe (MESH_LAUNCH_HELPERS_PROBE, ocaml/launch_helpers/test/lh_probe.ml):
 // the OpenCode line (op "opencode", OpenCode's real store with "real_store"), the Pi line (op "pi_line"), the
-// VIBE_MCP_SERVERS value (op "vibe_value"). Each world
+// VIBE_MCP_SERVERS value (op "vibe_value") and the board bridge sessions are told to use (op "board"). Each world
 // is a temporary directory with fake programs; the answers server.py and agentmcp.py gave in the same worlds are
 // recorded in tests/fixtures/golden/launch-lines.json, with the world's home as <home>, the world as <world> and
 // the checkout as <repo>. The probe pins the random values Python drew from pinned sources (secrets.token_hex,
@@ -24,7 +24,7 @@ export type Entry =
 
 export type World = {
   name: string;
-  op: 'opencode' | 'pi_line' | 'vibe_value';
+  op: 'opencode' | 'pi_line' | 'vibe_value' | 'board';
   entries?: Entry[];
   installed?: string[];            // programs in bin/ (default: the board bridge, the tracker and mesh-event)
   env?: Record<string, string>;    // added to the process environment ({W} is the world)
@@ -70,6 +70,15 @@ export const WORLDS: World[] = [
     {path: 'work/.vibe/config.toml', file: '[[mcp_servers]]\nname = "mesh-board"\ntransport = "stdio"\ncommand = "x"\ndisabled = true\n'}]},
   {name: 'vibe: no bridge', op: 'vibe_value', installed: ['work-mcp'], request: {cwd: '{W}/work'}},
 
+  {name: 'board: MESH_BIN_DIR', op: 'board'},
+  {name: 'board: MESH_BIN_DIR not normalised', op: 'board', env: {MESH_BIN_DIR: '{W}/bin/../bin/'}},
+  {name: 'board: switch by name', op: 'board', unset: ['MESH_BIN_DIR'], env: {MESH_OPAM_SWITCH: 'sw', OPAMROOT: '{W}/opam'}},
+  {name: 'board: switch directory with bin', op: 'board', unset: ['MESH_BIN_DIR'], env: {MESH_OPAM_SWITCH: '{W}/sw'},
+    entries: [{path: 'sw/bin', dir: true}]},
+  {name: 'board: switch directory with _opam', op: 'board', unset: ['MESH_BIN_DIR'], env: {MESH_OPAM_SWITCH: '{W}/sw'},
+    entries: [{path: 'sw/bin', dir: true}, {path: 'sw/_opam/bin', dir: true}]},
+  {name: 'board: opam environment', op: 'board', unset: ['MESH_BIN_DIR'], env: {OPAM_SWITCH_PREFIX: '{W}/prefix'}},
+  {name: 'board: nothing set', op: 'board', unset: ['MESH_BIN_DIR']},
 ];
 
 /** Builds [world] at [root] (a real path, removed first) and returns the process environment. */

@@ -63,5 +63,26 @@
  },
  "vibe: no bridge": {
   "ok": null
+ },
+ "board: MESH_BIN_DIR": {
+  "ok": "<world>/bin/mesh-board-mcp"
+ },
+ "board: MESH_BIN_DIR not normalised": {
+  "ok": "<world>/bin/mesh-board-mcp"
+ },
+ "board: switch by name": {
+  "ok": "<world>/opam/sw/bin/mesh-board-mcp"
+ },
+ "board: switch directory with bin": {
+  "ok": "<world>/sw/bin/mesh-board-mcp"
+ },
+ "board: switch directory with _opam": {
+  "ok": "<world>/sw/_opam/bin/mesh-board-mcp"
+ },
+ "board: opam environment": {
+  "ok": "<world>/prefix/bin/mesh-board-mcp"
+ },
+ "board: nothing set": {
+  "ok": "<repo>/_opam/bin/mesh-board-mcp"
  }
 }
