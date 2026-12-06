@@ -3,11 +3,11 @@
 
 import assert from 'node:assert/strict';
 import {execFile, execFileSync, spawnSync} from 'node:child_process';
-import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {randomBytes} from 'node:crypto';
-import {dirname, isAbsolute, join} from 'node:path';
+import {isAbsolute, join} from 'node:path';
 import {test} from 'node:test';
 import {nativeProbe} from './native-probe.ts';
 
@@ -26,10 +26,20 @@ test('real Pi keeps parallel profiles isolated across exact resumes', {timeout: 
   assert.equal(version.status, 0, String(version.error ?? version.stderr));
 
   const root = await mkdtemp(join(tmpdir(), 'mesh-pi-parallel-'));
-  // Found as Mesh finds Pi: ~/.local/bin, then PATH; MESH_PI_CMD's directory comes first on PATH.
-  const piPath = isAbsolute(pi) ? `${dirname(pi)}:${process.env.PATH}` : process.env.PATH;
+  // Found as Mesh finds Pi: a program named pi in ~/.local/bin, then on PATH. MESH_PI_CMD may name another file
+  // (/opt/pi-custom): a link named pi to it comes first on PATH, so the line runs the Pi checked above.
   const bin = join(root, 'bin');
   await mkdir(bin);
+  let piPath = process.env.PATH;
+  if (process.env.MESH_PI_CMD) {
+    const selected = isAbsolute(pi) ? pi
+      : spawnSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', pi], {encoding: 'utf8'}).stdout.trim();
+    assert.ok(isAbsolute(selected), `MESH_PI_CMD ${pi} is not found on PATH`);
+    const alias = join(root, 'pi-bin');
+    await mkdir(alias);
+    await symlink(selected, join(alias, 'pi'));
+    piPath = `${alias}:${process.env.PATH}`;
+  }
   await writeFile(join(bin, 'mesh-board-mcp'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
   const requests: {authorization?: string; messages: unknown}[] = [];
   const reports: {source: string; session: string; pid: number}[] = [];
