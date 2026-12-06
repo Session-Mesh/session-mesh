@@ -670,8 +670,8 @@ let run ?(extra_native : extra_native option)
       let after_logout_all () =
         Front_terminal.revoke_all terminals Term_session.Logout;
         (* an owner decision: a logout of every device forgets the paired
-           local clients too (Lx_server.check_binding) *)
-        Option.iter Lx_server.check_binding local_extension;
+           local clients too, even when the sign-in cannot be read now *)
+        Option.iter Lx_server.logout_all local_extension;
         Option.iter Config_routes.clear_elevations configuration;
         Option.iter
           (fun (_, worker) -> Dictation_worker.confirm_current worker)

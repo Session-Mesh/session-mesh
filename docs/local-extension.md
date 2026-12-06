@@ -277,7 +277,9 @@ Paired clients and their grants are kept in `local-clients.json` in the configur
 file holds the SHA-256 of each client's secret, never the secret. It also holds a hash of the
 login cookie's value: after a logout of every device (`mesh-logout-all` or the page's "All
 devices…") or a replacement of the master token, that hash no longer matches, and the web server
-forgets every paired client, at once while it runs or at its next start. A read of the cookie generation that fails (a permission, too many open files) is not a logout: the clients are kept, and a credential or a pairing request is answered `unavailable` until a read succeeds; if the generation moved meanwhile, that read forgets them. Grants of incarnations
+forgets every paired client, at once while it runs or at its next start. A logout of every device
+made from the page forgets them, and ends their streams with `revoked`, before it answers, even
+when the cookie generation cannot be read at that moment. A read of the cookie generation that fails (a permission, too many open files) is not a logout: the clients are kept, and a credential or a pairing request is answered `unavailable` until a read succeeds; if the generation moved meanwhile, that read forgets them. Grants of incarnations
 that have ended are dropped the next time the PTY host's list is read. A grant removed or a client
 unpaired is written, and the directory flushed, before the route answers, so it stays removed
 after a restart or a power loss. A grant the policy refuses (a right without the one it needs, past
