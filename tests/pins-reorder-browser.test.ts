@@ -304,6 +304,19 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await other.goto(page.url());
     await other.waitForFunction(() => !restoringWorkspace);
     try {
+      const renamed = [{...pins[0]!, label: 'Renamed Alpha'}, ...pins.slice(1)];
+      await other.evaluate(value => localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value)), renamed);
+      await page.waitForFunction(() => pinnedSessions()[0]?.label === 'Renamed Alpha');
+      await page.keyboard.press('Shift+Tab');
+      await page.waitForTimeout(100);
+      assert.equal(await page.locator(`.pin-row[data-pin-key="${pins[0]!.agent}:${pins[0]!.id}"] .pin-remove`)
+        .evaluate(el => el === document.activeElement), true, 'compatible rename cannot steal the Shift+Tab destination');
+      await page.locator('#filter').focus();
+      await waitOrder(page, ['Renamed Alpha', 'pin Beta', 'pin Gamma']);
+      await other.evaluate(value => localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value)), pins);
+      await waitOrder(page, pins.map(p => p.label));
+      await (await grip(page, 'pin Beta')).focus();
+      await page.keyboard.press('Space');
       await other.evaluate(value => localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value)), [pins[0], pins[2]]);
       await waitOrder(page, ['pin Alpha', 'pin Gamma']);
       assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true, 'removed grip falls forward');

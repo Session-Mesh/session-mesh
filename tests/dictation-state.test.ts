@@ -35,12 +35,16 @@ test('production reload predicate sees hidden session drafts and permission owne
   const context: Record<string, any> = {
     panes: [], dictation: f.controller, inlineDictation: null, fieldHoldsText: () => false, t: (key: string) => key,
     document: {visibilityState: 'hidden', querySelector: () => null}, performance: {now: () => 1000},
-    uploadHolds: new Set(), listBusy: false, ctxMenu: null, paneMenuHolds: new Set(), paneStopHolds: new Set(),
+    uploadHolds: new Set(), listBusy: false, pinReorderBusy: false, ctxMenu: null, paneMenuHolds: new Set(), paneStopHolds: new Set(),
     linePending: null, lineRecovery: null, composeOwner: null, capActive: null,
     composeRecovery: [], composeUploads: [], pickerGate: {pending: null}, lastActivity: 0, reloadIdleMs: 100,
   };
   vm.runInNewContext(`${functions.join('\n')}; this.safe = safeToReload`, context);
   assert.equal(context.safe(), true);
+  context.pinReorderBusy = true;
+  assert.equal(context.safe(), false, 'an active pinned-session reorder prevents reload');
+  context.pinReorderBusy = false;
+  assert.equal(context.safe(), true, 'ending pinned-session reorder releases its reload hold');
   const session = f.controller.session('A', 1); session.edit('hidden draft');
   assert.equal(context.safe(), false, 'offscreen session text prevents reload');
   session.edit(''); assert.equal(context.safe(), true);

@@ -12,7 +12,7 @@
 | `static/sessions-progress.ts`, `static/sessions-progress.js` | Export controller through the existing typed bundle; regenerate output. |
 | `static/app.js` | Local identity-order preference, grip rendering, render holds, stable focus and explicit swipe exclusion. |
 | `static/style.css`, `static/index.html`, `static/i18n/{en,fr}.json` | Accessible grip, insertion feedback, instructions and localized live announcements. |
-| `tests/pins-reorder.test.ts`, `tests/pins-reorder-browser.test.ts`, `tests/macos-ci-tests.txt` | Pure ordering properties and ten browser scenarios, portable unit tests in the macOS list. |
+| `tests/pins-reorder.test.ts`, `tests/pins-reorder-browser.test.ts`, `tests/dictation-state.test.ts`, `tests/macos-ci-tests.txt` | Pure ordering properties and ten browser scenarios, portable unit tests in the macOS list. |
 | `docs/features.md`, `changelog.d/reorder-pinned-sessions.md` | Document drag-and-drop, keyboard controls, filtered insertion and local persistence. |
 | `specs/reorder-pins.md`, `briefs/reorder-pins-*` | Validated contract, decisions and reproducible validation evidence. |
 
@@ -83,3 +83,18 @@ Shared ordering across devices is not requested. Pin membership synchronization 
 mobile header/drawer design remains #530. No authentication, route table, token, sandbox or PTY
 trust-boundary behavior changes. No macOS host is available locally; portable unit coverage is
 listed for the informational CI job.
+
+## Same-round review corrections
+
+Independent reviewers reproduced loss of the Shift+Tab destination when a compatible rename
+was held during keyboard pickup. CHECK-5 was extended and failed with assertion exit 1 before
+the fix. Deliberate navigation now releases the gesture through the ordinary list render hold;
+forced redraw is used only while restoring the grip focus. Both independent probes and the
+expanded check pass after the change.
+
+The typed phase callback is named `onPhase`, because it carries event identifiers rather than
+displayed text; the app localizes its feedback. This fixes the i18n guard's false-positive display
+sink classification. The production reload-predicate fixture now supplies the new busy state
+and verifies that a pin gesture blocks automatic reload until it ends. Both gate regressions
+were reproduced, then all 54 tests passed. All 17 focused ordering/browser tests pass after
+these changes, with zero skipped.

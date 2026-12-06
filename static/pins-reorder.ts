@@ -34,9 +34,9 @@ export interface PinReorderOptions {
   snapshot: () => PinReorderSnapshot;
   canStart: () => boolean;
   hold: (held: boolean) => void;
-  render: () => void;
+  render: (force: boolean) => void;
   commit: (order: string[]) => boolean;
-  announce: (phase: PinReorderPhase, key: string, position: number, total: number) => void;
+  onPhase: (phase: PinReorderPhase, key: string, position: number, total: number) => void;
 }
 
 interface Gesture {
@@ -77,9 +77,9 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     return same(next.filter(key => gesture.base.visible.includes(key)), gesture.base.visible)
       ? [...gesture.base.order] : next;
   }
-  const announce = (phase: PinReorderPhase, gesture: Gesture) => {
+  const emitPhase = (phase: PinReorderPhase, gesture: Gesture) => {
     const visible = visiblePreview(gesture);
-    options.announce(phase, gesture.key, visible.indexOf(gesture.key) + 1, visible.length);
+    options.onPhase(phase, gesture.key, visible.indexOf(gesture.key) + 1, visible.length);
   };
   function clearMarkers() {
     for (const row of rows()) row.classList.remove('pin-drop-before', 'pin-drop-after');
@@ -141,12 +141,14 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     options.hold(false);
     const redraw = () => {
       if (restoreFocus && focused && doc.activeElement === gesture.grip) gesture.grip.blur();
-      options.render();
+      // Deliberate navigation uses the app's normal focus hold: replacing its
+      // newly focused control would discard the browser's Tab destination.
+      options.render(restoreFocus && focused);
       if (restoreFocus && focused) focusAfter(gesture);
     };
     if (deferRender) win.setTimeout(redraw, 0);
     else redraw();
-    if (gesture.started) announce(phase, gesture);
+    if (gesture.started) emitPhase(phase, gesture);
   }
   function refresh() {
     if (state && (!current(state) || !state.grip.isConnected)) finish(false, true);
@@ -165,7 +167,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     grip.focus({preventScroll: true});
     if (kind === 'keyboard') {
       grip.dataset.dragging = 'true';
-      announce('pickup', state);
+      emitPhase('pickup', state);
     } else {
       try { grip.setPointerCapture(state.pointer); }
       catch { finish(false, false); }
@@ -183,7 +185,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     const changed = !same(next, gesture.preview);
     gesture.preview = next;
     mark(gesture, key, after);
-    if (changed) announce('move', gesture);
+    if (changed) emitPhase('move', gesture);
   }
   function tick(time: number) {
     frame = 0;
@@ -228,7 +230,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
       if (Math.hypot(gesture.x - gesture.startX, gesture.y - gesture.startY) < 8) return;
       gesture.started = true;
       gesture.grip.dataset.dragging = 'true';
-      announce('pickup', gesture);
+      emitPhase('pickup', gesture);
       frame = win.requestAnimationFrame(tick);
     }
     updatePointer(gesture);
@@ -276,7 +278,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (!target) return;
     gesture.preview = previewOrder(gesture, target, step === 1);
     mark(gesture, target, step === 1);
-    announce('move', gesture);
+    emitPhase('move', gesture);
   }, true);
   doc.addEventListener('focusin', event => {
     if (state?.kind === 'keyboard' && event.target !== state.grip) finish(false, false);
