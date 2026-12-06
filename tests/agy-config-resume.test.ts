@@ -15,9 +15,12 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const SID = '0b9a1c2e-1111-4222-8333-444455556666';
 
 function python(code: string, env: NodeJS.ProcessEnv = {}, lastLine = false): unknown {
-  const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(REPO)})\n${code}`],
-    {cwd: REPO, env: {PATH: process.env.PATH, HOME: process.env.HOME, ...env}, encoding: 'utf8'});
-  return JSON.parse(lastLine ? output.trim().split('\n').pop() ?? '' : output);
+  const fixtureHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-module-'));
+  try {
+    const output = execFileSync(process.env.MESH_PYTHON || 'python3', ['-I', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(REPO)})\n${code}`],
+      {cwd: REPO, env: {PATH: process.env.PATH, HOME: fixtureHome, ...env}, encoding: 'utf8'});
+    return JSON.parse(lastLine ? output.trim().split('\n').pop() ?? '' : output);
+  } finally { fs.rmSync(fixtureHome, {recursive: true, force: true}); }
 }
 
 const resume = (argv: string[]): unknown => python(`

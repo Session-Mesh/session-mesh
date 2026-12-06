@@ -28,6 +28,8 @@ async def phone(browser, mesh):
 
 async def test_phone_chrome_has_large_labelled_primary_actions_and_no_horizontal_overflow(phone):
     assert await phone.get_by_role("button", name=ui("bar.sessions"), exact=True).count() == 1
+    assert await phone.locator("#side").evaluate("el => el.inert")
+    await phone.locator("#btn-menu").click()
     assert await phone.get_by_role("button", name=ui("mobile.actions"), exact=True).count() == 1
     assert await phone.locator("#btn-menu").evaluate("e => e.getBoundingClientRect().height") >= 44
     assert await phone.locator("#btn-mobile-actions").evaluate("e => e.getBoundingClientRect().height") >= 44
@@ -58,6 +60,7 @@ async def test_sessions_button_reports_and_toggles_the_existing_drawer(phone):
 
 async def test_actions_sheet_closes_on_escape_outside_tap_and_restores_focus(phone):
     actions = phone.get_by_role("button", name=ui("mobile.actions"), exact=True)
+    await phone.locator("#btn-menu").click()
     await actions.click()
     sheet = phone.locator("#mobile-actions-sheet")
     await sheet.wait_for(state="visible")
@@ -75,16 +78,19 @@ async def test_actions_sheet_closes_on_escape_outside_tap_and_restores_focus(pho
 
 
 async def test_sheet_actions_delegate_to_existing_font_page_and_explorer_controls(phone):
+    await phone.locator("#btn-menu").click()
     await phone.get_by_role("button", name=ui("mobile.actions"), exact=True).click()
     before = await phone.evaluate("fontSize")
     await phone.get_by_role("button", name=ui("mobile.fontUp")).click()
     assert await phone.evaluate("fontSize") == before + 1
 
+    await phone.locator("#btn-menu").click()
     await phone.get_by_role("button", name=ui("mobile.actions"), exact=True).click()
     await phone.get_by_role("button", name=ui("mobile.web")).click()
     await phone.locator("#dlg-web").wait_for(state="visible")
     await phone.locator("#dlg-web").press("Escape")
 
+    await phone.locator("#btn-menu").click()
     await phone.get_by_role("button", name=ui("mobile.actions"), exact=True).click()
     await phone.get_by_role("button", name=ui("mobile.explore")).click()
     await phone.wait_for_function("document.body.classList.contains('exploring')")
@@ -117,6 +123,7 @@ async def test_actions_sheet_exposes_the_explicit_codex_scrollback_recovery(phon
         active.send = (value) => window.__rawScrollCommand.codex.push(value);
     })()""")
     await phone.wait_for_function("active?.id === 'codex-scroll' && panes.length === 2")
+    await phone.locator("#btn-menu").click()
     await phone.get_by_role("button", name=ui("mobile.actions"), exact=True).click()
     enable = phone.get_by_role("button", name=ui("mobile.rawScrollback"))
     assert await enable.is_visible()

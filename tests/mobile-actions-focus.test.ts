@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {test} from 'node:test';
 import type {Page} from 'playwright-core';
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import {ProjectsUiFixture} from './helpers/projects-ui.ts';
 
 const root=path.resolve(import.meta.dirname,'..');
@@ -25,7 +26,7 @@ test('mobile actions sheet: an action keeps the focus it moved, dismissal return
       await fixture.optIntoLegacy(page);
       try{
         assert.equal(page.viewportSize()!.width,390);
-        await page.locator('#btn-mobile-actions').click();
+        await openMobileActions(page);
         const closed=page.evaluate(()=>new Promise<void>(resolve=>{
           document.querySelector('#mobile-actions-sheet')!.addEventListener('close',()=>setTimeout(resolve,0),{once:true});
         }));
@@ -36,7 +37,7 @@ test('mobile actions sheet: an action keeps the focus it moved, dismissal return
         await page.locator('#projects-return').click();
 
         for(const dismissal of ['Escape','Cancel']){
-          await page.locator('#btn-mobile-actions').click();
+          await openMobileActions(page);
           await page.locator('#mobile-actions-sheet').waitFor({state:'visible'});
           if(dismissal==='Escape')await page.keyboard.press('Escape');
           else await page.locator('#mobile-actions-sheet [value=cancel]').click();

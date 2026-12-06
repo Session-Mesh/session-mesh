@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {after, afterEach, before, beforeEach, describe, test} from 'node:test';
 import type {Browser, BrowserContext, Page} from 'playwright-core';
 import {closeContexts, gotoOk, launchBrowser, ownerPost, signedContext, skip, ui} from './browser-fixtures/batch2-support.ts';
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import {TerminalMesh} from './terminal-browser-lib.ts';
 
 // app.js script-scope bindings, used inside page functions (the interface's policy refuses string expressions).
@@ -46,6 +47,8 @@ describe('mobile chrome', {skip}, () => {
 
   test('phone chrome has large labelled primary actions and no horizontal overflow', async () => {
     assert.equal(await button(ui('bar.sessions'), true).count(), 1);
+    assert.equal(await phone.locator('#side').evaluate(el => (el as HTMLElement).inert), true);
+    await phone.locator('#btn-menu').click();
     assert.equal(await button(ui('mobile.actions'), true).count(), 1);
     assert.ok(await phone.locator('#btn-menu').evaluate(e => e.getBoundingClientRect().height) >= 44);
     assert.ok(await phone.locator('#btn-mobile-actions').evaluate(e => e.getBoundingClientRect().height) >= 44);
@@ -71,7 +74,7 @@ describe('mobile chrome', {skip}, () => {
 
   test('the actions sheet closes on Escape and on an outside tap, and restores focus', async () => {
     const actions = button(ui('mobile.actions'), true);
-    await actions.click();
+    await openMobileActions(phone);
     const sheet = phone.locator('#mobile-actions-sheet');
     await sheet.waitFor({state: 'visible'});
     assert.equal(await actions.getAttribute('aria-expanded'), 'true');
@@ -80,7 +83,7 @@ describe('mobile chrome', {skip}, () => {
     assert.equal(await actions.getAttribute('aria-expanded'), 'false');
     assert.equal(await phone.evaluate(() => document.activeElement === $('#btn-mobile-actions')), true);
 
-    await actions.click();
+    await openMobileActions(phone);
     const box = await sheet.boundingBox();
     assert.ok(box !== null);
     await phone.mouse.click(box.x + 4, box.y + 4);
@@ -89,17 +92,17 @@ describe('mobile chrome', {skip}, () => {
   });
 
   test('sheet actions delegate to the existing font, page and explorer controls', async () => {
-    await button(ui('mobile.actions'), true).click();
+    await openMobileActions(phone);
     const before = await phone.evaluate(() => fontSize);
     await button(ui('mobile.fontUp')).click();
     assert.equal(await phone.evaluate(() => fontSize), before + 1);
 
-    await button(ui('mobile.actions'), true).click();
+    await openMobileActions(phone);
     await button(ui('mobile.web')).click();
     await phone.locator('#dlg-web').waitFor({state: 'visible'});
     await phone.locator('#dlg-web').press('Escape');
 
-    await button(ui('mobile.actions'), true).click();
+    await openMobileActions(phone);
     await button(ui('mobile.explore')).click();
     await phone.waitForFunction(() => document.body.classList.contains('exploring'));
   });
@@ -137,7 +140,7 @@ describe('mobile chrome', {skip}, () => {
       active.send = (value: string) => sent.codex.push(value);
     });
     await phone.waitForFunction(() => active?.id === 'codex-scroll' && panes.length === 2);
-    await button(ui('mobile.actions'), true).click();
+    await openMobileActions(phone);
     const enable = button(ui('mobile.rawScrollback'));
     assert.equal(await enable.isVisible(), true);
     await enable.click();

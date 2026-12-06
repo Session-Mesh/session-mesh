@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -109,7 +110,7 @@ test('creating a session from Flow exposes its terminal on a phone', {skip}, asy
     const page = await browser.newPage({locale: 'en-US', viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
     await page.goto(`${lab.mesh.base}/login?token=${encodeURIComponent(lab.mesh.token())}`);
     await page.goto(`${lab.mesh.base}/#alpha`);
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-flow"]').click();
     await page.locator('#flow').waitFor({state: 'visible'});
     await page.locator('#btn-menu').click();

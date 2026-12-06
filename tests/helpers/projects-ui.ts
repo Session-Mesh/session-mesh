@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {openMobileActions} from '../browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -111,6 +112,13 @@ export class ProjectsUiFixture {
       window.sessionEvidence.created=data.mesh.find(row=>row.id===active.id||row.name===active.id).created;
       document.querySelector('#line-text').value='pending draft';
       document.querySelector('#line-text').dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    // The draft changes the input height; its ResizeObserver refit must precede the scroll baseline.
+    await page.waitForFunction(`(() => {
+      const size = active.fitSize();
+      return size && active.term.rows === size.rows && active.term.cols === size.cols;
+    })()`);
+    await page.evaluate(`(() => {
       active.noteUserScroll(false);
       active.term.scrollToLine(20);
       window.sessionViewport=active.term.buffer.active.viewportY;
@@ -126,7 +134,7 @@ export class ProjectsUiFixture {
   }
   async enter(page:Page,mobile=false) {
     await this.optIntoLegacy(page);
-    if(mobile){await page.locator('#btn-mobile-actions').click();await page.locator('[data-mobile-action="btn-projects"]').click();}
+    if(mobile){await openMobileActions(page);await page.locator('[data-mobile-action="btn-projects"]').click();}
     else await page.locator('#btn-projects').click();
     await page.locator('#projects').waitFor({state:'visible'});
   }
@@ -151,7 +159,16 @@ export class ProjectsUiFixture {
       && active.conn===window.sessionEvidence.conn && active.conn.terminal===window.sessionEvidence.terminal
       && active.conn.terminal.isOpen()`),true);
     assert.equal(await page.locator('#line-text').inputValue(),'pending draft');
-    if(sameViewport) assert.equal(await page.evaluate('active.term.buffer.active.viewportY === window.sessionViewport'),true);
+    if(sameViewport) {
+      const viewport = await page.evaluate(`(() => {
+        const element = active.termEl.querySelector('.xterm-viewport');
+        return {actual: active.term.buffer.active.viewportY, expected: window.sessionViewport,
+          rows: active.term.rows, base: active.term.buffer.active.baseY, fit: active.fitSize(), touch,
+          scrollTop: element?.scrollTop, height: element?.clientHeight, scrollHeight: element?.scrollHeight,
+          followOutput: active.conn.followOutput, fonts: document.fonts.status};
+      })()`);
+      assert.equal(viewport.actual, viewport.expected, JSON.stringify(viewport));
+    }
     assert.equal(await page.evaluate('paneTargets.valid(sessionEvidence.target) && active.id===sessionEvidence.id && data.mesh.find(row=>row.id===active.id||row.name===active.id).created===sessionEvidence.created'),true);
     assert.equal(sockets(),1);
     await projectContinuityInput(page, input, 'continuity');

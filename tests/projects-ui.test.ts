@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -134,6 +135,13 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       window.sessionEvidence.created=data.mesh.find(row=>row.id===active.id||row.name===active.id).created;
       document.querySelector('#line-text').value='pending draft';
       document.querySelector('#line-text').dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    // The draft changes the input height; its ResizeObserver refit must precede the scroll baseline.
+    await page.waitForFunction(`(() => {
+      const size = active.fitSize();
+      return size && active.term.rows === size.rows && active.term.cols === size.cols;
+    })()`);
+    await page.evaluate(`(() => {
       active.noteUserScroll(false);
       active.term.scrollToLine(20);
       window.sessionViewport=active.term.buffer.active.viewportY;
@@ -145,7 +153,7 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
   }
   async function enter(page:Page,mobile=false) {
     await page.waitForFunction('typeof meshContext !== "undefined" && meshContext !== null');await page.evaluate('store.set("projects.legacy", true)');
-    if(mobile){await page.locator('#btn-mobile-actions').click();await page.locator('[data-mobile-action="btn-projects"]').click();}
+    if(mobile){await openMobileActions(page);await page.locator('[data-mobile-action="btn-projects"]').click();}
     else await page.locator('#btn-projects').click();
     await page.locator('#projects').waitFor({state:'visible'});
   }
@@ -198,7 +206,16 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       && active.conn===window.sessionEvidence.conn && active.conn.terminal===window.sessionEvidence.terminal
       && active.conn.terminal.isOpen()`),true);
     assert.equal(await page.locator('#line-text').inputValue(),'pending draft');
-    if(sameViewport) assert.equal(await page.evaluate('active.term.buffer.active.viewportY === window.sessionViewport'),true);
+    if(sameViewport) {
+      const viewport = await page.evaluate(`(() => {
+        const element = active.termEl.querySelector('.xterm-viewport');
+        return {actual: active.term.buffer.active.viewportY, expected: window.sessionViewport,
+          rows: active.term.rows, base: active.term.buffer.active.baseY, fit: active.fitSize(), touch,
+          scrollTop: element?.scrollTop, height: element?.clientHeight, scrollHeight: element?.scrollHeight,
+          followOutput: active.conn.followOutput, fonts: document.fonts.status};
+      })()`);
+      assert.equal(viewport.actual, viewport.expected, JSON.stringify(viewport));
+    }
     assert.equal(await page.evaluate('paneTargets.valid(sessionEvidence.target) && active.id===sessionEvidence.id && data.mesh.find(row=>row.id===active.id||row.name===active.id).created===sessionEvidence.created'),true);
     assert.equal(sockets(),1);
     await projectContinuityInput(page, input, 'continuity');
@@ -268,7 +285,14 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
         return route.fulfill({json:{...base,status:'unsupported'}});
       });
       try{
-        await enterLoaded(page,mobile);if(mobile)await page.locator('#btn-menu').click();await page.locator('#btn-new').click();
+        await enterLoaded(page,mobile);
+        if(mobile){
+          await page.locator('#btn-projects-menu').click();
+          await page.locator('#btn-new').click();
+        }else {
+          assert.ok(await page.locator('#btn-projects-menu').isHidden(),'desktop keeps its existing project navigation');
+          await page.locator('#btn-new').click();
+        }
         const dialog=page.getByRole('dialog');await dialog.getByLabel('Project name',{exact:true}).fill('New context');await dialog.getByRole('button',{name:'Create project',exact:true}).click();
         // The notice and its button appear as soon as the save starts, before the host has answered (a check then
         // does nothing: the write is still in flight). The host's answer closes the editor.
@@ -289,6 +313,40 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
         await page.locator('#projects-return').click();await continuity(page,sockets,input,mobile);
       }finally{await page.close();}
     }
+  });
+
+  test('mobile project navigation exposes its sidebar without leaving Projects',async()=>{
+    const {page,input,sockets}=await sessionPage(true);
+    let lists=0;
+    await page.route('**/api/projects/v1',async route=>{
+      const {op}=route.request().postDataJSON();
+      if(op==='project_list')lists++;
+      const project={id:'context',title:'Navigation context',folders_total:0,sources_total:0,sessions_total:0,participations_total:0};
+      await route.fulfill({json:{kind:'mesh-project-reply',version:1,op,boot:'a'.repeat(64),status:'ok',
+        revision:'cfg1_'+'b'.repeat(64),features:['project-registry/1'],projects:[project],project,total:1,complete:true,omitted_fields:[]}});
+    });
+    try{
+      await enterLoaded(page,true);
+      const menu=page.locator('#btn-projects-menu');
+      assert.ok(await menu.isVisible(),'contextual project navigation remains reachable on mobile');
+      await menu.click();
+      assert.equal(await menu.getAttribute('aria-expanded'),'true');
+      assert.equal(await page.evaluate(()=>document.body.classList.contains('projecting')),true);
+      assert.ok(await page.locator('#project-sidebar-list').isVisible());
+      assert.ok(await page.locator('#btn-new').isEnabled());
+      const before=lists;
+      const refreshed=page.waitForResponse(response=>response.url().endsWith('/api/projects/v1')&&response.request().postDataJSON()?.op==='project_list');
+      await page.locator('#project-refresh').click();await refreshed;
+      assert.ok(lists>before,'the contextual drawer preserves project refresh');
+      await page.locator('#btn-close-sessions').click();
+      assert.ok(await menu.evaluate(el=>document.activeElement===el),'dismissal returns focus to contextual navigation');
+      await menu.click();
+      await page.locator('#btn-menu').click();
+      assert.equal(await page.evaluate(()=>document.body.classList.contains('projecting')),false,'Sessions still explicitly reveals Sessions');
+      assert.equal(await page.locator('#btn-menu').getAttribute('aria-expanded'),'true');
+      await page.locator('#btn-close-sessions').click();
+      await continuity(page,sockets,input,false);
+    }finally{await page.close();}
   });
 
   test('a stored uncertain write without a boot is reviewed, never resent or left blocked',async()=>{

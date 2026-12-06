@@ -2287,6 +2287,12 @@ class Pane {
         moved = true;
         clearLongPress();
       }
+      // Horizontal edge navigation does not become terminal wheel input.
+      if (narrow() && (x0 < 40 || x0 > innerWidth - 40)
+          && Math.abs(p.clientX - x0) >= 2 * Math.abs(p.clientY - y0)) {
+        lastY = null;
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();   // xterm's own touch scrolling has no glide: ours replaces it
       const dy = lastY - p.clientY, dt = Math.max(1, e.timeStamp - lastT);
@@ -4075,6 +4081,8 @@ class WorkspaceGroup {
     }
   }
   render() {
+    const hadTabFocus = this.tabsEl.contains(document.activeElement);
+    this.el.classList.toggle("singleton", this.tabs.length === 1);
     this.tabsEl.replaceChildren();
     this.tabs.forEach((p, i) => {
       const b = document.createElement("button");
@@ -4092,6 +4100,7 @@ class WorkspaceGroup {
       b.tabIndex = p === this.selected ? 0 : -1;
       b.title = t("pane.tabTitle", { kind: paneKindLabel(p), name: $(".p-name", p.el).textContent || t("pane.newPane") });
       b.textContent = t("pane.tabLabel", { kind: paneKindLabel(p), name: $(".p-name", p.el).textContent || t("pane.newShort") });
+      p.el.setAttribute("aria-label", b.textContent);
       b.addEventListener("click", () => this.select(p));
       b.addEventListener("keydown", (e) => {
         const keys = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: this.tabs.length - 1 };
@@ -4127,6 +4136,10 @@ class WorkspaceGroup {
     }
     this.tabsEl.append(controls);
     for (const p of this.tabs) p.el.classList.toggle("tab-hidden", p !== this.selected);
+    if (hadTabFocus) {
+      if (narrow() && this.tabs.length === 1) $("#btn-mobile-panels").focus({ preventScroll: true });
+      else this.tabsEl.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -4253,6 +4266,7 @@ function canFocusPaneAction(element) {
       || element.matches(":disabled") || element.getClientRects().length === 0) return false;
   const style = getComputedStyle(element);
   if (style.visibility === "hidden" || style.display === "none") return false;
+  if (narrow() && element.closest("#side") && !document.body.classList.contains("drawer")) return false;
   const owner = element.closest(".pane");
   if (owner && !panes.some((pane) => pane.el === owner && pane.mounted && pane === active)) return false;
   const modal = document.querySelector("dialog:modal");
@@ -4366,10 +4380,12 @@ function closePane(p) {
     if (entry.input.pendingBytes) entry.input.discard();
   }
   const group = p.group;
+  const restoreMobileFocus = narrow() && (p.el.contains(document.activeElement) || group.tabsEl.contains(document.activeElement));
   leaveSeen(p.id);
   panes.splice(i, 1);
   group.tabs.splice(group.tabs.indexOf(p), 1);
   p.dispose();
+  p.el.remove();
   if (!group.tabs.length) {
     workspaceGroups.splice(workspaceGroups.indexOf(group), 1);
     group.selected = null;
@@ -4379,12 +4395,17 @@ function closePane(p) {
   const fallback = panes.includes(active) ? active
     : (group.tabs.includes(group.selected) ? group.selected : panes[Math.max(0, i - 1)]);
   setActive(fallback);
+  if (restoreMobileFocus) $("#btn-mobile-panels").focus({ preventScroll: true });
   saveLayout();
   renderLists();
 }
 
+let focusedWorkspaceTab = null;
+document.addEventListener("focusin", event => { focusedWorkspaceTab = event.target.closest(".workspace-tabs"); });
 matchMedia("(max-width: 760px)").addEventListener("change", () => {
   if (!narrow() && mobileActionsSheet.open) mobileActionsSheet.close();
+  if (narrow() && (document.activeElement?.closest(".singleton .workspace-tabs")
+      || document.activeElement === document.body && focusedWorkspaceTab?.closest(".singleton"))) $("#btn-mobile-panels").focus({ preventScroll: true });
   for (const p of panes) p.header();
   syncMobileChrome();
 });
@@ -6068,7 +6089,7 @@ whenTranslated(() => { void startBackendAccountSettings(); });
 $("#btn-accounts-retry").addEventListener("click", () => { void startBackendAccountSettings(); });
 $("#btn-accounts").addEventListener("click", (event) => {
   if (localActionUnavailable() || !backendAccountPanel) return;
-  const trigger = event.currentTarget.getClientRects().length ? event.currentTarget : $("#btn-mobile-actions");
+  const trigger = event.currentTarget.getClientRects().length ? event.currentTarget : $("#btn-menu");
   void backendAccountPanel?.open(trigger);
 });
 
@@ -6646,9 +6667,18 @@ let mobileActionsHandoff = false;
 const mobilePanelsButton = $("#btn-mobile-panels");
 const mobilePanelsSheet = $("#mobile-panels-sheet");
 const mobilePanelsList = $("#mobile-panels-list");
+const projectsMenuButton = $("#btn-projects-menu");
+let mobileDrawerReturn = menuButton;
 
 function syncMobileChrome() {
-  menuButton.setAttribute("aria-expanded", String(document.body.classList.contains("drawer")));
+  const drawerOpen = document.body.classList.contains("drawer");
+  const projectsOpen = document.body.classList.contains("projecting");
+  menuButton.setAttribute("aria-expanded", String(drawerOpen && !projectsOpen));
+  projectsMenuButton.setAttribute("aria-expanded", String(drawerOpen && projectsOpen));
+  const closeKey = projectsOpen ? "mobile.closeProjectNavigation" : "mobile.closeSessions";
+  $("#btn-close-sessions").setAttribute("data-i18n-aria-label", closeKey);
+  $("#btn-close-sessions").setAttribute("aria-label", t(closeKey));
+  $("#side").inert = narrow() && !drawerOpen;
   mobileActionsButton.setAttribute("aria-expanded", String(mobileActionsSheet.open));
   mobilePanelsButton.setAttribute("aria-expanded", String(mobilePanelsSheet.open));
 }
@@ -6658,6 +6688,27 @@ function closeMobileActions() {
   mobileActionsButton.setAttribute("aria-expanded", "false");
 }
 
+function closeMobileSessions(restoreFocus = true) {
+  document.body.classList.remove("drawer");
+  syncMobileChrome();
+  if (restoreFocus && narrow()) {
+    const target = canFocusPaneAction(mobileDrawerReturn) ? mobileDrawerReturn : menuButton;
+    target.focus({ preventScroll: true });
+  }
+}
+
+function revealMobileSessions() {
+  $("#btn-sessions").click();
+}
+
+function openMobileSessions() {
+  revealMobileSessions();
+  mobileDrawerReturn = menuButton;
+  document.body.classList.add("drawer");
+  syncMobileChrome();
+  $("#btn-close-sessions").focus({ preventScroll: true });
+}
+
 function closeMobilePanels() {
   mobilePanelsSheet.close();
   syncMobileChrome();
@@ -6665,6 +6716,7 @@ function closeMobilePanels() {
 }
 
 function renderMobilePanels() {
+  const focusedRow = Array.from(mobilePanelsList.children).findIndex(row => row.contains(document.activeElement));
   mobilePanelsList.replaceChildren();
   for (const group of workspaceGroups) for (const pane of group.tabs) {
     const row = document.createElement("div");
@@ -6673,7 +6725,7 @@ function renderMobilePanels() {
     choose.className = "btn";
     choose.type = "button";
     choose.textContent = `${paneKindLabel(pane)} · ${$(".p-name", pane.el).textContent || t("pane.newShort")}`;
-    choose.addEventListener("click", () => { closeMobilePanels(); setActive(pane, true); });
+    choose.addEventListener("click", () => { closeMobilePanels(); revealMobileSessions(); setActive(pane, true); mobilePanelsButton.focus({ preventScroll: true }); });
     row.append(choose);
     const identity = document.createElement("small");
     identity.className = "mobile-panel-identity";
@@ -6689,6 +6741,11 @@ function renderMobilePanels() {
     close.addEventListener("click", () => { closePane(pane); renderMobilePanels(); });
     row.append(close);
     mobilePanelsList.append(row);
+  }
+  if (focusedRow >= 0 && mobilePanelsSheet.open) {
+    const row = mobilePanelsList.children[Math.min(focusedRow, mobilePanelsList.children.length - 1)];
+    const target = row?.querySelector("button") || $("#mobile-panels-sheet [value=cancel]");
+    target.focus();
   }
 }
 
@@ -6711,13 +6768,18 @@ mobileActionsSheet.addEventListener("click", (e) => {
 mobilePanelsSheet.addEventListener("cancel", (e) => { e.preventDefault(); closeMobilePanels(); });
 mobilePanelsSheet.addEventListener("click", (e) => { if (e.target === mobilePanelsSheet) closeMobilePanels(); });
 $("#mobile-panels-sheet [value=cancel]").addEventListener("click", closeMobilePanels);
-mobilePanelsButton.addEventListener("click", () => { renderMobilePanels(); mobilePanelsSheet.showModal(); syncMobileChrome(); });
+function openMobilePanels() {
+  closeMobileSessions(false);
+  renderMobilePanels(); mobilePanelsSheet.showModal(); syncMobileChrome();
+}
+mobilePanelsButton.addEventListener("click", openMobilePanels);
 mobileActionsSheet.addEventListener("click", (e) => {
   const target = e.target.closest("[data-mobile-action]");
   if (!target) return;
   const piTarget = mobilePiScrollTarget;
   mobileActionsHandoff = true;
   closeMobileActions();
+  closeMobileSessions();
   if (target.dataset.mobileAction === "pi-scroll") {
     if (piTarget) restorePiFullscreenScroll(piTarget.id, piTarget.created);
     return;
@@ -6729,7 +6791,24 @@ mobileActionsSheet.addEventListener("click", (e) => {
   $("#" + target.dataset.mobileAction).click();
 });
 $("#mobile-actions-sheet [value=cancel]").addEventListener("click", closeMobileActions);
-menuButton.addEventListener("click", () => document.body.classList.toggle("drawer"));
+menuButton.addEventListener("click", () => {
+  if (document.body.classList.contains("drawer") && !projecting) closeMobileSessions();
+  else openMobileSessions();
+});
+projectsMenuButton.addEventListener("click", () => {
+  if (!narrow() || !projecting) return;
+  if (document.body.classList.contains("drawer")) return closeMobileSessions();
+  mobileDrawerReturn = projectsMenuButton;
+  document.body.classList.add("drawer");
+  syncMobileChrome();
+  $("#btn-close-sessions").focus({ preventScroll: true });
+});
+$("#btn-close-sessions").addEventListener("click", () => closeMobileSessions());
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && narrow() && document.body.classList.contains("drawer") && !document.querySelector("dialog[open]")) {
+    event.preventDefault(); event.stopImmediatePropagation(); closeMobileSessions();
+  }
+});
 mobileActionsButton.addEventListener("click", () => {
   if (!narrow()) return;
   syncMobileRawScrollAction();
@@ -6744,49 +6823,53 @@ mobileActionsButton.addEventListener("click", () => {
 });
 syncMobileChrome();
 
-// Narrow edge navigation owns an action only after deliberate horizontal intent.
+// Commit edge navigation on release; invalidation is sticky until all contacts end.
 {
   let gesture = null;
   const pointers = new Set();
-  const excluded = target => target.closest('input,textarea,select,button,a,[contenteditable],dialog,.project-followup,.project-followup-chart,#keys,#line,.gutter,.pane-resize,.p-actions');
+  const excluded = target => target.closest('input,textarea,select,button,a,[contenteditable],iframe,dialog,.project-followup,.project-followup-chart,#keys,#line,.gutter,.pane-resize,.p-actions');
+  const selected = () => String(getSelection() ?? '') || active?.term?.hasSelection();
   const reset = () => { gesture = null; };
   document.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'touch') return;
     pointers.add(event.pointerId);
-    if (!narrow() || pointers.size !== 1 || !event.isPrimary || event.button !== 0 || excluded(event.target)) { reset(); return; }
+    if (!narrow() || pointers.size !== 1 || !event.isPrimary || excluded(event.target) || selected()) { reset(); return; }
     const open = document.body.classList.contains('drawer');
-    const edge = event.clientX < 40 ? 'sessions' : event.clientX > innerWidth - 40 ? 'projects' : null;
+    const edge = event.clientX < 40 ? 'sessions' : event.clientX > innerWidth - 40 ? 'panes' : null;
     if (!edge && !(open && event.target.closest('#side'))) return;
-    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), edge, open, mode: projecting };
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), edge, open };
   }, { capture: true });
-  document.addEventListener('pointermove', event => {
-    const start = gesture; if (!start || start.id !== event.pointerId) return;
+  const displacement = event => {
+    const start = gesture;
+    if (!start || start.id !== event.pointerId) return null;
     const dx = event.clientX - start.x, dy = event.clientY - start.y;
-    if (!narrow() || pointers.size !== 1 || performance.now() - start.at >= 500 || Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) || String(getSelection() ?? '')) { reset(); return; }
-    if (Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+    if (!narrow() || pointers.size !== 1 || performance.now() - start.at > 500
+        || Math.abs(dy) > 12 && Math.abs(dx) < 2 * Math.abs(dy) || selected()) { reset(); return null; }
+    return { start, dx, dy };
+  };
+  document.addEventListener('pointermove', displacement, { capture: true });
+  document.addEventListener('pointerup', event => {
+    const motion = displacement(event);
+    pointers.delete(event.pointerId);
     reset();
-    const wantsSessions = start.edge === 'sessions' && dx > 0;
-    const wantsProjects = start.edge === 'projects' && dx < 0;
+    if (!motion) return;
+    const { start, dx, dy } = motion;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy)) return;
     if (start.open) {
-      if (start.mode ? dx > 0 : dx < 0) document.body.classList.remove('drawer');
-      return;
-    }
-    if (!wantsSessions && !wantsProjects) return;
-    if (event.cancelable) event.preventDefault();
-    event.stopPropagation();
-    if (wantsProjects && !projecting) setProjects(true);
-    if (wantsSessions && projecting) setProjects(false);
-    document.body.classList.add('drawer');
-  }, { capture: true, passive: false });
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) document.addEventListener(name, event => { pointers.delete(event.pointerId); reset(); }, { capture: true });
+      if (dx < 0) closeMobileSessions();
+    } else if (start.edge === 'sessions' && dx > 0) openMobileSessions();
+    else if (start.edge === 'panes' && dx < 0) openMobilePanels();
+  }, { capture: true });
+  for (const name of ['pointercancel', 'lostpointercapture']) document.addEventListener(name, event => { pointers.delete(event.pointerId); reset(); }, { capture: true });
   let drawerWidth = innerWidth;
   window.addEventListener('resize', () => {
     reset();
-    if (MeshPaneActions.drawerClosesOnResize(drawerWidth, innerWidth)) document.body.classList.remove('drawer');
+    if (MeshPaneActions.drawerClosesOnResize(drawerWidth, innerWidth)) closeMobileSessions(false);
     drawerWidth = innerWidth;
   });
 }
 $("#main").addEventListener("click", (e) => {
-  if (document.body.classList.contains("drawer") && !e.target.closest("#btn-menu")) document.body.classList.remove("drawer");
+  if (document.body.classList.contains("drawer") && !e.target.closest("#btn-menu, #btn-projects-menu, dialog")) closeMobileSessions();
 });
 
 // ---------------------------------------------------------------- history
@@ -7441,8 +7524,6 @@ function setProjects(on) {
   $("#btn-new").disabled = on;
   $("#btn-new").title = t(on ? "projectWorkspace.new" : "side.newTitle");
   $("#bar-hint").textContent = t(on ? "projectWorkspace.intro" : "bar.hint");
-  $("#btn-menu").setAttribute("data-i18n", on ? "projects.title" : "bar.sessions");
-  $("#btn-menu").textContent = t(on ? "projects.title" : "bar.sessions");
   if (on) {
     document.body.classList.remove("drawer");
     $("#projects-return").focus();

@@ -8,6 +8,7 @@
 // Free MESH_PORT, temporary home and MESH_CONF_DIR, WL_HOME in a temporary directory; never a real tracker.
 // Needs MESH_CHROMIUM, MESH_WORK_READ_CMD / MESH_WORK_WRITE_CMD (default: the dune build outputs) and
 // MESH_PTYHOST_CMD; skipped without a Chromium or the programs. MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -74,7 +75,7 @@ async function openTimeline(locale: string, width: number, theme: string): Promi
   await page.waitForSelector('#btn-projects', { state: 'attached' });
   await page.waitForFunction('typeof meshContext !== "undefined" && meshContext !== null');
   if (width <= 600) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-projects"]').click();
   } else {
     await page.locator('#btn-projects').click();

@@ -13,6 +13,7 @@
 // Needs MESH_CHROMIUM, MESH_PTYHOST_CMD, MESH_PYTHON and built work-read and work-write (MESH_WORK_READ_CMD and
 // MESH_WORK_WRITE_CMD, default the dune build outputs); skipped without them (MESH_REQUIRE_BROWSER=1 and
 // MESH_REQUIRE_WORK_READ=1 make that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -261,7 +262,7 @@ describe('the sheets opened from the entry screen', { skip }, () => {
     fs.appendFileSync(events, [...others, asked('2026-11-08T10:11:00Z', id, id)].map(item => JSON.stringify(item)).join('\n') + '\n');
     const page = await signIn(width);
     if (width < 600) {
-      await page.locator('#btn-mobile-actions').click();
+      await openMobileActions(page);
       await page.locator('[data-mobile-action="btn-projects"]').click();
       await page.locator('.work-entry-questions h2 .work-count').waitFor();
     } else await toEntry(page);

@@ -67,13 +67,17 @@ describe('OpenCode resume', () => {
 describe('OpenCode integration data', () => {
   test('the typed launch line sets the configuration through env (csh and tcsh reject VAR=value command)', () => {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-resume-'));
-    fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 1.18.35\n', {mode: 0o755});
-    const line = python(`
+    try {
+      fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\necho 1.18.35\n', {mode: 0o755});
+      // OpenCode's per-user install directories are searched before PATH.
+      const line = python(`
 import asyncio, json, server
-print(json.dumps(asyncio.run(server._opencode_command("opencode --session ses_x"))[0]))`, {PATH: `${bin}:/usr/bin:/bin`}) as string;
-    fs.rmSync(bin, {recursive: true, force: true});
-    assert.match(line, /^env OPENCODE_CONFIG_CONTENT='\{.*\}' \S*opencode --session ses_x$/);
-    assert.ok(!/MESH_SESSION_TOKEN|ms1\./.test(line), 'the line is on the screen and in the history: no secret in it');
+print(json.dumps(asyncio.run(server._opencode_command("opencode --session ses_x"))[0]))`, {PATH: `${bin}:/usr/bin:/bin`, HOME: bin}) as string;
+      assert.match(line, /^env OPENCODE_CONFIG_CONTENT='\{.*\}' \S*opencode --session ses_x$/);
+      assert.ok(!/MESH_SESSION_TOKEN|ms1\./.test(line), 'the line is on the screen and in the history: no secret in it');
+    } finally {
+      fs.rmSync(bin, {recursive: true, force: true});
+    }
   });
 
   test('the capability row: board, history and resume supported, bare launch vector', () => {

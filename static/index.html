@@ -27,6 +27,7 @@
       <div class="brand"><svg class="brand-logo" viewBox="0 0 240 130" fill="none" aria-hidden="true" focusable="false"><defs><mask id="smui-mask-left"><rect x="0" y="0" width="240" height="130" fill="white"/><line x1="100" y1="59" x2="145" y2="104" stroke="black" stroke-width="21" stroke-linecap="butt"/></mask><mask id="smui-mask-right"><rect x="0" y="0" width="240" height="130" fill="white"/><line x1="95" y1="26" x2="140" y2="71" stroke="black" stroke-width="21" stroke-linecap="butt"/></mask></defs><polygon points="24,42 40,26 95,26 134,65 95,104 40,104 24,88" stroke="#1CE838" stroke-width="11" stroke-linejoin="round" mask="url(#smui-mask-left)"/><polygon points="145,26 200,26 216,42 216,88 200,104 145,104 106,65" stroke="currentColor" stroke-width="11" stroke-linejoin="round" mask="url(#smui-mask-right)"/><polyline points="52,48 69,65 52,82" stroke="#1CE838" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><polyline points="169,48 186,65 169,82" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg> session mesh</div>
       <button id="btn-new" class="btn primary" title="New session (n)" data-i18n-title="side.newTitle" data-i18n="side.new">+ New</button>
     </header>
+    <div class="mobile-drawer-controls"><button id="btn-mobile-actions" class="btn ghost" aria-controls="mobile-actions-sheet" aria-expanded="false" data-i18n="mobile.actions">Actions</button><button id="btn-close-sessions" class="btn ghost" type="button" data-i18n="common.close" data-i18n-aria-label="mobile.closeSessions" aria-label="Close Sessions">Close</button></div>
     <nav class="main-modes" aria-label="Main workspace" data-i18n-aria-label="projectWorkspace.modes">
       <button id="btn-sessions" aria-label="Sessions mode" data-i18n-aria-label="projectWorkspace.sessionsMode" type="button" class="btn on" aria-pressed="true" data-i18n="bar.sessions">Sessions</button>
       <button id="btn-projects" aria-label="Projects mode" data-i18n-aria-label="projectWorkspace.projectsMode" type="button" class="btn" aria-pressed="false" title="Projects" data-i18n-title="projects.title"><span data-i18n="projects.title">Projects</span><span class="projects-question-badge" aria-hidden="true" hidden></span></button>
@@ -64,8 +65,8 @@
   <div id="side-grip" class="grip" title="Drag to widen" data-i18n-title="side.grip"></div>
 
   <main id="main">
+    <nav class="mobile-navigation" aria-label="Mobile navigation" data-i18n-aria-label="mobile.navigation"><button id="btn-menu" class="btn" aria-controls="side" aria-expanded="false" data-i18n="bar.sessions">Sessions</button><button id="btn-mobile-panels" class="btn ghost" aria-label="Open panes" aria-controls="mobile-panels-sheet" aria-expanded="false" title="Choose a pane; the session goes on" data-i18n-aria-label="mobile.panelsAria" data-i18n-title="mobile.panelsTitle" data-i18n="mobile.panels">Panes</button></nav>
     <div class="bar">
-      <button id="btn-menu" class="btn" aria-controls="side" aria-expanded="false" data-i18n="bar.sessions">Sessions</button>
       <div class="bar-title mute" id="bar-hint" data-i18n="bar.hint">Click a session to open it in the active pane</div>
       <div class="bar-actions">
         <button id="btn-font-down" class="btn ghost" title="Smaller font" data-i18n-title="bar.fontDown">A−</button>
@@ -78,8 +79,6 @@
         <button id="btn-accounts-retry" type="button" class="btn ghost" hidden data-i18n="backendAccounts.retryDiscovery"></button>
         <button id="btn-management" class="btn ghost" title="Read-only local inventory of the sessions (Esc to go back)" data-i18n-title="bar.managementTitle" data-i18n="bar.management">Management</button>
       </div>
-      <button id="btn-mobile-panels" class="btn ghost" aria-label="Open panes" aria-controls="mobile-panels-sheet" aria-expanded="false" title="Choose a pane; the session goes on" data-i18n-aria-label="mobile.panelsAria" data-i18n-title="mobile.panelsTitle" data-i18n="mobile.panels">Panes</button>
-      <button id="btn-mobile-actions" class="btn ghost" aria-controls="mobile-actions-sheet" aria-expanded="false" data-i18n="mobile.actions">Actions</button>
     </div>
 
     <dialog id="mobile-actions-sheet" aria-labelledby="mobile-actions-title">
@@ -138,7 +137,7 @@
 
     <section id="projects" hidden aria-labelledby="projects-title">
       <header class="projects-head"><h1 id="projects-title" data-i18n="projects.title">Projects</h1>
-        <div class="projects-head-actions"><button id="projects-view-switch" class="btn" type="button" data-i18n="work.oldView">Old view</button>
+        <div class="projects-head-actions"><button id="btn-projects-menu" class="btn narrow-only" type="button" aria-controls="side" aria-expanded="false" data-i18n="mobile.projectNavigation">Project navigation</button><button id="projects-view-switch" class="btn" type="button" data-i18n="work.oldView">Old view</button>
         <button id="projects-return" class="btn" type="button" data-i18n="projects.return">Back to Sessions</button></div></header>
       <p id="projects-fallback-notice" class="work-mute" role="status" hidden data-i18n="work.fallbackNotice">The tracker reader is not installed here, so the old view is shown.</p>
       <p id="projects-module-status" role="status"></p>

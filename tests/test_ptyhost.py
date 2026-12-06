@@ -166,8 +166,10 @@ async def test_notify_if_separates_paste_burst_from_submit(daemon, agent):
     [session] = await daemon.request({"op": "list"})
     reader, _writer = await daemon.attach(session["name"])
     fixture = Path(__file__).parent / "fixtures" / "wake_editor.py"
-    command = "exec -a {} {} {}".format(
-        shlex.quote(agent), shlex.quote(sys.executable), shlex.quote(str(fixture)))
+    # Relocatable Python needs its library prefix when exec -a replaces argv[0].
+    command = "PYTHONHOME={} exec -a {} {} {}".format(
+        shlex.quote(sys.base_prefix), shlex.quote(agent),
+        shlex.quote(sys.executable), shlex.quote(str(fixture)))
     assert await daemon.request({
         "op": "start_if", "name": session["name"], "created": session["created"],
         "command": command,

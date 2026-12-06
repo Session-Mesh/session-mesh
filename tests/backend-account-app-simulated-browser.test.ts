@@ -11,6 +11,7 @@
 // MESH_BACKEND_ACCOUNT_HELPER explicitly selects a built mesh-profile (never MESH_PROFILE_CMD).
 // Without that artifact/Chromium this qualification skips; MESH_REQUIRE_BACKEND_ACCOUNT_APP=1
 // makes missing prerequisites a failure. MESH_REQUIRE_BROWSER=1 independently requires Chromium.
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
 import {spawn, type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
@@ -278,7 +279,7 @@ async function status(page: Page, lang: string, phase: string) {
 }
 async function open(page: Page, lang = 'en', width = 1440) {
   if (width === 390) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page);
     await page.locator('[data-mobile-action="btn-accounts"]').click();
     assert.equal(await page.locator('#mobile-actions-sheet').evaluate((node: HTMLDialogElement) => node.open), false);
   } else await page.locator('#btn-accounts').click();
@@ -334,7 +335,7 @@ test('running app: EN/FR desktop/mobile navigation, explicit four-backend Ask ex
       assert.deepEqual((await lab.native('consent.get')).data?.pairs, []);
       assert.equal((await lab.native('consent.get')).data?.global, 'ask');
       await control(page, 'close').click();
-      assert.equal(await page.locator(width === 390 ? '#btn-mobile-actions' : '#btn-accounts').evaluate(el => el === document.activeElement), true);
+      assert.equal(await page.locator(width === 390 ? '#btn-menu' : '#btn-accounts').evaluate(el => el === document.activeElement), true);
       await context.close();
     }
   });
@@ -367,7 +368,7 @@ test('running app: malformed/private native-route replies fail closed without di
   await withFixture(async lab => {
     const context = await lab.context('fr', 390), page = await lab.page(context, 'fr');
     lab.fault('profiles.list', 'private');
-    await page.locator('#btn-mobile-actions').click(); await page.locator('[data-mobile-action="btn-accounts"]').click();
+    await openMobileActions(page); await page.locator('[data-mobile-action="btn-accounts"]').click();
     await status(page, 'fr', 'loadError');
     assert.equal(await control(page, 'save-global').count(), 0); assert.equal(lab.posts().length, 0);
     assert.ok(!(await dialog(page).textContent())!.includes(lab.mesh.confDir));

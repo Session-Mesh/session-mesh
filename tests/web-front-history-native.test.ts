@@ -19,7 +19,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import {removeScratch, scratchHome} from './mesh-server-lib.ts';
+import {removeScratch, scratchHome, setFixturePath} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, HOST, http, Side, type Normal} from './web-front-sides-lib.ts';
 import {sleep} from './web-front-lib.ts';
@@ -126,6 +126,7 @@ test('the History routes on the front\'s owners answer as server.py does, on a r
       fakeAgent(bin, 'claude', '2.1.100 (Claude Code)');
       fakeAgent(bin, 'codex', 'codex-cli 0.140.0');
       fakeAgent(bin, 'gemini', '0.9.0');
+      setFixturePath(side.where, `${bin}:${side.where.env.PATH ?? '/usr/bin:/bin'}`);
       fs.mkdirSync(path.join(home, 'work', 'proj'), {recursive: true});
       fs.mkdirSync(path.join(home, 'other'), {recursive: true});
       const outside = path.join(scratch, 'outside');
