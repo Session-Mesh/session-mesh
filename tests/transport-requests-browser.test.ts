@@ -19,7 +19,8 @@
 //     request in flight and is called last;
 //   - nothing the listing, the sessions or the documents give is kept in this browser (localStorage,
 //     sessionStorage, IndexedDB, caches) or in the URL and its history; pins use the start's storagePrefix
-//     and keep only {agent, id}, their labels shown from the listing and the History in the page's memory;
+//     and keep only {agent, id}, their labels shown from the listing and the History in the page's memory,
+//     a guessed mark from the live session's guessed id;
 //   - a Projects text link to the page's own origin stays text when documents are unsupported;
 //   - the adapter's capabilities are read once, a getter adapter included: changing them after start opens nothing from the page's
 //     origin; dispose() is still called when an earlier step of the disposal throws, or when onUnavailable
@@ -160,6 +161,8 @@ declare function setProjects(on: boolean): void;
 declare function setLegacyProjects(on: boolean, temporary?: boolean): void;
 declare function setFlow(on: boolean): Promise<void>;
 declare function documentsSupported(): boolean;
+declare function histCardHtml(d: Record<string, unknown>, live: unknown): string;
+declare function liveOf(sid: string, agent?: string | null): unknown;
 declare function pushSupported(): boolean;
 declare function togglePin(agent: string, id: string, label: string): void;
 declare function renameSession(id: string, el: Element): void;
@@ -649,6 +652,35 @@ return {routes, documents: 'unsupported'};`);
     assert.equal(page.url(), origin);
     assert.ok(!reached.slice(from).includes('/login'));
     assertNoBypass(from);
+    await page.context().close();
+  });
+
+  test('a pin is shown as guessed when its live session has a guessed id, a pin read from storage included', {timeout: 30_000}, async () => {
+    const from = reached.length;
+    const {page, errors} = await open(LAYOUTS[0], `
+routes['/api/sessions'] = () => json({...listing(), mesh: [
+  {id: 'guess', name: 'guess', kind: 'mesh', created: 1300, cwd: '/tmp/g', pid: 8, label: 'guess',
+    agent: {type: 'claude', session_id: 'guessconv-0001', status: 'idle', identity_source: 'history_cwd'}},
+  {id: 'sure', name: 'sure', kind: 'mesh', created: 1400, cwd: '/tmp/s', pid: 9, label: 'sure',
+    agent: {type: 'claude', session_id: 'sureconv-0001', status: 'idle'}},
+]});
+localStorage.setItem('adapter.pinnedSessions', JSON.stringify([{agent: 'claude', id: 'guessconv-0001', guessed: true},
+  {agent: 'claude', id: 'sureconv-0001'}]));
+return {routes};`);
+    assert.equal(await page.evaluate(() => startOutcome), 'started');
+    await page.waitForFunction(() => find('guess') && find('sure'));
+    // The stored mark is dropped at the first read; the listing still says the id is guessed.
+    assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')),
+      JSON.stringify([{agent: 'claude', id: 'guessconv-0001'}, {agent: 'claude', id: 'sureconv-0001'}]));
+    const warning = en['history.card.pinGuessed'];
+    const cards = await page.evaluate(() => ['guessconv-0001', 'sureconv-0001'].map(id => {
+      const d = {agent: 'claude', id, cwd: '/tmp', updated: 1, started: 1, tin: 0, tcr: 0, tcw: 0, tout: 0, n_user: 0, n_assistant: 0};
+      return histCardHtml(d, liveOf(id, 'claude'));
+    }));
+    assert.ok(cards[0].includes(warning), 'the History card of the guessed pin warns');
+    assert.ok(!cards[1].includes(warning), 'a pin whose id the agent reported does not');
+    assertNoBypass(from);
+    assert.deepEqual(errors, []);
     await page.context().close();
   });
 
