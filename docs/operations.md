@@ -2575,7 +2575,7 @@ refused, with the floors named: install from a clone there.
 | File | Content |
 |---|---|
 | `install.sh` | the installer of that release, with the release tag and the SHA-256 of every other file written into it |
-| `mesh-<platform>.tar.gz` | the bundle of a platform: the code of the tagged commit, its own CPython and Node runtimes with the locked Python dependencies, and the native programs `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write` and `mesh-web`; `mesh-macos-arm64.tar.gz` only when its build passed (the release notes say whether it is there) |
+| `mesh-<platform>.tar.gz` | the bundle of a platform: the code of the tagged commit, its own CPython and Node runtimes with the locked Python dependencies, and the native programs `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-web`, `mesh-attach`, `mesh-event` and `mesh-rename`; `mesh-macos-arm64.tar.gz` only when its build passed (the release notes say whether it is there) |
 | `<program>-<platform>` | each of the fifteen native programs alone, for `linux-x86_64`, `linux-aarch64` and `macos-arm64` |
 | `session-mesh-<tag>.tar.gz` | the code of the tagged commit (`git archive`), which the native programs run with |
 | `SHA256SUMS` | the SHA-256 of every file above, `install.sh` included |
