@@ -4598,9 +4598,9 @@ $("#keys").addEventListener("click", (e) => {
 //
 // Under another transport adapter than the local one, a stored pin is {agent, id} only: its label (a
 // session's name or a conversation's title) and its guessed mark come from the listing. The label shown is
-// the live session's or the History entry's in the page's memory, else the id; the guessed mark is kept in
-// the page's memory. A pin stored with more is read and rewritten as {agent, id}; locally, a pin stored
-// without a label is shown with its id.
+// the live session's or the History entry's in the page's memory, else the id; the pin is guessed when the
+// live session running it has a guessed id, or when it was pinned as guessed in this page. A pin stored with
+// more is read and rewritten as {agent, id}; locally, a pin stored without a label is shown with its id.
 const PIN_HISTORY_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
 const PIN_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/;
 function validPin(p) {
@@ -4643,7 +4643,8 @@ function pinLabel(p) {
   const d = hist.by.get(`h:${p.agent}:${p.id}`);
   return d ? String(histTitle(MeshHistoryState.decorate(d, hist.names))) : p.id;   // as its History card names it
 }
-const pinGuessed = (p) => persistsInBrowser() ? p.guessed === true : pinsGuessed.has(`${p.agent}:${p.id}`);
+const pinGuessed = (p) => persistsInBrowser() ? p.guessed === true
+  : pinsGuessed.has(`${p.agent}:${p.id}`) || liveOf(p.id, p.agent)?.agent?.identity_source === "history_cwd";
 function isPinned(agent, id) { return pinnedSessions().some(p => p.agent === agent && p.id === id); }
 function togglePin(agent, id, label, guessed = false) {
   if (localActionUnavailable()) return;
@@ -10517,7 +10518,7 @@ async function bootMesh() {
 //   life; the default is the local adapter. A transport that is not usable is never replaced by
 //   another: the page shows that it is unavailable and makes no request.
 // - storagePrefix: the namespace of this browser's saved state ("mesh" by default).
-// - unauthenticated: called when the mesh answers 401; the local mesh's default leaves for /login,
+// - unauthenticated: called when the mesh answers 401, or null for none; the local mesh's default leaves for /login,
 //   another transport's default does nothing.
 // Resolves to {refresh, dispose} once the first listing is in; rejects with TransportUnavailableError
 // when the transport's onUnavailable or open() fails (what it threw is the error's cause).
@@ -10529,7 +10530,8 @@ function start(options = {}) {
   const transport = local ? localTransport : MeshPaneActions.transport.checkTransport(options.transport);
   const storagePrefix = options.storagePrefix ?? "mesh";
   if (typeof storagePrefix !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(storagePrefix)) throw new TypeError("start-options:storagePrefix");
-  const unauthenticated = options.unauthenticated ?? (local ? leaveForLogin : null);
+  // an explicit null keeps the hook off, the local mesh's included
+  const unauthenticated = options.unauthenticated === undefined ? (local ? leaveForLogin : null) : options.unauthenticated;
   if (unauthenticated !== null && typeof unauthenticated !== "function") throw new TypeError("start-options:unauthenticated");
   const started = startMesh({ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated });
   // the first page load after an update moves this browser's recent folders, before any sign-in page can drop them

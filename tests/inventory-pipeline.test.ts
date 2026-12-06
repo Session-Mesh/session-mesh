@@ -191,3 +191,29 @@ describe('inventory pipeline', () => {
     context.inventoryPoller.stop();
   });
 });
+
+// The 401 hook MeshUI.start passes on: the local default only when the option is absent, an explicit
+// null (no hook) kept, the local mesh's included.
+describe('start options: the unauthenticated hook', () => {
+  function startWith(options: Record<string, unknown>): unknown {
+    const given: Record<string, unknown>[] = [];
+    const localTransport = {local: true};
+    const context = vm.createContext({
+      localTransport, loadLocalInventory: () => {}, leaveForLogin: () => {}, moveRecentFoldersToRunner: () => {},
+      MeshPaneActions: {transport: {checkTransport: (transport: unknown) => transport}},
+      startMesh: (args: Record<string, unknown>) => { given.push(args); return Promise.resolve(); },
+    });
+    vm.runInContext(region('const START_OPTIONS =', 'function startLocalMesh('), context);
+    context.start(options);
+    assert.equal(given.length, 1);
+    return given[0].unauthenticated === context.leaveForLogin ? 'leaveForLogin' : given[0].unauthenticated;
+  }
+  test('absent: the local mesh leaves for /login, another transport has none', () => {
+    assert.equal(startWith({}), 'leaveForLogin');
+    assert.equal(startWith({transport: {}, storagePrefix: 'remote'}), null);
+  });
+  test('an explicit null keeps the hook off, locally too', () => {
+    assert.equal(startWith({unauthenticated: null}), null);
+    assert.equal(startWith({transport: {}, storagePrefix: 'remote', unauthenticated: null}), null);
+  });
+});
