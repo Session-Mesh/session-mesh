@@ -612,9 +612,9 @@ available for launchd agents only, not for boot-time daemons (`--at-boot`).
 
 **Off by default.** The local session extension lets a program of your user on this machine (a
 test client, another terminal viewer) pair with the mesh once you approve it, then list the
-sessions you grant it ([contract](local-extension.md)). It is served by `mesh-web` only, so it
-needs pair mode. To turn it on, set `MESH_LOCAL_EXTENSION=1` in the front's environment and
-restart it:
+sessions you grant it and read their output ([contract](local-extension.md)). It is served by
+`mesh-web` only, so it needs pair mode. To turn it on, set `MESH_LOCAL_EXTENSION=1` in the
+front's environment and restart it:
 
 ```sh
 systemctl --user edit session-mesh-web    # add under [Service]: Environment=MESH_LOCAL_EXTENSION=1

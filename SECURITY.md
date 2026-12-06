@@ -472,8 +472,8 @@ restart the web server ([procedure](docs/operations.md#logging-out-devices-and-r
 The local session extension, off unless `MESH_LOCAL_EXTENSION=1`
 ([contract](docs/local-extension.md), [operations](docs/operations.md#the-local-session-extension)),
 adds a Unix socket where a program pairs with your approval and then lists the session
-incarnations you grant it. It limits what a **paired client asks through this interface**, nothing
-more:
+incarnations you grant it and reads their output. It limits what a **paired client asks through
+this interface**, nothing more:
 
 - The socket is mode `0600` in the runtime directory, and the server reads the peer's user id from
   the kernel and closes a connection from any other user, or one whose user id it cannot read.
@@ -490,6 +490,10 @@ more:
   one. The terminal's history from before the grant is a right of its own (`replay`), never given
   by the right to read live output. No operation writes to a terminal, resizes it or acts on a
   session.
+- Output is read through the PTY host's read-only `observe` operation, on the socket `attach`
+  already serves to the same user. The grant is checked again right before each chunk is sent:
+  a revocation, an unpairing or a logout of every device ends the client's streams before it is
+  acknowledged, and nothing the session prints after that reaches the client.
 - Revocations are written to disk before they are acknowledged and hold after a restart. A
   `local-clients.json` that is not a `0600` file of your user, or does not parse, is set aside and
   the web server starts with no paired client.

@@ -23,6 +23,7 @@ module Bounds = struct
   let stream_queue_bytes = 1024 * 1024
   let connection_queue_bytes = 4 * 1024 * 1024
   let writer_stall_seconds = 10.
+  let stop_drain_seconds = 3.
   let hello_seconds = 5.
   let clients = 16
   let grants_per_client = 64

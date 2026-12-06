@@ -776,7 +776,10 @@ let run ?(extra_native : extra_native option)
           Eio.Condition.loop_no_mutex stopping (fun () ->
               if Atomic.get stop_requested then Some () else None);
           Front_terminal.revoke_all terminals Term_session.Restart;
-          Option.iter Lx_server.stop local_extension;
+          (* the local extension's last frames (at most 3 s) are written
+             while the rest stops: the whole stays within the 10 s bound
+             below, plus the 0.5 s for the close frames *)
+          Eio.Fiber.both (fun () -> Option.iter Lx_server.stop local_extension) @@ fun () ->
           Option.iter Mail_wake.shutdown !wake;
           Option.iter Front_state.shutdown !hub;
           Front_config.shutdown config_hub;
