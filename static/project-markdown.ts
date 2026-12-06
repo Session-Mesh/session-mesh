@@ -14,6 +14,9 @@ export async function markdownLibraries(doc: Document): Promise<MarkdownWindow> 
     pending = (async () => {
       const win = doc.defaultView as MarkdownWindow | null;
       if (!win) throw Error('Document unavailable');
+      // The page's transport adapter declared documents unsupported (static/app.js, startMesh): the
+      // libraries would be loaded from the page's origin, outside the adapter. Callers show the text.
+      if (doc.documentElement.dataset.meshDocuments === 'unsupported') throw Error('Markdown unavailable');
       for (const [name, file] of [['marked', 'marked.min.js'], ['DOMPurify', 'purify.min.js']] as const) {
         if (win[name]) continue;
         await new Promise<void>((resolve, reject) => {

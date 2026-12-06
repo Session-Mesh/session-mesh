@@ -54,6 +54,9 @@ const localTransport = Object.freeze({
 // this page's origin instead: terminals, and documents when the adapter declares them unsupported.
 const terminalsSupported = () => meshContext?.transport === localTransport;
 const documentsSupported = () => meshContext?.transport.capabilities.documents === "same-origin";
+// The listing is cached in this browser (knownSessions, shown before the first answer) only for the local
+// mesh: under another adapter the sessions it lists stay in the page's memory and are never written.
+const listingCacheAllowed = () => meshContext?.transport === localTransport;
 // What the start options give for a 401: the local mesh leaves for its sign-in page.
 function signedOut() {
   try { meshContext?.unauthenticated?.(); } catch (error) { console.error("session-mesh: unauthenticated hook", error); }
@@ -4567,6 +4570,9 @@ function pinIdentity(s) {
   return typeof id === "string" && PIN_HISTORY_AGENTS.includes(a.type) && PIN_ID.test(id)
     ? { agent: a.type, id, guessed: a.identity_source === "history_cwd" } : null;
 }
+// Pins are the owner's own choices, kept like the layout under the start's storagePrefix ("mesh" locally). Written
+// by hand, not with store.set, so that a refused write can be reported.
+const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
 function pinnedSessions() {
   const value = store.get("pinnedSessions", []);
   if (!Array.isArray(value)) return [];
@@ -4581,7 +4587,7 @@ function togglePin(agent, id, label, guessed = false) {
   const pin = { agent, id, label: String(label || id).slice(0, 256), ...(guessed ? { guessed: true } : {}) };
   if (!exists && !validPin(pin)) return;   // never store what a pin could not reopen
   const next = exists ? pins.filter(p => p.agent !== agent || p.id !== id) : [pin, ...pins];
-  try { localStorage.setItem("mesh.pinnedSessions", JSON.stringify(next)); }
+  try { localStorage.setItem(pinsKey(), JSON.stringify(next)); }
   catch { flash(t("pins.storageUnavailable")); return; }
   // An explicit pin change must update the sidebar even when its item retains
   // keyboard focus; passive refreshes normally defer while an item is focused.
@@ -4591,7 +4597,7 @@ function togglePin(agent, id, label, guessed = false) {
   for (const pane of panes) if (pane.hist?.d) pane.renderHist();
   flash(exists ? t("pins.unpinned") : t("pins.pinned"));
 }
-window.addEventListener("storage", e => { if (e.key === "mesh.pinnedSessions") renderLists(); });
+window.addEventListener("storage", e => { if (meshContext && e.key === pinsKey()) renderLists(); });
 
 function pinnedHtml(query) {
   const pins = pinnedSessions().filter(p => !query || `${p.label} ${p.agent} ${p.id}`.toLowerCase().includes(query));
@@ -5115,7 +5121,7 @@ function renameSession(id, el) {
     const pin = pins.find(p => p.agent === agent && p.id === sid);
     if (!pin) return;
     pin.label = String(result.sessions?.[id]?.label || s.name || sid).slice(0, 256);
-    try { localStorage.setItem("mesh.pinnedSessions", JSON.stringify(pins)); }
+    try { localStorage.setItem(pinsKey(), JSON.stringify(pins)); }
     catch { flash(t("pins.renameLabelStale")); }
   }));
 }
@@ -5736,7 +5742,7 @@ $("#update-bar").addEventListener("click", requestReload);
 function showUpdateNotice(update) {
   let store = null;
   try { store = window.localStorage; } catch {}
-  try { MeshUpdateNotice.render($("#update-notice"), update, t, store, MeshI18n.locale(), requestLocal); } catch {}
+  try { MeshUpdateNotice.render($("#update-notice"), update, t, store, MeshI18n.locale(), requestLocal, documentsSupported()); } catch {}
 }
 document.addEventListener("input", () => queueMicrotask(renderReloadStatus), { capture: true });
 $("#btn-reload").addEventListener("click", requestReload);
@@ -6155,7 +6161,7 @@ let knownForgotten = false;
 const SIGNED_OUT_KEY = "signedOutAt";   // set by a sign-out in any tab of this browser
 function rememberKnownSessions(listing) {
   const known = Progress.knownFrom(listing);
-  if (!known || knownForgotten || !Progress.mayRemember(store.get(SIGNED_OUT_KEY, null), pageStartedAt * 1000)) return;
+  if (!known || knownForgotten || !listingCacheAllowed() || !Progress.mayRemember(store.get(SIGNED_OUT_KEY, null), pageStartedAt * 1000)) return;
   const text = JSON.stringify(known);
   if (text === knownWritten) return;
   knownWritten = text;
@@ -7357,7 +7363,7 @@ async function loadWorkView() {
     const module = await importWorkModule();
     if (!projecting || issue !== workGeneration || legacyProjects() || !localMeshEffectsAllowed()) return;
     workController ||= module.mountWorkView({ root: $("#work-root"), rail: $("#work-rail"), onRailChoice: closeDrawerAfterChoice,
-      request: requestLocal, translate: t,
+      request: requestLocal, translate: t, documents: meshContext.transport.capabilities.documents,
       onLegacy: () => setLegacyProjects(true, true),
       onOpenQuestions: (count) => showOpenQuestions(count, module.counterText(count)) });
     const target = pendingWorkTarget ?? undefined;
@@ -10275,7 +10281,7 @@ function layoutSessionNames() {
     .filter((id) => typeof id === "string" && id && !isAdjacentPane(id) && !isHist(id) && !/^t\d+$/.test(id));
 }
 function showKnownSessions() {
-  data = Progress.provisionalListing(Progress.readKnown(store.get(KNOWN_KEY, null)), layoutSessionNames());
+  data = Progress.provisionalListing(Progress.readKnown(listingCacheAllowed() ? store.get(KNOWN_KEY, null) : null), layoutSessionNames());
 }
 
 // Returns once the saved panes are restored, with the first listing still on its way: terminals attach
@@ -10524,14 +10530,22 @@ async function startMesh(context) {
   if (meshContext !== null) throw new Error("Mesh already started");
   meshContext = Object.freeze(context);
   const { transport } = meshContext;
-  meshTransportUnsubscribe = transport.onUnavailable(() => transportUnavailable());
+  // The page's Markdown helpers (static/project-markdown.ts, bundled apart) read this: no /viewlib script
+  // is loaded from this page's origin when the adapter declares documents unsupported.
+  if (transport.capabilities.documents !== "same-origin") document.documentElement.dataset.meshDocuments = "unsupported";
+  // Until open() settles, onUnavailable only records the fact: the page is disposed once, after the
+  // unsubscribe handle is held and open() has settled (open() is not called at all when the adapter
+  // reported itself unavailable while subscribing).
+  let settled = false, reported = false;
+  meshTransportUnsubscribe = transport.onUnavailable(() => { if (settled) transportUnavailable(); else reported = true; });
   // No effect before the transport is open; one that cannot open leaves the page unavailable. The
   // local adapter opens at once, so its effects (the English configuration while the catalogs load,
   // for one) are allowed as early as before.
-  let opened = true;
-  try { await transport.open(); } catch { opened = false; }
-  if (!opened) transportUnavailable();
-  else if (!meshTransportUnavailable) meshTransportOpen = true;
+  let opened = !reported;
+  if (opened) try { await transport.open(); } catch { opened = false; }
+  settled = true;
+  if (!opened || reported) transportUnavailable();
+  else meshTransportOpen = true;
   await MeshI18n.ready;
   for (const init of translatedInits.splice(0)) init();
   if (!opened || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
@@ -10564,6 +10578,8 @@ async function startMesh(context) {
   const { firstListing } = await bootMesh();
   if (!meshStopped && localMeshEffectsAllowed() && restoreProjects && !openFromNotification) setProjects(true);
   await firstListing;
+  // Unavailable while the first listing was on its way: the poller stopped, and start() fails.
+  if (meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
   return Object.freeze({
     refresh,
     dispose: disposeLocalPage,
