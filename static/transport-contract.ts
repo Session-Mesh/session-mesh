@@ -41,8 +41,26 @@
 // Limits of v1: documents in frames (web, board and demo panes, /view), new tabs and downloads are
 // loaded by the browser itself, not through `request`. They go to the page's origin under
 // `documents: "same-origin"`; an adapter that cannot serve them declares `documents: "unsupported"`.
-// A later version may add a document mode in which a service worker serves those loads from the
-// adapter. The push service worker (static/sw.js) is local only (`push`). In v1 the transport carries
+// What the browser does for such a load and an adapter cannot provide through `request`: a document
+// rebuilt from a response (a blob: URL or srcdoc) does not get it, and a later mode that rebuilds
+// documents would have to supply each point itself:
+// - the response headers that confine the document: its Content-Security-Policy with its `sandbox`
+//   directive, and `X-Content-Type-Options: nosniff`;
+// - the Sec-Fetch-Dest the browser sets for each load, from which /view chooses between the viewer
+//   page and the file's bytes (see RequestDestination);
+// - relative links and resources (the image or style sheet next to a Markdown or HTML file), which
+//   the browser resolves under the document's capability prefix and loads itself;
+// - the origin checks: the page's `frame-src 'self'` and the frame history and message listeners of
+//   static/app.js, which accept only the page's origin;
+// - a new tab ("open in new tab", Ctrl/Cmd-click on a path) and a download from a document, which the
+//   browser loads from the URL with no script of the page in between.
+// Under "unsupported" the UI shows the message transport.documentsUnsupported (static/i18n) in place of
+// each of these: the web, board and demo panes and the Projects document panel show it and set no frame
+// source, and a new tab, Ctrl/Cmd-click or a reload is refused with it. Requests that describe a
+// document (POST /api/view) still go through `request`. /view itself is unchanged by the mode.
+// A later version may add a document mode in which the UI reads documents through `request` into an
+// isolated frame: the UI handles each mode it knows and reads any other as "unsupported" (static/app.js,
+// documentMode). The push service worker (static/sw.js) is local only (`push`). In v1 the transport carries
 // bytes only: it adds no size limit, no cache and no fallback of its own; a later version may add an
 // encrypted client cache.
 //

@@ -49,14 +49,22 @@ const localTransport = Object.freeze({
   openTerminal: (spec, events) => localOpenTerminal(spec, events),
   onUnavailable: () => () => {}, dispose: () => localTerminalsDispose(),
 });
-// Under another adapter, documents it declares unsupported are refused with a message, never loaded from
-// this page's origin instead.
-const documentsSupported = () => meshContext?.capabilities.documents === "same-origin";
+// Document modes (DocumentMode, static/transport-contract.ts). Two questions are kept apart, so that a later
+// mode adds one branch without touching the guards:
+//   - documentsSupported(): may the browser load a document from this page's origin (a frame, a new tab, a
+//     download)? True for "same-origin" only; every site that sets a frame source or opens a tab asks it.
+//   - documentMode(): what a pane shows in place of a frame. Each display site switches on it, and its default
+//     branch is the unsupported message: a mode it does not handle shows nothing from the origin.
+// Under "unsupported", documents are refused with a message, never loaded from this page's origin instead.
+const DOCUMENT_MODES = Object.freeze(["same-origin", "unsupported"]);
+const documentMode = () => meshContext?.capabilities.documents ?? "unsupported";
+const documentsSupported = () => documentMode() === "same-origin";
+const refuseDocuments = () => flash(t("transport.documentsUnsupported"));
 // The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
 // adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
 function snapshotCapabilities(capabilities) {
   const { documents, push } = capabilities;
-  return Object.freeze({ documents: documents === "same-origin" ? "same-origin" : "unsupported", push: push === true });
+  return Object.freeze({ documents: DOCUMENT_MODES.includes(documents) ? documents : "unsupported", push: push === true });
 }
 // What the listing, the sessions and the documents give is kept in this browser (localStorage, sessionStorage,
 // the URL and its history) only for the local mesh: under another adapter it stays in the page's memory and is
@@ -858,7 +866,7 @@ class Pane {
         activate: (e, uri) => {
           if (isExternalUrl(uri)) return openExternalTab(uri);
           const target = uri.startsWith("file://") ? decodeURIComponent(new URL(uri).pathname) : uri;
-          if (e.ctrlKey || e.metaKey) describeWeb(target).then((d) => d && openMeshDocumentTab(viewUrl(d)));
+          if (e.ctrlKey || e.metaKey) openDocumentTab(target);
           else openWeb(target);
         },
       },
@@ -1113,7 +1121,7 @@ class Pane {
       else if (act === "board") openBoard(this.id);
       else if (act === "reload") this.reloadWeb();
       else if (act === "watch") this.toggleWatch();
-      else if (act === "newtab") { const w = find(this.id); if (w) describeWeb(w.target).then((d) => d && openMeshDocumentTab(viewUrl(d))); }
+      else if (act === "newtab") { const w = find(this.id); if (w) openDocumentTab(w.target); }
       const mode = e.target.closest("[data-adopt]")?.dataset.adopt;
       if (mode) this.adopt(mode, e.target);
       const h = e.target.closest("[data-hact]");
@@ -2287,6 +2295,9 @@ class Pane {
   // /view URLs expire: reload with a freshly signed one
   async reloadWeb(target = null) {
     if (target && !paneTargets.valid(target)) return;
+    // The reload loads its frame from this page's origin without going through show(): refused here, before
+    // any request, with the pane's message (loadFrame refuses as well).
+    if (!documentsSupported()) return refuseDocuments();
     const w = find(this.id);
     if (w?.kind === "board") {
       loadFrame($(".web", this.el), `/static/board.html?v=${encodeURIComponent(loadedVersion)}&session=${encodeURIComponent(w.session)}`);
@@ -2626,8 +2637,10 @@ class Pane {
     see([id]);
     this.hist = null;
     $(".empty", this.el).hidden = true;
-    if ((s.kind === "web" || s.kind === "board" || s.kind === "demo") && !documentsSupported()) {
-      // The adapter cannot serve frame documents: say so, and load nothing from this page's origin.
+    const framed = s.kind === "web" || s.kind === "board" || s.kind === "demo";
+    if (framed && documentMode() !== "same-origin") {
+      // The adapter cannot serve frame documents ("unsupported", and any mode this switch does not handle):
+      // say so, and load nothing from this page's origin.
       this.detach();
       this.termEl.hidden = true;
       this.unloadFrame();
@@ -2638,7 +2651,7 @@ class Pane {
       notice.setAttribute("role", "status");
       notice.textContent = t("transport.documentsUnsupported");
       detail.replaceChildren(notice);
-    } else if (s.kind === "web" || s.kind === "board" || s.kind === "demo") {
+    } else if (framed) {
       this.detach();
       this.termEl.hidden = true;
       $(".detail", this.el).hidden = true;
@@ -3471,7 +3484,7 @@ function followLink(kind, text, e, pane) {
   if (kind === "url") return openExternalTab(text);
   const base = sessionBases(pane.id);
   if (kind === "dir") return openTree(text, base);
-  if (e.ctrlKey || e.metaKey) describeWeb(text, base).then((d) => d && openMeshDocumentTab(viewUrl(d)));
+  if (e.ctrlKey || e.metaKey) openDocumentTab(text, base);
   else openWeb(text, base);
 }
 
@@ -3487,14 +3500,20 @@ function openExternalTab(url) {
   if (localActionUnavailable()) return;
   if (!isExternalUrl(url)) return flash(t("link.invalidExternal"));
   // This page's own origin serves documents: refused, as openMeshDocumentTab does, when the adapter carries none.
-  if (!documentsSupported() && new URL(url).origin === location.origin) return flash(t("transport.documentsUnsupported"));
+  if (!documentsSupported() && new URL(url).origin === location.origin) return refuseDocuments();
   window.open(url, "_blank", "noopener,noreferrer");
 }
 // A mesh document (/view, the board) in a new tab: loaded by the browser from this page's origin, so
 // refused with a message when the transport adapter declares documents unsupported.
 function openMeshDocumentTab(url) {
-  if (!documentsSupported()) return flash(t("transport.documentsUnsupported"));
+  if (!documentsSupported()) return refuseDocuments();
   window.open(url, "_blank", "noopener");
+}
+// A path opened in a new tab (Ctrl/Cmd-click on a terminal path or link, a pane's "open in new tab"): turned
+// off with the message when the adapter carries no documents, before the path is even described.
+function openDocumentTab(target, base) {
+  if (!documentsSupported()) return refuseDocuments();
+  describeWeb(target, base).then((d) => d && openMeshDocumentTab(viewUrl(d)));
 }
 
 async function openInExternalBrowser(url) {
@@ -4499,6 +4518,7 @@ async function runPaneAction(action, target) {
   else if (action === "reload") await pane.reloadWeb(target);
   else if (action === "watch") await pane.toggleWatch();
   else if (action === "newtab") {
+    if (!documentsSupported()) return refuseDocuments();
     const session = find(target.id);
     if (session?.kind === "board") {
       if (paneTargets.valid(target)) openMeshDocumentTab(`/static/board.html?v=${encodeURIComponent(loadedVersion)}&session=${encodeURIComponent(session.session)}`);
@@ -6927,7 +6947,8 @@ async function setWatch(w, on) {
 let polling = false;
 async function pollWatched() {
   if (!localMeshEffectsAllowed()) return;
-  const watched = panes.filter((p) => isWebPane(p.id) && webs.get(p.id)?.watch);
+  // A watched document is reloaded from this page's origin: nothing to watch when the adapter carries no documents.
+  const watched = documentsSupported() ? panes.filter((p) => isWebPane(p.id) && webs.get(p.id)?.watch) : [];
   if (polling || !watched.length) return;
   polling = true;
   try {
