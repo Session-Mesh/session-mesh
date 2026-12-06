@@ -3,8 +3,8 @@
 A bundle runs session-mesh without installing Python, Node, opam or a compiler. It is what a
 release publishes for each platform, and what a release install extracts into
 `~/.local/share/session-mesh/releases/<tag>/` ([install.md](install.md)). It includes the
-native PTY host, the board MCP server, the read helpers, the web application and its own Python and
-Node runtimes. Agent applications such as Claude, Codex or Pi remain separate installations with
+native PTY host, the board MCP server, the read helpers, the web server `mesh-web`, the web
+application and its own Node runtime; it holds no Python. Agent applications such as Claude, Codex or Pi remain separate installations with
 their own authentication.
 
 Most readers never handle a bundle directly: the release's `install.sh` downloads, checks and
@@ -17,13 +17,13 @@ One archive `mesh-<os>-<arch>.tar.gz` holds one directory `mesh-<os>-<arch>/`:
 | Path | Content |
 |---|---|
 | `mesh` | the launcher: `./mesh run`, `./mesh install`, `./mesh doctor` |
-| `env.sh` | sourced by every entry point: sets `MESH_BIN_DIR` to `bin/` and names the bundled Python and Node by absolute path; it puts only `bin/` on `PATH`, so mesh sessions keep the user's own `python3` and `node` |
+| `env.sh` | sourced by every entry point: sets `MESH_BIN_DIR` to `bin/` and names the bundled Node by absolute path; it puts only `bin/` on `PATH`, so mesh sessions keep the user's own `python3` and `node` |
 | `app/` | the code of the built commit (no tests, no OCaml sources), with `install.sh` |
-| `bin/` | wrappers (`mesh-python`, `mesh-ptyhost`) and the native `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `mesh-attach`, `mesh-event` (the agents' state hook), `mesh-rename`, `work-mcp`, `work-read` and `work-write` (the web server runs the last two for `/api/work/v1`), and `mesh-web`, which runs `libexec/mesh-web` with the bundle's environment |
+| `bin/` | the wrapper `mesh-ptyhost` and the native `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `mesh-attach`, `mesh-event` (the agents' state hook), `mesh-rename`, `work-mcp`, `work-read` and `work-write` (the web server runs the last two for `/api/work/v1`), and `mesh-web`, which runs `libexec/mesh-web` with the bundle's environment |
 | `libexec/` | the native PTY host `mesh-ptyhost`, which `bin/mesh-ptyhost` executes, and the OCaml front server `mesh-web` ([ocaml/README.md](../ocaml/README.md)), which `bin/mesh-web` executes; with the optional Roster CLIs, `mesh-roster-roadmap` and `mesh-roster-pipeline`, which run them with the bundled Node |
-| `runtime/` | CPython with the locked dependencies, and Node |
+| `runtime/` | Node |
 | `lib/` | the shared libraries of the native programs that the system does not provide |
-| `licenses/` | `THIRD-PARTY.md`, the index of every embedded component with its version, licence and licence text; `SOURCE`, the repository and revision of the corresponding source, and the upstream archives (with their SHA-256) of the bundled CPython runtime and of the libraries its build links; the project's licence and notice; and the texts not kept elsewhere in the bundle: `python/` (CPython and the libraries it links), `ocaml/` (the opam packages linked into the native programs), `sqlite/` (the SQLite compiled into `mesh-history` and `mesh-web`), `gmp/` (the GMP compiled into `mesh-web`), `go/` (the Go runtime in esbuild), `crates/` (the Rust crates of the `cryptography` wheel that are not under Apache-2.0), `lib/<library>/` (each library copied into `lib/`) |
+| `licenses/` | `THIRD-PARTY.md`, the index of every embedded component with its version, licence and licence text; `SOURCE`, the repository and revision of the corresponding source, ; the project's licence and notice; and the texts not kept elsewhere in the bundle: `ocaml/` (the opam packages linked into the native programs), `sqlite/` (the SQLite compiled into `mesh-history` and `mesh-web`), `gmp/` (the GMP compiled into `mesh-web`), `go/` (the Go runtime in esbuild), `lib/<library>/` (each library copied into `lib/`) |
 | `bundle.json` | the source revision, the runtime versions and the SHA-256 of the fifteen native programs |
 
 The installer checks a bundle against its `bundle.json` before it uses it: a bundle whose native
@@ -58,7 +58,8 @@ To install the user services from that directory instead:
 
 This is a *bundle install* ([Source installs](operations.md#source-installs)): `./mesh install`
 runs the bundle's `app/install.sh`, the same installer as a release, and the units run the
-bundle's Python and programs from where you extracted it. Do not delete or move that directory
+bundle's programs from where you extracted it: `mesh-web` on the web port and the PTY host
+(pair mode; a bundle has no Python server, so `--pair disable` is refused). Do not delete or move that directory
 while a service runs from it. A release install is usually the better choice: it checks the
 download itself, keeps the previous release for `--rollback`, and upgrades with `--upgrade`.
 Inside an installed release (`~/.local/share/session-mesh/current`), `./mesh install` runs that
@@ -81,36 +82,25 @@ new one.
 
 The release workflow (`.github/workflows/release.yml`) builds every bundle on its own platform's
 runner, the macOS arm64 one included, on every run. To build one by hand, run
-on the target platform with uv, curl, tar, Git, npm and the compiled native executables available.
+on the target platform with curl, tar, Git, npm and the compiled native executables available.
 Linux builds also need `patchelf`; macOS builds use the system `otool`, `install_name_tool` and
-`codesign`. The third-party notices also need `zstd`, and `opam` with the switch the native
+`codesign`. The third-party notices also need `opam` with the switch the native
 programs were built in (`MESH_OPAM_SWITCH`, else the current switch): dune's link rules name the
 opam packages linked into each program, and the build copies each package's licence text from the
 switch, or from its source (`opam source`) when the switch has none. These are builder
-requirements, not end-user requirements. The script downloads a
-standalone CPython runtime and an official Node archive, which must match the SHA-256 pinned for
+requirements, not end-user requirements. The script downloads an
+official Node archive, which must match the SHA-256 pinned for
 that version and platform in `scripts/bundle/node.sha256`: a version without a pin, or an archive
 that differs from it, stops the build. To move to another Node version, add its archives' SHA-256
-lines there, taken from the release's signed `SHASUMS256.txt.asc`. The licence texts of the bundled
-CPython come from python-build-standalone's "full" archive of the same release and platform (its
-`PYTHON.json` and `licenses/`), whose SHA-256 is pinned in `scripts/bundle/python-licenses.sha256`
-in the same way. The component, version, licence and source archives of each of those texts come
-from `scripts/bundle/python-build-standalone.json`, transcribed from that release's
-`pythonbuild/downloads.py`; a release or a text missing from it stops the build. The Rust crates of
-the `cryptography` wheel that Apache-2.0 does not cover ship the texts of their crates.io archives,
-whose SHA-256 is pinned in `scripts/bundle/crates.sha256`. The build also stops on a component
+lines there, taken from the release's signed `SHASUMS256.txt.asc`. The build also stops on a component
 without a licence text, on a licence text that is a JSON document (a bill of materials), and on a
 licence outside the allow-list of `scripts/bundle/licence-policy.mjs`, unless a reviewed exception
 there names that component with its reason. A reviewed exception pins the label the component must
 carry and the SHA-256 of its licence texts, and its version where one was reviewed; any difference
 stops the build. The GCC runtime libraries, whose texts come from the build system's package, are
 checked by content instead, and the vendored web libraries by running `tools/check-third-party.mjs`
-on `app/`. The python-build-standalone recipe (MPL-2.0), whose patches are compiled into the
-runtime, ships the `LICENSE` of its pinned archive. Python dependencies are pinned with hashes in
-`scripts/bundle/requirements.lock` and installed from binary wheels; pip, ensurepip, IDLE, tkinter
-and the Tcl/Tk scripts are then removed from the runtime, which does not use them, and
-`licenses/THIRD-PARTY.md` and `licenses/SOURCE` state those changes to the CPython distribution.
-Updating Node, the python-build-standalone release or the Roster distribution therefore means
+on `app/`.
+Updating Node or the Roster distribution therefore means
 reviewing the new texts and updating their pins in `scripts/bundle/licence-policy.mjs`.
 `licenses/SOURCE` names `MESH_BUNDLE_SOURCE_URL`, else, in a GitHub Actions run, the repository
 being built. Nothing is fetched when an end user starts the extracted bundle.

@@ -4,7 +4,6 @@
 # shellcheck shell=bash
 # Sourced by the bundle entry points. The caller sets an absolute MESH_BUNDLE_ROOT.
 export MESH_BIN_DIR="$MESH_BUNDLE_ROOT/bin"
-export MESH_PYTHON="$MESH_BUNDLE_ROOT/bin/mesh-python"
 export MESH_NODE="$MESH_BUNDLE_ROOT/runtime/node/bin/node"
 export MESH_PROJECT_OBSERVATION_RUNTIME="$MESH_BUNDLE_ROOT/runtime/node/bin/node"
 export MESH_PROJECT_OBSERVATION_ENTRY="$MESH_BUNDLE_ROOT/app/tools/project-observation.mjs"
@@ -22,5 +21,4 @@ fi
 # user's node or python3.
 export PATH="$MESH_BIN_DIR:$PATH"
 # Ambient developer settings must not choose a different Python or opam bridge.
-unset PYTHONHOME PYTHONPATH OPAM_SWITCH_PREFIX MESH_OPAM_SWITCH
-export PYTHONNOUSERSITE=1
+unset OPAM_SWITCH_PREFIX MESH_OPAM_SWITCH

@@ -237,7 +237,7 @@ try {
   const processes = spawnSync('/bin/ps', ['-axo', 'pid=,ppid=,command='], {env, encoding: 'utf8'});
   assert.equal(processes.status, 0, processes.stderr);
   const rows = processes.stdout.split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line)).filter(Boolean);
-  const web = rows.find(row => Number(row[2]) === app.pid && row[3].includes(path.join(bundle, 'app', 'server.py')));
+  const web = rows.find(row => Number(row[2]) === app.pid && row[3].includes(path.join(bundle, 'libexec', 'mesh-web')));
   assert.ok(web, 'owned bundle web process');
   const worker = rows.find(row => Number(row[2]) === Number(web[1])
     && row[3].includes(path.join(bundle, 'app', 'backend', 'dictation-service.cjs')));

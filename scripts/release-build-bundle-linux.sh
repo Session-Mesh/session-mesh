@@ -14,11 +14,10 @@
 # Environment:
 #   RELEASE_OPAM_ROOT  opam root (default /opam); mount a cache there to skip the compiler and
 #                      dependency build on later runs
-#   PYTHON_VERSION     the bundled CPython (default 3.12.9)
 #   OCAML_COMPILER     the switch's compiler (default ocaml-base-compiler.5.3.0)
 # Pinned: the image (by digest, in the workflow), opam's and uv's static executables (SHA-256 in
 # scripts/bundle/linux-builder.sha256), the opam repository commit (scripts/release-pins.sh), the
-# Node archive and the Python dependencies (scripts/build-bundle.sh). Not pinned: the AlmaLinux
+# Node archive (scripts/build-bundle.sh). Not pinned: the AlmaLinux
 # packages installed below (zstd, rsync, unzip, m4 for the GMP build and the OCaml dependencies' gmp-devel and libev-devel), from the package index of the day, as the Alpine packages
 # of scripts/release-build-static.sh. The demo compiler's own test needs bubblewrap, which a
 # container cannot run: the bundle is built with --skip-compiler-test, and the caller runs that test
@@ -95,4 +94,4 @@ bash scripts/bootstrap.sh --install-only
 roster_args=()
 [ -z "$roster_dir" ] || roster_args=(--roster-dir "$roster_dir")
 bash scripts/build-bundle.sh --output "$output_dir" --native-bin "$(opam var --switch="$switch" bin)" \
-  --python-version "${PYTHON_VERSION:-3.12.9}" --skip-compiler-test ${roster_args[@]+"${roster_args[@]}"}
+  --skip-compiler-test ${roster_args[@]+"${roster_args[@]}"}

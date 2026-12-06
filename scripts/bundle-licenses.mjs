@@ -6,18 +6,13 @@
 // licenses/SOURCE (where the corresponding source is) and the index licenses/THIRD-PARTY.md, and
 // fails when a component has no licence text or a licence that scripts/bundle/licence-policy.mjs does
 // not allow. Run on the build system with the bundle's Node:
-//   node bundle-licenses.mjs --bundle DIR --revision REV --source-url URL --source-root DIR --python DIR
-//     --python-release TAG --openssl-version VERSION --ocaml-root DIR [--opam-switch SWITCH] [--dirty]
-// --python names the extracted python/ directory of the python-build-standalone "full" archive
-// matching the bundled CPython (its PYTHON.json and licenses/); --openssl-version is the OpenSSL
-// version that CPython reports (ssl.OPENSSL_VERSION).
-import {createHash} from 'node:crypto';
+//   node bundle-licenses.mjs --bundle DIR --revision REV --source-url URL --source-root DIR
+//     --ocaml-root DIR [--opam-switch SWITCH] [--dirty]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {copyInto, filesUnder, licenceFiles, rel, run} from './bundle/licence-files.mjs';
 import {applyLicencePolicy} from './bundle/licence-policy.mjs';
-import {wheelComponents} from './bundle/wheel-licences.mjs';
 
 // OCaml packages whose source tree vendors C code with its own licence, shipped beside theirs. The
 // C files of mirage-crypto named here hold the only copy of their notice (Vincent Hanquez's
@@ -95,105 +90,6 @@ export function ocamlComponents(bundle, options) {
       return {component: `OCaml package ${name}`, version: meta.version, licence: meta.licence || 'see the text',
         files: [...files, ...vendored], note: `linked into ${[...programs].sort().join(', ')}`};
     });
-  } finally { fs.rmSync(scratch, {recursive: true, force: true}); }
-}
-
-// ---- CPython: python-build-standalone's own licence metadata for the bundled build (PYTHON.json and
-// licenses/), with the reviewed catalogue of that release (scripts/bundle/python-build-standalone.json):
-// the component, version and licence of each text and the source archives of each component, as
-// pythonbuild/downloads.py names them at that release.
-
-const CATALOGUE = path.join(import.meta.dirname, 'bundle/python-build-standalone.json');
-
-export function pythonCatalogue(release, file = CATALOGUE) {
-  const catalogue = JSON.parse(fs.readFileSync(file, 'utf8'))[release];
-  if (!catalogue) throw new Error(`bundle: no reviewed catalogue for python-build-standalone ${release} in scripts/bundle/python-build-standalone.json`);
-  return catalogue;
-}
-
-// The extensions linking each text (python-build-standalone builds them all into libpython). Every
-// path PYTHON.json names must be one of its licenses/.
-function linkedTexts(info, pythonDir) {
-  const uses = new Map();
-  for (const [extension, variants] of Object.entries(info.build_info.extensions)) {
-    for (const variant of variants) for (const file of variant.license_paths ?? []) {
-      if (!fs.existsSync(path.join(pythonDir, file))) throw new Error(`bundle: PYTHON.json names ${file}, which is not in its licenses/`);
-      uses.set(path.basename(file), (uses.get(path.basename(file)) ?? new Set()).add(extension));
-    }
-  }
-  return uses;
-}
-
-// Whether a text applies to the bundled runtime: linked by an extension (of the two OpenSSL texts, only
-// the linked OpenSSL's), or covering files that runtime/python/lib still ships (Tix's scripts).
-function textApplies(bundle, entry, extensions, opensslVersion) {
-  if (entry.openssl) return Boolean(extensions) && opensslVersion.startsWith(`${entry.openssl}.`);
-  if (extensions) return true;
-  return (entry.dirs ?? []).some((dir) => fs.existsSync(path.join(bundle, 'runtime/python/lib', dir)));
-}
-
-function checkedInfo(bundle, pythonDir) {
-  const info = JSON.parse(fs.readFileSync(path.join(pythonDir, 'PYTHON.json'), 'utf8'));
-  const bundled = fs.readdirSync(path.join(bundle, 'runtime/python/bin')).find((name) => /^python3\.\d+$/.test(name));
-  if (!bundled || !info.python_version.startsWith(bundled.slice('python'.length) + '.')) {
-    throw new Error(`bundle: the licence metadata is for CPython ${info.python_version}, not the bundled ${bundled}`);
-  }
-  if (!fs.existsSync(path.join(pythonDir, info.license_path))) throw new Error(`bundle: PYTHON.json names ${info.license_path}, which is not in its licenses/`);
-  return info;
-}
-
-// The changes made to the CPython distribution (scripts/build-bundle.sh), stated as the PSF licence
-// (clause 3) asks of a derivative work.
-export const CPYTHON_CHANGES = 'this bundle removes pip, ensurepip, idlelib, tkinter, turtledemo, the Tcl/Tk scripts ' +
-  '(tcl8*, tk8*, Tix*, itcl*, thread2*) and the pip and idle3 commands from the python-build-standalone distribution; ' +
-  'nothing else is changed';
-
-const archivesNote = (archives) => archives.map((archive) => `${archive.url} (SHA-256 ${archive.sha256})`).join(', ');
-
-// opensslVersion: the OpenSSL version the bundled runtime reports (ssl.OPENSSL_VERSION, without "OpenSSL ").
-export function pythonComponents(bundle, pythonDir, release, {opensslVersion, catalogue = pythonCatalogue(release)}) {
-  const info = checkedInfo(bundle, pythonDir);
-  const cpython = catalogue.cpython[info.python_version];
-  if (!cpython) throw new Error(`bundle: the catalogue of python-build-standalone ${release} names no source for CPython ${info.python_version}`);
-  if (!/^\d+\.\d+/.test(opensslVersion ?? '')) throw new Error(`bundle: unknown OpenSSL version of the bundled CPython: ${opensslVersion}`);
-  const copy = (name) => copyInto(bundle, path.join(pythonDir, 'licenses', name), path.join(bundle, 'licenses/python', name));
-  const uses = linkedTexts(info, pythonDir);
-  const records = [{component: 'CPython', version: `${info.python_version} (python-build-standalone ${release})`,
-    licence: info.licenses.join(', '), files: [copy(path.basename(info.license_path))],
-    note: `runtime/python; ${CPYTHON_CHANGES}; source: ${archivesNote([cpython])} and licenses/SOURCE`, sources: [{name: `CPython ${info.python_version}`, ...cpython}]}];
-  const texts = fs.readdirSync(path.join(pythonDir, 'licenses')).filter((name) => name.endsWith('.txt') && name !== path.basename(info.license_path));
-  for (const name of texts.sort()) {
-    const entry = catalogue.texts[name];
-    if (!entry) throw new Error(`bundle: no reviewed licence for ${name} of python-build-standalone ${release} (scripts/bundle/python-build-standalone.json)`);
-    const extensions = uses.get(name);
-    if (!textApplies(bundle, entry, extensions, opensslVersion)) continue;
-    const where = extensions ? `linked into CPython for ${[...extensions].sort().join(', ')}` : 'its scripts are in runtime/python/lib';
-    records.push({component: `${entry.name} (in CPython)`, version: entry.version, licence: entry.licence, files: [copy(name)],
-      note: `${where}; source: ${archivesNote(entry.archives)}`,
-      sources: entry.archives.map((archive) => ({name: `${entry.name} ${entry.version}`, ...archive}))});
-  }
-  return records;
-}
-
-export async function downloadArchive(url) {
-  const response = await fetch(url);
-  if (!response.ok || !response.url.startsWith('https://')) throw new Error(`bundle: cannot download ${url}`);
-  return Buffer.from(await response.arrayBuffer());
-}
-
-// The python-build-standalone recipe itself (MPL-2.0): its patches to CPython and its libraries are
-// compiled into libpython. Its LICENSE comes from the recipe archive, checked against the catalogue's SHA-256.
-export async function recipeComponent(bundle, release, recipe, {fetchArchive = downloadArchive} = {}) {
-  const bytes = await fetchArchive(recipe.url);
-  if (createHash('sha256').update(bytes).digest('hex') !== recipe.sha256) throw new Error(`bundle: ${recipe.url} does not match its pinned SHA-256`);
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-recipe-'));
-  try {
-    fs.writeFileSync(path.join(scratch, 'recipe.tar.gz'), bytes);
-    const top = run('tar', ['-tzf', path.join(scratch, 'recipe.tar.gz')]).split('\n')[0].split('/')[0];
-    run('tar', ['-xzf', path.join(scratch, 'recipe.tar.gz'), '-C', scratch, `${top}/LICENSE`]);
-    const file = copyInto(bundle, path.join(scratch, top, 'LICENSE'), path.join(bundle, 'licenses/python-build-standalone/LICENSE'));
-    return {component: 'python-build-standalone (the build recipe)', version: release, licence: 'MPL-2.0', files: [file],
-      note: `its patches are compiled into the CPython runtime; source: ${archivesNote([recipe])}, git commit ${recipe.commit}`};
   } finally { fs.rmSync(scratch, {recursive: true, force: true}); }
 }
 
@@ -298,27 +194,6 @@ export function otherComponents(bundle, sourceRoot) {
 
 // ---- The index and the source statement.
 
-// The complete source of the CPython runtime and of what its build links: the build recipe and the
-// upstream archives (options.runtime: {release, recipe, provenance, archives}).
-function runtimeSourceStatement(runtime) {
-  const archives = [runtime.recipe, ...runtime.archives].map((archive) => `  ${archive.name}${archive.commit ? `, git commit ${archive.commit}` : ''}
-    ${archive.url}
-    SHA-256 ${archive.sha256}`).join('\n');
-  return `
-runtime/python is the python-build-standalone ${runtime.release} build of CPython. That build statically
-links the libraries THIRD-PARTY.md lists "(in CPython)", among them Berkeley DB (Sleepycat licence),
-Tcl/Tk and X11, which session-mesh does not use. The complete corresponding source of that runtime
-is the build recipe and the upstream archives it builds from. The recipe is under the Mozilla Public
-License 2.0 (python-build-standalone/LICENSE); its patches are compiled into the runtime.
-
-${archives}
-
-${runtime.provenance}
-
-Changes to that distribution: ${CPYTHON_CHANGES}.
-`;
-}
-
 export function sourceStatement(options) {
   const local = options.dirty ? ' This build also included local changes that are not part of that revision.' : '';
   return `session-mesh is free software under the GNU Affero General Public License, version 3 or later
@@ -339,7 +214,7 @@ from these sources relinks it with any other GMP. The corresponding source is th
 
   git clone ${options.sourceUrl}
   git -C ${path.basename(options.sourceUrl).replace(/\.git$/, '')} checkout ${options.revision}
-${options.runtime ? runtimeSourceStatement(options.runtime) : ''}`;
+`;
 }
 
 const cell = (text) => String(text).replace(/\|/g, '\\|').replace(/\n/g, ' ');
@@ -379,7 +254,7 @@ export function renderIndex(records) {
 
 Each component the bundle embeds, its version, its licence and the files of the bundle that hold
 its licence text (paths from the bundle's root). licenses/SOURCE says where the corresponding
-source of session-mesh, its native programs and its CPython runtime is.
+source of session-mesh and its native programs is.
 
 | Component | Version | Licence | Licence text | Notes |
 |---|---|---|---|---|
@@ -400,16 +275,15 @@ export function writeNotices(bundle, records, options) {
 
 function parseArguments(argv) {
   const options = {dirty: false};
-  const names = {'--bundle': 'bundle', '--revision': 'revision', '--source-url': 'sourceUrl', '--python': 'python',
-    '--python-release': 'pythonRelease', '--ocaml-root': 'ocamlRoot', '--opam-switch': 'opamSwitch', '--source-root': 'sourceRoot',
-    '--openssl-version': 'opensslVersion'};
+  const names = {'--bundle': 'bundle', '--revision': 'revision', '--source-url': 'sourceUrl',
+    '--ocaml-root': 'ocamlRoot', '--opam-switch': 'opamSwitch', '--source-root': 'sourceRoot'};
   for (let index = 0; index < argv.length; index++) {
     if (argv[index] === '--dirty') { options.dirty = true; continue; }
     const name = names[argv[index]];
     if (!name || argv[index + 1] === undefined) throw new Error(`bundle-licenses: unexpected argument ${argv[index]}`);
     options[name] = argv[++index];
   }
-  for (const name of ['bundle', 'revision', 'sourceUrl', 'python', 'pythonRelease', 'ocamlRoot', 'sourceRoot', 'opensslVersion']) {
+  for (const name of ['bundle', 'revision', 'sourceUrl', 'ocamlRoot', 'sourceRoot']) {
     if (!options[name]) throw new Error(`bundle-licenses: --${name} is required`);
   }
   return options;
@@ -418,18 +292,12 @@ function parseArguments(argv) {
 export async function main(argv) {
   const options = parseArguments(argv);
   const bundle = path.resolve(options.bundle);
-  const catalogue = pythonCatalogue(options.pythonRelease);
-  const python = pythonComponents(bundle, options.python, options.pythonRelease, {opensslVersion: options.opensslVersion, catalogue});
   const records = [
     {component: 'session-mesh', version: options.revision, licence: 'AGPL-3.0-or-later', files: ['licenses/LICENSE', 'licenses/NOTICE'],
       note: 'app/ and the native programs; licenses/SOURCE names the source'},
-    ...ocamlComponents(bundle, options), ...python,
-    await recipeComponent(bundle, options.pythonRelease, catalogue.recipe),
-    ...await wheelComponents(bundle), ...nodeComponents(bundle, options.sourceRoot), ...otherComponents(bundle, options.sourceRoot),
+    ...ocamlComponents(bundle, options), ...nodeComponents(bundle, options.sourceRoot), ...otherComponents(bundle, options.sourceRoot),
   ];
-  const runtime = {release: options.pythonRelease, recipe: catalogue.recipe, provenance: catalogue.provenance,
-    archives: python.flatMap((record) => record.sources ?? [])};
-  writeNotices(bundle, records, {...options, runtime});
+  writeNotices(bundle, records, options);
   return records.length;
 }
 
