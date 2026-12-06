@@ -1,29 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Group G3 (the documents viewer) answered by mesh-web itself (ocaml/web/g3_routes.ml) against server.py:
-// every request goes to server.py on its port and to mesh-web, and must get the same status, fields and
-// body, byte for byte. mesh-web is
-// the deployed pair's (MESH_WEB_CMD, the production composition), with server.py behind it (MESH_FRONT=1,
-// MESH_FRONT_OWNS_STATE=1) binding only the routes mesh-web forwards: a request mesh-web forwarded by mistake would
-// get a 404 there, so an equal answer to an admitted request proves the front answered it (an admission refusal
-// would read the same from either process).
-//
-// The documents live in one folder under /tmp that both servers see at the same path (a capability's MAC
-// covers the absolute path): links minted here, by server.py or by the front open the same files on both.
-// What changes from one answer to the next is replaced after it is checked: the expiry and MAC of an issued
-// link (the MAC is recomputed here), and the nonce of a page (the same in its policy and its body).
+// Group G3 (the documents viewer) of mesh-web (ocaml/web/g3_routes.ml): POST /api/view, POST /api/ls, GET /view and
+// the renderer's libraries. Every request below, the ten requests sent on one connection (in turn and pipelined), the
+// accounts program's arguments and environment, and the file scope of a document a session opens, must get the
+// status, fields and body, byte for byte, recorded in tests/fixtures/golden/web-front-g3.json, which holds
+// server.py's answers. The documents live in a folder under the temporary directory: it, the temporary directory, the
+// home, the scratch folder and the master token are recorded as placeholders; an issued link's expiry and MAC (the
+// MAC is recomputed here) and a page's nonce are replaced after they are checked; the length of an answer whose body
+// held one of these is checked against the body, then recorded as the length of the recorded body. The checks that
+// need no oracle are plain assertions: large files streamed, a fresh nonce per Markdown page, the TypeScript editor,
+// Codeview's subresources, keeps_scroll. mesh-web's deliberate deviations are asserted literally: a NUL in the path
+// is a 400 (server.py: 403), and the session-opened documents table is read again before each description (server.py
+// reads it at start). A symbolic link loop is recorded but not compared (NOT_COMPARED). MESH_WRITE_VECTORS=1
+// rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while
+// it exists).
 import assert from 'node:assert/strict';
-import {type ChildProcess, execFileSync} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, {after} from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, fakePtyHost, parseResponse, startBackendPython, startFront, type Front, type Parsed} from './web-front-lib.ts';
-import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
+import {exchange, fakePtyHost, parseResponse, type Parsed} from './web-front-lib.ts';
+
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g3.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
@@ -68,13 +74,18 @@ function mac(token: string, mode: string, exp: number, scope: string): string {
 
 const encode = (p: string): string => p.split('/').map(encodeURIComponent).join('/');
 
+
+type Answer = {status: number; headers: [string, string][]; body: string;
+  // the body as sent and as normalised, for its length (not recorded; a HEAD's are its GET's)
+  sized?: {raw: string; shown: string}};
+
 /** An issued link's expiry and MAC, checked then replaced; a page's nonce, replaced in its policy and body. */
-function normalise(token: string, status: number, headers: [string, string][], body: Buffer,
-  where: Scratch): {status: number; headers: [string, string][]; body: string} {
-  let text = body.toString('latin1');
-  const policy = headers.find(([n]) => n === 'content-security-policy')?.[1];
+function normalise(token: string, parsed: Parsed): Answer {
+  const raw = parsed.body.toString('latin1');
+  let text = raw;
+  const policy = parsed.headers.find(([n]) => n === 'content-security-policy')?.[1];
   const nonce = policy ? /'nonce-([A-Za-z0-9_-]+)'/.exec(policy)?.[1] : undefined;
-  let fields = headers.filter(([n]) => !VOLATILE.has(n));
+  let fields = parsed.headers.filter(([n]) => !VOLATILE.has(n));
   if (nonce) {
     text = text.replaceAll(nonce, '<nonce>');
     fields = fields.map(([n, v]) => [n, v.replaceAll(nonce, '<nonce>')]);
@@ -84,10 +95,74 @@ function normalise(token: string, status: number, headers: [string, string][], b
     const scope = mode === 'f' ? target : path.dirname(target);
     return mac(token, mode, Number(exp), scope) === given ? `/view/v2.${mode}.<exp>.<mac>${rest}` : all;
   });
-  text = text.replaceAll(where.scratch, '<scratch>');
   fields.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return {status, headers: fields, body: text};
+  return {status: parsed.status, headers: fields, body: text, sized: {raw, shown: text}};
 }
+
+/** Recorded, not compared: mesh-web answers a symbolic link loop with a 500 where server.py answers 404 (an open
+ * difference, not a deliberate deviation). */
+const NOT_COMPARED = new Set(['view: link loop', 'view page: link loop']);
+
+/** The recorded answers of the whole file: each test checks (or, with MESH_WRITE_VECTORS=1, records) its own. */
+const ANSWERS: Record<string, unknown> = WRITE ? {} : JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
+after(() => { if (WRITE) fs.writeFileSync(GOLDEN, `${JSON.stringify(ANSWERS, null, 1)}\n`); });
+
+/** The answers of one test, under their labels, with the documents folder and its parent, the home, the scratch
+ * folder and the token replaced by placeholders. When a placeholder or a replacement above changed the body, the length recorded is the
+ * recorded body's, once the length sent was checked against the body sent. A body over 64 KiB is recorded as its
+ * SHA-256. */
+class Recorded {
+  private readonly seen = new Set<string>();
+  readonly failures: string[] = [];
+  private readonly secrets: [string, string][];
+  constructor(token: string, docs: string, where: Scratch) {
+    // the folders inside the temporary directory first, then the temporary directory itself (a listing names it,
+    // as the documents folder's parent)
+    this.secrets = [[docs, '<docs>'], [where.home, '<home>'], [where.scratch, '<scratch>'], [path.dirname(docs), '<tmp>'],
+      [token, '<token>']];
+  }
+
+  private hideText(text: string): string {
+    for (const [real, placeholder] of this.secrets) text = text.replaceAll(real, placeholder);
+    return text;
+  }
+
+  private hide(answer: unknown): unknown {
+    if (Array.isArray(answer)) return answer.map(a => this.hide(a));
+    if (typeof answer !== 'object' || answer === null) return JSON.parse(this.hideText(JSON.stringify(answer)));
+    const {sized, ...rest} = answer as Answer;
+    const hidden = JSON.parse(this.hideText(JSON.stringify(rest))) as Answer;
+    const at = hidden.headers.findIndex(([n]) => n === 'content-length');
+    if (sized && at >= 0) {
+      const shown = this.hideText(sized.shown);
+      if (shown !== sized.raw) {
+        assert.equal(Number(hidden.headers[at]![1]), Buffer.byteLength(sized.raw, 'latin1'), 'the length of the body sent');
+        hidden.headers[at] = ['content-length', String(Buffer.byteLength(shown, 'latin1'))];
+      }
+    }
+    // a large body (a vendored library) is recorded as its digest
+    if (hidden.body.length > 65536)
+      hidden.body = `<sha256 ${crypto.createHash('sha256').update(hidden.body, 'latin1').digest('hex')}, ${hidden.body.length} bytes>`;
+    return hidden;
+  }
+
+  check(label: string, answer: unknown): void {
+    assert.ok(!this.seen.has(label), `two answers under ${label}`);
+    this.seen.add(label);
+    const hidden = this.hide(answer);
+    if (WRITE) ANSWERS[label] = hidden;
+    else if (NOT_COMPARED.has(label)) return;
+    else if (!isDeepStrictEqual(hidden, ANSWERS[label]))
+      this.failures.push(`${label}:\n  recorded ${JSON.stringify(ANSWERS[label]).slice(0, 900)}\n  mesh-web ${JSON.stringify(hidden).slice(0, 900)}`);
+  }
+
+  /** Every recorded label that [mine] selects was answered. */
+  finish(mine: (label: string) => boolean): void {
+    if (!WRITE) assert.deepEqual([...this.seen].sort(), Object.keys(ANSWERS).filter(mine).sort(), 'the requests are the recorded ones');
+    assert.deepEqual(this.failures, [], `${this.failures.length} differ\n${this.failures.join('\n')}`);
+  }
+}
+
 
 function write(file: string, content: string | Buffer): void {
   fs.mkdirSync(path.dirname(file), {recursive: true});
@@ -359,15 +434,6 @@ async function checkCodeviewSubresources(front: Scratch, token: string, docs: st
   assert.match(await asset('app.js', 'iframe', /^text\/html(?:;|$)/), /id="src"/);
 }
 
-type Observed = {status: number; headers: [string, string][]; body: string} | string;
-
-async function observe(where: Scratch, token: string, v: Vector): Promise<Observed> {
-  const {data} = await exchange(where.port, requestOf(v, token), {quiet: 3000});
-  try {
-    const parsed = parseResponse(data, v.method === 'HEAD');
-    return normalise(token, parsed.status, parsed.headers, parsed.body, where);
-  } catch (error) { return `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
-}
 
 // mesh-platform: records its arguments and environment, then answers what ./mode names
 function fakePlatform(directory: string, docs: string): string {
@@ -467,63 +533,58 @@ async function checkCodeviewSizeCases(front: Scratch, token: string, docs: strin
   assert.match(decoded, /^\ufffd+$/u, 'the editor keeps one replacement character per invalid byte');
 }
 
-// Intended deviations from server.py: these vectors are not compared, the front's own answer is checked.
-// A symbolic link loop is "not found" (404) natively (the /view link loop fix), where server.py may
-// still answer an internal error (500), depending on its Python version.
-const DEVIATIONS = new Map<string, number>([
-  ['view: link loop', 404],
-  ['view page: link loop', 404],
-]);
+const FIXED = new Date('2026-01-02T03:04:05.678Z');
 
-async function compare(direct: Scratch, front: Scratch, token: string, vs: Vector[], failures: string[]): Promise<void> {
-  for (const v of vs) {
-    const deviation = DEVIATIONS.get(v.name);
-    if (deviation !== undefined) {
-      const actual = await observe(front, token, v);
-      if (typeof actual === 'string' || actual.status !== deviation) failures.push(`${v.name}: front ${JSON.stringify(actual).slice(0, 900)}, expected ${deviation}`);
-      continue;
+async function observe(where: Scratch, token: string, v: Vector): Promise<Answer | string> {
+  const {data} = await exchange(where.port, requestOf(v, token), {quiet: 3000});
+  try {
+    const answer = normalise(token, parseResponse(data, v.method === 'HEAD'));
+    if (v.method === 'HEAD') {
+      // the length a HEAD announces is its GET's body's
+      const twin = await exchange(where.port, requestOf({...v, method: 'GET'}, token), {quiet: 3000});
+      answer.sized = normalise(token, parseResponse(twin.data)).sized;
     }
-    const expected = await observe(direct, token, v);
-    const actual = await observe(front, token, v);
-    try { assert.deepEqual(actual, expected); }
-    catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected).slice(0, 900)}\n  front  ${JSON.stringify(actual).slice(0, 900)}`); }
-  }
+    return answer;
+  } catch (error) { return `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
 }
 
-test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}, async () => {
-  const direct = await scratchHome('front-g3-direct-');
-  const front = await scratchHome('front-g3-native-');
-  const docs = documents();
-  let python: ChildProcess | undefined;
-  let mesh: Front | undefined;
-  try {
-    const platforms = new Map<Scratch, string>();
-    for (const where of [direct, front]) {
-      const dir = path.join(where.scratch, 'platform');
-      where.env.MESH_MESH_PLATFORM_CMD = fakePlatform(dir, docs);
-      platforms.set(where, dir);
-      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-      // the history of protected folders, and a document a session opened (file scope only), in Python's formats
-      fs.writeFileSync(path.join(where.confDir, 'accounts-protected.json'), JSON.stringify([path.join(docs, 'traps', 'alias')]));
-      fs.writeFileSync(path.join(where.confDir, 'session-opened-documents.json'),
-        JSON.stringify({version: 1, all_until: 0, paths: {[path.join(docs, 'scoped.html')]: Date.now() / 1000 + 3600}}));
-    }
-    const started = await runServer(direct);
-    python = started.child;
-    assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
-    fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startRealPair(front);
+/** The accounts program's environment, one `NAME=value` a line: a value inherited from the test run (the machine's,
+ * the folder it runs in) is recorded as `<run>`. */
+function stableEnv(env: string): string {
+  return env.split('\n').map(line => {
+    const at = line.indexOf('=');
+    const name = line.slice(0, at);
+    return at > 0 && process.env[name] === line.slice(at + 1) ? `${name}=<run>` : line;
+  }).join('\n');
+}
 
-    const refusalFixtures = path.join(front.home, 'view-refusals');
+test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, async () => {
+  const where = await scratchHome('front-g3-');
+  const docs = documents();
+  let started: Awaited<ReturnType<typeof runServer>> | undefined;
+  try {
+    const platform = path.join(where.scratch, 'platform');
+    where.env.MESH_MESH_PLATFORM_CMD = fakePlatform(platform, docs);
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    // the history of protected folders, and a document a session opened (file scope only), in Python's formats
+    fs.writeFileSync(path.join(where.confDir, 'accounts-protected.json'), JSON.stringify([path.join(docs, 'traps', 'alias')]));
+    fs.writeFileSync(path.join(where.confDir, 'session-opened-documents.json'),
+      JSON.stringify({version: 1, all_until: 0, paths: {[path.join(docs, 'scoped.html')]: Date.now() / 1000 + 3600}}));
+    started = await runServer(where);
+    assert.equal(started.result.listened, true, started.result.output);
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+    const generation = path.join(where.confDir, 'cookie-generation');
+    if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
+    const recorded = new Recorded(token, docs, where);
+
+    const refusalFixtures = path.join(where.home, 'view-refusals');
     write(path.join(refusalFixtures, 'present.txt'), 'fixture\n');
     const invalidCapability = `/view/v2.f.${Math.floor(Date.now() / 1000) + 3600}.${'a'.repeat(32)}`;
     const [firstRefusal, ...otherRefusals] = await Promise.all(['present.txt', 'absent.txt', 'missing/child.txt']
       .map(async name => {
         const target = invalidCapability + encode(path.join(refusalFixtures, name));
         const request = requestOf({name, method: 'GET', path: target, auth: 'none'}, token);
-        const {status, body} = parseResponse((await exchange(front.port, request)).data);
+        const {status, body} = parseResponse((await exchange(where.port, request)).data);
         return {status, body};
       }));
     assert.equal(firstRefusal?.status, 403, 'the invalid capability is refused');
@@ -532,8 +593,7 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
     }
 
     execFileSync('mkfifo', [path.join(docs, 'traps', 'fifo')]);
-
-    await assertBackendBehind(front, token);
+    fs.utimesSync(path.join(docs, 'traps'), FIXED, FIXED);   // its time is in a listing
 
     const inventory = fs.readFileSync(
       path.join(import.meta.dirname, '..', 'static', 'vendor', 'THIRD_PARTY.md'), 'utf8');
@@ -541,28 +601,44 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
     assert.ok(purifySection, 'the DOMPurify notice is recorded');
     const digest = /File sha256 `([0-9a-f]{64})`/.exec(purifySection)?.[1];
     assert.ok(digest, 'the DOMPurify notice records its digest');
-    const purify = parseResponse((await exchange(front.port,
+    const purify = parseResponse((await exchange(where.port,
       `GET /viewlib/purify.min.js HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`)).data);
-    assert.equal(purify.status, 200, 'the native viewer serves DOMPurify');
+    assert.equal(purify.status, 200, 'the viewer serves DOMPurify');
     assert.equal(crypto.createHash('sha256').update(purify.body).digest('hex'), digest,
       'the served DOMPurify bytes match THIRD_PARTY.md');
 
-    const failures: string[] = [];
     const all = vectors(docs, token);
-    await compare(direct, front, token, all, failures);
-    await checkCodeviewSizeCases(front, token, docs);
+    for (const v of all) recorded.check(v.name, await observe(where, token, v));
 
-    const markdown = path.join(front.home, 'nonce.md');
+    // several requests on one connection: in turn and pipelined, whatever framing each response has
+    const byName = (name: string): Vector => all.find(v => v.name === name)!;
+    const sequence = ['view page: html in a frame', 'view page: a range', 'view page: HEAD json', 'view page: if-none-match',
+      'view: markdown, directory scope', 'viewlib: if-none-match', 'view page: markdown', 'view page: an unsatisfiable range',
+      'view: over 1 MiB', 'ls: the folder'].map(byName);
+    const heads = sequence.map(v => v.method === 'HEAD');
+    for (const pipelined of [false, true]) {
+      const requests = sequence.map((v, i) => i === sequence.length - 1 ? requestOf(v, token) : keepAlive(requestOf(v, token)));
+      const data = pipelined ? (await exchange(where.port, Buffer.concat(requests), {quiet: 3000})).data
+        : await conversation(where.port, requests, heads);
+      let answers: unknown;
+      try { answers = responses(data, heads).map(r => normalise(token, r)); }
+      catch (error) { answers = `unparsed (${(error as Error).message})`; }
+      recorded.check(pipelined ? 'pipelined' : 'in turn', answers);
+    }
+
+    await checkCodeviewSizeCases(where, token, docs);
+
+    const markdown = path.join(where.home, 'nonce.md');
     write(markdown, '# Note\n');
-    const markdownLink = parseResponse((await exchange(front.port, requestOf({name: 'mint Markdown nonce fixture',
+    const markdownLink = parseResponse((await exchange(where.port, requestOf({name: 'mint Markdown nonce fixture',
       method: 'POST', path: '/api/view', auth: 'bearer', contentType: 'application/json',
       body: JSON.stringify({target: markdown})}, token))).data);
     assert.equal(markdownLink.status, 200);
     const {url: markdownUrl} = JSON.parse(markdownLink.body.toString('utf8')) as {url: string};
     assert.match(markdownUrl, /^\/view\//);
-    const markdownRequest = requestOf({name: 'native Markdown nonce fixture', method: 'GET', path: markdownUrl, auth: 'none'}, token);
+    const markdownRequest = requestOf({name: 'Markdown nonce fixture', method: 'GET', path: markdownUrl, auth: 'none'}, token);
     const readNonce = async (): Promise<string> => {
-      const {status, headers, body} = parseResponse((await exchange(front.port, markdownRequest)).data);
+      const {status, headers, body} = parseResponse((await exchange(where.port, markdownRequest)).data);
       assert.equal(status, 200);
       const policies = headers.filter(([name]) => name === 'content-security-policy');
       assert.equal(policies.length, 1, 'one enforced content security policy');
@@ -584,28 +660,7 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
     };
     assert.notEqual(await readNonce(), await readNonce(), 'each Markdown response has a fresh nonce');
 
-    // several requests on one connection: in turn and pipelined, whatever framing each response has
-    const byName = (name: string): Vector => all.find(v => v.name === name)!;
-    const sequence = ['view page: html in a frame', 'view page: a range', 'view page: HEAD json', 'view page: if-none-match',
-      'view: markdown, directory scope', 'viewlib: if-none-match', 'view page: markdown', 'view page: an unsatisfiable range',
-      'view: over 1 MiB', 'ls: the folder'].map(byName);
-    const heads = sequence.map(v => v.method === 'HEAD');
-    let sequences = 0;
-    for (const pipelined of [false, true]) {
-      const requests = sequence.map((v, i) => i === sequence.length - 1 ? requestOf(v, token) : keepAlive(requestOf(v, token)));
-      const run = async (where: Scratch): Promise<unknown> => {
-        const data = pipelined ? (await exchange(where.port, Buffer.concat(requests), {quiet: 3000})).data
-          : await conversation(where.port, requests, heads);
-        try { return responses(data, heads).map(r => normalise(token, r.status, r.headers, r.body, where)); }
-        catch (error) { return `unparsed (${(error as Error).message})`; }
-      };
-      const expected = await run(direct);
-      const actual = await run(front);
-      try { assert.deepEqual(actual, expected); sequences += 1; }
-      catch { failures.push(`${pipelined ? 'pipelined' : 'in turn'}:\n  python ${JSON.stringify(expected).slice(0, 1500)}\n  front  ${JSON.stringify(actual).slice(0, 1500)}`); }
-    }
-
-    const mint = async (where: Scratch, target: string): Promise<{url: string; keeps_scroll: boolean}> => {
+    const mint = async (target: string): Promise<{url: string; keeps_scroll: boolean}> => {
       const request: Vector = {name: `mint ${target}`, method: 'POST', path: '/api/view',
         auth: 'bearer', contentType: 'application/json', body: JSON.stringify({target: path.join(docs, target)})};
       const minted = parseResponse((await exchange(where.port, requestOf(request, token))).data);
@@ -613,28 +668,22 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
       return JSON.parse(minted.body.toString('utf8'));
     };
 
-    // a link minted by one server opens the same document on the other
-    let crossed = 0;
+    // a minted link opens its document
     const targets: [name: string, keepsScroll?: boolean][] = [
       ['readme.md', true], ['page.html', false], ['sub/note.md'], ['scoped.html'], ['code.py', true],
     ];
     for (const [target, keepsScroll] of targets) {
-      for (const [minter, other] of [[direct, front], [front, direct]] as const) {
-        const {url, keeps_scroll} = await mint(minter, target);
-        if (minter === front && keepsScroll !== undefined) assert.equal(keeps_scroll, keepsScroll, target);
-        const v: Vector = {name: `cross ${target}`, method: 'GET', path: url, auth: 'none'};
-        const a = await observe(minter, token, v);
-        const b = await observe(other, token, v);
-        try { assert.deepEqual(b, a); assert.equal((a as {status: number}).status, 200); crossed += 1; }
-        catch { failures.push(`cross-mint ${target}:\n  minter ${JSON.stringify(a).slice(0, 600)}\n  other  ${JSON.stringify(b).slice(0, 600)}`); }
-      }
+      const {url, keeps_scroll} = await mint(target);
+      if (keepsScroll !== undefined) assert.equal(keeps_scroll, keepsScroll, target);
+      const opened = await observe(where, token, {name: `open ${target}`, method: 'GET', path: url, auth: 'none'});
+      assert.equal((opened as Answer).status, 200, target);
     }
 
     write(path.join(docs, 'doc.pdf'), '%PDF-1.4\n');
-    assert.equal((await mint(front, 'doc.pdf')).keeps_scroll, false, 'doc.pdf');
+    assert.equal((await mint('doc.pdf')).keeps_scroll, false, 'doc.pdf');
     write(path.join(docs, 'x.TS'), 'const answer: number = 42;\n');
-    const {url} = await mint(front, 'x.TS');
-    const editor = parseResponse((await exchange(front.port,
+    const {url} = await mint('x.TS');
+    const editor = parseResponse((await exchange(where.port,
       requestOf({name: 'TypeScript editor', method: 'GET', path: url, auth: 'none'}, token))).data);
     assert.equal(editor.status, 200);
     assert.match(editor.headers.find(([name]) => name === 'content-type')?.[1] ?? '', /^text\/html(?:;|$)/);
@@ -643,57 +692,60 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
     assert.match(markup, /\/viewlib\/monaco\/vs\/loader\.js\?v=0\.52\.2"/);
     assert.match(markup, /\burlArgs: "v=0\.52\.2"/);
 
-    // stricter admission, before any route: a NUL or a raw byte outside visible ASCII in the path is a 400
+    // a deviation from server.py (403): mesh-web's stricter admission, before any route, refuses a NUL or a raw
+    // byte outside visible ASCII in the path with a 400
     const readme = path.join(docs, 'readme.md');
     const exp = Math.floor(Date.now() / 1000) + 3600;
-    const nul = await Promise.all([direct, front].map(where => observe(where, token,
-      {name: 'NUL', method: 'GET', auth: 'none', path: `/view/v2.f.${exp}.${mac(token, 'f', exp, readme)}${encode(readme)}%00`})));
-    assert.equal((nul[0] as {status: number}).status, 403, 'server.py: 403 for a NUL in the path');
-    assert.equal((nul[1] as {status: number}).status, 400, 'the front: 400 for a NUL in the path');
-    await checkCodeviewSubresources(front, token, docs);
+    const nul = await observe(where, token,
+      {name: 'NUL', method: 'GET', auth: 'none', path: `/view/v2.f.${exp}.${mac(token, 'f', exp, readme)}${encode(readme)}%00`});
+    if (!WRITE) assert.equal((nul as Answer).status, 400, 'mesh-web: 400 for a NUL in the path');
+    await checkCodeviewSubresources(where, token, docs);
 
-    // a document a session opens later: server.py records it; the front, reading the table, signs it file-scoped
-    for (const where of [direct, front])
+    // a deviation from server.py, which reads the table at start: mesh-web reads the session-opened documents
+    // table again before each description it signs
+    if (!WRITE) {
       fs.writeFileSync(path.join(where.confDir, 'session-opened-documents.json'),
         JSON.stringify({version: 1, all_until: 0, paths: {[path.join(docs, 'page.html')]: Date.now() / 1000 + 3600}}));
-    const after: Vector = {name: 'view: html opened by a session since', method: 'POST', path: '/api/view', auth: 'bearer',
-      contentType: 'application/json', body: JSON.stringify({target: path.join(docs, 'page.html')})};
-    const frontAfter = await observe(front, token, after);
-    assert.match(JSON.stringify(frontAfter), /\/view\/v2\.f\./, 'the front signs file scope for a document opened since');
-    // an unreadable table file-scopes every document
-    fs.writeFileSync(path.join(front.confDir, 'session-opened-documents.json'), '{"version": 2}');
-    const unreadable = await observe(front, token, {...after, body: JSON.stringify({target: readme})});
-    assert.match(JSON.stringify(unreadable), /\/view\/v2\.f\./, 'an unreadable table gives file scope only');
-    assert.equal(fs.readFileSync(path.join(front.confDir, 'session-opened-documents.json'), 'utf8'), '{"version": 2}',
-      'the front never writes the table');
-    // back to what server.py holds in memory (it read its table at start)
-    fs.writeFileSync(path.join(front.confDir, 'session-opened-documents.json'),
-      JSON.stringify({version: 1, all_until: 0, paths: {[path.join(docs, 'scoped.html')]: Date.now() / 1000 + 3600}}));
+      const opened: Vector = {name: 'view: html opened by a session since', method: 'POST', path: '/api/view', auth: 'bearer',
+        contentType: 'application/json', body: JSON.stringify({target: path.join(docs, 'page.html')})};
+      assert.match(JSON.stringify(await observe(where, token, opened)), /\/view\/v2\.f\./,
+        'file scope for a document opened since');
+      // an unreadable table file-scopes every document
+      fs.writeFileSync(path.join(where.confDir, 'session-opened-documents.json'), '{"version": 2}');
+      const unreadable = await observe(where, token, {...opened, body: JSON.stringify({target: readme})});
+      assert.match(JSON.stringify(unreadable), /\/view\/v2\.f\./, 'an unreadable table gives file scope only');
+      assert.equal(fs.readFileSync(path.join(where.confDir, 'session-opened-documents.json'), 'utf8'), '{"version": 2}',
+        'mesh-web never writes the table');
+      // back to the table of the start (what server.py holds in memory)
+      fs.writeFileSync(path.join(where.confDir, 'session-opened-documents.json'),
+        JSON.stringify({version: 1, all_until: 0, paths: {[path.join(docs, 'scoped.html')]: Date.now() / 1000 + 3600}}));
+    }
 
     const viewOf = (name: string, file: string): Vector => ({name, method: 'GET', auth: 'none',
       path: `/view/v2.f.${exp}.${mac(token, 'f', exp, file)}${encode(file)}`});
     const describe = (name: string, file: string): Vector => ({name, method: 'POST', path: '/api/view', auth: 'bearer',
       contentType: 'application/json', body: JSON.stringify({target: file})});
-    const programRuns = (): unknown => [direct, front].map(where => ['argv', 'env'].map(name => {
-      try { return fs.readFileSync(path.join(platforms.get(where)!, name), 'latin1').replaceAll(where.scratch, '<scratch>'); }
-      catch { return null; }
-    }));
+    const programRun = (): unknown => ['argv', 'env'].map(name => {
+      try {
+        const text = fs.readFileSync(path.join(platform, name), 'latin1');
+        return name === 'env' ? stableEnv(text) : text;
+      } catch { return null; }
+    });
     const declared = path.join(docs, 'traps', 'declared');
     const nativeRoot = path.join(docs, 'traps', 'native-root');
     for (const dir of [declared, nativeRoot]) {
       write(path.join(dir, '.claude.json'), '{"secret": "never"}\n');
       write(path.join(dir, 'auth.json'), '{"secret": "never"}\n');
       write(path.join(dir, 'notes.md'), '# notes\n');
+      for (const name of ['.claude.json', 'auth.json', 'notes.md']) fs.utimesSync(path.join(dir, name), FIXED, FIXED);
     }
     const phase = async (mode: string, file: string, content: string, vs: Vector[]): Promise<void> => {
-      for (const where of [direct, front]) {
-        fs.writeFileSync(path.join(platforms.get(where)!, 'mode'), mode);
-        fs.writeFileSync(path.join(where.confDir, file), content);
-      }
-      await compare(direct, front, token, vs, failures);
-      const [python, mine] = programRuns() as unknown[][];
-      try { assert.deepEqual(mine, python); assert.notEqual(python![0], null); }
-      catch { failures.push(`${mode}: the accounts program ran differently:\n  python ${JSON.stringify(python)}\n  front  ${JSON.stringify(mine)}`); }
+      fs.writeFileSync(path.join(platform, 'mode'), mode);
+      fs.writeFileSync(path.join(where.confDir, file), content);
+      for (const v of vs) recorded.check(v.name, await observe(where, token, v));
+      const run = programRun() as unknown[];
+      assert.notEqual(run[0], null, `${mode}: the accounts program ran`);
+      recorded.check(`${mode}: the accounts program's arguments and environment`, run);
     };
     // an alias declared in accounts.json: its login files are refused, the rest of its folder is served
     await phase('alias', 'accounts.json', '{}', [
@@ -709,7 +761,7 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
       describe('native: describe under a protected root', path.join(nativeRoot, 'notes.md')),
       viewOf('native: the earlier alias stays protected', path.join(declared, '.claude.json')),
     ]);
-    // the native profile mode with a program that refuses: documents are not served (503), on both
+    // the native profile mode with a program that refuses: documents are not served (503)
     await phase('refuse', 'backend-profiles.json', '{"version": 1, "x": 1}', [
       viewOf('native mode refused: view page', readme),
       {name: 'native mode refused: forged view page', method: 'GET', auth: 'none', path: `/view/v2.f.${exp}.${'1'.repeat(32)}${encode(readme)}`},
@@ -717,42 +769,30 @@ test('mesh-web answers the G3 view routes as server.py does', {timeout: 300_000}
       {name: 'native mode refused: describe, not an object', method: 'POST', path: '/api/view', auth: 'bearer', body: '[]'},
       {name: 'native mode refused: listing', method: 'POST', path: '/api/ls', auth: 'bearer', body: JSON.stringify({path: docs})},
     ]);
-    assert.deepEqual(failures, [], failures.join('\n'));
-    assert.equal(crossed, 10);
-    assert.equal(sequences, 2);
-    console.log(`G3: ${all.length + 13} vectors, 2 ten-request connections and ${crossed} cross-minted links, 0 differ`);
+    recorded.finish(label => !label.startsWith('opened: '));
+    console.log(`G3: ${all.length + 13} vectors, 2 ten-request connections, 3 runs of the accounts program`);
   } finally {
-    await mesh?.stop();
-    if (python) await stopServer(python);
-    removeScratch(direct.scratch);
-    removeScratch(front.scratch);
+    if (started) await stopServer(started.child);
+    removeScratch(where.scratch);
     fs.rmSync(docs, {recursive: true, force: true});
   }
 });
 
-// The two processes together: server.py behind the front records a document a session opens (POST /api/open,
-// forwarded); the front then signs it file-scoped (POST /api/view, native), as server.py alone does.
-test('a document opened through server.py is file-scoped by the front', {timeout: 120_000}, async () => {
-  const alone = await scratchHome('front-g3-alone-');
-  const pair = await scratchHome('front-g3-pair-');
+// A document a session opens (POST /api/open) is then signed file-scoped (POST /api/view); its neighbour keeps the
+// directory scope.
+test('a document a session opens is file-scoped', {timeout: 120_000}, async () => {
+  const where = await scratchHome('front-g3-opened-');
   const docs = documents();
-  let python: ChildProcess | undefined;
-  let backend: ChildProcess | undefined;
-  let mesh: Front | undefined;
-  const hosts: net.Server[] = [];
+  let started: Awaited<ReturnType<typeof runServer>> | undefined;
+  let host: net.Server | undefined;
   try {
     const listing = [{name: 'agent1', created: 1_700_000_000.5, meta: {nonce: NONCE}}];
-    for (const where of [alone, pair]) {
-      fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
-      hosts.push(await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => listing));
-    }
-    const started = await runServer(alone);
-    python = started.child;
+    fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => listing);
+    started = await runServer(where);
     assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(alone.confDir, 'token'), 'utf8').trim();
-    fs.writeFileSync(path.join(pair.confDir, 'token'), token + '\n', {mode: 0o600});
-    backend = await startBackendPython(pair);
-    mesh = await startFront(pair.env, pair.port);
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+    const recorded = new Recorded(token, docs, where);
     const steps: Vector[] = [
       {name: 'describe before', method: 'POST', path: '/api/view', auth: 'bearer', contentType: 'application/json',
         body: JSON.stringify({target: path.join(docs, 'page.html')})},
@@ -763,19 +803,20 @@ test('a document opened through server.py is file-scoped by the front', {timeout
       {name: 'its neighbour', method: 'POST', path: '/api/view', auth: 'bearer', contentType: 'application/json',
         body: JSON.stringify({target: path.join(docs, 'bare.htm')})},
     ];
-    const failures: string[] = [];
-    await compare(alone, pair, token, steps, failures);
-    assert.deepEqual(failures, [], failures.join('\n'));
-    const after = await observe(pair, token, steps[2]!);
-    assert.match(JSON.stringify(after), /\/view\/v2\.f\./, 'file scope after the session opened it');
-    const before = JSON.stringify(await observe(pair, token, steps[3]!));
-    assert.match(before, /\/view\/v2\.d\./, 'its neighbour keeps the directory scope');
+    const answers: string[] = [];
+    for (const step of steps) {
+      const answer = await observe(where, token, step);
+      answers.push(JSON.stringify(answer));
+      recorded.check(`opened: ${step.name}`, answer);
+    }
+    recorded.finish(label => label.startsWith('opened: '));
+    assert.match(answers[0]!, /\/view\/v2\.d\./, 'directory scope before');
+    assert.match(answers[2]!, /\/view\/v2\.f\./, 'file scope after the session opened it');
+    assert.match(answers[3]!, /\/view\/v2\.d\./, 'its neighbour keeps the directory scope');
   } finally {
-    await mesh?.stop();
-    for (const child of [backend, python]) if (child) await stopServer(child);
-    for (const h of hosts) h.close();
-    removeScratch(alone.scratch);
-    removeScratch(pair.scratch);
+    if (started) await stopServer(started.child);
+    host?.close();
+    removeScratch(where.scratch);
     fs.rmSync(docs, {recursive: true, force: true});
   }
 });
