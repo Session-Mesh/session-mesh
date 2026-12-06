@@ -53,8 +53,9 @@ const localTransport = Object.freeze({
 // mode adds one branch without touching the guards:
 //   - documentsSupported(): may the browser load a document from this page's origin (a frame, a new tab, a
 //     download)? True for "same-origin" only; every site that sets a frame source or opens a tab asks it.
-//   - documentMode(): what a pane shows in place of a frame. Each display site switches on it, and its default
-//     branch is the unsupported message: a mode it does not handle shows nothing from the origin.
+//   - documentMode(): what a pane shows in place of a frame. Each display site tests it in an if/else chain whose
+//     last branch before the frame (any mode other than "request" and "same-origin") is the unsupported message:
+//     a mode it does not handle shows nothing from the origin.
 // Under "unsupported", documents are refused with a message, never loaded from this page's origin instead.
 // Under "request", a pane reads its document through the adapter into an isolated frame (Pane.loadRequestedDocument,
 // static/transport-documents.ts); what loads from the origin (a new tab, a download) is refused as under "unsupported".
@@ -2656,7 +2657,7 @@ class Pane {
       if (force || frame.dataset.src !== src || !frame.srcdoc) this.loadRequestedDocument(s, src);
       else { $(".detail", this.el).hidden = true; frame.hidden = false; }
     } else if (framed && documentMode() !== "same-origin") {
-      // The adapter cannot serve frame documents ("unsupported", and any mode this switch does not handle):
+      // The adapter cannot serve frame documents ("unsupported", and any mode this chain does not handle):
       // say so, and load nothing from this page's origin.
       this.detach();
       this.termEl.hidden = true;
