@@ -737,17 +737,24 @@ let production_session_info binary () =
   in
   set_notice None;
   let binding = "https://git.example/group/sub/repo/-/merge_requests/3" in
+  let second = "https://github.example/team/project/pull/42" in
   let path = Filename.concat dir "grants.json" in
-  (* The absent credential makes every background poll stop before transport. *)
-  private_write path
-    (J.to_string (`List [`Assoc [
-       ("request", `String binding); ("recipient", Identity.to_json owner);
-       ("allow_notices", `Bool false);
-       ("token_file", `String (Filename.concat dir "absent-token")) ]]));
+  let set_bindings bindings =
+    (* The absent credential makes every background poll stop before transport. *)
+    let grant binding = `Assoc [
+      ("request", `String binding); ("recipient", Identity.to_json owner);
+      ("allow_notices", `Bool false);
+      ("token_file", `String (Filename.concat dir "absent-token")) ] in
+    private_write path (J.to_string (`List (List.map grant bindings)))
+  in
+  set_bindings [binding; second];
   let store_path = Filename.concat dir "forge-watch/watch.sqlite3" in
-  let store = ok (Store.open_store store_path) in
-  Fun.protect ~finally:(fun () -> Store.close store) (fun () ->
-    ignore (ok (Store.register store ~recipient:owner ~binding ~baseline:[])));
+  let register binding =
+    let store = ok (Store.open_store store_path) in
+    Fun.protect ~finally:(fun () -> Store.close store) (fun () ->
+      Store.id (ok (Store.register store ~recipient:owner ~binding ~baseline:[])))
+  in
+  let watch = register binding in
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
   let address = Eio.Switch.run (fun sw ->
     Eio.Net.listening_addr (Eio.Net.listen ~sw ~backlog:1 net
@@ -755,7 +762,7 @@ let production_session_info binary () =
   let port = match address with `Tcp (_, p) -> p | `Unix _ -> assert false in
   let manager = Eio.Stdenv.process_mgr env in
   let output, child_output = Eio.Process.pipe ~sw manager in
-  let child = Eio.Process.spawn ~sw manager ~stdout:child_output
+  let child = Eio.Process.spawn ~sw manager ~stdout:child_output ~stderr:child_output
     ~env:[| "HOME=" ^ dir; "PATH=/usr/bin:/bin"; "MESH_HOST=127.0.0.1";
             Printf.sprintf "MESH_PORT=%d" port; "MESH_CONF_DIR=" ^ dir;
             "MESH_RUNTIME_DIR=" ^ dir; "MESH_FORGE_WATCH_CONFIG=" ^ path |]
@@ -764,8 +771,16 @@ let production_session_info binary () =
   Fun.protect ~finally:(fun () ->
     Eio.Process.signal child Sys.sigterm;
     ignore (Eio.Process.await child)) (fun () ->
+    (* A publisher returns no data while the store is busy. Wait until the
+       actual startup poll reports its outcome before asserting the idle view. *)
+    let expected = "mesh-web: forge watch " ^ watch ^ ": unable to complete forge read" in
+    let logs = Eio.Buf_read.of_flow ~max_size:8192 output in
     Eio.Time.with_timeout_exn clock 10. (fun () ->
-      ignore (Eio.Buf_read.line (Eio.Buf_read.of_flow ~max_size:8192 output)));
+      let rec wait () =
+        let line = Eio.Buf_read.line logs in
+        if line <> expected then (prerr_endline line; wait ())
+      in
+      wait ());
     let status, body = owner_info ~sw ~env ~master address in
     Alcotest.(check int) "installed web binary admits the owner request" 200 status;
     let row = `Assoc [("label", `String "group/sub/repo #3"); ("url", `String binding)] in
@@ -782,7 +797,16 @@ let production_session_info binary () =
     let _, body = owner_info ~sw ~env ~master address in
     Alcotest.(check bool) "the same watch returns when the agent is ready"
       true (J.from_string body = `Assoc [("rows", `List [row])]);
-    private_write path "[]";
+    ignore (register second);
+    let extra = `Assoc [("label", `String "team/project #42"); ("url", `String second)] in
+    let _, body = owner_info ~sw ~env ~master address in
+    Alcotest.(check bool) "two active grants on different forges appear together" true
+      (J.from_string body = `Assoc [("rows", `List [row; extra])]);
+    set_bindings [second];
+    let _, body = owner_info ~sw ~env ~master address in
+    Alcotest.(check bool) "removing one grant preserves the unrelated watch" true
+      (J.from_string body = `Assoc [("rows", `List [extra])]);
+    set_bindings [];
     let status, body = owner_info ~sw ~env ~master address in
     Alcotest.(check int) "generic route remains installed" 200 status;
     Alcotest.(check bool) "revocation removes the row on the next read" true
