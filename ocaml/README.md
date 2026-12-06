@@ -1163,8 +1163,8 @@ the launch settings and agent options, which every launch reads (`/api/new`, the
 writes the runner settings file after `/api/new` under its own process-local lock, so a write answered by the front
 would not reach it. They move together with the launch routes (below). The test server
 `web/test/front_config_web.exe` binds them, with `accounts-protected.json` written as `server.py` writes it (the
-front alone is then the server); `tests/web-front-config-differential.test.ts` compares a sequence of requests with
-`server.py` (a PTY host stand-in and an alias program on each side), with the files written after each.
+front alone is then the server); `tests/web-front-config.test.ts` checks mesh-web's answers to a sequence of requests,
+with the files written after each, against `server.py`'s recorded answers (a PTY host stand-in and an alias program).
 `front_state/config/test` checks the elevation window's time bounds and the background refresh on injected clocks.
 `launch_settings` gains `read_runner_settings` and `write_runner_settings` (the operator name, NFC with uunf).
 

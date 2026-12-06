@@ -2,27 +2,30 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The configuration routes (GET /api/config, POST /api/config/elevate, /elevate/revoke, /launch, /launch-options,
-// GET /api/dirs, POST /api/dirs/recent) answered on the front's configuration owner (ocaml/front_state/config,
-// ocaml/web/config_routes.ml) against server.py. Each side has a PTY host stand-in on its socket (this process,
-// answering what its mode names) and a mesh-platform stand-in declaring an account alias, so the report's host
-// facts and the aliases' login files in the deny list are compared too.
-// The test server web/test/front_config_web.exe binds them, with no server.py behind it (a forwarded request is
-// answered 502). One sequence of requests runs on both, each request sent to both in turn; each side keeps its
-// own elevation cookie. Compared: status, headers (the elevation nonce written <nonce>), body, and the three files
-// the routes write (launch settings, agent options, runner settings). The scratch directories have names of the
-// same length, written <scratch>; the revisions, which hash file bytes holding those paths, are written <rev>.
+// GET /api/dirs, POST /api/dirs/recent) answered by mesh-web's configuration owner (ocaml/front_state/config,
+// ocaml/web/config_routes.ml). The server has a PTY host stand-in on its socket (this process, answering what its
+// mode names) and a mesh-platform stand-in declaring an account alias, so the report's host facts and the aliases'
+// login files in the deny list are checked too. One sequence of requests runs in turn, with the elevation cookie the
+// server gave. Each answer (status, headers with the elevation nonce written <nonce>, body) and the three files the
+// routes write (launch settings, agent options, runner settings) must equal those recorded in
+// tests/fixtures/golden/web-front-config.json, server.py's, with the home, scratch and checkout directories written <home>,
+// <scratch> and <repo> and the revisions, which hash file bytes holding those paths, written <rev>. MESH_WRITE_VECTORS=1
+// rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers
+// while it exists).
 import assert from 'node:assert/strict';
-import {type ChildProcess, spawn} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
-import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {nativeProbe} from './native-probe.ts';
-import {accepts, exchange, parseResponse, sleep} from './web-front-lib.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
+import {harnessBackend} from './helpers/harness-backend.ts';
+import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
+import {exchange, parseResponse, sleep} from './web-front-lib.ts';
 
-const CONFIG_WEB = nativeProbe('MESH_FRONT_CONFIG_WEB');
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-config.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
 const HOST = 'mesh.test';
 const NONCE = 'ab'.repeat(16);
@@ -358,7 +361,10 @@ function vectors(): Vector[] {
 type Observed = {response: unknown; files: Record<string, string | null>};
 
 function normalise(text: string, side: Side, revisions: string[]): string {
-  let out = text.replaceAll(side.scratch.scratch, '<scratch>');
+  let out = text.replaceAll(side.scratch.home, '<home>').replaceAll(side.scratch.scratch, '<scratch>')
+    .replaceAll(REPO, '<repo>').replaceAll(`"install_name": ${JSON.stringify(path.basename(REPO))}`, '"install_name": "<repo name>"')
+    // the client version digests the static files, which change with every front-end change
+    .replace(/"client": "[0-9a-f]{12}"/g, '"client": "<client>"');
   for (const r of revisions) if (r) out = out.replaceAll(r, '<rev>');
   // each side listens on its own port; an elevation's seconds left depend on when each side granted it
   out = out.replaceAll(`"port": ${side.scratch.port},`, '"port": <port>,')
@@ -406,6 +412,19 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
 async function prepare(prefix: string, configured: boolean, python: boolean): Promise<Side> {
   const scratch = await scratchHome(prefix, {CLAUDE_CONFIG_DIR: undefined});
   fs.mkdirSync(scratch.confDir, {recursive: true, mode: 0o700});
+  // the report names the agents and mesh-open found on PATH: a directory with only the tools the stand-ins run keeps
+  // the machine's own out of it
+  const bin = path.join(scratch.scratch, 'bin');
+  fs.mkdirSync(bin, {mode: 0o700});
+  for (const tool of ['cat']) {
+    const found = ['/usr/bin', '/bin'].map(dir => path.join(dir, tool)).find(file => fs.existsSync(file));
+    assert.ok(found, `${tool} is installed`);
+    fs.symlinkSync(found, path.join(bin, tool));
+  }
+  scratch.env.PATH = bin;
+  // and the native programs it names come from a directory of the scratch, not from the machine's install
+  scratch.env.MESH_BIN_DIR = path.join(scratch.scratch, 'native-bin');
+  fs.mkdirSync(scratch.env.MESH_BIN_DIR, {mode: 0o700});
   for (const dir of ['dev/p1', 'work', 'other', 'acct/auth.json', 'acct/sub', 'late/.claude.json']) {
     fs.mkdirSync(path.join(scratch.home, dir), {recursive: true});
   }
@@ -432,90 +451,64 @@ async function prepare(prefix: string, configured: boolean, python: boolean): Pr
   return side;
 }
 
-async function startConfigWeb(env: NodeJS.ProcessEnv, port: number): Promise<{child: ChildProcess; stop: () => Promise<void>; output: () => string}> {
-  let output = '';
-  const child = spawn(CONFIG_WEB, [path.resolve(import.meta.dirname, '..', 'static')], {env, stdio: ['ignore', 'pipe', 'pipe']});
-  child.stdout!.on('data', chunk => { output += chunk; });
-  child.stderr!.on('data', chunk => { output += chunk; });
-  const stop = async (): Promise<void> => {
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    const closed = new Promise(resolve => child.on('close', resolve));
-    child.kill('SIGTERM');
-    await closed;
-  };
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (child.exitCode !== null) break;
-    if (output.includes('mesh-web on') && await accepts(port)) return {child, stop, output: () => output};
-    await sleep(25);
-  }
-  await stop();
-  throw new Error(`front_config_web did not listen:\n${output}`);
-}
-
-/** The vectors in turn on server.py and on the test server; the bodies server.py gave, by vector name. */
-async function compare(configured: boolean, all: Vector[], statusesSeen: number[]): Promise<Map<string, string>> {
-  const tag = configured ? 'c' : 'u';
-  const direct = await prepare(`front-config-py${tag}-`, configured, true);
-  const front = await prepare(`front-config-na${tag}-`, configured, false);
-  let python: ChildProcess | undefined;
-  let mesh: {stop: () => Promise<void>; output: () => string} | undefined;
+/** The vectors in turn on the server the harness starts, checked against (or recorded in) the file under [key];
+ * the bodies, by vector name. */
+async function compare(key: string, configured: boolean, all: Vector[], statusesSeen: number[]): Promise<Map<string, string>> {
+  const side = await prepare(`front-config-${configured ? 'c' : 'u'}-`, configured, harnessBackend() === 'python');
+  let started: Awaited<ReturnType<typeof runServer>> | undefined;
   const bodies = new Map<string, string>();
   try {
-    const started = await runServer(direct.scratch);
-    python = started.child;
+    started = await runServer(side.scratch);
     assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(direct.scratch.confDir, 'token'), 'utf8').trim();
-    direct.token = front.token = token;
-    fs.writeFileSync(path.join(front.scratch.confDir, 'token'), token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.scratch.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startConfigWeb(front.scratch.env, front.scratch.port);
-    // the start refresh, before any request: the alias's folder in the history each server writes
-    for (const side of [direct, front]) {
-      const file = path.join(side.scratch.confDir, 'accounts-protected.json');
-      for (let attempt = 0; ; attempt += 1) {
-        let text = '';
-        try { text = fs.readFileSync(file, 'utf8'); } catch {}
-        if (text.includes(home(side, 'acct'))) break;
-        assert.ok(attempt < 400, `${side.python ? 'server.py' : 'the front'} refreshed the aliases at start`);
-        await sleep(25);
-      }
+    side.token = fs.readFileSync(path.join(side.scratch.confDir, 'token'), 'utf8').trim();
+    // the start refresh, before any request: the alias's folder in the history the server writes
+    const file = path.join(side.scratch.confDir, 'accounts-protected.json');
+    for (let attempt = 0; ; attempt += 1) {
+      let text = '';
+      try { text = fs.readFileSync(file, 'utf8'); } catch {}
+      if (text.includes(home(side, 'acct'))) break;
+      assert.ok(attempt < 400, 'the server refreshed the aliases at start');
+      await sleep(25);
     }
-    const control = parseResponse((await exchange(front.scratch.port,
-      `GET /api/sessions HTTP/1.1\r\nHost: ${HOST}\r\nCookie: mesh_auth=${crypto.createHmac('sha256', token).update('session-mesh').digest('hex')}\r\nConnection: close\r\n\r\n`)).data);
-    assert.equal(control.status, 502, 'the test server has no backend');
-
-    const failures: string[] = [];
+    const observed: Record<string, Observed> = {};
     const statuses = new Set<number>();
     for (const v of all) {
-      const expected = await observe(direct, v);
-      const actual = await observe(front, v);
-      statuses.add((actual.response as {status?: number}).status ?? 0);
-      bodies.set(v.name, (expected.response as {body?: string}).body ?? '');
-      try { assert.deepEqual(actual, expected); }
-      catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected).slice(0, 2000)}\n  front  ${JSON.stringify(actual).slice(0, 2000)}`); }
+      const seen = await observe(side, v);
+      statuses.add((seen.response as {status?: number}).status ?? 0);
+      bodies.set(v.name, (seen.response as {body?: string}).body ?? '');
+      observed[v.name] = seen;
     }
-    assert.deepEqual(failures, [], failures.join('\n') + '\n' + mesh.output().slice(0, 4000));
-    for (const status of statusesSeen) assert.ok(statuses.has(status), `a ${status} was compared`);
+    for (const status of statusesSeen) assert.ok(statuses.has(status), `a ${status} was seen`);
+    const recorded = WRITE ? {} : JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, Record<string, Observed>>;
+    if (WRITE) {
+      const all = fs.existsSync(GOLDEN) ? JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) : {};
+      all[key] = observed;
+      fs.writeFileSync(GOLDEN, `${JSON.stringify(all, null, 1)}\n`);
+    } else {
+      const expected = recorded[key]!;
+      assert.deepEqual(Object.keys(observed), Object.keys(expected), 'the requests are the recorded ones');
+      const failures = Object.keys(expected).filter(name => !isDeepStrictEqual(observed[name], expected[name]))
+        .map(name => `${name}:\n  recorded ${JSON.stringify(expected[name]).slice(0, 2000)}\n  mesh-web ${JSON.stringify(observed[name]).slice(0, 2000)}`);
+      assert.deepEqual(failures, [], failures.join('\n') + '\n' + started.output().slice(0, 4000));
+    }
   } finally {
-    await mesh?.stop();
-    if (python) await stopServer(python);
-    for (const side of [direct, front]) await hostPresent(side, false);
-    removeScratch(direct.scratch.scratch);
-    removeScratch(front.scratch.scratch);
+    if (started) await stopServer(started.child);
+    await hostPresent(side, false);
+    removeScratch(side.scratch.scratch);
   }
   return bodies;
 }
 
-test('the front answers the configuration writes as server.py does', {timeout: 300_000}, async () => {
+test('mesh-web answers the configuration writes as recorded', {timeout: 300_000}, async () => {
   const all = vectors();
-  const bodies = await compare(true, all, [200, 400, 401, 403, 409, 413, 415, 429]);
-  assert.match(bodies.get('dirs')!, /^\["<scratch>\/home\/dev", "<scratch>\/home\/work", "<scratch>\/home\/dev\/zz", "<scratch>\/home\/dev\/aa", "<scratch>\/home\/dev\/p1"/,
+  const bodies = await compare('configured', true, all, [200, 400, 401, 403, 409, 413, 415, 429]);
+  assert.match(bodies.get('dirs')!, /^\["<home>\/dev", "<home>\/work", "<home>\/dev\/zz", "<home>\/dev\/aa", "<home>\/dev\/p1"/,
     'the folders are listed newest first');
   assert.match(bodies.get('elevate behind an HTTPS proxy')!, /seconds_left/);
-  // what server.py answered, so that a comparison of two empty or failed answers cannot pass
-  assert.match(bodies.get('dirs, the alias\'s folder a root')!, /^\["<scratch>\/home\/dev", "<scratch>\/home\/acct", "<scratch>\/home\/dev\/p1", "<scratch>\/home\/acct\/sub"\]$/,
+  // what the server answered, so that a comparison of two empty or failed answers cannot pass
+  assert.match(bodies.get('dirs, the alias\'s folder a root')!, /^\["<home>\/dev", "<home>\/acct", "<home>\/dev\/p1", "<home>\/acct\/sub"\]$/,
     'the alias\'s login entry is not listed');
-  assert.match(bodies.get('recent folders, the alias\'s login entry')!, /^\{"recent_folders": \["<scratch>\/home\/acct\/sub"\]\}$/);
+  assert.match(bodies.get('recent folders, the alias\'s login entry')!, /^\{"recent_folders": \["<home>\/acct\/sub"\]\}$/);
   for (const name of ['launch, the alias\'s login entry as a root', 'launch, through a link to it', 'launch, an alias declared since']) {
     assert.match(bodies.get(name)!, /cannot be a work folder/, name);
   }
@@ -533,8 +526,7 @@ test('the front answers the configuration writes as server.py does', {timeout: 3
   assert.doesNotMatch(config('config, an offer not managed'), /profile_provision|managed_profile_offers/);
   assert.match(config('config, the aliases refused'), /"accounts": \[\], "accounts_available": false/);
   assert.match(config('config, two aliases'), /"id": "late", "label": "Late", "claude": true, "codex": false/);
-  console.log(`config writes: ${all.length} vectors, 0 differ`);
-});
+  });
 
 test('without launch settings, and with agent options that cannot be read', {timeout: 300_000}, async () => {
   const E = '/api/config/elevate';
@@ -555,8 +547,7 @@ test('without launch settings, and with agent options that cannot be read', {tim
     {name: 'runner settings', path: '/api/config/launch', body: '{"settings": {"operator_name": "Ed"}}'},
     {name: 'recent folders', path: '/api/dirs/recent', body: s => JSON.stringify({folders: [home(s, 'other/o1'), home(s, 'dev/p1')]})},
   ];
-  const bodies = await compare(false, all, [200]);
+  const bodies = await compare('not configured', false, all, [200]);
   assert.match(bodies.get('config')!, /"launch_settings": null[^]*"agent_options_error": "[^"]+"/);
-  assert.match(bodies.get('dirs')!, /^\["<scratch>\/home", "<scratch>\/home\/dev\/zz", "<scratch>\/home\/dev\/p1"\]$/);
-  console.log(`config writes, not configured: ${all.length} vectors, 0 differ`);
-});
+  assert.match(bodies.get('dirs')!, /^\["<home>", "<home>\/dev\/zz", "<home>\/dev\/p1"\]$/);
+  });

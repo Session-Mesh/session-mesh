@@ -7,8 +7,8 @@
 
 (* release_identity() of GET /api/config: the release folder and its
    bundle.json. The expected values are server.release_identity()'s for the
-   same layouts (ROOT replaced, Python 3.12); the end-to-end comparison in
-   tests/web-front-config-differential.test.ts sees a source checkout only. *)
+   same layouts (ROOT replaced, Python 3.12); the end-to-end check in
+   tests/web-front-config.test.ts sees a source checkout only. *)
 
 let layouts =
   [
