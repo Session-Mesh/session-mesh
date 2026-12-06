@@ -66,13 +66,21 @@ module Dispatcher : sig
   type notify = request -> (reply, [ `Transport_failure ]) result
   (** [Error] is an exception of the Python notifier: it defers the pass. *)
 
+  type mailbox = { run : 'a. (unit -> 'a) -> 'a }
+  (** How a pass runs its mailbox calls. *)
+
   val dispatch_once :
+    ?mailbox:mailbox ->
     Mesh_agent_mail.t ->
     notify:notify ->
     target list ->
     (outcome, Mesh_agent_mail.error) result
   (** One pass. [Error] is a mailbox failure the Python pass would raise; the
-      run loop treats it as {!Transport_deferred}. *)
+      run loop treats it as {!Transport_deferred}. Each mailbox call (the
+      claim, the mark of an injected notice) goes through [mailbox.run]
+      (default: called in place), so that an event loop can run them in a
+      thread as Python's [asyncio.to_thread] does: they wait for the mailbox's
+      [flock], which another process may hold. [notify] is called in place. *)
 
   val mail_live : target list -> Mesh_agent_mail.Live.t
 

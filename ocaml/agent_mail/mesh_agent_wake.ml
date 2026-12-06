@@ -124,7 +124,11 @@ module Dispatcher = struct
   let mail_live targets = List.map (fun t -> t.identity) targets
   let ok = function Ok v -> v | Error e -> raise (Mail_failure e)
 
-  let dispatch_once mail ~notify targets =
+  type mailbox = { run : 'a. (unit -> 'a) -> 'a }
+
+  let inline = { run = (fun f -> f ()) }
+
+  let dispatch_once ?(mailbox = inline) mail ~notify targets =
     let live = mail_live targets in
     let outcome = ref Delivered in
     try
@@ -133,14 +137,14 @@ module Dispatcher = struct
           if target.wake_unsupported then ()
           else if not target.wake_capable then
             match
-              ok (Mail.Dispatch.claim_wake mail ~target:target.identity ~live)
+              ok (mailbox.run (fun () -> Mail.Dispatch.claim_wake mail ~target:target.identity ~live))
             with
             | Some _ -> outcome := Transport_deferred
             | None -> ()
           else
             let rec loop () =
               match
-                ok (Mail.Dispatch.claim_wake mail ~target:target.identity ~live)
+                ok (mailbox.run (fun () -> Mail.Dispatch.claim_wake mail ~target:target.identity ~live))
               with
               | None -> ()
               | Some wake -> (
@@ -174,11 +178,12 @@ module Dispatcher = struct
                       else (
                         ignore
                           (ok
-                             (Mail.Dispatch.mark_injected mail
-                                ~target:target.identity
-                                ~notification_id:
-                                  (Hex32.to_string wake.notification_id)
-                                ~live));
+                             (mailbox.run (fun () ->
+                                  Mail.Dispatch.mark_injected mail
+                                    ~target:target.identity
+                                    ~notification_id:
+                                      (Hex32.to_string wake.notification_id)
+                                    ~live)));
                         loop ()))
             in
             loop ())
