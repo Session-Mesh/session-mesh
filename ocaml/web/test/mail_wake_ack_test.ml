@@ -119,7 +119,7 @@ let acknowledge_waits_for_notify () =
     participant ~name:"beta" ~agent:"claude" ~pid:2 ~created:2.
       ~nonce:beta_nonce
   in
-  let live = [ alpha; beta ] in
+  let live = Mail.Live.make ~listed_at:infinity [ alpha; beta ] in
   let mail =
     Mail.create
       {

@@ -73,6 +73,7 @@ module Dispatcher : sig
     ?mailbox:mailbox ->
     Mesh_agent_mail.t ->
     notify:notify ->
+    listed_at:float ->
     target list ->
     (outcome, Mesh_agent_mail.error) result
   (** One pass. [Error] is a mailbox failure the Python pass would raise; the
@@ -82,7 +83,9 @@ module Dispatcher : sig
       thread as Python's [asyncio.to_thread] does: they wait for the mailbox's
       [flock], which another process may hold. [notify] is called in place. *)
 
-  val mail_live : target list -> Mesh_agent_mail.Live.t
+  val mail_live : listed_at:float -> target list -> Mesh_agent_mail.Live.t
+  (** [listed_at]: a time taken before the targets were listed
+      ({!Mesh_agent_mail.Live.make}). *)
 
   type config
   (** The retry schedule of the run loop. *)

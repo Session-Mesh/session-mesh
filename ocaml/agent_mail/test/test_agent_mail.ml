@@ -57,7 +57,12 @@ let ident j =
   | Some i -> i
   | None -> failwith ("identity " ^ show j)
 
-let live j = Mail.Live.of_json_list (to_list j)
+(* The vectors come from agentmail.py, which judges by the listing alone: no
+   incarnation is newer than their listing. *)
+let live ?(listed_at = infinity) j =
+  Mail.Live.of_json_list ~listed_at (to_list j)
+
+let live_list l = Mail.Live.make ~listed_at:infinity l
 let ok j = `Assoc [ ("ok", j) ]
 let error s = `Assoc [ ("error", `String s) ]
 
@@ -346,7 +351,8 @@ let run_dispatch ops =
           let outcome =
             let before = !mailbox_runs in
             mailbox_seen := read_mailbox ();
-            let outcome = Wake.Dispatcher.dispatch_once ~mailbox mail ~notify targets in
+            let outcome = Wake.Dispatcher.dispatch_once ~mailbox mail ~notify
+                ~listed_at:infinity targets in
             check_mailbox "at the end of the pass";
             if !requests <> [] && !mailbox_runs = before then
               failwith "a notice was claimed outside the mailbox runner";
@@ -725,7 +731,7 @@ let test_private_files () =
   let mail, file, _, _ = make_mail root in
   ignore
     (Mail.Agent.send mail ~source:alpha ~target:beta ~kind:"message" ~text:"x"
-       ~live:[ alpha; beta ] ());
+       ~live:(live_list [ alpha; beta ]) ());
   let mode p = (Unix.stat p).Unix.st_perm in
   Alcotest.(check int) "file 0600" 0o600 (mode file);
   Alcotest.(check int) "dir 0700" 0o700 (mode (Filename.dirname file));
@@ -745,7 +751,7 @@ let test_storage_unavailable () =
       if Unix.geteuid () <> 0 then
         match
           Mail.Agent.send mail ~source:alpha ~target:beta ~kind:"message"
-            ~text:"x" ~live:[ alpha; beta ] ()
+            ~text:"x" ~live:(live_list [ alpha; beta ]) ()
         with
         | Error (Mail.Storage _) -> ()
         | _ -> Alcotest.fail "expected a storage error")
@@ -763,7 +769,7 @@ let test_global_capacity () =
          ])
   in
   let filled = List.init 8 recipient and spare = recipient 8 in
-  let live = alpha :: spare :: filled in
+  let live = live_list (alpha :: spare :: filled) in
   let checked = function
     | Ok value -> value
     | Error error -> Alcotest.fail (Mail.error_message error)
@@ -998,6 +1004,68 @@ let test_codex_queue_account_home () =
     [ "relative"; "dotted"; "unknown" ];
   Alcotest.(check int) "nothing run for a refused home" 2 (List.length !runs)
 
+(* A listing read before an incarnation was created cannot show it: pruning
+   by that listing keeps its mail, and still drops the mail of an incarnation
+   that existed then and is gone. *)
+let test_prune_keeps_newer_than_listing () =
+  let root = tmpdir () in
+  let mail, file, _, _ = make_mail root in
+  let session id created =
+    ident
+      (`Assoc
+         [
+           ("id", `String id);
+           ("created", `Float created);
+           ("agent", `String "claude");
+         ])
+  in
+  let gone = session "gone" 3.0 and newer = session "newer" 50.0 in
+  (* every fixture incarnation is live while the mail is sent: nothing is
+     pruned before the finite-cutoff call *)
+  let all_live = live_list [ alpha; gone; newer ] in
+  let send target =
+    match
+      Mail.Agent.send mail ~source:alpha ~target ~kind:"message" ~text:"x"
+        ~live:all_live ()
+    with
+    | Ok _ -> ()
+    | Error e -> Alcotest.fail (Mail.error_message e)
+  in
+  send gone;
+  send newer;
+  (* the listing of a concurrent request, read at 10.0 before [newer] was
+     created, prunes when it gets the lock *)
+  (match
+     Mail.Agent.inbox mail ~target:alpha
+       ~live:(Mail.Live.make ~listed_at:10.0 [ alpha ])
+   with
+  | Ok _ -> ()
+  | Error e -> Alcotest.fail (Mail.error_message e));
+  (* the file as that call left it, without another pruning operation *)
+  let targets =
+    match Yojson.Safe.from_file file with
+    | `Assoc fields -> (
+        match List.assoc_opt "messages" fields with
+        | Some (`List l) ->
+            List.map
+              (fun m ->
+                match m with
+                | `Assoc f -> (
+                    match List.assoc_opt "target" f with
+                    | Some (`Assoc t) -> (
+                        match List.assoc_opt "id" t with
+                        | Some (`String id) -> id
+                        | _ -> Alcotest.fail "target without id")
+                    | _ -> Alcotest.fail "message without target")
+                | _ -> Alcotest.fail "message not an object")
+              l
+        | _ -> Alcotest.fail "no messages list")
+    | _ -> Alcotest.fail "mail file not an object"
+  in
+  Alcotest.(check (list string))
+    "the newer incarnation keeps its message, the gone one's is pruned"
+    [ "newer" ] targets
+
 let () =
   Alcotest.run "agent_mail"
     (( "properties",
@@ -1008,6 +1076,9 @@ let () =
            `Quick,
            test_consent_refuses_newer_mailbox );
          ("global capacity across inboxes", `Quick, test_global_capacity);
+         ( "pruning keeps incarnations newer than the listing",
+           `Quick,
+           test_prune_keeps_newer_than_listing );
          ("default token", `Quick, test_default_token);
          ("smart constructors", `Quick, test_smart_constructors);
          ("codex queue enabled flag", `Quick, test_codex_queue_enabled);

@@ -59,6 +59,10 @@ type wired = {
           [_ACCOUNTS]: the label the alias declares for the session's backend,
           else its own, else the id): until it is called, every label is the
           alias id *)
+  provide_release_pruning : (unit -> unit) -> unit;
+      (** the setter of the producer's [agentmail.release_pruning], called after
+          a durable round (the PTY list was read and the snapshot with the
+          restore offers written): until it is called, nothing is released *)
 }
 
 val start :

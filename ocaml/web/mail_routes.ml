@@ -69,7 +69,7 @@ let with_context b agent ctx k =
       | Some identity -> k source identity live)
 
 let failure = G4_routes.failure
-let live_of = Mail.Live.of_json_list
+let live_of = G4_routes.live_of
 
 (* ---------------------------------------------------------------- agents *)
 
@@ -179,7 +179,7 @@ let send b agent (ctx : Route_handler.context) =
             match Pyjson.get identity "created" with
             | Some c -> same_number c target_created
             | None -> false)
-          live
+          live.G4_routes.items
       in
       match Option.bind target G4_routes.identity_json with
       | None -> Json_api.text 404 "Recipient agent session unavailable"

@@ -22,6 +22,7 @@ type wired = {
   provide_history_newest : Listing_routes.newest_for -> unit;
   provide_unconfirmed : (unit -> (string * float) list) -> unit;
   provide_accounts : (unit -> Front_config.accounts) -> unit;
+  provide_release_pruning : (unit -> unit) -> unit;
 }
 
 (* account_label(account, backend): the label the alias declares for the backend (opencode is opencode-v2), else its
@@ -116,6 +117,8 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
     | exception (Eio.Cancel.Cancelled _ as c) -> raise c
     | exception _ -> ()
   in
+  (* agentmail.release_pruning: nothing to release until the mailbox's owner provides it *)
+  let release_pruning = ref ignore in
   let listing =
       {
         Listing_producer.hub;
@@ -138,8 +141,7 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
           { Listing_producer.run = (fun f -> Eio_unix.run_in_systhread f) };
         providers =
           {
-            (Listing_producer.empty_providers ~native_profile_mode) with
-            accounts =
+            Listing_producer.accounts =
               {
                 Listing_rows.label =
                   (fun ~account ~backend ->
@@ -166,6 +168,7 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
                     print_endline ("sessions: agentMailConsent: " ^ Printexc.to_string e);
                     flush stdout;
                     None);
+            release_pruning = (fun () -> !release_pruning ());
             history_newest =
               (fun ~kind ~cwd ~since ~exclude ->
                 !history_newest ~kind ~cwd ~since ~exclude);
@@ -236,4 +239,5 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
     provide_history_newest = (fun newest -> history_newest := newest);
     provide_unconfirmed = (fun read -> unconfirmed := read);
     provide_accounts = (fun read -> accounts_cache := read);
+    provide_release_pruning = (fun release -> release_pruning := release);
   }

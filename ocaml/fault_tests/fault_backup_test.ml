@@ -57,7 +57,9 @@ let with_legacy_mailbox f =
 
 let read path = In_channel.with_open_bin path In_channel.input_all
 let listing dir = List.sort compare (Array.to_list (Sys.readdir dir))
-let inbox mail = Mail.Agent.inbox mail ~target:identity ~live:[ identity ]
+let inbox mail =
+  Mail.Agent.inbox mail ~target:identity
+    ~live:(Mail.Live.make ~listed_at:infinity [ identity ])
 
 let eio _fd = raise (Unix.Unix_error (Unix.EIO, "fsync", ""))
 

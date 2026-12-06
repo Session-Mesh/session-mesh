@@ -328,6 +328,8 @@ let notify t (r : Wake.request) =
                   Ok result)))
 
 let pass t =
+  (* before the host's list: the pass prunes by it (Mesh_agent_mail.Live) *)
+  let listed_at = Wall_clock.now () in
   match targets t with
   | None -> Wake.Transport_deferred
   | Some live -> (
@@ -337,7 +339,7 @@ let pass t =
           match
             Wake.Dispatcher.dispatch_once
               ~mailbox:{ Wake.Dispatcher.run = t.deps.blocking }
-              t.deps.mail ~notify:(notify t) targets
+              t.deps.mail ~notify:(notify t) ~listed_at targets
           with
           | Ok outcome -> outcome
           | Error _ -> Wake.Transport_deferred))
