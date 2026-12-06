@@ -1,0 +1,3303 @@
+{
+ "the schema of a new store": [
+  {
+   "type": "trigger",
+   "name": "native_switch_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER native_switch_legacy_insert BEFORE INSERT ON session_requests WHEN NEW.action = 'switch_account' AND NEW.switch_binding_json IS NOT NULL AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'native switch requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "native_switch_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER native_switch_legacy_update BEFORE UPDATE OF state, action, switch_binding_json ON session_requests WHEN NEW.action = 'switch_account' AND NEW.switch_binding_json IS NOT NULL AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'native switch requires a compatible server'); END"
+  },
+  {
+   "type": "table",
+   "name": "session_requests",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT)"
+  },
+  {
+   "type": "trigger",
+   "name": "session_requests_require_create_snapshot",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER session_requests_require_create_snapshot\n                    BEFORE UPDATE OF state ON session_requests\n                    WHEN NEW.action = 'create' AND NEW.state = 'approved'\n                    BEGIN\n                        SELECT RAISE(ABORT, 'create approval requires bound launch options');\n                    END"
+  },
+  {
+   "type": "trigger",
+   "name": "settings_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER settings_legacy_insert BEFORE INSERT ON session_requests WHEN NEW.action = 'settings' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'settings action requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "settings_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER settings_legacy_update BEFORE UPDATE OF state, action ON session_requests WHEN NEW.action = 'settings' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'settings action requires a compatible server'); END"
+  },
+  {
+   "type": "index",
+   "name": "sqlite_autoindex_session_requests_1",
+   "tbl_name": "session_requests",
+   "sql": null
+  }
+ ],
+ "the modes of a new store": {
+  "db": "600",
+  "dir": "700"
+ },
+ "ask <r1>: agent1 {\"action\":\"restart\"}": {
+  "status": 202,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "ask <r2>: agent1 {\"action\":\"restart\",\"model\":\"opus\"}": {
+  "status": 202,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r2>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": \"opus\", \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "ask <r3>: agent2 {\"action\":\"restart\"}": {
+  "status": 202,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r3>\", \"action\": \"restart\", \"source\": {\"agent\": \"codex\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent2\"}, \"preset\": \"codex\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "ask <r4>: agent1 {\"action\":\"create\",\"preset\":\"claude\",\"name\":\"helper-1\"}": {
+  "status": 202,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r4>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": \"helper-1\", \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "ask <r5>: agent2 {\"action\":\"restart\",\"model\":\"gpt-5.1\"}": {
+  "status": 202,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r5>\", \"action\": \"restart\", \"source\": {\"agent\": \"codex\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent2\"}, \"preset\": \"codex\", \"name\": null, \"model\": \"gpt-5.1\", \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "ask <r6>: agent1 {\"action\":\"restart\"}": {
+  "status": 202,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r6>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "ask <r7>: agent1 {\"action\":\"create\",\"preset\":\"codex\"}": {
+  "status": 202,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r7>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"codex\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "ask <r8>: agent1 {\"action\":\"create\",\"preset\":\"codex\"}": {
+  "status": 202,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r8>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"codex\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "the rows after the server opened the store": [
+  {
+   "id": "<r1>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r2>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": "opus",
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r3>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"codex\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent2\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r4>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": "helper-1",
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r5>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"codex\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent2\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": "gpt-5.1",
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r6>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r7>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r8>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "agSwitch0000000000000005",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "expired00000000000000007",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "legacySw0000000000000006",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "opDone000000000000000002",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "completed",
+   "created_at": "<t>",
+   "result_json": "{\"id\":\"agent1\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<t>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opFailed0000000000000003",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "failed",
+   "created_at": "<t>",
+   "result_json": "{\"code\":\"carry-refused\",\"error\":\"Account switch undone: café ✓\",\"retryable\":true}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<t>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opPending0000000000000001",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opRunning000000000000004",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "execution_unknown",
+   "created_at": "<t>",
+   "result_json": "{\"error\":\"Execution result unknown after restart\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<restart>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "running00000000000000008",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "execution_unknown",
+   "created_at": "<t>",
+   "result_json": "{\"error\":\"Execution result unknown after restart\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<restart>",
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  }
+ ],
+ "the schema after the server opened the store": [
+  {
+   "type": "trigger",
+   "name": "native_switch_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER native_switch_legacy_insert BEFORE INSERT ON session_requests WHEN NEW.action = 'switch_account' AND NEW.switch_binding_json IS NOT NULL AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'native switch requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "native_switch_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER native_switch_legacy_update BEFORE UPDATE OF state, action, switch_binding_json ON session_requests WHEN NEW.action = 'switch_account' AND NEW.switch_binding_json IS NOT NULL AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'native switch requires a compatible server'); END"
+  },
+  {
+   "type": "table",
+   "name": "session_requests",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT)"
+  },
+  {
+   "type": "trigger",
+   "name": "session_requests_require_create_snapshot",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER session_requests_require_create_snapshot\n                    BEFORE UPDATE OF state ON session_requests\n                    WHEN NEW.action = 'create' AND NEW.state = 'approved'\n                    BEGIN\n                        SELECT RAISE(ABORT, 'create approval requires bound launch options');\n                    END"
+  },
+  {
+   "type": "trigger",
+   "name": "settings_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER settings_legacy_insert BEFORE INSERT ON session_requests WHEN NEW.action = 'settings' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'settings action requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "settings_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER settings_legacy_update BEFORE UPDATE OF state, action ON session_requests WHEN NEW.action = 'settings' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'settings action requires a compatible server'); END"
+  },
+  {
+   "type": "index",
+   "name": "sqlite_autoindex_session_requests_1",
+   "tbl_name": "session_requests",
+   "sql": null
+  }
+ ],
+ "the file modes after the server opened the store": {
+  "db": "600",
+  "-wal": "600",
+  "-shm": "600",
+  "dir": "700"
+ },
+ "claim auth none": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "claim auth bearer": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "claim auth cookie": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "claim auth cookie-and-bearer": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "claim auth wrong-cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "claim auth wrong-bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "claim auth agent": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "claim auth shell": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "claim auth dead-session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "claim auth forged-session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "claim cross-site origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden",
+  "masked": false
+ },
+ "claim same origin": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "claim GET": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed",
+  "masked": false
+ },
+ "claim body empty": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected",
+  "masked": false
+ },
+ "claim body not json": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected",
+  "masked": false
+ },
+ "claim body array": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected",
+  "masked": false
+ },
+ "claim body string": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected",
+  "masked": false
+ },
+ "claim body NaN": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body duplicate key": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "claim body lone surrogate": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body no tab": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body tab number": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body extra key": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body nonce number": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body nonce null": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body tab short": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body tab upper": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body tab non-ascii": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Invalid tab identity",
+  "masked": false
+ },
+ "claim body not UTF-8": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "JSON object expected",
+  "masked": false
+ },
+ "claim body over 1 MiB": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 1048576 exceeded.",
+  "masked": false
+ },
+ "claim unknown id": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "claim id not a token": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "claim encoded id (pending: no secret yet)": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "claim a pending request": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"11111111111111111111111111111111\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "claim again, no secret": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "claim again, another tab": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "renew, right tab, right secret": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"11111111111111111111111111111111\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "renew, other tab, right secret": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "renew, right tab, wrong secret": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "renew, secret prefix": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "renew, secret longer": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "renew, non-ASCII secret": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "renew, empty secret": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "a secret for a pending request": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r2>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": \"opus\", \"account\": null, \"from_account\": null, \"state\": \"pending\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "claim a create request": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r4>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": \"helper-1\", \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"33333333333333333333333333333333\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "claim an expired lease (back to pending)": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"expired00000000000000007\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"44444444444444444444444444444444\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "claim after a restart cut its execution": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"running00000000000000008\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"execution_unknown\", \"created_at\": <t>, \"result\": {\"error\": \"Execution result unknown after restart\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "claim a completed request": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "claim a running switch": {
+  "status": 409,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opRunning000000000000004\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"execution_unknown\", \"created_at\": <t>, \"result\": {\"error\": \"Execution result unknown after restart\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "claim an operator switch": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opPending0000000000000001\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"55555555555555555555555555555555\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "claim a legacy switch": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"legacySw0000000000000006\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"55555555555555555555555555555555\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "cookie claims with different tab nonces": [
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"request\": {\"id\": \"<r7>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"codex\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"<first tab>\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+   "masked": true
+  },
+  {
+   "status": 409,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"request\": {\"id\": \"<r7>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"codex\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+   "masked": true
+  }
+ ],
+ "cookie claims with the same tab nonce": [
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"request\": {\"id\": \"<r8>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"codex\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+   "masked": true
+  },
+  {
+   "status": 409,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"request\": {\"id\": \"<r8>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"codex\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+   "masked": true
+  },
+  {
+   "status": 200,
+   "headers": [
+    [
+     "cache-control",
+     "no-store"
+    ],
+    [
+     "content-length",
+     "<length of the body>"
+    ],
+    [
+     "content-type",
+     "application/json; charset=utf-8"
+    ]
+   ],
+   "body": "{\"request\": {\"id\": \"<r8>\", \"action\": \"create\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"codex\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+   "masked": true
+  }
+ ],
+ "status auth none": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status auth bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status auth cookie": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status auth cookie-and-bearer": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status auth cookie-and-empty-authorization": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status auth wrong-cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status auth agent": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status auth shell": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status auth dead-session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status auth forged-session": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized",
+  "masked": false
+ },
+ "status cross-site origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden",
+  "masked": false
+ },
+ "status same origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status origin case": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status empty origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status Sec-Fetch-Site same-origin": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status Sec-Fetch-Site none": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status Sec-Fetch-Site cross-site": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden",
+  "masked": false
+ },
+ "status Sec-Fetch-Site same-site": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden",
+  "masked": false
+ },
+ "status Sec-Fetch-Site empty": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden",
+  "masked": false
+ },
+ "status query ?": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status query ?x=1": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request",
+  "masked": false
+ },
+ "status query ?&": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status query ?&&": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status query ?id": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request",
+  "masked": false
+ },
+ "status query ?=": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request",
+  "masked": false
+ },
+ "status query ?&=x": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request",
+  "masked": false
+ },
+ "status query ?a=1&a=2": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request",
+  "masked": false
+ },
+ "status query ?%zz": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request",
+  "masked": false
+ },
+ "status query ?+": {
+  "status": 400,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "400: Bad Request",
+  "masked": false
+ },
+ "status HEAD": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "390"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "",
+  "masked": false
+ },
+ "status POST": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed",
+  "masked": false
+ },
+ "status completed": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status failed (non-ASCII result)": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opFailed0000000000000003\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"failed\", \"created_at\": <t>, \"result\": {\"code\": \"carry-refused\", \"error\": \"Account switch undone: caf\\u00e9 \\u2713\", \"retryable\": true}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status pending": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opPending0000000000000001\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "status claimed": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opPending0000000000000001\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "status cut by the restart": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opRunning000000000000004\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"execution_unknown\", \"created_at\": <t>, \"result\": {\"error\": \"Execution result unknown after restart\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status an agent's switch": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "status a legacy switch": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "status a restart": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "status a create": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "status unknown": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "status not a token": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "status encoded": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "status of a trailing slash": {
+  "status": 404,
+  "headers": [
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "404: Not Found",
+  "masked": false
+ },
+ "renew after a restart": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r1>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"11111111111111111111111111111111\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "claim another after a restart": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r5>\", \"action\": \"restart\", \"source\": {\"agent\": \"codex\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent2\"}, \"preset\": \"codex\", \"name\": null, \"model\": \"gpt-5.1\", \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"66666666666666666666666666666666\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "status after a restart": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opPending0000000000000001\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}}",
+  "masked": true
+ },
+ "claim, host not answering": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r6>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"77777777777777777777777777777777\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "status, host not answering": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opFailed0000000000000003\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"failed\", \"created_at\": <t>, \"result\": {\"code\": \"carry-refused\", \"error\": \"Account switch undone: caf\\u00e9 \\u2713\", \"retryable\": true}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "claim, host gone": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"<r2>\", \"action\": \"restart\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": \"opus\", \"account\": null, \"from_account\": null, \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"88888888888888888888888888888888\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "status, host gone": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "the rows after the requests": [
+  {
+   "id": "<r1>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "11111111111111111111111111111111",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r2>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": "opus",
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "88888888888888888888888888888888",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r3>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"codex\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent2\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "<first tab>",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r4>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": "helper-1",
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "33333333333333333333333333333333",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r5>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"codex\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent2\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": "gpt-5.1",
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "66666666666666666666666666666666",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r6>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "77777777777777777777777777777777",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r7>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "<first tab>",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r8>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "agSwitch0000000000000005",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "pending",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "expired00000000000000007",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "44444444444444444444444444444444",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "legacySw0000000000000006",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "55555555555555555555555555555555",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "opDone000000000000000002",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "completed",
+   "created_at": "<t>",
+   "result_json": "{\"id\":\"agent1\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<t>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opFailed0000000000000003",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "failed",
+   "created_at": "<t>",
+   "result_json": "{\"code\":\"carry-refused\",\"error\":\"Account switch undone: café ✓\",\"retryable\":true}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<t>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opPending0000000000000001",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "55555555555555555555555555555555",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opRunning000000000000004",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "execution_unknown",
+   "created_at": "<t>",
+   "result_json": "{\"error\":\"Execution result unknown after restart\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<restart>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "running00000000000000008",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "execution_unknown",
+   "created_at": "<t>",
+   "result_json": "{\"error\":\"Execution result unknown after restart\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<restart>",
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  }
+ ],
+ "the schema after the requests": [
+  {
+   "type": "trigger",
+   "name": "native_switch_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER native_switch_legacy_insert BEFORE INSERT ON session_requests WHEN NEW.action = 'switch_account' AND NEW.switch_binding_json IS NOT NULL AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'native switch requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "native_switch_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER native_switch_legacy_update BEFORE UPDATE OF state, action, switch_binding_json ON session_requests WHEN NEW.action = 'switch_account' AND NEW.switch_binding_json IS NOT NULL AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'native switch requires a compatible server'); END"
+  },
+  {
+   "type": "table",
+   "name": "session_requests",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT)"
+  },
+  {
+   "type": "trigger",
+   "name": "session_requests_require_create_snapshot",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER session_requests_require_create_snapshot\n                    BEFORE UPDATE OF state ON session_requests\n                    WHEN NEW.action = 'create' AND NEW.state = 'approved'\n                    BEGIN\n                        SELECT RAISE(ABORT, 'create approval requires bound launch options');\n                    END"
+  },
+  {
+   "type": "trigger",
+   "name": "settings_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER settings_legacy_insert BEFORE INSERT ON session_requests WHEN NEW.action = 'settings' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'settings action requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "settings_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER settings_legacy_update BEFORE UPDATE OF state, action ON session_requests WHEN NEW.action = 'settings' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'settings action requires a compatible server'); END"
+  },
+  {
+   "type": "index",
+   "name": "sqlite_autoindex_session_requests_1",
+   "tbl_name": "session_requests",
+   "sql": null
+  }
+ ],
+ "the file modes after the requests": {
+  "db": "600",
+  "-wal": "600",
+  "-shm": "600",
+  "dir": "700"
+ },
+ "status, started again on the store": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"opDone000000000000000002\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"completed\", \"created_at\": <t>, \"result\": {\"id\": \"agent1\"}, \"lease_expires_at\": null}}",
+  "masked": false
+ },
+ "claim, started again on the store": {
+  "status": 200,
+  "headers": [
+   [
+    "cache-control",
+    "no-store"
+   ],
+   [
+    "content-length",
+    "<length of the body>"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ]
+  ],
+  "body": "{\"request\": {\"id\": \"agSwitch0000000000000005\", \"action\": \"switch_account\", \"source\": {\"agent\": \"claude\", \"created\": <t>, \"cwd\": \"<home>\", \"id\": \"agent1\"}, \"preset\": \"claude\", \"name\": null, \"model\": null, \"account\": \"work\", \"from_account\": \"default\", \"state\": \"claimed\", \"created_at\": <t>, \"result\": null, \"lease_expires_at\": \"<expiry>\"}, \"tab_nonce\": \"99999999999999999999999999999999\", \"claim_nonce\": \"<secret>\", \"lease_expires_at\": \"<expiry>\"}",
+  "masked": true
+ },
+ "the rows once started again on the store": [
+  {
+   "id": "<r1>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "11111111111111111111111111111111",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r2>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": "opus",
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "88888888888888888888888888888888",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r3>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"codex\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent2\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "<first tab>",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r4>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": "helper-1",
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "33333333333333333333333333333333",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r5>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"codex\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent2\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": "gpt-5.1",
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "66666666666666666666666666666666",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r6>",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "77777777777777777777777777777777",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r7>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "<first tab>",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "<r8>",
+   "action": "create",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "codex",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "agSwitch0000000000000005",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "99999999999999999999999999999999",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "expired00000000000000007",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "44444444444444444444444444444444",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "legacySw0000000000000006",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "55555555555555555555555555555555",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  },
+  {
+   "id": "opDone000000000000000002",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "completed",
+   "created_at": "<t>",
+   "result_json": "{\"id\":\"agent1\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<t>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opFailed0000000000000003",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "failed",
+   "created_at": "<t>",
+   "result_json": "{\"code\":\"carry-refused\",\"error\":\"Account switch undone: café ✓\",\"retryable\":true}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<t>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opPending0000000000000001",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "claimed",
+   "created_at": "<t>",
+   "result_json": null,
+   "claim_tab_nonce": "55555555555555555555555555555555",
+   "claim_nonce": "<secret>",
+   "claim_expires_at": "<expiry>",
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": null,
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "opRunning000000000000004",
+   "action": "switch_account",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "execution_unknown",
+   "created_at": "<t>",
+   "result_json": "{\"error\":\"Execution result unknown after restart\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<restart>",
+   "account": "work",
+   "from_account": "default",
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+  },
+  {
+   "id": "running00000000000000008",
+   "action": "restart",
+   "source_json": "{\"agent\":\"claude\",\"created\":<t>,\"cwd\":\"<home>\",\"id\":\"agent1\"}",
+   "preset": "claude",
+   "requested_name": null,
+   "model": null,
+   "state": "execution_unknown",
+   "created_at": "<t>",
+   "result_json": "{\"error\":\"Execution result unknown after restart\"}",
+   "claim_tab_nonce": null,
+   "claim_nonce": null,
+   "claim_expires_at": null,
+   "decision": null,
+   "decided_claim_nonce": null,
+   "terminal_at": "<restart>",
+   "account": null,
+   "from_account": null,
+   "effort": null,
+   "conversation": null,
+   "approved_options_json": null,
+   "approved_options_revision": null,
+   "switch_binding_json": null
+  }
+ ]
+}
