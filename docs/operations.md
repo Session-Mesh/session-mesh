@@ -1439,16 +1439,28 @@ systemctl --user restart session-mesh-web.service
 
 For standalone Python on Linux, use `systemctl --user edit session-mesh.service` with
 `Environment="MESH_WHISPER_URL=..."` lines, then `systemctl --user daemon-reload` and restart the
-unit. On macOS, set the variables in the standalone web job's `EnvironmentVariables` and restart
-that job as described under [macOS](#macos); the pair's launchd jobs have no supported place for
-them yet (the installer rebuilds their plists on every run), so use standalone mode there if you
-need dictation. Replace the illustrative URL with your service.
+unit. On macOS, set the variables in the standalone web job's `EnvironmentVariables`. After editing
+the plist, reload the job in its existing launchd domain and label:
 
-Source installs: rebuild `mesh-web` (`bash scripts/bootstrap.sh --install-only`) whenever `server.py` is
-updated, and restart both pair units. A `mesh-web` built before dictation became native still forwards
-the six `/api/transcribe*` routes to a `server.py` that no longer runs a worker, and dictation then
-reports `not_configured`; `server.py` logs one line when `MESH_WHISPER_URL` is set in its own
-environment behind `mesh-web`.
+```sh
+launchctl bootout <domain>/io.session-mesh.web
+launchctl bootstrap <domain> ~/Library/LaunchAgents/io.session-mesh.web.plist
+```
+
+Use the same domain where the job is currently loaded, such as `gui/$(id -u)` or `user/$(id -u)`.
+For a system job, use `sudo launchctl bootout system/io.session-mesh.web` and bootstrap
+`/Library/LaunchDaemons/io.session-mesh.web.plist`. Rerunning the installer rewrites the standalone
+web plist and removes manual environment settings, just as it rebuilds the pair plists. Reapply the
+settings after an installer run. Replace the illustrative URL with your service.
+
+Source installs: rebuild `mesh-web` with the same `MESH_OPAM_SWITCH` used to install the pair,
+whenever `server.py` or the OCaml frontend changes. For example,
+`MESH_OPAM_SWITCH=<installed-switch> bash scripts/bootstrap.sh --install-only`, then restart the
+web job (`systemctl --user restart session-mesh-web.service` on Linux or reload
+`io.session-mesh.web` in its existing launchd domain on macOS). A `mesh-web` built before dictation
+became native still forwards the six `/api/transcribe*` routes to a `server.py` that no longer runs
+a worker, and dictation then reports `not_configured`; `server.py` logs one line when
+`MESH_WHISPER_URL` is set in its own environment behind `mesh-web`.
 
 Restarting the web service leaves terminal sessions running and ends in-flight recognition.
 Source installs need Node 22.13 or later in the 22.x line, or Node 24 or later, on the web

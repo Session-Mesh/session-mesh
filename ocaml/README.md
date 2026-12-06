@@ -277,8 +277,9 @@ For each request, `mesh-web`:
      `GET /` (`index.html` with the client version of `Client_version` and the `?v=` stamps),
      `/sw.js`, `/manifest.webmanifest` and `/favicon.svg` (`FileResponse` with their fields);
    - the six `/api/transcribe*` routes, with the Node dictation worker supervised by `mesh-web`.
-     `server.py` skips worker startup in socket-backend mode (`MESH_FRONT=1`) and supervises the
-     worker when it serves HTTP directly;
+     `server.py` skips worker startup when it runs behind a front that owns state
+     (`MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1`), and supervises the worker when it serves HTTP
+     directly or runs behind a front that does not own state;
    - the native routes (`Route_handler`): a handler typed by its route's auth class, given the
      proof the admission built, so it never sees an unadmitted request. Their requests and replies
      go through `Json_api` (the body read once under the route's own bound, aiohttp's error
