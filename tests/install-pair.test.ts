@@ -221,6 +221,51 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
       `systemctl --user stop ${BACKEND}`, `systemctl --user start ${FRONT}`]);
   });
 
+  test('a bundle without a Python runs mesh-web alone and refuses standalone mode before any change', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0', {noPython: true});
+    const refused = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.output, /has no Python server \(standalone mode\), only mesh-web \(pair mode\).*--rollback/);
+    assert.ok(!present(fx, WEB) && !present(fx, FRONT));
+    const first = run(fx, downloaded(fx, 'v1.0.0'));
+    assert.equal(first.status, 0, first.output);
+    assert.match(first.output, /ok: no Python needed \(mesh-web\)/);
+    assert.ok(present(fx, FRONT) && isRunning(fx, FRONT) && !isRunning(fx, WEB));
+    // session-mesh.service keeps the server.py command an earlier release recognises as its own.
+    const share = path.join(fx.home, '.local/share/session-mesh/current');
+    assert.deepEqual(directive(unit(fx, WEB), 'ExecStart'), [`:"${share}/bin/mesh-python" "${share}/app/server.py"`]);
+    const disable = run(fx, installed(fx), ['--pair', 'disable']);
+    assert.notEqual(disable.status, 0);
+    assert.match(disable.output, /has no Python server/);
+    assert.deepEqual(changes(disable.calls), []);
+    assert.ok(isRunning(fx, FRONT));
+  });
+
+  test('a first install of a bundle without a Python whose mesh-web does not answer fails, with no standalone fallback', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0', {noPython: true});
+    const first = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_FRONT_DOWN: '1'});
+    assert.notEqual(first.status, 0);
+    assert.match(first.output, /has no Python server for standalone mode/);
+    assert.ok(!isRunning(fx, WEB) && !isRunning(fx, FRONT) && !present(fx, FRONT));
+  });
+
+  test('an upgrade from a standalone release to a bundle without a Python moves to mesh-web; --rollback goes back', () => {
+    const {fx} = installedPair();
+    publish(fx, 'v1.1.0', {noPython: true});
+    setLatest(fx, 'v1.1.0');
+    const upgrade = run(fx, installed(fx), ['--upgrade']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.ok(isRunning(fx, FRONT) && !isRunning(fx, WEB));
+    assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
+    const back = run(fx, installed(fx), ['--rollback']);
+    assert.equal(back.status, 0, back.output);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.ok(isRunning(fx, FRONT) && !isRunning(fx, WEB), 'a rollback keeps the mode it finds');
+  });
+
   test('a run in pair mode removes the backend unit an earlier pair left, after stopping it', () => {
     const {fx} = installedPair();
     enable(fx);

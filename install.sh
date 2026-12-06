@@ -9,7 +9,7 @@
 #   other asset of that release. It downloads this platform's bundle mesh-<os>-<arch>.tar.gz of
 #   that tag, checks it against the stamp, extracts it into ~/.local/share/session-mesh/releases/<tag>/
 #   and points ~/.local/share/session-mesh/current at it. The services run from current/, with the
-#   bundle's own Python, Node and native programs: nothing else is needed on this machine. When the
+#   bundle's own Node and native programs: nothing else is needed on this machine. When the
 #   release has no bundle for this platform, or this machine is older than the bundle needs
 #   (BUNDLE_*_FLOOR below), it installs the native programs <program>-<os>-<arch> and the code
 #   archive session-mesh-<tag>.tar.gz instead, checked the same way, into releases/<tag>/{bin,app};
@@ -24,7 +24,7 @@
 #     --restart-pty                     also restart the PTY host (ends every mesh session)
 #     --assets-dir /absolute/dir        take the release assets from that directory, not GitHub
 # - Bundle install: app/install.sh of an extracted bundle archive (what `./mesh install` runs).
-#   The services run from that directory, with the bundle's Python and programs; it must stay where
+#   The services run from that directory, with the bundle's programs; it must stay where
 #   it is while they run.
 # - Source install: install.sh of a git checkout (empty stamp). The services run from the
 #   checkout; the native PTY host is --ptyhost /absolute/path, else mesh-ptyhost on PATH, else the
@@ -39,15 +39,15 @@
 #   --uninstall    stop the web service and remove only its own tailnet publication
 #   --at-boot      macOS: boot-time launchd daemons instead of agents (asks before sudo)
 #   --pair enable|disable|status
-#                  pair mode: mesh-web on the web port in front of server.py (enable), or
+#                  pair mode: mesh-web alone on the web port (enable), or
 #                  server.py alone for this run (disable); status shows the mode and changes
 #                  nothing. Without --pair, an install, a rerun and --upgrade run the pair, moving
 #                  a standalone install to it with the same port and data (standalone, with a
 #                  warning, when the pair cannot run there); --rollback keeps the mode it finds
 #                  (docs/operations.md, "Pair mode")
 # MESH_PYTHON=/absolute/python selects the interpreter of a source install or of a release installed
-# from its native programs (for example a venv); default: python3 on PATH. Installs from a bundle
-# always run the bundle's own Python.
+# from its native programs (for example a venv); default: python3 on PATH. A bundle without a
+# Python (bin/mesh-python) runs mesh-web alone: pair mode only.
 # MESH_PORT selects the loopback port; default: the port of the installed web unit, otherwise 7690.
 # Linux: needs a systemd user session of an ordinary account: never run it with sudo or as root.
 # macOS: launchd agents (scripts/install-macos.sh). Runtime directory there: MESH_RUNTIME_DIR,
@@ -273,10 +273,10 @@ check_stamp_in_sums() {
 
 # The bundle archive of a platform, as scripts/build-bundle.sh names it: one top directory
 # mesh-<os>-<arch>/ with the launcher, the code (app/), the wrappers and native programs (bin/,
-# libexec/), the Python and Node runtimes (runtime/) and bundle.json, which records the SHA-256 of
+# libexec/), the Node runtime (runtime/) and bundle.json, which records the SHA-256 of
 # the fifteen native programs.
 bundle_asset() { printf 'mesh-%s.tar.gz' "$1"; }
-BUNDLE_FILES=(mesh env.sh bundle.json app/install.sh app/server.py bin/mesh-python bin/mesh-ptyhost
+BUNDLE_FILES=(mesh env.sh bundle.json app/install.sh bin/mesh-ptyhost
   libexec/mesh-ptyhost bin/mesh-board-mcp bin/mesh-read bin/mesh-platform bin/mesh-history bin/mesh-logout-all bin/mesh-open bin/mesh-profile
   bin/work-read bin/work-mcp bin/work-write bin/mesh-web libexec/mesh-web bin/mesh-attach bin/mesh-event bin/mesh-rename)
 BUNDLE_NATIVE='^ *"((bin|libexec)/(mesh|work)-[a-z-]+)": "([0-9a-f]{64})",?$'

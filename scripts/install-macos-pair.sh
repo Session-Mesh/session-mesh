@@ -228,6 +228,14 @@ mac_pair_switch_failed() {
   local wanted before
   ((PAIR_TARGET != PAIR_NOW)) || return 0
   wanted=$(pair_mode_name "$PAIR_TARGET") before=$(pair_mode_name "$PAIR_NOW")
+  if ((NO_PYTHON && PAIR_NOW == 0)); then
+    # No Python server to go back to: the caller goes back to the installation this run replaced.
+    warn "$wanted did not answer on 127.0.0.1:$PORT, and ${RUN_ROOT:-this installation} has no Python server for $before (logs: $LOG_DIR/front.log)"
+    launchctl_in "$DOMAIN" bootout "$DOMAIN/$FRONT_LABEL" >/dev/null 2>&1 || true
+    PAIR_TARGET=0 PAIR_DEFAULT=0 PAIR_MIGRATE=0
+    mac_pair_remove
+    return 0
+  fi
   warn "the web server does not answer on 127.0.0.1:$PORT in $wanted: going back to $before"
   PAIR_TARGET=$PAIR_NOW
   if ((PAIR_TARGET)); then

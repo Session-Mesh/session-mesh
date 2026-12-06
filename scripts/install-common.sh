@@ -99,7 +99,19 @@ no_go_back() {
   [[ -z $PAIR_NOT_KEPT ]] || refuse "$PAIR_NOT_KEPT"
   exit 1
 }
+# NO_PYTHON=1: this install has no Python server (a bundle without bin/mesh-python): pair mode only.
+# Its session-mesh.service (io.session-mesh.web) keeps the server.py command an install with a
+# Python writes, never started, so that an upgrade or a rollback recognises it as its own.
+NO_PYTHON=0
+no_python_refusal() {
+  refuse "$1: ${RUN_ROOT:-this installation} has no Python server (standalone mode), only mesh-web (pair mode). Run pair mode (${INSTALL_COMMAND_HINT:-./install.sh} --pair enable), or go back to a release that has one (--rollback); nothing was changed"
+}
+# Standalone mode, before any change: it needs a Python server.
+check_standalone_python() {
+  ((PAIR_TARGET || NO_PYTHON == 0)) || no_python_refusal "standalone mode runs server.py"
+}
 pair_default_off() {
+  ((NO_PYTHON == 0)) || no_python_refusal "$1"
   if ((PAIR_MIGRATE)); then
     warn "$1: this install keeps standalone mode (server.py alone) instead of moving to pair mode; once that is fixed, switch with: ${INSTALL_COMMAND_HINT:-./install.sh} --pair enable"
   else

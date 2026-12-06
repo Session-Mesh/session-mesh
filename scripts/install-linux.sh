@@ -239,14 +239,20 @@ dependency_help() {
     "                  then run: MESH_PYTHON=\"\$PWD/.venv/bin/python\" ./install.sh"
 }
 
-# A release or bundle install runs the bundle's own Python, with its locked dependencies: nothing
-# is asked of this machine's Python. The units name it through RUN_ROOT (current/ for a release).
+# A release or bundle install runs the bundle's own programs: nothing is asked of this machine's
+# Python. A bundle without bin/mesh-python has no Python server (NO_PYTHON): mesh-web alone (pair
+# mode). The units name the interpreter through RUN_ROOT (current/ for a release).
 check_bundle_python() {
   PYTHON=$RUN_ROOT/bin/mesh-python
   systemd_safe_path "$PYTHON" || unsupported_path interpreter
+  command -v curl >/dev/null || refuse "missing: curl (the installer checks the web server with it)"
+  if [[ ! -e $BUNDLE_DIR/bin/mesh-python ]]; then
+    NO_PYTHON=1
+    echo "ok: no Python needed (mesh-web)"
+    return 0
+  fi
   "$BUNDLE_DIR/bin/mesh-python" -c 'import aiohttp, cryptography' \
     || refuse "the bundled Python of $BUNDLE_DIR cannot import its dependencies: extract the bundle again"
-  command -v curl >/dev/null || refuse "missing: curl (the installer checks the web server with it)"
   echo "ok: bundled Python ($PYTHON)"
 }
 
@@ -297,6 +303,7 @@ if ((PAIR_TARGET)); then
     fi
   fi
 fi
+check_standalone_python
 
 # One left-to-right pass: a substituted value is never scanned again for @TOKEN@.
 render_line() {
