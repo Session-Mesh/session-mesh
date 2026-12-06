@@ -100,12 +100,22 @@ def test_malformed_html_prologue_scans_promptly_without_backtracking():
     # The prologue is scanned on the request event loop. A nested-quantifier
     # regex used to spend more than five seconds backtracking on this input.
     # Run the exact minimal case in a child process so a regression is bounded
-    # rather than freezing the test worker itself.
-    result = subprocess.run(
-        [sys.executable, "-c", "import view; assert view._history_bridge_offset(b'<html ' + b'a' * 8192) == 0"],
-        cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=5,
+    # rather than freezing the test worker itself.  The bound starts once the
+    # child has imported view: interpreter start-up and imports on a loaded
+    # machine are not part of the scan this test guards.
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import view; print('imported', flush=True); "
+         "assert view._history_bridge_offset(b'<html ' + b'a' * 8192) == 0"],
+        cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
-    assert result.returncode == 0, result.stderr
+    try:
+        imported = child.stdout.readline()
+        _stdout, stderr = child.communicate(timeout=5)
+    finally:
+        child.kill()
+        child.wait()
+    assert imported == "imported\n", stderr
+    assert child.returncode == 0, stderr
 
 
 async def test_html_frame_range_keeps_the_descriptor_response(client, signed_url, home_dir):
