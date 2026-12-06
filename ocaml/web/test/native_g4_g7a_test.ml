@@ -8,8 +8,8 @@
 (* The G4 and G7a routes the front answers (written out here, not taken from
    the code that declares them), the ones of these groups that stay forwarded,
    and the pieces of an aiohttp request the handlers read. The responses
-   themselves are compared with server.py by
-   tests/web-front-g4-g7a-differential.test.ts. *)
+   themselves are checked against server.py's recorded answers by
+   tests/web-front-g4-g7a.test.ts. *)
 
 let unused _ = Alcotest.fail "a backend was called"
 
