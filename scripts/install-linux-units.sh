@@ -256,12 +256,12 @@ restart_web() {
   else
     systemctl --user restart "$UNIT" || true
   fi
-  if ((PAIR_TARGET)); then backend_socket=$(pair_backend_socket) || return 1; fi
+  if ((PAIR_TARGET)) && [[ -f $UNIT_DIR/$BACKEND_UNIT ]]; then backend_socket=$(pair_backend_socket) || return 1; fi
   for _ in $(seq 20); do
-    health && { ((PAIR_TARGET == 0)) || backend_health "$backend_socket"; } && return 0
+    health && { [[ -z $backend_socket ]] || backend_health "$backend_socket"; } && return 0
     sleep 0.3
   done
-  health && { ((PAIR_TARGET == 0)) || backend_health "$backend_socket"; }
+  health && { [[ -z $backend_socket ]] || backend_health "$backend_socket"; }
 }
 
 # The web server did not answer on the new release or bundle: current goes back (a release

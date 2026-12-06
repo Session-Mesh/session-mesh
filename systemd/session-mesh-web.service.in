@@ -1,16 +1,16 @@
 [Unit]
-Description=session-mesh front server (mesh-web on the web port, pair mode)
-# Not Requires= on the backend: mesh-web starts, and answers its own routes, while server.py is
-# down; the routes it still forwards to server.py then answer 502.
-Wants=session-mesh-pty.service session-mesh-backend.service
-After=network.target session-mesh-pty.service session-mesh-backend.service session-mesh.service
+Description=session-mesh web server (mesh-web on the web port)
+# mesh-web answers every route itself: no Python server runs behind it. A session-mesh-backend.service
+# left by an earlier installer is removed by the next install, upgrade or --pair enable.
+Wants=session-mesh-pty.service
+After=network.target session-mesh-pty.service session-mesh.service session-mesh-backend.service
 Conflicts=session-mesh.service
 
 [Service]
 ExecStart=:"@FRONT@" "@ROOT@/static"
 Environment="MESH_PORT=@PORT@"
 # Optional settings of mesh-web that the installer does not write (MESH_WHISPER_* for dictation,
-# MESH_NODE): one KEY=value per line. Not MESH_PORT, which would split mesh-web from server.py.
+# MESH_NODE): one KEY=value per line. Not MESH_PORT, which the line above sets.
 EnvironmentFile=-%h/.config/session-mesh/web.env
 @ENV_OPAM_SWITCH@
 Restart=on-failure

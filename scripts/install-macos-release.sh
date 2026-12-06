@@ -17,8 +17,11 @@ PRESERVED_PTY=0 MAC_SWITCH_PTY=0 INSTALL_COMMAND=$HERE/install.sh
 
 mac_job_runs() { [[ -f $1 && ! -L $1 && $(plist_value "$1" "ProgramArguments.$2" 2>/dev/null || true) == "$3" ]]; }
 
+# The web job (server.py), the backend of an earlier pair (server.py) or mesh-web's (its static/).
+mac_runs_web() { mac_job_runs "$1" 1 "$2/app/server.py" || mac_job_runs "$1" 1 "$2/app/static"; }
+
 mac_require_own_jobs() {
-  mac_job_runs "$SERVER_PLIST" 1 "$CURRENT/app/server.py" \
+  mac_runs_web "$SERVER_PLIST" "$CURRENT" \
     || refuse "$SERVER_PLIST is not the job a release install writes (running $CURRENT/app/server.py): run the release installer without --upgrade to replace it; nothing was changed"
   mac_job_runs "$PTY_PLIST" 0 "$CURRENT/bin/mesh-ptyhost" \
     || refuse "$PTY_PLIST does not run the release's PTY host ($CURRENT/bin/mesh-ptyhost): the installer never replaces a PTY host it did not install. To move to the release's host (this ends every mesh session): launchctl bootout $DOMAIN/$PTY_LABEL; rm '$PTY_PLIST'; then run the release installer without --upgrade. Nothing was changed"
@@ -98,8 +101,8 @@ mac_job_bundle() {
 # its sessions), and nothing of that bundle is deleted.
 mac_check_bundle_install() {
   local web pty other=''
-  web=$(mac_job_bundle "$SERVER_PLIST" mesh-python) || web=''
-  [[ -z $web || $(plist_value "$SERVER_PLIST" ProgramArguments.1 2>/dev/null || true) == "$web/app/server.py" ]] || web=''
+  web=$(mac_job_bundle "$SERVER_PLIST" mesh-python) || web=$(mac_job_bundle "$SERVER_PLIST" mesh-web) || web=''
+  [[ -z $web ]] || mac_runs_web "$SERVER_PLIST" "$web" || web=''
   pty=$(mac_job_bundle "$PTY_PLIST" mesh-ptyhost) || pty=''
   [[ -z $web || $web == "$RUN_ROOT" ]] || other=$web
   [[ -z $pty || $pty == "$RUN_ROOT" ]] || other=${other:-$pty}
@@ -180,6 +183,10 @@ mac_start_failed() {
   warn "the web server does not answer with $MESH_RELEASE_TAG: going back to $before"
   release_revert
   mac_undo_pty_start
+  if [[ -n $BACKEND_PLIST_TEXT ]]; then
+    { printf '%s\n' "$BACKEND_PLIST_TEXT" > "$BACKEND_PLIST" && chmod 644 "$BACKEND_PLIST"; } \
+      || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $BACKEND_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+  fi
   if [[ -z $OLD_TAG ]]; then
     mac_restore_web_plist || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $WEB_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
   fi

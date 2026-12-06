@@ -448,7 +448,7 @@ mac_ready() {
   [[ $FORM == agent ]] || restart="sudo $restart"
   if ((PAIR_TARGET)); then
     restart="launchctl kickstart -k $DOMAIN/$FRONT_LABEL" which="mesh-web only"
-    logs="tail -f '$LOG_DIR/front.log' '$LOG_DIR/backend.log'"
+    logs="tail -f '$LOG_DIR/front.log'"
   fi
   step "Ready"
   cat <<READY
