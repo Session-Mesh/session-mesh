@@ -295,7 +295,7 @@ For each request, `mesh-web`:
 The installed `mesh-web` uses `Front_composition.mesh_web` with native dictation enabled. It answers every route in
 `python-routes.txt`, including the sign-in and dictation groups, with the backend stopped. `server.py` behind it
 (`MESH_FRONT_OWNS_STATE=1`) binds only the six dictation routes on its own socket (`_ForwardedOnly`), with dictation
-disabled. `tests/web-front-cutover-pair.test.ts` checks both dispatch tables. Where a section below says a route stays
+disabled. Where a section below says a route stays
 forwarded, it describes a front without that composition, such as a group test server or `front_forward_web.exe`.
 
 `server.py` checks every forwarded request again. It trusts no header from the front.
@@ -918,10 +918,8 @@ nothing written). A SIGTERM received during the start is kept: the server stops 
 refused, a request approved but not begun before a kill runs once at the next start, and a kill during an execution
 never leaves two agents on a conversation. `tests/web-front-production-ordering.test.ts` checks the order: a second
 owner on the same port while a request executes (one line, nothing bound or written), a start failing after the
-composition, SIGTERM during an execution, an unreadable store, and `mesh-web` itself opening the store by default. `tests/web-front-cutover-pair.test.ts`
-runs the deployed pair (`mesh-web` and `server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1` on one
-configuration directory): only `mesh-web` holds the store, `server.py` writes none of its files, the eight routes
-answer natively and without `server.py`, and a `server.py` on its own is refused. The same server gives the listing
+composition, SIGTERM during an execution, an unreadable store, and `mesh-web` itself opening the store by default.
+The same server gives the listing
 producer the owner's approval queue, the `sessionRequests` field of `GET /api/sessions` (`_read_extras`): the
 pending and claimed requests of the store (`Session_request_db.pending`) through `_with_account_labels` and
 `_with_launch_options` (`Session_action_effects.listed_requests`: the public fields, the labels of a switch's
@@ -1205,8 +1203,7 @@ the composition forwards the four routes. A 2xx from `/api/logout-all` closes th
 configuration elevations and confirms the principal with its worker when native dictation is enabled. The test server
 `web/test/front_signin_web.exe` binds the four routes alone;
 `tests/web-front-signin-differential.test.ts` compares them with `server.py` on it and on the production composition
-(`front_production_web.exe`), refused tokens, cookie attributes and the revocation sequence included, and
-`tests/web-front-cutover-pair.test.ts` signs in and out of all devices on the deployed pair.
+(`front_production_web.exe`), refused tokens, cookie attributes and the revocation sequence included.
 
 ## Libraries: webpush, session_state and discover (G7a)
 
