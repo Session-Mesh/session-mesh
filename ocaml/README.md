@@ -321,10 +321,8 @@ Tests:
 
 - `dune runtest web`.
 - `tests/web-front-proxy.test.ts` runs the front against a scripted backend.
-- These run against the real `server.py`:
-  - `tests/web-front-differential.test.ts`;
-  - `tests/web-front-auth-differential.test.ts`, every route with refused and admitted
-    credentials;
+- These run against mesh-web, most of them against `server.py`'s recorded answers:
+  - `tests/web-front-auth.test.ts`, every route with refused and admitted credentials;
   - `tests/web-front-g4-g7a.test.ts`, the G4 and G7a routes answered by mesh-web, against
     `server.py`'s recorded answers (vectors in `tests/web-front-g4-g7a-vectors.json`);
   - `tests/web-front-static.test.ts`, every file under `static/`, conditional requests and
