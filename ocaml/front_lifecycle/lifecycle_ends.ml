@@ -49,17 +49,22 @@ let board_request conf ~op fields =
     | None -> None
     | Some path -> (
         let frame = Yojson.Safe.to_string (`Assoc ([ ("version", `Int 1); ("op", `String op) ] @ fields)) in
-        match
-          private_lock (Board_ids.Store_path.lock_file path);
-          Board_protocol.handle_file ~path frame
-        with
-        | Ok text -> (
+        let in_process frame =
+          match
+            private_lock (Board_ids.Store_path.lock_file path);
+            Board_protocol.handle_file ~path frame
+          with
+          | Ok text -> Some text
+          | Error Board_protocol.Malformed_frame -> None
+          | exception (Unix.Unix_error _ | Sys_error _ | Invalid_argument _ | Failure _) -> None
+        in
+        match Mesh_native_frame.board ~conf_dir:(Stores.conf_dir_path conf) ~in_process frame with
+        | None -> None
+        | Some text -> (
             match Yojson.Safe.from_string text with
             | `Assoc reply when member "version" (`Assoc reply) = `Int 1 -> Some reply
             | _ -> None
-            | exception Yojson.Json_error _ -> None)
-        | Error Board_protocol.Malformed_frame -> None
-        | exception (Unix.Unix_error _ | Sys_error _ | Invalid_argument _ | Failure _) -> None)
+            | exception Yojson.Json_error _ -> None))
   in
   match reply with
   | None -> Error (Storage storage_unavailable)

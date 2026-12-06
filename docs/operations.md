@@ -1260,6 +1260,10 @@ or incompatible, those operations report an error rather than changing the regis
 registry helper. To override the registry helper, set `MESH_MESH_HISTORY_CMD` to an absolute path.
 An executable wrapper at that path must preserve inherited file descriptors when it starts
 `mesh-history`; a wrapper that closes them is refused, so an orphaned helper cannot write later.
+In [pair mode](#pair-mode-mesh-web-in-front-of-serverpy), `mesh-web` carries the code of the
+registry, the whiteboard store and the History database and serves them in its own process; it
+starts a helper only when `MESH_MESH_HISTORY_CMD` (registry and whiteboard) or `MESH_HISTORY_CMD`
+(History database) names one, under the same rules.
 
 The same helper serves the whiteboard store (`mesh-history --board-store`): the private
 `board.json` in the configuration directory, with its history, restore and structural diffs. It is

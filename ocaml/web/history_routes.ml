@@ -52,6 +52,12 @@ let segment view k =
 
 exception Registry_failed of string
 
+(* logged as server.py logs the RuntimeError of fsutil.conversation_request *)
+let () =
+  Printexc.register_printer (function
+    | Registry_failed message -> Some ("RuntimeError: " ^ message)
+    | _ -> None)
+
 (* [fsutil.conversation_request]: the result, or what it raises (a 500) *)
 let registry_request b op fields =
   let request =
@@ -60,8 +66,13 @@ let registry_request b op fields =
         : (string * Yojson.Safe.t) list)
   in
   let response =
-    b.blocking (fun () -> Conversation_protocol.execute ~path:b.registry request)
+    b.blocking (fun () ->
+        Mesh_native_frame.conversation ~conf_dir:(Filename.dirname b.registry)
+          request)
   in
+  match response with
+  | Error message -> raise (Registry_failed message)
+  | Ok response -> (
   match response with
   | `Assoc [ ("version", `Int 1); ("error", `String "registry_unreadable") ] ->
       `Unreadable
@@ -71,13 +82,14 @@ let registry_request b op fields =
           List.assoc_opt "result" fields )
       with
       | [ "result"; "version" ], Some result -> `Result result
-      | _ -> raise (Registry_failed op))
-  | _ -> raise (Registry_failed op)
+      | _ -> raise (Registry_failed Mesh_native_frame.conversation_failed))
+  | _ -> raise (Registry_failed Mesh_native_frame.conversation_failed))
 
 let registry_required b op fields =
   match registry_request b op fields with
   | `Result r -> r
-  | `Unreadable -> raise (Registry_failed op)
+  | `Unreadable ->
+      raise (Registry_failed "conversation-name registry unreadable")
 
 let names_gen entries =
   let text =

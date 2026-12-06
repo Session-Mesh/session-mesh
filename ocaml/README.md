@@ -614,10 +614,15 @@ the database through a `mirror` record and the database reads the index through 
   mutex (`Mesh_history_index.guard`), from system threads; a scan releases it between two transcripts.
   Requests are a closed GADT (`Front_history.request`). `History_db_local` serves the database in the
   front's own process (`Mesh_history_protocol.handle_line` on the store) instead of a child
-  `mesh-history`; the file is created with mode 0600.
+  `mesh-history`; the file is created with mode 0600. With `MESH_HISTORY_CMD` set,
+  `History_db_process` starts the helper it names instead, as `history_db.py` does (one JSON line per
+  request, the late reply of an abandoned read dropped).
 - `web/history_routes.ml`: `GET /api/history`, `GET /api/history/search`, `GET` and
   `DELETE /api/history/{agent}/{sid}` on the owner, with the conversation-name registry called in
-  process (`Conversation_protocol.execute`). `web/history_resume.ml` answers `POST /api/history/resume`
+  process (`Conversation_protocol.execute`). With `MESH_MESH_HISTORY_CMD` set, every registry and
+  whiteboard frame of the front goes to that helper instead, as `fsutil.native_frame` sends it
+  (`conversation_protocol/mesh_native_frame.ml`: one process per frame, in `/`, with the lifeline
+  descriptor and only `PATH`, `MESH_CONF_DIR` and `MESH_CONVERSATION_LIFELINE`). `web/history_resume.ml` answers `POST /api/history/resume`
   on a launch interface (`History_resume.LAUNCH`). `mesh-web` binds the five through `History_owner` (below), and
   `server.py` behind it (`MESH_FRONT_OWNS_STATE=1`) keeps no History index. Behind a front without the composition,
   `server.py` scans at startup, writes the same cache and feeds its own database, and its listing reads its own index,

@@ -464,7 +464,13 @@ let observe_names t rows ~listed ~now =
       @ match now with Some n -> [ ("now", `Float n) ] | None -> [])
   in
   let response =
-    Conversation_protocol.execute ~path:(conversation_file t) request
+    match
+      Mesh_native_frame.conversation
+        ~conf_dir:(Filename.dirname (conversation_file t))
+        request
+    with
+    | Ok response -> response
+    | Error message -> failwith message
   in
   let aliases =
     match response with

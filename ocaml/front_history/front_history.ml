@@ -39,15 +39,26 @@ type backends = {
 }
 
 let real_database ~(env : I.env) =
-  let module T = History_db_local.Make (struct
-    let config =
-      {
-        History_db_local.database =
-          History_db_local.database_of_cache_file env.cache_file;
-        getenv = env.getenv;
-      }
-  end) in
-  (module T : Mesh_history_db_sync.TRANSPORT)
+  let config =
+    {
+      History_db_local.database =
+        History_db_local.database_of_cache_file env.cache_file;
+      getenv = env.getenv;
+    }
+  in
+  match History_db_process.command ~getenv:env.getenv with
+  | Some command ->
+      (* MESH_HISTORY_CMD: the helper it names, as history_db.py starts it *)
+      let module T = History_db_process.Make (struct
+        let command = command
+        let config = config
+      end) in
+      (module T : Mesh_history_db_sync.TRANSPORT)
+  | None ->
+      let module T = History_db_local.Make (struct
+        let config = config
+      end) in
+      (module T : Mesh_history_db_sync.TRANSPORT)
 
 exception Shut_down
 
