@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-06
 **Mode:** full
-**Status:** PARTIAL — implementation and focused checks complete; complete local suite pending.
+**Status:** PARTIAL — feature implemented and independently reviewed; complete QA is NO-GO.
 
 ## Modified files
 
@@ -57,9 +57,10 @@ product assertions. Independent review follows the Roster Full specialist condit
 - Existing all-agent pin browser regression: twelve tests passed, zero skipped.
 - `npm run check:sessions-progress`, `npm run lint:js`, changelog checker and `git diff --check` passed.
 - Native bootstrap build/tests/install passed with the dedicated switch and short private scratch directory.
-- Required full English `scripts/test-local.sh`: running; final result pending. Two configuration
-  failures reproduced on untouched main `14161392`; the mobile peer already fixes their fixture
-  PATH restoration. Copilot CLI failure is still being diagnosed. This checkpoint is not a QA GO.
+- Required full English `scripts/test-local.sh`: exit 1, with 9,158 Node tests passing, 57 failing
+  and 75 skipped. The remaining runner commands were executed explicitly: Python 3,766 pass,
+  8 fail; native PTY 129 pass; native Projects remains failing. Detailed attribution and
+  current-source retests are in `reorder-pins-qa.md`; no complete QA GO is claimed.
 - Public leak rules: zero findings. No private rules configured; gitleaks unavailable, so this run did not scan secrets.
 
 Initial CHECK-1 through CHECK-7 each failed with exit 1 on the absent grip before implementation.
@@ -98,3 +99,12 @@ sink classification. The production reload-predicate fixture now supplies the ne
 and verifies that a pin gesture blocks automatic reload until it ends. Both gate regressions
 were reproduced, then all 54 tests passed. All 17 focused ordering/browser tests pass after
 these changes, with zero skipped.
+
+## Final rebase
+
+Rebased linearly onto main `9547ca81` without source conflicts. All fourteen feature paths are
+byte-identical to reviewed `400d63a3`. The final source commits are `0c4e9a00` and `6446b097`.
+Native build/tests/install and native probes pass on the new base, as do the 18-test feature plus
+new upstream listing regression suite, strict bundle/type checks and 74 regression tests.
+The full failing suite was not repeated after rebase; QA remains NO-GO. The draft must preserve
+that limit rather than claim release readiness.

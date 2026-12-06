@@ -33,7 +33,14 @@
       "at": "2026-12-06T19:23:17.018Z",
       "by": "roster-review",
       "note": "Three findings resolved and independently reverified; QA still required."
+    },
+    {
+      "phase": "qa",
+      "outcome": "NO-GO",
+      "at": "2026-12-06T20:03:30.841Z",
+      "by": "roster-qa",
+      "reason": "Feature checks pass; complete repository and peer integration gates remain failing. See QA report."
     }
   ],
-  "current_phase": "review"
+  "current_phase": "qa"
 }
