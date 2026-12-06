@@ -179,8 +179,8 @@ export interface MeshTransport {
 
 /** The rejection of a request made after dispose() or once the transport is unavailable. */
 export class TransportUnavailableError extends Error {
-  constructor(message = "transport unavailable") {
-    super(message);
+  constructor(message = "transport unavailable", options?: {cause?: unknown}) {
+    super(message, options);
     this.name = "TransportUnavailableError";
   }
 }

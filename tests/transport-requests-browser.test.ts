@@ -14,9 +14,12 @@
 //   - an open() that rejects shows the unavailable banner and sends nothing; an open() that is slow lets
 //     nothing happen before it resolves; onUnavailable during the subscription, during the first listing
 //     or after start leaves the page unavailable (start() rejects in the first two cases), and polling
-//     stops; dispose() aborts the request in flight and is called last;
+//     stops; an onUnavailable that throws fails closed the same way (start() rejects with
+//     TransportUnavailableError, its cause attached, and dispose() is called once); dispose() aborts the
+//     request in flight and is called last;
 //   - nothing the listing, the sessions or the documents give is kept in this browser (localStorage,
-//     sessionStorage, IndexedDB, caches) or in the URL and its history; pins use the start's storagePrefix;
+//     sessionStorage, IndexedDB, caches) or in the URL and its history; pins use the start's storagePrefix
+//     and keep only {agent, id}, their labels shown from the listing and the History in the page's memory;
 //   - a Projects text link to the page's own origin stays text when documents are unsupported;
 //   - the adapter's capabilities are read once, a getter adapter included: changing them after start opens nothing from the page's
 //     origin; dispose() is still called when an earlier step of the disposal throws, or when onUnavailable
@@ -159,6 +162,10 @@ declare function setFlow(on: boolean): Promise<void>;
 declare function documentsSupported(): boolean;
 declare function pushSupported(): boolean;
 declare function togglePin(agent: string, id: string, label: string): void;
+declare function renameSession(id: string, el: Element): void;
+declare function loadHistory(fresh?: boolean): Promise<void>;
+declare function histTitle(d: unknown): string;
+declare const hist: {by: Map<string, unknown>};
 declare const store: {get(key: string, fallback: unknown): unknown};
 declare const MeshTestLinks: {linkText(t: unknown, text: string): DocumentFragment};
 declare function t(key: string): string;
@@ -353,6 +360,21 @@ describe('transport adapter requests', {skip}, () => {
         assert.deepEqual(errors, []);
         await page.context().close();
       }
+      // onUnavailable throws: the page fails closed as when open() fails, and the adapter is disposed once.
+      {
+        const {page, errors} = await open(layout, `return {routes, subscribeThrows: true};`);
+        assert.deepEqual(await page.evaluate(() => started.then(() => null, error => [error?.name, error?.cause?.message])),
+          ['TransportUnavailableError', 'subscribe refused by the test']);
+        assert.deepEqual(await page.evaluate(() => testTransport.events), ['subscribe', 'dispose']);
+        const banner = page.locator('#transport-unavailable');
+        await banner.waitFor();
+        assert.equal(await banner.textContent(), en['transport.unavailable']);
+        assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
+        await assert.rejects(page.evaluate(() => requestLocal('/api/dirs')));
+        assert.deepEqual(await requests(page), []);
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      }
       // Gone while the first listing is held: start() rejects instead of resolving.
       {
         const {page, errors} = await open(layout, `routes['/api/sessions'] = () => new Promise(() => {});\nreturn {routes};`);
@@ -482,14 +504,24 @@ return {routes, documents: 'unsupported'};`);
       const from = reached.length;
       // Distinctive names, searched for in every key and value (and in their decoded forms): any of them
       // stored or in the URL came from the listing, a session or a document.
-      const SECRETS = ['zqsessa', 'zqsessb', 'ZQLABELA', 'ZQLABELB', 'zqacctname', 'zqdira', 'zqdirb', 'zqfoldername', 'zqdocdir', 'zqnotes', 'v9.9.9'];
-      const {page, errors} = await open(layout, `routes['/api/sessions'] = () => json({...listing(), home: '/tmp', folders: ['zqfoldername'], update: UPDATE, mesh: [
-  {id: 'zqsessa', name: 'zqsessa', kind: 'mesh', created: 1300, cwd: '/tmp/zqdira', pid: 8, label: 'ZQLABELA'},
+      // Pins keep only {agent, id}: a session's label, its new name and a History title are listing data.
+      const SECRETS = ['zqsessa', 'zqsessb', 'ZQLABELA', 'ZQLABELB', 'ZQRENAMED', 'ZQHISTTITLE', 'ZQLEGACY', 'zqacctname', 'zqdira', 'zqdirb',
+        'zqfoldername', 'zqdocdir', 'zqnotes', 'v9.9.9'];
+      const {page, errors} = await open(layout, `let renamed = false;
+routes['/api/sessions'] = () => json({...listing(), home: '/tmp', folders: ['zqfoldername'], update: UPDATE, mesh: [
+  {id: 'zqsessa', name: 'zqsessa', kind: 'mesh', created: 1300, cwd: '/tmp/zqdira', pid: 8, label: renamed ? 'ZQRENAMED' : 'ZQLABELA',
+    agent: {type: 'claude', session_id: 'pinconv-0001', status: 'idle'}},
   {id: 'zqsessb', name: 'zqsessb', kind: 'mesh', created: 1400, cwd: '/tmp/zqdirb', pid: 9, label: 'ZQLABELB', account: 'zqacctname', folder: 'zqfoldername'},
 ]});
+routes['/api/organize'] = () => { renamed = true; return json({sessions: {zqsessa: {label: 'ZQRENAMED'}}}); };
+routes['/api/history'] = () => json({sessions: [{agent: 'codex', id: 'histconv-0001', title: 'ZQHISTTITLE', updated: 100}], gone: [], full: true, gen: 't'});
+// A pin an earlier version stored with its label and mark: read and rewritten as {agent, id}.
+localStorage.setItem('adapter.pinnedSessions', JSON.stringify([{agent: 'claude', id: 'legacyconv-0001', label: 'ZQLEGACY', guessed: true}]));
 return {routes, documents: 'unsupported'};`);
       assert.equal(await page.evaluate(() => startOutcome), 'started');
       await page.waitForFunction(() => find('zqsessb')?.label === 'ZQLABELB');
+      // The pin stored with a label is rewritten as soon as the list has read it.
+      assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')), JSON.stringify([{agent: 'claude', id: 'legacyconv-0001'}]));
       // The account is shown with its colour, the folder can be folded, two sessions and a document are opened.
       await page.locator('.account-badge', {hasText: 'zqacctname'}).first().waitFor({state: 'attached'});
       await page.evaluate(() => openSession('zqsessa'));
@@ -499,6 +531,25 @@ return {routes, documents: 'unsupported'};`);
       await page.evaluate(() => (document.querySelector('.group[data-group*="zqfoldername"]') as HTMLElement | null)?.click());
       await page.evaluate(() => started.then(control => control.refresh()));
       await page.evaluate(() => togglePin('claude', 'pinned-session-0001', 'my pin'));
+      // A live session pinned from its menu (with its label), then renamed from the list.
+      await page.evaluate(() => togglePin('claude', 'pinconv-0001', find('zqsessa')!.label!));
+      await page.evaluate(() => {
+        renameSession('zqsessa', document.querySelector('#list .item[data-id="zqsessa"] .name')!);
+        const input = document.querySelector('#list input.rename') as HTMLInputElement;
+        input.value = 'ZQRENAMED';
+        input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
+      });
+      await page.waitForFunction(() => find('zqsessa')?.label === 'ZQRENAMED');
+      await page.waitForFunction(() => document.querySelector('.pinned-sessions')?.textContent?.includes('ZQRENAMED'));
+      assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')!)),
+        [{agent: 'claude', id: 'pinconv-0001'}, {agent: 'claude', id: 'pinned-session-0001'}, {agent: 'claude', id: 'legacyconv-0001'}]);
+      // A History conversation pinned from its card, with its title.
+      await page.evaluate(() => loadHistory(true));
+      await page.evaluate(() => togglePin('codex', 'histconv-0001', histTitle(hist.by.get('h:codex:histconv-0001')!)));
+      // The labels shown come from the page's memory: the renamed session, the History title, else the id.
+      await page.waitForFunction(() => document.querySelector('.pinned-sessions')?.textContent?.includes('ZQHISTTITLE'));
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.pinned-sessions .pin-row .name')].map(node => node.textContent)),
+        ['ZQHISTTITLE', 'ZQRENAMED', 'pinned-session-0001', 'legacyconv-0001']);
       // The update notice the listing announced, closed: the release it names is the listing's too.
       await page.evaluate(() => (document.querySelector('#update-notice .update-notice-close') as HTMLElement).click());
       await page.waitForTimeout(300);
@@ -529,7 +580,8 @@ return {routes, documents: 'unsupported'};`);
       const stored = Object.fromEntries(kept.local) as Record<string, string>;
       assert.equal(stored['adapter.knownSessions'], undefined, 'the listing is not cached');
       assert.equal(stored['mesh.pinnedSessions'], undefined);
-      assert.deepEqual(JSON.parse(stored['adapter.pinnedSessions']!), [{agent: 'claude', id: 'pinned-session-0001', label: 'my pin'}]);
+      assert.deepEqual(JSON.parse(stored['adapter.pinnedSessions']!), [{agent: 'codex', id: 'histconv-0001'},
+        {agent: 'claude', id: 'pinconv-0001'}, {agent: 'claude', id: 'pinned-session-0001'}, {agent: 'claude', id: 'legacyconv-0001'}]);
       assertNoBypass(from);
       assert.deepEqual(errors, []);
       await page.context().close();

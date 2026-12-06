@@ -37,6 +37,8 @@ export interface TestTransportOptions {
   openHeld?: boolean;
   /** onUnavailable calls the listener before it returns (the far end was already gone). */
   unavailableOnSubscribe?: boolean;
+  /** onUnavailable throws (an adapter that breaks the contract): the UI must fail closed. */
+  subscribeThrows?: boolean;
   /** capabilities is a plain object the test may change after start (the UI must not read it again). */
   mutableCapabilities?: boolean;
   /** capabilities and its fields are getters: the first read of each gives the declared values, every later read
@@ -167,6 +169,7 @@ export function createTestTransport(options: TestTransportOptions = {}) {
     },
     onUnavailable(listener) {
       events.push('subscribe');
+      if (options.subscribeThrows) throw new Error('subscribe refused by the test');
       listeners.add(listener);
       if (options.unavailableOnSubscribe) {
         state = 'unavailable';
