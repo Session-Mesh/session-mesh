@@ -1,6 +1,5 @@
-; Differential tests: the vectors of vectors/ are produced by discover.py
-; (tests/discover-vectors.test.ts regenerates and compares them), plus the
-; PTY-host source over a test double.
+; The vectors of vectors/, recorded from the former discover.py, replayed through
+; the OCaml code, plus the PTY-host source over a test double.
 
 (test
  (name test_discover)

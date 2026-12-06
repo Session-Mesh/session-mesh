@@ -1,4 +1,4 @@
-; The SQLite reads of the History index (history.py): the OpenCode store
+; The SQLite reads of the History index (former history.py): the OpenCode store
 ; (Mesh_history_opencode.STORE) and the codex thread titles, both read-only.
 
 (library

@@ -1,4 +1,4 @@
-; The lifecycle routes of server.py (ocaml/g7b) with the front's real
+; The lifecycle routes (ocaml/g7b, ported from the former server.py) with the front's real
 ; effects: the PTY host through Pty_client, the files of MESH_CONF_DIR
 ; (mesh.json, sessions-snapshot.json, the conversation-name registry), the
 ; session-request store (session-requests.sqlite3) and the application's

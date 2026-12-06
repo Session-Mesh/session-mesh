@@ -1,5 +1,5 @@
-; The shared vectors (tests/agent-mail-vectors.test.ts runs the same files through the Python modules),
-; and the properties that have no Python counterpart.
+; The shared vectors (recorded from the former Python modules) and the properties
+; the vectors cannot carry.
 
 (test
  (name test_agent_mail)

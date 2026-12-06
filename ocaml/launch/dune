@@ -1,7 +1,6 @@
-; Launch and resume command lines of Mesh's agents (resumeargs.py,
-; launchplan.py, launchsettings.py and the parts of agentcap.py and
-; agentmcp.py they use), as typed libraries. The Python modules stay until the
-; OCaml front server takes over the routes that call them.
+; Launch and resume command lines of Mesh's agents (ports of the former
+; resumeargs.py, launchplan.py, launchsettings.py and the parts of agentcap.py
+; and agentmcp.py they used), as typed libraries.
 
 (library
  (name mesh_launch)

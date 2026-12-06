@@ -1,6 +1,5 @@
-; Differential tests: the vectors of vectors/ are produced by the Python of
-; server.py (tests/g7b-lifecycle-vectors.test.ts regenerates and compares
-; them); this replays them through the OCaml code with scripted doubles.
+; The vectors of vectors/, recorded from the former server.py with every effect
+; scripted, replayed through the OCaml code with scripted doubles.
 
 ; test_holder_window reproduces the window between the stop and the start of
 ; an in-place restart with the registry rules of ocaml/lifecycle and

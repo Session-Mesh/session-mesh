@@ -5,27 +5,33 @@ The project-tracking commands `work-mcp`, `work-read` and `work-write` have thei
 
 | Program | What it is | Used by |
 |---|---|---|
-| `mesh-ptyhost` | The PTY host, the only one: the Unix-socket protocol that `ptyhost.py` (the Python client module of the web server) speaks, implemented with Eio, plus a `processes` operation that serves process facts (process table, argv, working directory, terminal) to its local clients where they cannot read `/proc` themselves (macOS). | `./install.sh` finds it on `PATH` or in the opam switch, or takes `--ptyhost PATH` ([Native PTY host](../docs/install.md#native-pty-host)). |
-| `mesh-board-mcp` | The stdio MCP server for the whiteboard, demos, agent mail, session requests and the agent guide. | The web server, which finds it in the opam switch named by `MESH_OPAM_SWITCH` (`agentmcp.py`). |
+| `mesh-ptyhost` | The PTY host, the only one: the Unix-socket protocol that the web server's PTY host client (`pty_client/`) speaks, implemented with Eio, plus a `processes` operation that serves process facts (process table, argv, working directory, terminal) to its local clients where they cannot read `/proc` themselves (macOS). | `./install.sh` finds it on `PATH` or in the opam switch, or takes `--ptyhost PATH` ([Native PTY host](../docs/install.md#native-pty-host)). |
+| `mesh-board-mcp` | The stdio MCP server for the whiteboard, demos, agent mail, session requests and the agent guide. | The web server, which finds it in the opam switch named by `MESH_OPAM_SWITCH`. |
 | `mesh-platform` | A diagnostic CLI that prints, as JSON, what the `mesh_platform` library sees on this system: capabilities, runtime directory, process table, one process or its command line, and whether a Linux-only feature is available. | Tests and manual checks. |
 | `mesh-read` | A stdio MCP server with 2 tools, `list_sessions` and `read_transcript`, that reads local Claude and Codex transcripts under `$HOME/.claude/projects` and `$HOME/.codex/sessions`. | Not wired by the web server; an agent configuration can add it. |
-| `mesh-history` | The History index: a SQLite database (FTS5 full-text search) driven over stdin/stdout in JSON lines. | The web server (`history.py`), which feeds it the parsed conversations and reads listings and searches from it; without the program it keeps the JSON cache and ripgrep. |
-| `mesh-logout-all` | The command that signs every browser out: it asks the local mesh, with the master token, to raise the cookie generation, and raises it in `cookie-generation` itself when no mesh answers. | The user, through `~/.local/bin/mesh-logout-all`, which `./install.sh` links to the release's program (bundle or native programs) or, for a source install, to the opam switch's. It replaces the Python script `bin/mesh-logout-all`. |
+| `mesh-history` | The History index: a SQLite database (FTS5 full-text search) driven over stdin/stdout in JSON lines. | The web server serves the History database in its own process (`History_db_local`) and starts a helper for it only when `MESH_HISTORY_CMD` names one (see "Front state, cluster 5"); it runs `mesh-history --flow-read` for `GET /api/flow/events`. |
+| `mesh-logout-all` | The command that signs every browser out: it asks the local mesh, with the master token, to raise the cookie generation, and raises it in `cookie-generation` itself when no mesh answers. | The user, through `~/.local/bin/mesh-logout-all`, which `./install.sh` links to the release's program (bundle or native programs) or, for a source install, to the opam switch's. |
 | `mesh-open` | Opens a local file in a panel. It uses the session token when supplied and checks for a session shell in its ancestry before it will read the master token. | Users and agents, through the release executable or the opam switch. |
 | `mesh-event` | The agent hook relay: translates one Claude, Codex, Gemini, Antigravity, Copilot or Vibe hook into a bounded event for `POST /api/event`; never fails the agent. | The agents' hooks, through the path the launch code names (see "Libraries: the command-line clients"). |
 | `mesh-rename` | Renames a mesh session or files it in a folder, through `POST /api/organize` with the master token. | Users and agents, in a session. |
 | `mesh-attach` | Opens, joins or lists mesh sessions from any local terminal. | Users. |
 | `mesh-profile` | Manages backend account profiles and migrates existing aliases. | The web server and users running `mesh-profile migrate`. |
-| `mesh-claude-wake` | Answers one JSON request on standard input: whether Claude will deliver Mesh's wake line without asking (`delivers`), the launch command with or without the messaging socket (`launch`), `clear-socket`, `socket-path`, and the capability, entry-argument and shell-command questions of `agentcap.py`. | Tests only for now: the Python modules `claudepolicy.py`, `claudewake.py` and `agentcap.py` still serve the web server (see [Library: claude_wake](#library-claude_wake)). |
+| `mesh-claude-wake` | Answers one JSON request on standard input: whether Claude will deliver Mesh's wake line without asking (`delivers`), the launch command with or without the messaging socket (`launch`), `clear-socket`, `socket-path`, and the capability, entry-argument and shell-command questions of the capability matrix. | `tests/claude-wake-native.test.ts` (see [Library: claude_wake](#library-claude_wake)). |
+
+The former Python web server (`server.py` and its modules such as `discover.py`, `history.py` or `agentmail.py`)
+has been removed; the OCaml code here is the only implementation. Many libraries below are ports of it, and a name
+such as `discover.describe`, `api_work` or `server.py`'s `host()` names the former Python code whose behaviour the
+port keeps. The vectors and golden files recorded from that code stay in the repository as expected values, replayed by the
+dune tests and the `tests/*.test.ts` files named below; nothing regenerates them from Python any more.
 
 ## Library: front_listing (the native listing producer)
 
 `front_listing/` (`mesh_front_listing`) is the producer of the state hub's session list (`Front_state.PRODUCER`):
-what `server.py`'s round does to build `GET /api/sessions` (`produce_round`: `_listing`, `_list_sessions`,
+what `server.py`'s round did to build `GET /api/sessions` (`produce_round`: `_listing`, `_list_sessions`,
 `_record_listing`, and the I/O of `SessionsState._members`). `Listing_host` reads the PTY host's list with the
 host's identity (peer credentials of the socket, `ptyhost.host_identity`); `Listing_describe` reads the process
 table and describes each session and each external terminal with `mesh_agent_discover`
-(`mesh_sessions/discover/`), a port of `discover.describe` as Python performs it on Linux for every agent kind
+(`mesh_sessions/discover/`), a port of `discover.describe` as Python performed it on Linux for every agent kind
 (Claude, Codex, Pi, OpenCode, Gemini, Antigravity, Copilot, Vibe): the same files, the same SQL on OpenCode's store,
 the rollout header cache `codex-rollout-meta.json` in Python's layout, the fields in Python's order. It does not
 use the `mesh-sessions` adapters, whose differences from `discover.py` are documented in
@@ -36,7 +42,7 @@ registry (both as `json.dumps(indent=1)` writes them, with the hook claims of `P
 witnessed-stop ledger and the conversation names; `Listing_observability` is `observability.py`;
 `Listing_producer` runs a round in Python's order and signs the portfolio diff selectors with the hub's key.
 
-Differences from `discover.py`, none of which the differential tests reach: JSON is decoded by the shared decoder
+Differences from `discover.py`, none of which the recorded comparisons reached: JSON is decoded by the shared decoder
 (`Mesh_jsonl_value`: an escaped lone surrogate reads as U+FFFD, a byte order mark or UTF-16 text is refused, as
 `ocaml/discover`); a transcript, rollout or metadata path that is a FIFO or a device is not opened (Python opens it
 and may block the listing); two rollouts written at the same instant are taken in directory order, where Python
@@ -46,24 +52,20 @@ conversation id that is not text compared as text) fails the round. The identity
 content changes (Python rewrites the same content after each listing).
 
 `Listing_observability` is checked against vectors recorded from `observability.py`
-(`front_listing/test/vectors/observability.json`, replayed by `test_observability_vectors` without Python): 163
+(`front_listing/test/vectors/observability.json`, replayed by `test_observability_vectors`): 163
 `Collector.enrich` scenarios over scripted effects (each enriched listing as `json.dumps` writes it, and the ordered
-calls to the effects) and 39 `/proc/<pid>` layouts read by `Proc.read_process_at` and `Proc.read_start_ticks_at`.
-`tests/observability-vectors.test.ts` holds the inputs and rewrites the file under `MESH_WRITE_VECTORS=1`. Three
+calls to the effects) and 39 `/proc/<pid>` layouts read by `Proc.read_process_at` and `Proc.read_start_ticks_at`. Three
 layouts differ, on text the kernel never writes: `Proc` splits on ASCII white space and accepts ASCII digits only,
 where Python's `str.split` and `int` accept any Unicode white space and decimal digit, and it has no 4300-digit limit
 (CPython's `int_max_str_digits`).
 
-`mesh-web` runs it with its installed composition (`Front_composition.mesh_web`), where
-mesh-web owns the listing round and its files; current pair installs do not run `server.py` behind
-it. The older `MESH_FRONT_OWNS_STATE=1` composition remains available to compatibility adapters,
-where `server.py` skips its own round to avoid writing the same files. The test server
-`web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it with both routes
-native and no `server.py`; `tests/web-front-listing.test.ts` checks mesh-web against `server.py`'s
+`mesh-web` runs it with its default composition (`Front_composition.mesh_web`); a front without that composition
+does not. The test server `web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it
+with both routes native; `tests/web-front-listing.test.ts` checks mesh-web against `server.py`'s
 recorded answers byte for byte, in its own PID namespace. The same test server answers
 `GET /api/portfolio/diff/{selector}` (`web/portfolio_diff_route.ml`) on the store the round mints its selectors
 with, and `tests/web-front-portfolio-diff.test.ts` checks mesh-web against `server.py`'s recorded answers, run
-from a scratch install root with fake Git observers. Python removed at: final cutover.
+from a scratch install root with fake Git observers.
 
 ## Library: worklog
 
@@ -78,16 +80,15 @@ lock as `wl` and read the monotonic clock.
 
 `identity/` is a library only (`mesh_identity`, no program): the schema of the session identity
 registry `session-identities.json`, its merge and conflict rules, and its store (fcntl lock, atomic
-replacement, a private regular file of bounded size, a newer version left untouched). The web server
-implements the same rules in `respawn.py` and writes the file today; this library is for the session
-listing program. Nothing in it knows an agent: each agent's id format is passed in. Its tests, with the
+replacement, a private regular file of bounded size, a newer version left untouched), the rules the former
+`respawn.py` implemented. Nothing in it knows an agent: each agent's id format is passed in. Its tests, with the
 vectors in `identity/test/vectors`, run with `dune runtest identity`.
 See [Restoring sessions](../docs/operations.md#restoring-sessions-after-a-pty-host-restart).
 
 ## Libraries: websocket
 
-`websocket/` holds the terminal WebSocket of the OCaml web server (not wired yet: `server.py`
-still serves `/ws/<name>`). Four libraries, no program:
+`websocket/` holds the terminal WebSocket of the OCaml web server (`mesh-web` serves `/ws/<name>` with it,
+through `Front_terminal`). Four libraries, no program:
 
 | Library | What it is |
 |---|---|
@@ -105,7 +106,7 @@ host, and checks what the browser and the host receive against `server.py`'s obs
 `tests/fixtures/golden/ws-terminal.json`. `websocket/test/run-autobahn.sh` runs
 the Autobahn|Testsuite fuzzing client against `websocket/test/ws_echo.exe` (docker by default).
 
-Where the port refuses what `server.py` accepts (a browser message or host frame is then dropped,
+Where the port refuses what `server.py` accepted (a browser message or host frame is then dropped,
 never acted on differently): JSON nested deeper than 32 or longer than 256 KiB (the rest of the JSON policy is the shared
 `Mesh_jsonl_value.decode`'s); a resize whose dimensions are not JSON integers (floats, booleans and numeric
 strings: Python's `int()` takes them); `true` where Python compares it equal to 1 (an
@@ -146,8 +147,8 @@ that is not keep-alive. Trailer fields are checked and ignored: aiohttp applies 
 request on the connection (an `Expect: foo` trailer gets that request a 417).
 ## Library: server_auth
 
-`server_auth/` is a library only (`mesh_server_auth`, no program yet). It holds the authentication of
-the future OCaml front server and its route table, ported from `server.py`'s `auth_mw`,
+`server_auth/` is a library only (`mesh_server_auth`, no program). It holds the authentication of
+the OCaml front server and its route table, ported from `server.py`'s `auth_mw`,
 `sessionauth.py`, `sessiontoken.py`, `cookiegen.py` and the `/view` capability MAC of `view.py`:
 
 - **Requests typed by what they proved.** `Auth.request` is indexed by `unauthenticated`, `owner`,
@@ -163,8 +164,8 @@ the future OCaml front server and its route table, ported from `server.py`'s `au
   responses.
 
 Tests: `dune runtest server_auth`. `test/python-auth-vectors.tsv` holds values computed by the
-Python modules and by the real `auth_mw` behind an aiohttp server. `test/python-routes.txt` holds
-`server.py`'s route table with each route's class. Both are generated outside the repository, and
+former Python modules and by the real `auth_mw` behind an aiohttp server. `test/python-routes.txt` holds
+`server.py`'s route table with each route's class. Both were recorded before the Python was removed, and
 the test checks the OCaml against them. `test/header_limit_test.ml` shows that
 `Cohttp_eio.Server.run` does not bound the size of a request's header block.
 
@@ -172,7 +173,7 @@ the test checks the OCaml against them. `test/header_limit_test.ml` shows that
 
 `agent_mail/` is a library only (`mesh_agent_mail`), the port of `agentmail.py` (the durable inboxes, owner consent, wake generations), `agentwake.py` (the wake dispatcher and the Codex `queue` wake state) and the pure core of `piwake.py` (the Pi wake connections). It starts no process and opens no socket: the PTY notifier, the process runner and the clocks are arguments. Its types (`Hex32`, `Name`, `Stamp`, `Identity`, `Text`) are built only by checking constructors, and the operations are split by authority (`Agent`, `Owner`, `Dispatch`, `Maintenance`).
 
-The state is `agent-mail.json` (version 4, same file and same BSD `flock` as Python). Python removed at: G4 cutover. Behind `mesh-web` (`MESH_FRONT_OWNS_STATE=1`) the front is the only writer: it answers every mail route and runs the wake dispatcher, and `server.py` runs neither; a `server.py` on its own, or behind a front without the composition, is the only writer. At the cutover `agentmail.py`, `agentwake.py` and `piwake.py` are deleted in the same change (never both writing). Its tests run with `dune runtest agent_mail`; the vectors in `agent_mail/test/vectors` are also run through the Python modules by `tests/agent-mail-vectors.test.ts`, which records their results (`UPDATE_VECTORS=1`).
+The state is `agent-mail.json` (version 4, the file and BSD `flock` of the former Python modules). `mesh-web` is its only writer: it answers every mail route and runs the wake dispatcher. Its tests run with `dune runtest agent_mail`, which replays the vectors in `agent_mail/test/vectors`, recorded from the former Python modules.
 
 ## Generic libraries
 
@@ -187,7 +188,7 @@ and no caller yet; the session listing program is meant to be built on them. Eac
 | `mesh_deadline_pool` | Items run under Eio with bounded concurrency and a deadline each, ending `Ready`, `Slow` or `Failed`; blocking calls in abandonable system threads, with a bound on threads; a no-progress watchdog for rounds. |
 | `mesh_jsonl` | Bounded JSON lines: a line splitter that never holds more than the line bound, and a decoder that checks length and nesting depth before parsing, refuses comments and raw control characters in strings, rejects or strips invalid UTF-8, and keeps the last value of a duplicated key, as Python does. Its encoder never raises and only writes strict JSON in UTF-8. |
 | `mesh_safe_file` | Opening a file written by another program without following a link or blocking on a FIFO (`lstat`, `O_NONBLOCK`, then `fstat` of the same file), and positioned reads. |
-| `mesh_jsonl_tail` | An incremental fold over an append-only JSON-lines file: reads only appended bytes, waits for a partial last line, starts again on truncation, inode change or changed bytes before the cursor, and bounds each call's reads. It ports the History index's Python reader. |
+| `mesh_jsonl_tail` | An incremental fold over an append-only JSON-lines file: reads only appended bytes, waits for a partial last line, starts again on truncation, inode change or changed bytes before the cursor, and bounds each call's reads. It ports the former Python reader of the History index. |
 | `mesh_jsonl_rpc` | A JSON-lines request protocol over Eio flows, with the frames of `mesh-history` (`req` echo, `ok`, `error.code`), a version on every frame, streamed events, and lines bounded in both directions. |
 
 **Independence rule.** A generic library depends only on other generic libraries and on `unix`,
@@ -217,8 +218,8 @@ library, opens files for writing and checks the path again after opening.
 that `board.py` used to implement: one private file `board.json` (versions 1 to 3, the older ones
 migrated on first use), compare-and-swap writes bound to a session's `(name, created)`, 20 snapshots
 of history, restore, structural diffs without element data, and quarantine of an unreadable file.
-Python sends one request per call with the live session list (`board.py`); the wire protocol is in
-`board_protocol.mli`. The invariants are carried by types: see the `.mli` files (`Board_ids`
+Each call is one request with the live session list (`mesh-web` runs the protocol in its own process,
+see "mesh-web native routes: groups G2 and G6"); the wire protocol is in `board_protocol.mli`. The invariants are carried by types: see the `.mli` files (`Board_ids`
 smart constructors, `Board_document`, `Board_state.Live.member`, and the `BACKEND` functor
 argument and `Write.t` of `Board_store`). `dune runtest board_store` runs the vectors of the former
 Python tests, a model test, the migrations and corruption cases, processes racing for the
@@ -227,19 +228,18 @@ checker must refuse.
 
 ## Library: demo_scene
 
-`demo_scene/` (`mesh_demo_store`) is a library only (no program, no server wiring): the demo scenes
-that `demo_scene.py` implements. `Demo_scene` decodes the three scene formats once into a typed value
+`demo_scene/` (`mesh_demo_store`) is a library only (no program): the demo scenes
+that the former `demo_scene.py` implemented. `Demo_scene` decodes the three scene formats once into a typed value
 (closed node kinds, text and size limits); `Demo_render` is the page, content security policy and frame
 sandbox of each format; `Demo_state` and `Demo_store` are the compare-and-swap histories of the single
 scene and of the named demos over a `BACKEND` (`Demo_file_backend`: private files under one `flock`,
-the lock the Python module takes, so the two can run during a rollback); `Demo_call` is what
+the lock the former Python module took); `Demo_call` is what
 `_demo_catalog_call` does around the store (the session must be the same incarnation before and after),
 the statuses of each error, the small request bodies and the JSON of each answer. It reuses the
 identifiers of `board_store` (`Board_ids`, `Board_state.Live`). `dune runtest demo_scene` runs the
-shared scene vectors, then the same inputs through the real Python module (`python3 -I` from a scratch
-directory) and through the library: every code point against the text rules, floats and strings against
-`json.dumps`, 6000 mutated scenes, rendering, and operation sequences and corrupted files, each run by
-Python, by the library, and by the two alternately on the same files.
+shared scene vectors and the typed units. The cases that ran the same inputs through the Python module are
+kept in `test/test_demo_store.ml` but not registered: they need that module's answers recorded as vectors
+before they can run again.
 
 ## work-mcp
 
@@ -251,27 +251,20 @@ overwritten), `MESH_SESSION` (the session name) and the agent markers of the env
 never reads the session token. `work_answer` relays the owner's answer to a question (unverified,
 it needs a session identity); it calls the library function `Work_questions.answer_once`, which
 `work-write` calls too, in its owner mode (see below). The web server registers it, as `mesh-work`, with every
-agent it starts with `mesh-board` (`agentmcp.py`). See [docs/work-mcp.md](../docs/work-mcp.md); tests: `dune runtest work_mcp`.
+agent it starts with `mesh-board`. See [docs/work-mcp.md](../docs/work-mcp.md); tests: `dune runtest work_mcp`.
 By hand: `WL_HOME=/tmp/demo MESH_SESSION=demo ./_build/default/work_mcp/bin/work_mcp_main.exe`.
 
 ## mesh-web (front server)
 
-`web/` holds `mesh-web`, the OCaml front server. The installer uses pair mode on a first install and
-migrates eligible standalone installs on a rerun or upgrade. `--pair disable` opts out for that run.
-See [Pair mode](../docs/operations.md#pair-mode-mesh-web-alone) for the documented fallbacks.
-In pair mode the installer starts `mesh-web` alone. Run it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`,
-`MESH_CONF_DIR` and runtime directory as `server.py`. For explicit use of the older forwarding
-composition, `mesh-web` can forward unowned routes to a `server.py` started with `MESH_FRONT=1`
-and `MESH_FRONT_OWNS_STATE=1`; that process listens on
-`<runtime dir>/session-mesh/web-<port>.sock` (mode 0600) and skips the state owned by the front.
-Without an upstream, an unowned compatibility route answers 502. The current installed pair's
-supported route set is served by `mesh-web` itself.
-Pass `MESH_WHISPER_*` and any `MESH_NODE` override to `mesh-web` when configuring dictation.
+`web/` holds `mesh-web`, the OCaml web server. Run it as `mesh-web STATIC_DIR` with `MESH_PORT`, `MESH_HOST`,
+`MESH_CONF_DIR` and the runtime directory. A request it does not answer goes to a backend on
+`<runtime dir>/session-mesh/web-<port>.sock`, the socket the former `server.py` listened on. Pass `MESH_WHISPER_*`
+and any `MESH_NODE` override to `mesh-web` when configuring dictation.
 
 For each request, `mesh-web`:
 
 1. Parses it with `Ws_http`.
-2. Admits it with `server_auth`, as `auth_mw` and the route table do (`Front_auth`). A refusal
+2. Admits it with `server_auth`, as `auth_mw` and the route table did (`Front_auth`). A refusal
    gets `server.py`'s status, fields and text.
 3. Serves what it owns:
    - `/ws/<name>` with the websocket libraries (`Front_terminal`);
@@ -280,10 +273,7 @@ For each request, `mesh-web`:
    - the interface page and the installable-app files, native routes of group G8 (`G8_routes`):
      `GET /` (`index.html` with the client version of `Client_version` and the `?v=` stamps),
      `/sw.js`, `/manifest.webmanifest` and `/favicon.svg` (`FileResponse` with their fields);
-   - the six `/api/transcribe*` routes, with the Node dictation worker supervised by `mesh-web`.
-     `server.py` skips worker startup when it runs behind a front that owns state
-     (`MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1`), and supervises the worker when it serves HTTP
-     directly or runs behind a front that does not own state;
+   - the six `/api/transcribe*` routes, with the Node dictation worker supervised by `mesh-web`;
    - the native routes (`Route_handler`): a handler typed by its route's auth class, given the
      proof the admission built, so it never sees an unadmitted request. Their requests and replies
      go through `Json_api` (the body read once under the route's own bound, aiohttp's error
@@ -291,35 +281,30 @@ For each request, `mesh-web`:
      `POST /api/projects/artifacts/v1` and `POST /api/projects/issues/v1` (`project_reads`, with
      the PTY host request of `Host_request`). `GET /api/portfolio/diff/{selector}` is
      answered with the native listing, whose producer signs its selectors. The work programs are
-     looked up as `server.py` looks them up, from the directory that holds `STATIC_DIR`.
-4. Forwards everything else to `server.py` over the socket (`Reverse_proxy`). Each request uses
+     looked up as `server.py` looked them up, from the directory that holds `STATIC_DIR`.
+4. Forwards everything else to the backend socket (`Reverse_proxy`). Each request uses
    its own backend connection, the request is written again from what was parsed, and the
    response streams in bounded pieces.
 
-The installed `mesh-web` uses `Front_composition.mesh_web` with native dictation enabled. It answers every route in
-`python-routes.txt`, including the sign-in and dictation groups, with the backend stopped. `server.py` behind it
-(`MESH_FRONT_OWNS_STATE=1`) binds only the six dictation routes on its own socket (`_ForwardedOnly`), with dictation
-disabled. Where a section below says a route stays
-forwarded, it describes a front without that composition, such as a group test server or `front_forward_web.exe`.
-
-`server.py` checks every forwarded request again. It trusts no header from the front.
+With its default composition (`Front_composition.mesh_web`, below), `mesh-web` answers every route itself, the six
+`/api/transcribe*` routes included (`Dictation_routes`, the Node worker started by `Front_main.run ~native_dictation`).
+It answers the sign-in group itself (`GET` and `POST /login`, `POST /api/logout`, `POST /api/logout-all`, see
+"Sign-in routes on the front"). Where a section below says a route stays forwarded, it describes a front without that
+composition: the group test servers, or `front_forward_web.exe`.
 
 Groups G4 and G7a, the routes the front answers (`G4_routes`, `G7a_routes`, with `Py_request` for
 what aiohttp's handlers read: the query, `float()`):
 
 - agent mail that only reads: `GET /api/agent-mail/@self/peers`, `GET /api/agent-mail/consent` and
   `GET /api/agent-mail/messages` (`agent_mail`, under the `flock` of `agent-mail.json.lock`). They
-  change no entry: as Python's reads do, they only set an unreadable file aside or upgrade a
-  legacy one. The entries' only writer stays `server.py`: the other mail routes write it in step with its wake
-  dispatcher, prune under its in-process hold or read its in-process wake state, and stay
-  forwarded, as do the Pi wake stream and its acknowledgement;
+  change no entry: as Python's reads did, they only set an unreadable file aside or upgrade a
+  legacy one. The mail routes that write, the Pi wake stream and its acknowledgement are `Mail_routes`, on the
+  wake owner (see "Front owners");
 - `GET /api/update/notes`, `GET /api/update/image` (`mesh-platform update-image`) and
   `GET /api/flow/events` (`mesh-history --flow-read`).
 
-On a front without the composition, `GET /api/sessions` and `POST /api/event` stay forwarded: the event state is in `server.py`'s
-memory, and its wake dispatcher, push notifier and listing read it. The push routes stay forwarded
-too: `webpush.py` guards `push.json` and `vapid.pem` with an in-process lock only, and its notifier
-writes `push.json`; they move with the notifier at the final cutover (one owner per state).
+On a front without the composition, `GET /api/sessions`, `POST /api/event` and the push routes stay forwarded:
+they belong to the owners the composition starts (one owner per state).
 
 Tests:
 
@@ -331,17 +316,16 @@ Tests:
     `server.py`'s recorded answers (vectors in `tests/web-front-g4-g7a-vectors.json`);
   - `tests/web-front-static.test.ts`, every file under `static/`, conditional requests and
     ranges;
-  - `tests/web-front-g8-differential.test.ts`, the G8 page and app files answered by the front
-    with no `server.py` behind it, against `server.py` on its port;
+  - `tests/web-front-g8.test.ts`, the G8 page and app files, against `server.py`'s answers recorded in
+    `tests/fixtures/golden/web-front-g8.json`;
   - `tests/web-front-terminal.test.ts`;
-  - `tests/web-front-g1-differential.test.ts`, the G1 routes answered by the front with no
-    `server.py` behind it, against `server.py` on its port (vectors in
-    `tests/web-front-g1-vectors.json`);
+  - `tests/web-front-g1.test.ts`, the G1 routes, against `server.py`'s answers recorded in
+    `tests/fixtures/golden/web-front-g1.json` (vectors in `tests/web-front-g1-vectors.json`);
   - the scenarios of `tests/ws-terminal.test.ts`.
 
 ## Library: claude_wake
 
-`claude_wake/` (`mesh_claude_wake`, program `mesh-claude-wake`) is the OCaml port of `claudepolicy.py`, of the launch side of `claudewake.py` (version check, socket path, socket directory, `launch_command`, `clear_socket`) and of `agentcap.py`. It is not wired yet: the web server still calls the Python modules, and the wake itself (`Poster` and the remembered lines of `wakestate.py`) stays in Python, as it lives in the server's event loop. `tests/claude-wake-native.test.ts` recomputes the vectors the OCaml tests replay from the Python modules, and compares the program with `claudepolicy.delivers_automatically` on 300 generated settings worlds; the OCaml suites run with `dune runtest claude_wake`. Domain values are abstract types (`Mesh_wake_types`: absolute paths, nonces, socket paths, directories checked private, the `crossSessionInbound` value), the verdicts are closed variants, and the library is built with non-exhaustive matches as errors.
+`claude_wake/` (`mesh_claude_wake`, program `mesh-claude-wake`) is the OCaml port of the former `claudepolicy.py`, of the launch side of `claudewake.py` (version check, socket path, socket directory, `launch_command`, `clear_socket`) and of `agentcap.py`. `mesh-web`'s Claude wake (`web/claude_poster.ml`, see "Front owners") and the launch libraries use it. `tests/claude-wake-native.test.ts` checks the program against the recorded vectors of `claude_wake/test/fixtures/vectors.json`, which the OCaml suites replay against the library (`dune runtest claude_wake`). Domain values are abstract types (`Mesh_wake_types`: absolute paths, nonces, socket paths, directories checked private, the `crossSessionInbound` value), the verdicts are closed variants, and the library is built with non-exhaustive matches as errors.
 
 ## mesh-web native routes: groups G2 and G6
 
@@ -349,17 +333,14 @@ Tests:
 named one: the board, its revisions, one revision, a diff, the latest change) and every demo scene
 route but the two `open` ones, frames included. The board store is the `board_store` protocol run
 in the front's process on `<conf dir>/board.json`; the demo store is `demo_scene`'s file backend
-on `demo-scenes.json` and `demo-catalogs.json`. Both take the locks `server.py`'s helper and
-`demo_scene.py` take, so either process can write them while the other runs. Store calls run on a
-system thread, as `server.py` runs them with `asyncio.to_thread`.
+on `demo-scenes.json` and `demo-catalogs.json`. Both take the locks the former `server.py` helper and
+`demo_scene.py` took. Store calls run on a system thread, as `server.py` ran them with `asyncio.to_thread`.
 
 Bound only when the state hub runs the listing (`Open_routes.writes`; see "Front owners"): the board
 writes (`PUT` and `revision/restore`, owner and session), `POST /api/demo-scene/@self/open-named`,
 `POST /api/open` and `POST /api/stat`, which publish to the signal registry and open queue the hub owns
-and the listing serves. Stay forwarded otherwise (`server.py` owns them while it answers
-`/api/sessions`), and the History routes, whose index, cache and database `server.py`
-keeps for its session listing too (the production composition binds them with the listing:
-see "Front state, cluster 5").
+and the listing serves; they stay forwarded otherwise. The History routes are bound with the listing too
+(see "Front state, cluster 5").
 
 `web/g6_routes.ml` answers `GET /api/docs` (`recent_docs`).
 
@@ -382,8 +363,8 @@ By hand: `WL_HOME=/tmp/demo ./_build/default/work_read/bin/work_read_main.exe pr
 
 ## Library: view
 
-`view/` is a library only (`mesh_view`, no program, no server wiring yet): the document panel's
-policy of `view.py`, `codeview.py` and `browse.py`. It covers the view roots, the protected entries
+`view/` is a library only (`mesh_view`, no program): the document panel's
+policy, ported from the former `view.py`, `codeview.py` and `browse.py`. It covers the view roots, the protected entries
 and their identities (read freshly at every check), the reach of a signed capability (the MAC check
 itself is the server authentication library's `View_capability`, passed in as a function), the
 resolution of paths printed by agents, the session-opened documents' file scope and its store, the
@@ -392,19 +373,19 @@ code pages, the framed-HTML history bridge offset and the sidebar's directory li
 route's steps return proofs (`admitted`, `located`, `authorized`), so the open cannot run on a path
 the checks did not pass. `view_stubs.c` adds what OCaml's `Unix` lacks: `open` with `O_NOFOLLOW`,
 macOS's `F_GETPATH` and `st_mtime_ns`. `dune runtest view` runs its alcotest suite (swaps between
-the checks and the open, restarts, damaged stores); `tests/view-core-differential.test.ts` runs
-the same operations through the Python modules and `view/test/view_probe.exe`.
+the checks and the open, restarts, damaged stores); `tests/view-core-differential.test.ts` checks
+`view/test/view_probe.exe` against the Python modules' answers recorded in `tests/fixtures/golden/view-core.json`
+and `view-core-deny.json`.
 
-In `mesh-web` (`web/g3_routes.ml`, opt-in front), the library answers `GET /view/{tail:.*}`,
+In `mesh-web` (`web/g3_routes.ml`), the library answers `GET /view/{tail:.*}`,
 `GET /viewlib/{name}`, `GET /viewlib/monaco/{tail:.+}`, `POST /api/view` and `POST /api/ls`. The
 document is served from the descriptor `open_checked` returned, never reopened by name
 (`Static_files.descriptor_response`). Before a document is described or served, the account
-aliases' login folders are refreshed as `server.py` refreshes them (`web/view_accounts.ml`, with
+aliases' login folders are refreshed as `server.py` refreshed them (`web/view_accounts.ml`, with
 the same `mesh-platform accounts list` and the same checks). `mesh-web` keeps
-`accounts-protected.json` (`View_accounts.Write`, its default composition), and `server.py` behind it
-(`MESH_FRONT_OWNS_STATE=1`) does not refresh it; a front without the composition only reads the file, which `server.py`
-keeps writing. `session-opened-documents.json` is written by
-`/api/open`: by `server.py` while it answers it, by the front when the hub runs the listing (`G3_routes.opens_routes`);
+`accounts-protected.json` (`View_accounts.Write`, its default composition); a front without the composition only
+reads the file. `session-opened-documents.json` is written by
+`/api/open`, which the front answers when the hub runs the listing (`G3_routes.opens_routes`);
 the front reads the table again before each description it signs. Every other G3 route but
 `/api/upload` and `/api/external-open` (see [Library: front_config](#library-front_config-configuration-owner-and-the-fronts-file-routes))
 stays forwarded (`g3_routes.mli` gives the reason for each). `tests/web-front-g3.test.ts`
@@ -414,16 +395,14 @@ checks mesh-web's answers, byte for byte, against `server.py`'s, recorded in
 ## Library: launch
 
 `launch/` is a library only (`mesh_launch`, no program): the command lines Mesh builds to start and
-resume agents (`resumeargs.py`, `launchplan.py`), the launch settings and agent options files
-(`launchsettings.py`), and the parts of `agentcap.py` and `agentmcp.py` they read (entry points, the
+resume agents (ports of the former `resumeargs.py` and `launchplan.py`), the launch settings and agent options
+files (`launchsettings.py`), and the parts of `agentcap.py` and `agentmcp.py` they read (entry points, the
 Codex `-c` reading with a `tomllib`-compatible TOML parser, the installation's helpers and hook
-table). The Python modules stay in use by the web server until the OCaml front server takes over the
-routes that call them; until then the two must change together. `tests/launch-args-parity.test.ts`
-and `tests/launch-settings-parity.test.ts` run both on the same generated cases and compare the
-results byte for byte; the unit tests run with `dune runtest launch`, and check the
-security-relevant answers against Python's, committed in `launch/test/args/python-vectors.json`.
+table). The unit tests run with `dune runtest launch` and check the security-relevant answers against
+Python's, recorded in `launch/test/args/python-vectors.json`; the probe `launch/test/args/launch_args_probe.exe`
+(`MESH_LAUNCH_ARGS_PROBE`) serves the Node tests through `tests/helpers/native-launch-args.ts`.
 
-Requirements on the caller that will replace the Python routes:
+Requirements on the callers:
 
 - Every `Error` of `Launch_resume.resume_argv`, `claude_args` and `opencode2_command` means "do not
   launch": `Refused` is Python's `WeakerResume` and `opencode2_error` its `OpenCode2Refused`, both
@@ -431,8 +410,7 @@ Requirements on the caller that will replace the Python routes:
   refuses) and `Home_unknown` refuse the same way. No error has a fallback command.
 - The library builds argument words only. Removing the provider credentials and endpoints from the
   agent's environment (`_PROFILE_PROVIDER_OVERRIDES`, carried in the account context's `unset` list
-  and written as `env -u` before the command) is still done by `server.py`; it moves with the
-  launch and resume routes, and that Python code is removed at their cutover.
+  and written as `env -u` before the command) is done by `launch_effects/`.
 
 ## Library: launch_helpers
 
@@ -441,24 +419,20 @@ before it asks the PTY host for a session: `_mesh_reach_env` (`Lh_common.mesh_re
 `_pi_runtime` (`Lh_pi`, with `pimcp.prepare`), `_opencode_command` (`Lh_opencode`, with the
 OpenCode parts of `agentmcp.py`), `_gemini_command` (`Lh_gemini`, the private `GEMINI_CLI_HOME`
 overlay), `_copilot_command` (`Lh_copilot`) and `_prepare_vibe` (`Lh_vibe`, the read-only hooks
-directory and `VIBE_MCP_SERVERS`). It is not wired: `server.py` still calls its own helpers, and
-they are removed with the route at the final cutover.
+directory and `VIBE_MCP_SERVERS`). The launch owner of `mesh-web` calls them (see "Lifecycle routes on the
+front").
 
 Every effect goes through one record, `Lh_sys.t`: the file system, the programs probed (`pi
 --version`, `opencode --version`, `opencode api get`), `secrets.token_hex`, tempfile's candidate
 names, the `mesh-platform accounts opencode-launch-capabilities` call and OpenCode's conversation
 store. `Lh_sys.unix` is the real one; the caller passes `discover.opencode_session_exists`
-(`Mesh_agent_discover.opencode_session_exists` on the front). Errors are `Lh_error.t`: the HTTP status and text `server.py` answers, with
+(`Mesh_agent_discover.opencode_session_exists` on the front). Errors are `Lh_error.t`: the HTTP status and text `server.py` answered, with
 `GeminiSettingsRefused` kept apart (a restore batch reports it for one entry) and `Crash` for an
 exception aiohttp turns into a 500.
 
 `dune runtest launch_helpers` runs the helpers on an in-memory system (`test/mem_sys.ml`).
-`tests/launch-helpers-differential.test.ts` runs `server.py`'s helpers and the probe
-`launch_helpers/test/lh_probe.exe` on the same worlds (files, environment, fake programs that log
-their argv, directory and environment) and compares the answers and every file left behind. Two
-texts are compared up to a normalised part: Gemini's "could not be read as JSON (reason)", whose
-reason is the decoder's own wording, and the descriptor number in "[Errno 21] Is a directory: N".
-Runtime-only: `Lh_os_error.errno` uses Linux's numbers, and `1e400` in a Gemini settings file is
+The probe `launch_helpers/test/lh_probe.exe` (`MESH_LAUNCH_HELPERS_PROBE`) runs them for
+`tests/launch-lines-native.test.ts` and the other launch tests. Runtime-only: `Lh_os_error.errno` uses Linux's numbers, and `1e400` in a Gemini settings file is
 refused (Yojson reads it as infinity; Python accepts it and writes `Infinity`).
 
 ## mesh-sessions
@@ -471,23 +445,21 @@ Claude adapter), `codex/` (the Codex adapter), `checks/` (the checks between the
 `transcripts/` (the transcript fold cache), `lib/` (requests, rows, order of service, rounds, the handler) and `bin/`. It is
 not wired into the web server and not shipped in the release bundles yet. See
 [docs/sessions-protocol.md](../docs/sessions-protocol.md); tests: `dune runtest mesh_sessions`
-(parity with the Python listing on shared fixtures, the caches, hostile files, deadlines, a 300-session round
+(parity with the former Python listing on shared fixtures, the caches, hostile files, deadlines, a 300-session round
 and 300 Codex sessions). `Mesh_python_text` is a library of its own (`mesh_python_text`) so that it
 does not link cohttp.
 
 ## Library: lifecycle
 
-`lifecycle/` is a library only (`mesh_lifecycle`, no program, not yet called): the pure cores of
-four web-server modules that are still Python. `Respawn_snapshot` is the sessions snapshot of
+`lifecycle/` is a library only (`mesh_lifecycle`, no program): the pure cores of
+four modules of the former Python web server, called by `front_lifecycle/` and the listing producer. `Respawn_snapshot` is the sessions snapshot of
 `respawn.py` (entry validation, the restart rule, offers, the exact-restore precondition, the restore
 intent, folder renames) and the respawn side of the identity registry, built on `mesh_identity`.
 `Organize_core` is `organize.py` (labels, folders and order in `mesh.json`), `Management_ledger` is
 `management.py` (the witnessed-stop ledger) and `Account_context` is the default-account binding of
 `accountswitch.py` (procfs reads and the OpenCode report checks; no socket). Files, clocks and procfs
-are functor arguments with in-memory doubles in the tests. The Python modules stay in use until the
-front server replaces their callers. `dune runtest lifecycle` replays the vectors of
-`lifecycle/test/vectors`, which `tests/lifecycle-vectors.test.ts` regenerates from the Python modules
-and compares (`MESH_WRITE_VECTORS=1` rewrites them), and checks that the fixtures of
+are functor arguments with in-memory doubles in the tests. `dune runtest lifecycle` replays the vectors of
+`lifecycle/test/vectors`, recorded from the Python modules, and checks that the fixtures of
 `lifecycle/test/negative` do not compile.
 
 ## work-write
@@ -504,17 +476,16 @@ signed-in browser, and it refuses to run in an agent session's environment. A re
 
 ## Libraries: session lifecycle (g7b)
 
-`g7b/` holds the session lifecycle of `server.py` as libraries, without server wiring (`server.py`
-still serves `/api/new`, `/api/adopt`, `/api/kill/{name}`, `/api/organize`, `/api/restore*` and the
-session actions): `mesh_g7b_core` (the Python semantics of PTY-host replies, the exception classes
+`g7b/` holds the session lifecycle of the former `server.py` as libraries (`front_lifecycle/` and `web/lifecycle/`
+bind them to real effects and routes, see "Lifecycle routes on the front"): `mesh_g7b_core` (the Python semantics of PTY-host replies, the exception classes
 the handlers tell apart, the host transport and clock interfaces, request bodies through the shared
 bounded decoder), `mesh_g7b_lifecycle` (`new_session`, the conversation claim before a launch, kill,
 organize), `mesh_g7b_relaunch` (restart in place, replacement by a standby session, the native account
 switch and its fence), `mesh_g7b_restore` (page and guarded restores, discard) and `mesh_g7b_session_actions` (the
 execution boundary of an approved action). Every effect (the PTY host, account contexts, launch
 preparation, files, the clock) is a module parameter. `dune runtest g7b` replays the vectors of
-`g7b/test/vectors`, which the `tests/g7b-*-vectors.test.ts` files produce from the Python with every
-effect scripted (the ordered trace of host requests and effects, and the outcome), and checks the
+`g7b/test/vectors`, recorded from the Python with every effect scripted (the ordered trace of host requests and
+effects, and the outcome), and checks the
 type-level claims in `g7b/test/negative`.
 
 ## Libraries: the command-line clients (`session_cli/`)
@@ -523,8 +494,7 @@ type-level claims in `g7b/test/negative`.
 in `bin/`, ported at behaviour parity: `mesh-event` (the agent hook relay), `mesh-rename` and
 `mesh-attach`. Each is a library behind a thin executable of `bin/` (`mesh_event_main`,
 `mesh_rename_main`, `mesh_attach_main`, public names `mesh-event`, `mesh-rename`, `mesh-attach`).
-The Python scripts stay in the source tree's `bin/` until the final cleanup. Bundles ship the native
-programs under the same names (see "The switch" below).
+The native programs carry the scripts' names and replaced them.
 
 | Program | Contract (what the script does, kept) |
 |---|---|
@@ -575,21 +545,12 @@ contract:
 - The help and usage of `mesh-rename` wrap as for an 80-column terminal; Python wraps at the terminal's
   width (`COLUMNS`) when it is narrower than 77.
 
-Python removed at: the final cleanup (the scripts, `ruff.toml`'s lines for them and the Python wrappers
-of the bundle). Tests: `dune runtest session_cli` (doubles) and the differential tests against the real
-scripts, `tests/mesh-event-differential.test.ts`, `tests/mesh-rename-differential.test.ts` and
-`tests/mesh-attach-differential.test.ts` (a stub PTY host, a stub local mesh, `python3 -I` from a
-scratch directory; the terminal cases run under `script(1)` and only on Linux).
+Tests: `dune runtest session_cli` (doubles), and the Node tests that run the built programs through the native
+probes `MESH_EVENT_CMD` and `MESH_ATTACH_CMD` (for example `tests/mesh-attach-not-responding.test.ts`).
 
-### The switch
-
-The bundle builder installs native `mesh-event`, `mesh-rename` and `mesh-attach` executables in
-`bin/` (`scripts/build-bundle.sh`), alongside `mesh-open` and `mesh-logout-all`.
-
-In a source install the hook command is `runtime_bin()/mesh-event` (`agentmcp.py`, `resumeargs.py`,
-`server.py`, `launch_install.ml`), which is `<checkout>/bin/mesh-event`: once the script is deleted those
-sites resolve it like `mesh_executable` does for `mesh-board-mcp` (the bundle's `bin/`, else the opam
-switch's), or the installer links it into `bin/`.
+The agents' hook command is `<runtime bin>/mesh-event` (`launch/launch_install.ml`: `MESH_BIN_DIR`, else
+`<checkout>/bin`). Unlike `mesh_executable`, which `mesh-board-mcp` goes through, it does not fall back to the opam
+switch's `bin/`.
 
 ## mesh-logout-all
 
@@ -599,27 +560,25 @@ and `MESH_PORT` with the rules of `meshpaths.py` (`lib/mesh_paths.mli`). The req
 `*_proxy` variables say, no redirection followed, one 10-second deadline for the whole exchange
 (`lib/mesh_local_http.mli`). A 2xx answer prints the new generation; any other answer is reported
 and exits 1 without touching the file; only a mesh that does not answer leads to the disk, where the
-generation is read, created, repaired and raised as `cookiegen.py` does (`lib/mesh_generation.mli`).
+generation is read, created, repaired and raised as `cookiegen.py` did (`lib/mesh_generation.mli`).
 The library `mesh_cli` (`mesh_paths`, `mesh_generation`, `mesh_local_http`, `mesh_python_text`) is
 shared by the native command-line programs.
 
 ## History index libraries (`history/`)
 
-Ports of `history.py` and `history_db.py` as libraries, with no server wiring and no process of
-their own. `mesh_history_index` holds the readers of the eight agents' transcripts (one function per
+Ports of the former `history.py` and `history_db.py` as libraries, with no process of
+their own (`front_history/` owns them in `mesh-web`). `mesh_history_index` holds the readers of the eight agents' transcripts (one function per
 line shape, `Bad_line` where Python raises), the incremental parse with its byte cursor, the cache
 (`history.json`, version 5, readable by either implementation), listing and detail, delete, and the
 command and result handling of the literal search. `mesh_history_db_sync` keeps the `mesh-history`
 database in step through a `TRANSPORT` (one request object in, one reply out; the in-process
 protocol, a child process or a test double). The two do not depend on each other: the index calls
 the database through a `mirror` record and the database reads the index through a `view` record.
-`tests/history-ocaml-differential.test.ts` compares both with the Python modules.
 
 ## Front state, cluster 5: the History owner and the idle watcher
 
-- `history_sqlite/` (`mesh_history_sqlite`): the SQLite reads of `history.py`, OpenCode's store as a
+- `history_sqlite/` (`mesh_history_sqlite`): the SQLite reads of the former `history.py`, OpenCode's store as a
   `Mesh_history_opencode.STORE` and the thread titles of codex's state databases, both read-only.
-  `tests/history-sqlite-differential.test.ts` compares the index built on them with `history.py`.
 - `front_history/` (`mesh_front_history`): `Front_history`, the owner of the History index in the front
   (the index, the `history.json` cache, the `mesh-history` database, the scan future, the literal search
   process and the OpenCode store search). The index and the database layer are used only under one
@@ -627,7 +586,7 @@ the database through a `mirror` record and the database reads the index through 
   Requests are a closed GADT (`Front_history.request`). `History_db_local` serves the database in the
   front's own process (`Mesh_history_protocol.handle_line` on the store) instead of a child
   `mesh-history`; the file is created with mode 0600. With `MESH_HISTORY_CMD` set,
-  `History_db_process` starts the helper it names instead, as `history_db.py` does (one JSON line per
+  `History_db_process` starts the helper it names instead, as `history_db.py` did (one JSON line per
   request, the late reply of an abandoned read dropped).
 - `web/history_routes.ml`: `GET /api/history`, `GET /api/history/search`, `GET` and
   `DELETE /api/history/{agent}/{sid}` on the owner, with the conversation-name registry called in
@@ -635,10 +594,7 @@ the database through a `mirror` record and the database reads the index through 
   whiteboard frame of the front goes to that helper instead, as `fsutil.native_frame` sends it
   (`conversation_protocol/mesh_native_frame.ml`: one process per frame, in `/`, with the lifeline
   descriptor and only `PATH`, `MESH_CONF_DIR` and `MESH_CONVERSATION_LIFELINE`). `web/history_resume.ml` answers `POST /api/history/resume`
-  on a launch interface (`History_resume.LAUNCH`). `mesh-web` binds the five through `History_owner` (below), and
-  `server.py` behind it (`MESH_FRONT_OWNS_STATE=1`) keeps no History index. Behind a front without the composition,
-  `server.py` scans at startup, writes the same cache and feeds its own database, and its listing reads its own index,
-  which only its History routes refresh. The test server
+  on a launch interface (`History_resume.LAUNCH`). `mesh-web` binds the five through `History_owner` (below). The test server
   `web/test/front_history_web.exe` binds the four reads and the delete, and
   `tests/web-front-history.test.ts` checks mesh-web's answers against `server.py`'s recorded ones byte for byte;
   `web/test/front_history_resume_web.exe` binds the resume on a launch that refuses, and
@@ -657,8 +613,8 @@ the database through a `mirror` record and the database reads the index through 
   (`Launch_resume`, `Launch_inject`), a Pi transcript found by `Restore_launch.pi_session_path`, and
   `_with_last_label` on the organisation (`Front_lifecycle.organize_apply`). The recently started
   conversations (`app["recent_conversations"]`) and `HIST_RESUMING` are one `Conversation_holds.t`,
-  shared with the restore owner. `tests/web-front-history-native.test.ts` compares them with `server.py`,
-  each with its own real PTY host and fake agents: the refusals, real Claude and Codex launches (the
+  shared with the restore owner. `tests/web-front-history-native.test.ts` checks them,
+  with a real PTY host and fake agents: the refusals, real Claude and Codex launches (the
   words and what the host records), a second click during and after the grace period, a Gemini
   conversation only its hook reported (`DELETE` 409, a resume that answers the running session), the
   launch settings and agent options written through the configuration routes and read by the next
@@ -667,15 +623,12 @@ the database through a `mirror` record and the database reads the index through 
   `idle_watcher`, `_watch_one`, the state of `api_adopt`'s modes), one owner fibre with typed requests;
   nothing starts it (the front's adopt owner uses `G7b_adopt`, see "Lifecycle routes on the front").
   `tests/idle-watch-differential.test.ts`
-  runs `server.py`'s own loop against it.
-
-Python removed at: final cutover.
+  checks it against the turns of `server.py`'s own loop, recorded in `tests/fixtures/golden/idle-watch.json`.
 
 ## Library: server_state
 
-`server_state/` is a library only (`mesh_server_state`, no program): the pure state logic of four modules that the
-Python web server still runs in process, ported ahead of the OCaml front server so that the cutover of their routes
-only has to wire them. Time, randomness and every file are arguments: the modules do no I/O and keep no global state,
+`server_state/` is a library only (`mesh_server_state`, no program): the pure state logic of four modules of the
+former Python web server. Time, randomness and every file are arguments: the modules do no I/O and keep no global state,
 and each returns the next state as a new immutable value.
 
 | Module | Python module | What it holds |
@@ -685,13 +638,10 @@ and each returns the next state as a new immutable value.
 | `Wake_state` | `wakestate.py` | The remembered wake lines: validation, damage and doubt rules, directory watch, the saved JSON. The file and directory checks stay with the caller. |
 | `Session_requests` | `sessionrequests.py` | The request state machine: body and binding validation, quotas, pruning, lease claim, decision, execution, restart barrier. SQLite stays with the caller. |
 
-Python removed at: the cutover of the route group that uses each module (`notify`, `signalbus`: the push loop and the
-listing; `wakestate`: with `claudewake`; `sessionrequests`: the session action routes), together with its tests.
-
 In `Session_requests`, a row's action is a GADT indexed by what its approval carries, so an approved create always
 holds its launch-option snapshot and no other action can hold one. Ids, lease secrets, tab nonces and accounts are
 abstract; an operation takes a `Request_id.key` or `Lease_secret.key`, which a string that is not a token builds too,
-because Python still prunes on such a call. The quotas, the terminal budget, id uniqueness and the time comparisons
+because Python pruned on such a call. The quotas, the terminal budget, id uniqueness and the time comparisons
 are checked at run time.
 
 The port is stricter than Python in these places, all on inputs the server itself builds:
@@ -702,41 +652,37 @@ The port is stricter than Python in these places, all on inputs the server itsel
 - in a notification listing, a field of an unexpected type (a numeric label or status) refuses the whole listing,
   where Python takes it as it comes;
 - a `discard_if` predicate that raises removes nothing, where Python keeps the removals made before the exception.
-  The predicates in `server.py` do not raise.
+  The predicates in `server.py` did not raise.
 
 Python compares a request's source in two ways, and the port keeps both. The per-source quota compares the stored JSON
 text: NaN matches NaN, `2` differs from `2.0`. `own` and the pending-switch rule use Python `==`: `2` equals `2.0`, and
 NaN equals nothing.
 
 `dune runtest server_state` replays the vectors of `server_state/test/vectors`, which the real Python modules
-produced, and runs model-based properties over random event sequences. The `-timing`, `-detail` and `-authority`
+recorded, and runs model-based properties over random event sequences. The `-timing`, `-detail` and `-authority`
 vector files hold scenarios written at the exact boundaries: lease renewal, expiry at equality, quotas, eviction order,
 duplicate ids, the settle and spacing delays.
-`tests/server-state-vectors.test.ts` regenerates the vectors with `python3 -I` from a scratch directory and compares
-them with the committed files (`MESH_WRITE_VECTORS=1` rewrites them), so the two implementations cannot drift apart.
 
 ## Library: pty_client
 
 `mesh_pty_client` is the web server's client of the PTY host, the port of `ptyhost.request`, of
-server.py's `host()` and of `type_into`, with no server wiring yet. `Pty_client.Make` takes a
+server.py's `host()` and of `type_into`. `Pty_client.Make` takes a
 `TRANSPORT` (`Term_session.PTY` plus a half-close): `Pty_client.unix` for the socket of
-`mesh-ptyhost`, or the in-memory double of `pty_client/test`. Each operation server.py sends is a
+`mesh-ptyhost`, or the in-memory double of `pty_client/test`. Each operation server.py sent is a
 constructor of `Pty_op.t` indexed by the type of its answer (`list`, `list_bound`, `new`, `kill_if`,
 `start_if`, `stop_agent_if`, `cancel_submit`, `notify_if`, `switch_input_acquire`,
 `switch_input_release`, `processes`, `update_notice`, `update_notes`); its request is written with
 the key order of server.py's literal, so the bytes on the socket are Python's. A reply is decoded
 once (`Mesh_jsonl_value`, one 256 KiB frame) and judged as `host()` judges it; failures are
-`Pty_error.t`, one constructor per exception class server.py tells apart (`HostNotReached`,
+`Pty_error.t`, one constructor per exception class server.py told apart (`HostNotReached`,
 `HostBadReply`, `HTTPServiceUnavailable`, the host's own 400 and the 500s), with its status and
 text. The terminal attachment (`ptyhost.attach_info`) is in `websocket/` (`Term_attach`,
-`Term_session`). `tests/pty-client-differential.test.ts` runs each step through `ptyhost.py` and
-server.py's own `host()` and through the OCaml client (probe `MESH_PTY_CLIENT_PROBE`), against the
-real native host and a scripted one, and compares the request bytes and the outcomes.
+`Term_session`).
 
 ## Library: front_state (the state hub)
 
-`front_state/` (`mesh_front_state`) is the in-memory state that `server.py` keeps for its session list and its hook
-events, held by the front for the step where it becomes the only server. One fiber, the owner, holds the session list
+`front_state/` (`mesh_front_state`) is the in-memory state of the session list and the hook events (what `server.py`
+kept in memory), held by the front. One fiber, the owner, holds the session list
 (`Sessions_state`), the hook events (`Event_state`) and the board signal registry (`Signal_bus`); every other fiber
 sends it a `Front_state.request`, a closed GADT indexed by its answer, and waits. The owner does no I/O and never
 waits, so a request always ends and there is no lock order. `create` builds the state, `start ~sw` forks the owner
@@ -746,21 +692,18 @@ HTTPS (a stub) are fields of `effects`. `DICTATION` declares the interface for t
 bridge secret, principal and 32 transfer slots. `web/dictation_worker.ml` implements it for the `/api/transcribe*`
 routes on the front.
 
-`web/state_routes.ml` answers `GET /api/sessions` and `POST /api/event` on the hub. `mesh-web` does not bind them
-yet: `server.py`'s listing reads its own event state, and its round writes the recovery snapshot and the
-organisation, so the two routes move with the listing producer, the board and demo open requests and
-`GET /api/portfolio/diff/{selector}`. The test server `web/test/front_state_web.exe` binds `POST /api/event`;
+`web/state_routes.ml` answers `GET /api/sessions` and `POST /api/event` on the hub. `mesh-web` binds them with the
+native listing (see "Library: front_listing"). The test server `web/test/front_state_web.exe` binds `POST /api/event`;
 `tests/web-front-state.test.ts` checks mesh-web's answers byte for byte against `server.py`'s, recorded in
-`tests/fixtures/golden/web-front-state.json`. Python removed at: final
-cutover.
+`tests/fixtures/golden/web-front-state.json`.
 
 ## Lifecycle routes on the front
 
 `front_lifecycle/` (`mesh_front_lifecycle`) instantiates the lifecycle libraries of `g7b/` with real effects: the PTY
 host through `Pty_client` (its transport failures read as `ptyhost.request`'s), the files of `MESH_CONF_DIR` under
-the locks the Python modules take (`mesh.json` with `organize.py`'s in-process lock and a BSD `flock` on
+the locks the former Python modules took (`mesh.json` with `organize.py`'s in-process lock and a BSD `flock` on
 `mesh.json.lock`; `sessions-snapshot.json` with `respawn.py`'s lock; the conversation-name registry served in
-process by `Conversation_protocol`), run in a system thread as server.py's `asyncio.to_thread`, and the
+process by `Conversation_protocol`), run in a system thread as server.py's `asyncio.to_thread` did, and the
 application's `organisation_lock` and `restore_lock` as Eio mutexes. `web/lifecycle/` (`mesh_web_lifecycle`) binds
 `POST /api/organize` and `GET /api/restore/rebind` and writes aiohttp's answers (`web.json_response`, the HTTP
 errors' texts, aiohttp's 500).
@@ -770,16 +713,15 @@ listing owns: the state hub (the board signals, the open queue) and, for a kill,
 `_describe_with_hooks` (`Listing_producer.describe_with_hooks`), whose conversation names are observed before the
 stop. `Front_main.run ~native_on_listing` builds them on the hub of `native_listing`. The board of the ended
 incarnation is removed through the board store in process (`Board_protocol`, as `board.remove`). The locks are the
-process's, as Python's are its modules' and its application's: `Process_locks` (`organize._lock`, `respawn._lock`,
+process's, as Python's were its modules' and its application's: `Process_locks` (`organize._lock`, `respawn._lock`,
 `respawn._identity_thread_lock`, shared by `Lifecycle_stores` and the producer's `Listing_files`) and `App_locks`
 (`app["organisation_lock"]`, which the producer's `_record_listing` takes, and `app["restore_lock"]`).
 
-`mesh-web` does not bind them: `server.py`, behind it, writes the same files under its own in-process locks, so the
-group moves when `server.py` stops serving it. The test server `web/lifecycle/test/front_lifecycle_web.exe` (native
+The production composition binds them (`Front_composition`, see "Session-action routes on the front"). The test server `web/lifecycle/test/front_lifecycle_web.exe` (native
 probe `MESH_FRONT_LIFECYCLE_WEB`, through `Front_main.run ~extra_native`) binds them, and
 `tests/web-front-lifecycle.test.ts` checks mesh-web, on a real native PTY host, against `server.py`'s answers
 recorded in `tests/fixtures/golden/web-front-lifecycle.json`. The kill and the discard are bound by the test server with every native group
-(`front_all_web.exe`, `MESH_FRONT_ALL_WEB`), compared with `server.py` by `tests/web-front-lifecycle-ends.test.ts`.
+(`front_all_web.exe`, `MESH_FRONT_ALL_WEB`), checked by `tests/web-front-lifecycle-ends.test.ts`.
 
 `POST /api/new` runs on the launch owner (`web/lifecycle/launch_owner.ml`): `G7b_new.Make` and
 `G7b_session.Make` on the front's effects. The launch settings, stored options and recent folders are the
@@ -789,10 +731,11 @@ the view's cache (`View_accounts`) with `mesh-platform accounts` run as `_accoun
 (`G5_accounts_front`); the conversation claim is written on the listing producer's identity registry
 (`Listing_files.claim_launch`, `required=True`); the agent helpers are `launch_helpers/` and `launch_effects/`; the
 token is `Master_token.session_token_issue`. `Front_main.run ~native_on_listing` passes these owners
-(`Front_main.owners`), one instance each. Only the test server with every native group binds it
-(`Lifecycle_routes.on_listing_launch`, which needs `native_config`), compared with `server.py` by
+(`Front_main.owners`), one instance each. The production composition binds it with the restore routes
+(`Lifecycle_routes.restore_routes`), and the test server with every native group through
+`Lifecycle_routes.on_listing_launch`, which needs `native_config`; checked by
 `tests/web-front-launch-new.test.ts` with fake agent programs, the agents' words and environment, the identity claims,
-the recent folders and the session token checked against `sessiontoken.py` both ways. Not ported, and refused
+the recent folders and the session token checked against `sessiontoken.issue` (computed by the test). Not ported, and refused
 rather than guessed: `_selected_pi_transcript` (a Pi `--session` path with a profile is refused).
 
 `POST /api/restore` runs on the restore owner (`web/lifecycle/restore_owner.ml`): `G7b_restore.Make` on the same
@@ -803,8 +746,8 @@ producer's files (`Listing_files.identities`); the identity looked for on disk, 
 are `launch_effects/restore_launch.ml`'s; the board is read and carried through the board store in process
 (`board.revisions`, `board.transfer`); the agent mail through the process's mailbox
 (`Maintenance.transfer_incarnation`); the organisation through `organize.view` and `organize.apply` under the
-organisation lock already held. Only the test server with every native group binds it
-(`Lifecycle_routes.restore_routes`, on the launch owner it shares with the session actions), compared with `server.py` by `tests/web-front-restore.test.ts`: sessions
+organisation lock already held. The production composition and the test server with every native group bind it
+(`Lifecycle_routes.restore_routes`, on the launch owner it shares with the session actions), checked by `tests/web-front-restore.test.ts`: sessions
 started with fake agent programs and arranged, the PTY host killed and started again, then the page and the exact
 restores, the snapshot, boards and organisation they leave and the relaunched agent's session token. In the
 production composition the recently started conversations and the History resume's `HIST_RESUMING` are one
@@ -818,8 +761,8 @@ is an `external` row of `sessions()` (the same producer round as the restore's);
 home checks are the launch owner's (`Launch_owner.adopt_effects`); the stop is `kill(pid, SIGTERM)` of a positive pid
 and the wait reads `/proc/<pid>/stat`. After each change the owner publishes a copy of `PENDING` and `DONE` to the
 listing (`front_listing/listing_idle.ml`, `Front_main.owners.idle`): the `pending` flag of an `external` row and the
-listing's `moved`. Only the production composition binds it (`Adopt_routes.owner_routes`, in `Front_composition`), compared with
-`server.py` by `tests/web-front-adopt.test.ts`: agents in terminals of their own outside the mesh, the refusals before
+listing's `moved`. Only the production composition binds it (`Adopt_routes.owner_routes`, in `Front_composition`), checked
+by `tests/web-front-adopt.test.ts`: agents in terminals of their own outside the mesh, the refusals before
 any stop (each agent still running after them), the PTY host down, an agent that ignores SIGTERM and a second request
 while the first waits, the modes `when-idle` and `cancel` with `pending.json` and the listing, an adoption by hand and
 one by the idle watcher (the listing's `moved`), and the adopted agent's session token. `idle_watch/` stays
@@ -834,42 +777,31 @@ profile helper (`Launch_accounts.profile_launch_context`), the transcript under 
 under `Process_locks.respawn`, the lock the producer's snapshot writes take
 (`front_lifecycle/test/test_snapshot_writers.ml` shows that a listing round waits for a rebind in progress). It is
 bound with the restore (`Lifecycle_routes.restore_routes`): through `on_listing_restore`, and through
-the production composition (`Front_composition`; the GET stays in `Lifecycle_routes.routes`), compared with
-`server.py` by `tests/web-front-restore-rebind.test.ts`.
+the production composition (`Front_composition`; the GET stays in `Lifecycle_routes.routes`), checked
+by `tests/web-front-restore-rebind.test.ts`.
 
-`mesh-web` must not bind this route on its own. The session-action routes it still forwards write the same snapshot
-from `server.py` (`respawn.forget_live` in `_switch_session` and `_execute_session_action`), under a lock the front
-does not share: a rebind interleaved with one of them could write back a live entry that `forget_live` had just
-removed, and a session the owner deliberately closed would be offered for restore again. The route moves to
-`mesh-web` only together with the listing producer and the session-action routes, at the cutover.
+The rebind must be bound together with the listing producer and the session-action routes, which write the same
+snapshot (`forget_live` when a session is switched or an action executes): under different locks, a rebind
+interleaved with one of them could write back a live entry that `forget_live` had just removed, and a session the
+owner deliberately closed would be offered for restore again. The production composition binds all of them on one
+set of locks. The eight `/api/session-actions/*` routes are described in "Session-action routes on the front".
 
-The other routes of the group stay forwarded:
-
-| Route | Why it stays forwarded |
-|---|---|
-| `/api/session-actions/*` (8) | See "Session-action routes on the front": the eight bound by the production composition (`Front_composition`), which `front_all_web.exe` and `mesh-web` run. |
-
-Tests: `dune runtest front_lifecycle` (the file effects), the differential test above. Python removed at: final
-cutover.
+Tests: `dune runtest front_lifecycle` (the file effects), and the Node tests above.
 
 ## Session-action routes on the front
 
-`front_lifecycle/session_request_db.ml` is the session-request store of `sessionrequests.py` on its own file,
+`front_lifecycle/session_request_db.ml` is the session-request store of the former `sessionrequests.py` on its own file,
 `session-requests.sqlite3`: the same schema, triggers and SQL statements, the same custody checks (a private regular
 file in a private directory, `-wal` and `-shm` included), a damaged database set aside (three copies kept), the same
-restart barrier on open (an execution in flight becomes `execution_unknown`). A database written by one server opens
-in the other, but never while the other has it open: both take the same non-blocking `flock` on
-`session-requests.sqlite3.lock` before touching the database and hold it until they close the store or exit (a crash
-leaves no stale lock), and a second opener (mesh-web or `server.py`) exits with status 75 (EX_TEMPFAIL) and `refusing to start: another process
+restart barrier on open (an execution in flight becomes `execution_unknown`). A database written by `server.py` opens
+in `mesh-web`. Only one process has it open: each takes a non-blocking `flock` on
+`session-requests.sqlite3.lock` before touching the database and holds it until it closes the store or exits (a crash
+leaves no stale lock), and a second opener exits with status 75 (EX_TEMPFAIL) and `refusing to start: another process
 owns the session-request store` before the barrier could cancel the owner's execution
-(`tests/session-request-store-owner.test.ts`). On NFS, Linux emulates `flock` with `fcntl` byte-range locks. The
-current installed pair runs only `mesh-web`, which owns this store. The older forwarding composition can still run an
-explicitly configured `server.py` with `MESH_FRONT_OWNS_STATE=1`; it then skips opening the store. A standalone
-`server.py` opens it at every start (`make_app`), so it cannot share the same configuration directory with another
-store owner. The route and restart behavior below is checked against the state machine `Session_requests` of
-`server_state/` (`dune runtest front_lifecycle`), itself checked against Python. It uses
+(`tests/session-request-store-owner.test.ts`). On NFS, Linux emulates `flock` with `fcntl` byte-range locks, so two
+processes still exclude each other there. The eight routes of the table below move together, on the one store. Its
 operations are checked call by call against the state machine `Session_requests` of
-`server_state/` (`dune runtest front_lifecycle`), itself checked against the Python. It uses the `sqlite3` binding
+`server_state/` (`dune runtest front_lifecycle`), itself checked against vectors recorded from the Python. It uses the `sqlite3` binding
 (now a runtime dependency; `caqti-driver-sqlite3` already brings it) for the store's user function
 `mesh_retain_terminal`.
 
@@ -886,8 +818,8 @@ The test server `front_lifecycle_web.exe` binds the two routes whose every branc
 `tests/fixtures/golden/web-front-session-actions.json`. On `Unwired`, approved requests are not scheduled at start. With the listing's owners and
 the launch owner of `POST /api/new` and `POST /api/restore` (`Session_action_routes.with_launch`, in the
 production composition below, which builds one launch owner for all of them), `web/lifecycle/session_self_accounts.ml` also
-answers `GET /api/session-actions/@self/accounts` on the server's alias cache (`View_accounts`, `_ACCOUNTS`), compared
-with `server.py` by `tests/web-front-session-accounts.test.ts` (legacy aliases, native profiles, a refused and an
+answers `GET /api/session-actions/@self/accounts` on the server's alias cache (`View_accounts`, `_ACCOUNTS`), checked
+by `tests/web-front-session-accounts.test.ts` (legacy aliases, native profiles, a refused and an
 absent `accounts.json`), and the agent's requests, the owner's decision and the fence recovery run on
 `web/lifecycle/session_action_effects.ml`. An approved create, restart or settings change is executed there:
 `new_session` on the launch owner, or `replace_session` (`web/lifecycle/session_relaunch.ml`, `G7b_relaunch.Make`):
@@ -899,12 +831,8 @@ These routes, the store and the start are wired by one function, the production 
 ~native_store_owner`), which `front_all_web.exe` and `mesh-web` call (`Front_composition.run` with
 `own_session_actions`, `Front_composition.mesh_web`'s default: with it `mesh-web` also answers the native listing,
 `POST /api/event`, the configuration writes, the agent mail wakes, the push routes and notifier,
-`POST /api/organize` and the five History routes. In the older forwarding composition, an explicitly configured
-`server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1` opens no request store and runs none of the approved requests, the idle watcher, the snapshot loop, the agent wakes,
-the push notifier or the History index, raises no cookie generation, and binds only the six dictation routes `mesh-web`
-forwards (`FRONT_FORWARDED_ROUTES`,
-see "mesh-web (front server)"); a `server.py` on its own, or without `MESH_FRONT_OWNS_STATE`, still owns all of them). `mesh-web` also runs the sweeper of the Vibe hooks directories (`web/vibe_sweeper.ml`, `Front_main.run ~native_vibe_sweeper`, port of `server.start_vibe_hooks_sweeper`, `agentmcp.purge_vibe_hooks`): at start, then every 60 s, it deletes the entries of `<conf dir>/mesh-vibe-hooks` that no session of the PTY host names as its `vibe_hooks` and that are 300 s old or more, never entering a link, and deletes nothing while the host gives no usable list. It refuses a hooks root that is a link or belongs to another user, and logs each distinct refusal or undeletable entry once (names escaped); a root that is not a directory is ignored silently. Only the `chmod` of each directory is pinned to the directory seen (device and inode of a descriptor): `readdir`, `lstat` and `unlink` resolve the path again at each call, so a writer of the same user racing the walk can redirect it (no privilege gained, agents already run with the user's rights; `agentmcp.remove_vibe_hooks_dir` has the same window), and only a descriptor-relative walk (`openat`, `fdopendir`, `unlinkat`) would close it (possible follow-up). `server.py` behind it still runs its own sweeper until it is removed: it follows a linked root and has no owner check, so the refusal of a linked or foreign-owned root differs from it and takes effect once that sweeper is gone; the selection rule is the same. In this order, each step a `let` of its own (`dune runtest web/lifecycle` pins it): the store opened (its
-owner lock, then the restart barrier; a refused lock ends the process with one line and status 75, EX_TEMPFAIL, as `server.py` does, apart from the other start failures, status 1), first of the whole
+`POST /api/organize` and the five History routes; see "mesh-web (front server)" for the routes it forwards). `mesh-web` also runs the sweeper of the Vibe hooks directories (`web/vibe_sweeper.ml`, `Front_main.run ~native_vibe_sweeper`, port of `server.start_vibe_hooks_sweeper`, `agentmcp.purge_vibe_hooks`): at start, then every 60 s, it deletes the entries of `<conf dir>/mesh-vibe-hooks` that no session of the PTY host names as its `vibe_hooks` and that are 300 s old or more, never entering a link, and deletes nothing while the host gives no usable list. It refuses a hooks root that is a link or belongs to another user, and logs each distinct refusal or undeletable entry once (names escaped); a root that is not a directory is ignored silently. Only the `chmod` of each directory is pinned to the directory seen (device and inode of a descriptor): `readdir`, `lstat` and `unlink` resolve the path again at each call, so a writer of the same user racing the walk can redirect it (no privilege gained, agents already run with the user's rights; `agentmcp.remove_vibe_hooks_dir` has the same window), and only a descriptor-relative walk (`openat`, `fdopendir`, `unlinkat`) would close it (possible follow-up). The former `server.py` sweeper followed a linked root and had no owner check; the selection rule is the same. In this order, each step a `let` of its own (`dune runtest web/lifecycle` pins it): the store opened (its
+owner lock, then the restart barrier; a refused lock ends the process with one line and status 75, EX_TEMPFAIL, as `server.py` did, apart from the other start failures, status 1), first of the whole
 process, right after the environment is read and before any address is bound, the banner printed, the listing
 producer or the configuration owner started; then, on the listing's owners, the launch owner, the adopt owner
 (`pending.json` loaded), on that one launch owner the kill, discard, restore, rebind and `POST /api/new` routes,
@@ -912,12 +840,12 @@ producer or the configuration owner started; then, on the listing's owners, the 
 read. `Front_session_actions.start`, which schedules the approved requests found in the store, each once, is the very
 last step of `Front_main` before it serves (after the authentication and the terminals): a start that fails before it
 leaves them approved, and a store it cannot read fails the start (the store closed, one line, status 1). On SIGTERM,
-`Front_session_actions.stop` cancels the running executions and waits for them, within 10 s (server.py's
-`stop_session_actions`): a cancelled execution stays `executing` and the next start reports it `execution_unknown`,
+`Front_session_actions.stop` cancels the running executions and waits for them, within 10 s (as server.py's
+`stop_session_actions` did): a cancelled execution stays `executing` and the next start reports it `execution_unknown`,
 a relaunch's registry hold is still settled (`Session_relaunch.settle_hold`), and a decision then is refused (503,
 nothing written). A SIGTERM received during the start is kept: the server stops once the start returns.
-`tests/web-front-production-composition.test.ts` starts `mesh-web`'s own body with the opt-in
-(`front_production_web.exe`) and no `server.py`: every route of the composition answers natively, a second owner is
+`tests/web-front-production-composition.test.ts` starts `mesh-web`'s own body
+(`front_production_web.exe`): every route of the composition answers natively, a second owner is
 refused, a request approved but not begun before a kill runs once at the next start, and a kill during an execution
 never leaves two agents on a conversation. `tests/web-front-production-ordering.test.ts` checks the order: a second
 owner on the same port while a request executes (one line, nothing bound or written), a start failing after the
@@ -927,8 +855,8 @@ producer the owner's approval queue, the `sessionRequests` field of `GET /api/se
 pending and claimed requests of the store (`Session_request_db.pending`) through `_with_account_labels` and
 `_with_launch_options` (`Session_action_effects.listed_requests`: the public fields, the labels of a switch's
 accounts from the alias cache, the stored launch options of a create and their revision), read beside each round as
-server.py does (no publish on a request's change: the next round shows it); a row that fails the projection keeps
-the field's last value. `mesh-web` and the other test servers keep the empty list. Compared with `server.py` by
+server.py did (no publish on a request's change: the next round shows it); a row that fails the projection keeps
+the field's last value. Test servers without the composition keep the empty list. Checked by
 `tests/web-front-listing-requests.test.ts` (every kind of request, a claim, a rejection, a stale and a current
 approval, legacy aliases and native profiles with a label by backend, an unreadable options file, a stored row
 without its agent, and who may read the listing). The owner's approval of a create takes the options revision and
@@ -936,26 +864,25 @@ the stored tokens from one reading of the launch options (`launch_options` of `G
 between the two cannot store tokens of a revision the owner did not see (`dune runtest front_lifecycle`). Where each
 route is answered:
 
-| Route | Native | Why it stays forwarded |
+| Route | Bound by | Notes |
 |---|---|---|
-| `POST /api/session-actions/{request_id}/claim` | test server | Bound: every branch runs on the request store. |
-| `GET /api/session-actions/operator/switch/{request_id}` | test server | Bound: every branch runs on the request store. |
-| `GET`, `POST /api/session-actions/@self/request` | test server (`front_all_web.exe`) | Bound where the listing owners exist: `web/lifecycle/session_action_effects.ml` (the listing, the settings program, the aliases, the switch profile contexts), compared with `server.py` by `tests/web-front-session-request.test.ts`. A native OpenCode switch request looks for its conversation in the source profile's store (`Mesh_agent_discover.opencode_session_exists`). |
-| `POST /api/session-actions/{request_id}/decision` | test server (`front_all_web.exe`) | Bound with the launch owner: an approval runs a create, a restart in the agent's terminal or by a new session, or a settings change, compared with `server.py` by `tests/web-front-session-exec.test.ts` (the launches, the conversation resumed, never two agents on it, and a server killed during a stop: `execution_unknown`, nothing started again). An approved account switch runs too, with legacy aliases (the carry helper pinned by its digest, the migration marker of `Session_switch_effects`) and with native profiles (the terminal's input fence and its evidence under `switch-fences/`): the conversation carried into the target folder, the agent started there, and a server killed during the switch's stop leaves `execution_unknown` and the evidence that `recover-fence` releases. An OpenCode switch runs too (`web/lifecycle/session_opencode_effects.ml`): the source's live route checked at the bound stop, the conversation transferred by the pinned helper into the target profile's store through a private scratch runtime, the target resumed and verified by its composer's report on a private Unix socket, its checkpoint saved beside the fence before the report is acknowledged, and the lineage epoch recorded; compared by `tests/web-front-session-opencode.test.ts` with a fake `opencode` (the target or the source profile in use, a linked receipts folder, a completed switch, and a server killed while it records the lineage: `execution_unknown`, the checkpoint kept by an abandon while its process lives and repaired by a release). |
-| `POST /api/session-actions/{request_id}/recover-fence` | test server (`front_all_web.exe`) | Bound with the decision: the evidence checks, the fence release and the OpenCode checkpoint's repair (`_recover_opencode_checkpoint`: the checkpoint's process and its route checked again, the lineage epoch saved) or abandonment are native. |
-| `POST /api/session-actions/operator/switch` | test server (`front_all_web.exe`) | Bound with the decision: the browser's snapshot checked against the PTY host's list and the listing (twice), the switch profile context, `discover.proc_start` (`Mesh_agent_discover_fs`, as the listing reads it) and the profile helper's public listing (`mesh-profile --http profiles.list` on the launch owner's account helper slots, `G5_accounts_front.operator_profiles`), then the request created, claimed and approved at once and its execution scheduled. Compared with `server.py` by `tests/web-front-operator-switch.test.ts` (the owner's browser only, the body's checks, a stale snapshot, a target the helper does not list or no valid envelope, a busy agent, a switch already pending, a completed switch, and a server killed during the switch's stop: `execution_unknown`, the fence released by `recover-fence`). |
-| `GET /api/session-actions/@self/accounts` | test server (`front_all_web.exe`) | Bound where the listing owners exist: it reads their alias cache. |
+| `POST /api/session-actions/{request_id}/claim` | `mesh-web`, `front_lifecycle_web.exe` | Bound: every branch runs on the request store. |
+| `GET /api/session-actions/operator/switch/{request_id}` | `mesh-web`, `front_lifecycle_web.exe` | Bound: every branch runs on the request store. |
+| `GET`, `POST /api/session-actions/@self/request` | `mesh-web`, `front_all_web.exe` | Bound where the listing owners exist: `web/lifecycle/session_action_effects.ml` (the listing, the settings program, the aliases, the switch profile contexts), checked by `tests/web-front-session-request.test.ts`. A native OpenCode switch request looks for its conversation in the source profile's store (`Mesh_agent_discover.opencode_session_exists`). |
+| `POST /api/session-actions/{request_id}/decision` | `mesh-web`, `front_all_web.exe` | Bound with the launch owner: an approval runs a create, a restart in the agent's terminal or by a new session, or a settings change, checked by `tests/web-front-session-exec.test.ts` (the launches, the conversation resumed, never two agents on it, and a server killed during a stop: `execution_unknown`, nothing started again). An approved account switch runs too, with legacy aliases (the carry helper pinned by its digest, the migration marker of `Session_switch_effects`) and with native profiles (the terminal's input fence and its evidence under `switch-fences/`): the conversation carried into the target folder, the agent started there, and a server killed during the switch's stop leaves `execution_unknown` and the evidence that `recover-fence` releases. An OpenCode switch runs too (`web/lifecycle/session_opencode_effects.ml`): the source's live route checked at the bound stop, the conversation transferred by the pinned helper into the target profile's store through a private scratch runtime, the target resumed and verified by its composer's report on a private Unix socket, its checkpoint saved beside the fence before the report is acknowledged, and the lineage epoch recorded; compared by `tests/web-front-session-opencode.test.ts` with a fake `opencode` (the target or the source profile in use, a linked receipts folder, a completed switch, and a server killed while it records the lineage: `execution_unknown`, the checkpoint kept by an abandon while its process lives and repaired by a release). |
+| `POST /api/session-actions/{request_id}/recover-fence` | `mesh-web`, `front_all_web.exe` | Bound with the decision: the evidence checks, the fence release and the OpenCode checkpoint's repair (`_recover_opencode_checkpoint`: the checkpoint's process and its route checked again, the lineage epoch saved) or abandonment are native. |
+| `POST /api/session-actions/operator/switch` | `mesh-web`, `front_all_web.exe` | Bound with the decision: the browser's snapshot checked against the PTY host's list and the listing (twice), the switch profile context, `discover.proc_start` (`Mesh_agent_discover_fs`, as the listing reads it) and the profile helper's public listing (`mesh-profile --http profiles.list` on the launch owner's account helper slots, `G5_accounts_front.operator_profiles`), then the request created, claimed and approved at once and its execution scheduled. Compared with `server.py` by `tests/web-front-operator-switch.test.ts` (the owner's browser only, the body's checks, a stale snapshot, a target the helper does not list or no valid envelope, a busy agent, a switch already pending, a completed switch, and a server killed during the switch's stop: `execution_unknown`, the fence released by `recover-fence`). |
+| `GET /api/session-actions/@self/accounts` | `mesh-web`, `front_all_web.exe` | Bound where the listing owners exist: it reads their alias cache. |
 
-Tests: the differential test above (the front also makes a new store with server.py's schema and modes, and
-server.py opens the store the front wrote); `dune runtest front_lifecycle`: the store call by call against
+Tests: the Node test above; `dune runtest front_lifecycle`: the store call by call against
 `Session_requests`, its custody and reopening, approved requests run once on doubles of `PENDING` (and fail closed
 on `Unwired`), the fence recovery on a scripted host (evidence, the terminal, the release retries and refusals, the
-abandon path, an orphan); each of the eight handlers by the differential test named in its row above. Not run by
-any test: the agent's identity (`_agent_mail_context`). Python removed at: final cutover.
+abandon path, an orphan); each of the eight handlers by the Node test named in its row above. Not run by
+any test: the agent's identity (`_agent_mail_context`).
+
 ## Front owners: agent mail wakes, push notifier, open queue
 
-Three more owners of `server.py`'s in-process state, for the step where the front is the only server
-(`web/mail_wake.ml`, `web/push_owner.ml`, `front_state/open_queue.ml`):
+Three more owners of the in-process state `server.py` kept (`web/mail_wake.ml`, `web/push_owner.ml`, `front_state/open_queue.ml`):
 
 - `Mail_wake`: what `app["agent_wakes"]` and `app["pi_wakes"]` hold. The dispatcher's run loop
   (`Mesh_agent_wake.Dispatcher`) with its trigger and the lock `mutate` takes, the targets of `_agent_wake_live`
@@ -983,19 +910,14 @@ Three more owners of `server.py`'s in-process state, for the step where the fron
   `POST /api/stat` (`G3_routes.opens_routes`). `Front_state.Board_updated` publishes the signal and queues an
   agent's refresh as one request, `Open_document` and `Open_targets` are `api_open` and the read of `_mtimes`.
   `Front_listing_wiring` serves the queue in the listing's `opens`. `mesh-web` binds them with the listing only
-  (`native_listing`): one owner of the queue and the registry, the one the pages read. While `server.py` still
-  answers the kill and restore routes, its `_purge_board_open` empties its own queue, not the hub's; the listing's
-  live filter drops a command of a session that is gone.
+  (`native_listing`): one owner of the queue and the registry, the one the pages read. The listing's live filter
+  drops a command of a session that is gone.
 
-`mesh-web` binds these routes with its default composition (`native_wake`, `native_push`, `native_listing`), and
-`server.py` behind it (`MESH_FRONT_OWNS_STATE=1`) runs no dispatcher and no notifier. A front without the composition
-binds none of them: while `server.py` owns the state, its dispatcher claims the wakes in the same mailbox, its notifier
-writes `push.json`, its listing reads its own queue, and a Pi stream must be held by the process whose dispatcher
-writes to it. The test servers `web/test/front_wake_web.exe` and `web/test/front_push_web.exe` bind them
-with no `server.py` behind; `tests/front-open-queue-vectors.test.ts` compares them with `opens.py`, and
+`mesh-web` binds these routes with its default composition (`native_wake`, `native_push`, `native_listing`); a
+front without the composition binds none of them (a Pi stream must be held by the process whose dispatcher writes
+to it). The test servers `web/test/front_wake_web.exe` and `web/test/front_push_web.exe` bind them;
 `tests/web-front-wake.test.ts` and `tests/web-front-push.test.ts` check mesh-web's mail and push routes against
-`server.py`'s answers, recorded in `tests/fixtures/golden/web-front-wake.json` and `web-front-push.json`. Python removed at: final
-cutover.
+`server.py`'s answers, recorded in `tests/fixtures/golden/web-front-wake.json` and `web-front-push.json`.
 
 `Front_main.run` takes every optional native group (`native_listing`, `native_config`, `native_history`, `native_wake`,
 `native_push` with `push_listing`, `native_events`, and `extra_native` for the lifecycle and session-action routes);
@@ -1048,8 +970,8 @@ The same executable serves two more stores, one request per invocation on stdin:
 
 ## Libraries: project_reads and work_api
 
-`project_reads/` (`mesh_project_reads`) and `work_api/` (`mesh_work_api`) are libraries only (not wired
-yet: `server.py` still serves these routes). They are the ports of the owner's read-only project routes:
+`project_reads/` (`mesh_project_reads`) and `work_api/` (`mesh_work_api`) are libraries only (`mesh-web` binds them
+through `G1_routes`). They are the ports of the owner's read-only project routes:
 
 | Library | What it is |
 |---|---|
@@ -1061,10 +983,7 @@ yet: `server.py` still serves these routes). They are the ports of the owner's r
 
 Each reader takes the native host and the producer as values (`Project_native.host`, `Cli_runner.t`), so a
 test double is a function. The vectors in `project_reads/test/vectors` and `work_api/test/vectors` hold what
-the Python modules answer; `tests/project-reads-differential.test.ts` runs them through Python (it needs
-`MESH_PYTHON`, a Python with aiohttp; `MESH_WRITE_VECTORS=1` rewrites the expected values from Python), and
-`dune test project_reads work_api` runs the same files through OCaml. The Python modules and their tests are
-removed when the route group is cut over to the OCaml server.
+the former Python modules answered; `dune test project_reads work_api` runs them through OCaml.
 
 ## mesh-board-mcp
 
@@ -1113,9 +1032,8 @@ capability, and exposes no board or session identity.
 
 ## Library: g5_routes
 
-`g5_routes/` holds the pure cores of the accounts and config routes of `server.py` (route group
-G5), as typed libraries with no server wiring and no subprocess. The Python code stays in use
-until the OCaml front server replaces its callers; it is removed at the G5 cutover.
+`g5_routes/` holds the pure cores of the accounts and config routes of the former `server.py` (route group
+G5), as typed libraries with no subprocess.
 
 | Module | What it is |
 |---|---|
@@ -1127,21 +1045,19 @@ until the OCaml front server replaces its callers; it is removed at the G5 cutov
 | `G5_aliases` | `_valid_account`, `_valid_launch_profiles`, the protected-folder history, the alias projection, `with_account`, `_profile_launch_context`, the OpenCode transfer receipt. |
 | `G5_config_view` | `_config_host`, `launch_projection`, `runner_settings_projection` and what `api_config` adds to the report. |
 
-`dune runtest g5_routes` replays the vectors of `g5_routes/test/vectors`, which
-`tests/g5-routes-vectors.test.ts` regenerates from `server.py` (`MESH_WRITE_VECTORS=1`; it needs a
-Python with the server's dependencies, `MESH_PYTHON`).
+`dune runtest g5_routes` replays the vectors of `g5_routes/test/vectors`, recorded from `server.py`.
 
-In `mesh-web` (`web/g5_accounts_front.ml`, opt-in front), `G5_accounts_route` answers the twelve
-`/api/accounts/*` routes, running `mesh-profile` as `server.py` runs it (closed arguments, the same
+In `mesh-web` (`web/g5_accounts_front.ml`), `G5_accounts_route` answers the twelve
+`/api/accounts/*` routes, running `mesh-profile` as `server.py` ran it (closed arguments, the same
 three environment variables, the first line of output, its own process group killed afterwards).
-Without the configuration owner (`native_config`), the five `/api/config` routes stay forwarded: the elevation window and
-the launch settings they read and change are then `server.py`'s memory. `mesh-web`'s default composition binds them. The busy
-counter and the helper slots are the configuration owner's (`Front_config`). `tests/web-front-g5-differential.test.ts` compares the answers and the
-helper's arguments, environment and input with `server.py`'s.
+Without the configuration owner (`native_config`), the five `/api/config` routes stay forwarded; `mesh-web`'s default
+composition binds them. The busy
+counter and the helper slots are the configuration owner's (`Front_config`). `tests/web-front-g5.test.ts` compares the answers and the
+helper's arguments, environment and input with `server.py`'s, recorded in `tests/fixtures/golden/web-front-g5.json`.
 
 ## Library: front_config (configuration owner) and the front's file routes
 
-`front_state/config/` (`mesh_front_config`) is the configuration state `server.py` keeps in memory: the elevation
+`front_state/config/` (`mesh_front_config`) is the configuration state `server.py` kept in memory: the elevation
 window (`ELEVATIONS`, `ELEVATION_FAILURES`), the launch settings in force and their revision, the owner's stored
 agent options (or the error that makes every launch refuse), `LAUNCH_WRITE_LOCK`, the accounts cache (`_ACCOUNTS`:
 the declared aliases, their launch profiles, the state of `accounts.json`, the protected folders) with the lock that
@@ -1151,7 +1067,7 @@ owner fiber holds the values and answers a closed GADT of requests (`Front_confi
 The files are written by `launch_settings` in a system thread under `with_write_lock`, and the new values are applied
 before the lock is released; the lock stays usable after a failed write, and a write is not cancelled between the
 file and the owner. A second fiber refreshes the account protection at start and 5 s after each refresh ends
-(`server.py`: at start and at each listing round), so the aliases' login files are in the deny list without a
+(`server.py` did it at start and at each listing round), so the aliases' login files are in the deny list without a
 document being viewed. `mesh-web` runs this owner in every configuration: the view routes and the account routes,
 which it binds, keep their cache and helper slots on it.
 
@@ -1159,31 +1075,27 @@ which it binds, keep their cache and helper slots on it.
 runner settings form), `/launch-options`, `GET /api/dirs` and `POST /api/dirs/recent` on that owner; the report is
 `Config_report` and `Config_host` (the PTY host's process, by `SO_PEERCRED`, and its `list`), and the client version is
 `Client_version` (carried unchanged from the interface-page change). Before a folder is judged or shown, the account
-protection is refreshed and awaited. `mesh-web` does not bind these seven routes: `server.py` keeps its own copy of
-the launch settings and agent options, which every launch reads (`/api/new`, the session actions, restore), and
-writes the runner settings file after `/api/new` under its own process-local lock, so a write answered by the front
-would not reach it. They move together with the launch routes (below). The test server
-`web/test/front_config_web.exe` binds them, with `accounts-protected.json` written as `server.py` writes it (the
-front alone is then the server); `tests/web-front-config.test.ts` checks mesh-web's answers to a sequence of requests,
+protection is refreshed and awaited. `mesh-web` binds these seven routes with its default composition (`native_config`), on the same owner as the launch
+routes (below). The test server `web/test/front_config_web.exe` binds them, with `accounts-protected.json` written
+as `server.py` wrote it; `tests/web-front-config.test.ts` checks mesh-web's answers to a sequence of requests,
 with the files written after each, against `server.py`'s recorded answers (a PTY host stand-in and an alias program).
 `front_state/config/test` checks the elevation window's time bounds and the background refresh on injected clocks.
 `launch_settings` gains `read_runner_settings` and `write_runner_settings` (the operator name, NFC with uunf).
 
-What the launch routes use when they move (the interface, in `front_config.mli`): the launch settings
+What the launch routes use (the interface, in `front_config.mli`): the launch settings
 (`Front_config.Launch`) and agent options (`Options`) read at each launch, never cached by the route (`allows_cwd`,
 `stored_options`, `Options.error` refusing); `_record_recent_folder` under `with_write_lock`; an alias launch, a
 restore or a switch refreshing the accounts first through `View_accounts.refresh` (the same refresh as the background
 one), then reading `Accounts`; a managed launch taking a `helper_slots` slot and counted in `helper_pending`;
-`api_logout_all` sending `Clear_elevations`. At that flip, `mesh-web` binds `Config_routes.routes` (with its report)
-in place of forwarding, and its account protection becomes the history file's writer.
+`api_logout_all` sending `Clear_elevations`.
 
-`web/files_routes.ml` answers `POST /api/upload` and `POST /api/external-open`, which hold no state of `server.py`:
+`web/files_routes.ml` answers `POST /api/upload` and `POST /api/external-open`, which hold no shared state:
 `mesh-web` binds them. `Upload_store` keeps `_store_upload`'s day directories, exclusive numbered names and cleanup
 without following links (`mesh_web_upload.c` opens a directory with `O_NOFOLLOW`); `External_url` follows
 `urllib.parse.urlsplit` of Python 3.12. `Py_unicode` gives Python 3.12's `\w` and the NFKC check of a network
-location from `uucp` and `uunf`, clamped to Unicode 15.0; `tests/web-front-files-differential.test.ts` compares both
-routes with `server.py` (the uploads tree and the opener's arguments included) and both tables with Python 3.12 over
-every code point. Python removed at: final cutover.
+location from `uucp` and `uunf`, clamped to Unicode 15.0; `tests/web-front-files.test.ts` checks both
+routes against `server.py`'s answers recorded in `tests/fixtures/golden/web-front-files.json` (the uploads tree and
+the opener's arguments included) and both tables against Python 3.12's over every code point.
 
 ## Sign-in routes on the front
 
@@ -1195,27 +1107,22 @@ refused token waits one second, as `asyncio.sleep(1)`; there is no lockout. The 
 not decompressed, and a charset outside UTF-8, ASCII and Latin-1 is a 500. The logout-all closes the front's terminal sockets
 with 1008 `logout` and forgets the configuration owner's elevations.
 
-`mesh-web`'s default composition (`Front_composition.mesh_web`) binds the four routes (`native_signin`). Behind it,
-the credentials have one writer each: `server.py` creates the master token at its first start (`mesh-web` starts after
-it and reads it), and `mesh-web` is the only process that raises the cookie generation while the pair runs
-(`mesh-logout-all` raises it itself only when no mesh answers); either process may still create the file at 0 when
-it is absent or replace a damaged one with a clock-based value, which refuses every cookie. The backend reads the
-token and the generation file to check requests on its socket, so a logout-all on `mesh-web` revokes a cookie on both
-sides at once. The front also confirms the new principal with its dictation worker before answering. A front without
-the composition forwards the four routes. A 2xx from `/api/logout-all` closes the front's sockets, clears its
-configuration elevations and confirms the principal with its worker when native dictation is enabled. The test server
+`mesh-web`'s default composition (`Front_composition.mesh_web`) binds the four routes (`native_signin`). `mesh-web` reads the master token from `<conf dir>/token` (`Front_auth.read_token`; the former `server.py` created it
+at its first start). `mesh-web` is the process that raises the cookie generation
+(`mesh-logout-all` raises it itself only when no mesh answers); it may create the file at 0 when it is absent or
+replace a damaged one with a clock-based value, which refuses every cookie. A front without the composition forwards
+the four routes. A 2xx from `/api/logout-all` closes the front's sockets, clears its configuration elevations and
+confirms the principal with its dictation worker when native dictation is enabled. The test server
 `web/test/front_signin_web.exe` binds the four routes alone;
-`tests/web-front-signin-differential.test.ts` compares them with `server.py` on it and on the production composition
-(`front_production_web.exe`), refused tokens, cookie attributes and the revocation sequence included.
+`tests/web-front-signin.test.ts` checks them against `server.py`'s answers recorded in
+`tests/fixtures/golden/web-front-signin.json`, refused tokens, cookie attributes and the revocation sequence included.
 
 ## Libraries: webpush, session_state and discover (G7a)
 
 Three libraries (`webpush/`, `session_state/`, `discover/`, plus `py_json/`, Python's `json.dumps`) port the pure cores
-of `webpush.py`, of two state machines of `server.py` and of `discover.py` ahead of the OCaml front server, so that
-the cutover of the group "session state and notifications" (`/api/sessions`, `/api/event`, `/api/flow/events`,
-`/api/push/*`) only has to wire them. None does I/O except `Webpush.Files` (two files, atomic write, mode 0600); time
-and randomness are arguments; no module keeps global state. Python removed at: the G7a cutover (`webpush.py`, the
-two state machines of `server.py` and `discover.py`, with their tests).
+of the former `webpush.py`, of two state machines of `server.py` and of `discover.py`, for the group "session state
+and notifications" (`/api/sessions`, `/api/event`, `/api/flow/events`, `/api/push/*`). None does I/O except `Webpush.Files` (two files, atomic write, mode 0600); time
+and randomness are arguments; no module keeps global state.
 
 | Library, module | Python | What it holds |
 |---|---|---|
@@ -1253,16 +1160,15 @@ Not stricter than Python, except where listed. Differences on inputs the server 
   levels is skipped (Python 3.12 and later parse deeper); `int()` of non-ASCII digits is not reproduced.
 
 `dune runtest ocaml/webpush ocaml/session_state ocaml/discover` replays the vectors of each `test/vectors`, which the
-real Python modules produced (`server.py` with its clocks and its random token replaced, `webpush.py`, `discover.py`);
-`tests/webpush-vectors.test.ts`, `tests/session-state-vectors.test.ts` and `tests/discover-vectors.test.ts` regenerate
-them with `python3 -I` from a scratch directory and compare them with the committed files (`MESH_WRITE_VECTORS=1`
-rewrites them). The ECDSA signatures of the VAPID vectors are random in Python: the OCaml test verifies them instead of
+real Python modules recorded (`server.py` with its clocks and its random token replaced, `webpush.py`, `discover.py`).
+The ECDSA signatures of the VAPID vectors are random in Python: the OCaml test verifies them instead of
 comparing them.
 
-Not ported: the codex rollout matching (`_CodexView`, neighbours, open rollouts), the Pi, OpenCode, Gemini, Agy,
+Not in these libraries: the codex rollout matching (`_CodexView`, neighbours, open rollouts), the Pi, OpenCode, Gemini, Agy,
 Copilot and Vibe `*_info` readers (files and SQLite), the transcript tail and parse caches, the rollout meta file,
 `describe` and `external_sessions`, the listing itself (`_listing`, `_list_sessions`), `api_event`'s PTY-host effects,
-and the routes. The push watcher's loop is `web/push_watcher.ml` (see "Front owners").
+and the routes; the listing is `front_listing/` and `mesh_sessions/discover/`, the push watcher's loop is
+`web/push_watcher.ml` (see "Front owners").
 
 ## Dependencies and pins
 
@@ -1274,16 +1180,15 @@ The dependencies are declared in `dune-project`; `session_mesh.opam` is generate
   `cohttp-lwt-unix` (with `cohttp`, `cohttp-lwt`, `lwt`, `uri`) and, for demo scenes, `uutf` and
   `uucp`.
 - **`webpush/`:** `mirage-crypto` and `mirage-crypto-ec` (AES-GCM, P-256 ECDH and ECDSA), `digestif` (HMAC), `base64`.
-- **`mesh-web` (`web/`):** `cohttp-eio`, a test dependency in `dune-project` while nothing starts `mesh-web` by
-  default (the library is built only where it is installed); for the push notifier's HTTPS client, which is
-  production code, `tls-eio`, `tls`, `ca-certs`, `domain-name` and `mirage-crypto-rng`, runtime dependencies.
+- **`mesh-web` (`web/`):** `cohttp-eio`, a runtime dependency (the release bundles ship `mesh-web`); for the push notifier's HTTPS client,
+  `tls-eio`, `tls`, `ca-certs`, `domain-name` and `mirage-crypto-rng`, runtime dependencies.
 - **Forge watch:** `ocaml-github` and `ocaml-gitlab` with their transitive dependencies `hand-json`
   and `rw-kind`. The clients are built into `mesh-web` and used when forge watch is configured.
 - **`project_reads` and `work_api`:** `eio` and `eio_main`, `digestif` (source digests and diff-selector MACs), `base64`, `ptime` (the `observed_at` of an issue page).
 - **Libraries checked by the tests:** `base64` (demo artifacts).
 - **Tests only:** `alcotest`, `qcheck-core`, `ppx_hook` (pinned, below), `quint-connect` 0.3.0 or later (the opam package that installs the `ocaml-quint-connect` library).
 
-`scripts/bootstrap.sh` pins packages in the switch it uses. The other packages come from the
+`scripts/bootstrap.sh` pins three packages in the switch it uses; everything else comes from the
 opam repository at the commit fixed in `scripts/release-pins.sh`, which the bootstrap selects for
 that switch only (repository `session-mesh` in the opam root), whatever the host's own
 repositories hold:
@@ -1297,9 +1202,8 @@ repositories hold:
   (`fsync_backup`, `fsync_journal`) becomes a `let%hook`, compiles it with `--hook-enable`, and
   checks that the copy with its hooks erased is the production source
   (`dune build @fault_tests/runtest`).
-- `ocaml-github`, `ocaml-gitlab`, `hand-json` and `rw-kind` to public source revisions.
 
-The exact revisions are in `scripts/bootstrap.sh`. The `mcp-kit` and `ppx_hook` pins are provisional, until a release
+The exact revision is in `scripts/bootstrap.sh`. The `mcp-kit` and `ppx_hook` pins are provisional, until a release
 has that API (mcp-kit) or exists (ppx_hook). `quint-connect` (ITF replay of the PTY host lifecycle) comes from opam; a switch
 prepared by an earlier version still pins `ocaml-quint-connect` to a Git revision, and the script
 removes that stale pin because the two packages conflict.
@@ -1328,9 +1232,6 @@ The OCaml wire interop and lifecycle tests start `mesh-ptyhost` through the Dune
 `mesh_wire/test/ptyhost_harness.exe`. The harness uses the executable named by
 `MESH_PTYHOST_CMD` or finds `mesh-ptyhost` on `PATH`. It runs the host in a private runtime
 directory and cleans up when the test client closes its end of the lifetime pipe.
-
-The default bootstrap checks that the interpreter named by `PYTHON` (or `python3` by default)
-provides `pytest` before installing anything. `scripts/test-local.sh` creates a `.venv/` for this.
 
 On macOS the suite runs except for these parts, each skipped with a printed reason or not built:
 the live checks of the Linux backend against the running kernel (the macOS backend has its own),

@@ -1,6 +1,7 @@
-; Python's json.dumps for Yojson values: the texts a Python component embeds in
-; an answer (separators ", " and ": ", ensure_ascii, sort_keys, float repr), so
-; that a ported state machine writes the same bytes. Generic (ocaml/README.md).
+; Python's json.dumps for Yojson values: the texts the former Python components
+; embedded in an answer (separators ", " and ": ", ensure_ascii, sort_keys,
+; float repr), so that a ported state machine writes the same bytes. Generic
+; (ocaml/README.md).
 
 (library
  (name mesh_py_json)

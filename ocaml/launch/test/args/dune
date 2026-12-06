@@ -1,6 +1,6 @@
-; resumeargs.py and launchplan.py's port: unit tests, and the probe that
-; tests/launch-args-parity.test.ts runs beside the Python modules on the same
-; generated cases.
+; The port of the former resumeargs.py and launchplan.py: unit tests, checked
+; against the Python answers recorded in python-vectors.json, and the probe
+; MESH_LAUNCH_ARGS_PROBE (tests/helpers/native-launch-args.ts).
 
 (test
  (name test_launch_args)

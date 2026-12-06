@@ -1,7 +1,7 @@
-; The front's owner of the History index (Front_history): the index of
-; history.py, its history.json cache and the mesh-history database of
-; history_db.py, with the scan and search state server.py keeps for the History
-; routes (ocaml/README.md, "Library: front_history").
+; The front's owner of the History index (Front_history): the index (a port of
+; the former history.py), its history.json cache and the mesh-history database
+; (history_db.py), with the scan and search state of the History routes
+; (ocaml/README.md, "Front state, cluster 5").
 
 (library
  (name mesh_front_history)

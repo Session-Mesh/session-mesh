@@ -1,4 +1,4 @@
-; The /view policy of view.py, codeview.py and browse.py as a library (no
+; The /view policy (ported from the former view.py, codeview.py and browse.py) as a library (no
 ; server wiring): roots, protected entries and their identities, capability
 ; reach, document resolution, the descriptor-only open, the response kind and
 ; CSP per file, the Markdown, diff and code pages, and directory listings.

@@ -1,5 +1,5 @@
-; The OCaml front server (mesh-web): owns MESH_PORT and forwards every request
-; to server.py on its Unix socket (MESH_FRONT=1). cohttp-eio is optional here as
+; The OCaml front server (mesh-web): owns MESH_PORT; requests it does not
+; answer go to a backend on its Unix socket (Reverse_proxy). cohttp-eio is optional here as
 ; in websocket/, so these are built only where it exists.
 
 (library

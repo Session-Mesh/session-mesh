@@ -1,6 +1,6 @@
-; launchsettings.py's port: unit tests (temporary directories only), and the
-; probe that tests/launch-settings-parity.test.ts runs beside the Python module
-; on the same generated cases.
+; The port of the former launchsettings.py: unit tests (temporary directories
+; only), and a probe on generated cases (not run by any test since the Python
+; comparison was removed).
 
 (test
  (name test_launch_settings)

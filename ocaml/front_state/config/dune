@@ -1,5 +1,5 @@
 ; The front's configuration owner (Front_config): the elevation window, the
-; launch settings and agent options server.py keeps in memory, and the write
+; launch settings and agent options the server keeps in memory, and the write
 ; lock of their files, held by one owner fiber as the state hub's other
 ; owners (ocaml/README.md, "Library: front_config").
 

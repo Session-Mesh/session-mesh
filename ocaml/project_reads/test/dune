@@ -1,7 +1,6 @@
-; Tests of the project read libraries. The vectors in vectors/ are also run
-; through the Python modules by tests/project-reads-differential.test.ts, whose
-; answers are the expected values here. Every test uses a temporary directory
-; and no network, port or user configuration.
+; Tests of the project read libraries. The expected values of the vectors in
+; vectors/ were recorded from the former Python modules. Every test uses a
+; temporary directory and no network, port or user configuration.
 
 (library
  (name project_reads_vectors)

@@ -3,8 +3,7 @@
  (modules test_front_state)
  (libraries mesh_front_state mesh_session_state mesh_server_state mesh_pty_client alcotest eio eio.mock yojson))
 
-; Test probe (native probe MESH_OPEN_QUEUE_PROBE): the open queue, one
-; operation per line, for tests/front-open-queue-vectors.test.ts.
+; Test probe (MESH_OPEN_QUEUE_PROBE): the open queue, one operation per line.
 
 (executable
  (name open_queue_probe)

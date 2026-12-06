@@ -1,7 +1,6 @@
-; Tests of the work relay. The vectors in vectors/ are also run through the
-; Python relay by tests/project-reads-differential.test.ts. Fake programs are
-; /bin/sh scripts in a temporary directory; no port, no network and no user
-; configuration is used.
+; Tests of the work relay. The expected values of the vectors in vectors/ were
+; recorded from the former Python relay. Fake programs are /bin/sh scripts in a
+; temporary directory; no port, no network and no user configuration is used.
 
 (test
  (name test_work)

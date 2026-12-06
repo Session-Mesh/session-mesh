@@ -1,5 +1,5 @@
-; Differential tests: the vectors of vectors/ are produced by server.py
-; (tests/session-state-vectors.test.ts regenerates and compares them).
+; The vectors of vectors/, recorded from the former server.py, replayed through
+; the OCaml code.
 
 (test
  (name test_session_state)

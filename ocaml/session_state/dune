@@ -1,11 +1,10 @@
-; The pure cores of two server.py state machines that are still Python:
+; The pure cores of two state machines of the former server.py:
 ; EventState (agent state hooks: validated events, ordering, rate bucket,
 ; deduplication, foreign-event refusal, the shadow-mode comparison) with the
 ; application of the reported state to a listing, and SessionsState (what
 ; GET /api/sessions answers: generations, marks, removals, the encoded text).
 ; Time and randomness are arguments; there is no I/O, no task and no global
-; mutable state. The Python stays in use until the OCaml front server replaces
-; its callers (ocaml/README.md, "Library: session_state").
+; mutable state (ocaml/README.md, "Libraries: webpush, session_state and discover").
 
 (library
  (name mesh_session_state)

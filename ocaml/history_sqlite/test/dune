@@ -3,7 +3,8 @@
  (modules test_history_sqlite)
  (libraries mesh_history_sqlite mesh_history_index sqlite3 alcotest yojson unix))
 
-; The probe of tests/history-sqlite-differential.test.ts.
+; A probe of the index built on these reads (not run by any test since the Python
+; comparison was removed).
 
 (executable
  (name history_sqlite_probe)

@@ -1,11 +1,9 @@
 ; The relay of the Projects view to the native work programs and to the
 ; project host, as a library: the port of work_program, work_child_env,
-; api_work and api_projects of server.py, and of the helper-program lookup
-; they use (fsutil.helper_command, agentmcp.runtime_bin and switch_bin). No
-; server wiring: the Python code is removed at the cutover of the
-; work/projects/portfolio route group. The work programs themselves are
-; ocaml/work_read and ocaml/work_write; nothing in these routes runs work-mcp
-; (it is the agents' stdio server).
+; api_work and api_projects of the former server.py, and of the helper-program
+; lookup they used (fsutil.helper_command, agentmcp.runtime_bin and switch_bin).
+; The work programs themselves are ocaml/work_read and ocaml/work_write; nothing
+; in these routes runs work-mcp (it is the agents' stdio server).
 
 (library
  (name mesh_work_api)

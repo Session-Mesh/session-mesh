@@ -1,6 +1,6 @@
 ; The session identity registry (session-identities.json): its schema, its
-; merge and conflict rules, and its locked atomic store. The web server
-; implements the same rules in respawn.py; both run the vectors of test/vectors.
+; merge and conflict rules, and its locked atomic store, run against the
+; vectors of test/vectors (also run by the former respawn.py).
 ; Generic over agents: the id format of each agent is passed in.
 
 (library

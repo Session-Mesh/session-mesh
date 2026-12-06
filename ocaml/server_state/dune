@@ -1,8 +1,7 @@
-; Pure, deterministic state logic of server modules that are still Python
+; Pure, deterministic state logic ported from the former server modules
 ; (notify.py, signalbus.py, wakestate.py, sessionrequests.py). Time and
-; randomness are arguments; there is no I/O and no global mutable state. The
-; Python modules stay in use until the OCaml front server replaces their
-; callers (ocaml/README.md, "Library: server_state").
+; randomness are arguments; there is no I/O and no global mutable state
+; (ocaml/README.md, "Library: server_state").
 
 (library
  (name mesh_server_state)
