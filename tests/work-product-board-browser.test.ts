@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // A product's Board and Timeline (static/work-product-page.ts, static/work-product-board.ts) in headless Chromium
-// against a throwaway server.py, native PTY host and the real work-read and work-write, on a fictional tracker: relay
+// against a throwaway mesh-web, native PTY host and the real work-read and work-write, on a fictional tracker: relay
 // with its child products relay-core and relay-edge, projects in each (one with a hostile title), tasks in every
 // status, some in no project, with owners, priorities, tags and dates; gateway holds more tasks than the reader
 // lists (its document is truncated). At 1440 and 390 px:
@@ -16,7 +16,7 @@
 //   - a truncated product says its view is partial, keeps the server's counters and shows more on demand; a filter
 //     over a thousand tasks redraws within a frame budget;
 //   - nothing overflows horizontally, no script runs from tracker text.
-// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD, MESH_PYTHON and built work-read and work-write (MESH_WORK_READ_CMD and
+// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and built work-read and work-write (MESH_WORK_READ_CMD and
 // MESH_WORK_WRITE_CMD, default the dune build outputs); skipped without them (MESH_REQUIRE_BROWSER=1 and
 // MESH_REQUIRE_WORK_READ=1 make that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

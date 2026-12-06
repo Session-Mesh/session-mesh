@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The interface page (/), the sign-in page and the whiteboard carry a Content-Security-Policy
-// (server.py: INDEX_CSP, LOGIN_CSP, BOARD_CSP), and nothing the interface really does trips it.
+// (mesh-web: the index, sign-in and whiteboard policies), and nothing the interface really does trips it.
 // A representative walk, in English and in French: sign in, a shell session in a terminal pane
 // (xterm and its WebSocket), a Markdown document with a Mermaid diagram opened in a pane, the
 // session's whiteboard, the history tab, the filter, the new-session dialog. Every
@@ -24,9 +24,9 @@ import {after, before, describe, test} from 'node:test';
 import {chromium, type Browser, type BrowserContext, type Frame, type Page} from 'playwright-core';
 import {ptyhostArgv} from './ptyhost-command.ts';
 import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
 const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 const WATCHED = new Set(['/', '/login', '/static/board.html']);
@@ -169,8 +169,9 @@ describe('the interface pages run under their Content-Security-Policy', {skip}, 
     delete env.MESH_ALLOW_NON_LOOPBACK;
     start(ptyhostArgv(), env);
     await waitUntil('the PTY host', () => accepts({path: path.join(runtime, 'session-mesh', 'ptyhost.sock')}));
-    start([PYTHON, 'server.py'], env);
-    await waitUntil('server.py', () => accepts({host: '127.0.0.1', port}));
+    prepareStart(confDir);
+    start(serverArgv(), env);
+    await waitUntil('mesh-web', () => accepts({host: '127.0.0.1', port}));
     base = `http://127.0.0.1:${port}`;
     browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox', '--mute-audio']));
   });

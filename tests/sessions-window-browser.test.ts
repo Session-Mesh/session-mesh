@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The windowed session list (static/list-window.ts, keyed-render.ts wired by app.js) keeps what the
-// owner holds, on a throwaway server.py and native PTY host with 300 synthetic rows:
+// owner holds, on a throwaway mesh-web and native PTY host with 300 synthetic rows:
 //   - the keyed morph never moves a focused node: reordered or pruned siblings go around it, and two
 //     held nodes whose order changes both stay;
 //   - a focused row stays focused while the list scrolls far from it, rendered alone between spacers;

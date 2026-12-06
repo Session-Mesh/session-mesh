@@ -64,7 +64,7 @@ describe('GET /api/config', () => {
     assert.equal(paths.host_socket_present, true);
     assert.equal(paths.runtime_dir, path.join(mesh.home, 'run'));
     assert.ok(path.isAbsolute(paths.install_dir));
-    assert.ok(fs.existsSync(path.join(paths.install_dir, 'server.py')));
+    assert.ok(fs.existsSync(path.join(paths.install_dir, 'static', 'index.html')));
     assert.equal(path.basename(paths.mesh_open), 'mesh-open');
     let openExecutable = false;
     try {

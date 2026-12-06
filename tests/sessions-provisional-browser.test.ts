@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // Panes restored before the first listing (bootMesh, settleProvisionalPanes in static/app.js), on a
-// throwaway server.py and native PTY host:
+// throwaway mesh-web and native PTY host:
 //   - a pane the owner moved to a history card before the first listing keeps that card: only the
 //     terminal restored provisionally is settled;
 //   - a terminal restored before a document pane whose description is slow is still settled by a

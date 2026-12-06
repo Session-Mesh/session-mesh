@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // A page that attaches interprets the host's replay at the width it was produced at. The host
-// names the PTY's geometry before applying the attaching client's; server.py relays it before
+// names the PTY's geometry before applying the attaching client's; mesh-web relays it before
 // the replay; the page parses the replay at that geometry, then takes its own size back and
 // xterm rewraps the rows. Before, a narrow page parsed a wide program's relative cursor moves
 // on its own width: words landed on the wrong rows, one per row, and widening the page did
@@ -139,7 +139,7 @@ describe('a replay is interpreted at the width it was produced at', {skip}, () =
 
   test('without a geometry before the replay (a host without the field), the replay is parsed at the pane size', async () => {
     await mesh.newShell('nog');   // born at 50x200, never attached: a current host names 200 columns
-    // What the page sees from a PTY host that does not give replay_geometry: server.py then
+    // What the page sees from a PTY host that does not give replay_geometry: the web server then
     // sends no text message before the replay.
     const page = await mesh.signIn(NARROW, () => {
       const descriptor = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')!;

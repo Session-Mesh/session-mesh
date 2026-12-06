@@ -5,7 +5,7 @@
 // the real work-read and the real work-write on a fictional tracker (a copy of the worklog fixture plus questions).
 // Nothing here uses the default port or a real data directory: free MESH_PORT, temporary home and MESH_CONF_DIR,
 // WL_HOME in a temporary directory.
-// Needs MESH_CHROMIUM, MESH_PYTHON, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
+// Needs MESH_CHROMIUM, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default: the dune build outputs);
 // skipped without a Chromium (MESH_REQUIRE_BROWSER=1 makes that a failure) or without the programs
 // (MESH_REQUIRE_WORK_READ=1 makes that a failure). The credential suite needs a Chromium only: it uses stand-in
 // programs (tests/helpers/placeholder-program.ts), so it runs in the browser jobs of public CI, which build no

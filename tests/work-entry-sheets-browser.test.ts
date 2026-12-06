@@ -3,14 +3,14 @@
 
 // The sheets the entry screen's pending questions open without a project view (static/work-entry-sheets.ts): the sheet
 // of a task in no project and the sheet of a question about nothing, in headless Chromium against a throwaway
-// server.py, native PTY host, real work-read and work-write, on a fictional tracker:
+// mesh-web, native PTY host, real work-read and work-write, on a fictional tracker:
 //   - leaving Projects, or reloading the tab, comes back to the sheet left, with the draft typed there; the pending
 //     questions stay unfolded; signing out leaves no key of the view in the tab;
 //   - the way back to the entry screen keeps the focus on the question's way in once the list is read again;
 //   - the sheet of a task in no project opened while a project was shown replaces it (Refresh shows the entry screen);
 //   - two answers sent in one task sheet: the older read of the task never shows last;
 //   - an answer recorded whose task cannot be read again: the form gives way to a note and a retry, drafts kept.
-// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD, MESH_PYTHON and built work-read and work-write (MESH_WORK_READ_CMD and
+// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and built work-read and work-write (MESH_WORK_READ_CMD and
 // MESH_WORK_WRITE_CMD, default the dune build outputs); skipped without them (MESH_REQUIRE_BROWSER=1 and
 // MESH_REQUIRE_WORK_READ=1 make that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

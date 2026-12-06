@@ -15,7 +15,7 @@ async function stop(child:ChildProcess){if(child.exitCode!==null||child.signalCo
 async function ready(file:string){for(let i=0;i<200;i++){const ok=await new Promise<boolean>(resolve=>{const socket=net.connect(file,()=>{socket.destroy();resolve(true);});socket.on('error',()=>resolve(false));});if(ok)return;await new Promise(resolve=>setTimeout(resolve,20));}throw Error('private native socket not ready');}
 test('complete public Roster artifact through native scope, owner HTTP and Chrome desktop/phone', {timeout:90000,skip:!process.env.MESH_REQUIRE_PROJECT_ARTIFACTS&&(!process.env.MESH_NATIVE_PTYHOST||!process.env.MESH_CHROMIUM||!process.env.MESH_PROJECT_ROSTER_PIPELINE_CLI)?'optional public Roster reader runtime not configured':false},async()=>{
   const native=process.env.MESH_NATIVE_PTYHOST,cli=process.env.MESH_PROJECT_ROSTER_PIPELINE_CLI;
-  assert.ok(native&&cli&&process.env.MESH_PYTHON&&process.env.MESH_CHROMIUM,'explicit private native/Python/Chrome/public CLI required');
+  assert.ok(native&&cli&&process.env.MESH_CHROMIUM,'explicit private native/Chrome/public CLI required');
   const where=await scratchHome('artifact-reader.');const fixtureMachine=crypto.randomUUID();
   assert.equal(where.env.MESH_CONF_DIR,where.confDir);fs.mkdirSync(where.confDir,{recursive:true,mode:0o700});
   fs.writeFileSync(path.join(where.confDir,'projects.json'),JSON.stringify({kind:'mesh-project-config',schema_version:1,machine_id:fixtureMachine,projects:[]}),{mode:0o600,flag:'wx'});

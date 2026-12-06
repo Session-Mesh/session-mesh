@@ -5,7 +5,7 @@
 // mesh: the panel loads documents under the mesh's own origin, and a session token must not be
 // able to put an arbitrary site, with its forms and dialogs, in the owner's panes. /api/view and
 // /api/open refuse such a target with a message that says where to open it instead.
-// server.py runs with a throwaway HOME and is driven over HTTP like the browser.
+// mesh-web runs with a throwaway HOME and is driven over HTTP like the browser.
 import assert from 'node:assert/strict';
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
@@ -13,9 +13,9 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const REFUSAL = 'A web page does not open in a panel; open it in a browser';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'web-page-panel-'));
 const home = path.join(scratch, 'home');
@@ -49,7 +49,9 @@ before(async () => {
     MESH_CONF_DIR: confDir, MESH_CACHE_DIR: path.join(home, '.cache', 'session-mesh'), MESH_PORT: String(port)};
   delete env.MESH_HOST;
   delete env.MESH_ALLOW_NON_LOOPBACK;
-  server = spawn(PYTHON, ['server.py'], {cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe']});
+  prepareStart(confDir);
+  const [program, ...args] = serverArgv();
+  server = spawn(program!, args, {cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe']});
   server.stdout?.on('data', chunk => { output += chunk; });
   server.stderr?.on('data', chunk => { output += chunk; });
   let exited = false;
@@ -58,7 +60,7 @@ before(async () => {
     if (await accepts(port)) { base = `http://127.0.0.1:${port}`; return; }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  throw new Error(`server.py did not listen:\n${output}`);
+  throw new Error(`mesh-web did not listen:\n${output}`);
 });
 
 after(async () => {

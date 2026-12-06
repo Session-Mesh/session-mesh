@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // What the ported sidebar, workspace, touch and restore browser tests share (the TypeScript side of
-// tests/browser/conftest.py for these files): a throwaway server.py with a native PTY host on a free
+// tests/browser/conftest.py for these files): a throwaway mesh-web with a native PTY host on a free
 // port, its own HOME and configuration directory, a signed-in Chromium page, the interface texts of
 // static/i18n, and a scripted confirm()/prompt() answerer. Nothing here reaches the default port or the
 // caller's configuration. The PTY host is the executable named by MESH_PTYHOST_CMD; Chromium is

@@ -8,7 +8,7 @@
 // runs, Markdown is rendered, a document outside the view roots is "not available", Escape closes the panel and gives
 // focus back to the link, and hostile text (javascript:, data:, markup) never becomes a link.
 // Nothing here uses the default port or a real data directory: free MESH_PORT, temporary home and MESH_CONF_DIR,
-// WL_HOME in a temporary directory. Needs MESH_CHROMIUM, MESH_PYTHON, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default:
+// WL_HOME in a temporary directory. Needs MESH_CHROMIUM, MESH_WORK_READ_CMD and MESH_WORK_WRITE_CMD (default:
 // the dune build outputs); skipped like tests/work-questions-browser.test.ts. MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

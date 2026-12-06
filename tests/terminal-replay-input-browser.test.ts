@@ -5,7 +5,7 @@
 // reconnection) is dropped, as it always was: a paste or a mouse report made then is encoded
 // with the terminal's modes before the replay sets them, so a multiline paste would leave
 // without its brackets and run line by line. Nothing typed then reaches the PTY, on this
-// session or on the session the pane opens next. A real PTY host, server.py and Chromium.
+// session or on the session the pane opens next. A real PTY host, mesh-web and Chromium.
 import assert from 'node:assert/strict';
 import {after, before, describe, test} from 'node:test';
 import type {Page} from 'playwright-core';

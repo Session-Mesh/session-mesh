@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The Projects view comes back as the owner left it, in headless Chromium against a throwaway server.py, native PTY
+// The Projects view comes back as the owner left it, in headless Chromium against a throwaway mesh-web, native PTY
 // host, real work-read and work-write, on a fictional tracker (static/work-view-state.ts, static/work-view-memory.ts):
 //   - leaving Projects for the sessions and coming back puts back the project, its tab, the open task sheet, the
 //     scroll and the unsent answer draft; the sheet has its history level again (Escape: the tab, then the entry
@@ -9,7 +9,7 @@
 //   - drafts are kept per question for every sheet and the entry screen, and survive a reload of the tab;
 //   - a sent answer drops its draft; signing out drops them all; no draft is ever in a request but the answer sent,
 //     and none is ever in localStorage.
-// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD, MESH_PYTHON and built work-read and work-write (MESH_WORK_READ_CMD and
+// Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and built work-read and work-write (MESH_WORK_READ_CMD and
 // MESH_WORK_WRITE_CMD, default the dune build outputs); skipped without them (MESH_REQUIRE_BROWSER=1 and
 // MESH_REQUIRE_WORK_READ=1 make that a failure). MESH_SHOT_DIR=<dir> saves screenshots.
 import assert from 'node:assert/strict';

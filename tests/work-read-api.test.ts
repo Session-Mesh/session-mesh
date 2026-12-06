@@ -13,15 +13,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { after, before, describe, test } from 'node:test';
+import { prepareStart, serverArgv } from './helpers/harness-backend.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON ?? '';
 const READER = process.env.MESH_WORK_READ_CMD
   ?? path.join(ROOT, 'ocaml/_build/default/work_read/bin/work_read_main.exe');
 const FIXTURE = path.join(ROOT, 'ocaml/worklog/test/fixture');
 // MESH_REQUIRE_WORK_READ=1 turns a missing prerequisite into a failure instead of a skip.
-const skip = (!PYTHON || !fs.existsSync(READER)) && !process.env.MESH_REQUIRE_WORK_READ && !process.env.CI
-  ? 'MESH_PYTHON and a built work-read (dune build work_read/bin/work_read_main.exe) are required' : false;
+const skip = !fs.existsSync(READER) && !process.env.MESH_REQUIRE_WORK_READ && !process.env.CI
+  ? 'a built work-read (dune build work_read/bin/work_read_main.exe) is required' : false;
 
 interface Running { origin: string; token: string; stop: () => Promise<void>; temp: string; wl: string }
 
@@ -48,13 +48,15 @@ async function start(extra: Record<string, string>): Promise<Running> {
     PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: temp, XDG_CONFIG_HOME: path.join(temp, 'config'),
     XDG_CACHE_HOME: path.join(temp, 'cache'), XDG_DATA_HOME: path.join(temp, 'data'), XDG_RUNTIME_DIR: runtime,
     MESH_CONF_DIR: conf, MESH_CACHE_DIR: path.join(temp, 'cache'), MESH_RUNTIME_DIR: runtime,
-    MESH_HOST: '127.0.0.1', MESH_PORT: String(port), MESH_AUTH_MODE: 'legacy', PYTHONDONTWRITEBYTECODE: '1',
+    MESH_HOST: '127.0.0.1', MESH_PORT: String(port), MESH_AUTH_MODE: 'legacy',
     WL_HOME: wl, MESH_WORK_READ_CMD: READER, MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD,
     // Generous by default: a loaded machine must not turn a real read into a 504.
     MESH_WORK_READ_TIMEOUT: process.env.MESH_WORK_READ_TIMEOUT ?? '10', ...extra,
   };
   let diagnostics = '';
-  const child: ChildProcess = spawn(PYTHON, ['server.py'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  prepareStart(conf);
+  const [program, ...args] = serverArgv();
+  const child: ChildProcess = spawn(program!, args, { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   for (const stream of [child.stdout, child.stderr]) stream?.on('data', data => { diagnostics = (diagnostics + data).slice(-8000); });
   const origin = `http://127.0.0.1:${port}`;
   let ready = false;

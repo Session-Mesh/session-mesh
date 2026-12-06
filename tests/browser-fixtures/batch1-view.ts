@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // What the /view browser tests share (ports of tests/browser/docs.py and of the sink and
-// page fixtures of tests/browser/conftest.py): a throwaway server.py, a request "sink" playing
+// page fixtures of tests/browser/conftest.py): a throwaway mesh-web, a request "sink" playing
 // the exfiltration target on another port, documents written under its HOME, and Chromium pages
 // that record and dismiss dialogs. Nothing here uses the default port or a real config dir.
 import assert from 'node:assert/strict';

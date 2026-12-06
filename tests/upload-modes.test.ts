@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// An uploaded file is private to the owner whatever the umask: server.py stores it under
+// An uploaded file is private to the owner whatever the umask: mesh-web stores it under
 // <cache>/uploads/<day>/ with both directories 0700 and the file 0600. The server runs with a
 // throwaway HOME and umask 000, the most permissive one, and is driven over HTTP like the browser.
 import assert from 'node:assert/strict';
@@ -11,9 +11,9 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
+import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-const PYTHON = process.env.MESH_PYTHON || 'python3';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'upload-modes-'));
 const home = path.join(scratch, 'home');
 const confDir = path.join(home, '.config', 'session-mesh');
@@ -49,7 +49,8 @@ before(async () => {
     MESH_CONF_DIR: confDir, MESH_CACHE_DIR: cacheDir, MESH_PORT: String(port)};
   delete env.MESH_HOST;
   delete env.MESH_ALLOW_NON_LOOPBACK;
-  server = spawn('/bin/sh', ['-c', 'umask 000; exec "$@"', 'sh', PYTHON, 'server.py'],
+  prepareStart(confDir);
+  server = spawn('/bin/sh', ['-c', 'umask 000; exec "$@"', 'sh', ...serverArgv()],
     {cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe']});
   server.stdout?.on('data', chunk => { output += chunk; });
   server.stderr?.on('data', chunk => { output += chunk; });
@@ -59,7 +60,7 @@ before(async () => {
     if (await accepts(port)) { base = `http://127.0.0.1:${port}`; return; }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  throw new Error(`server.py did not listen:\n${output}`);
+  throw new Error(`mesh-web did not listen:\n${output}`);
 });
 
 after(async () => {
