@@ -1,8 +1,8 @@
 ; The three command-line programs that were Python scripts (bin/mesh-event, bin/mesh-rename,
 ; bin/mesh-attach), as libraries behind the executables of ocaml/bin. Every effect (the
 ; environment, the standard streams, the clock, the PTY host, the local HTTP request, the
-; files) is a record of functions with an in-memory double in the tests. The Python scripts
-; stay until the final cleanup (ocaml/README.md, "Libraries: the command-line clients").
+; files) is a record of functions with an in-memory double in the tests (ocaml/README.md,
+; "Libraries: the command-line clients").
 
 (library
  (name mesh_session_cli)

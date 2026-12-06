@@ -1,5 +1,5 @@
-; The native listing producer of the front's state hub: what server.py's
-; listing round does (_listing, _list_sessions, _record_listing, membership)
+; The native listing producer of the front's state hub: what the former server.py's
+; listing round did (_listing, _list_sessions, _record_listing, membership)
 ; to build the session list GET /api/sessions answers, as a
 ; Front_state.PRODUCER (ocaml/README.md, "Library: front_listing").
 

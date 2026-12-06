@@ -3,7 +3,8 @@
  (modules test_observability)
  (libraries mesh_front_listing mesh_discover alcotest yojson unix))
 
-; MESH_FRONT_LISTING_ROUTES_PROBE: tests/front-listing-routes-differential.test.ts
+; MESH_FRONT_LISTING_ROUTES_PROBE: applies Listing_routes' history identity or
+; OpenCode routes to the mesh rows of one JSON request on stdin.
 
 (executable
  (name routes_probe)
@@ -15,8 +16,7 @@
  (modules test_launch_claims)
  (libraries mesh_front_listing mesh_identity alcotest fmt yojson unix))
 
-; The vectors of vectors/observability.json, recorded from observability.py by
-; tests/observability-vectors.test.ts (MESH_WRITE_VECTORS=1).
+; The vectors of vectors/observability.json, recorded from the former observability.py.
 
 (test
  (name test_observability_vectors)

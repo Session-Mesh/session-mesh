@@ -1,7 +1,6 @@
-; Differential tests: the vectors of vectors/ are produced by the Python of
-; server.py (tests/g5-routes-vectors.test.ts regenerates and compares them);
-; this replays them through the OCaml code. Unit tests of what the vectors
-; cannot carry sit in test_units.ml.
+; The vectors of vectors/, recorded from the former server.py, replayed through
+; the OCaml code. Unit tests of what the vectors cannot carry sit in
+; test_units.ml.
 
 (test
  (name test_g5)

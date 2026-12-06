@@ -1,9 +1,7 @@
-; The owner's read-only project routes of the Python server, as libraries
-; (ports of projectartifacts.py, projectissues.py and portfolio.py): the
-; request checks, the producer and provider protocols, the portfolio
-; inventory and its diff selectors. No server wiring and no program: the
-; Python modules are removed at the cutover of the work/projects/portfolio
-; route group.
+; The owner's read-only project routes, as libraries (ports of the former
+; projectartifacts.py, projectissues.py and portfolio.py): the request checks,
+; the producer and provider protocols, the portfolio inventory and its diff
+; selectors. No server wiring and no program.
 
 (library
  (name mesh_project_reads)

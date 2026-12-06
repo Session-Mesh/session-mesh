@@ -1,7 +1,7 @@
 ; The Claude messaging-socket wake, launch side (docs/agent-integration.md): the
 ; policy that says whether Claude delivers Mesh's line without asking, the
-; launch command, the capability matrix, and the Python library behaviours
-; they reproduce. Warnings 8 (non-exhaustive match) and 9 (missing record
+; launch command, the capability matrix, and the behaviours of the former Python
+; library they reproduce. Warnings 8 (non-exhaustive match) and 9 (missing record
 ; field) are errors: domain variants are matched without a wildcard.
 
 (library

@@ -1,4 +1,4 @@
-; The idle watcher of server.py (restart a terminal's agent in the mesh once it
+; The idle watcher of the former server.py (restart a terminal's agent in the mesh once it
 ; is idle: PENDING, DONE, pending.json, idle_watcher, _watch_one, the state of
 ; api_adopt), held by one owner fiber under Eio, its effects values the tests
 ; replace. Library ahead of the server: nothing instantiates it in mesh-web.

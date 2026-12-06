@@ -1,5 +1,6 @@
 ; Tests of mesh_view. view_probe is driven by tests/view-core-differential.test.ts,
-; which runs the same operations through view.py, codeview.py and browse.py.
+; which checks it against the answers of the former Python modules, recorded in
+; tests/fixtures/golden/view-core.json and view-core-deny.json.
 
 (executable
  (name view_probe)

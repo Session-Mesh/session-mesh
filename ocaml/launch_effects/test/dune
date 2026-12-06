@@ -1,5 +1,5 @@
-; The probe tests/launch-effects-vectors.test.ts runs beside server.py on the
-; same cases.
+; The probe of tests/launch-effects-vectors.test.ts (MESH_LAUNCH_EFFECTS_PROBE):
+; an array of cases on standard input, their outcomes on standard output.
 
 (executable
  (name launch_effects_probe)
@@ -14,8 +14,8 @@
   yojson
   unix))
 
-; The probe tests/restore-launch-vectors.test.ts runs beside server.py: the
-; restore's resume command, transcripts and launch context.
+; The probe of tests/restore-launch-vectors.test.ts (MESH_RESTORE_LAUNCH_PROBE):
+; the restore's resume command, transcripts and launch context.
 
 (executable
  (name restore_launch_probe)

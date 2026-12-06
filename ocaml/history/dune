@@ -1,5 +1,5 @@
-; The History index and its database layer (history.py, history_db.py), as
-; libraries ahead of the server: no server wiring, no process of their own.
+; The History index and its database layer (ports of the former history.py and
+; history_db.py), as libraries: no server wiring, no process of their own.
 
 (library
  (name mesh_history_index)

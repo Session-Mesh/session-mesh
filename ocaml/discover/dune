@@ -1,11 +1,10 @@
-; The pure cores of discover.py: the process table and its two sources (/proc
-; and the PTY host's answer, behind a signature that breaks the
+; The pure cores of the former discover.py: the process table and its two sources
+; (/proc and the PTY host's answer, behind a signature that breaks the
 ; ptyhost/discover import cycle), the classification of a terminal's
 ; processes, the conversation-id rules and the transcript parsers of Claude and
 ; Codex. A library only: no file is read here except what a caller hands in
-; as text, no clock is read, and the PTY host is an argument. The Python
-; module stays in use until the OCaml front server replaces its callers
-; (ocaml/README.md, "Library: discover").
+; as text, no clock is read, and the PTY host is an argument (ocaml/README.md,
+; "Libraries: webpush, session_state and discover").
 
 (library
  (name mesh_discover)

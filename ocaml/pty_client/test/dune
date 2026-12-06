@@ -10,7 +10,8 @@
   eio_main
   yojson))
 
-; The OCaml side of tests/pty-client-differential.test.ts (tests/native-probes.txt).
+; A probe of the client (not run by any test since the Python comparison was
+; removed).
 
 (executable
  (name pty_client_probe)

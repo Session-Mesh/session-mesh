@@ -1,5 +1,4 @@
-; Differential tests (the vectors of vectors/ are produced by the Python
-; modules; tests/server-state-vectors.test.ts regenerates and compares them)
+; The vectors of vectors/ (recorded from the former Python modules) replayed,
 ; and model-based tests over random event sequences. Deterministic: fixed seeds.
 
 (test

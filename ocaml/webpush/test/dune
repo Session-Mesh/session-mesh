@@ -1,5 +1,5 @@
-; Differential tests: vectors/webpush.json is produced by webpush.py
-; (tests/webpush-vectors.test.ts regenerates and compares it). Deterministic.
+; vectors/webpush.json, recorded from the former webpush.py, replayed through
+; the OCaml code. Deterministic.
 
 (test
  (name test_webpush)

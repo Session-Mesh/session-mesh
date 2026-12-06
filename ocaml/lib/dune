@@ -167,7 +167,7 @@
  (modules mesh_paths mesh_secrets mesh_generation mesh_local_http mesh_backend_migration)
   (libraries mesh_python_text mesh_accounts mesh_backend_profile mesh_accounts_carry yojson cohttp unix digestif base64))
 
-; Python's text operations as the mesh's Python components apply them, on
+; Python's text operations as the former Python components applied them, on
 ; their own so that a program that only reads files does not link cohttp.
 
 (library

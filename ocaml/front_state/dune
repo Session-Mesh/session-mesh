@@ -1,5 +1,5 @@
 ; The front's state hub (Front_state): the session list, the hook events and
-; the board signal registry of server.py, held by one owner fiber under Eio,
+; the board signal registry (the former server.py's), held by one owner fiber under Eio,
 ; with every effect (clocks, randomness, the PTY host, files, HTTPS) a value
 ; the tests replace (ocaml/README.md, "Library: front_state").
 

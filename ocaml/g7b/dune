@@ -1,5 +1,5 @@
-; The session lifecycle of server.py (group G7b of the port: /api/new, adopt,
-; kill, organize, restore and the session actions) as typed libraries, without
-; server wiring. The PTY host, the clock, the files and the account resolution
-; are behind module interfaces; test/ replays the Python's vectors through
-; in-memory doubles. The Python stays in use until the G7b cutover.
+; The session lifecycle of the former server.py (group G7b of the port:
+; /api/new, adopt, kill, organize, restore and the session actions) as typed
+; libraries, without server wiring. The PTY host, the clock, the files and the
+; account resolution are behind module interfaces; test/ replays the vectors
+; recorded from the Python through in-memory doubles.

@@ -1,6 +1,6 @@
-; The differential probe of tests/front-listing-describe-differential.test.ts
-; (MESH_DISCOVER_DESCRIBE_PROBE): describe each pid given, as
-; discover.describe does inside one listing_scope, one JSON line each.
+; A probe (MESH_DISCOVER_DESCRIBE_PROBE): describe each pid given, inside one
+; listing scope, one JSON line each. No test runs it since the Python
+; comparison was removed.
 
 (executable
  (name describe_probe)

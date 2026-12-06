@@ -1,6 +1,6 @@
 ; The typed client of the PTY host (mesh-ptyhost) for the web server: the port
-; of ptyhost.request, server.py's host() and type_into, over any transport
-; (the Unix socket, or the in-memory double of the tests).
+; of ptyhost.request and of the former server.py's host() and type_into, over
+; any transport (the Unix socket, or the in-memory double of the tests).
 
 (library
  (name mesh_pty_client)

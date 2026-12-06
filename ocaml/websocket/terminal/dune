@@ -1,4 +1,4 @@
-; The terminal WebSocket protocol of server.py's ws_term, pure: query
+; The terminal WebSocket protocol (the former server.py's ws_term), pure: query
 ; negotiation, PTY host attachment, and the translation of frames in both
 ; directions. No input or output.
 

@@ -1,5 +1,4 @@
-; Differential tests (the vectors of vectors/ are produced by the Python
-; modules; tests/lifecycle-vectors.test.ts regenerates and compares them),
+; The vectors of vectors/ (recorded from the former Python modules) replayed,
 ; unit tests of what the vectors cannot carry, and the type-level claims
 ; (negative/: fixtures the type checker must refuse).
 

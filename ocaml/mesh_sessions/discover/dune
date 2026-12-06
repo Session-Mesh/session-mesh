@@ -1,9 +1,7 @@
-; discover.describe as Python performs it on Linux, for every agent kind
-; (Claude, Codex, Pi, OpenCode, Gemini, Antigravity, Copilot, Vibe): the
-; same files read in the same order, the same fields in the same order. The
-; front's listing producer (ocaml/front_listing) describes its sessions with
-; it; tests/front-listing-describe-differential.test.ts compares it with
-; discover.py.
+; discover.describe as the former discover.py performed it on Linux, for every
+; agent kind (Claude, Codex, Pi, OpenCode, Gemini, Antigravity, Copilot, Vibe):
+; the same files read in the same order, the same fields in the same order. The
+; front's listing producer (ocaml/front_listing) describes its sessions with it.
 
 (library
  (name mesh_agent_discover)
