@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Group G1 answered by mesh-web itself (ocaml/web/g1_routes.ml) against server.py: the vectors of
-// web-front-g1-vectors.json, sent to server.py on its port and to mesh-web, must get the same status,
-// fields and body, byte for byte. mesh-web is
-// the deployed pair's (MESH_WEB_CMD, the production composition), with server.py behind it (MESH_FRONT=1,
-// MESH_FRONT_OWNS_STATE=1) binding only the routes mesh-web forwards: a request mesh-web forwarded by mistake would
-// get a 404 there, so an equal answer to an admitted request proves the front answered it (an admission refusal
-// would read the same from either process).
-// Each side has the same work programs (a shell script that reports its input and environment) and
-// its own scripted PTY host for the project operations.
+// Group G1 of mesh-web (ocaml/web/g1_routes.ml): the vectors of web-front-g1-vectors.json, and a few sequences of
+// requests on one connection, must get the status, fields and body recorded in tests/fixtures/golden/web-front-g1.json,
+// server.py's answers, byte for byte (the master token, its cookie and session token and the scratch directory as
+// placeholders). The server has work programs (a shell script that reports its input and
+// environment) and a scripted PTY host for the project operations. MESH_WRITE_VECTORS=1 rewrites the file from the
+// server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
-import {type ChildProcess} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
+import {isDeepStrictEqual} from 'node:util';
+import {GOLDEN_DIR} from './helpers/golden.ts';
 import {removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
-import {exchange, parseResponse, type Front, type Parsed} from './web-front-lib.ts';
-import {assertBackendBehind, startRealPair} from './web-front-real-pair-lib.ts';
+import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
+
+const GOLDEN = path.join(GOLDEN_DIR, 'web-front-g1.json');
+const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
 type Body = {text?: string; size?: number; repeat?: string; latin1?: boolean};
 type Vector = {name: string; method: string; path: string; auth: string; contentType?: string; origin?: string;
@@ -191,57 +191,27 @@ function normalise(response: Parsed, where: Scratch): {status: number; headers: 
   return {status: response.status, headers, body};
 }
 
-test('mesh-web answers the G1 routes as server.py does', {timeout: 300_000}, async () => {
-  const env = (where: Scratch, programs: {read: string; write: string}): void => {
-    Object.assign(where.env, {MESH_WORK_READ_CMD: programs.read, MESH_WORK_WRITE_CMD: programs.write,
-      WL_HOME: path.join(where.scratch, 'wl')});
-  };
-  const direct = await scratchHome('front-g1-direct-');
-  const front = await scratchHome('front-g1-native-');
-  let python: ChildProcess | undefined;
-  let mesh: Front | undefined;
-  const hosts: Host[] = [];
+test('mesh-web answers the G1 routes as recorded', {timeout: 300_000}, async () => {
+  const where = await scratchHome('front-g1-');
+  // the work programs report PATH: a fixed one keeps the answers (and their lengths) the same on every machine
+  Object.assign(where.env, {WL_HOME: path.join(where.scratch, 'wl'), PATH: '/usr/bin:/bin'});
+  const programs = workPrograms(where.scratch);
+  Object.assign(where.env, {MESH_WORK_READ_CMD: programs.read, MESH_WORK_WRITE_CMD: programs.write});
+  const host = await projectHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
+  let started: Awaited<ReturnType<typeof runServer>> | undefined;
   try {
-    for (const where of [direct, front]) {
-      env(where, workPrograms(where.scratch));
-      hosts.push(await projectHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
-    }
-    const started = await runServer(direct);
-    python = started.child;
+    started = await runServer(where);
     assert.equal(started.result.listened, true, started.result.output);
-    const token = fs.readFileSync(path.join(direct.confDir, 'token'), 'utf8').trim();
-    // what server.py would have created: the token and the cookie generation 0
-    fs.mkdirSync(front.confDir, {recursive: true, mode: 0o700});
-    fs.writeFileSync(path.join(front.confDir, 'token'), token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    mesh = await startRealPair(front);
-
-    await assertBackendBehind(front, token);
-
-    const failures: string[] = [];
-    let compared = 0;
+    const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+    const cookie = crypto.createHmac('sha256', token).update('session-mesh').digest('hex');
+    const hide = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replaceAll(sessionToken(token), '<session token>')
+      .replaceAll(token, '<token>').replaceAll(cookie, '<cookie>'));
+    const observed: Record<string, unknown> = {};
     for (const v of VECTORS) {
-      const request = requestOf(v, token);
-      // every vector expects an HTTP response from both: one that cannot be parsed (none at all, say) is a failure,
-      // even when the other server's is as bad
-      const observe = async (where: Scratch, side: string): Promise<unknown> => {
-        const {data} = await exchange(where.port, request, {quiet: 3000});
-        try { return normalise(parseResponse(data), where); }
-        catch (error) {
-          failures.push(`${v.name}: no HTTP response from ${side} (${(error as Error).message}): ` +
-            JSON.stringify(data.toString('latin1').slice(0, 200)));
-          return undefined;
-        }
-      };
-      const expected = await observe(direct, 'server.py');
-      const actual = await observe(front, 'the front');
-      compared += 1;
-      if (expected === undefined || actual === undefined) continue;
-      try { assert.deepEqual(actual, expected); }
-      catch { failures.push(`${v.name}:\n  python ${JSON.stringify(expected).slice(0, 700)}\n  front  ${JSON.stringify(actual).slice(0, 700)}`); }
+      const {data} = await exchange(where.port, requestOf(v, token), {quiet: 3000});
+      try { observed[v.name] = hide(normalise(parseResponse(data), where)); }
+      catch (error) { observed[v.name] = `no HTTP response (${(error as Error).message})`; }
     }
-    assert.deepEqual(failures, [], failures.join('\n'));
-    assert.equal(compared, VECTORS.length);
 
     // several requests on one connection: in turn, pipelined, and after a refused oversize body
     const byName = (name: string): Buffer => requestOf(VECTORS.find(v => v.name === name)!, token);
@@ -254,38 +224,42 @@ test('mesh-web answers the G1 routes as server.py does', {timeout: 300_000}, asy
         byName('work: read by the browser')], false],
     ];
     for (const [name, requests, pipelined] of sequences) {
-      const observe = async (where: Scratch): Promise<unknown> => {
-        const data = pipelined ? (await exchange(where.port, Buffer.concat(requests), {quiet: 3000})).data
-          : await conversation(where.port, requests);
-        try { return responses(data).map(r => normalise(r, where)); }
-        catch (error) { return `unparsed (${(error as Error).message})`; }
-      };
-      const expected = await observe(direct);
-      const actual = await observe(front);
-      assert.equal((expected as unknown[]).length, requests.length, `${name}: every request answered by server.py`);
-      assert.deepEqual(actual, expected, name);
+      const data = pipelined ? (await exchange(where.port, Buffer.concat(requests), {quiet: 3000})).data
+        : await conversation(where.port, requests);
+      let answers: unknown;
+      try { answers = responses(data).map(r => normalise(r, where)); }
+      catch (error) { answers = `unparsed (${(error as Error).message})`; }
+      assert.equal((answers as unknown[]).length, requests.length, `${name}: every request answered`);
+      observed[`sequence: ${name}`] = hide(answers);
     }
 
-    // a chunked body whose framing breaks after a complete object: no host call on either side
+    // a chunked body whose framing breaks after a complete object: no host call
     const broken = Buffer.from(`POST /api/projects/v1 HTTP/1.1\r\nHost: ${HOST}\r\nAuthorization: Bearer ${token}\r\n` +
       'Transfer-Encoding: chunked\r\n\r\n1b\r\n{"op":"project_create","x":1}\r\nzz\r\n\r\n', 'latin1');
-    for (const h of hosts) h.ops.length = 0;
-    const brokenDirect = (await exchange(direct.port, broken, {quiet: 1500})).data;
-    const brokenFront = (await exchange(front.port, broken, {quiet: 1500})).data;
-    assert.deepEqual(hosts.map(h => h.ops.filter(op => op !== 'list')), [[], []], 'the host was not called');
-    const statusOf = (data: Buffer): number | string => {
-      try { return parseResponse(data).status; } catch { return 'no response'; }
-    };
-    assert.equal(statusOf(brokenFront), statusOf(brokenDirect), 'the same answer to a broken body');
+    host.ops.length = 0;
+    const brokenAnswer = (await exchange(where.port, broken, {quiet: 1500})).data;
+    assert.deepEqual(host.ops.filter(op => op !== 'list'), [], 'the host was not called');
+    try { observed['broken chunked body: status'] = parseResponse(brokenAnswer).status; }
+    catch { observed['broken chunked body: status'] = 'no response'; }
 
-    // the client leaves while a reader waits for the host: the front's reader sees it and gives up
+    if (WRITE) fs.writeFileSync(GOLDEN, `${JSON.stringify(observed, null, 1)}\n`);
+    else {
+      const recorded = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
+      assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+      const failures = Object.keys(recorded).filter(label => !isDeepStrictEqual(observed[label], recorded[label]))
+        .map(label => `${label}:\n  recorded ${JSON.stringify(recorded[label]).slice(0, 700)}\n  mesh-web ${JSON.stringify(observed[label]).slice(0, 700)}`);
+      assert.deepEqual(failures, [], failures.join('\n'));
+    }
+
+    // the client leaves while a reader waits for the host: the reader sees it and gives up
+    if (WRITE) return;   // mesh-web's own answer (code reader-disconnected)
     const slow = keepAlive(requestOf({name: 'slow', method: 'POST', path: '/api/projects/artifacts/v1', auth: 'bearer',
       body: {text: JSON.stringify({boot: '0'.repeat(64), machine_id: 'm1', project_id: 'p-slow', source_id: 's1',
         revision: `cfg1_${'1'.repeat(64)}`, kind: 'artifact-list'})}}, token));
     const sent = Date.now();
     const left = await new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
-      const socket = net.connect({host: '127.0.0.1', port: front.port}, () => {
+      const socket = net.connect({host: '127.0.0.1', port: where.port}, () => {
         socket.write(slow);
         setTimeout(() => socket.end(), 300);
       });
@@ -296,10 +270,8 @@ test('mesh-web answers the G1 routes as server.py does', {timeout: 300_000}, asy
     assert.ok(Date.now() - sent < 2500, 'the reader did not wait for the host');
     assert.match(parseResponse(left).body.toString('utf8'), /"code":"reader-disconnected"/);
   } finally {
-    await mesh?.stop();
-    if (python) await stopServer(python);
-    for (const h of hosts) h.server.close();
-    removeScratch(direct.scratch);
-    removeScratch(front.scratch);
+    if (started) await stopServer(started.child);
+    host.server.close();
+    removeScratch(where.scratch);
   }
 });
