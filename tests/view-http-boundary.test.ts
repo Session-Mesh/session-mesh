@@ -169,3 +169,65 @@ describe('/view answers', () => {
     assert.equal(new Map(answer.headers).get('content-type'), 'video/mp4');
   });
 });
+
+describe('source files (the code viewer)', () => {
+  const type = (answer: {headers: Map<string, string>}): string => (answer.headers.get('content-type') ?? '').split(';')[0]!.trim();
+
+  test('a source file gets the viewer page; its text cannot close the script element; the CSP is strict', async () => {
+    const file = doc('code/app.py', "def f():\n    return '</script><!--'\n");
+    const answer = await get(await sign(file));
+    assert.equal(answer.status, 200);
+    assert.equal(type(answer), 'text/html');
+    const embedded = answer.body.split('id="src"')[1]?.split('</script>')[0] ?? '';
+    assert.ok(embedded.length > 0, 'no embedded source');
+    assert.ok(!embedded.includes('</script><!--'));
+    const csp = answer.headers.get('content-security-policy') ?? '';
+    assert.match(csp, /sandbox allow-scripts/);
+    assert.doesNotMatch(csp, /'strict-dynamic'|allow-same-origin/);
+    assert.match(csp, /connect-src 'none'/);
+    assert.match(csp, /worker-src 'none'/);
+  });
+
+  test('?raw=1 is the plain text, binary content is shown as text', async () => {
+    const source = doc('code/x.ml', 'let x = 1\n');
+    const raw = await get(`${await sign(source)}?raw=1`);
+    assert.equal(type(raw), 'text/plain');
+    assert.equal(raw.body, 'let x = 1\n');
+    const blob = doc('code/blob.c', Buffer.from([0, 1, 2, 0x69, 0x6e, 0x74]));
+    const shown = await get(await sign(blob));
+    assert.equal(type(shown), 'text/plain');
+    assert.equal(shown.body, '\x00\x01\x02int');
+    assert.match(shown.headers.get('content-security-policy') ?? '', /sandbox/);
+  });
+
+  test('line separators are escaped in the page', async () => {
+    const file = doc('code/ls.py', "a = '  '\n");
+    const {data} = await exchange(mesh.port, `GET ${await sign(file)} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`,
+      {quiet: 2000, first: 30000});
+    const body = parseResponse(data).body;
+    assert.ok(!body.includes(Buffer.from(' ')), 'a raw U+2028 in the page');
+    assert.ok(body.includes(Buffer.from('\\u2028')));
+  });
+
+  test("an HTML document's subresources get their own type; opened in the panel, the viewer", async () => {
+    const page = doc('rep/index.html', '<link rel=stylesheet href="style.css"><script src="app.js"></script>');
+    doc('rep/style.css', 'body{color:red}');
+    doc('rep/app.js', 'console.log(1)');
+    const base = (await sign(page)).replace(/\/[^/]*$/, '');
+    const css = await get(`${base}/style.css`, 'Sec-Fetch-Dest: style\r\n');
+    assert.equal(type(css), 'text/css');
+    assert.equal(css.body, 'body{color:red}');
+    assert.ok(['text/javascript', 'application/javascript'].includes(type(await get(`${base}/app.js`, 'Sec-Fetch-Dest: script\r\n'))));
+    assert.equal(type(await get(`${base}/app.js`, 'Sec-Fetch-Dest: iframe\r\n')), 'text/html');
+  });
+
+  test('the Monaco library is served without a cookie and its route stays in its directory', async () => {
+    assert.equal((await get('/viewlib/monaco/vs/loader.js')).status, 200);
+    for (const target of ['/viewlib/monaco/../../server.py', '/viewlib/monaco/vs/../../../static/app.js',
+      '/viewlib/monaco/%2e%2e/%2e%2e/server.py', '/viewlib/monaco/..%2f..%2fserver.py']) {
+      const answer = await get(target);
+      assert.ok([302, 401, 403, 404].includes(answer.status), `${target}: ${answer.status}`);
+      assert.doesNotMatch(answer.body, /make_app|def view|createSession/, target);
+    }
+  });
+});
