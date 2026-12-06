@@ -17,7 +17,7 @@ import {bundleTree, CURL, current, downloaded, type Fixture, fixture, PROGRAM_PL
   writeExecutable} from './install-release-lib.ts';
 import {parsePlist} from './plist-lib.ts';
 
-const NOTICE = /not the bundle mesh-[\w-]+\.tar\.gz: (.*)\. Installing the native programs and the code instead, run with this machine's Python/;
+const NOTICE = /not the bundle mesh-[\w-]+\.tar\.gz: (.*)\. Installing the native programs and the code instead \(mesh-web runs the web server\)/;
 
 describe('Linux: the glibc floor of the bundles', () => {
   for (const [label, glibc, why] of [['glibc 2.27', '2.27', /this machine has glibc 2\.27; the bundle needs glibc 2\.28 or later/],

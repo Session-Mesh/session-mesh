@@ -4,7 +4,7 @@
 // A release install from the native programs: a release publishes, beside the bundle of each
 // platform it qualified, the native programs <program>-<os>-<arch> and the code archive
 // session-mesh-<tag>.tar.gz. install.sh installs the bundle of this platform when the release has
-// one, otherwise the native programs and the code, which then run with this machine's Python.
+// one, otherwise the native programs and the code, whose web server is mesh-web.
 // The fixture (fake GitHub, fake systemctl, fake python3) is tests/install-release-lib.ts.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -249,7 +249,7 @@ describe('the choice between the bundle and the native programs, per platform', 
       if (notice) {
         assert.match(lines[0], FALLBACK);
         assert.match(lines[0], notice);
-        assert.match(lines[0], /Installing the native programs and the code instead, run with this machine's Python/);
+        assert.match(lines[0], /Installing the native programs and the code instead \(mesh-web runs the web server\)/);
       } else {
         assert.equal(lines.length, 1, lines.join('\n'));
       }

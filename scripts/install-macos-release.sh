@@ -113,8 +113,8 @@ mac_check_bundle_install() {
   warn "--switch-from-bundle: the web job moves from the bundle in $other to ${RUN_ROOT:-$HERE}. The PTY job is preserved and keeps running the host of $other with its sessions: keep $other; the installer never deletes it."
 }
 
-# The bundle's own programs; nothing is asked of this Mac's Python. A bundle without bin/mesh-python
-# has no Python server (NO_PYTHON): mesh-web alone (pair mode).
+# The bundle's own programs: mesh-web runs the web server, nothing runs on this Mac's own Python. A
+# bundle without bin/mesh-python has no Python server at all (NO_PYTHON): pair mode only.
 mac_check_bundle_python() {
   PYTHON=$RUN_ROOT/bin/mesh-python
   command -v curl >/dev/null || refuse "missing: curl (the installer checks the web server with it)"
