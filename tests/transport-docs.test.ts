@@ -32,9 +32,27 @@ function limitRows(): {limit: string; refs: {file: string; name: string}[]}[] {
   });
 }
 
+/** The source without its comment lines: a line starting with `//`, and a block from a line starting with `/*`
+ * to the line that closes it. A commented-out test is not a test. */
+function withoutComments(source: string): string {
+  let inBlock = false;
+  return source.split('\n').filter(line => {
+    const text = line.trim();
+    if (inBlock) {
+      inBlock = !text.includes('*/');
+      return false;
+    }
+    if (text.startsWith('/*')) {
+      inBlock = !text.includes('*/', 2);
+      return false;
+    }
+    return !text.startsWith('//');
+  }).join('\n');
+}
+
 /** The names of a test file's tests as they read in a report, with any placeholder but the layout as "…". */
 function testNames(file: string): Set<string> {
-  const source = fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const source = withoutComments(fs.readFileSync(path.join(ROOT, file), 'utf8'));
   const names = new Set<string>();
   for (const match of source.matchAll(/\btest\(\s*(?:'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`)/g)) {
     const raw = (match[1] ?? match[2]).replace(/\\(.)/g, '$1');
@@ -50,6 +68,19 @@ test('the name reader sees the tests of a browser file, layout prefix and placeh
   assert.ok(names.has('another adapter with the storage prefix … is refused and leaves the local pins unchanged'));
   assert.ok(testNames('tests/transport-documents-browser.test.ts')
     .has("mutation XSS: the frame has no live URL, and a Ctrl, Shift or middle click on a link's text opens nothing"));
+});
+
+test('the name reader ignores a commented-out test', () => {
+  const source = withoutComments([
+    "test('kept', () => {});",
+    "  // test('line comment', () => {});",
+    "/* test('one-line block', () => {}); */",
+    '/*',
+    " * test('block', () => {});",
+    ' */',
+    "test('after', () => {});",
+  ].join('\n'));
+  assert.deepEqual(source.split('\n'), ["test('kept', () => {});", "test('after', () => {});"]);
 });
 
 test('every limit the page names maps to a conformance test that exists', () => {
