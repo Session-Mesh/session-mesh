@@ -108,7 +108,9 @@ struct
             close_input t;
             close_output t;
             false
-        | exception Unix.Unix_error _ ->
+        | exception Unix.Unix_error (e, _, _) ->
+            (* no child of that pid any more: never signal the number again *)
+            if e = Unix.ECHILD then t.status <- Some (Unix.WEXITED 255);
             close_input t;
             close_output t;
             false)
