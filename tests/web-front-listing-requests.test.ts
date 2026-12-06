@@ -164,7 +164,11 @@ test('the front lists the pending session requests as server.py does, on real PT
   const mask = (i: number, text: string): string => {
     const f = fixtures[i]!;
     let out = text.split(f.side.where.home).join('<home>');
-    for (const created of f.created.values()) out = out.split(`"created": ${created}`).join('"created": "<created>"');
+    // The whole token as listed: one session's time can be a prefix of another's (1796558100.33 and
+    // 1796558100.33968), and the same value written another way (1.79655810033968e9) is a difference.
+    const created = new Set([...f.created.values()].map(String));
+    out = out.replace(/"created": (-?[0-9][0-9.eE+-]*)/g, (whole, digits: string) =>
+      created.has(digits) ? '"created": "<created>"' : whole);
     out = out.replace(/"id": "([A-Za-z0-9_-]{16,64})"/g, (whole, id: string) => {
       if (id.startsWith('seed')) return whole;
       const ids = drawn[i]!.ids;
