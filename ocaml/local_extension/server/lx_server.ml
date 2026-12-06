@@ -44,11 +44,22 @@ let describe_process peer =
 
 type live = { session : P.session; agent : string option }
 
+type observation = {
+  replay_bytes : int;
+  next : unit -> [ `Data of string | `Exit | `Closed ];
+  close : unit -> unit;
+}
+
 type config = {
   socket_path : string;
   store_path : string;
   binding : unit -> string option;
   live : unit -> live list option;
+  observe :
+    sw:Eio.Switch.t ->
+    P.session ->
+    replay:bool ->
+    (observation, [ `Denied | `Unavailable ]) result;
   peer : Unix.file_descr -> peer;
   process : peer -> string option;
   clock : float Eio.Time.clock_ty Eio.Resource.t;
@@ -61,13 +72,43 @@ type config = {
 
 type state = Fresh | Unpaired | Paired of string
 
+type ending =
+  | Ended  (** the incarnation exited: pending data is sent first *)
+  | Cancelled
+  | Failed of P.code * string
+      (** [revoked], [slow_consumer], [unavailable], [shutting_down]: pending
+          data is dropped *)
+
 type conn = {
   id : int;
   peer_of : peer;
-  writer : Rpc.Writer.t;
+  sink : Eio.Flow.sink_ty Eio.Resource.t;
+  lock : Eio.Mutex.t;  (** one line at a time; the per-chunk check runs under it *)
+  mutable broken : bool;  (** a write failed or stalled: nothing more is written *)
   shutdown : unit -> unit;
   mutable state : state;
   mutable in_flight : int;
+  mutable streams : stream list;
+  mutable queued : int;  (** bytes pending in all its streams *)
+  space : Eio.Condition.t;  (** a chunk was sent or dropped *)
+}
+
+and stream = {
+  req : Yojson.Safe.t option;
+  owner : conn;
+  client : string;
+  session : P.session;
+  ticket : Lx_grants.ticket;
+  chunks : (bool * string) Queue.t;  (** replay or live, at most 32 KiB each *)
+  mutable pending : int;  (** bytes in [chunks] *)
+  mutable seq : int;  (** of the next data frame *)
+  mutable ending : ending option;  (** decided; then no new chunk is queued *)
+  mutable retired : bool;
+      (** its incarnation left the host's list and its grant was retired:
+          the host ends the stream, [ended], not a revocation *)
+  changed : Eio.Condition.t;
+  final_written : unit Eio.Promise.t * unit Eio.Promise.u;
+      (** the final frame is written, or will never be *)
 }
 
 type outcome =
@@ -95,6 +136,7 @@ type socket = {
 
 type t = {
   config : config;
+  sw : Eio.Switch.t;
   socket : socket;
   mutable store : Lx_store.t;
   mutable grants : Lx_grants.t;
@@ -199,6 +241,122 @@ let release_socket s =
   (try Unix.close s.lock with Unix.Unix_error _ -> ());
   Hashtbl.remove held s.path
 
+(* ----------------------------------------------------------------- writer *)
+
+(* Every frame of a connection goes through [write_line]: one line at a time
+   under the connection's lock. [make] runs under the lock, right before the
+   write starts, with no yield in between: a data frame's grant check and its
+   [seq] are decided there ([None]: nothing is written). A write that makes
+   no progress for 10 s, or fails, breaks the connection: it is shut down and
+   nothing more is written to it. [Rpc.Writer] is not used: it holds its lock
+   protected from cancellation, so a timeout could not end a stalled write. *)
+let rec break_conn (conn : conn) =
+  if not conn.broken then begin
+    conn.broken <- true;
+    conn.shutdown ();
+    (* no final frame can reach this client any more *)
+    List.iter
+      (fun s ->
+        Queue.clear s.chunks;
+        conn.queued <- conn.queued - s.pending;
+        s.pending <- 0;
+        if s.ending = None then s.ending <- Some (Failed (P.Internal, "the connection broke"));
+        ignore (Eio.Promise.try_resolve (snd s.final_written) ());
+        Eio.Condition.broadcast s.changed)
+      conn.streams;
+    Eio.Condition.broadcast conn.space
+  end
+
+and write_line t (conn : conn) ?req make =
+  Eio.Mutex.lock conn.lock;
+  Fun.protect
+    ~finally:(fun () -> Eio.Mutex.unlock conn.lock)
+    (fun () ->
+      if conn.broken then false
+      else
+        match make () with
+        | None -> false
+        | Some frame -> (
+            let text, written =
+              match Mesh_jsonl_value.encode ~max_bytes:B.response_line_bytes frame with
+              | Ok text -> (text, true)
+              | Error Mesh_jsonl_value.Too_large ->
+                  ( Yojson.Safe.to_string
+                      (P.encode_error req P.Too_large "the response is over 128 KiB"),
+                    false )
+              | Error (Mesh_jsonl_value.Too_deep | Mesh_jsonl_value.Invalid _) ->
+                  ( Yojson.Safe.to_string
+                      (P.encode_error req P.Internal "the response could not be encoded"),
+                    false )
+            in
+            match
+              Eio.Time.with_timeout t.config.clock B.writer_stall_seconds (fun () ->
+                  Eio.Flow.copy_string (text ^ "\n") conn.sink;
+                  Ok ())
+            with
+            | Ok () -> written
+            | Error `Timeout ->
+                break_conn conn;
+                false
+            | exception (Eio.Cancel.Cancelled _ as e) ->
+                (* a line may be half written: the connection is unusable *)
+                break_conn conn;
+                raise e
+            | exception _ ->
+                break_conn conn;
+                false))
+
+(* [true] when the frame was written. *)
+let deliver t conn ?req frame = write_line t conn ?req (fun () -> Some frame)
+
+let send t conn ?req frame = ignore (deliver t conn ?req frame)
+let fail t conn req code message = send t conn ?req (P.encode_error req code message)
+let reply t conn req value = send t conn ?req (P.encode_reply req value)
+
+(* ---------------------------------------------------------------- streams *)
+
+let msg_revoked = "the grant for this session was revoked"
+let msg_slow = "the stream was not read fast enough"
+let msg_stopping = "the web server is stopping"
+let msg_host_gone = "the PTY host is not available"
+
+let drop_pending s =
+  let conn = s.owner in
+  Queue.clear s.chunks;
+  conn.queued <- conn.queued - s.pending;
+  s.pending <- 0;
+  Eio.Condition.broadcast conn.space
+
+(* Decide how a stream ends. Only [Ended] keeps the pending data, sent before
+   the final frame; every other ending drops it. The first decision stands,
+   except that a revocation overrides an [Ended] still draining: no data of a
+   revoked grant is written after the revocation. *)
+let finish s ending =
+  let decide () =
+    s.ending <- Some ending;
+    (match ending with Ended -> () | Cancelled | Failed _ -> drop_pending s);
+    Eio.Condition.broadcast s.changed;
+    Eio.Condition.broadcast s.owner.space
+  in
+  match (s.ending, ending) with
+  | None, _ -> decide ()
+  | Some Ended, Failed (P.Revoked, _) -> decide ()
+  | Some _, _ -> ()
+
+let revoke s = finish s (Failed (P.Revoked, msg_revoked))
+
+let all_streams t = List.concat_map (fun c -> c.streams) t.conns
+
+(* After any change of the grants: a stream whose grant no longer holds
+   [output] (revoked, reduced, unpaired, forgotten) ends with [revoked], at
+   once, before the change is acknowledged. A stream whose incarnation was
+   retired ends with the host's own end instead. *)
+let enforce t =
+  List.iter
+    (fun s ->
+      if (not s.retired) && not (Lx_grants.still_admitted t.grants s.ticket) then revoke s)
+    (all_streams t)
+
 (* ------------------------------------------------------------------- store *)
 
 (* The file first: the policy in memory changes only once the disk holds
@@ -212,12 +370,21 @@ let persist t store =
       t.config.log ("local extension: cannot save the local clients: " ^ message);
       Error message
 
+(* The client's streams end with [revoked], and each connection is closed
+   once their final frames are written (a stalled writer breaks it within
+   10 s anyway). The caller has already removed the client's grants. *)
 let close_client_connections t client_id =
   List.iter
     (fun c ->
       if c.state = Paired client_id then begin
         c.state <- Unpaired;
-        c.shutdown ()
+        List.iter revoke c.streams;
+        let finals = List.map (fun s -> fst s.final_written) c.streams in
+        if finals = [] then c.shutdown ()
+        else
+          Eio.Fiber.fork ~sw:t.sw (fun () ->
+              List.iter Eio.Promise.await finals;
+              c.shutdown ())
       end)
     t.conns
 
@@ -262,37 +429,6 @@ let check_binding t =
   | Some binding ->
       t.binding_unknown <- false;
       if not (String.equal binding t.store.binding) then forget_all t ~binding
-
-(* ----------------------------------------------------------------- frames *)
-
-(* [true] when the frame was written. *)
-let deliver t conn ?req frame =
-  let write frame = Rpc.Writer.write conn.writer frame in
-  match
-    Eio.Time.with_timeout t.config.clock B.writer_stall_seconds (fun () ->
-        Ok
-          (match write frame with
-          | Ok () -> true
-          | Error `Too_large ->
-              ignore
-                (write (P.encode_error req P.Too_large "the response is over 128 KiB"));
-              false
-          | Error `Not_json ->
-              ignore (write (P.encode_error req P.Internal "the response could not be encoded"));
-              false))
-  with
-  | Ok written -> written
-  | Error `Timeout ->
-      conn.shutdown ();
-      false
-  | exception (Eio.Cancel.Cancelled _ as e) -> raise e
-  | exception _ ->
-      conn.shutdown ();
-      false
-
-let send t conn ?req frame = ignore (deliver t conn ?req frame)
-let fail t conn req code message = send t conn ?req (P.encode_error req code message)
-let reply t conn req value = send t conn ?req (P.encode_reply req value)
 
 let msg_no_session = "no such session"
 let msg_forbidden = "output is not granted for this session"
@@ -438,7 +574,7 @@ let same (a : P.session) (b : P.session) =
 (* Grants of incarnations that are no longer live are dropped, on a host read
    that succeeded only: a failed read never empties the grants. *)
 let retire t (live : live list) =
-  let sessions = List.map (fun l -> l.session) live in
+  let sessions = List.map (fun (l : live) -> l.session) live in
   let changed = ref false in
   let clients =
     List.map
@@ -455,7 +591,14 @@ let retire t (live : live list) =
   in
   if !changed then
     match persist t { t.store with clients } with
-    | Ok () -> t.grants <- Lx_grants.retain_live t.grants ~live:sessions
+    | Ok () ->
+        (* a stream of an incarnation that left the list is ended by the
+           host ([ended], its pending output delivered), not revoked *)
+        List.iter
+          (fun s -> if not (List.exists (same s.session) sessions) then s.retired <- true)
+          (all_streams t);
+        t.grants <- Lx_grants.retain_live t.grants ~live:sessions;
+        enforce t
     | Error _ -> ()
 
 let sessions_list t conn req client =
@@ -471,33 +614,262 @@ let sessions_list t conn req client =
             (fun ((session : P.session), rights) ->
               let agent =
                 Option.bind
-                  (List.find_opt (fun l -> same l.session session) live)
+                  (List.find_opt (fun (l : live) -> same l.session session) live)
                   (fun l -> l.agent)
               in
               { P.session; agent; rights })
             (Lx_grants.visible t.grants ~client
-               ~live:(List.map (fun l -> l.session) live))
+               ~live:(List.map (fun (l : live) -> l.session) live))
         in
         reply t conn req (P.Sessions rows)
 
 let msg_replay = "replay is not granted for this session"
 
-let output_open t conn req client session replay =
+let msg_not_paired = "this client is not paired"
+
+(* [Output], and [Replay] too for a snapshot: the history is its own right,
+   which output alone never gives. *)
+let readable t ~client ~live session replay =
+  match Lx_grants.check t.grants ~client ~live session P.Output with
+  | Error `Not_found -> Error (P.Not_found, msg_no_session)
+  | Error `Forbidden -> Error (P.Forbidden, msg_forbidden)
+  | Ok () when replay = P.Snapshot
+               && Lx_grants.check t.grants ~client ~live session P.Replay <> Ok () ->
+      Error (P.Forbidden, msg_replay)
+  | Ok () -> Ok ()
+
+let client_streams t client =
+  List.length (List.filter (fun s -> String.equal s.client client) (all_streams t))
+
+let stream_bounds t conn req client =
+  if req <> None && List.exists (fun s -> s.req = req) conn.streams then
+    Error (P.Bad_request, "req already names an open stream on this connection")
+  else if List.length conn.streams >= B.streams_per_connection then
+    Error (P.Limit, "too many streams on this connection")
+  else if client_streams t client >= B.streams_per_client then
+    Error (P.Limit, "too many streams for this client")
+  else Ok ()
+
+let open_ending = function None | Some Ended -> true | Some (Cancelled | Failed _) -> false
+
+(* Queue one chunk of at most 32 KiB. Live output is never waited for: past
+   the stream's or the connection's bound the stream ends with
+   [slow_consumer], so neither the PTY host nor another stream is held up.
+   The replay, which the host has already sent whole, waits for room
+   instead: it is bounded (the host's replay buffer) and never cut. *)
+let push s ~replay data =
+  let conn = s.owner and n = String.length data in
+  let rec room () =
+    if s.ending <> None then false
+    else if s.pending + n <= B.stream_queue_bytes && conn.queued + n <= B.connection_queue_bytes
+    then true
+    else if replay then begin
+      Eio.Condition.await_no_mutex conn.space;
+      room ()
+    end
+    else begin
+      finish s (Failed (P.Slow_consumer, msg_slow));
+      false
+    end
+  in
+  room ()
+  && begin
+       Queue.push (replay, data) s.chunks;
+       s.pending <- s.pending + n;
+       conn.queued <- conn.queued + n;
+       Eio.Condition.broadcast s.changed;
+       true
+     end
+
+let feed s ~replay data =
+  let length = String.length data in
+  let rec from off =
+    off >= length
+    ||
+    let n = min B.chunk_bytes (length - off) in
+    push s ~replay (String.sub data off n) && from (off + n)
+  in
+  from 0
+
+(* The host's side of a stream: its bytes, the first [replay_bytes] of which
+   are the replay, then live output, then X. The host closing without X
+   means one of three things, told apart by its list: the incarnation is gone
+   (a new one began, or it failed): [ended]; the host is gone:
+   [unavailable]; the incarnation is still live: the host cut this observer
+   because its own queue overflowed, which only a stream held up by its
+   client causes: [slow_consumer]. *)
+let read_host t s obs =
+  let replay_left = ref obs.replay_bytes in
+  let rec loop () =
+    match obs.next () with
+    | `Data data ->
+        let n = String.length data in
+        let r = min n !replay_left in
+        replay_left := !replay_left - r;
+        if
+          feed s ~replay:true (String.sub data 0 r)
+          && feed s ~replay:false (String.sub data r (n - r))
+        then loop ()
+    | `Exit -> finish s Ended
+    | `Closed -> (
+        if s.ending = None then
+          match t.config.live () with
+          | None -> finish s (Failed (P.Unavailable, msg_host_gone))
+          | Some live when List.exists (fun (l : live) -> same l.session s.session) live ->
+              finish s (Failed (P.Slow_consumer, msg_slow))
+          | Some _ -> finish s Ended)
+  in
+  loop ()
+
+(* The client's side: chunks in order, each checked right before it is
+   written (under the connection's lock: no yield between the check and the
+   write) against the grant it was admitted under, the [replay] right for a
+   replay chunk, the pairing and the server's state; then the final frame. *)
+let write_stream t s =
+  let conn = s.owner in
+  let admitted ~replay =
+    conn.state = Paired s.client
+    && (not t.stopping)
+    && (s.retired
+       || Lx_grants.still_admitted t.grants s.ticket
+          && ((not replay)
+             || Lx_grants.check t.grants ~client:s.client ~live:true s.session P.Replay = Ok ()))
+  in
+  let rec loop () =
+    if conn.broken then ()
+    else
+      match Queue.peek_opt s.chunks with
+      | Some (replay, _) when open_ending s.ending ->
+          if not (admitted ~replay) then
+            (* the paths that change a grant end its streams at once; this
+               is the check before each chunk *)
+            if t.stopping then finish s (Failed (P.Shutting_down, msg_stopping)) else revoke s
+          else begin
+            ignore
+              (write_line t conn ?req:s.req (fun () ->
+                   match Queue.peek_opt s.chunks with
+                   | Some (replay, data) when open_ending s.ending && admitted ~replay ->
+                       ignore (Queue.pop s.chunks);
+                       s.pending <- s.pending - String.length data;
+                       conn.queued <- conn.queued - String.length data;
+                       let seq = s.seq in
+                       s.seq <- seq + 1;
+                       Some (P.encode_event s.req (P.Output_data { seq; replay; data }))
+                   | _ -> None));
+            Eio.Condition.broadcast conn.space
+          end;
+          loop ()
+      | _ -> (
+          match s.ending with
+          | None ->
+              Eio.Condition.await_no_mutex s.changed;
+              loop ()
+          | Some ending ->
+              let frame =
+                match ending with
+                | Ended -> P.encode_reply s.req (P.Output_end P.Ended)
+                | Cancelled -> P.encode_reply s.req (P.Output_end P.Cancelled)
+                | Failed (code, message) -> P.encode_error s.req code message
+              in
+              ignore (write_line t conn ?req:s.req (fun () -> Some frame)))
+  in
+  loop ();
+  ignore (Eio.Promise.try_resolve (snd s.final_written) ())
+
+let open_stream t conn req client session replay =
+  let refuse (code, message) = fail t conn req code message in
   match t.config.live () with
-  | None -> fail t conn req P.Unavailable "the PTY host is not available"
+  | None -> refuse (P.Unavailable, msg_host_gone)
   | Some live -> (
-      let live = List.exists (fun l -> same l.session session) live in
-      if conn.state <> Paired client then fail t conn req P.Not_paired "this client is not paired"
+      let live = List.exists (fun (l : live) -> same l.session session) live in
+      if conn.state <> Paired client then refuse (P.Not_paired, msg_not_paired)
       else
-        match Lx_grants.check t.grants ~client ~live session P.Output with
-        | Error `Not_found -> fail t conn req P.Not_found msg_no_session
-        | Error `Forbidden -> fail t conn req P.Forbidden msg_forbidden
-        | Ok () when replay = P.Snapshot
-                     && Lx_grants.check t.grants ~client ~live session P.Replay <> Ok () ->
-            (* the history is its own right: output alone never gives it *)
-            fail t conn req P.Forbidden msg_replay
-        | Ok () ->
-            fail t conn req P.Unavailable "output streams are not served by this version")
+        match readable t ~client ~live session replay with
+        | Error refusal -> refuse refusal
+        | Ok () -> (
+            Eio.Switch.run @@ fun sw ->
+            match t.config.observe ~sw session ~replay:(replay = P.Snapshot) with
+            | Error `Denied -> refuse (P.Not_found, msg_no_session)
+            | Error `Unavailable -> refuse (P.Unavailable, msg_host_gone)
+            | Ok obs ->
+                Fun.protect ~finally:obs.close @@ fun () ->
+                (* admission, after the host answered: everything is read
+                   again, and nothing yields until the stream is registered *)
+                let admission =
+                  if t.stopping then Error (P.Shutting_down, msg_stopping)
+                  else if conn.state <> Paired client then Error (P.Not_paired, msg_not_paired)
+                  else
+                    match Lx_grants.admit t.grants ~client ~live:true session with
+                    | Error `Not_found -> Error (P.Not_found, msg_no_session)
+                    | Error `Forbidden -> Error (P.Forbidden, msg_forbidden)
+                    | Ok ticket -> (
+                        match readable t ~client ~live:true session replay with
+                        | Error refusal -> Error refusal
+                        | Ok () -> (
+                            match stream_bounds t conn req client with
+                            | Error refusal -> Error refusal
+                            | Ok () -> Ok ticket))
+                in
+                match admission with
+                | Error refusal -> refuse refusal
+                | Ok ticket ->
+                    let s =
+                      {
+                        req;
+                        owner = conn;
+                        client;
+                        session;
+                        ticket;
+                        chunks = Queue.create ();
+                        pending = 0;
+                        seq = 0;
+                        ending = None;
+                        retired = false;
+                        changed = Eio.Condition.create ();
+                        final_written = Eio.Promise.create ();
+                      }
+                    in
+                    conn.streams <- conn.streams @ [ s ];
+                    Fun.protect
+                      ~finally:(fun () ->
+                        conn.streams <- List.filter (fun o -> o != s) conn.streams;
+                        drop_pending s;
+                        ignore (Eio.Promise.try_resolve (snd s.final_written) ()))
+                      (fun () ->
+                        Eio.Fiber.first
+                          (fun () -> write_stream t s)
+                          (fun () ->
+                            read_host t s obs;
+                            Eio.Fiber.await_cancel ()))))
+
+(* Served in a fiber of its own, counted in progress until its final frame:
+   the connection goes on reading requests ([cancel] included). *)
+let output_open t ~sw conn req client session replay =
+  match stream_bounds t conn req client with
+  | Error (code, message) -> fail t conn req code message
+  | Ok () ->
+      conn.in_flight <- conn.in_flight + 1;
+      Eio.Fiber.fork_daemon ~sw (fun () ->
+          Fun.protect
+            ~finally:(fun () -> conn.in_flight <- conn.in_flight - 1)
+            (fun () -> open_stream t conn req client session replay);
+          `Stop_daemon)
+
+(* [cancel] ends the stream with [cancelled] and answers once its final frame
+   is written; a [target] naming no open stream is answered at once. *)
+let cancel t ~sw conn req target =
+  match List.find_opt (fun s -> s.req = Some target) conn.streams with
+  | None -> reply t conn req P.Cancel_ok
+  | Some s ->
+      finish s Cancelled;
+      conn.in_flight <- conn.in_flight + 1;
+      Eio.Fiber.fork_daemon ~sw (fun () ->
+          Fun.protect
+            ~finally:(fun () -> conn.in_flight <- conn.in_flight - 1)
+            (fun () ->
+              Eio.Promise.await (fst s.final_written);
+              reply t conn req P.Cancel_ok);
+          `Stop_daemon)
 
 let handle t ~sw conn line =
   match P.decode_request_line limits line with
@@ -517,14 +889,12 @@ let handle t ~sw conn line =
         | (Unpaired | Paired _), P.Ping -> reply t conn req P.Pong
         | (Unpaired | Paired _), P.Pair_request { label } ->
             pair_request t ~sw conn req ~label
-        | (Unpaired | Paired _), P.Cancel _ ->
-            (* no stream is served yet: nothing to end *)
-            reply t conn req P.Cancel_ok
+        | (Unpaired | Paired _), P.Cancel { target } -> cancel t ~sw conn req target
         | Unpaired, (P.Sessions_list | P.Output_open _) ->
-            fail t conn req P.Not_paired "this client is not paired"
+            fail t conn req P.Not_paired msg_not_paired
         | Paired client, P.Sessions_list -> sessions_list t conn req client
         | Paired client, P.Output_open { session; replay } ->
-            output_open t conn req client session replay)
+            output_open t ~sw conn req client session replay)
 
 let serve_connection t flow =
   let peer =
@@ -539,7 +909,6 @@ let serve_connection t flow =
   (* another user, or a peer the kernel does not name: closed at once *)
   if peer.uid < 0 || peer.uid <> Unix.geteuid () then ()
   else begin
-    let writer = Rpc.Writer.create ~max_line_bytes:B.response_line_bytes flow in
     let shutdown () =
       try Eio.Flow.shutdown flow `All with
       | Eio.Cancel.Cancelled _ as e -> raise e
@@ -547,7 +916,19 @@ let serve_connection t flow =
     in
     t.next_id <- t.next_id + 1;
     let conn =
-      { id = t.next_id; peer_of = peer; writer; shutdown; state = Fresh; in_flight = 0 }
+      {
+        id = t.next_id;
+        peer_of = peer;
+        sink = (flow :> Eio.Flow.sink_ty Eio.Resource.t);
+        lock = Eio.Mutex.create ();
+        broken = false;
+        shutdown;
+        state = Fresh;
+        in_flight = 0;
+        streams = [];
+        queued = 0;
+        space = Eio.Condition.create ();
+      }
     in
     if t.stopping then fail t conn None P.Shutting_down "the web server is stopping"
     else if List.length t.conns >= B.connections_total then
@@ -624,6 +1005,7 @@ let start ~sw config =
           let t =
             {
               config;
+              sw;
               socket;
               store = loaded;
               grants;
@@ -675,9 +1057,16 @@ let stop t =
     let waiting = t.pending in
     t.pending <- [];
     List.iter (fun p -> p.resolve Shutting_down) waiting;
-    (* let the requests write their last frame, within a bound *)
+    let streams = all_streams t in
+    List.iter (fun s -> finish s (Failed (P.Shutting_down, msg_stopping))) streams;
+    let unanswered () =
+      t.answering > 0
+      || List.exists (fun s -> not (Eio.Promise.is_resolved (fst s.final_written))) streams
+    in
+    (* let the requests and the streams write their last frame, within a
+       bound *)
     let rec wait n =
-      if t.answering > 0 && n > 0 then begin
+      if unanswered () && n > 0 then begin
         Eio.Fiber.yield ();
         wait (n - 1)
       end
@@ -807,7 +1196,7 @@ let set_grant t ~client_id session rights =
     | Some live -> (
         (* from here on nothing yields: the client and the policy are read
            again after the host's answer, and changed in one step *)
-        let is_live = List.exists (fun l -> same l.session session) live in
+        let is_live = List.exists (fun (l : live) -> same l.session session) live in
         let next =
           if not (known t client_id) then Error `Not_found
           else if rights = [] then Ok (Lx_grants.revoke t.grants ~client:client_id session)
@@ -843,6 +1232,7 @@ let set_grant t ~client_id session rights =
             match persist t { t.store with clients = List.map edit t.store.clients } with
             | Ok () ->
                 t.grants <- grants;
+                enforce t;
                 Ok ()
             | Error message -> Error (`Failed message)))
 

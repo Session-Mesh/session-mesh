@@ -1,11 +1,9 @@
 # The local session extension, version 1
 
-> **Partly served.** `mesh-web` serves the socket when `MESH_LOCAL_EXTENSION=1`
-> ([Enabling it](#enabling-it)): pairing, `hello`, `ping`, `sessions.list` and `cancel` work, and
-> the operator answers pairings and sets grants through four routes of the page's API
-> ([below](#the-operators-routes)). Output streams are not served yet: `output.open` checks the
-> grant as described here, then answers `unavailable` with the message
-> `output streams are not served by this version`. The page's panel comes in a later change.
+> **Served without the page's panel.** `mesh-web` serves the socket when
+> `MESH_LOCAL_EXTENSION=1` ([Enabling it](#enabling-it)): every operation below works, and the
+> operator answers pairings and sets grants through four routes of the page's API
+> ([below](#the-operators-routes)). The page's panel comes in a later change.
 
 The local session extension lets a program on the same machine (a test client, another terminal
 viewer) list some sessions and read their output, with operator-approved permissions. It is
@@ -106,8 +104,21 @@ restart of the web server.
   in events with `"replay": true`;
   live output follows with `"replay": false`. Nothing is dropped or truncated: a stream either
   delivers every byte in order or ends with an error;
-- the stream ends with `{reason: "ended"}` when the incarnation exits, `{reason: "cancelled"}` after
-  `cancel`, or an error (`revoked`, `slow_consumer`, `unavailable`, `shutting_down`).
+- the stream ends with `{reason: "ended"}` when the incarnation exits, after the output it had
+  already produced; `{reason: "cancelled"}` after `cancel`; or an error, without the output still
+  waiting: `revoked`, `slow_consumer`, `unavailable` (the PTY host is gone), `shutting_down`.
+
+The server reads the host's output as it comes and never waits for the client on live output: a
+stream whose pending output passes its bound ends with `slow_consumer` (see [Bounds](#bounds)). The
+replay, which the host sends whole and which its replay buffer bounds, waits for the client
+instead, and is never cut. The PTY host ending the stream without an exit means one of three
+things, told apart by its list of sessions: the incarnation is gone (a new incarnation of the
+session began, or it failed): `ended`; the host is gone: `unavailable`; the incarnation is still
+live: the host cut this stream because its own queue for it overflowed: `slow_consumer`.
+
+`cancel` ends the stream named by `target` with `cancelled`, then answers `{}`; a `target` that
+names no open stream of this connection is answered `{}` at once. An `output.open` whose `req`
+already names an open stream of the connection is refused with `bad_request`.
 
 ## Permissions
 
@@ -125,10 +136,14 @@ replaced, must be granted again.
 The history is a right of its own because it holds what the terminal showed before the grant:
 `output` alone never gives it.
 
-The server checks the grant when the request arrives, when the stream is admitted, and before it
-sends each chunk. Revoking a grant, removing `output`, or unpairing the client ends its streams with
-`revoked`; no data frame for that grant is sent after the operator's revocation is acknowledged.
-Granting the same rights again does not revive an ended stream.
+The server checks the grant when the request arrives, when the stream is admitted (after the PTY
+host answered), and right before it writes each chunk, with nothing in between. Revoking a grant,
+removing `output`, unpairing the client or a logout of every device ends its streams with
+`revoked` before the change is acknowledged: no data frame of that stream is begun after the
+acknowledgement, and the output still waiting in the server is dropped (a frame the server was
+already writing is completed, then the final frame follows it). Removing `replay` ends a stream
+that is still sending its history; one that has sent it goes on. Granting the same rights again
+does not revive an ended stream.
 
 `not_found` answers both "no such incarnation" and "not granted to list": a client cannot learn of
 a session it may not list. `forbidden` answers an `output.open` on an incarnation the client may
@@ -174,16 +189,24 @@ session, whatever the rights.
 | Pairing requests waiting / their lifetime | 4 / 120 s |
 
 A stream whose pending output passes its bound ends with `slow_consumer`; other streams and the
-terminal itself are never slowed down by it. Control frames are sent before pending data. A client
-recovers by opening a new stream with `"replay": "snapshot"`.
+terminal itself are never slowed down by it. A burst of output larger than the bound, faster than
+the client reads it, ends the stream the same way. Pending output is counted in raw bytes, before
+base64. Control frames are never queued behind pending output: a reply or a final frame waits at
+most for the frames being written. A client recovers by opening a new stream with
+`"replay": "snapshot"`. A connection on which no write makes progress for 10 s is closed, without
+a final frame; its last line may then be incomplete, and a client discards it.
 
 ## Lifecycle
 
 - The incarnation exits: its streams end with `ended`, and it leaves `sessions.list`.
-- The client disconnects: its streams are released within one second.
-- The web server stops: open requests end with `shutting_down`, and the socket is removed.
+- The client disconnects: its streams, and the PTY host's observers behind them, are released
+  within one second.
+- The web server stops: open requests and streams end with `shutting_down`, and the socket is
+  removed.
 - The web server restarts: the client reconnects and presents its credential.
 - The PTY host is gone, or the extension is disabled: `unavailable`.
+- A revocation, an unpairing or a logout of every device: `revoked`; for the last two, the
+  connection is then closed.
 
 ## The operator's routes
 
@@ -196,7 +219,7 @@ the page's own origin and carry a JSON body of at most 16 KiB.
 | `GET /api/local-clients` | none | `{enabled: false}`, or `{enabled: true, pending: [{code, label, process, expires_in}], clients: [{client_id, label, paired_at, grants: [{session, rights}]}]}` |
 | `POST /api/local-clients/pairing` | `{code, approve}` | `{ok: true}` once the credential is written to the requester; 404 when no request waits with that code, or when its requester has gone (no client is kept); 503 while the sign-in cannot be read |
 | `POST /api/local-clients/grant` | `{client_id, session: {name, created}, rights}` | `{ok: true}`; `rights: []` removes the grant; 404 for an unknown client or an incarnation that is not live |
-| `POST /api/local-clients/unpair` | `{client_id}` | `{ok: true}`; the client's connections are closed |
+| `POST /api/local-clients/unpair` | `{client_id}` | `{ok: true}`; the client's streams end with `revoked`, then its connections are closed |
 
 Without the extension, each `POST` answers 404. No answer ever holds a secret or its hash.
 
@@ -218,8 +241,8 @@ and the web server starts with no paired client.
 
 ## The PTY host `observe` operation
 
-Output streams will be served from a read-only operation of the PTY host, which exists already
-and which the extension server will use on the client's behalf. It adds no authority: it is served on
+Output streams are served from a read-only operation of the PTY host, which the extension server
+uses on the client's behalf: one host connection per stream. It adds no authority: it is served on
 the same socket as `attach` (`ptyhost.sock`), to the same peers, and `attach`, which needs only a
 session name, already gives a connection the same output, with input besides.
 

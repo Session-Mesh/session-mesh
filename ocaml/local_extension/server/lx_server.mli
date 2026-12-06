@@ -7,7 +7,8 @@
 
 (** The listener of the local session extension (docs/local-extension.md): a
     Unix socket of mode [0600] where a program of the same user pairs with the
-    operator's approval, then lists the incarnations it was granted.
+    operator's approval, lists the incarnations it was granted, and reads
+    their output.
 
     Three checks stand before a request is served: the socket's mode and its
     directory (only this user can connect), the peer's user id read from the
@@ -17,8 +18,18 @@
     host directly (SECURITY.md).
 
     Requests are read with {!Lx_protocol.decode_request_line}, not with
-    [Mesh_jsonl_rpc.serve]. [output.open] checks the grant as the contract says,
-    then answers [unavailable]: streams are not served by this version. *)
+    [Mesh_jsonl_rpc.serve].
+
+    An output stream follows one incarnation through the PTY host's
+    [observe] ([config.observe]). Its grant is checked when the request
+    arrives, when the stream is admitted (after the host answered) and right
+    before each chunk is written, under the connection's write lock: a
+    revocation acknowledged by {!set_grant}, {!unpair} or {!check_binding}
+    has already ended the stream, and no data frame is begun after it. The
+    host's bytes are read as they come: live output past a stream's bound
+    (1 MiB, 4 MiB for the connection) ends that stream with
+    [slow_consumer] and never holds up the host or another stream; the
+    replay waits for room instead and is never cut. *)
 
 type peer = { uid : int; pid : int }
 (** [-1] when unknown. *)
@@ -33,6 +44,16 @@ val describe_process : peer -> string option
 
 type live = { session : Lx_protocol.session; agent : string option }
 
+(** One read-only stream of the PTY host ([observe], docs/local-extension.md). *)
+type observation = {
+  replay_bytes : int;
+      (** how many of the first bytes are the replay (0 without a snapshot) *)
+  next : unit -> [ `Data of string | `Exit | `Closed ];
+      (** the next output bytes ([D]), the exit ([X]), or the end of the
+          host's stream without [X] *)
+  close : unit -> unit;  (** idempotent; the host releases its observer *)
+}
+
 type config = {
   socket_path : string;
       (** [<runtime>/session-mesh/extension-<port>.sock]; the lock is the same
@@ -44,6 +65,14 @@ type config = {
           credentials and pairings wait for a read that succeeds) *)
   live : unit -> live list option;
       (** the PTY host's live incarnations; [None] when it does not answer *)
+  observe :
+    sw:Eio.Switch.t ->
+    Lx_protocol.session ->
+    replay:bool ->
+    (observation, [ `Denied | `Unavailable ]) result;
+      (** the host's [observe] of this incarnation, its connection held by
+          [sw]; [`Denied] when the host refuses it (not live, ending),
+          [`Unavailable] when it does not answer *)
   peer : Unix.file_descr -> peer;  (** {!socket_peer}; tests pass their own *)
   process : peer -> string option;  (** {!describe_process} *)
   clock : float Eio.Time.clock_ty Eio.Resource.t;

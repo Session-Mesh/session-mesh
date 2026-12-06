@@ -46,6 +46,59 @@ let binding ~conf_dir token () =
      permission, too many open files), not a change of the sign-in *)
   | Error _ -> None
 
+(* The PTY host's [observe] on a connection of its own, held by [sw]: one C
+   frame, its C answer within the host's request timeout, then D frames and
+   X. *)
+let observe (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.session) ~replay =
+  match Pty.connect ~sw with
+  | Error `Host_unreachable -> Error `Unavailable
+  | Ok conn -> (
+      let close () = Pty.close conn in
+      let request =
+        `Assoc
+          [
+            ("op", `String "observe");
+            ("name", `String session.name);
+            ("created", `Float session.created);
+            ("replay", `String (if replay then "snapshot" else "none"));
+          ]
+      in
+      let answer () =
+        match Pty.send conn { Mesh_wire.kind = 'C'; payload = Yojson.Safe.to_string request } with
+        | Error `Closed -> Error `Unavailable
+        | exception Invalid_argument _ -> Error `Denied
+        | Ok () -> (
+            match Pty.recv conn with
+            | Ok { kind = 'C'; payload } -> (
+                match Yojson.Safe.from_string payload with
+                | `Assoc fields when List.assoc_opt "ok" fields = Some (`Bool true) ->
+                    let replay_bytes =
+                      match List.assoc_opt "replay_bytes" fields with
+                      | Some (`Int n) when n >= 0 -> Some n
+                      | _ -> None
+                    in
+                    Option.fold ~none:(Error `Unavailable) ~some:(fun n -> Ok n) replay_bytes
+                | `Assoc _ -> Error `Denied
+                | _ -> Error `Unavailable
+                | exception Yojson.Json_error _ -> Error `Unavailable)
+            | Ok _ | Error `Closed -> Error `Unavailable)
+      in
+      match Eio.Time.with_timeout clock Host_request.timeout (fun () -> Ok (answer ())) with
+      | Ok (Ok replay_bytes) ->
+          let next () =
+            match Pty.recv conn with
+            | Ok { kind = 'D'; payload } -> `Data payload
+            | Ok { kind = 'X'; _ } -> `Exit
+            | Ok _ | Error `Closed -> `Closed
+          in
+          Ok { Lx_server.replay_bytes; next; close }
+      | Ok (Error _ as refused) ->
+          close ();
+          refused
+      | Error `Timeout ->
+          close ();
+          Error `Unavailable)
+
 let random_bytes n =
   In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic n)
 
@@ -66,6 +119,7 @@ let start ~sw ~net ~clock (config : Front_env.t) ~socket_path =
               | Host_request.Refused _ | Host_request.Refused_not_text
               | Host_request.Unreachable ->
                   None);
+          observe = observe pty ~clock;
           peer = Lx_server.socket_peer;
           process = Lx_server.describe_process;
           clock;

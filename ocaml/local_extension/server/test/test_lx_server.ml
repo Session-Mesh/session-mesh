@@ -44,6 +44,18 @@ type world = {
   real : float Eio.Time.clock_ty Eio.Resource.t;
   net : [ `Generic | `Unix ] Eio.Net.ty Eio.Resource.t;
   logs : string list ref;
+  observers : observer list ref;  (** the host double's open observations *)
+  history : (P.session -> string) ref;  (** what a snapshot replays *)
+  host_down : bool ref;  (** [observe] answers unavailable *)
+  on_observe : (unit -> unit) ref;  (** run inside [observe], after the host answered *)
+  observed : int ref;  (** [observe] calls *)
+}
+
+(* An observation of the host double: the test pushes its events. *)
+and observer = {
+  of_session : P.session;
+  events : [ `Data of string | `Exit | `Closed ] Eio.Stream.t;
+  mutable released : bool;
 }
 
 let alpha = Lx_vectors.alpha
@@ -57,6 +69,28 @@ let config w =
     store_path = w.store_path;
     binding = (fun () -> if !(w.binding_fails) then None else Some !(w.binding));
     live = (fun () -> !(w.live));
+    observe =
+      (fun ~sw:_ session ~replay ->
+        incr w.observed;
+        if !(w.host_down) then Error `Unavailable
+        else
+          match !(w.live) with
+          | Some live when List.exists (fun (l : S.live) -> l.session = session) live ->
+              let o = { of_session = session; events = Eio.Stream.create max_int; released = false } in
+              let snapshot = if replay then !(w.history) session else "" in
+              if snapshot <> "" then Eio.Stream.add o.events (`Data snapshot);
+              w.observers := o :: !(w.observers);
+              !(w.on_observe) ();
+              Ok
+                {
+                  S.replay_bytes = String.length snapshot;
+                  next = (fun () -> Eio.Stream.take o.events);
+                  close =
+                    (fun () ->
+                      o.released <- true;
+                      w.observers := List.filter (fun x -> x != o) !(w.observers));
+                }
+          | _ -> Error `Denied);
     peer =
       (fun fd ->
         let p = S.socket_peer fd in
@@ -93,6 +127,11 @@ let with_world f =
           real = (Eio.Stdenv.clock env :> float Eio.Time.clock_ty Eio.Resource.t);
           net = (Eio.Stdenv.net env :> [ `Generic | `Unix ] Eio.Net.ty Eio.Resource.t);
           logs = ref [];
+          observers = ref [];
+          history = ref (fun _ -> "");
+          host_down = ref false;
+          on_observe = ref ignore;
+          observed = ref 0;
         }
       in
       f w)
@@ -415,12 +454,20 @@ let not_found_indistinguishable () =
   Alcotest.(check string) "ungranted = absent" (Yojson.Safe.to_string absent) (Yojson.Safe.to_string ungranted);
   Alcotest.(check string) "list only: forbidden" "forbidden"
     (Yojson.Safe.Util.(open_ 4 alpha |> member "code" |> to_string));
-  (* granted output: the grant is checked, then streams are not served yet *)
+  (* granted output: admitted, a stream *)
   (match S.set_grant t ~client_id:Lx_vectors.credential.client_id alpha [ P.List; P.Output ] with
   | Ok () -> ()
   | Error _ -> Alcotest.fail "grant");
-  Alcotest.(check string) "admitted: unavailable until streams are served" "unavailable"
-    (Yojson.Safe.Util.(open_ 5 alpha |> member "code" |> to_string));
+  send c
+    (request ~req:5 "output.open"
+       [ ("session", `Assoc [ ("name", `String "alpha"); ("created", `Float alpha.created) ]);
+         ("replay", `String "none") ]);
+  settle ();
+  List.iter (fun o -> Eio.Stream.add o.events (`Data "x")) !(w.observers);
+  Alcotest.(check bool) "admitted: a stream" true (member "event" (frame c) = `String "output.data");
+  send c (request ~req:51 "cancel" [ ("target", `Int 5) ]);
+  ignore (frame c);
+  ignore (frame c);
   (* a snapshot needs the replay right: output alone never gives the history *)
   let snapshot req =
     send c
@@ -434,8 +481,15 @@ let not_found_indistinguishable () =
   (match S.set_grant t ~client_id:Lx_vectors.credential.client_id alpha [ P.List; P.Output; P.Replay ] with
   | Ok () -> ()
   | Error _ -> Alcotest.fail "grant replay");
-  Alcotest.(check string) "with replay: admitted" "unavailable"
-    (Yojson.Safe.Util.(snapshot 8 |> member "code" |> to_string));
+  w.history := (fun _ -> "h");
+  send c
+    (request ~req:8 "output.open"
+       [ ("session", `Assoc [ ("name", `String "alpha"); ("created", `Float alpha.created) ]);
+         ("replay", `String "snapshot") ]);
+  Alcotest.(check bool) "with replay: admitted" true (member "replay" (frame c) = `Bool true);
+  send c (request ~req:81 "cancel" [ ("target", `Int 8) ]);
+  ignore (frame c);
+  ignore (frame c);
   Alcotest.(check bool) "replay needs output" true
     (S.set_grant t ~client_id:Lx_vectors.credential.client_id alpha [ P.List; P.Replay ]
      = Error `Replay_without_output);
@@ -846,10 +900,457 @@ let hello_timeout () =
   Alcotest.(check bool) "closed" true (closed c);
   S.stop t
 
-(* ------------------------------------------------------------- vectors *)
 
-(* The examples that need output streams, which this version does not serve. *)
-let needs_streams = [ "stream-cancel"; "revoke-mid-stream"; "slow-consumer"; "session-end" ]
+(* --------------------------------------------------------------- streams *)
+
+(* The host double's side: bytes, exit or a close for every observer of an
+   incarnation. *)
+let host_event w session event =
+  List.iter
+    (fun o -> if o.of_session = session then Eio.Stream.add o.events event)
+    !(w.observers)
+
+let emit w session data = host_event w session (`Data data)
+let observing w session = List.length (List.filter (fun o -> o.of_session = session) !(w.observers))
+
+let session_json (s : P.session) = `Assoc [ ("name", `String s.name); ("created", `Float s.created) ]
+
+let output_open c ~req ?(replay = "none") session =
+  send c (request ~req "output.open" [ ("session", session_json session); ("replay", `String replay) ])
+
+let paired ~sw w =
+  let c = connect ~sw w in
+  send c (hello ~credential:Lx_vectors.credential ());
+  Alcotest.(check bool) "paired" true (is_ok (frame c));
+  c
+
+type chunk = { seq : int; replay : bool; data : string }
+
+(* The frames of stream [req] up to its final frame. A frame of another
+   request fails the test unless [others] collects it. *)
+let collect ?(within = 5.0) ?others c ~req =
+  let rec go acc =
+    match recv ~within c with
+    | `Frame j when member "req" j = `Int req -> (
+        match member "event" j with
+        | `String "output.data" ->
+            let data =
+              Base64.decode_exn Yojson.Safe.Util.(member "data" j |> to_string)
+            in
+            go
+              ({
+                 seq = Yojson.Safe.Util.(member "seq" j |> to_int);
+                 replay = member "replay" j = `Bool true;
+                 data;
+               }
+              :: acc)
+        | _ -> (List.rev acc, `Final j))
+    | `Frame j -> (
+        match others with
+        | Some list ->
+            list := j :: !list;
+            go acc
+        | None -> Alcotest.failf "a frame of another request: %s" (Yojson.Safe.to_string j))
+    | `Eof -> (List.rev acc, `Eof)
+    | `Silent -> Alcotest.failf "stream %d: no frame within %.1f s" req within
+    | `Too_long -> Alcotest.fail "a frame over the bound"
+  in
+  go []
+
+let final_of = function
+  | `Final j -> j
+  | `Eof -> Alcotest.fail "the connection closed before the final frame"
+
+(* seq from 0 without a gap, replay chunks first, each at most 32 KiB. *)
+let check_order what chunks =
+  List.iteri
+    (fun i ch ->
+      if ch.seq <> i then Alcotest.failf "%s: seq %d at position %d" what ch.seq i;
+      if String.length ch.data = 0 || String.length ch.data > B.chunk_bytes then
+        Alcotest.failf "%s: a chunk of %d bytes" what (String.length ch.data))
+    chunks;
+  let rec replay_first seen_live = function
+    | [] -> ()
+    | ch :: rest ->
+        if ch.replay && seen_live then Alcotest.failf "%s: a replay chunk after live output" what;
+        replay_first (seen_live || not ch.replay) rest
+  in
+  replay_first false chunks
+
+let bytes_of chunks = String.concat "" (List.map (fun ch -> ch.data) chunks)
+
+let contains text needle =
+  try
+    ignore (Str.search_forward (Str.regexp_string needle) text 0);
+    true
+  with Not_found -> false
+
+let full = [ P.List; P.Output; P.Replay ]
+let id = Lx_vectors.credential.P.client_id
+
+let stream_order_and_cancel () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  w.history := (fun _ -> "$ make\r\n");
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  settle ();
+  emit w alpha "ok\r\n";
+  let first = frame c and second = frame c in
+  Alcotest.(check bool) "the replay first" true (member "replay" first = `Bool true && member "seq" first = `Int 0);
+  Alcotest.(check bool) "then live output" true (member "replay" second = `Bool false && member "seq" second = `Int 1);
+  send c (request ~req:3 "cancel" [ ("target", `Int 2) ]);
+  let final = frame c and answer = frame c in
+  Alcotest.(check string) "the stream ends first, cancelled" {|{"v":1,"req":2,"ok":true,"reason":"cancelled"}|}
+    (Yojson.Safe.to_string final);
+  Alcotest.(check string) "then cancel is answered" {|{"v":1,"req":3,"ok":true}|} (Yojson.Safe.to_string answer);
+  settle ();
+  Alcotest.(check int) "the host's observer is released" 0 (observing w alpha);
+  (* without a snapshot, nothing of the history *)
+  output_open c ~req:4 alpha;
+  settle ();
+  emit w alpha "live";
+  let first = frame c in
+  Alcotest.(check bool) "live only" true
+    (member "replay" first = `Bool false && Base64.decode_exn Yojson.Safe.Util.(member "data" first |> to_string) = "live");
+  send c (request ~req:5 "cancel" [ ("target", `Int 99) ]);
+  Alcotest.(check string) "a cancel of no stream is answered at once" {|{"v":1,"req":5,"ok":true}|}
+    (Yojson.Safe.to_string (frame c));
+  S.stop t
+
+(* The history needs [replay], at the request and again once the host
+   answered. *)
+let no_replay_without_the_right () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Output ]) ];
+  w.history := (fun _ -> "secret history");
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  check_code "forbidden at the request" "forbidden" (frame c);
+  Alcotest.(check int) "the host was not asked" 0 !(w.observed);
+  (* granted at the request, withdrawn while the host answers *)
+  (match S.set_grant t ~client_id:id alpha full with Ok () -> () | Error _ -> Alcotest.fail "grant");
+  w.on_observe :=
+    (fun () ->
+      w.on_observe := ignore;
+      ignore (S.set_grant t ~client_id:id alpha [ P.List; P.Output ]));
+  output_open c ~req:3 ~replay:"snapshot" alpha;
+  let j = frame c in
+  check_code "forbidden at admission" "forbidden" j;
+  Alcotest.(check string) "the replay message" "replay is not granted for this session"
+    Yojson.Safe.Util.(member "error" j |> member "message" |> to_string);
+  settle ();
+  Alcotest.(check int) "the host's observer is released" 0 (observing w alpha);
+  (* the output right withdrawn while the host answers *)
+  w.on_observe :=
+    (fun () ->
+      w.on_observe := ignore;
+      ignore (S.set_grant t ~client_id:id alpha [ P.List ]));
+  output_open c ~req:4 alpha;
+  check_code "output withdrawn meanwhile" "forbidden" (frame c);
+  S.stop t
+
+(* A replay larger than a stream's queue (1 MiB) reaches a reading client
+   whole, in chunks of at most 32 KiB, before live output. *)
+let large_replay_whole () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  let history = String.init (1536 * 1024 + 7) (fun i -> Char.chr (97 + (i * 7 mod 26))) in
+  w.history := (fun _ -> history);
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  settle ();
+  emit w alpha "after";
+  host_event w alpha `Exit;
+  let chunks, final = collect c ~req:2 in
+  check_order "large replay" chunks;
+  let replayed = bytes_of (List.filter (fun ch -> ch.replay) chunks) in
+  Alcotest.(check int) "the whole history" (String.length history) (String.length replayed);
+  Alcotest.(check bool) "byte for byte" true (replayed = history);
+  Alcotest.(check string) "then live output" "after" (bytes_of (List.filter (fun ch -> not ch.replay) chunks));
+  Alcotest.(check string) "then ended" {|{"v":1,"req":2,"ok":true,"reason":"ended"}|}
+    (Yojson.Safe.to_string (final_of final));
+  S.stop t
+
+let flood w session ~total ~piece =
+  let sent = ref 0 in
+  while !sent < total do
+    let n = min piece (total - !sent) in
+    emit w session (String.make n 'f');
+    sent := !sent + n;
+    settle ()
+  done
+
+(* A revocation ends the stream before it is acknowledged: the output the
+   server still held is dropped, and nothing written after it reaches the
+   client, the marker included. [revoke] performs the revocation. *)
+let revoked_mid_stream ~what ?(rights = [ P.List; P.Output ]) ?(expect_eof = false) revoke_it =
+  with_world @@ fun w ->
+  seed w [ (alpha, rights); (beta, [ P.List ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 alpha;
+  settle ();
+  emit w alpha "before\r\n";
+  let first = frame c in
+  Alcotest.(check bool) (what ^ ": streaming") true (member "event" first = `String "output.data");
+  (* the client stops reading: the kernel's buffers fill, the server queues *)
+  let produced = 700 * 1024 in
+  flood w alpha ~total:produced ~piece:(10 * 1024);
+  revoke_it t w;
+  (* acknowledged: anything the host writes from now on is never sent *)
+  emit w alpha "AFTER-REVOKE";
+  settle ();
+  let chunks, final = collect c ~req:2 in
+  let received = bytes_of chunks in
+  Alcotest.(check bool) (what ^ ": the marker never arrives") false (contains received "AFTER-REVOKE");
+  Alcotest.(check bool) (what ^ ": queued output was dropped") true (String.length received < produced);
+  check_order what ({ seq = 0; replay = false; data = "before\r\n" } :: chunks);
+  let final = final_of final in
+  check_code (what ^ ": revoked") "revoked" final;
+  Alcotest.(check string) (what ^ ": its message") "the grant for this session was revoked"
+    Yojson.Safe.Util.(member "error" final |> member "message" |> to_string);
+  if expect_eof then Alcotest.(check bool) (what ^ ": then the connection closes") true (closed c)
+  else begin
+    send c (request ~req:3 "sessions.list" []);
+    let listed = frame c in
+    Alcotest.(check bool) (what ^ ": no data frame after the final one") true (member "req" listed = `Int 3)
+  end;
+  settle ();
+  Alcotest.(check int) (what ^ ": the host's observer is released") 0 (observing w alpha);
+  S.stop t
+
+let revocations_end_streams () =
+  revoked_mid_stream ~what:"grant removed" (fun t _ ->
+      Alcotest.(check bool) "acknowledged" true (S.set_grant t ~client_id:id alpha [] = Ok ()));
+  revoked_mid_stream ~what:"output removed" (fun t _ ->
+      Alcotest.(check bool) "acknowledged" true (S.set_grant t ~client_id:id alpha [ P.List ] = Ok ()));
+  revoked_mid_stream ~what:"unpaired" ~expect_eof:true (fun t _ ->
+      Alcotest.(check bool) "acknowledged" true (S.unpair t ~client_id:id = Ok ()));
+  revoked_mid_stream ~what:"logout of every device" ~expect_eof:true (fun t w ->
+      w.binding := "binding-after-logout";
+      S.check_binding t)
+
+(* Removing [replay] ends a stream that is still sending its history: the
+   history not yet written is never sent. *)
+let replay_withdrawn_mid_history () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  let history = String.make (900 * 1024) 'h' in
+  w.history := (fun _ -> history);
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  settle ();
+  Alcotest.(check bool) "acknowledged" true (S.set_grant t ~client_id:id alpha [ P.List; P.Output ] = Ok ());
+  let chunks, final = collect c ~req:2 in
+  Alcotest.(check bool) "part of the history only" true (String.length (bytes_of chunks) < String.length history);
+  check_code "revoked" "revoked" (final_of final);
+  S.stop t
+
+(* A client that stops reading loses its stream with slow_consumer; the
+   same client's other connection, reading, receives every byte; the host
+   double is never held up (its queue is unbounded and read at once). *)
+let slow_consumer_isolated () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  w.history := (fun _ -> "tick 1\r\n");
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let slow = paired ~sw w and fast = paired ~sw w in
+  output_open slow ~req:2 alpha;
+  output_open fast ~req:2 alpha;
+  settle ();
+  Alcotest.(check int) "two observers" 2 (observing w alpha);
+  let total = 2 * 1024 * 1024 in
+  let got = ref (Error "not finished") in
+  Eio.Fiber.both
+    (fun () -> got := Ok (collect ~within:20. fast ~req:2))
+    (fun () ->
+      flood w alpha ~total ~piece:(64 * 1024);
+      emit w alpha "end-of-flood";
+      host_event w alpha `Exit);
+  (match !got with
+  | Ok (chunks, final) ->
+      check_order "reading client" chunks;
+      Alcotest.(check int) "every byte to the reading client" (total + 12) (String.length (bytes_of chunks));
+      Alcotest.(check string) "and its end" {|{"v":1,"req":2,"ok":true,"reason":"ended"}|}
+        (Yojson.Safe.to_string (final_of final))
+  | Error m -> Alcotest.fail m);
+  let chunks, final = collect slow ~req:2 in
+  check_order "slow client" chunks;
+  Alcotest.(check bool) "the slow client lost the rest" true (String.length (bytes_of chunks) < total);
+  let final = final_of final in
+  check_code "slow_consumer" "slow_consumer" final;
+  Alcotest.(check string) "its message" "the stream was not read fast enough"
+    Yojson.Safe.Util.(member "error" final |> member "message" |> to_string);
+  S.stop t
+
+(* The ways a stream ends from the host's side. *)
+let host_endings () =
+  let case what ~setup ~expect =
+    with_world @@ fun w ->
+    seed w [ (alpha, full) ];
+    Eio.Switch.run @@ fun sw ->
+    let t = start ~sw w in
+    let c = paired ~sw w in
+    output_open c ~req:2 alpha;
+    settle ();
+    emit w alpha (String.make (100 * 1024) 'p');
+    setup w;
+    let chunks, final = collect c ~req:2 in
+    let final = final_of final in
+    (match expect with
+    | `Ended ->
+        Alcotest.(check int) (what ^ ": pending output first") (100 * 1024) (String.length (bytes_of chunks));
+        Alcotest.(check string) (what ^ ": ended") {|{"v":1,"req":2,"ok":true,"reason":"ended"}|}
+          (Yojson.Safe.to_string final)
+    | `Code code -> check_code what code final);
+    settle ();
+    Alcotest.(check int) (what ^ ": released") 0 (observing w alpha);
+    S.stop t
+  in
+  case "exit" ~setup:(fun w -> host_event w alpha `Exit) ~expect:`Ended;
+  case "a new incarnation" ~expect:`Ended ~setup:(fun w ->
+      w.live := live_of [ alpha_again ];
+      host_event w alpha `Closed);
+  case "the host gone" ~expect:(`Code "unavailable") ~setup:(fun w ->
+      w.live := None;
+      host_event w alpha `Closed);
+  case "cut by the host while live" ~expect:(`Code "slow_consumer") ~setup:(fun w -> host_event w alpha `Closed);
+  (* refusals of the host *)
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  w.host_down := true;
+  output_open c ~req:2 alpha;
+  check_code "the host does not answer observe" "unavailable" (frame c);
+  w.host_down := false;
+  w.on_observe := (fun () -> w.on_observe := ignore);
+  w.live := live_of [ alpha_again ];
+  (match S.set_grant t ~client_id:id alpha_again [ P.List; P.Output ] with Ok () -> () | Error _ -> Alcotest.fail "grant");
+  output_open c ~req:3 alpha;
+  check_code "an incarnation that ended" "not_found" (frame c);
+  S.stop t
+
+(* An incarnation that leaves the list while its stream drains: its grant is
+   retired, and the stream still ends with ended, its output delivered. *)
+let retired_while_draining () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full); (beta, [ P.List ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w and other = paired ~sw w in
+  output_open c ~req:2 alpha;
+  settle ();
+  flood w alpha ~total:(400 * 1024) ~piece:(16 * 1024);
+  w.live := live_of [ beta ];
+  send other (request ~req:2 "sessions.list" []);
+  Alcotest.(check int) "alpha left the list" 1 (List.length (rows (frame other)));
+  host_event w alpha `Exit;
+  let chunks, final = collect c ~req:2 in
+  Alcotest.(check int) "every byte" (400 * 1024) (String.length (bytes_of chunks));
+  Alcotest.(check string) "ended, not revoked" {|{"v":1,"req":2,"ok":true,"reason":"ended"}|}
+    (Yojson.Safe.to_string (final_of final));
+  S.stop t
+
+let disconnect_releases () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 alpha;
+  output_open c ~req:3 ~replay:"snapshot" alpha;
+  settle ();
+  Alcotest.(check int) "two observers" 2 (observing w alpha);
+  let observers = !(w.observers) in
+  c.close ();
+  settle ();
+  Alcotest.(check int) "released with the connection" 0 (observing w alpha);
+  Alcotest.(check bool) "closed on the host's side" true (List.for_all (fun o -> o.released) observers);
+  Alcotest.(check int) "the connection is gone" 0 (S.connections t);
+  S.stop t
+
+let stop_ends_streams () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 alpha;
+  settle ();
+  emit w alpha "x";
+  ignore (frame c);
+  S.stop t;
+  let chunks, final = collect c ~req:2 in
+  Alcotest.(check int) "no more data" 0 (List.length chunks);
+  check_code "shutting_down" "shutting_down" (final_of final);
+  Alcotest.(check bool) "then closed" true (closed c);
+  settle ();
+  Alcotest.(check int) "released" 0 (observing w alpha)
+
+let stream_bounds () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let a = paired ~sw w and b = paired ~sw w and c = paired ~sw w in
+  for req = 1 to B.streams_per_connection do output_open a ~req:(10 + req) alpha done;
+  settle ();
+  output_open a ~req:20 alpha;
+  check_code "a fifth stream on one connection" "limit" (frame a);
+  output_open b ~req:11 alpha;
+  settle ();
+  output_open b ~req:11 alpha;
+  check_code "a req already naming a stream" "bad_request" (frame b);
+  for req = 12 to 14 do output_open b ~req alpha done;
+  settle ();
+  Alcotest.(check int) "eight streams" B.streams_per_client (observing w alpha);
+  output_open c ~req:11 alpha;
+  check_code "a ninth stream of one client" "limit" (frame c);
+  S.stop t
+
+(* A client that reads nothing for 10 s while output waits loses its
+   connection: the writer does not stay blocked on it. *)
+let writer_stall () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 alpha;
+  settle ();
+  flood w alpha ~total:(600 * 1024) ~piece:(32 * 1024);
+  advance w 9.;
+  Alcotest.(check int) "still served at 9 s" 1 (S.connections t);
+  advance w 1.5;
+  (* the cut may fall inside a line: the last one is then incomplete *)
+  let rec drain () =
+    match recv c with
+    | `Frame j when is_ok j || member "error" j <> `Null -> Alcotest.fail "a final frame after the stall"
+    | `Frame _ -> drain ()
+    | `Eof -> ()
+    | `Silent -> Alcotest.fail "the connection stays open"
+    | `Too_long -> Alcotest.fail "a frame over the bound"
+    | exception Yojson.Json_error _ -> Alcotest.(check bool) "then the end" true (recv c = `Eof)
+  in
+  drain ();
+  settle ();
+  Alcotest.(check int) "released" 0 (observing w alpha);
+  S.stop t
+
+(* ------------------------------------------------------------- vectors *)
 
 let setups =
   [
@@ -858,6 +1359,10 @@ let setups =
     ("replay-not-granted", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
     ("input-refused", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
     ("malformed-fields", ([ alpha ], []));
+    ("stream-cancel", ([ alpha ], [ (alpha, full) ]));
+    ("revoke-mid-stream", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
+    ("slow-consumer", ([ alpha ], [ (alpha, full) ]));
+    ("session-end", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
     ("version-mismatch", ([], []));
     ("pairing", ([], []));
     ("restart-credential", ([ alpha_again ], [ (alpha, [ P.List; P.Output ]) ]));
@@ -876,6 +1381,15 @@ let normalise = function
            fields)
   | j -> j
 
+let is_data j = member "event" j = `String "output.data"
+let decoded j = Base64.decode_exn Yojson.Safe.Util.(member "data" j |> to_string)
+
+(* Output frames are produced by the host double from the examples
+   themselves: a snapshot replays the data of the replay events that follow
+   the request, and the host writes each live event's data when the example
+   expects it. After the client "stops reading", the host writes more than
+   1 MiB, and the data frames that reach the client before the final frame
+   are skipped. *)
 let replay_vector w json =
   let id = Yojson.Safe.Util.(member "id" json |> to_string) in
   let live, grants = List.assoc id setups in
@@ -885,32 +1399,75 @@ let replay_vector w json =
   let t = start ~sw w in
   let c = connect ~sw w in
   let last_code = ref "" in
-  List.iter
-    (fun step ->
-      match Yojson.Safe.Util.(member "from" step |> to_string) with
-      | "client" -> (
-          match member "frame" step with
-          | `Null -> ()
-          | frame -> send c frame)
-      | "server" ->
-          let expected = member "frame" step and got = frame c in
-          (match member "event" got with
-          | `String "pair.pending" -> last_code := Yojson.Safe.Util.(member "code" got |> to_string)
-          | _ -> ());
-          if normalise expected <> normalise got then
-            Alcotest.failf "%s: expected %s, got %s" id
-              (Yojson.Safe.to_string expected) (Yojson.Safe.to_string got)
-      | "operator" ->
-          let action = Yojson.Safe.Util.(member "action" step |> to_string) in
-          let approve = String.starts_with ~prefix:"approves" action in
-          (match S.decide t ~code:!last_code ~approve with
-          | Ok () -> ()
-          | Error _ -> Alcotest.failf "%s: %s" id action)
-      | "host" ->
-          let action = Yojson.Safe.Util.(member "action" step |> to_string) in
-          if String.starts_with ~prefix:"120 s pass" action then advance w 120.
-      | other -> Alcotest.failf "%s: a step from %s" id other)
-    Yojson.Safe.Util.(member "steps" json |> to_list);
+  let skipping = ref false in
+  let steps = Yojson.Safe.Util.(member "steps" json |> to_list) in
+  let rec walk = function
+    | [] -> ()
+    | step :: rest ->
+        (match Yojson.Safe.Util.(member "from" step |> to_string) with
+        | "client" -> (
+            match member "frame" step with
+            | `Null ->
+                (* stops reading while more than 1 MiB is pending *)
+                skipping := true;
+                flood w alpha ~total:(1536 * 1024) ~piece:(64 * 1024)
+            | frame ->
+                if member "op" frame = `String "output.open" && member "replay" frame = `String "snapshot"
+                then begin
+                  let req = member "req" frame in
+                  let rec replayed = function
+                    | s :: more ->
+                        let f = member "frame" s in
+                        if member "req" f = req && is_data f && member "replay" f = `Bool true then
+                          decoded f ^ replayed more
+                        else ""
+                    | [] -> ""
+                  in
+                  let history = replayed rest in
+                  w.history := fun _ -> history
+                end;
+                send c frame)
+        | "server" ->
+            let expected = member "frame" step in
+            if is_data expected && member "replay" expected = `Bool false then begin
+              settle ();
+              emit w alpha (decoded expected)
+            end;
+            let rec next () =
+              let got = frame c in
+              if !skipping && is_data got && member "req" got = member "req" expected then next ()
+              else got
+            in
+            let got = next () in
+            if not (is_data expected) then skipping := false;
+            (match member "event" got with
+            | `String "pair.pending" -> last_code := Yojson.Safe.Util.(member "code" got |> to_string)
+            | _ -> ());
+            if normalise expected <> normalise got then
+              Alcotest.failf "%s: expected %s, got %s" id
+                (Yojson.Safe.to_string expected) (Yojson.Safe.to_string got)
+        | "operator" -> (
+            let action = Yojson.Safe.Util.(member "action" step |> to_string) in
+            if String.starts_with ~prefix:"revoke" action then
+              Alcotest.(check bool) (id ^ ": revoked") true
+                (S.set_grant t ~client_id:Lx_vectors.credential.client_id alpha [] = Ok ())
+            else
+              let approve = String.starts_with ~prefix:"approves" action in
+              match S.decide t ~code:!last_code ~approve with
+              | Ok () -> ()
+              | Error _ -> Alcotest.failf "%s: %s" id action)
+        | "host" ->
+            let action = Yojson.Safe.Util.(member "action" step |> to_string) in
+            if String.starts_with ~prefix:"120 s pass" action then advance w 120.
+            else if action = "alpha exits" then begin
+              settle ();
+              w.live := live_of [];
+              host_event w alpha `Exit
+            end
+        | other -> Alcotest.failf "%s: a step from %s" id other);
+        walk rest
+  in
+  walk steps;
   S.stop t;
   remove w.store_path
 
@@ -922,14 +1479,10 @@ let vectors_replayed () =
     |> List.map Yojson.Safe.from_string
   in
   let ids = List.map (fun j -> Yojson.Safe.Util.(member "id" j |> to_string)) lines in
-  Alcotest.(check (list string)) "every example is replayed or needs streams"
+  Alcotest.(check (list string)) "every example is replayed"
     (List.sort compare ids)
-    (List.sort compare (needs_streams @ List.map fst setups));
-  List.iter
-    (fun json ->
-      let id = Yojson.Safe.Util.(member "id" json |> to_string) in
-      if not (List.mem id needs_streams) then with_world (fun w -> replay_vector w json))
-    lines
+    (List.sort compare (List.map fst setups));
+  List.iter (fun json -> with_world (fun w -> replay_vector w json)) lines
 
 let () =
   Alcotest.run "local_extension_server"
@@ -973,6 +1526,21 @@ let () =
           Alcotest.test_case "16 connections in all" `Quick total_connections;
           Alcotest.test_case "waiting pairings, withdrawal" `Quick pairing_bounds_and_disconnect;
           Alcotest.test_case "hello timeout" `Quick hello_timeout;
+        ] );
+      ( "streams",
+        [
+          Alcotest.test_case "order, replay first, cancel" `Quick stream_order_and_cancel;
+          Alcotest.test_case "no replay without the right" `Quick no_replay_without_the_right;
+          Alcotest.test_case "a replay over 1 MiB, whole" `Quick large_replay_whole;
+          Alcotest.test_case "revocations end streams" `Quick revocations_end_streams;
+          Alcotest.test_case "replay withdrawn mid-history" `Quick replay_withdrawn_mid_history;
+          Alcotest.test_case "slow consumer, isolated" `Quick slow_consumer_isolated;
+          Alcotest.test_case "endings from the host" `Quick host_endings;
+          Alcotest.test_case "retired while draining" `Quick retired_while_draining;
+          Alcotest.test_case "disconnect releases" `Quick disconnect_releases;
+          Alcotest.test_case "stop: shutting_down" `Quick stop_ends_streams;
+          Alcotest.test_case "stream bounds" `Quick stream_bounds;
+          Alcotest.test_case "writer stall" `Quick writer_stall;
         ] );
       ("vectors", [ Alcotest.test_case "replayed against the listener" `Quick vectors_replayed ]);
     ]
