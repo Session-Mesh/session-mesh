@@ -1,0 +1,1722 @@
+{
+ "GET /login": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "1022"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html"
+   ],
+   [
+    "etag",
+    "\"18eebbf960e44734-3fe\""
+   ],
+   [
+    "last-modified",
+    "Sun, 06 Dec 2026 17:59:42 GMT"
+   ]
+  ],
+  "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
+ },
+ "HEAD /login": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "1022"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html"
+   ],
+   [
+    "etag",
+    "\"18eebbf960e44734-3fe\""
+   ],
+   [
+    "last-modified",
+    "Sun, 06 Dec 2026 17:59:42 GMT"
+   ]
+  ],
+  "body": ""
+ },
+ "GET /login, range": {
+  "status": 206,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-range",
+    "bytes 0-9/1022"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html"
+   ],
+   [
+    "etag",
+    "\"18eebbf960e44734-3fe\""
+   ],
+   [
+    "last-modified",
+    "Sun, 06 Dec 2026 17:59:42 GMT"
+   ]
+  ],
+  "body": "<!doctype "
+ },
+ "GET /login, If-None-Match: *": {
+  "status": 304,
+  "headers": [
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "etag",
+    "\"18eebbf960e44734-3fe\""
+   ],
+   [
+    "last-modified",
+    "Sun, 06 Dec 2026 17:59:42 GMT"
+   ]
+  ],
+  "body": ""
+ },
+ "GET /login?token=<token>": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "HEAD /login?token=<token>": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": ""
+ },
+ "GET /login?token=<token>, percent-encoded": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /login?x=1&token=<token>": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /login?token=<token>&token=nope": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /login?token=nope&token=<token>": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "1022"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html"
+   ],
+   [
+    "etag",
+    "\"18eebbf960e44734-3fe\""
+   ],
+   [
+    "last-modified",
+    "Sun, 06 Dec 2026 17:59:42 GMT"
+   ]
+  ],
+  "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
+ },
+ "GET /login?token=nope": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "1022"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html"
+   ],
+   [
+    "etag",
+    "\"18eebbf960e44734-3fe\""
+   ],
+   [
+    "last-modified",
+    "Sun, 06 Dec 2026 17:59:42 GMT"
+   ]
+  ],
+  "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
+ },
+ "GET /login?token=": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "1022"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html"
+   ],
+   [
+    "etag",
+    "\"18eebbf960e44734-3fe\""
+   ],
+   [
+    "last-modified",
+    "Sun, 06 Dec 2026 17:59:42 GMT"
+   ]
+  ],
+  "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
+ },
+ "GET /login?token": {
+  "status": 200,
+  "headers": [
+   [
+    "accept-ranges",
+    "bytes"
+   ],
+   [
+    "content-length",
+    "1022"
+   ],
+   [
+    "content-security-policy",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+   ],
+   [
+    "content-type",
+    "text/html"
+   ],
+   [
+    "etag",
+    "\"18eebbf960e44734-3fe\""
+   ],
+   [
+    "last-modified",
+    "Sun, 06 Dec 2026 17:59:42 GMT"
+   ]
+  ],
+  "body": "<!doctype html>\n<!--\n  SPDX-License-Identifier: AGPL-3.0-or-later\n  Copyright (c) 2026 Atacama <contact@atacama.tech>\n-->\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Session Mesh</title>\n<link rel=\"icon\" href=\"/favicon.svg\">\n<link rel=\"manifest\" href=\"/manifest.webmanifest\">\n<meta name=\"theme-color\" content=\"#11151c\">\n<link rel=\"apple-touch-icon\" href=\"/static/icons/icon-192.png\">\n<link rel=\"stylesheet\" href=\"/static/login.css\">\n</head>\n<body>\n<form method=\"post\" action=\"/login\">\n  <h1><span>â¯</span> session mesh</h1>\n  <p data-i18n=\"login.tokenHint\">Token in ~/.config/session-mesh/token</p>\n  <input name=\"token\" type=\"password\" placeholder=\"access token\" data-i18n-placeholder=\"login.tokenPlaceholder\" autofocus autocomplete=\"current-password\">\n  <button data-i18n=\"login.enter\">Enter</button>\n  <div class=\"bad\" id=\"bad\" data-i18n=\"login.refused\">Token refused.</div>\n</form>\n<script src=\"/static/login.js\"></script>\n</body>\n</html>\n"
+ },
+ "GET /login?token=<token>, tailscale serve https": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /login?token=<token>, forwarded host not Host": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /login?token=<token>, forwarded proto twice": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /login?token=<token>, forwarded host twice": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /login?token=<token>, a foreign Origin": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "GET /login?token=<token>, with a wrong bearer": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "PUT /login": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "GET,HEAD,POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "POST /login": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, wrong token": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, empty token": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, bare token": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, empty body": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, https behind tailscale serve": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, a foreign Origin": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, mixed-case type and charset": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, quoted latin-1 charset": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, ascii charset": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, two charsets": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, empty charset": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, unknown charset": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "POST /login, unterminated quoted parameter": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, comma in a parameter": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, comma after latin-1": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, quoted semicolon": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, blanks around =": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "POST /login, trailing semicolon": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, a comment": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, a comment in the type": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, a space in the type": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, a comma after the type": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, no Content-Type": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, text/plain": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, JSON": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, trailing blanks": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, percent-encoded": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, another field first": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, the first token wins": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, the first token wins (right)": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, encoded name": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, plus and escapes": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, invalid escaped UTF-8": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, invalid UTF-8 body": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "POST /login, token in the query only": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/login?bad=1"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, chunked": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /login, over 1 MiB": {
+  "status": 413,
+  "headers": [
+   [
+    "content-length",
+    "43"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "Maximum request body size 1048576 exceeded."
+ },
+ "POST /login, just 1 MiB": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "POST /api/logout by bearer": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "POST /api/logout by cookie": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "POST /api/logout, same origin": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "POST /api/logout, a body": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "POST /api/logout, no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/logout, forged cookie": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/logout, a foreign Origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "GET /api/logout": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "POST /api/logout-all, no credential": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "POST /api/logout-all, a foreign Origin": {
+  "status": 403,
+  "headers": [
+   [
+    "content-length",
+    "14"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "403: Forbidden"
+ },
+ "GET /api/logout-all": {
+  "status": 405,
+  "headers": [
+   [
+    "allow",
+    "POST"
+   ],
+   [
+    "content-length",
+    "23"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "405: Method Not Allowed"
+ },
+ "logout-all, sockets open": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true, \"generation\": 1}"
+ },
+ "revocation: login": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 1>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "revocation: logout, cookie 0": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "revocation: logout, cookie 1": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "revocation: logout-all by cookie 1": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true, \"generation\": 2}"
+ },
+ "revocation: logout, cookie 1 revoked": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "revocation: logout by bearer": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "revocation: login by query": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 2>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "revocation: logout, cookie 2": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "12"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true}"
+ },
+ "revocation: logout-all, bearer and old cookie": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true, \"generation\": 3}"
+ },
+ "revocation: logout, cookie 2 revoked": {
+  "status": 401,
+  "headers": [
+   [
+    "content-length",
+    "17"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "401: Unauthorized"
+ },
+ "unreadable generation: POST /login": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "unreadable generation: GET /login": {
+  "status": 500,
+  "headers": [
+   [
+    "content-length",
+    "55"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ]
+  ],
+  "body": "500 Internal Server Error\n\nServer got itself in trouble"
+ },
+ "elevations: logout-all": {
+  "status": 200,
+  "headers": [
+   [
+    "content-length",
+    "29"
+   ],
+   [
+    "content-type",
+    "application/json; charset=utf-8"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/"
+   ]
+  ],
+  "body": "{\"ok\": true, \"generation\": 4}"
+ },
+ "trusted proxy: GET /login": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure"
+   ]
+  ],
+  "body": "302: Found"
+ },
+ "trusted proxy: POST /login": {
+  "status": 302,
+  "headers": [
+   [
+    "content-length",
+    "10"
+   ],
+   [
+    "content-type",
+    "text/plain; charset=utf-8"
+   ],
+   [
+    "location",
+    "/"
+   ],
+   [
+    "set-cookie",
+    "mesh_auth=<cookie 0>; HttpOnly; Max-Age=2592000; Path=/; SameSite=Strict; Secure"
+   ]
+  ],
+  "body": "302: Found"
+ }
+}
