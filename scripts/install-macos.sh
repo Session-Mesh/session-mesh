@@ -443,6 +443,7 @@ mac_observe() {
   mac_pty_env_update
   ((MAC_SWITCH_PTY == 0)) || mac_switch_pty
   mac_pair_checks
+  check_standalone_python
   if ((TAILSCALE)); then
     step "Tailscale publication check (before any change)"
     command -v tailscale >/dev/null || refuse "--tailscale requested but tailscale is not installed; nothing was changed"

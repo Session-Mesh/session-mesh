@@ -65,7 +65,6 @@ function testPython(): string {
   }
   throw new Error('no python3 on PATH: set MESH_PYTHON to the absolute path of the test interpreter');
 }
-const TEST_PYTHON = testPython();
 export const DOWNLOAD = 'https://github.com/Session-Mesh/session-mesh/releases/download';
 export const LATEST = 'https://api.github.com/repos/Session-Mesh/session-mesh/releases/latest';
 // shasum: what install.sh uses where sha256sum is missing (macOS).
@@ -186,8 +185,17 @@ export function fixture(extraFakes: Record<string, string> = {}): Fixture {
 // manifestWrong: a native program whose bundle.json hash is not its own.
 // programs: the platforms whose native programs <program>-<platform> the release also publishes,
 // with its code archive session-mesh-<tag>.tar.gz (none by default).
+// noPython: a bundle as scripts/build-bundle.sh builds it now, without bin/mesh-python and
+// runtime/python (pair mode only); without it, a bundle of the releases that still held a CPython.
 export type ReleaseOptions = {program?: (program: string) => string | Buffer; tamper?: string; installerSums?: string; listedWrong?: string;
-  platforms?: string[]; manifestWrong?: string; programs?: string[]};
+  platforms?: string[]; manifestWrong?: string; programs?: string[]; noPython?: boolean};
+// bin/mesh-python of the bundles that held a CPython.
+const MESH_PYTHON_WRAPPER = `#!/usr/bin/env bash
+set -euo pipefail
+MESH_BUNDLE_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+source "$MESH_BUNDLE_ROOT/env.sh"
+exec "$MESH_BUNDLE_ROOT/runtime/python/bin/python3" "$@"
+`;
 // The platforms of the native programs, as the release workflow names them.
 export const PROGRAM_PLATFORMS = ['linux-x86_64', 'linux-aarch64', 'macos-arm64'];
 
@@ -206,11 +214,13 @@ function withoutHostDaemons(script: string): void {
 // The directory of an extracted bundle, as scripts/build-bundle.sh lays it out: the repository's
 // launcher, env.sh and wrappers; app/ with the installer, its scripts, the unit templates, the
 // helper stand-ins, agentmcp.py and a stand-in server.py; the native programs (`program`, by
-// default "<label> <program>"); a Python runtime that answers the installer's dependency check and
-// otherwise runs the test interpreter; bundle.json with the hashes of the native programs.
+// default "<label> <program>"); unless `noPython`, a Python runtime that answers the installer's
+// dependency check and otherwise runs the test interpreter; bundle.json with the hashes of the
+// native programs.
 export function bundleTree(dir: string, label: string, opts: ReleaseOptions = {}): string {
   const app = path.join(dir, 'app');
-  for (const sub of ['app/scripts', 'app/bin', 'bin', 'libexec', 'runtime/python/bin']) fs.mkdirSync(path.join(dir, sub), {recursive: true});
+  const subs = ['app/scripts', 'app/bin', 'bin', 'libexec', ...(!opts.noPython ? ['runtime/python/bin'] : [])];
+  for (const sub of subs) fs.mkdirSync(path.join(dir, sub), {recursive: true});
   fs.copyFileSync(path.join(SOURCE, 'install.sh'), path.join(app, 'install.sh'));
   for (const file of INSTALL_SCRIPTS) fs.copyFileSync(path.join(SOURCE, 'scripts', file), path.join(app, 'scripts', file));
   withoutHostDaemons(path.join(app, 'scripts', 'install-macos.sh'));
@@ -220,9 +230,13 @@ export function bundleTree(dir: string, label: string, opts: ReleaseOptions = {}
   fs.writeFileSync(path.join(app, 'server.py'), `# server of ${label}\n`);
   fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/mesh'), path.join(dir, 'mesh'));
   fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/env.sh'), path.join(dir, 'env.sh'));
-  for (const name of ['mesh-python', 'mesh-ptyhost', 'mesh-web']) fs.copyFileSync(path.join(SOURCE, 'scripts/bundle', name), path.join(dir, 'bin', name));
-  fs.writeFileSync(path.join(dir, 'runtime/python/bin/python3'),
-    `#!/bin/bash\n[[ $* == "-c import aiohttp, cryptography" ]] && exit 0\nexec '${TEST_PYTHON}' "$@"\n`);
+  for (const name of ['mesh-ptyhost', 'mesh-web']) fs.copyFileSync(path.join(SOURCE, 'scripts/bundle', name), path.join(dir, 'bin', name));
+  if (!opts.noPython) {
+    fs.writeFileSync(path.join(dir, 'bin/mesh-python'), MESH_PYTHON_WRAPPER);
+    fs.appendFileSync(path.join(dir, 'env.sh'), 'export MESH_PYTHON="$MESH_BUNDLE_ROOT/bin/mesh-python"\n');
+    fs.writeFileSync(path.join(dir, 'runtime/python/bin/python3'),
+      `#!/bin/bash\n[[ $* == "-c import aiohttp, cryptography" ]] && exit 0\nexec '${testPython()}' "$@"\n`);
+  }
   const native: Record<string, string> = {};
   for (const program of PROGRAMS) {
     const data = Buffer.from(opts.program ? opts.program(program) : `${label} ${program}`);
@@ -230,7 +244,7 @@ export function bundleTree(dir: string, label: string, opts: ReleaseOptions = {}
     native[NATIVE[program]] = opts.manifestWrong === program ? sha('other') : sha(data);
   }
   fs.writeFileSync(path.join(dir, 'bundle.json'), JSON.stringify({kind: 'mesh-binary-bundle', version: 1, native}, null, 2) + '\n');
-  for (const sub of ['.', 'bin', 'libexec', 'runtime/python/bin']) {
+  for (const sub of ['.', 'bin', 'libexec', ...(!opts.noPython ? ['runtime/python/bin'] : [])]) {
     for (const entry of fs.readdirSync(path.join(dir, sub), {withFileTypes: true})) if (entry.isFile()) fs.chmodSync(path.join(dir, sub, entry.name), 0o755);
   }
   fs.chmodSync(path.join(dir, 'env.sh'), 0o644);
