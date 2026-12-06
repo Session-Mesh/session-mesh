@@ -810,6 +810,28 @@ let test_event_detail () =
     && E.command_of_args [ "copilot"; "agentStop" ] = E.Copilot "agentStop"
     && E.command_of_args [] = E.Unknown)
 
+(* The Copilot hook helper: an error that is not recoverable is reported, a recoverable one (or one
+   that does not say) is not; a conversation that is not a UUID is left out of the event. *)
+let test_event_copilot () =
+  let sid = "11111111-2222-4333-8444-555555555555" in
+  let kind recoverable =
+    Option.map
+      (fun e -> E.kind_to_wire e.E.kind)
+      (E.copilot ~hook:"errorOccurred"
+         (Some (`Assoc [ ("recoverable", recoverable); ("sessionId", `String sid) ]))
+         ~at:1.)
+  in
+  Alcotest.(check (list (option string)))
+    "errors" [ None; Some "error"; None ]
+    [ kind (`Bool true); kind (`Bool false); kind `Null ];
+  let session id =
+    match E.copilot ~hook:"agentStop" (Some (`Assoc [ ("sessionId", `String id) ])) ~at:1. with
+    | Some e -> List.assoc_opt "session" (E.Detail.fields e.E.detail)
+    | None -> Alcotest.fail "agentStop is an event"
+  in
+  Alcotest.(check (option string)) "a UUID" (Some sid) (session sid);
+  Alcotest.(check (option string)) "not a UUID" None (session "not-a-uuid-but-long-enough")
+
 let test_event_decode () =
   let valid = {|{"a":1}|} in
   let some t = Event_cli.decode_hook t <> None in
@@ -892,6 +914,7 @@ let () =
           Alcotest.test_case "main agent events" `Quick test_event_main_agent;
           Alcotest.test_case "total budget" `Quick test_event_budget;
           Alcotest.test_case "detail" `Quick test_event_detail;
+          Alcotest.test_case "copilot" `Quick test_event_copilot;
           Alcotest.test_case "decoding" `Quick test_event_decode;
         ] );
     ]
