@@ -37,7 +37,8 @@ describe('document mode "request"', () => {
     const exact = await readBounded(new Response(stream([3, 4])), 7);
     assert.equal(exact.byteLength, 7);
     await assert.rejects(readBounded(new Response(stream([4, 4])), 7));
-    await assert.rejects(readBounded(new Response('12345678', {headers: {'Content-Length': '8'}}), 7));
+    // A declared length over the bound is refused on the header alone: the body itself is under the bound.
+    await assert.rejects(readBounded(new Response(stream([3]), {headers: {'Content-Length': '8'}}), 7));
     assert.equal(DOCUMENT_MAX_BYTES, 4 * 1024 * 1024);
   });
 

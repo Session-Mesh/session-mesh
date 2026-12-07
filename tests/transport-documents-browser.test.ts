@@ -213,6 +213,7 @@ describe('document mode "unsupported"', {skip}, () => {
       await frameShows(page, '/static/board.html?');
       await page.evaluate(() => openDemoScene('alpha', true));
       await reachedMatching(/^\/demo-scene\/alpha\/3\?created=1234/, from);
+      await frameShows(page, '/demo-scene/alpha/3?created=1234');
       assert.equal(await page.locator('.transport-unsupported').count(), 0);
       await context.close();
     });
@@ -658,6 +659,28 @@ describe('document mode "request"', {skip}, () => {
       const frame = (await element.asElement()!.contentFrame())!;
       await frame.getByRole('heading', {name: 'Mutations'}).waitFor();
       page.on('framenavigated', navigated => { if (navigated !== page.mainFrame()) navigations.push(navigated.url()); });
+      // The control of the navigation log: a frame like the fixtures below, added to the page, logs nothing;
+      // a click on a live link in it logs its navigation. Neither loads anything from the page's origin.
+      await page.evaluate(() => {
+        const control = document.createElement('iframe');
+        control.id = 'navigation-control';
+        control.setAttribute('sandbox', '');
+        control.style.cssText = 'position:fixed;top:0;left:0;width:300px;height:100px;z-index:99999;background:white';
+        control.srcdoc = '<a href="about:blank#navigation-control">live link</a>';
+        document.body.append(control);
+      });
+      const control = (await (await page.$('#navigation-control'))!.contentFrame())!;
+      await control.waitForLoadState();
+      await page.waitForTimeout(300);
+      assert.deepEqual(navigations, [], 'a frame the test adds is not a navigation');
+      await control.getByText('live link', {exact: true}).click();
+      const controlDeadline = Date.now() + 10_000;
+      while (!navigations.some(url => url.endsWith('#navigation-control'))) {
+        assert.ok(Date.now() < controlDeadline, `the control's navigation was never logged (${navigations})`);
+        await page.waitForTimeout(50);
+      }
+      await page.evaluate(() => document.getElementById('navigation-control')!.remove());
+      navigations.length = 0;
       assert.deepEqual(await frame.evaluate(LIVE_URLS), [], 'no live URL in the pane\'s frame');
       // Clicks each text of `texts`, which must be shown, and of `maybe` when shown, with each modifier.
       const clickAll = async (target: typeof frame, texts: string[], maybe: string[] = []) => {
