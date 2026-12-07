@@ -756,6 +756,48 @@ describe('document mode "request"', {skip}, () => {
       assert.deepEqual(errors, []);
       await context.close();
     });
+
+  // readDocument itself, in the page: a text file's leading newline is kept (the parser drops the one right after
+  // <pre>), and a link or resource the sanitizer removed, which the allowlist never sees, is said in the frame.
+  test('a text file keeps its leading newline; what the sanitizer removed is said in the frame', {timeout: 60_000}, async () => {
+    const context = await browser.newContext({...LAYOUTS[0].options, locale: BROWSER_LOCALE});
+    const page = await context.newPage();
+    await page.addInitScript(`globalThis.transportTestOptions = () => {\n${REQUEST_ROUTES} };`);
+    await page.goto(origin);
+    assert.equal(await page.evaluate(() => startOutcome), 'started');
+    const shown = await page.evaluate(async () => {
+      const documents = (globalThis as unknown as {MeshPaneActions: {transportDocuments: {readDocument(request: (input: string) => Promise<Response>,
+        source: unknown, texts: {omitted: string}, doc: Document): Promise<{ok: boolean; srcdoc?: string}>}}}).MeshPaneActions.transportDocuments;
+      const read = async (body: string, ext: string) => {
+        const result = await documents.readDocument(async () => new Response(body), {kind: 'file', url: '/view/c/f' + ext, ext, inert: false, source: false},
+          {omitted: 'OMITTED'}, document);
+        const doc = new DOMParser().parseFromString(result.srcdoc ?? '', 'text/html');
+        return {pre: doc.querySelector('pre')?.textContent ?? null, notice: doc.querySelector('[role="note"]')?.textContent ?? null,
+          text: doc.body.textContent};
+      };
+      return {
+        leading: await read('\nhello', '.txt'), twice: await read('\n\nhello', '.txt'), plain: await read('hello', '.txt'),
+        stylesheet: await read('<!doctype html><html><head><link rel="stylesheet" href="theme.css"></head><body><p>styled</p></body></html>', '.html'),
+        frame: await read('<p>framed</p><iframe src="inner.html"></iframe>', '.html'),
+        markdown: await read('# Title\n\n<link rel="stylesheet" href="theme.css">\n\ntext\n', '.md'),
+        clean: await read('<p>nothing to drop</p>', '.html'),
+        page: await read('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+          + '<title>t</title><base target="_self"></head><body><p>a whole page</p></body></html>', '.html'),
+        refresh: await read('<!doctype html><html><head><meta http-equiv="refresh" content="0;url=next.html"></head><body><p>r</p></body></html>', '.html'),
+      };
+    });
+    assert.equal(shown.leading.pre, '\nhello');
+    assert.equal(shown.twice.pre, '\n\nhello');
+    assert.equal(shown.plain.pre, 'hello');
+    assert.equal(shown.stylesheet.notice, 'OMITTED', 'a style sheet link the sanitizer removed');
+    assert.equal(shown.frame.notice, 'OMITTED', 'a frame the sanitizer removed');
+    assert.equal(shown.markdown.notice, 'OMITTED', 'raw HTML in Markdown');
+    assert.equal(shown.clean.notice, null, 'nothing dropped, no notice');
+    assert.equal(shown.page.notice, null, 'a page\'s charset, viewport, title and base target load nothing');
+    assert.equal(shown.refresh.notice, 'OMITTED', 'a refresh navigates');
+    assert.match(shown.clean.text, /nothing to drop/);
+    await context.close();
+  });
 });
 
 describe('document mode "same-origin"', {skip}, () => {
