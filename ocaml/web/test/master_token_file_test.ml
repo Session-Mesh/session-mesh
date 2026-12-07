@@ -82,6 +82,16 @@ let test_two_starts () =
   Alcotest.(check string) "a second start keeps the token" first
     (read (Filename.concat conf "token"))
 
+let test_conf_is_file () =
+  let conf = Filename.concat (scratch ()) "not-a-directory" in
+  Out_channel.with_open_bin conf (fun oc -> output_string oc "kept");
+  (match Master_token_file.ensure ~warn:no_warning conf with
+  | Ok () -> Alcotest.fail "expected an error for a file as configuration directory"
+  | Error message ->
+      Alcotest.(check bool) "error names token path" true
+        (String.starts_with ~prefix:(Filename.concat conf "token") message));
+  Alcotest.(check string) "file kept" "kept" (read conf)
+
 (* A random source that cannot be opened or read, or ends early, on the
    token's 24 bytes or on the temporary name's 6: an Error naming the cause,
    no exception, and nothing written. *)
@@ -117,6 +127,7 @@ let () =
             test_kept_and_tightened;
           Alcotest.test_case "dangling link left alone" `Quick test_dangling_link;
           Alcotest.test_case "second start" `Quick test_two_starts;
+          Alcotest.test_case "configuration is a file" `Quick test_conf_is_file;
           Alcotest.test_case "random source failure" `Quick test_random_failure;
         ] );
     ]
