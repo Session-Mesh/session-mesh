@@ -169,6 +169,9 @@ declare function renameSession(id: string, el: Element): void;
 declare function loadHistory(fresh?: boolean): Promise<void>;
 declare function histTitle(d: unknown): string;
 declare const hist: {by: Map<string, unknown>};
+declare function pinnedSessions(): {agent: string; id: string}[];
+declare const inventoryPoller: unknown;
+declare const pageSignals: unknown;
 declare const store: {get(key: string, fallback: unknown): unknown};
 declare const MeshTestLinks: {linkText(t: unknown, text: string): DocumentFragment};
 declare function t(key: string): string;
@@ -378,6 +381,22 @@ describe('transport adapter requests', {skip}, () => {
         assert.deepEqual(errors, []);
         await page.context().close();
       }
+      // Gone at the dictation's first request, before request() returned: start() rejects, and neither the
+      // listing's poller nor the page-signal watchers start on the disposed page.
+      {
+        const {page, errors} = await open(layout, `return {routes, unavailableOnRequest: '/api/transcribe/config'};`);
+        assert.equal(await page.evaluate(() => startOutcome), 'TransportUnavailableError');
+        await page.locator('#transport-unavailable').waitFor();
+        assert.deepEqual(await page.evaluate(() => testTransport.events),
+          ['subscribe', 'open', 'opened', 'unavailable', 'unsubscribe', 'dispose', 'refused /api/transcribe/config']);
+        await page.waitForTimeout(500);
+        assert.deepEqual(await page.evaluate(() => [inventoryPoller, pageSignals]), [null, null]);
+        // What had started before (the page's configuration) was aborted by the disposal; no listing was asked.
+        const sent = await requests(page);
+        assert.ok(sent.every(request => request.outcome === 'aborted' && !request.path.startsWith('/api/sessions')), JSON.stringify(sent));
+        assert.deepEqual(errors, []);
+        await page.context().close();
+      }
       // Gone while the first listing is held: start() rejects instead of resolving.
       {
         const {page, errors} = await open(layout, `routes['/api/sessions'] = () => new Promise(() => {});\nreturn {routes};`);
@@ -524,6 +543,10 @@ return {routes, documents: 'unsupported'};`);
       assert.equal(await page.evaluate(() => startOutcome), 'started');
       await page.waitForFunction(() => find('zqsessb')?.label === 'ZQLABELB');
       // The pin stored with a label is rewritten as soon as the list has read it.
+      assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')), JSON.stringify([{agent: 'claude', id: 'legacyconv-0001'}]));
+      // A pin stored with a label later (by another page using the same storagePrefix) is rewritten at the next read.
+      await page.evaluate(() => localStorage.setItem('adapter.pinnedSessions', JSON.stringify([{agent: 'claude', id: 'legacyconv-0001', label: 'ZQLEGACY', guessed: true}])));
+      assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: 'legacyconv-0001'}]);
       assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')), JSON.stringify([{agent: 'claude', id: 'legacyconv-0001'}]));
       // The account is shown with its colour, the folder can be folded, two sessions and a document are opened.
       await page.locator('.account-badge', {hasText: 'zqacctname'}).first().waitFor({state: 'attached'});

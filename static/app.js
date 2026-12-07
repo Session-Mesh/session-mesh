@@ -4610,7 +4610,6 @@ function validPin(p) {
 }
 // The guessed marks of the pins made in this page, under another adapter ("agent:id").
 const pinsGuessed = new Set();
-let pinsRewritten = false;
 // What a live session may be pinned as, or null: {agent, id, guessed} (guessed: the id comes from the folder's history).
 function pinIdentity(s) {
   const a = s?.agent, id = a?.session_id;
@@ -4627,11 +4626,10 @@ function pinnedSessions() {
   // Locally, a pin stored as {agent, id} (by another adapter started with the same storagePrefix) shows its id.
   if (persistsInBrowser()) return pins.map(p => p.label === undefined ? { ...p, label: p.id } : p);
   const bare = pins.map(p => ({ agent: p.agent, id: p.id }));
-  // Pins stored with more than their identity (a label, a mark) are rewritten without it at the first read.
-  if (!pinsRewritten) {
-    pinsRewritten = true;
-    if (JSON.stringify(bare) !== JSON.stringify(value)) try { localStorage.setItem(pinsKey(), JSON.stringify(bare)); } catch {}
-  }
+  // Pins stored with more than their identity (a label, a mark) are rewritten without it at the read that finds
+  // them, the first one or a later one (another page using the same storagePrefix may store them at any time);
+  // a read that finds only bare pins writes nothing.
+  if (JSON.stringify(bare) !== JSON.stringify(value)) try { localStorage.setItem(pinsKey(), JSON.stringify(bare)); } catch {}
   return bare;
 }
 // The label a pin is shown with: the stored one locally; under another adapter, the live session's or
@@ -6362,6 +6360,8 @@ function validateInventorySnapshot(next) {
 function startInventory(context, cacheResume = false) {
   inventoryPoller?.stop();
   pageSignals?.dispose();
+  // A stopped page polls nothing and watches no page signal.
+  if (meshStopped) return Promise.resolve();
   const epoch = meshPageEpoch;
   let shortRecoveryDeadline = cacheResume;
   const current = () => localMeshEffectsAllowed() && meshContext === context && epoch === meshPageEpoch;
@@ -10730,6 +10730,9 @@ async function startMesh(context) {
   document.documentElement.style.setProperty("--side", `${store.get("side", 320)}px`);
   initializeLocalInputTab();
   startDictation();
+  // An adapter may report itself unavailable from the dictation's first request: the page is disposed, and
+  // nothing below (listeners, the listing's poller) may start on it.
+  if (meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
   sessionRequestTab = sessionRequestTabNonce();
   if (capabilities.push && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   navigator.serviceWorker?.addEventListener("message", handleLocalServiceWorkerMessage);
