@@ -15,6 +15,11 @@ let urandom n =
 
 let describe path error = Printf.sprintf "%s: %s" path (Unix.error_message error)
 
+(* [random] reads /dev/urandom by default: an open or read failure, or a short
+   read, becomes an [Error] rather than an exception out of [ensure] *)
+let cannot_create message = Error ("cannot create the token: " ^ message)
+let short_random = "the random source ended before enough bytes"
+
 (* pathlib's mkdir(mode=0o700, parents=True, exist_ok=True): the parents at
    the default mode, the last directory at 0700 *)
 let rec make_directory ?(mode = 0o777) directory =
@@ -57,6 +62,8 @@ let rec create_temporary ~random path attempts =
 let atomic_create ~random path text =
   match create_temporary ~random path 16 with
   | exception Unix.Unix_error (error, _, _) -> Error (describe path error)
+  | exception Sys_error message -> cannot_create message
+  | exception End_of_file -> cannot_create short_random
   | temporary, fd ->
       Fun.protect
         ~finally:(fun () ->
@@ -83,7 +90,11 @@ let ensure ?(random = urandom) ~warn conf_dir =
   | () -> (
       let created =
         if lexists path then Ok ()
-        else atomic_create ~random path (token_urlsafe (random 24) ^ "\n")
+        else
+          match token_urlsafe (random 24) with
+          | exception Sys_error message -> cannot_create message
+          | exception End_of_file -> cannot_create short_random
+          | token -> atomic_create ~random path (token ^ "\n")
       in
       match created with
       | Error _ as e -> e
