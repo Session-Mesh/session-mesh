@@ -260,8 +260,10 @@ pair_switch_failed() {
   ((PAIR_TARGET != PAIR_NOW)) || return 0
   wanted=$(pair_mode_name "$PAIR_TARGET") before=$(pair_mode_name "$PAIR_NOW")
   if ((NO_PYTHON && PAIR_NOW == 0)); then
-    # No Python server to go back to: the caller goes back to the installation this run replaced.
+    # No Python server to go back to: the caller goes back to the installation this run replaced,
+    # when there is one, else refuses with PAIR_NOT_KEPT (no_go_back).
     warn "$wanted did not answer on 127.0.0.1:$PORT, and ${RUN_ROOT:-this installation} has no Python server for $before (logs: journalctl --user -u $FRONT_UNIT)"
+    PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT, ${RUN_ROOT:-this installation} has no Python server for $before, and there is no earlier installation to go back to (logs: journalctl --user -u $FRONT_UNIT)"
     systemctl --user stop "$FRONT_UNIT" || true
     PAIR_TARGET=0 PAIR_DEFAULT=0 PAIR_MIGRATE=0
     pair_remove_units
