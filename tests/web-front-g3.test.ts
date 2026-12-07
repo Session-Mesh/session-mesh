@@ -12,9 +12,8 @@
 // need no oracle are plain assertions: large files streamed, a fresh nonce per Markdown page, the TypeScript editor,
 // Codeview's subresources, keeps_scroll. mesh-web's deliberate deviations are asserted literally: a NUL in the path
 // is a 400 (server.py: 403), and the session-opened documents table is read again before each description (server.py
-// reads it at start). A symbolic link loop is recorded but not compared (NOT_COMPARED). MESH_WRITE_VECTORS=1
-// rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records server.py's answers while
-// it exists).
+// reads it at start). MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts
+// (MESH_HARNESS_BACKEND=python records server.py's answers while it exists).
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import crypto from 'node:crypto';
@@ -114,10 +113,6 @@ function checkoutTime(name: string, value: string): string {
   return value;
 }
 
-/** Recorded, not compared: mesh-web answers a symbolic link loop with a 500 where server.py answers 404 (an open
- * difference, not a deliberate deviation). */
-const NOT_COMPARED = new Set(['view: link loop', 'view page: link loop']);
-
 /** The recorded answers of the whole file: each test checks (or, with MESH_WRITE_VECTORS=1, records) its own. */
 const ANSWERS: Record<string, unknown> = WRITE ? {} : JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
 after(() => { if (WRITE) fs.writeFileSync(GOLDEN, `${JSON.stringify(ANSWERS, null, 1)}\n`); });
@@ -166,7 +161,6 @@ class Recorded {
     this.seen.add(label);
     const hidden = this.hide(answer);
     if (WRITE) ANSWERS[label] = hidden;
-    else if (NOT_COMPARED.has(label)) return;
     else if (!isDeepStrictEqual(hidden, ANSWERS[label]))
       this.failures.push(`${label}:\n  recorded ${JSON.stringify(ANSWERS[label]).slice(0, 900)}\n  mesh-web ${JSON.stringify(hidden).slice(0, 900)}`);
   }
