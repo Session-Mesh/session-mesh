@@ -242,12 +242,12 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(isRunning(fx, FRONT));
   });
 
-  test('a first install of a bundle without a Python whose mesh-web does not answer fails, with no standalone fallback', () => {
+  test('a first install of a bundle without a Python whose mesh-web does not answer is refused, with no standalone fallback', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0', {noPython: true});
     const first = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_FRONT_DOWN: '1'});
-    assert.notEqual(first.status, 0);
-    assert.match(first.output, /has no Python server for standalone mode/);
+    assert.equal(first.status, 1, first.output);
+    assert.match(first.stderr, /installer: pair mode \(mesh-web\) was not kept: it did not answer on 127\.0\.0\.1:\d+, \S+ has no Python server for standalone mode \(server\.py alone\), and there is no earlier installation to go back to \(logs: journalctl --user -u /);
     assert.ok(!isRunning(fx, WEB) && !isRunning(fx, FRONT) && !present(fx, FRONT));
   });
 

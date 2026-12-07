@@ -409,6 +409,18 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.deepEqual(jobs(disable.calls), []);
   });
 
+  test('a first install of a release whose bundle has no Python and whose mesh-web does not answer is refused: nothing to go back to', () => {
+    const fx = releaseFixture({...FAKES, curl: `if [[ -n \${FAKE_WEB_DOWN:-} && $* == *127.0.0.1* ]]; then exit 7; fi\n${RELEASE_CURL}`});
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+    publish(fx, 'v1.0.0', {noPython: true});
+    const agents = path.join(fx.home, 'Library/LaunchAgents');
+    const first = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_WEB_DOWN: '1'});
+    assert.equal(first.status, 1, first.output);
+    assert.match(first.stderr, /installer: pair mode \(mesh-web\) was not kept: it did not answer on 127\.0\.0\.1:\d+, \S+ has no Python server for standalone mode \(server\.py alone\), and there is no earlier installation to go back to \(logs: /);
+    assert.ok(!fs.existsSync(path.join(agents, `${FRONT}.plist`)) && !fs.existsSync(path.join(agents, `${BACKEND}.plist`)));
+  });
+
   test('a release install in pair mode: --upgrade and --rollback reload the pair from current/', () => {
     const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
