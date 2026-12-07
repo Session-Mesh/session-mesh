@@ -560,7 +560,9 @@ rollback to a release without `mesh-web` is refused until `--pair disable` has b
 `--pair disable` runs `server.py` alone for that run only. It may be combined with the options
 of an install, and with `--upgrade` on a standalone install (`install.sh --upgrade --pair disable`
 upgrades and keeps `server.py` alone; in pair mode, switch with `--pair disable` first, then
-upgrade), not with `--rollback` or `--restart-pty`. The next run without `--pair`, an
+upgrade), not with `--rollback` or `--restart-pty`. From a release older than this one, the
+installed installer runs the first stage of `--upgrade` and refuses `--pair` with it: upgrade first
+(which moves the install to pair mode), then run `--pair disable`. The next run without `--pair`, an
 upgrade included, moves the install to pair mode again. Standalone mode, and with it
 `--pair disable`, goes away with `server.py`.
 
