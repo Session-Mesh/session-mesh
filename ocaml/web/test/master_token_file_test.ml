@@ -82,6 +82,30 @@ let test_two_starts () =
   Alcotest.(check string) "a second start keeps the token" first
     (read (Filename.concat conf "token"))
 
+(* A random source that cannot be opened or read, or ends early, on the
+   token's 24 bytes or on the temporary name's 6: an Error naming the cause,
+   no exception, and nothing written. *)
+let test_random_failure () =
+  let failing = [
+    ("cannot be read", Sys_error "/dev/urandom: Permission denied", "/dev/urandom: Permission denied");
+    ("ends early", End_of_file, "the random source ended before enough bytes");
+  ] in
+  List.iter
+    (fun (label, failure, cause) ->
+      List.iter
+        (fun failing_size ->
+          let conf = scratch () in
+          let random n = if n = failing_size then raise failure else String.make n 'a' in
+          match Master_token_file.ensure ~random ~warn:no_warning conf with
+          | Ok () -> Alcotest.failf "%s (%d bytes): Ok" label failing_size
+          | Error message ->
+              Alcotest.(check string)
+                (Printf.sprintf "%s (%d bytes)" label failing_size)
+                ("cannot create the token: " ^ cause) message;
+              Alcotest.(check (list string)) "nothing written" [] (Array.to_list (Sys.readdir conf)))
+        [ 24; 6 ])
+    failing
+
 let () =
   Alcotest.run "master_token_file"
     [
@@ -93,5 +117,6 @@ let () =
             test_kept_and_tightened;
           Alcotest.test_case "dangling link left alone" `Quick test_dangling_link;
           Alcotest.test_case "second start" `Quick test_two_starts;
+          Alcotest.test_case "random source failure" `Quick test_random_failure;
         ] );
     ]
