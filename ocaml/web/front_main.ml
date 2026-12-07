@@ -758,16 +758,24 @@ let run ?(extra_native : extra_native option)
           max_unproven_per_peer = 32;
         }
       in
-      (* SIGTERM: close every terminal socket with 1012, as close_sockets does,
-         then stop. The request is kept (a broadcast nobody awaits yet is
-         lost): a SIGTERM during the start below still stops the server. *)
+      (* SIGTERM or SIGINT: close every terminal socket with 1012, as
+         close_sockets does, then stop. The request is kept (a broadcast nobody
+         awaits yet is lost): a signal during the start below still stops the
+         server. A further signal while it stops changes nothing, so the stop
+         is not cut short: the dictation worker is still stopped (killed if it
+         does not exit within its bound) and reaped, and its private socket
+         directory removed. Under the default disposition, a SIGINT during the
+         stop ended the process with the worker left running. *)
       let stopping = Eio.Condition.create () in
       let stop_requested = Atomic.make false in
-      Sys.set_signal Sys.sigterm
-        (Sys.Signal_handle
-           (fun _ ->
-             Atomic.set stop_requested true;
-             Eio.Condition.broadcast stopping));
+      let request_stop =
+        Sys.Signal_handle
+          (fun _ ->
+            Atomic.set stop_requested true;
+            Eio.Condition.broadcast stopping)
+      in
+      Sys.set_signal Sys.sigterm request_stop;
+      Sys.set_signal Sys.sigint request_stop;
       (* the last step before serving: every approved request scheduled. A
          failure of any step above exited before it, leaving them approved. *)
       Option.iter (fun (o : owned) -> o.start ()) owned;
