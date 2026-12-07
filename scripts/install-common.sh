@@ -88,7 +88,13 @@ FRONT=''
 # same port, configuration directory and data. When the pair cannot run there, pair_default_off
 # installs or keeps standalone mode instead, with a warning. PAIR_FELL_BACK=1 once such a pair did
 # not answer and standalone mode runs instead.
-PAIR_DEFAULT=0 PAIR_MIGRATE=0 PAIR_FELL_BACK=0
+# PAIR_NOT_KEPT: the refusal that ends a run whose default pair, and standalone mode after it, did
+# not answer, when there is no earlier installation to go back to (no_go_back).
+PAIR_DEFAULT=0 PAIR_MIGRATE=0 PAIR_FELL_BACK=0 PAIR_NOT_KEPT=''
+no_go_back() {
+  [[ -z $PAIR_NOT_KEPT ]] || refuse "$PAIR_NOT_KEPT"
+  exit 1
+}
 pair_default_off() {
   if ((PAIR_MIGRATE)); then
     warn "$1: this install keeps standalone mode (server.py alone) instead of moving to pair mode; once that is fixed, switch with: ${INSTALL_COMMAND_HINT:-./install.sh} --pair enable"

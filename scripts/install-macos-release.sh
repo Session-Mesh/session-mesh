@@ -167,11 +167,11 @@ mac_restore_web_plist() {
 # it replaced, or the web job of a git checkout (its plist restored).
 mac_start_failed() {
   local before=$OLD_TAG
-  [[ -n $MESH_RELEASE_TAG ]] || exit 1
+  [[ -n $MESH_RELEASE_TAG ]] || no_go_back
   if [[ -n $OLD_TAG ]]; then
-    [[ $OLD_TAG != "$MESH_RELEASE_TAG" ]] || exit 1
+    [[ $OLD_TAG != "$MESH_RELEASE_TAG" ]] || no_go_back
   else
-    [[ -n $WEB_PLIST_BEFORE ]] || exit 1
+    [[ -n $WEB_PLIST_BEFORE ]] || no_go_back
     before="the installation it replaced ($WEB_PLIST as it was)"
   fi
   warn "the web server does not answer with $MESH_RELEASE_TAG: going back to $before"

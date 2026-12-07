@@ -351,7 +351,7 @@ if ! restart_web; then
   if ((PAIR_FELL_BACK == 0)); then
     if can_go_back; then roll_back_web "${MESH_RELEASE_TAG:-${RUN_ROOT:-$HERE}}"; fi
     systemctl --user status "$UNIT" --no-pager
-    exit 1
+    no_go_back
   fi
 fi
 echo "running on 127.0.0.1:$PORT"

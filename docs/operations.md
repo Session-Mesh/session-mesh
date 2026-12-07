@@ -552,7 +552,8 @@ mode instead, with a warning that names the reason, when pair mode cannot run th
 environment (on a source install; a release install refuses such a drop-in before any change, as
 it always did), boot-time daemons on macOS (`--at-boot`), a socket path over macOS's 103-byte
 limit, or a pair that does not answer (the standalone server is then started again; when it does
-not answer either, the installer goes back to the installation it replaced). `--rollback` and
+not answer either, the installer goes back to the installation it replaced, and with none to go
+back to, a first install or a source rerun, the run is refused and the pair is not kept). `--rollback` and
 `--uninstall` keep the mode they find: after an upgrade that moved the install to the pair, a
 rollback to a release without `mesh-web` is refused until `--pair disable` has been run.
 
