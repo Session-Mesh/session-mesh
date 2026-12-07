@@ -108,6 +108,13 @@ case "$1 $2" in
     printf '%s\\n' "LoadState=$load" "ActiveState=$a" "SubState=$s" "FragmentPath=$fragment" "DropInPaths=$drop" NeedDaemonReload=no ;;
   "--user start"|"--user restart") touch "$FAKE_STATE/$3" ;;
   "--user stop") rm -f "$FAKE_STATE/$3" ;;
+  "--user status")
+    # as systemctl does: status 3 when a unit named is not running; with FAKE_WEB_DOWN the web
+    # server never comes up, so its units are not running either
+    [[ -z \${FAKE_WEB_DOWN:-} ]] || exit 3
+    for unit in "\${@:3}"; do
+      [[ $unit == -* || -f $FAKE_STATE/$unit ]] || exit 3
+    done ;;
 esac
 exit 0`;
 // gh attestation verify FILE ...: fails when FAKE_GH_FAIL names FILE's basename (or is "all");
