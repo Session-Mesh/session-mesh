@@ -141,7 +141,7 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   const openGate = options.openHeld ? new Promise<void>(resolve => { releaseOpen = resolve; }) : null;
   const capabilities = {documents: options.documents ?? 'unsupported', push: options.push ?? false};
   const terminals: TestTerminal[] = [];
-  const silencers: (() => void)[] = [];   // close a channel without an event (dispose)
+  const silencers: (() => void)[] = [];   // close a channel with its "disposed" event (dispose)
 
   // A channel: one event at a time, never during openTerminal; closed fires once, and never after dispose().
   function openTerminal(spec: TerminalOpen, events: TerminalEvents): TerminalChannel {
@@ -183,10 +183,13 @@ export function createTestTransport(options: TestTransportOptions = {}) {
       close(reason = 'closed', code = reason === 'restarting' ? 1012 : 1006) { finish(reason, code); },
     };
     terminals.push(terminal);
-    silencers.push(() => { if (phase !== 'closed') { phase = 'closed'; given.push('disposed'); } });
+    silencers.push(() => finish('disposed', 1000));
     // A transport that is not open gives a channel that closes without opening.
     if (state !== 'open') queueMicrotask(() => finish('unavailable', 1006));
-    else if (options.onTerminal) queueMicrotask(() => options.onTerminal!(terminal));
+    // Skipped when the transport or the channel closed before the microtask ran (dispose() in the same turn).
+    else if (options.onTerminal) queueMicrotask(() => {
+      if (state === 'open' && phase === 'connecting') options.onTerminal!(terminal);
+    });
     return channel;
   }
 
@@ -274,8 +277,8 @@ export function createTestTransport(options: TestTransportOptions = {}) {
       events.push('dispose');
       state = 'disposed';
       for (const cancel of [...pending]) cancel(new (contract().TransportUnavailableError)());
-      // Closed without an event: none fires once dispose() has returned.
-      for (const silence of silencers) silence();
+      // Each open channel closes with its one "disposed" event before dispose() returns; none fires after.
+      for (const silence of silencers) try { silence(); } catch (error) { console.error('test transport: closed', error); }
     },
   };
 

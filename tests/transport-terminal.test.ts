@@ -7,7 +7,8 @@
 // text and binary frames, interleaved, reach the UI in order; `bound`, `g` and `s`; v1 and v2 input
 // acknowledgment round trips; a send that throws leaves the input uncertain and nothing is resent after the
 // reconnection; "restarting" and a channel that never opened; reconnection with a backoff through the same
-// adapter; "unavailable" stops the retries, before or after onUnavailable; dispose() closes without an event.
+// adapter; "unavailable" stops the retries, before or after onUnavailable, and every later attachment;
+// dispose() closes each channel with one "disposed" event before it returns.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -90,7 +91,8 @@ function harness(capabilities: string[] = []) {
   };
   const binary = (terminal: TestTerminal) => terminal.sent.filter(frame => typeof frame !== 'string') as number[][];
   const text = (terminal: TestTerminal) => terminal.sent.filter(frame => typeof frame === 'string').map(frame => JSON.parse(frame as string));
-  return {adapter, context, pane, timers, output, states, attach, accept, last, binary, text, runDelay, delays,
+  const runFrames = () => frames.splice(0).forEach(callback => callback());
+  return {adapter, context, pane, timers, output, states, attach, accept, last, binary, text, runDelay, delays, runFrames,
     restarts: () => restarts, refreshes: () => refreshes};
 }
 
@@ -290,23 +292,63 @@ test('unavailable stops the retries, whether the channel or onUnavailable comes 
   }
 });
 
-test('dispose() closes the channels without an event', async () => {
+// A channel closed as "unavailable" stops every new attachment at once, before onUnavailable has fired: a v2
+// actor halted by that close neither reconnects by itself nor through a later attach.
+test('after an unavailable close, no attachment starts even before onUnavailable', async () => {
+  const f = harness(['acknowledged_input_v2']);
+  let heard = 0;
+  f.adapter.transport.onUnavailable(() => { heard++; });
+  await f.attach();
+  const terminal = f.last();
+  f.accept(terminal);   // opened, and no input capability yet
+  terminal.close('unavailable');
+  await flush();
+  assert.equal(heard, 0, 'the adapter has not reported itself unavailable yet');
+  assert.equal(f.pane.inputAck.state, 'halted');
+  assert.equal(f.pane.reconnectHaltedInput(), false, 'the halted actor does not reconnect');
+  f.pane.attach('alpha');
+  f.runFrames();
+  await flush();
+  for (const [id, timer] of [...f.timers]) { f.timers.delete(id); timer.callback(); }
+  await flush();
+  assert.equal(f.adapter.terminals.length, 1, 'no channel is opened after the transport is gone');
+});
+
+test('dispose() closes each channel with one "disposed" event before it returns', async () => {
   const f = harness();
   await f.attach();
   const terminal = f.last();
   f.accept(terminal);
-  const states = f.states.length, refreshes = f.refreshes();
+  const refreshes = f.refreshes();
   f.adapter.transport.dispose();
-  await flush();
+  // Delivered before dispose() returned, once.
   assert.equal(terminal.state, 'closed');
-  assert.deepEqual(terminal.given.slice(-1), ['disposed']);
-  assert.equal(f.states.length, states);
+  assert.deepEqual(terminal.given.filter(entry => entry.startsWith('closed')), ['closed disposed']);
+  await flush();
+  assert.deepEqual(terminal.given.filter(entry => entry.startsWith('closed')), ['closed disposed']);
+  assert.deepEqual(f.states.at(-1), ['conn.disconnected', true]);
   assert.equal(f.refreshes(), refreshes);
   assert.deepEqual(f.delays().filter(delay => delay >= 800), []);
   assert.equal(f.pane.conn.terminal.isOpen(), false);
 });
 
-test('the local adapter: URL encoding, send only while open, 1012 as restarting, dispose without an event', () => {
+// The test adapter itself: a channel disposed in the same turn it was opened gives its one "disposed" event,
+// and the queued onTerminal callback does not run on it.
+test('the test adapter: dispose in the opening turn skips onTerminal and closes once as disposed', async () => {
+  const seen: string[] = [];
+  const adapter = createTestTransport({onTerminal: terminal => { seen.push('onTerminal'); terminal.open(); }});
+  await adapter.transport.open();
+  const closes: unknown[] = [];
+  adapter.transport.openTerminal({name: 'a', rows: 2, cols: 2, created: null, inputAck: null},
+    {opened: () => seen.push('opened'), frame: () => {}, closed: info => closes.push({...info})});
+  adapter.transport.dispose();
+  assert.deepEqual(closes, [{opened: false, code: 1000, reason: 'disposed'}], 'before dispose() returned');
+  await flush();
+  assert.deepEqual(seen, []);
+  assert.equal(closes.length, 1);
+});
+
+test('the local adapter: URL encoding, send only while open, 1012 as restarting, dispose with one "disposed" event', () => {
   const sockets: FakeSocket[] = [];
   class FakeSocket {
     static OPEN = 1;
@@ -346,13 +388,16 @@ test('the local adapter: URL encoding, send only while open, 1012 as restarting,
   socket.onclose!({code: 1012});
   socket.onclose!({code: 1000});
   assert.deepEqual(given, ['opened', ['frame', 'text'], ['closed', {opened: true, code: 1012, reason: 'restarting'}]]);
-  // dispose(): the second channel closes, and no event follows.
+  // dispose(): the second channel closes with its one "disposed" event, before dispose returns; the socket's
+  // own events are silenced, and the first channel, already closed, gives none.
   const second = sockets[1]!;
   context.localTerminalsDispose();
   assert.equal(second.readyState, 2, 'closed by dispose');
   assert.equal(second.onclose, null);
   assert.equal(second.onmessage, null);
-  assert.equal(given.length, 3);
+  assert.deepEqual(given.slice(3), [['closed', {opened: false, code: 1000, reason: 'disposed'}]]);
+  context.localTerminalsDispose();
+  assert.equal(given.length, 4, 'exactly once');
 });
 
 test('an early event whose observer throws holds back neither the next ones nor later events', async () => {
