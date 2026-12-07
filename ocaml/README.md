@@ -12,9 +12,9 @@ The project-tracking commands `work-mcp`, `work-read` and `work-write` have thei
 | `mesh-history` | The History index: a SQLite database (FTS5 full-text search) driven over stdin/stdout in JSON lines. | The web server (`history.py`), which feeds it the parsed conversations and reads listings and searches from it; without the program it keeps the JSON cache and ripgrep. |
 | `mesh-logout-all` | The command that signs every browser out: it asks the local mesh, with the master token, to raise the cookie generation, and raises it in `cookie-generation` itself when no mesh answers. | The user, through `~/.local/bin/mesh-logout-all`, which `./install.sh` links to the release's program (bundle or native programs) or, for a source install, to the opam switch's. It replaces the Python script `bin/mesh-logout-all`. |
 | `mesh-open` | Opens a local file in a panel. It uses the session token when supplied and checks for a session shell in its ancestry before it will read the master token. | Users and agents, through the release executable or the opam switch. |
-| `mesh-event` | The agent hook relay: translates one Claude, Codex, Gemini, Antigravity, Copilot or Vibe hook into a bounded event for `POST /api/event`; never fails the agent. | The agents' hooks, through the path the launch code names. Not shipped yet: the Python script `bin/mesh-event` is (see "Libraries: the command-line clients"). |
-| `mesh-rename` | Renames a mesh session or files it in a folder, through `POST /api/organize` with the master token. | Users and agents, in a session. Not shipped yet: `bin/mesh-rename` is. |
-| `mesh-attach` | Opens, joins or lists mesh sessions from any local terminal. | Users. Not shipped yet: `bin/mesh-attach` is. |
+| `mesh-event` | The agent hook relay: translates one Claude, Codex, Gemini, Antigravity, Copilot or Vibe hook into a bounded event for `POST /api/event`; never fails the agent. | The agents' hooks, through the path the launch code names (see "Libraries: the command-line clients"). |
+| `mesh-rename` | Renames a mesh session or files it in a folder, through `POST /api/organize` with the master token. | Users and agents, in a session. |
+| `mesh-attach` | Opens, joins or lists mesh sessions from any local terminal. | Users. |
 | `mesh-profile` | Manages backend account profiles and migrates existing aliases. | The web server and users running `mesh-profile migrate`. |
 | `mesh-claude-wake` | Answers one JSON request on standard input: whether Claude will deliver Mesh's wake line without asking (`delivers`), the launch command with or without the messaging socket (`launch`), `clear-socket`, `socket-path`, and the capability, entry-argument and shell-command questions of `agentcap.py`. | Tests only for now: the Python modules `claudepolicy.py`, `claudewake.py` and `agentcap.py` still serve the web server (see [Library: claude_wake](#library-claude_wake)). |
 
@@ -520,8 +520,8 @@ type-level claims in `g7b/test/negative`.
 in `bin/`, ported at behaviour parity: `mesh-event` (the agent hook relay), `mesh-rename` and
 `mesh-attach`. Each is a library behind a thin executable of `bin/` (`mesh_event_main`,
 `mesh_rename_main`, `mesh_attach_main`, public names `mesh-event`, `mesh-rename`, `mesh-attach`).
-The Python scripts stay in `bin/` and in the bundles until the final cleanup; the native programs
-carry the same names so that they replace them at install (see "The switch" below).
+The Python scripts stay in the source tree's `bin/` until the final cleanup. Bundles ship the native
+programs under the same names (see "The switch" below).
 
 | Program | Contract (what the script does, kept) |
 |---|---|
