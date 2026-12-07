@@ -37,6 +37,8 @@ export interface TestTransportOptions {
   openHeld?: boolean;
   /** onUnavailable calls the listener before it returns (the far end was already gone). */
   unavailableOnSubscribe?: boolean;
+  /** A request for this path reports the adapter unavailable before request() returns, then is refused. */
+  unavailableOnRequest?: string;
   /** onUnavailable throws (an adapter that breaks the contract): the UI must fail closed. */
   subscribeThrows?: boolean;
   /** capabilities is a plain object the test may change after start (the UI must not read it again). */
@@ -113,6 +115,14 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   const openGate = options.openHeld ? new Promise<void>(resolve => { releaseOpen = resolve; }) : null;
   const capabilities = {documents: options.documents ?? 'unsupported', push: options.push ?? false};
 
+  function becomeUnavailable(reason = 'test') {
+    if (state !== 'open') return;
+    state = 'unavailable';
+    events.push('unavailable');
+    for (const cancel of [...pending]) cancel(new (contract().TransportUnavailableError)());
+    for (const listener of [...listeners]) listener(reason);
+  }
+
   const transport: MeshTransport = {
     version: 1,
     capabilities: options.mutableCapabilities ? capabilities : Object.freeze(capabilities),
@@ -124,6 +134,9 @@ export function createTestTransport(options: TestTransportOptions = {}) {
       events.push('opened');
     },
     async request(input: string, init: TransportRequestInit = {}) {
+      if (options.unavailableOnRequest !== undefined && new URL(input, location.href).pathname === options.unavailableOnRequest) {
+        becomeUnavailable('gone on request');
+      }
       if (state !== 'open') {
         events.push(`refused ${input}`);
         throw new (contract().TransportUnavailableError)();
@@ -207,13 +220,7 @@ export function createTestTransport(options: TestTransportOptions = {}) {
     /** Lets a held open() (openHeld) resolve. */
     releaseOpen: () => releaseOpen(),
     /** The far end is gone: every listener hears it once, and later requests reject. */
-    becomeUnavailable(reason = 'test') {
-      if (state !== 'open') return;
-      state = 'unavailable';
-      events.push('unavailable');
-      for (const cancel of [...pending]) cancel(new (contract().TransportUnavailableError)());
-      for (const listener of [...listeners]) listener(reason);
-    },
+    becomeUnavailable,
   };
 }
 
