@@ -8,13 +8,14 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {fixture, identityHeaders, request, until} from '../checks/dictation-fixture.ts';
+import {fixture, identityHeaders, processBirth, request, until} from '../checks/dictation-fixture.ts';
 import {removeScratch, scratchHome} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {parseResponse, startFront} from './web-front-lib.ts';
 
 const FRONT = nativeProbe('MESH_FRONT_DICTATION_WEB');
 const FRONT_ALL = nativeProbe('MESH_FRONT_ALL_WEB');
+const MESH_WEB = nativeProbe('MESH_WEB_CMD');
 const config = '/api/transcribe/config';
 const transcribe = '/api/transcribe';
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -333,5 +334,49 @@ test('the native relay writes a real early worker response, then drains and reus
     assert.equal(f.upstreamCalls, 0);
   } finally {
     await f.close();
+  }
+});
+
+// A signal during mesh-web's stop does not cut it short: the worker, stopped when its input closes and so
+// unable to exit by itself, is still killed and reaped, and its private socket directory removed.
+test('mesh-web interrupted during its stop still reaps a worker stopped during cleanup', {timeout: 30_000}, async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'front-dictation-interrupted-stop-'));
+  fs.chmodSync(directory, 0o700);
+  const marker = path.join(directory, 'identity'), interrupted = path.join(directory, 'interrupted');
+  const preload = path.join(directory, 'interrupt.cjs');
+  fs.writeFileSync(preload, `const fs=require('node:fs'),write=process.stdout.write;
+process.stdout.write=function(part){
+ if(String(part).startsWith('{"socket":'))fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({pid:process.pid,socket:JSON.parse(String(part)).socket}));
+ return write.apply(this,arguments);
+};
+process.stdin.once('end',()=>{
+ fs.writeFileSync(${JSON.stringify(interrupted)},'cleanup reached child stdin close');
+ process.kill(process.ppid,'SIGINT');
+ process.kill(process.pid,'SIGSTOP');
+});`);
+  const f = await fixture(true, false, process.execPath, {frontExecutable: MESH_WEB, workerPreload: preload});
+  let owned: {pid: number; birth: string} | undefined;
+  try {
+    await until(() => fs.existsSync(marker));
+    const identity = JSON.parse(fs.readFileSync(marker, 'utf8')) as {pid: number; socket: string};
+    const birth = processBirth(identity.pid);
+    assert.ok(birth);
+    owned = {pid: identity.pid, birth};
+    f.child.kill('SIGTERM');
+    await until(() => fs.existsSync(interrupted));
+    await until(() => f.child.exitCode !== null || f.child.signalCode !== null);
+    assert.notEqual(processBirth(identity.pid), birth, 'the stopped worker was killed and reaped');
+    assert.equal(fs.existsSync(path.dirname(identity.socket)), false, 'private socket directory removed');
+  } finally {
+    try {
+      if (owned && processBirth(owned.pid) === owned.birth) {
+        const {pid, birth} = owned;
+        process.kill(pid, 'SIGKILL');
+        await until(() => processBirth(pid) !== birth);
+      }
+    } finally {
+      await f.close();
+      fs.rmSync(directory, {force: true, recursive: true});
+    }
   }
 });

@@ -577,10 +577,12 @@ rollback to a release without `mesh-web`, and `--upgrade --to` an older release 
 not know the pair's units), are refused before `current` moves; disable the pair first.
 `--uninstall` removes the units of both modes.
 
-**Stopping `mesh-web`.** On SIGTERM, `mesh-web` cancels the session actions it is running and waits
-for them up to 10 s. A cancelled action is reported `execution_unknown` at the next start, and an
-approved action that had not started yet runs then. The front unit allows 30 s to stop
-(`TimeoutStopSec=30`; `ExitTimeOut` 30 on macOS). Before a planned switch, let running actions
+**Stopping `mesh-web`.** On SIGTERM or SIGINT, `mesh-web` cancels the session actions it is
+running and waits for them up to 10 s. A cancelled action is reported `execution_unknown` at the
+next start, and an approved action that had not started yet runs then. The front unit allows 30 s
+to stop (`TimeoutStopSec=30`; `ExitTimeOut` 30 on macOS). A further SIGTERM or SIGINT during the
+stop does not cut it short: the dictation worker is still stopped, killed if it has not exited
+within 3 s, and its private socket directory removed. Before a planned switch, let running actions
 finish: requests keep being polled and executed while `mesh-web` runs.
 
 **Restarts.** `mesh-web` and `server.py` exit with status 75 (`EX_TEMPFAIL`) when another process
