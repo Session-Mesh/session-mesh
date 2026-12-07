@@ -996,7 +996,7 @@
     {
      "name": "passwd.txt",
      "dir": false,
-     "size": 3550,
+     "size": "<size of /etc/passwd>",
      "link": true
     },
     {
@@ -1130,7 +1130,7 @@
     {
      "name": "passwd.txt",
      "dir": false,
-     "size": 3550,
+     "size": "<size of /etc/passwd>",
      "link": true
     },
     {

@@ -4421,7 +4421,7 @@
  },
  "alias: the accounts program's arguments and environment": [
   "accounts\nlist\n<home>/.config/session-mesh/accounts.json\n",
-  "HOME=<home>\nPATH=<run>\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n"
+  "HOME=<home>\nPATH=<run>\nPWD=<run>\n"
  ],
  "native: a document": {
   "status": 200,
@@ -4501,7 +4501,7 @@
  },
  "native: the accounts program's arguments and environment": [
   "accounts\nlist\n<home>/.config/session-mesh/accounts.json\n",
-  "HOME=<home>\nPATH=<run>\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n"
+  "HOME=<home>\nPATH=<run>\nPWD=<run>\n"
  ],
  "native mode refused: view page": {
   "status": 503,
@@ -4575,7 +4575,7 @@
  },
  "refuse: the accounts program's arguments and environment": [
   "accounts\nlist\n<home>/.config/session-mesh/accounts.json\n",
-  "HOME=<home>\nPATH=<run>\nPWD=<run>\nSHLVL=1\n_=/usr/bin/env\n"
+  "HOME=<home>\nPATH=<run>\nPWD=<run>\n"
  ],
  "opened: describe before": {
   "status": 200,

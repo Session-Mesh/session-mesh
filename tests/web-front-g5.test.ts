@@ -101,7 +101,8 @@ function fakeHelper(directory: string): string {
   fs.mkdirSync(directory, {recursive: true, mode: 0o700});
   const script = path.join(directory, 'mesh-profile');
   const cases = Object.entries(ANSWERS).map(([mode, action]) => `  ${mode}) ${action};;`).join('\n');
-  fs.writeFileSync(script, `#!/bin/sh\nd='${directory}'\nprintf '%s\\n' "$@" > "$d/argv"\nenv | LC_ALL=C sort > "$d/env"\n`
+  // SHLVL and _ are set by the shell that runs the program (bash as /bin/sh sets them, dash does not): left out
+  fs.writeFileSync(script, `#!/bin/sh\nd='${directory}'\nprintf '%s\\n' "$@" > "$d/argv"\nenv | grep -v -e '^SHLVL=' -e '^_=' | LC_ALL=C sort > "$d/env"\n`
     + `cat > "$d/stdin"\ncase "$(cat "$d/mode")" in\n${cases}\nesac\nexit 3\n`, {mode: 0o700});
   return script;
 }

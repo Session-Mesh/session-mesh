@@ -8,11 +8,11 @@
 // listing (ocaml/web/front_main.ml, front_listing_wiring.ml) must do the same: before this, it never released or
 // held anything and its mailbox knew no offers, so nothing was ever pruned.
 //
-// Each side (server.py, the front with no server.py behind it) has its own home and native PTY host running the
-// same three sessions. After the first listing, a1 writes to a2 and to a3. a2 is then closed by the owner
-// (POST /api/kill: no restore offer), then the PTY host restarts without a3 (the snapshot offers it for a restore); after
-// one more listing and one agent operation, the message to a2 is gone from agent-mail.json and the one to a3 is
-// kept, on both sides.
+// The front, with no server.py behind it, has its own home and native PTY host running three sessions. After the
+// first listing, a1 writes to a2 and to a3. a2 is then closed by the owner (POST /api/kill: no restore offer), then the
+// PTY host restarts without a3 (the snapshot offers it for a restore); after one more listing and one agent
+// operation, the message to a2 is gone from agent-mail.json and the one to a3 is kept. The mailbox then holds what
+// server.py's held in the same scenario (recorded below): one message, one approval request, no wake.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -47,11 +47,11 @@ type Mail = {messages: {target: {id: string}}[]; wakes: {target: {id: string}}[]
 const mailOf = (side: Side): Mail =>
   JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'agent-mail.json'), 'utf8')) as Mail;
 
-test('the native listing releases the mail pruning and prunes with the restore offers, as server.py does', {timeout: 300_000}, async () => {
+test('the native listing releases the mail pruning and prunes with the restore offers, as server.py did', {timeout: 300_000}, async () => {
   const sides: Side[] = [];
   const bins: string[] = [];
   try {
-    for (const label of ['python', 'front']) {
+    for (const label of ['front']) {
       // the sessions run a fake Codex that holds its rollout open: the listing then knows each one's agent, which a
       // restore offer (and so a mail retention) needs
       const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-mailprune-bin-${label}-`));
@@ -60,7 +60,7 @@ test('the native listing releases the mail pruning and prunes with the restore o
       sides.push(new Side(label, await scratchHome(`front-mailprune-${label}-`,
         {MESH_MESH_HISTORY_CMD: HISTORY, PATH, CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined})));
     }
-    const [python, front] = sides as [Side, Side];
+    const [front] = sides as [Side];
     for (const side of sides) {
       fs.chmodSync(side.where.home, 0o700);
       fs.mkdirSync(side.where.confDir, {recursive: true, mode: 0o700});
@@ -71,11 +71,8 @@ test('the native listing releases the mail pruning and prunes with the restore o
         assert.equal(reply.ok, true, JSON.stringify(reply));
       }
     }
-    await python.startServer();
-    fs.writeFileSync(path.join(front.where.confDir, 'token'), python.token + '\n', {mode: 0o600});
-    fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
+    front.writeToken();
     await front.startServer();
-    front.token = python.token;
 
     const call = async (side: Side, method: string, target: string, auth: string, body?: string) => {
       const answer = await side.send(http(method, target, side.token, auth, body));
@@ -114,10 +111,11 @@ test('the native listing releases the mail pruning and prunes with the restore o
       assert.deepEqual(mail.messages.map(m => m.target.id), ['a3'], `${side.label}: only the mail of the offered target is kept`);
       assert.deepEqual(mail.wakes.map(w => w.target.id).filter(id => id !== 'a3'), [], `${side.label}: no wake for a gone target`);
     }
-    const [py, fr] = [mailOf(python), mailOf(front)];
-    assert.equal(fr.messages.length, py.messages.length);
-    assert.equal(fr.consent_requests.length, py.consent_requests.length);
-    assert.equal(fr.wakes.length, py.wakes.length);
+    // server.py's mailbox at the same point: one message, one approval request, no wake
+    const fr = mailOf(front);
+    assert.equal(fr.messages.length, 1);
+    assert.equal(fr.consent_requests.length, 1);
+    assert.equal(fr.wakes.length, 0);
   } finally {
     for (const side of sides) {
       await side.server?.stop();

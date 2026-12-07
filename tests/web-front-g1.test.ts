@@ -76,11 +76,12 @@ function requestOf(v: Vector, token: string): Buffer {
 function workPrograms(dir: string): {read: string; write: string} {
   const script = (name: string): string => {
     const file = path.join(dir, name);
+    // SHLVL and _ are set by the shell that runs the program (bash as /bin/sh sets them, dash does not): left out
     fs.writeFileSync(file, `#!/bin/sh
 body=$(cat; printf x)
 body=\${body%x}
 n=$(printf %s "$body" | wc -c | tr -d ' ')
-names=$(env | cut -d= -f1 | LC_ALL=C sort | tr '\\n' ,)
+names=$(env | grep -v -e '^SHLVL=' -e '^_=' | cut -d= -f1 | LC_ALL=C sort | tr '\\n' ,)
 case "$body" in
   *exit3*) printf '{"error":"missing"}\\n'; exit 3;;
   *exit2*) printf '{"error":"bad"}\\n'; exit 2;;
