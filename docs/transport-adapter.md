@@ -23,7 +23,7 @@ const started = MeshUI.start({
   storagePrefix: "my-client",  // required for any adapter but the local one
   unauthenticated: () => {},   // called on a 401; null for none
 });
-started.then(({refresh, dispose}) => { /* the first listing is in */ },
+started.then(({refresh, dispose}) => { /* the first listing attempt is over */ },
              (error) => { /* TransportUnavailableError, its cause is what the adapter threw */ });
 ```
 
@@ -37,8 +37,10 @@ Any other option, or a value of the wrong type, throws a `TypeError` at once: a 
 error, never shown to the user. A transport that fails `checkTransport` throws a `TypeError` whose
 message is a code such as `transport-invalid:capabilities.documents`.
 
-`start` returns a promise that resolves to `{refresh, dispose}` once the first session listing is
-in. It rejects with `TransportUnavailableError` when `open()` rejects, when the adapter reports
+`start` returns a promise that resolves to `{refresh, dispose}` once the first session listing
+attempt is over, whether it succeeded or not: when that attempt fails (an HTTP 500, for one), a retry
+is scheduled and `start` resolves all the same, so its resolution does not prove that sessions were
+loaded. It rejects with `TransportUnavailableError` when `open()` rejects, when the adapter reports
 itself unavailable during startup, or when the storage prefix is missing as above. The interface
 then shows that the transport is unavailable and sends nothing. It never falls back to another
 adapter.
@@ -62,10 +64,12 @@ adapter changes afterwards, or a getter that answers differently on a second rea
 
 ### Lifecycle
 
-1. The interface calls `open()` before any effect. Until it resolves, nothing is requested and no
-   terminal is opened. A rejection leaves the page unavailable.
-2. It subscribes with `onUnavailable` once. The listener fires at most once; afterwards every
-   `request` rejects and every terminal channel closes with the reason `"unavailable"`.
+1. The interface first subscribes with `onUnavailable`, once. The listener fires at most once;
+   afterwards every `request` rejects and every terminal channel closes with the reason
+   `"unavailable"`. An adapter must accept the subscription before `open()`: when `onUnavailable`
+   throws, or reports the adapter unavailable, `open()` is not called and the page is unavailable.
+2. It then calls `open()`, before any other effect. Until `open()` resolves, nothing is requested and
+   no terminal is opened. A rejection leaves the page unavailable.
 3. When the page is disposed, the interface first disposes its terminal handles, then calls the
    function `onUnavailable` returned, then `dispose()`. `dispose()` is called last, even when an
    earlier step of the disposal throws or `onUnavailable` returned something other than a function.
