@@ -94,7 +94,8 @@ const ANSWERS: Record<string, string> = {
   // over ACCOUNTS_TIMEOUT (8 s); its child holds standard output: the whole group must go
   slow: `sleep 30 & sleep 9; ${ok(policy)}`,
   huge: `head -c 1048577 /dev/zero | tr '\\0' a; echo; exit 0`,
-  exact: `printf '{"http_status":200,"version":1,"ok":true,"data":${JSON.stringify(policy).replaceAll('"', '\\"')}}'; head -c 1000 /dev/zero | tr '\\0' ' '; echo; exit 0`,
+  // the JSON is printf's argument, never its format: `\"` in a format is an escape for bash, not for dash (sh on Ubuntu)
+  exact: `printf '%s' '{"http_status":200,"version":1,"ok":true,"data":${JSON.stringify(policy)}}'; head -c 1000 /dev/zero | tr '\\0' ' '; echo; exit 0`,
 };
 
 function fakeHelper(directory: string): string {
