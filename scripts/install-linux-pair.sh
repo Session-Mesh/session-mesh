@@ -167,8 +167,10 @@ pair_switch_failed() {
     pair_remove_units
     if ((PAIR_DEFAULT)); then
       # The pair taken by default, and this installation in standalone mode too, do not answer: the
-      # caller goes back to the installation this run replaced, when there is one (roll_back_web).
+      # caller goes back to the installation this run replaced, when there is one (roll_back_web),
+      # else refuses with PAIR_NOT_KEPT (no_go_back).
       warn "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before (logs: journalctl --user -u $UNIT -u $BACKEND_UNIT -u $FRONT_UNIT)"
+      PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT, neither does $before, and there is no earlier installation to go back to (logs: journalctl --user -u $UNIT -u $BACKEND_UNIT -u $FRONT_UNIT)"
       PAIR_DEFAULT=0 PAIR_MIGRATE=0
       return 0
     fi

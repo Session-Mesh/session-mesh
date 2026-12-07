@@ -16,8 +16,8 @@ const WEB = 'session-mesh.service';
 const BACKEND = 'session-mesh-backend.service';
 const FRONT = 'session-mesh-web.service';
 const PTY = 'session-mesh-pty.service';
-// FAKE_FRONT_DOWN=1: the web port does not answer while the front unit runs.
-const FRONT_DOWN_CURL = `[[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* && -f $FAKE_STATE/${FRONT} ]] && exit 7\n${CURL}`;
+// FAKE_FRONT_DOWN=1: the web port does not answer while the front unit runs; FAKE_WEB_DOWN=1: it never answers.
+const FRONT_DOWN_CURL = `[[ -n \${FAKE_WEB_DOWN:-} && $* == *127.0.0.1* ]] && exit 7\n[[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* && -f $FAKE_STATE/${FRONT} ]] && exit 7\n${CURL}`;
 
 const isRunning = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.state, name));
 const present = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.units, name));
@@ -83,6 +83,15 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
     assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
     assert.ok(systemctl(first.calls).includes(`systemctl --user enable ${PTY} ${WEB}`));
+  });
+
+  test('a first install whose pair and then standalone mode do not answer is refused: nothing to go back to, not kept', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const first = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_WEB_DOWN: '1'});
+    assert.equal(first.status, 1, first.output);
+    assert.match(first.stderr, /installer: pair mode \(mesh-web in front of server\.py\) was not kept: it did not answer on 127\.0\.0\.1:\d+, neither does standalone mode \(server\.py alone\), and there is no earlier installation to go back to \(logs: journalctl --user -u /);
+    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
   });
 
   test('a first install with --pair disable stays standalone: no pair unit, session-mesh.service enabled and running', () => {
