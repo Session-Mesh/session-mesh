@@ -579,6 +579,11 @@ test('AC-7: conditional incarnation binding acknowledgement', {timeout: 30000}, 
     assert.ok(raw.replay.includes(`EDITOR_READY:${oldSize.rows}x${oldSize.cols}`), 'native D replays the original-size bytes');
     assert.equal(raw.replay.includes('RESIZED:37x101'), false, 'resize output cannot enter the captured initial replay');
     await until(() => JSON.parse(fs.readFileSync(oracle, 'utf8')).rows === 37);
+    // the host names a replay geometry only once output follows the resize: the editor's answer to it
+    await until(async () => {
+      const captured = await nativeReplay(socketPath, {op: 'attach_if', name: 'alpha', created: replacement});
+      return captured.reply.ok === true && captured.replay.includes('RESIZED:37x101');
+    });
     const good = await relay(where.port, token, `&created=${replacement}&pty_size=1`);
     assert.equal(good.status, 101); connections.push(good.socket!);
     await until(() => good.frames.some(item => item.kind === 2));

@@ -549,8 +549,31 @@ async function scenario(isolated: boolean): Promise<void> {
       fs.writeFileSync(GOLDEN, `${JSON.stringify({...kept, [section]: observed}, null, 1)}\n`);
       return;
     }
-    const recorded = (JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, Record<string, unknown>>)[section]!;
+    const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, Record<string, unknown>>;
+    const recorded = golden[section]!;
     assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
+    // The first listing after the host restart reads the two lost sessions either as recovered from the restart or
+    // as stopped, whichever of the round that records them lost and the management ledger runs first: on a machine
+    // with many terminals (where the in-place answers were recorded) the ledger came second, in a PID namespace or on
+    // a CI runner it comes first (for server.py too). In place, that answer may also hold the rows recorded in the
+    // PID namespace for these two sessions; the next listing ("..., again") recovers them in both, and is compared
+    // as recorded.
+    const alternatives = (key: string, i: number, answer: Normal): Normal[] => {
+      if (isolated || key !== 'listing after a host restart' || i !== 0) return [];
+      const rows = (value: unknown): Record<string, unknown>[] =>
+        ((value as {management?: {sessions?: Record<string, unknown>[]}})?.management?.sessions ?? []);
+      const stopped = rows((golden['in a PID namespace']![key] as Normal[])[0]!.value)
+        .filter(row => row.name === 'acct1' || row.name === 'shell1');
+      if (stopped.length !== 2) return [];
+      const value = structuredClone(answer.value);
+      const sessions = rows(value);
+      for (const row of stopped) {
+        const at = sessions.findIndex(item => item.name === row.name);
+        if (at < 0) return [];
+        sessions[at] = row;
+      }
+      return [{...answer, value}];
+    };
     const failures: string[] = [];
     for (const key of Object.keys(recorded)) {
       if (key.startsWith('file text ')) {
@@ -567,8 +590,9 @@ async function scenario(isolated: boolean): Promise<void> {
         const [a, b] = [recorded[key] as Normal[], observed[key] as Normal[]];
         if (a.length !== b.length) { failures.push(`${key}: ${a.length} answers recorded, ${b.length} given`); continue; }
         for (let i = 0; i < a.length; i += 1) {
-          const d = compareResponses(`${key}${a.length > 1 ? `#${i}` : ''}`, a[i]!, b[i]!, isolated);
-          if (d) failures.push(d);
+          const name = `${key}${a.length > 1 ? `#${i}` : ''}`;
+          const d = compareResponses(name, a[i]!, b[i]!, isolated);
+          if (d && !alternatives(key, i, a[i]!).some(other => compareResponses(name, other, b[i]!, isolated) === undefined)) failures.push(d);
         }
       }
     }

@@ -92,7 +92,9 @@ describe('the system browser', () => {
     assert.equal(response.status, 200, text);
     assert.deepEqual(JSON.parse(text), {ok: true});
     const deadline = Date.now() + 10_000;
-    while (!fs.existsSync(opened) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+    // `>>` creates the log before the opener writes to it: wait for the end of its first run
+    const ran = (): boolean => fs.existsSync(opened) && fs.readFileSync(opened, 'utf8').includes('\n--\n');
+    while (!ran() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
     const [program, ...args] = fs.readFileSync(opened, 'utf8').split('\n--\n')[0]!.split('\n');
     assert.ok(['xdg-open', 'gio', 'open'].includes(path.basename(program!)), program);
     assert.equal(args.at(-1), 'https://example.test/a?b=1&c=$(id)');

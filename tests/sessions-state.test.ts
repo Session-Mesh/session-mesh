@@ -216,8 +216,13 @@ describe('300 sessions', () => {
     // sessions; the list read under the lock, before the snapshot is written, names them all. The other half
     // are seen, not described: their entries are kept, never taken for lost ones.
     await quiet(mesh);   // no round in flight reads the old host first
+    const recordedHost = (): unknown => (JSON.parse(fs.readFileSync(mesh.snapshot, 'utf8')) as {host: unknown}).host;
+    const before = recordedHost();
+    assert.equal(typeof before, 'string', 'the snapshot names the host before its restart');
     await mesh.host.restart({sessions, firstList: sessions.slice(0, N / 2).map(s => s.name)});
-    await until(mesh, 'the restarted host', 30_000, body => body.host === 'restarted');
+    // host "restarted" is the answer of one round only (the next round reads the same host again), which a poll
+    // can miss; the snapshot's host, written by the round that saw the new host, stays.
+    await until(mesh, 'the restarted host', 30_000, () => { const host = recordedHost(); return typeof host === 'string' && host !== before; });
     await until(mesh, 'a listing of every session', 30_000, body => body.mesh.length === N && body.host === 'ok');
     const written = JSON.parse(fs.readFileSync(mesh.snapshot, 'utf8')) as {live: unknown[]; lost: unknown[]};
     assert.deepEqual(written.lost, []);
