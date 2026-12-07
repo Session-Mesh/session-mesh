@@ -15,8 +15,9 @@ import {CURL as RELEASE_CURL, current, downloaded, fixture as releaseFixture, in
 const BACKEND = 'io.session-mesh.backend';
 const FRONT = 'io.session-mesh.front';
 const GUI = `gui/${UID}`;
-// FAKE_FRONT_DOWN=1: the web port does not answer while the front job is loaded.
-const CURL = `if [[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* ]]; then
+// FAKE_FRONT_DOWN=1: the web port does not answer while the front job is loaded; FAKE_WEB_DOWN=1: it never answers.
+const CURL = `if [[ -n \${FAKE_WEB_DOWN:-} && $* == *127.0.0.1* ]]; then exit 7; fi
+if [[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* ]]; then
   for job in "$FAKE_STATE"/*_${FRONT}; do [[ -e $job ]] && exit 7; done
 fi
 ${FAKES.curl}`;
@@ -64,6 +65,15 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.match(fell.output, /did not answer.*this first install runs standalone mode/);
     assert.ok(present(down, WEB) && !present(down, BACKEND) && !present(down, FRONT));
     assert.ok(loaded(down, GUI, WEB) && !loaded(down, GUI, FRONT));
+  });
+
+  test('a first install whose pair and then standalone mode do not answer is refused: nothing to go back to, not kept', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const first = install(fx, [], {FAKE_WEB_DOWN: '1'});
+    assert.equal(first.status, 1, first.output);
+    assert.match(first.stderr, /installer: pair mode \(mesh-web in front of server\.py\) was not kept: it did not answer on 127\.0\.0\.1:\d+, neither does standalone mode \(server\.py alone\), and there is no earlier installation to go back to \(logs: /);
+    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
   });
 
   test('a first install with --pair disable stays standalone, and --pair status says so without changing anything', () => {

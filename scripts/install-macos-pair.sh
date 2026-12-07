@@ -180,8 +180,10 @@ mac_pair_switch_failed() {
     mac_pair_remove
     if ((PAIR_DEFAULT)); then
       # The pair taken by default, and this installation in standalone mode too, do not answer: the
-      # caller goes back to the installation this run replaced, when there is one (mac_start_failed).
+      # caller goes back to the installation this run replaced, when there is one (mac_start_failed),
+      # else refuses with PAIR_NOT_KEPT (no_go_back).
       warn "$wanted did not answer on 127.0.0.1:$PORT, and neither does $before (logs: $LOG_DIR)"
+      PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT, neither does $before, and there is no earlier installation to go back to (logs: $LOG_DIR)"
       PAIR_DEFAULT=0 PAIR_MIGRATE=0
       return 0
     fi
