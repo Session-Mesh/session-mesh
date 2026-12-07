@@ -541,9 +541,12 @@ function localOpenTerminal(spec, events) {
     const code = typeof event?.code === "number" ? event.code : 1006;
     return events.closed({ opened, code, reason: code === 1012 ? "restarting" : "closed" });
   };
-  // dispose(): the socket closes and no event follows (localTerminalsDispose).
+  // dispose(): the socket closes, its own events stay silent, and the channel's one close event is
+  // "disposed", delivered before dispose() returns (localTerminalsDispose).
   localTerminalChannels.set(channel, () => {
+    if (closed) return;
     closed = true; socket.onopen = socket.onmessage = socket.onclose = null; socket.close();
+    return events.closed({ opened, code: 1000, reason: "disposed" });
   });
   localTerminalSockets.set(channel, socket);
   return channel;
@@ -724,6 +727,7 @@ function openTerminalHandle(name, size, observer, inputBinding = null) {
       const closeInfo = Object.freeze({ opened: info?.opened === true, code: info?.code,
         reason: TERMINAL_CLOSE_REASONS.includes(info?.reason) ? info.reason : "closed" });
       if (closeInfo.reason === "restarting") inventoryPoller?.noteRestart();
+      if (closeInfo.reason === "unavailable" || closeInfo.reason === "disposed") meshTerminalTransportGone = true;
       const notify = current();
       observer.abandonRetainedInput?.(handle);
       lifetime.dispose();
@@ -753,6 +757,9 @@ function openTerminalHandle(name, size, observer, inputBinding = null) {
 // Every open handle, disposed with the page (disposeLocalPage) or when it enters the back/forward cache.
 const terminalHandles = new Set();
 const TERMINAL_CLOSE_REASONS = ["closed", "restarting", "unavailable", "disposed"];
+// Set by the first channel that closes as "unavailable" or "disposed": the transport is gone, before its
+// onUnavailable has fired or not. No attachment starts after it, a halted actor's reconnection included.
+let meshTerminalTransportGone = false;
 // The socket of each local channel and of the handle over it, for local browser diagnostics only (tests
 // reach it from the page). Nothing outside the local adapter reads it, nor a socket's fields
 // (tests/transport-ratchet.test.ts).
@@ -1461,7 +1468,7 @@ class Pane {
   // Open a fresh input actor for the same incarnation. Nothing retained is carried over.
   reconnectHaltedInput() {
     const c = this.conn, session = c && find(c.name);
-    if (!localMeshEffectsAllowed() || !c || c.closed || c.ended ||
+    if (!localMeshEffectsAllowed() || meshTerminalTransportGone || !c || c.closed || c.ended ||
         this.inputAck?.state !== "halted" || this.inputAck.pendingBytes ||
         session?.created !== c.created || !listedInputAcknowledgement(session)) return false;
     const key = `${c.name}\0${c.created}`;
@@ -3165,6 +3172,7 @@ class Pane {
     updateKeys();
     const open = () => {
       if (c.closed) return;
+      if (meshTerminalTransportGone) { this.setConn(t("conn.disconnected"), true); return; }
       // A positive cached hint opens only an ACK-bound socket. Neither an absent
       // hint nor a failed handshake can open a raw socket before the listing.
       if (c.waitingListing) return;
