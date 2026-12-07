@@ -89,12 +89,14 @@ let ensure ?(random = urandom) ~warn conf_dir =
   | exception Unix.Unix_error (error, _, _) -> Error (describe conf_dir error)
   | () -> (
       let created =
-        if lexists path then Ok ()
-        else
-          match token_urlsafe (random 24) with
-          | exception Sys_error message -> cannot_create message
-          | exception End_of_file -> cannot_create short_random
-          | token -> atomic_create ~random path (token ^ "\n")
+        match lexists path with
+        | exception Unix.Unix_error (error, _, _) -> Error (describe path error)
+        | true -> Ok ()
+        | false -> (
+            match token_urlsafe (random 24) with
+            | exception Sys_error message -> cannot_create message
+            | exception End_of_file -> cannot_create short_random
+            | token -> atomic_create ~random path (token ^ "\n"))
       in
       match created with
       | Error _ as e -> e
