@@ -446,6 +446,17 @@ jobs:
           test -x "$helper"
           echo "MESH_MANAGED_PROFILE_TEST_HELPER=$helper" >> "$GITHUB_ENV"
           echo "MESH_REQUIRE_MANAGED_PROFILE=1" >> "$GITHUB_ENV"
+      # The native test probes of tests/native-probes.txt, as in the frontend job: the Node browser tests
+      # that start mesh-web (tests/local-clients-panel-browser.test.ts) run it through MESH_WEB_CMD.
+      - name: Fetch the native test probes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mesh-native-probes-linux-x86_64
+          path: ${{ runner.temp }}/native-probes
+      - name: Point the tests at the native test probes
+        run: |
+          bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"
+          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
       - name: Use a fast apt mirror with retries
         run: bash .github/scripts/fast-apt-mirror.sh
       # The Chromium download (kept by the cache step above, keyed on requirements-browser.txt, which
