@@ -157,11 +157,12 @@ async function scriptedHost(socketPath: string): Promise<Host> {
 /** mesh-history (--flow-read prints by <conf>/flow-mode; --flow-write accepts) and mesh-platform update-image (by url). */
 function programs(dir: string): {history: string; platform: string} {
   const history = path.join(dir, 'mesh-history');
+  // SHLVL and _ are set by the shell that runs the program (bash as /bin/sh sets them, dash does not): left out
   fs.writeFileSync(history, `#!/bin/sh
 cat >/dev/null
 [ "$1" = --flow-read ] || exit 0
 mode=$(cat "$MESH_CONF_DIR/flow-mode" 2>/dev/null)
-names=$(env | cut -d= -f1 | LC_ALL=C sort | tr '\\n' ,)
+names=$(env | grep -v -e '^SHLVL=' -e '^_=' | cut -d= -f1 | LC_ALL=C sort | tr '\\n' ,)
 case "$mode" in
   fail) printf '{"error":"x"}\\n'; exit 3;;
   noline) printf '{"events":[]}'; exit 0;;

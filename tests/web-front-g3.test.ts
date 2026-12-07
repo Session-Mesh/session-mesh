@@ -456,7 +456,8 @@ function fakePlatform(directory: string, docs: string): string {
       launch_profiles: []})}'; exit 0`,
   };
   const cases = Object.entries(answers).map(([mode, action]) => `  ${mode}) ${action};;`).join('\n');
-  fs.writeFileSync(script, `#!/bin/sh\nd='${directory}'\nprintf '%s\\n' "$@" > "$d/argv"\nenv | LC_ALL=C sort > "$d/env"\n`
+  // SHLVL and _ are set by the shell that runs the program (bash as /bin/sh sets them, dash does not): left out
+  fs.writeFileSync(script, `#!/bin/sh\nd='${directory}'\nprintf '%s\\n' "$@" > "$d/argv"\nenv | grep -v -e '^SHLVL=' -e '^_=' | LC_ALL=C sort > "$d/env"\n`
     + `case "$(cat "$d/mode")" in\n${cases}\nesac\nexit 3\n`, {mode: 0o700});
   fs.writeFileSync(path.join(directory, 'mode'), 'refuse');
   return script;

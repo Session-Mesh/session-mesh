@@ -1899,14 +1899,14 @@
     ],
     [
      "content-length",
-     "130"
+     "122"
     ],
     [
      "content-type",
      "application/json"
     ]
    ],
-   "body": "{\"events\":[{\"kind\":\"message\",\"time\":1.5}],\"names\":\"LANG,MESH_CONF_DIR,PATH,PWD,SHLVL,_,\",\"path\":\"/usr/bin:/bin\",\"lang\":\"C.UTF-8\"}\n"
+   "body": "{\"events\":[{\"kind\":\"message\",\"time\":1.5}],\"names\":\"LANG,MESH_CONF_DIR,PATH,PWD,\",\"path\":\"/usr/bin:/bin\",\"lang\":\"C.UTF-8\"}\n"
   },
   "mailbox": "{\"version\":4,\"next_seq\":3,\"messages\":[{\"id\":\"7ba2f9974d18a070eaf2c500c513d533\",\"conversation_id\":\"4871518155b09c83f78aa734bae74bd9\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"kind\":\"message\",\"text\":\"Hello <agent2> é\",\"created\":1796585322.8971024,\"seq\":1},{\"id\":\"ab5c6932430bfad474d029b1f15209ab\",\"conversation_id\":\"97ce1384c1911fae12551a482045b660\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"kind\":\"task\",\"text\":\"Hi\",\"created\":1796585322.9014237,\"seq\":2}],\"wakes\":[{\"notification_id\":\"00e9cba26bfb67619007ce79ccc11e3f\",\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"state\":\"claimed\",\"seqs\":[2],\"from_seq\":2,\"through_seq\":2,\"count\":1}],\"consent_requests\":[{\"id\":\"bde37cb4300e4eceefb8180e11d93b27\",\"message_id\":\"7ba2f9974d18a070eaf2c500c513d533\",\"source\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"target\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"created\":1796585322.8971024,\"state\":\"pending\"}],\"always_policies\":[{\"id\":\"2d6cb2abe6ed9ccc06beecf73f5cbd2e\",\"source\":{\"id\":\"agent2\",\"created\":1700000001,\"agent\":\"codex\"},\"target\":{\"id\":\"agent1\",\"created\":1700000000.5,\"agent\":\"claude\"},\"created\":1796585322.9159393}]}"
  },
@@ -1920,7 +1920,7 @@
     ],
     [
      "content-length",
-     "130"
+     "122"
     ],
     [
      "content-type",
@@ -2177,14 +2177,14 @@
     ],
     [
      "content-length",
-     "130"
+     "122"
     ],
     [
      "content-type",
      "application/json"
     ]
    ],
-   "body": "{\"events\":[{\"kind\":\"message\",\"time\":1.5}],\"names\":\"LANG,MESH_CONF_DIR,PATH,PWD,SHLVL,_,\",\"path\":\"/usr/bin:/bin\",\"lang\":\"C.UTF-8\"}\n"
+   "body": "{\"events\":[{\"kind\":\"message\",\"time\":1.5}],\"names\":\"LANG,MESH_CONF_DIR,PATH,PWD,\",\"path\":\"/usr/bin:/bin\",\"lang\":\"C.UTF-8\"}\n"
   },
   {
    "status": 200,

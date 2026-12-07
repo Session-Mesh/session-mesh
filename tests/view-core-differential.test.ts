@@ -27,9 +27,13 @@ const EXP = NOW + 12 * 3600;
 
 type Op = Record<string, unknown>;
 
-/** [answers] with the MAC of every signed /view URL replaced by a mark. */
+/** [answers] with the MAC of every signed /view URL replaced by a mark, and the size of the machine's /etc/passwd
+ * (proj/passwd.txt links to it) by a mark when it is that size. */
+const PASSWD_SIZE = fs.statSync('/etc/passwd').size;
 const masked = (answers: unknown): any =>
-  JSON.parse(JSON.stringify(answers).replace(/(\/view\/v2\.[df]\.\d+\.)[0-9a-f]{32}/g, '$1<mac>'));
+  JSON.parse(JSON.stringify(answers).replace(/(\/view\/v2\.[df]\.\d+\.)[0-9a-f]{32}/g, '$1<mac>')
+    .replace(/("name":"passwd\.txt","dir":false,"size":)(\d+)/g,
+      (whole, head: string, size: string) => (Number(size) === PASSWD_SIZE ? `${head}"<size of /etc/passwd>"` : whole)));
 
 const PYTHON = String.raw`
 import asyncio, json, os, re, sys

@@ -8,14 +8,14 @@
    ],
    [
     "content-length",
-    "170"
+    "162"
    ],
    [
     "content-type",
     "application/json"
    ]
   ],
-  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
  },
  "work: read by the browser": {
   "status": 200,
@@ -26,14 +26,14 @@
    ],
    [
     "content-length",
-    "170"
+    "162"
    ],
    [
     "content-type",
     "application/json"
    ]
   ],
-  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
  },
  "work: exit 3 is 404": {
   "status": 404,
@@ -134,14 +134,14 @@
    ],
    [
     "content-length",
-    "169"
+    "161"
    ],
    [
     "content-type",
     "application/json"
    ]
   ],
-  "body": "{\"program\":\"work-read\",\"bytes\":6,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  "body": "{\"program\":\"work-read\",\"bytes\":6,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
  },
  "work: not an object": {
   "status": 400,
@@ -188,14 +188,14 @@
    ],
    [
     "content-length",
-    "173"
+    "165"
    ],
    [
     "content-type",
     "application/json"
    ]
   ],
-  "body": "{\"program\":\"work-read\",\"bytes\":16384,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  "body": "{\"program\":\"work-read\",\"bytes\":16384,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
  },
  "work: 16385 bytes": {
   "status": 400,
@@ -284,14 +284,14 @@
    ],
    [
     "content-length",
-    "171"
+    "163"
    ],
    [
     "content-type",
     "application/json"
    ]
   ],
-  "body": "{\"program\":\"work-write\",\"bytes\":15,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  "body": "{\"program\":\"work-write\",\"bytes\":15,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
  },
  "work: write by the browser with an empty Authorization": {
   "status": 401,
@@ -316,14 +316,14 @@
    ],
    [
     "content-length",
-    "170"
+    "162"
    ],
    [
     "content-type",
     "application/json"
    ]
   ],
-  "body": "{\"program\":\"work-read\",\"bytes\":31,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  "body": "{\"program\":\"work-read\",\"bytes\":31,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
  },
  "work: no credential": {
   "status": 401,
@@ -404,14 +404,14 @@
    ],
    [
     "content-length",
-    "170"
+    "162"
    ],
    [
     "content-type",
     "application/json"
    ]
   ],
-  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
  },
  "work: wrong method": {
   "status": 405,
@@ -440,14 +440,14 @@
    ],
    [
     "content-length",
-    "170"
+    "162"
    ],
    [
     "content-type",
     "application/json"
    ]
   ],
-  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+  "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
  },
  "projects: capabilities": {
   "status": 200,
@@ -1339,14 +1339,14 @@
     ],
     [
      "content-length",
-     "170"
+     "162"
     ],
     [
      "content-type",
      "application/json"
     ]
    ],
-   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
   },
   {
    "status": 200,
@@ -1431,14 +1431,14 @@
     ],
     [
      "content-length",
-     "170"
+     "162"
     ],
     [
      "content-type",
      "application/json"
     ]
    ],
-   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
   },
   {
    "status": 400,
@@ -1511,14 +1511,14 @@
     ],
     [
      "content-length",
-     "170"
+     "162"
     ],
     [
      "content-type",
      "application/json"
     ]
    ],
-   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,SHLVL,WL_HOME,_,\"}\n"
+   "body": "{\"program\":\"work-read\",\"bytes\":17,\"home\":\"<scratch>/home\",\"wl_home\":\"<scratch>/wl\",\"path\":\"/usr/bin:/bin\",\"names\":\"HOME,PATH,PWD,WL_HOME,\"}\n"
   }
  ],
  "broken chunked body: status": 400

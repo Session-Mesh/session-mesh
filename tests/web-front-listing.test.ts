@@ -161,6 +161,8 @@ function mask(value: unknown, side: Side, isolated: boolean, own: Set<number>, k
     // a terminal of the machine: its device, and its id by its process
     if (key === 'tty' && /^\/dev\/pts\/[0-9]+$/.test(value)) return '<pty>';
     if (key === 'id' && /^t[0-9]+$/.test(value) && side.pids.has(Number(value.slice(1)))) return `t<pid:${side.pids.get(Number(value.slice(1)))}>`;
+    // the digest of the checkout's static files: it changes with every change to them (tests/client-version.test.ts)
+    if (key === 'client_version' && /^[0-9a-f]{12}$/.test(value)) return '<client version>';
     return maskText(value, side);
   }
   if (typeof value === 'number') {
@@ -207,6 +209,7 @@ function mask(value: unknown, side: Side, isolated: boolean, own: Set<number>, k
 const MASKED = /("(?:now|observed_at|start|end|lost_at|at|observed_stopped_at|seen|closed_at|received|time|started|value|generation)": )-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
 function skeleton(text: string, side: Side): string {
   return maskText(text, side).replace(/"instance": "[0-9a-f]{16}"/g, '"instance": "<I>"')
+    .replace(/("client_version": )"[0-9a-f]{12}"/g, '$1"<client version>"')
     .replace(MASKED, '$1#')
     .replace(/("[a-z_]*pid[a-z_]*": )(\d+)/g, (whole, head: string, pid: string) => (side.pids.has(Number(pid)) ? `${head}"<pid:${side.pids.get(Number(pid))}>"` : whole))
     .replace(/("host": )"[0-9]+:[0-9]+"/g, '$1"<HOST>"')
