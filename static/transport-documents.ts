@@ -225,11 +225,16 @@ export function neutralise(doc: Document): Readonly<{styles: string[]; body: str
   return {styles, body, omitted};
 }
 
-/** The srcdoc of the isolated frame for `html`: the policy first, then the document's styles and body. */
-export function frameDocument(html: string, texts: DocumentTexts, textStyle: boolean, doc: Document = document): string {
+/**
+ * The srcdoc of the isolated frame for `html`: the policy first, then the document's styles and body.
+ * `removed` counts the links and resources a step before (the sanitizer) already took off: they too are said.
+ */
+export function frameDocument(html: string, texts: DocumentTexts, textStyle: boolean, doc: Document = document,
+  removed = 0): string {
   const parser = new (doc.defaultView ?? window).DOMParser();
   const parsed = parser.parseFromString(html, 'text/html');
-  const {styles, body, omitted} = neutralise(parsed);
+  const written = neutralise(parsed);
+  const {styles, body} = written, omitted = written.omitted + removed;
   const notice = omitted > 0
     ? `<p role="note" style="font:13px/1.4 system-ui,sans-serif;margin:0 0 12px;padding:6px 10px;border:1px solid #8886;border-radius:6px">${escapeText(texts.omitted)}</p>`
     : '';
@@ -238,6 +243,36 @@ export function frameDocument(html: string, texts: DocumentTexts, textStyle: boo
     + `<meta http-equiv="Content-Security-Policy" content="${DOCUMENT_FRAME_POLICY}">`
     + (textStyle ? `<style>${TEXT_STYLE}</style>` : '') + styles.map(css => `<style>${css}</style>`).join('') + '</head>'
     + `<body${bodyClass ? ` class="${escapeText(bodyClass)}"` : ''}>${notice}${body}</body></html>`;
+}
+
+/** Text shown as is: the parser drops the newline right after <pre>, so one is given for it to drop. */
+const preformatted = (text: string): string => `<pre>\n${escapeText(text)}</pre>`;
+
+type Purifier = {sanitize: (html: string, options: Record<string, unknown>) => string; removed?: unknown};
+
+// Elements that embed other content: one the sanitizer removes is said, whatever its attributes.
+const EMBEDS = new Set(['iframe', 'frame', 'object', 'embed', 'applet', 'portal', 'fencedframe']);
+
+/**
+ * `html` sanitized, and the number of links and resources the sanitizer took off, which neutralise never sees:
+ * a removed URL attribute, and a removed element that embeds content, names a URL or refreshes the page. A
+ * removed element that loads nothing (a charset or viewport meta, a base with only a target) is not counted.
+ */
+function purified(purifier: Purifier, html: string, options: Record<string, unknown>): Readonly<{html: string; removed: number}> {
+  const clean = purifier.sanitize(html, options);
+  let removed = 0;
+  for (const entry of Array.isArray(purifier.removed) ? purifier.removed : []) {
+    const {element, attribute} = (entry ?? {}) as {element?: unknown; attribute?: unknown};
+    if (attribute && typeof (attribute as Attr).name === 'string') {
+      if (URL_ATTRIBUTES.has((attribute as Attr).name.toLowerCase())) removed++;
+    } else if (element && typeof (element as Element).localName === 'string') {
+      const name = (element as Element).localName.toLowerCase();
+      const attributes = [...((element as Element).attributes ?? [])];
+      if (EMBEDS.has(name) || attributes.some(a => URL_ATTRIBUTES.has(a.name.toLowerCase()))
+        || (name === 'meta' && (element as Element).getAttribute('http-equiv')?.trim().toLowerCase() === 'refresh')) removed++;
+    }
+  }
+  return {html: clean, removed};
 }
 
 /**
@@ -267,24 +302,24 @@ export async function readDocument(request: DocumentRequest, source: DocumentSou
   if (planned.view === 'text' && text.includes('\u0000')) return {ok: false, refusal: 'not-viewable'};
   const page = doc ?? document;
   if (planned.view === 'text') {
-    return {ok: true, srcdoc: frameDocument(`<pre>${escapeText(text)}</pre>`, texts, true, page)};
+    return {ok: true, srcdoc: frameDocument(preformatted(text), texts, true, page)};
   }
   if (planned.view === 'markdown') {
     try {
       const win = await markdownLibraries(page);
-      const html = win.DOMPurify!.sanitize(win.marked!.parse(text, {gfm: true, async: false}), PURIFY);
-      return {ok: true, srcdoc: frameDocument(html, texts, true, page)};
+      const {html, removed} = purified(win.DOMPurify!, win.marked!.parse(text, {gfm: true, async: false}), PURIFY);
+      return {ok: true, srcdoc: frameDocument(html, texts, true, page, removed)};
     } catch {
       // The parser could not be loaded: the source, as text.
-      return {ok: true, srcdoc: frameDocument(`<pre>${escapeText(text)}</pre>`, texts, true, page)};
+      return {ok: true, srcdoc: frameDocument(preformatted(text), texts, true, page)};
     }
   }
   try {
     const win = await markdownLibraries(page);
-    const html = win.DOMPurify!.sanitize(text, {...PURIFY, WHOLE_DOCUMENT: true});
-    return {ok: true, srcdoc: frameDocument(html, texts, false, page)};
+    const {html, removed} = purified(win.DOMPurify!, text, {...PURIFY, WHOLE_DOCUMENT: true});
+    return {ok: true, srcdoc: frameDocument(html, texts, false, page, removed)};
   } catch {
     // Without the sanitizer, markup is not rendered: its source, as text.
-    return {ok: true, srcdoc: frameDocument(`<pre>${escapeText(text)}</pre>`, texts, true, page)};
+    return {ok: true, srcdoc: frameDocument(preformatted(text), texts, true, page)};
   }
 }
