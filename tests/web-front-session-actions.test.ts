@@ -10,8 +10,9 @@
 // tests/fixtures/golden/web-front-session-actions.json, which holds server.py's, byte for byte but for the headers
 // a server writes for itself (date, server, connection, keep-alive), the lease it drew (a lease secret, claim_nonce,
 // and its expiry, lease_expires_at, checked for their form, then masked), the request identifiers (numbered in the
-// order the agents asked), the home directory and the dates of the last day (<t>, Content-Length then compared as
-// the body's length). The database is recorded as rows (secrets and expiries masked) and schema, with its file modes.
+// order the agents asked), the home directory and the dates of the last day (<t>). Content-Length is checked against
+// the body, using GET's body for HEAD. The database is recorded as rows (secrets and expiries masked) and schema, with
+// its file modes.
 // MESH_WRITE_VECTORS=1 rewrites the file from the server the harness starts (MESH_HARNESS_BACKEND=python records
 // server.py's answers while it exists).
 import assert from 'node:assert/strict';
@@ -29,8 +30,7 @@ import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
 
 const GOLDEN = path.join(GOLDEN_DIR, 'web-front-session-actions.json');
-// lengths in the answers (Content-Length) count the scratch folder's path: it is made under /tmp, as when the
-// answers were recorded
+// Keep the scratch path short enough for the native PTY host socket.
 process.env.TMPDIR = '/tmp';
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 const VOLATILE = new Set(['date', 'connection', 'keep-alive', 'server']);
@@ -75,9 +75,9 @@ const normalise = (response: Parsed, side: Side, head: boolean): Normal => {
   if (length && !head) assert.equal(Number(length[1]), response.body.length, `${side.label}: Content-Length is the body's length`);
   return {
     status: response.status,
-    // the length depends on the digits of a date or an expiry: it was checked above
+    // The length can vary with dates or expiries. The HEAD case checks it against GET before normalizing.
     headers: response.headers.filter(([name]) => !VOLATILE.has(name))
-      .map(([name, value]): [string, string] => [name, name === 'content-length' && !head ? '<length of the body>' : value])
+      .map(([name, value]): [string, string] => [name, name === 'content-length' ? '<length of the body>' : value])
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     body: side.canon(body), masked,
   };
@@ -460,7 +460,14 @@ test('the session-action routes answer as recorded, on a real PTY host', {timeou
       await status(`status Sec-Fetch-Site ${site || 'empty'}`, op(opDone), 'cookie', `Sec-Fetch-Site: ${site}\r\n`);
     for (const query of ['?', '?x=1', '?&', '?&&', '?id', '?=', '?&=x', '?a=1&a=2', '?%zz', '?+'])
       await status(`status query ${query}`, op(opDone) + query);
-    await status('status HEAD', op(opDone), 'cookie', '', 'HEAD');
+    // This completed receipt is stable across both requests, including its stored timestamps.
+    const getReceipt = await side.sendRaw(http('GET', op(opDone), side.token, 'cookie'));
+    const headReceipt = await side.sendRaw(http('HEAD', op(opDone), side.token, 'cookie'), true);
+    assert.equal(getReceipt.rest.length, 0, 'status GET: no bytes beyond the framed body');
+    assert.equal(headReceipt.rest.length, 0, 'status HEAD: no body on the wire');
+    assert.equal(headReceipt.headers.find(([name]) => name === 'content-length')?.[1],
+      String(getReceipt.body.length), 'status HEAD: Content-Length matches the GET body');
+    keep('status HEAD', normalise(headReceipt, side, true));
     await status('status POST', op(opDone), 'cookie', '', 'POST');
     for (const [name, id] of [['completed', opDone], ['failed (non-ASCII result)', opFailed], ['pending', opPending],
       ['claimed', opPending], ['cut by the restart', opRunning], ['an agent\'s switch', agSwitch], ['a legacy switch', legacySw],
