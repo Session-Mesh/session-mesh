@@ -13,7 +13,8 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, type Scratch, scratchHome} from './mesh-server-lib.ts';
-import {fakePtyHost, startFront} from './web-front-lib.ts';
+import {waitFor} from './ptyhost-wire-lib.ts';
+import {fakePtyHost, type Front, startFront} from './web-front-lib.ts';
 
 const ALPHA = {name: 'alpha', created: 1764950400.25};
 const BETA = {name: 'beta', created: 1764950460.5};
@@ -38,6 +39,16 @@ function host(where: Where): Promise<net.Server> {
     {...ALPHA, pid: 10, cwd: '/x', meta: {known_agent: 'claude'}, attached: 0},
     {...BETA, pid: 11, cwd: '/y', meta: {}, attached: 0},
   ]);
+}
+
+/** mesh-web announces its port before it claims the extension socket: wait for the socket, and show mesh-web's
+ * output when it never comes (a "local extension not started" line). */
+async function extensionSocket(where: Where, front: Front): Promise<void> {
+  try {
+    await waitFor('the extension socket', 30_000, () => fs.existsSync(where.socket));
+  } catch (error) {
+    throw new Error(`${(error as Error).message}\n${front.output()}`);
+  }
 }
 
 type Reply = {status: number; body: string};
@@ -131,6 +142,7 @@ test('pair through the page, list granted incarnations, survive a restart, forge
   const pty = await host(where);
   let front = await startFront(env, where.port);
   try {
+    await extensionSocket(where, front);
     const st = fs.lstatSync(where.socket);
     assert.ok(st.isSocket());
     assert.equal(st.mode & 0o777, 0o600, 'the socket is 0600');
@@ -191,6 +203,7 @@ test('pair through the page, list granted incarnations, survive a restart, forge
     await front.stop();
     assert.equal(fs.existsSync(where.socket), false, 'the socket is removed on stop');
     front = await startFront(env, where.port);
+    await extensionSocket(where, front);
     const again = await Client.connect(where.socket);
     again.send(hello(credential));
     assert.equal((await again.next()).paired, true);
