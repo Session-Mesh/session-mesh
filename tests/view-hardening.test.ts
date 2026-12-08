@@ -39,7 +39,33 @@ describe('a corrupt table of session-opened documents fails closed', () => {
       const {child, result, output} = await runServer(where);
       cleanups.push(() => stopServer(child));
       assert.equal(result.listened, true, result.output);
-      assert.match(output(), /is unreadable \(unknown format\): documents get no directory access/);
+      // The socket can listen before the view policy has loaded its table. Wait for the
+      // actual warning, not just the listener, and include the captured output on failure.
+      const warning = /is unreadable \(unknown format\): documents get no directory access/;
+      const deadline = Date.now() + 20_000;
+      while (!warning.test(output()) && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      assert.match(output(), warning, `server exited or did not report the corrupt table: ${output()}`);
+
+      // The warning alone does not establish that the capability is file-scoped.
+      const home = fs.realpathSync(where.home);
+      const page = path.join(home, 'page.html');
+      const sibling = path.join(home, 'sibling.txt');
+      fs.writeFileSync(page, '<p>document</p>');
+      fs.writeFileSync(sibling, 'private neighbour');
+      const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
+      const base = `http://127.0.0.1:${where.port}`;
+      const response = await fetch(`${base}/api/view`, {method: 'POST',
+        headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
+        body: JSON.stringify({target: page}), signal: AbortSignal.timeout(20_000)});
+      assert.equal(response.status, 200, await response.clone().text());
+      const {url} = await response.json() as {url: string};
+      assert.match(url, /^\/view\/v2\.f\./);
+      assert.ok(url.endsWith(encodeURI(page)), url);
+      assert.equal((await fetch(`${base}${url}`, {signal: AbortSignal.timeout(20_000)})).status, 200);
+      const neighbourUrl = url.slice(0, -encodeURI(page).length) + encodeURI(sibling);
+      assert.equal((await fetch(`${base}${neighbourUrl}`, {signal: AbortSignal.timeout(20_000)})).status, 403);
     });
   }
 });
