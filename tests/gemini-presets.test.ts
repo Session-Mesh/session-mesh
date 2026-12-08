@@ -29,6 +29,8 @@ let pathEnv: string;
 const log = (file: string) => path.join(fakes, file);
 const lines = (file: string): string[] =>
   fs.existsSync(log(file)) ? fs.readFileSync(log(file), 'utf8').split('\n').filter(Boolean) : [];
+type LaunchRecord = {session: string; argv: string[]; home: string; token: string};
+const launches = (): LaunchRecord[] => lines('launches.jsonl').map(line => JSON.parse(line) as LaunchRecord);
 const userDir = () => path.join(mesh.home, '.gemini');
 // Never the home directory itself: Gemini would take the real ~/.gemini for a project folder.
 const workDir = () => path.join(mesh.home, 'work');
@@ -77,6 +79,7 @@ record('home.log', process.env.GEMINI_CLI_HOME || '');
 record('trust.log', process.env.GEMINI_CLI_TRUSTED_FOLDERS_PATH || '');
 record('token.log', process.env.MESH_SESSION_TOKEN || '');
 record('session.log', process.env.MESH_SESSION || '');
+record('launches.jsonl', JSON.stringify({session: process.env.MESH_SESSION || '', argv: process.argv.slice(2), home: process.env.GEMINI_CLI_HOME || '', token: process.env.MESH_SESSION_TOKEN || ''}));
 let buffer = '';
 process.stdin.on('data', chunk => {
   buffer += chunk;
@@ -112,18 +115,19 @@ const listing = async (): Promise<Listed> => await (await fetch(`${mesh.base}/ap
 const agentOf = async (name: string) => (await listing()).mesh.find(item => item.id === name)?.agent;
 
 async function launch(name: string): Promise<void> {
-  const count = lines('session.log').length;
+  const count = launches().filter(item => item.session === name).length;
   const response = await post('/api/new', {preset: 'gemini', cwd: workDir(), name});
   assert.equal(response.status, 200, await response.clone().text());
-  await until(`the fake gemini of ${name}`, () => lines('session.log').length > count);
+  await until(`the fake gemini of ${name}`, () => launches().filter(item => item.session === name).length > count);
 }
 
 /** One Gemini hook payload through the real helper, with the session's token. */
 function hook(name: string, payload: object): void {
-  const index = lines('session.log').lastIndexOf(name);
+  const launch = launches().findLast(item => item.session === name);
+  assert.ok(launch, `missing fake Gemini launch for ${name}`);
   execFileSync(path.join(fakes, 'meshbin', 'mesh-event'), ['gemini'], {
     input: JSON.stringify({session_id: CONVERSATION, cwd: mesh.home, ...payload}), stdio: ['pipe', 'pipe', 'pipe'],
-    env: {PATH: process.env.PATH, MESH_PORT: String(mesh.port), MESH_SESSION_TOKEN: lines('token.log')[index]}});
+    env: {PATH: process.env.PATH, MESH_PORT: String(mesh.port), MESH_SESSION_TOKEN: launch.token}});
 }
 
 describe('Gemini preset', () => {
@@ -259,7 +263,7 @@ describe('Gemini preset', () => {
     hook('gm-main', {hook_event_name: 'BeforeAgent', prompt: 'x'});
     await until('busy', async () => (await agentOf('gm-main'))?.status === 'busy');
     hook('gm-main', {hook_event_name: 'BeforeTool', tool_name: 'run_shell_command'});   // a tool running is not a finished turn
-    const peerToken = lines('token.log')[lines('session.log').lastIndexOf('gm-peer')];
+    const peerToken = launches().findLast(item => item.session === 'gm-peer')!.token;
     const sent = await fetch(`${mesh.base}/api/agent-mail/@self/send`, {method: 'POST', headers: {
       Authorization: `MeshSession ${peerToken}`, 'Content-Type': 'application/json'},
     body: JSON.stringify({target: 'gm-main', target_created: created, kind: 'message', text: 'hello'})});
@@ -285,12 +289,13 @@ describe('Gemini preset', () => {
       return data.restorable.find(item => item.name === 'gm-main');
     });
     assert.deepEqual([offered.agent, offered.resumable], ['gemini', true]);
-    const count = lines('argv.log').length;
+    const mainLaunches = () => launches().filter(item => item.session === 'gm-main');
+    const count = mainLaunches().length;
     const restored = await post('/api/restore', {names: ['gm-main']});
     assert.equal(restored.status, 200, await restored.clone().text());
-    await until('the restored gemini', () => lines('argv.log').length > count);
-    assert.equal(lines('argv.log')[count], `argv:--resume ${CONVERSATION}`);
-    assert.ok(lines('home.log')[count].startsWith(mesh.confDir));
+    const launch = await until('the restored gemini record', () => mainLaunches()[count]);
+    assert.deepEqual(launch.argv, ['--resume', CONVERSATION]);
+    assert.ok(launch.home.startsWith(mesh.confDir));
   });
 
   test('a Gemini whose settings cannot be read fails alone in a restore batch', async () => {
