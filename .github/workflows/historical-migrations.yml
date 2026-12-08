@@ -52,7 +52,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - name: Download and verify the latest releases
         env:
-          MESH_GITHUB_API_TOKEN: ${{ github.token }}
+          MESH_GITHUB_API_TOKEN: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.token || '' }}
         run: node --experimental-strip-types tools/fetch-historical-releases.ts "$RUNNER_TEMP/migration-releases"
       - name: Test snapshot and account migrations
         run: |

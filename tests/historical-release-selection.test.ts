@@ -30,6 +30,12 @@ test('release API sends credentials only on stdin to the fixed API without redir
       return reply;
     };
     assert.deepEqual(releasePage(1, secret, invoke('[]\n200')), []);
+    assert.deepEqual(releasePage(1, '', (args, input, env) => {
+      assert.equal(input, '');
+      assert.ok(!args.includes('@-'));
+      assert.equal(env.MESH_GITHUB_API_TOKEN, undefined);
+      return '[]\n200';
+    }), []);
     assert.throws(() => releasePage(1, secret, invoke('[]\n302')), /returned 302/);
     assert.throws(() => releasePage(1, secret, invoke(`${secret}\n200`)), error =>
       error instanceof Error && !error.message.includes(secret));
