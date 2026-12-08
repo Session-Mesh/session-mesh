@@ -21,7 +21,7 @@ after(async () => {
   for (const cleanup of cleanups.reverse()) await cleanup();
 });
 
-describe('a corrupt table of session-opened documents fails closed', () => {
+describe('the table of session-opened documents controls scope', () => {
   const huge = '1' + '0'.repeat(400);
   const tables: Record<string, string> = {
     'a boolean version': '{"version": true, "all_until": 0, "paths": {}}',
@@ -29,9 +29,11 @@ describe('a corrupt table of session-opened documents fails closed', () => {
     'a marker beyond any float': `{"version": 1, "all_until": 0, "paths": {"/tmp/x": ${huge}}}`,
     'a string marker': '{"version": 1, "all_until": 0, "paths": {"/tmp/x": "soon"}}',
     'a boolean all_until': '{"version": 1, "all_until": false, "paths": {}}',
+    'a healthy table': '{"version": 1, "all_until": 0, "paths": {}}',
   };
   for (const [label, table] of Object.entries(tables)) {
-    test(`${label}: the server starts and file-scopes every document`, async () => {
+    const healthy = label === 'a healthy table';
+    test(`${label}: the server starts and ${healthy ? 'permits directory scope' : 'file-scopes every document'}`, async () => {
       const where = await scratchHome('view-table-');
       cleanups.push(() => fs.rmSync(where.scratch, {recursive: true, force: true}));
       fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
@@ -42,16 +44,21 @@ describe('a corrupt table of session-opened documents fails closed', () => {
       // The socket can listen before the view policy has loaded its table. Wait for the
       // actual warning, not just the listener, and include the captured output on failure.
       const warning = /is unreadable \(unknown format\): documents get no directory access/;
-      const deadline = Date.now() + 20_000;
-      while (!warning.test(output()) && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 25));
+      if (!healthy) {
+        const deadline = Date.now() + 20_000;
+        while (!warning.test(output()) && child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        assert.match(output(), warning, `server exited or did not report the corrupt table: ${output()}`);
       }
-      assert.match(output(), warning, `server exited or did not report the corrupt table: ${output()}`);
 
-      // The warning alone does not establish that the capability is file-scoped.
+      // The home root is always file-scoped. An ordinary subdirectory makes this check
+      // discriminate the corrupted table from the healthy-table control.
       const home = fs.realpathSync(where.home);
-      const page = path.join(home, 'page.html');
-      const sibling = path.join(home, 'sibling.txt');
+      const directory = path.join(home, 'documents');
+      fs.mkdirSync(directory);
+      const page = path.join(directory, 'page.html');
+      const sibling = path.join(directory, 'sibling.txt');
       fs.writeFileSync(page, '<p>document</p>');
       fs.writeFileSync(sibling, 'private neighbour');
       const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
@@ -61,11 +68,12 @@ describe('a corrupt table of session-opened documents fails closed', () => {
         body: JSON.stringify({target: page}), signal: AbortSignal.timeout(20_000)});
       assert.equal(response.status, 200, await response.clone().text());
       const {url} = await response.json() as {url: string};
-      assert.match(url, /^\/view\/v2\.f\./);
+      assert.match(url, healthy ? /^\/view\/v2\.d\./ : /^\/view\/v2\.f\./);
       assert.ok(url.endsWith(encodeURI(page)), url);
       assert.equal((await fetch(`${base}${url}`, {signal: AbortSignal.timeout(20_000)})).status, 200);
       const neighbourUrl = url.slice(0, -encodeURI(page).length) + encodeURI(sibling);
-      assert.equal((await fetch(`${base}${neighbourUrl}`, {signal: AbortSignal.timeout(20_000)})).status, 403);
+      const neighbour = await fetch(`${base}${neighbourUrl}`, {signal: AbortSignal.timeout(20_000)});
+      assert.equal(neighbour.status, healthy ? 200 : 403);
     });
   }
 });
