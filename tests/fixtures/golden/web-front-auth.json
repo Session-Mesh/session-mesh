@@ -150,12 +150,10 @@
   "body": "401: Unauthorized"
  },
  "GET /api/accounts/consent (owner_browser), owner cookie with a trailing space": {
-  "status": 503,
-  "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  "status": 200
  },
  "GET /api/accounts/consent (owner_browser), owner cookie, then a space and another cookie": {
-  "status": 503,
-  "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  "status": 200
  },
  "GET /api/accounts/consent (owner_browser), stale cookie": {
   "status": 401,
@@ -210,12 +208,10 @@
   "body": "401: Unauthorized"
  },
  "GET /api/accounts/profiles (owner_browser), owner cookie with a trailing space": {
-  "status": 503,
-  "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  "status": 200
  },
  "GET /api/accounts/profiles (owner_browser), owner cookie, then a space and another cookie": {
-  "status": 503,
-  "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  "status": 200
  },
  "GET /api/accounts/profiles (owner_browser), stale cookie": {
   "status": 401,
@@ -271,11 +267,11 @@
  },
  "GET /api/accounts/profiles/provision-inspect (owner_browser), owner cookie with a trailing space": {
   "status": 503,
-  "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  "body": "{\"http_status\":503,\"version\":1,\"ok\":false,\"code\":\"profile-publication-uncertain\"}\n"
  },
  "GET /api/accounts/profiles/provision-inspect (owner_browser), owner cookie, then a space and another cookie": {
   "status": 503,
-  "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  "body": "{\"http_status\":503,\"version\":1,\"ok\":false,\"code\":\"profile-publication-uncertain\"}\n"
  },
  "GET /api/accounts/profiles/provision-inspect (owner_browser), stale cookie": {
   "status": 401,
@@ -330,12 +326,10 @@
   "body": "401: Unauthorized"
  },
  "GET /api/accounts/profiles/provision-receipts (owner_browser), owner cookie with a trailing space": {
-  "status": 503,
-  "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  "status": 200
  },
  "GET /api/accounts/profiles/provision-receipts (owner_browser), owner cookie, then a space and another cookie": {
-  "status": 503,
-  "body": "{\"http_status\": 503, \"version\": 1, \"ok\": false, \"code\": \"backend-helper-unavailable\"}"
+  "status": 200
  },
  "GET /api/accounts/profiles/provision-receipts (owner_browser), stale cookie": {
   "status": 401,
