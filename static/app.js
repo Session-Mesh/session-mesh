@@ -230,9 +230,17 @@ function state(s) {
 }
 // Catalog keys, translated where the state is shown: t(STATE_TEXT[st]).
 const STATE_TEXT = { busy: "session.state.busy", wait: "session.state.wait", unread: "session.state.unread", shell: "session.state.shell", unknown: "session.state.unknown" };
+let renameSerial = 0;
+const renameStates = new Map(), renameReceipts = new Map();
+function renameReceiptSettled(receipt, row, issue, now) {
+  return issue > receipt.afterIssue &&
+    ((row?.created === receipt.created && (row.label || "") === receipt.label) || now >= receipt.expiresAt);
+}
 function label(s) {
   const a = s.agent;
-  return s.label || (a && (a.title || a.name)) || (s.kind === "mesh" ? s.name : short(s.cwd).split("/").pop() || "~");
+  const receipt = s.kind === "mesh" ? renameReceipts.get(s.id) : null;
+  const saved = receipt && receipt.context === meshContext && receipt.created === s.created ? receipt.label : s.label;
+  return saved || (a && (a.title || a.name)) || (s.kind === "mesh" ? s.name : short(s.cwd).split("/").pop() || "~");
 }
 const lastSeen = (s) => s.agent?.updated || s.activity || 0;
 // Documents use "web:<target>"; session boards use "board:<session id>".
@@ -5386,17 +5394,42 @@ function renameSession(id, el) {
   if (localActionUnavailable()) return;
   const s = find(id);
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return;   // a session not listed as observed fact yet
-  if (s?.kind === "mesh") editInline(el, label(s), (v) => organize({ op: "rename", id, label: v }, (result) => {
+  if (s?.kind === "mesh") editInline(el, label(s), async (v) => {
+    const generation = ++renameSerial;
+    const context = meshContext, epoch = meshPageEpoch;
+    const state = renameStates.get(id) || { confirmed: 0, inFlight: 0 };
+    state.inFlight += 1;
+    renameStates.set(id, state);
+    try { await organize({ op: "rename", id, label: v }, (result) => {
+    // Apply the server's receipt now; a fresh inventory can be queued behind a slow poll.
+    const current = find(id), savedLabel = result?.sessions?.[id]?.label;
+    if (generation < state.confirmed || context !== meshContext || epoch !== meshPageEpoch) return;
+    if (current?.kind === "mesh" && Number.isFinite(s.created) && s.created > 0 && current.created === s.created && (typeof savedLabel === "string" || savedLabel === null)) {
+      state.confirmed = generation;
+      renameReceipts.set(id, { created: s.created, label: savedLabel || "", afterIssue: paneInventoryIssue, context,
+        expiresAt: performance.now() + 30_000 });
+      el.textContent = label(current);
+      renderList();
+      for (const pane of panes) pane.header();
+    } else return;
     // Under another adapter, a pin keeps no label: the list shows the renamed session's.
     if (!persistsInBrowser()) return;
     const agent = s.agent?.type, sid = s.agent?.session_id;
     const pins = pinnedSessions();
     const pin = pins.find(p => p.agent === agent && p.id === sid);
     if (!pin) return;
-    pin.label = String(result.sessions?.[id]?.label || s.name || sid).slice(0, 256);
+    pin.label = String(result?.sessions?.[id]?.label || s.name || sid).slice(0, 256);
     try { localStorage.setItem(pinsKey(), JSON.stringify(pins)); }
     catch { flash(t("pins.renameLabelStale")); }
-  }));
+    }); } finally {
+      state.inFlight -= 1;
+      if (state.inFlight === 0 && renameStates.get(id) === state) {
+        renameStates.delete(id);
+        renderList();
+        for (const pane of panes) pane.header();
+      }
+    }
+  });
 }
 
 // Folder headers are buttons (fold and drag), so their editor must be their
@@ -6670,6 +6703,15 @@ function applyInventorySnapshot(issue, { next, identities }) {
     inventoryLoaded = true;
     hostSilence.update(next, data.mesh, observedInventory);   // `data` is still the previous listing here
     data = next;
+    // Cached complete listings can predate the receipt, even when requested later.
+    // Retain it until observed, or 30 seconds bound a competing edit. A different
+    // incarnation never displays this receipt, even while an old listing is cached.
+    if (observedInventory && Progress.complete(next)) {
+      for (const [id, receipt] of renameReceipts) {
+        const row = next.mesh.find((entry) => entry.id === id);
+        if (renameReceiptSettled(receipt, row, issue, performance.now())) renameReceipts.delete(id);
+      }
+    }
     accountSwitchPicker.revalidate();
     if (observedInventory) rememberKnownSessions(next);
     if (localMeshEffectsAllowed()) {
@@ -11005,6 +11047,7 @@ function retirePageInput(preserveDraft = false) {
 }
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
+  renameReceipts.clear(); renameStates.clear();
   meshPageCache = null;
   // The transport is disposed last, even when an earlier step throws.
   try {
@@ -11039,6 +11082,7 @@ function suspendLocalPage() {
     name: pane.conn.name, created: pane.conn.created});
   meshPageCache = {bindings: [...bindings.values()], focus: document.activeElement};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
+  renameReceipts.clear(); renameStates.clear();
   disposeBackendAccountSettings();
   flowGeneration++; flowController?.close();
   projectsGeneration++; workGeneration++;
