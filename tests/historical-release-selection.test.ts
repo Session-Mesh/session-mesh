@@ -35,6 +35,10 @@ test('release API sends credentials only on stdin to the fixed API without redir
       error instanceof Error && !error.message.includes(secret));
     assert.throws(() => releasePage(1, secret, () => { throw new Error(secret); }), error =>
       error instanceof Error && !error.message.includes(secret));
+    assert.throws(() => releasePage(1, secret, () => { throw {status:22, stdout:`${secret}\n403`, stderr:secret}; }), error =>
+      error instanceof Error && error.message === 'GitHub release API returned 403');
+    assert.throws(() => releasePage(1, secret, () => { throw {status:1, stdout:`${secret}\n403`, stderr:secret}; }), error =>
+      error instanceof Error && error.message === 'GitHub release API request failed');
     assert.throws(() => releasePage(1, `${secret}\r\ninjected`, () => ''), /invalid GitHub API token/);
   } finally {
     if (previous === undefined) delete process.env.MESH_GITHUB_API_TOKEN;

@@ -22,7 +22,13 @@ export function releasePage(page: number, token: string | undefined, run = (args
     '--write-out', '\n%{http_code}', `https://api.github.com/repos/${repository}/releases?per_page=100&page=${page}`];
   let response: string;
   try { response = run(args, token ? `Authorization: Bearer ${token}\n` : '', env); }
-  catch { throw new Error('GitHub release API request failed'); }
+  catch (error) {
+    // curl --fail still writes its final status, but never include the response body or stderr.
+    const failure = error as {status?: unknown; stdout?: unknown};
+    const match = failure.status === 22 && typeof failure.stdout === 'string'
+      ? /(?:^|\n)([45]\d{2})$/.exec(failure.stdout) : null;
+    throw new Error(match ? `GitHub release API returned ${match[1]}` : 'GitHub release API request failed');
+  }
   const split = response.lastIndexOf('\n');
   const status = response.slice(split + 1);
   if (split < 0 || !/^\d{3}$/.test(status) || status !== '200')
