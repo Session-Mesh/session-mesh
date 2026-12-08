@@ -492,6 +492,7 @@ describe('site-preview.sh expire-push', () => {
     assert.equal(preview('push', checkout).status, 0);
     // A hook that refuses every push: the remote is bare, so it lives in its hooks folder.
     const hook = path.join(dir, 'remote.git', 'hooks', 'pre-receive');
+    fs.mkdirSync(path.dirname(hook), {recursive: true});
     fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', {mode: 0o755});
     const run = preview('expire-push', checkout, '14', String(1000 + 15 * DAY));
     assert.equal(run.status, 1);
