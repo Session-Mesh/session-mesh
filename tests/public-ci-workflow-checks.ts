@@ -286,6 +286,8 @@ const HISTORICAL_COMMAND = 'node --experimental-strip-types tools/fetch-historic
 
 function historicalTokenLines(lines: Line[]): Set<Line> {
   const allowed = new Set<Line>();
+  // Neither workflow nor job defaults may change the shell or working directory.
+  if (lines.some(line => !line.inBlock && line.key === 'defaults')) return allowed;
   const permissions = lines.filter(line => line.indent === 0 && line.key === 'permissions');
   if (permissions.length !== 1) return allowed;
   const scopes = permissionValues(lines, lines.indexOf(permissions[0]));
@@ -295,18 +297,27 @@ function historicalTokenLines(lines: Line[]): Set<Line> {
   const job = jobs[0].block;
   if (job.some(line => line.key === 'permissions')) return allowed;
   const checkout = job.filter(line => usesOf(line).some(action => action.startsWith('actions/checkout@')));
-  if (checkout.length !== 1 || !stepOf(lines, lines.indexOf(checkout[0])).some(line =>
-    line.key === 'persist-credentials' && line.value === 'false')) return allowed;
+  if (checkout.length !== 1) return allowed;
+  const checkoutStep = stepOf(lines, lines.indexOf(checkout[0]));
+  if (checkoutStep.length !== 3 || checkoutStep[0] !== checkout[0]
+      || checkoutStep[1].key !== 'with' || checkoutStep[1].indent !== 8 || checkoutStep[1].value !== ''
+      || checkoutStep[2].key !== 'persist-credentials' || checkoutStep[2].indent !== 10
+      || checkoutStep[2].value !== 'false') return allowed;
   const guard = job.filter(line => line.key === 'if' && line.indent === 4);
   if (guard.length !== 1 || guard[0].value !== "github.event_name == 'pull_request' || github.ref == 'refs/heads/main'") return allowed;
   const entries = job.filter(line => line.key === 'MESH_GITHUB_API_TOKEN' && !line.inBlock);
   if (entries.length !== 1 || entries[0].value !== HISTORICAL_TOKEN) return allowed;
   const entry = entries[0];
   const env = job.find(line => line.key === 'env' && blockOf(lines, lines.indexOf(line)).includes(entry));
-  if (!env || blockOf(lines, lines.indexOf(env)).length !== 1) return allowed;
+  // A workflow or job env could also replace PATH, NODE_OPTIONS or shell startup.
+  const allEnvs = lines.filter(line => line.key === 'env' && !line.inBlock);
+  if (!env || allEnvs.length !== 1 || allEnvs[0] !== env
+      || blockOf(lines, lines.indexOf(env)).length !== 1) return allowed;
   const step = stepOf(lines, lines.indexOf(env));
-  if (step.filter(line => line.key === 'run').length !== 1 || step.some(line => usesOf(line).length > 0)
-      || step.find(line => line.key === 'run')?.value !== HISTORICAL_COMMAND) return allowed;
+  if (step.length !== 4 || step[0].key !== 'name' || step[0].value !== 'Download and verify the latest releases'
+      || step[1] !== env || step[1].indent !== 8 || step[1].value !== '' || step[2] !== entry
+      || step[2].indent !== 10 || step[3].key !== 'run' || step[3].indent !== 8
+      || step[3].value !== HISTORICAL_COMMAND) return allowed;
   allowed.add(entry);
   return allowed;
 }
