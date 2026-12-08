@@ -279,19 +279,41 @@ function policyTokenLines(lines: Line[]): Set<Line> {
   return allowed;
 }
 
-// The `historical` profile (historical-migrations.yml): the public rules, and the run's token named in
-// one place, `MESH_GITHUB_API_TOKEN: ${{ github.token }}` in the env of the script step (no action) that
-// lists the releases, so the API call is authenticated and the unauthenticated rate limit is not hit.
-const HISTORICAL_TOKEN_LINE = /^\s+MESH_GITHUB_API_TOKEN: \$\{\{ github\.token \}\}\s*$/;
+// Only the historical download step may name the run token. PR code receives an empty
+// value: authentication is restricted to scheduled or manually dispatched main runs.
+const HISTORICAL_TOKEN = "${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.token || '' }}";
+const HISTORICAL_COMMAND = 'node --experimental-strip-types tools/fetch-historical-releases.ts "$RUNNER_TEMP/migration-releases"';
 
 function historicalTokenLines(lines: Line[]): Set<Line> {
   const allowed = new Set<Line>();
-  for (const env of lines.filter((line) => line.key === 'env' && !line.inBlock && line.indent === 8)) {
-    const step = stepOf(lines, lines.indexOf(env));
-    if (!step.some((item) => item.key === 'run') || step.some((item) => usesOf(item).length > 0)) continue;
-    for (const line of blockOf(lines, lines.indexOf(env))) if (HISTORICAL_TOKEN_LINE.test(line.raw)) allowed.add(line);
-  }
+  const permissions = lines.filter(line => line.indent === 0 && line.key === 'permissions');
+  if (permissions.length !== 1) return allowed;
+  const scopes = permissionValues(lines, lines.indexOf(permissions[0]));
+  if (scopes.length !== 1 || scopes[0].scope !== 'contents' || scopes[0].value !== 'read') return allowed;
+  const jobs = jobBlocks(lines);
+  if (jobs.length !== 1 || jobs[0].name !== 'historical-migrations') return allowed;
+  const job = jobs[0].block;
+  if (job.some(line => line.key === 'permissions')) return allowed;
+  const checkout = job.filter(line => usesOf(line).some(action => action.startsWith('actions/checkout@')));
+  if (checkout.length !== 1 || !stepOf(lines, lines.indexOf(checkout[0])).some(line =>
+    line.key === 'persist-credentials' && line.value === 'false')) return allowed;
+  const guard = job.filter(line => line.key === 'if' && line.indent === 4);
+  if (guard.length !== 1 || guard[0].value !== "github.event_name == 'pull_request' || github.ref == 'refs/heads/main'") return allowed;
+  const entries = job.filter(line => line.key === 'MESH_GITHUB_API_TOKEN' && !line.inBlock);
+  if (entries.length !== 1 || entries[0].value !== HISTORICAL_TOKEN) return allowed;
+  const entry = entries[0];
+  const env = job.find(line => line.key === 'env' && blockOf(lines, lines.indexOf(line)).includes(entry));
+  if (!env || blockOf(lines, lines.indexOf(env)).length !== 1) return allowed;
+  const step = stepOf(lines, lines.indexOf(env));
+  if (step.filter(line => line.key === 'run').length !== 1 || step.some(line => usesOf(line).length > 0)
+      || step.find(line => line.key === 'run')?.value !== HISTORICAL_COMMAND) return allowed;
+  allowed.add(entry);
   return allowed;
+}
+
+function checkHistoricalSecrets(lines: Line[]): string[] {
+  const allowed = historicalTokenLines(lines);
+  return [...checkSecrets(lines, allowed), ...(allowed.size === 1 ? [] : ['historical: guarded token step missing or invalid'])];
 }
 
 type Check = (items: Line[]) => string[];
@@ -310,8 +332,6 @@ function profileChecks(profile: Profile): {runners: Check; secrets: Check; injec
       return {...shared, secrets: (items) => checkSecrets(items, nightlyTokenLines(items)), triggers: checkNightlyTriggers, permissions: checkNightlyPermissions};
     case 'triage':
       return {...shared, secrets: checkTriageSecrets, injection: checkTriageEvent, triggers: checkTriageTriggers, permissions: checkTriagePermissions};
-    case 'historical':
-      return {...shared, secrets: (items) => checkSecrets(items, historicalTokenLines(items)), injection: (items) => checkInjection(items, false, true)};
     case 'site':
       return {...shared, permissions: checkSitePermissions};
     case 'preview':
@@ -328,6 +348,8 @@ function profileChecks(profile: Profile): {runners: Check; secrets: Check; injec
     case 'register':
       return {...shared, secrets: checkRegisterSecrets, injection: checkRegisterEvent, actions: (items) => checkActions(items, false),
         triggers: checkRegisterTriggers, permissions: checkRegisterPermissions};
+    case 'historical':
+      return {...shared, secrets: checkHistoricalSecrets};
     case 'public':
       return {...shared, runners: (items) => checkRunners(items, () => RUNNER, true), injection: (items) => checkInjection(items, false, true)};
     case 'macos':

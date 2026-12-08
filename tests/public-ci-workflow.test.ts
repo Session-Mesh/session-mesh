@@ -361,27 +361,29 @@ describe('the extra queue runners', () => {
   });
 });
 
-describe('the historical profile', () => {
-  const GOOD_HEAD = 'on:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n';
-  const PINNED = `actions/checkout@${'a'.repeat(40)}`;
-  const step = (env: string, uses = '') => GOOD_HEAD + `      - name: Download\n${uses}        env:\n${env}        run: echo hi\n`;
-  const own = '          MESH_GITHUB_API_TOKEN: ${{ github.token }}\n';
-  test('accepts the run token under its one name in the env of a script step', () => {
-    assert.deepEqual(checkWorkflow(step(own), 'historical'), []);
-  });
-  for (const [label, text] of [
-    ['the token under another name', step('          GITHUB_TOKEN: ${{ github.token }}\n')],
-    ['the token in the env of an action step', GOOD_HEAD + `      - uses: ${PINNED}\n        env:\n${own}`],
-    ['the token in the public profile', step(own)],
-  ] as Array<[string, string]>) {
-    test(`rejects ${label}`, () => {
-      const problems = checkWorkflow(text, label.endsWith('public profile') ? 'public' : 'historical');
-      assert.ok(problems.some((problem) => /explicit token/.test(problem)), problems.join('; '));
-    });
-  }
-});
-
 describe('the public CI as committed', () => {
+  test('historical API token is limited to trusted main runs and its exact download step', () => {
+    const text = fs.readFileSync(path.join(WORKFLOWS, HISTORICAL_WORKFLOW), 'utf8');
+    assert.deepEqual(checkWorkflow(text, 'historical'), []);
+    const token = "${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.token || '' }}";
+    const cases = [
+      text.replace(token, '${{ github.token }}'),
+      text.replace("github.ref == 'refs/heads/main' && ", ''),
+      text.replace("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", "github.event_name == 'pull_request'"),
+      text.replace('contents: read', 'contents: write'),
+      text.replace('persist-credentials: false', 'persist-credentials: true'),
+      text.replace('run: node --experimental-strip-types tools/fetch-historical-releases.ts', 'run: node --experimental-strip-types tools/other.ts'),
+      text.replace('          MESH_GITHUB_API_TOKEN:', '          OTHER_TOKEN:'),
+      text.replace('        run: node --experimental-strip-types tools/fetch-historical-releases.ts',
+        '          EXTRA: ${{ github.token }}\n        run: node --experimental-strip-types tools/fetch-historical-releases.ts'),
+      text.replace('    timeout-minutes: 45', '    permissions: {contents: write}\n    timeout-minutes: 45'),
+    ];
+    for (const [index, altered] of cases.entries()) {
+      assert.notEqual(altered, text, `mutation ${index} must change the workflow`);
+      assert.notDeepEqual(checkWorkflow(altered, 'historical'), [], `unsafe mutation ${index} was accepted`);
+    }
+    assert.ok(checkWorkflow(text, 'public').some(problem => problem.includes('explicit token')));
+  });
   test('only the public workflows exist (no private workflow left)', () => {
     assert.deepEqual(workflowFiles(), [REGISTER_WORKFLOW, BACKPORT_WORKFLOW, POLICY_WORKFLOW, HISTORICAL_WORKFLOW, TRIAGE_WORKFLOW, NIGHTLY_WORKFLOW, DESCRIPTION_WORKFLOW, MACOS_WORKFLOW, PUBLIC_WORKFLOW, RELEASE_WORKFLOW, PREVIEW_CLEANUP_WORKFLOW, PREVIEW_WORKFLOW, SITE_WORKFLOW]);
   });
@@ -389,7 +391,8 @@ describe('the public CI as committed', () => {
   for (const name of workflowFiles().filter((file) => file !== RELEASE_WORKFLOW)) {
     const profiles: Record<string, Profile> = {[DESCRIPTION_WORKFLOW]: 'description', [SITE_WORKFLOW]: 'site', [PREVIEW_WORKFLOW]: 'preview', [PREVIEW_CLEANUP_WORKFLOW]: 'preview-cleanup', [BACKPORT_WORKFLOW]: 'backport',
       [REGISTER_WORKFLOW]: 'register',
-      [POLICY_WORKFLOW]: 'policy', [NIGHTLY_WORKFLOW]: 'nightly', [TRIAGE_WORKFLOW]: 'triage', [MACOS_WORKFLOW]: 'macos', [HISTORICAL_WORKFLOW]: 'historical'};
+      [POLICY_WORKFLOW]: 'policy', [NIGHTLY_WORKFLOW]: 'nightly', [TRIAGE_WORKFLOW]: 'triage', [MACOS_WORKFLOW]: 'macos',
+      [HISTORICAL_WORKFLOW]: 'historical'};
     const profile: Profile = profiles[name] ?? 'public';
     const text = fs.readFileSync(path.join(WORKFLOWS, name), 'utf8');
 
