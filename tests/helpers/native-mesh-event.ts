@@ -3,6 +3,7 @@
 
 // The event the native agent hook relay (mesh-event, MESH_EVENT_CMD in tests/native-probes.txt) posts for one
 // hook invocation, read on a loopback HTTP listener that answers 200. Shared by the per-agent hook tests.
+import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import http from 'node:http';
 import type net from 'node:net';
@@ -13,12 +14,12 @@ const TOKEN = 'ms1.alpha.' + '0'.repeat(32) + '.' + '0'.repeat(64);
 
 /** The JSON body mesh-event posts for `args` with `input` on its standard input, or null when it posts nothing. */
 export async function relayed(args: string[], input: string): Promise<Record<string, unknown> | null> {
-  const bodies: string[] = [];
+  const requests: {url: string | undefined; authorization: string | undefined; body: string}[] = [];
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', chunk => chunks.push(chunk));
     req.on('end', () => {
-      bodies.push(Buffer.concat(chunks).toString('utf8'));
+      requests.push({url: req.url, authorization: req.headers.authorization, body: Buffer.concat(chunks).toString('utf8')});
       res.writeHead(200, {'Content-Type': 'application/json'});
       res.end('{}');
     });
@@ -32,13 +33,23 @@ export async function relayed(args: string[], input: string): Promise<Record<str
       const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
       child.on('error', reject);
       child.stdin.on('error', () => undefined);
-      child.on('close', () => { clearTimeout(timer); resolve(); });
+      child.on('close', (code, signal) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`mesh-event exited with code ${code} and signal ${signal}`));
+      });
       child.stdin.end(input);
     });
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
-  if (bodies.length > 1) throw new Error(`mesh-event posted ${bodies.length} events`);
-  return bodies.length === 0 ? null : JSON.parse(bodies[0]!) as Record<string, unknown>;
+  if (requests.length > 1) throw new Error(`mesh-event posted ${requests.length} events`);
+  if (requests.length === 0) return null;
+  const request = requests[0]!;
+  assert.equal(request.url, '/api/event');
+  assert.equal(request.authorization, `MeshSession ${TOKEN}`);
+  const event = JSON.parse(request.body) as Record<string, unknown>;
+  assert.equal(typeof event.at, 'number');
+  return event;
 }
