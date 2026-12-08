@@ -282,7 +282,10 @@ web service: both `session-mesh-web.service` and `session-mesh-backend.service` 
 and lasts until the user manager exits; arrange to set it again for a new login. The pair frontend
 needs the root as well when it finds `work-read` or `work-write` in the opam switch. A drop-in on
 the disabled standalone unit does not configure the pair, and overriding drop-ins can make later
-installer runs refuse to proceed. The local
+installer runs refuse to proceed.
+Unit environment settings can override or unset the manager's value. In particular, if
+`~/.config/session-mesh/web.env` sets `OPAMROOT`, remove that entry or give it the same value:
+the frontend's environment file overrides the user manager's value. The local
 switch of the checkout (`_opam/`, as in CI) is changed without that variable. `MESH_OPAM_SWITCH` may also be the absolute directory of a local
 switch. Without `MESH_OPAM_SWITCH`, the bootstrap uses your current switch and does not pick another
 one, because `install.sh` and the server also look for the programs in the current switch.

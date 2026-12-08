@@ -2743,7 +2743,8 @@ rename that directory to `releases/<tag>`.
 On Linux, a release with a bundle normally runs `mesh-web` in `session-mesh-web.service` on the
 web port, with `current/bin/mesh-python current/app/server.py` behind it in
 `session-mesh-backend.service`. In standalone mode `session-mesh.service` runs that Python server
-directly on the port. On macOS the web job runs the Python server directly.
+directly on the port. On macOS, launchd agents normally run the same pair; standalone mode and
+boot-time daemons run the Python server directly.
 The `current/bin/mesh-ptyhost` wrapper executes `current/libexec/mesh-ptyhost`.
 The links in `~/.local/bin` for `mesh-open`, `mesh-logout-all`, `mesh-attach` and `mesh-rename`
 point to native executables. The PTY wrapper sources the bundle's `env.sh`, which sets
