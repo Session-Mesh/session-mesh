@@ -20,6 +20,7 @@ test('release API sends credentials only on stdin to the fixed API without redir
   try {
     const invoke = (reply: string) => (args: string[], input: string, env: NodeJS.ProcessEnv) => {
       assert.equal(args[0], '--disable');
+      assert.ok(args.includes('--fail'), 'HTTP error bodies do not contaminate retry output');
       assert.ok(args.includes('--proto') && args.includes('=https'));
       assert.ok(!args.includes('--location') && !args.includes('--location-trusted'));
       assert.equal(args.at(-1), 'https://api.github.com/repos/Session-Mesh/session-mesh/releases?per_page=100&page=1');

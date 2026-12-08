@@ -2740,23 +2740,28 @@ rename that directory to `releases/<tag>`.
   Mac, another architecture): the installer names the platforms the release has and downloads
   nothing; use a source install.
 
-A release with a bundle runs the web unit as `current/bin/mesh-python current/app/server.py`.
+On Linux, a release with a bundle normally runs `mesh-web` in `session-mesh-web.service` on the
+web port, with `current/bin/mesh-python current/app/server.py` behind it in
+`session-mesh-backend.service`. In standalone mode `session-mesh.service` runs that Python server
+directly on the port. On macOS the web job runs the Python server directly.
 The `current/bin/mesh-ptyhost` wrapper executes `current/libexec/mesh-ptyhost`.
-The links in `~/.local/bin` point to native executables for `mesh-open` and `mesh-logout-all`,
-and to wrappers that run the bundle's Python for `mesh-attach` and `mesh-rename`.
-Each wrapper sources the bundle's `env.sh`, which sets `MESH_BIN_DIR` to the bundle's `bin/`.
+The links in `~/.local/bin` for `mesh-open`, `mesh-logout-all`, `mesh-attach` and `mesh-rename`
+point to native executables. The PTY wrapper sources the bundle's `env.sh`, which sets
+`MESH_BIN_DIR` to the bundle's `bin/`.
 
 **A release without a bundle for this platform.** The installer prefers the bundle. When the release
 has none for this machine but publishes its native programs, it installs those instead: the code
 archive `session-mesh-<tag>.tar.gz` and the fifteen programs `<program>-<platform>`
 (`linux-x86_64`, `linux-aarch64` or `macos-arm64`), each checked against the stamp (and its
 attestation) before anything is unpacked, then laid out as `releases/<tag>/app` (the code) and
-`releases/<tag>/bin` (the programs). The web unit then runs this machine's Python
+`releases/<tag>/bin` (the programs). The Python server then uses this machine's Python
 (`MESH_PYTHON`, else `python3` on `PATH`, checked as for a source install) on
 `current/app/server.py`. The PTY unit runs `current/bin/mesh-ptyhost`.
 The `~/.local/bin` links for `mesh-open` and `mesh-logout-all` point to the executables in
 `current/bin`. The release's `app/bin/work-read` and `app/bin/work-write` link to the programs
-in its `bin/`, where the web server looks for them (`/api/work/v1`). Upgrades and rollbacks can
+in its `bin/`, where the web server looks for them (`/api/work/v1`). On Linux the default pair runs
+`mesh-web` on the port and this Python server as its backend; standalone mode runs the Python
+server on the port. Upgrades and rollbacks can
 move between a release with a bundle and a release of native programs.
 
 #### Where the native programs are found
