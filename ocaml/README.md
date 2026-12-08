@@ -580,10 +580,8 @@ scratch directory; the terminal cases run under `script(1)` and only on Linux).
 
 ### The switch
 
-The bundle builder writes a Python wrapper for each of the three at `bin/<name>`
-(`scripts/build-bundle.sh`), so the native programs are not listed in the native lists yet. At the
-switch, each name moves from the wrapper loop to the native loop in the same files that list
-`mesh-open` and `mesh-logout-all` (PR description).
+The bundle builder installs native `mesh-event`, `mesh-rename` and `mesh-attach` executables in
+`bin/` (`scripts/build-bundle.sh`), alongside `mesh-open` and `mesh-logout-all`.
 
 In a source install the hook command is `runtime_bin()/mesh-event` (`agentmcp.py`, `resumeargs.py`,
 `server.py`, `launch_install.ml`), which is `<checkout>/bin/mesh-event`: once the script is deleted those

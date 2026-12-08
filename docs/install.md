@@ -114,7 +114,7 @@ It enables and starts them, and links `mesh-open`, `mesh-attach`, `mesh-rename` 
 The installer preserves a user-provided `mesh-open` or `mesh-logout-all` in `~/.local/bin` and prints the path to the
 release executable.
 On macOS it writes two launchd jobs instead ([macOS](operations.md#macos)). The web server and the
-Python commands run with the bundle's Python. `mesh-open` and `mesh-logout-all` are native
+Python commands run with the bundle's Python. `mesh-open`, `mesh-attach`, `mesh-rename` and `mesh-logout-all` are native
 programs of the release. Your configuration and data stay in
 `~/.config/session-mesh` and `~/.cache/session-mesh`, never inside a release directory.
 
@@ -123,12 +123,12 @@ When it finishes, it prints:
 ```text
   URL      : http://127.0.0.1:7690
   token    : cat ~/.config/session-mesh/token
-  logs     : journalctl --user -u session-mesh -f
+  logs     : journalctl --user -u session-mesh-web -u session-mesh-backend -f
   uninstall: ~/.local/share/session-mesh/current/install.sh --uninstall
   release  : v0.2.0 (upgrade: .../current/install.sh --upgrade; back: .../current/install.sh --rollback)
 ```
 
-On macOS the block also gives the runtime directory and the command that restarts the web server,
+In standalone mode the Linux logs command names `session-mesh` instead. On macOS the block also gives the runtime directory and the command that restarts the web server,
 and the logs are in `~/Library/Logs/session-mesh/`.
 
 Open the URL and paste the token. The server created that token, readable only by you, on its first
@@ -275,9 +275,14 @@ Give such checkouts their own opam root (`OPAMROOT`): a local switch is not enou
 switch of a root reads the same `session-mesh` repository. The installed web service then needs
 that root as well: the installer records `MESH_OPAM_SWITCH` in it, not `OPAMROOT`, and without
 `OPAMROOT` the server looks for `mesh-board-mcp` under `~/.opam`, so agents start without the board.
-Run `install.sh` with the same `OPAMROOT` exported, then give it to the service: on Linux,
-`systemctl --user edit session-mesh.service`, add `Environment=OPAMROOT=/path/to/that/root` under
-`[Service]`, and restart the service. The local
+Run `install.sh` with the same `OPAMROOT` exported. On Linux, also set it in the user service
+manager with `systemctl --user set-environment OPAMROOT=/path/to/that/root` and restart the active
+web service: both `session-mesh-web.service` and `session-mesh-backend.service` in pair mode, or
+`session-mesh.service` in standalone mode. This manager setting also reaches other user services
+and lasts until the user manager exits; arrange to set it again for a new login. The pair frontend
+needs the root as well when it finds `work-read` or `work-write` in the opam switch. A drop-in on
+the disabled standalone unit does not configure the pair, and overriding drop-ins can make later
+installer runs refuse to proceed. The local
 switch of the checkout (`_opam/`, as in CI) is changed without that variable. `MESH_OPAM_SWITCH` may also be the absolute directory of a local
 switch. Without `MESH_OPAM_SWITCH`, the bootstrap uses your current switch and does not pick another
 one, because `install.sh` and the server also look for the programs in the current switch.
