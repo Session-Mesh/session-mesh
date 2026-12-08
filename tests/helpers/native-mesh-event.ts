@@ -14,12 +14,12 @@ const TOKEN = 'ms1.alpha.' + '0'.repeat(32) + '.' + '0'.repeat(64);
 
 /** The JSON body mesh-event posts for `args` with `input` on its standard input, or null when it posts nothing. */
 export async function relayed(args: string[], input: string): Promise<Record<string, unknown> | null> {
-  const requests: {url: string | undefined; authorization: string | undefined; body: string}[] = [];
+  const requests: {method: string | undefined; url: string | undefined; authorization: string | undefined; body: string}[] = [];
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', chunk => chunks.push(chunk));
     req.on('end', () => {
-      requests.push({url: req.url, authorization: req.headers.authorization, body: Buffer.concat(chunks).toString('utf8')});
+      requests.push({method: req.method, url: req.url, authorization: req.headers.authorization, body: Buffer.concat(chunks).toString('utf8')});
       res.writeHead(200, {'Content-Type': 'application/json'});
       res.end('{}');
     });
@@ -47,6 +47,7 @@ export async function relayed(args: string[], input: string): Promise<Record<str
   if (requests.length > 1) throw new Error(`mesh-event posted ${requests.length} events`);
   if (requests.length === 0) return null;
   const request = requests[0]!;
+  assert.equal(request.method, 'POST');
   assert.equal(request.url, '/api/event');
   assert.equal(request.authorization, `MeshSession ${TOKEN}`);
   const event = JSON.parse(request.body) as Record<string, unknown>;
