@@ -33,12 +33,202 @@ declare const active: {conn: {terminal: object | null} | null} | null;
 declare const inventoryLoaded: boolean;
 declare function listedLegacyInput(session: unknown): boolean;
 declare function find(name: string): unknown;
+declare function label(session: unknown): string;
+declare function renameReceiptSettled(receipt: unknown, row: unknown, issue: number, now: number): boolean;
+declare function refresh(): Promise<unknown>;
 const errors: string[] = [];
 const watchErrors = (page: Page): void => { page.on('pageerror', error => errors.push(String(error))); };
 after(() => { assert.deepEqual(errors, [], 'no error in the pages'); });
 const statusText = (page: Page) => page.locator('#sessions-status .sessions-status-text').innerText();
 
 describe('progressive session list', {skip}, () => {
+  test('rename receipt reconciliation respects stale absence, identity and expiry', async () => {
+    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    try {
+      const actual = await page.evaluate(() => {
+        const receipt = {created:123, label:'saved', afterIssue:10, expiresAt:30_000};
+        return [
+          renameReceiptSettled(receipt, {created:123,label:'saved'}, 10, 1),
+          renameReceiptSettled(receipt, undefined, 11, 29_999),
+          renameReceiptSettled(receipt, {created:124,label:'saved'}, 11, 29_999),
+          renameReceiptSettled(receipt, {created:123,label:'older'}, 11, 29_999),
+          renameReceiptSettled(receipt, {created:123,label:'saved'}, 11, 29_999),
+          renameReceiptSettled(receipt, undefined, 11, 30_000),
+        ];
+      });
+      assert.deepEqual(actual,[false,false,false,false,true,true]);
+    } finally { await page.context().close(); }
+  });
+  test('rename remains responsive while an inventory request is delayed', {timeout: 45_000}, async () => {
+    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    let intercepted!: () => void;
+    const started = new Promise<void>(resolve => { intercepted = resolve; });
+    let failedRefresh!: () => void, releaseLater!: () => void;
+    const failureSeen = new Promise<void>(resolve => { failedRefresh = resolve; });
+    const laterBlocked = new Promise<void>(resolve => { releaseLater = resolve; });
+    let inventoryCalls = 0;
+    let postStarted = 0, postFinished = 0, postStatus = 0;
+    try {
+      await page.route('**/api/sessions*', async route => {
+        inventoryCalls++;
+        if (inventoryCalls === 2) { await route.fulfill({status:503}); failedRefresh(); return; }
+        if (inventoryCalls > 2) { await laterBlocked; await route.continue().catch(() => {}); return; }
+        const response = await route.fetch(); // capture the inventory before the rename
+        intercepted();
+        await blocked;
+        await route.fulfill({response}).catch(() => {});
+      });
+      await page.route('**/api/organize', async route => {
+        postStarted = Date.now();
+        const response = await route.fetch();
+        postStatus = response.status();
+        postFinished = Date.now();
+        await route.fulfill({response});
+      });
+      await page.evaluate(() => { void refresh(); });
+      await Promise.race([started, new Promise<never>((_,reject) => setTimeout(() => reject(new Error('inventory not intercepted')), 10_000))]);
+      await page.evaluate(() => {
+        const probe = window as unknown as {renameTicks: number[]; renameTimer: number};
+        probe.renameTicks = [performance.now()];
+        probe.renameTimer = window.setInterval(() => probe.renameTicks.push(performance.now()),50);
+      });
+      await page.locator('#list .item[data-id="beta"] .name').dblclick();
+      const input = page.locator('#list .item[data-id="beta"] input.rename');
+      await input.fill('renamed synthetic session');
+      await input.press('Enter');
+      await page.waitForFunction(() => document.querySelector('#list input.rename') === null);
+      await page.waitForTimeout(500);
+      assert.ok(postStarted && postFinished, 'organize completed while the inventory is held');
+      assert.equal(postStatus,200,'organize succeeded');
+      const heartbeat = await page.evaluate(() => {
+        const probe = window as unknown as {renameTicks: number[]; renameTimer: number};
+        window.clearInterval(probe.renameTimer);
+        if (probe.renameTicks.length < 2) throw new Error('heartbeat did not run');
+        return Math.max(...probe.renameTicks.slice(1).map((tick,i) => tick - probe.renameTicks[i]!));
+      });
+      assert.ok(heartbeat < 1000, `the browser thread responds (${heartbeat} ms)`);
+      const label = await page.locator('#list .item[data-id="beta"] .name').innerText();
+      console.log(`rename POST ${postFinished-postStarted} ms, heartbeat ${Math.round(heartbeat)} ms, label while blocked: ${label}`);
+      assert.equal(label,'renamed synthetic session','successful rename is visible before a delayed listing');
+      const replacementLabel = await page.evaluate(() => {
+        const row = find('beta') as {created:number; label:string};
+        return label({...row, created:row.created + 1, label:'replacement session'});
+      });
+      assert.equal(replacementLabel,'replacement session','a different incarnation never gets the receipt');
+      release();
+      await failureSeen;
+      await page.waitForTimeout(100);
+      assert.equal(await page.locator('#list .item[data-id="beta"] .name').innerText(),
+        'renamed synthetic session','stale inventory and failed refresh do not erase the receipt');
+    } finally {
+      release();
+      releaseLater();
+      await page.unrouteAll({behavior:'ignoreErrors'});
+      await page.context().close();
+    }
+  });
+  for (const later of ['failure', 'invalid receipt'] as const) test(`a successful rename remains visible after a later ${later}`, {timeout:45_000}, async () => {
+    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    let releaseFirst!: () => void, releaseInventory!: () => void, firstSaved!: () => void, secondFailed!: () => void;
+    const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const inventoryHeld = new Promise<void>(resolve => { releaseInventory = resolve; });
+    const firstCommitted = new Promise<void>(resolve => { firstSaved = resolve; });
+    const secondAnswered = new Promise<void>(resolve => { secondFailed = resolve; });
+    let attempts = 0;
+    try {
+      if (later === 'invalid receipt') await page.evaluate(() => {
+        const probe = window as unknown as {invalidRenameProcessed:boolean};
+        probe.invalidRenameProcessed = false;
+        const original = Response.prototype.json;
+        Response.prototype.json = async function (...args) {
+          const value = await original.apply(this,args);
+          if (new URL(this.url).pathname === '/api/organize' && value === null)
+            setTimeout(() => { probe.invalidRenameProcessed = true; },0);
+          return value;
+        };
+      });
+      await page.route('**/api/sessions*', async route => { await inventoryHeld; await route.continue().catch(() => {}); });
+      await page.route('**/api/organize', async route => {
+        attempts++;
+        if (attempts === 1) {
+          const response = await route.fetch();
+          assert.equal(response.status(),200);
+          firstSaved(); await firstHeld; await route.fulfill({response});
+        } else {
+          if (later === 'failure') await route.fulfill({status:503,body:'unavailable'});
+          else await route.fulfill({status:200,contentType:'application/json',body:'null'});
+          secondFailed();
+        }
+      });
+      const edit = async (value: string) => {
+        await page.locator('#list .item[data-id="alpha"] .name').dblclick();
+        const input = page.locator('#list .item[data-id="alpha"] input.rename');
+        await input.fill(value); await input.press('Enter');
+      };
+      await edit('first confirmed'); await firstCommitted;
+      await edit('second rejected'); await secondAnswered;
+      if (later === 'invalid receipt')
+        await page.waitForFunction(() => (window as unknown as {invalidRenameProcessed:boolean}).invalidRenameProcessed);
+      releaseFirst();
+      await page.waitForFunction(() => document.querySelector('#list .item[data-id="alpha"] .name')?.textContent === 'first confirmed');
+      assert.equal(attempts,2);
+    } finally {
+      releaseFirst(); releaseInventory();
+      await page.unrouteAll({behavior:'ignoreErrors'});
+      await page.context().close();
+    }
+  });
+  test('an older rename response cannot replace a newer confirmed name', {timeout:45_000}, async () => {
+    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    let releaseFirst!: () => void, releaseInventory!: () => void, firstSaved!: () => void, firstDelivered!: () => void;
+    const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const inventoryHeld = new Promise<void>(resolve => { releaseInventory = resolve; });
+    const firstCommitted = new Promise<void>(resolve => { firstSaved = resolve; });
+    const delivered = new Promise<void>(resolve => { firstDelivered = resolve; });
+    let attempts = 0;
+    try {
+      await page.evaluate(() => {
+        const probe = window as unknown as {renameReceiptReads: number};
+        probe.renameReceiptReads = 0;
+        const original = Response.prototype.json;
+        Response.prototype.json = async function (...args) {
+          const value = await original.apply(this,args);
+          if (new URL(this.url).pathname === '/api/organize' && value?.sessions?.alpha) {
+            const row = value.sessions.alpha, saved = row.label;
+            let seen = false;
+            Object.defineProperty(row,'label',{get() { if (!seen) { seen = true; probe.renameReceiptReads++; } return saved; }, configurable:true});
+          }
+          return value;
+        };
+      });
+      await page.route('**/api/sessions*', async route => { await inventoryHeld; await route.continue().catch(() => {}); });
+      await page.route('**/api/organize', async route => {
+        attempts++;
+        const response = await route.fetch();
+        assert.equal(response.status(),200);
+        if (attempts === 1) { firstSaved(); await firstHeld; await route.fulfill({response}); firstDelivered(); }
+        else await route.fulfill({response});
+      });
+      const edit = async (value: string) => {
+        await page.locator('#list .item[data-id="alpha"] .name').dblclick();
+        const input = page.locator('#list .item[data-id="alpha"] input.rename');
+        await input.fill(value); await input.press('Enter');
+      };
+      await edit('first rename'); await firstCommitted;
+      await edit('second rename');
+      await page.waitForFunction(() => document.querySelector('#list .item[data-id="alpha"] .name')?.textContent === 'second rename');
+      releaseFirst(); await delivered;
+      await page.waitForFunction(() => (window as unknown as {renameReceiptReads:number}).renameReceiptReads >= 2);
+      assert.equal(await page.locator('#list .item[data-id="alpha"] .name').innerText(),'second rename');
+      assert.equal(attempts,2);
+    } finally {
+      releaseFirst(); releaseInventory();
+      await page.unrouteAll({behavior:'ignoreErrors'});
+      await page.context().close();
+    }
+  });
   test('a server restart shows in the status line within seconds, and clears once listed', async () => {
     const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
     await page.waitForFunction(() => document.querySelector('#sessions-status .sessions-status-text')?.textContent === '');
