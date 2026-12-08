@@ -131,6 +131,7 @@ describe('progressive session list', {skip}, () => {
   });
   for (const later of ['failure', 'invalid receipt'] as const) test(`a successful rename remains visible after a later ${later}`, {timeout:45_000}, async () => {
     const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    const firstName = `first confirmed ${later}`;
     let releaseFirst!: () => void, releaseInventory!: () => void, firstSaved!: () => void, secondFailed!: () => void;
     const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
     const inventoryHeld = new Promise<void>(resolve => { releaseInventory = resolve; });
@@ -167,12 +168,14 @@ describe('progressive session list', {skip}, () => {
         const input = page.locator('#list .item[data-id="alpha"] input.rename');
         await input.fill(value); await input.press('Enter');
       };
-      await edit('first confirmed'); await firstCommitted;
-      await edit('second rejected'); await secondAnswered;
+      await edit(firstName);
+      await Promise.race([firstCommitted, new Promise<never>((_,reject) => setTimeout(() => reject(new Error('first save not observed')),10_000))]);
+      await edit(`second rejected ${later}`);
+      await Promise.race([secondAnswered, new Promise<never>((_,reject) => setTimeout(() => reject(new Error('second answer not observed')),10_000))]);
       if (later === 'invalid receipt')
-        await page.waitForFunction(() => (window as unknown as {invalidRenameProcessed:boolean}).invalidRenameProcessed);
+        await page.waitForFunction(() => (window as unknown as {invalidRenameProcessed:boolean}).invalidRenameProcessed,undefined,{timeout:10_000});
       releaseFirst();
-      await page.waitForFunction(() => document.querySelector('#list .item[data-id="alpha"] .name')?.textContent === 'first confirmed');
+      await page.waitForFunction(name => document.querySelector('#list .item[data-id="alpha"] .name')?.textContent === name,firstName,{timeout:10_000});
       assert.equal(attempts,2);
     } finally {
       releaseFirst(); releaseInventory();
