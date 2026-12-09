@@ -7,27 +7,12 @@
 
 let file_name = "token"
 
-let token_urlsafe bytes =
-  Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet bytes
-
-let urandom n =
-  In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic n)
-
 let describe path error = Printf.sprintf "%s: %s" path (Unix.error_message error)
 
 (* [random] reads /dev/urandom by default: an open or read failure, or a short
    read, becomes an [Error] rather than an exception out of [ensure] *)
 let cannot_create message = Error ("cannot create the token: " ^ message)
 let short_random = "the random source ended before enough bytes"
-
-(* pathlib's mkdir(mode=0o700, parents=True, exist_ok=True): the parents at
-   the default mode, the last directory at 0700 *)
-let rec make_directory ?(mode = 0o777) directory =
-  if not (Sys.file_exists directory) then (
-    let parent = Filename.dirname directory in
-    if parent <> directory then make_directory parent;
-    try Unix.mkdir directory mode
-    with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
 
 let lexists path =
   match Unix.lstat path with
@@ -43,7 +28,7 @@ let rec write_all fd text offset =
 
 (* A new file beside [path], created exclusively at 0600. *)
 let rec create_temporary ~random path attempts =
-  let suffix = token_urlsafe (random 6) in
+  let suffix = Mesh_secrets.token_urlsafe (random 6) in
   let temporary =
     Filename.concat (Filename.dirname path)
       (Printf.sprintf ".%s.%s" (Filename.basename path) suffix)
@@ -83,9 +68,9 @@ let atomic_create ~random path text =
           | exception Unix.Unix_error (error, _, _) ->
               Error (describe path error))
 
-let ensure ?(random = urandom) ~warn conf_dir =
+let ensure ?(random = Mesh_secrets.urandom) ~warn conf_dir =
   let path = Filename.concat conf_dir file_name in
-  match make_directory ~mode:0o700 conf_dir with
+  match Mesh_secrets.make_directory ~mode:0o700 conf_dir with
   | exception Unix.Unix_error (error, _, _) -> Error (describe conf_dir error)
   | () -> (
       let created =
@@ -93,7 +78,7 @@ let ensure ?(random = urandom) ~warn conf_dir =
         | exception Unix.Unix_error (error, _, _) -> Error (describe path error)
         | true -> Ok ()
         | false -> (
-            match token_urlsafe (random 24) with
+            match Mesh_secrets.token_urlsafe (random 24) with
             | exception Sys_error message -> cannot_create message
             | exception End_of_file -> cannot_create short_random
             | token -> atomic_create ~random path (token ^ "\n"))

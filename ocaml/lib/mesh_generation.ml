@@ -111,18 +111,9 @@ let read_file path =
       | () -> Ok (Buffer.contents buffer)
       | exception Unix.Unix_error (error, _, _) -> Error error)
 
-(* mkdir -p: the parents with the default mode, the last directory at 0700,
-   as pathlib's mkdir(mode=0o700, parents=True, exist_ok=True). *)
-let rec make_directory ?(mode = 0o777) directory =
-  if not (Sys.file_exists directory) then (
-    let parent = Filename.dirname directory in
-    if parent <> directory then make_directory parent;
-    try Unix.mkdir directory mode
-    with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
-
 let create path =
   match
-    make_directory ~mode:0o700 (Filename.dirname path);
+    Mesh_secrets.make_directory ~mode:0o700 (Filename.dirname path);
     Unix.openfile path
       [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
       0o600

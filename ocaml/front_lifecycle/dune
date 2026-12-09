@@ -26,7 +26,7 @@
   mesh_worklog
   sqlite3
   eqaf
-  base64
+  mesh_cli
   conversation_protocol
   yojson
   eio

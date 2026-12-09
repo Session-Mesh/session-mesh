@@ -175,10 +175,6 @@ let https t ctx view =
   | Error `Ambiguous -> (
       match first_origin t ctx view with Request_view.Https, _ -> true | Request_view.Http, _ -> false)
 
-(* secrets.token_urlsafe(32) *)
-let token_urlsafe bytes =
-  Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet bytes
-
 (* ------------------------------------------------------------ the reply *)
 
 let cookie_field = function
@@ -481,7 +477,8 @@ let elevate t (proof : Auth.browser_owner Auth.request)
   with
   | Error reply -> respond ctx reply
   | Ok body ->
-      let nonce = token_urlsafe (t.random_bytes 32) in
+      (* secrets.token_urlsafe(32) *)
+      let nonce = Mesh_secrets.token_urlsafe (t.random_bytes 32) in
       respond ctx
         (Front_config.call t.hub
            (Front_config.Elevate
