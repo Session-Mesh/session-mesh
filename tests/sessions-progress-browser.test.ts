@@ -36,11 +36,14 @@ declare function find(name: string): unknown;
 const errors: string[] = [];
 const watchErrors = (page: Page): void => { page.on('pageerror', error => errors.push(String(error))); };
 after(() => { assert.deepEqual(errors, [], 'no error in the pages'); });
+// These scenarios exercise a reachable device during a server restart, HTTP failure, or slow response.
+// Chromium can report the device offline in a loopback-only test environment.
+const onlineDevice = (): void => { Object.defineProperty(navigator, 'onLine', {get: () => true}); };
 const statusText = (page: Page) => page.locator('#sessions-status .sessions-status-text').innerText();
 
 describe('progressive session list', {skip}, () => {
   test('a server restart shows in the status line within seconds, and clears once listed', async () => {
-    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    const page = await mesh.openPage('alpha', VIEW, onlineDevice, watchErrors);
     await page.waitForFunction(() => document.querySelector('#sessions-status .sessions-status-text')?.textContent === '');
     const box = await page.locator('#sessions-status').boundingBox();
     const listTop = (await page.locator('#list').boundingBox())!.y;
@@ -64,7 +67,7 @@ describe('progressive session list', {skip}, () => {
   });
 
   test('a failed mobile refresh recovers without a retry button', async () => {
-    const page = await mesh.signIn({width: 390, height: 844}, undefined, watchErrors, {phone: true});
+    const page = await mesh.signIn({width: 390, height: 844}, onlineDevice, watchErrors, {phone: true});
     try {
       await page.locator('#btn-menu').click();
       let requests = 0;
@@ -83,7 +86,7 @@ describe('progressive session list', {skip}, () => {
   });
 
   test('with a slow listing, terminals attach and known rows show before the list arrives', async () => {
-    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);   // the layout and the known sessions are saved
+    const page = await mesh.openPage('alpha', VIEW, onlineDevice, watchErrors);   // the layout and the known sessions are saved
     await page.waitForFunction(() => {
       const known = JSON.parse(localStorage.getItem('mesh.knownSessions') ?? '{}');
       return known.rows?.some((row: {name: string; pty_capabilities?: string[]}) =>
