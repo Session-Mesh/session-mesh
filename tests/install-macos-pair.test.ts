@@ -61,6 +61,41 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.match(first.stdout, /pair mode: mesh-web/);
   });
 
+  test('a fresh install waits for the correct backend socket before loading the front', () => {
+    const strictCurl = `if [[ $* == *--unix-socket*web-*.sock* ]]; then
+  expected="$MESH_RUNTIME_DIR/session-mesh/web-7690.sock"
+  found=; while (($#)); do if [[ $1 == --unix-socket ]]; then found=$2; break; fi; shift; done
+  [[ $found == "$expected" ]] || exit 7
+  count=0; [[ ! -f $FAKE_STATE/probes ]] || read -r count < "$FAKE_STATE/probes"
+  count=$((count+1)); printf '%s\\n' "$count" > "$FAKE_STATE/probes"
+  ((count > 2)) && exit 0 || exit 7
+fi
+${CURL}`;
+    const fx = fixture({fakes: {...FAKES, curl: strictCurl}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const runtime = path.join(fx.root, 'runtime');
+    const first = install(fx, [], {MESH_RUNTIME_DIR: runtime});
+    assert.equal(first.status, 0, first.output);
+    const calls = first.calls.split('\n');
+    const backend = calls.findIndex((line) => line.startsWith(`launchctl bootstrap ${GUI} `) && line.includes(`${BACKEND}.plist`));
+    const front = calls.findIndex((line) => line.startsWith(`launchctl bootstrap ${GUI} `) && line.includes(`${FRONT}.plist`));
+    const probes = calls.slice(backend + 1, front).filter((line) => line.startsWith('curl ') && line.includes('--unix-socket'));
+    assert.equal(probes.length, 3);
+    for (const probe of probes) assert.ok(probe.includes(`${runtime}/session-mesh/web-7690.sock`), probe);
+    assert.ok(loaded(fx, GUI, FRONT) && loaded(fx, GUI, BACKEND));
+  });
+
+  test('a fresh install falls back without loading the front if the backend never answers', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const first = install(fx, [], {FAKE_BACKEND_DOWN: '1'});
+    assert.equal(first.status, 0, first.output);
+    assert.match(first.output, /this first install runs standalone mode/);
+    assert.ok(loaded(fx, GUI, WEB));
+    assert.ok(!jobs(first.calls).includes(`launchctl bootstrap ${GUI} ${FRONT}`));
+    assert.equal(first.calls.split('\n').filter((line) => line.startsWith('curl ') && line.includes('--unix-socket')).length, 20);
+  });
+
   test('a first install without mesh-web, or whose pair does not answer, runs standalone with a warning', () => {
     const missing = fixture({fakes: {...FAKES, curl: CURL}});
     const first = install(missing, [], {PATH: missing.fakes});
@@ -305,6 +340,10 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.ok(!fs.existsSync(path.join(agents, `${WEB}.plist`)));
     const back = run(fx, releaseInstaller(fx), ['--rollback']);
     assert.equal(back.status, 0, back.output);
+    const runtime = path.join(fx.root, 'runtime');
+    assert.equal(readJob(path.join(agents, 'io.session-mesh.pty.plist')).EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
+    assert.ok(back.calls.includes(`--unix-socket ${runtime}/session-mesh/web-7690.sock`), back.calls);
+    assert.doesNotMatch(back.output, /RUNTIME_DIR: unbound variable/);
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.deepEqual(jobs(back.calls).slice(-2), [`launchctl bootstrap ${GUI} ${BACKEND}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
     const loadedJob = (label: string) => fs.existsSync(path.join(fx.state, `${GUI}/${label}`.replaceAll('/', '_')));

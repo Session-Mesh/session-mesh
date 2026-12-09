@@ -84,7 +84,10 @@ export function writeExecutable(file: string, body: string): void {
 }
 
 export const CURL = `if [[ $* == *--unix-socket* ]]; then
-  if [[ $* == */web-*.sock* && -f $FAKE_STATE/session-mesh-backend.service && -z \${FAKE_BACKEND_DOWN:-} ]]; then
+  backend_running=0
+  [[ ! -f $FAKE_STATE/session-mesh-backend.service ]] || backend_running=1
+  for job in "$FAKE_STATE"/*_io.session-mesh.backend; do [[ ! -f $job ]] || backend_running=1; done
+  if [[ $* == */web-*.sock* && $backend_running == 1 && -z \${FAKE_BACKEND_DOWN:-} ]]; then
     if [[ -n \${FAKE_EXPECT_SOCKET:-} ]]; then
       case "$*" in *"--unix-socket $FAKE_EXPECT_SOCKET "*) ;; *) exit 7 ;; esac
     fi
