@@ -126,15 +126,21 @@ manager_value() {
 }
 case "$1 $2" in
   "--user show-environment")
+    # FAKE_MANAGER_ENV: NAME=VALUE words the user manager sets (fail: the call fails).
+    [[ \${FAKE_MANAGER_ENV:-} != fail ]] || exit 1
+    for word in \${FAKE_MANAGER_ENV:-}; do printf '%s\\n' "$word"; done
     [[ -z \${FAKE_MANAGER_RUNTIME:-} ]] || manager_value MESH_RUNTIME_DIR "$FAKE_MANAGER_RUNTIME"
     [[ -z \${FAKE_MANAGER_XDG:-} ]] || manager_value XDG_RUNTIME_DIR "$FAKE_MANAGER_XDG" ;;
   "--user show")
     if [[ $* == *"-p MainPID"* ]]; then echo "MainPID=\${FAKE_PTY_PID:-0}"; exit 0; fi
     unit=$3 file=$units/$3 drop=
     if [[ -f $file ]]; then load=loaded fragment=$file; else load=not-found fragment=; fi
-    for conf in "$units/$unit.d"/*.conf; do [[ -f $conf ]] && drop="$drop\${drop:+ }$conf"; done
+    for conf in "$units/$unit.d"/*.conf; do [[ -f $conf || -L $conf ]] && drop="$drop\${drop:+ }$conf"; done
+    # FAKE_EXTRA_DROPINS: drop-ins of session-mesh.service that systemd reads from elsewhere.
+    [[ $unit != session-mesh.service || -z \${FAKE_EXTRA_DROPINS:-} ]] || drop="$drop\${drop:+ }$FAKE_EXTRA_DROPINS"
     if [[ -f $FAKE_STATE/$unit ]]; then a=active s=running; else a=inactive s=dead; fi
     printf '%s\\n' "LoadState=$load" "ActiveState=$a" "SubState=$s" "FragmentPath=$fragment" "DropInPaths=$drop" NeedDaemonReload=no ;;
+  # FAKE_MANAGER_ENV: the user manager's environment, NAME=VALUE words; "fail" fails.
   "--user start"|"--user restart") touch "$FAKE_STATE/$3" ;;
   "--user stop") rm -f "$FAKE_STATE/$3" ;;
   "--user status")
@@ -298,14 +304,19 @@ export function publish(fx: Fixture, tag: string, opts: ReleaseOptions = {}): st
 export const setLatest = (fx: Fixture, tag: string) =>
   fs.writeFileSync(path.join(fx.served, 'latest.json'), JSON.stringify({tag_name: tag, draft: false, prerelease: false}, null, 2));
 
-// Runs an installer (the downloaded install.sh of a release, or an installed one).
-export function run(fx: Fixture, installer: string, args: string[] = [], env: Record<string, string> = {}) {
+// Runs an installer (the downloaded install.sh of a release, or an installed one). opts.answer
+// undefined: stdin is not a terminal; otherwise the installer runs on a pseudo-terminal (util-linux
+// script, hasScript) and `answer` is typed on it.
+export const hasScript = fs.existsSync('/usr/bin/script') && process.platform === 'linux';
+const shellQuote = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+export function run(fx: Fixture, installer: string, args: string[] = [], env: Record<string, string> = {}, opts: {answer?: string} = {}) {
   fs.rmSync(fx.log, {force: true});
-  const result = spawnSync('/bin/bash', [installer, ...args], {
-    env: {HOME: fx.home, USER: 'fixture', PATH: fx.fakes, TMPDIR: fx.root, LC_ALL: 'C', LOG: fx.log, FAKE_SERVED: fx.served,
-      FAKE_STATE: fx.state, FAKE_SHARE: fx.share, XDG_RUNTIME_DIR: path.join(fx.root, 'runtime'), ...env},
-    stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000,
-  });
+  const fullEnv = {HOME: fx.home, USER: 'fixture', PATH: fx.fakes, TMPDIR: fx.root, LC_ALL: 'C', LOG: fx.log, FAKE_SERVED: fx.served,
+    FAKE_STATE: fx.state, FAKE_SHARE: fx.share, XDG_RUNTIME_DIR: path.join(fx.root, 'runtime'), ...env};
+  const result = opts.answer === undefined
+    ? spawnSync('/bin/bash', [installer, ...args], {env: fullEnv, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000})
+    : spawnSync('/usr/bin/script', ['-qec', ['/bin/bash', installer, ...args].map(shellQuote).join(' '), '/dev/null'],
+      {env: fullEnv, input: `${opts.answer}\n`, encoding: 'utf8', timeout: 30000});
   const calls = fs.existsSync(fx.log) ? fs.readFileSync(fx.log, 'utf8') : '';
   return {...result, calls, output: `${result.stdout}${result.stderr}`};
 }

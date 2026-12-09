@@ -14,7 +14,7 @@ import {copyInstallerScripts} from './install-scripts.ts';
 import {linkSystemTools} from './helpers/system-tool.ts';
 
 const SOURCE = process.env.MESH_INSTALL_SOURCE || path.resolve(import.meta.dirname, '..');
-const REAL_TOOLS = ['dirname', 'readlink', 'mkdir', 'rm', 'seq', 'sleep', 'grep', 'cat', 'ln', 'mktemp'];
+const REAL_TOOLS = ['dirname', 'readlink', 'mkdir', 'rm', 'seq', 'sleep', 'grep', 'cat', 'ln', 'mktemp', 'mv', 'cp', 'chmod', 'rmdir', 'tail'];
 const FAKES: Record<string, string> = {
   systemctl: `if [[ $* == "--user show "* ]]; then
   printf '%s\\n' LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no; exit 0; fi`,
@@ -611,5 +611,58 @@ describe('install.sh: rerunning keeps the installed port', () => {
       assert.match(run.stderr, /env\.conf uses EnvironmentFile=, which the installer does not read/);
       assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_PORT=7700"$/m);
     }
+  });
+});
+
+// A source install that finds mesh-web moves to pair mode; a drop-in of session-mesh.service is then
+// carried after a confirmation, or the run is refused before any change. --pair disable keeps
+// standalone mode and the drop-in, which a source install still runs.
+describe('install.sh (source install): drop-ins of session-mesh.service and pair mode', () => {
+  const withFront = () => fixture('checkout', {...FAKES, 'mesh-web': 'exit 97'});
+  const units = (fx: Fixture) => path.join(fx.home, '.config/systemd/user');
+  const webEnv = (fx: Fixture) => path.join(fx.home, '.config/session-mesh/web.env');
+  function withDropin(fx: Fixture): {file: string; text: string} {
+    const file = path.join(units(fx), 'session-mesh.service.d/local.conf');
+    const text = '[Service]\nEnvironment="MESH_WHISPER_URL=http://127.0.0.1:8910/audio/transcriptions"\n';
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(path.join(units(fx), 'session-mesh.service'), '[Service]\nEnvironment="MESH_PORT=7690"\n');
+    fs.writeFileSync(file, text);
+    return {file, text};
+  }
+
+  test('without a terminal or --migrate-dropins the run is refused before any change, naming --pair disable', () => {
+    const fx = withFront();
+    const {file, text} = withDropin(fx);
+    const run = install(fx);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stdout, /-> web\.env: MESH_WHISPER_URL=http:\/\/127\.0\.0\.1:8910\/audio\/transcriptions/);
+    assert.match(run.stderr, new RegExp(`nothing was changed\\. To move them and switch: .*rerun ${re(path.join(fx.checkout, 'install.sh'))} with --migrate-dropins\\. To keep standalone mode and the drop-ins for now: ${re(path.join(fx.checkout, 'install.sh'))} --pair disable`));
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+    assert.ok(!fs.existsSync(webEnv(fx)));
+    assert.ok(!fs.existsSync(path.join(units(fx), 'session-mesh-web.service')));
+    assert.doesNotMatch(run.calls, /^systemctl --user (daemon-reload|start|restart|enable)/m);
+  });
+
+  test('--pair disable keeps standalone mode and leaves the drop-in as it is', () => {
+    const fx = withFront();
+    const {file, text} = withDropin(fx);
+    const run = install(fx, ['--pair', 'disable']);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+    assert.ok(!fs.existsSync(path.join(units(fx), 'session-mesh-web.service')));
+    assert.doesNotMatch(run.stdout, /Drop-ins of/);
+  });
+
+  test('--migrate-dropins carries the drop-in into web.env and runs the pair', () => {
+    const fx = withFront();
+    const {file, text} = withDropin(fx);
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    assert.match(run.stdout, /moved from standalone mode to pair mode/);
+    assert.equal(fs.readFileSync(webEnv(fx), 'utf8'),
+      `# Moved from ${file} by install.sh (standalone mode to pair mode)\nMESH_WHISPER_URL=http://127.0.0.1:8910/audio/transcriptions\n`);
+    assert.equal(fs.readFileSync(path.join(units(fx), 'session-mesh.service.d.pre-pair/local.conf'), 'utf8'), text);
+    assert.ok(!fs.existsSync(path.dirname(file)));
+    assert.match(unit(fx, 'session-mesh-web.service'), new RegExp(`^ExecStart=:"${re(path.join(fx.fakes, 'mesh-web'))}" `, 'm'));
   });
 });

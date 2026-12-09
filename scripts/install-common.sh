@@ -185,16 +185,23 @@ fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$lock" 2>/dev/null; then
   return 1
 }
 
-# The only sudo: asked on the terminal first; without a terminal or a yes, refuse and name it.
-grant_operator() {
-  local command="sudo tailscale set --operator=$ACCOUNT" answer=''
-  [[ -t 0 ]] || refuse "tailscale needs operator rights; run '$command' yourself, then rerun with --tailscale (the service already runs on 127.0.0.1:$PORT)"
-  printf 'tailscale refuses without operator rights. Run "%s" now? [y/N] ' "$command"
+# Asks PROMPT on the terminal; status 0 for a yes. [y/N]: y or yes in any case, surrounding blanks
+# ignored, nothing else (bash 3.2: no ${var,,}).
+ask_yes_no() {
+  local answer=''
+  printf '%s' "$1"
   read -r answer || true
-  # [y/N]: y or yes in any case, surrounding blanks ignored, nothing else (bash 3.2: no ${var,,}).
   answer=${answer#"${answer%%[![:space:]]*}"}
   answer=${answer%"${answer##*[![:space:]]}"}
-  case $answer in [yY] | [yY][eE][sS]) ;; *) refuse "not published; the service runs on 127.0.0.1:$PORT" ;; esac
+  case $answer in [yY] | [yY][eE][sS]) return 0 ;; *) return 1 ;; esac
+}
+
+# The only sudo: asked on the terminal first; without a terminal or a yes, refuse and name it.
+grant_operator() {
+  local command="sudo tailscale set --operator=$ACCOUNT"
+  [[ -t 0 ]] || refuse "tailscale needs operator rights; run '$command' yourself, then rerun with --tailscale (the service already runs on 127.0.0.1:$PORT)"
+  ask_yes_no "tailscale refuses without operator rights. Run \"$command\" now? [y/N] " \
+    || refuse "not published; the service runs on 127.0.0.1:$PORT"
   sudo tailscale set --operator="$ACCOUNT"
 }
 

@@ -199,9 +199,15 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     fs.writeFileSync(dropin, text);
     publish(fx, 'v1.0.0');
     const bundle = extracted(fx, 'mesh-linux-x86_64');
-    for (const result of [run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle']), launch(fx, bundle, ['--switch-from-bundle'])]) {
+    // In standalone mode (--pair disable) the switch refuses the drop-in as it overrides the unit; the
+    // default move to pair mode refuses it as a setting it cannot carry.
+    const standalone = new RegExp(`${escape(dropin)}, a drop-in of session-mesh\\.service, sets ExecStart=: it overrides the command and environment .*remove the drop-in or move it aside`);
+    const pair = new RegExp(`cannot be carried to pair mode.*\n  ${escape(dropin)}:2: ExecStart= \\(sets the web server's command; pair mode runs mesh-web\\)`);
+    for (const [result, expected] of [[run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'disable']), standalone],
+      [launch(fx, bundle, ['--switch-from-bundle', '--pair', 'disable']), standalone], [run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle']), pair],
+      [launch(fx, bundle, ['--switch-from-bundle']), pair]] as const) {
       assert.equal(result.status, 1, result.output);
-      assert.match(result.stderr, new RegExp(`${escape(dropin)}, a drop-in of session-mesh\\.service, sets ExecStart=: it overrides the command and environment .*remove the drop-in or move it aside`));
+      assert.match(result.stderr, expected);
       assert.equal(unit(fx, WEB), before.web);
       assert.equal(unit(fx, PTY), before.pty);
       assert.equal(fs.readFileSync(dropin, 'utf8'), text);

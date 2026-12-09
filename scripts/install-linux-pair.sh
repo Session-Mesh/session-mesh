@@ -15,8 +15,9 @@
 # first install, a rerun, the second stage of --upgrade) writes them: a standalone install is
 # migrated to the pair, on the same port, configuration directory and data, so the token and the
 # cookies of signed-in browsers stay valid. It stays standalone, with a warning, when the pair
-# cannot run there (no mesh-web, a drop-in of session-mesh.service that sets the web server's
-# command or environment, or a pair that does not answer). `install.sh --pair enable` writes them;
+# cannot run there (no mesh-web, or a pair that does not answer). Drop-ins of session-mesh.service
+# are moved to web.env after a confirmation, or refused before any change
+# (scripts/install-linux-dropins.sh). `install.sh --pair enable` writes them;
 # `--pair disable` removes them for that run only (standalone mode until the next run without
 # --pair), and --uninstall removes them. --rollback keeps the mode it finds. session-mesh.service
 # stays written in pair mode, disabled: it is the unit `--pair disable` starts again.
@@ -82,19 +83,6 @@ check_pair_units() {
   done
 }
 
-# Pair mode only: a drop-in of session-mesh.service that sets the command or the environment would
-# not apply to the pair's units, which would start on another port or configuration.
-check_pair_dropins() {
-  local found
-  ((PAIR_TARGET)) || return 0
-  found=$(overriding_dropin "$UNIT" "$WEB_DROPINS") || return 0
-  if ((PAIR_DEFAULT)); then
-    pair_default_off "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server, which the pair's units would not get"
-    return 0
-  fi
-  refuse "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server: the pair's units ($BACKEND_UNIT, $FRONT_UNIT) would not get it. Move it aside, run systemctl --user daemon-reload, then rerun; nothing was changed"
-}
-
 # The pair's unit files, rendered (pair mode) after their content before, for roll_back_web.
 BACKEND_UNIT_BEFORE='' FRONT_UNIT_BEFORE=''
 pair_write_units() {
@@ -131,11 +119,26 @@ pair_remove_units() {
 
 pair_present() { [[ -e $UNIT_DIR/$BACKEND_UNIT || -e $UNIT_DIR/$FRONT_UNIT ]]; }
 
+# The configuration directory of the web server, where the store's lock is: MESH_CONF_DIR of the
+# drop-in this run moves, else of the installer's environment, else of web.env, else the default.
+pair_conf_dir() {
+  local line dir=${DROPIN_CONF_DIR:-${MESH_CONF_DIR:-}}
+  if [[ -z $dir && -f $WEB_ENV ]]; then
+    while IFS= read -r line || [[ -n $line ]]; do
+      [[ $line =~ ^[[:space:]]*MESH_CONF_DIR=(.*)$ ]] || continue
+      dir=${BASH_REMATCH[1]}
+      dir=${dir%"${dir##*[![:space:]]}"}
+      case $dir in \'*\') dir=${dir#\'} dir=${dir%\'} ;; \"*\") dir=${dir#\"} dir=${dir%\"} ;; esac
+    done < "$WEB_ENV"
+  fi
+  printf '%s' "${dir:-$HOME/.config/session-mesh}"
+}
+
 # Stops the pair, mesh-web first, and waits for the store's lock.
 pair_stop() {
   systemctl --user stop "$FRONT_UNIT" || true
   systemctl --user stop "$BACKEND_UNIT" || true
-  store_lock_free "${MESH_CONF_DIR:-$HOME/.config/session-mesh}"
+  store_lock_free "$(pair_conf_dir)"
 }
 
 # Starts the web server of PAIR_TARGET's mode (restart_web): the other mode stopped first, the
@@ -169,6 +172,7 @@ pair_switch_failed() {
   wanted=$(pair_mode_name "$PAIR_TARGET") before=$(pair_mode_name "$PAIR_NOW")
   warn "the web server does not answer on 127.0.0.1:$PORT in $wanted: going back to $before"
   PAIR_TARGET=$PAIR_NOW
+  dropin_restore
   pair_enable_units
   if ! restart_web; then
     systemctl --user status "$UNIT" "$BACKEND_UNIT" "$FRONT_UNIT" --no-pager || true

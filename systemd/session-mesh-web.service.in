@@ -13,6 +13,8 @@ Environment="MESH_PORT=@PORT@"
 # MESH_NODE): one KEY=value per line. Not MESH_PORT, which would split mesh-web from server.py.
 EnvironmentFile=-%h/.config/session-mesh/web.env
 @ENV_OPAM_SWITCH@
+# Every file of session-mesh belongs to its account alone.
+UMask=0077
 Restart=on-failure
 # Status 75 (EX_TEMPFAIL): another process holds the session-request store's lock, and a restart
 # would be refused the same way. Every other failure (status 1 or 2) is restarted.

@@ -56,11 +56,14 @@ describe('units the installer did not write', () => {
     writeUnit(fx, `${WEB}.d/override.conf`, '[Service]\nNice=5\n');
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    for (const args of [['--upgrade'], ['--rollback']]) {
-      const result = run(fx, installed(fx), args);
+    // --upgrade moves to pair mode, which cannot carry Nice=; --rollback takes the installer's own units only.
+    for (const [args, expected] of [[['--upgrade'], /override\.conf:2: Nice=5 \(Nice= is not carried to pair mode\).*nothing was changed/s],
+      [['--rollback'], /session-mesh\.service is not the unit a release install writes \(its own file, no drop-in/]] as const) {
+      const result = run(fx, installed(fx), [...args]);
       assert.equal(result.status, 1, args.join(' '));
-      assert.match(result.stderr, /session-mesh\.service is not the unit a release install writes \(its own file, no drop-in/);
+      assert.match(result.stderr, expected);
       assert.deepEqual(changes(result.calls), []);
+      assert.doesNotMatch(result.calls, /releases\/latest/, 'refused before asking GitHub');
     }
   });
   // A drop-in that sets the command or the environment wins over the unit the installer writes:
@@ -77,7 +80,17 @@ describe('units the installer did not write', () => {
       const before = fs.readdirSync(fx.units, {recursive: true}).map(String).sort()
         .map((file) => [file, fs.statSync(path.join(fx.units, file)).isFile() ? fs.readFileSync(path.join(fx.units, file), 'utf8') : '']);
       publish(fx, 'v1.0.0');
-      const result = run(fx, downloaded(fx, 'v1.0.0'));
+      if (name.startsWith(`${WEB}.d/`)) {
+        // The default move to pair mode reads the web unit's drop-ins: refused before any change,
+        // as a setting it cannot carry or for want of a confirmation.
+        const paired = run(fx, downloaded(fx, 'v1.0.0'));
+        assert.equal(paired.status, 1, paired.output);
+        assert.match(paired.stderr, new RegExp(`${escape(dropin)}:2: .* \\((sets the web server's command|PassEnvironment= is not carried)|session-mesh\\.service has drop-ins that pair mode does not read .*--migrate-dropins`));
+        assert.deepEqual(changes(paired.calls), []);
+        assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
+      }
+      // In standalone mode, the drop-in overrides the unit the installer writes.
+      const result = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
       assert.equal(result.status, 1, result.output);
       assert.match(result.stderr, new RegExp(`${escape(dropin)}, a drop-in of ${escape(name.split('.d/')[0])}, sets (ExecStart=|Environment=|UnsetEnvironment=|PassEnvironment=): it overrides .*remove the drop-in or move it aside .*daemon-reload, then rerun .*never edits or removes a drop-in; the services, their units and current/ were not changed; release v1\\.0\\.0 stays downloaded and checked in ${escape(fx.share)}/releases/v1\\.0\\.0, where a rerun finds it`));
       // Only MESH_PORT itself: FOO_MESH_PORT is another variable.

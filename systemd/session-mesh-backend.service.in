@@ -15,7 +15,15 @@ ExecStart=:"@PYTHON@" "@ROOT@/server.py"
 Environment="MESH_PORT=@PORT@"
 Environment="MESH_FRONT=1"
 Environment="MESH_FRONT_OWNS_STATE=1"
+# The settings mesh-web reads (web.env): server.py runs with the same configuration and runtime
+# directories (MESH_CONF_DIR, MESH_RUNTIME_DIR, ...). Not MESH_PORT, MESH_FRONT or
+# MESH_FRONT_OWNS_STATE, which would override the lines above. MESH_WHISPER_URL is for mesh-web,
+# which serves dictation in pair mode.
+EnvironmentFile=-%h/.config/session-mesh/web.env
+UnsetEnvironment=MESH_WHISPER_URL
 @ENV_OPAM_SWITCH@
+# Every file of session-mesh belongs to its account alone.
+UMask=0077
 Restart=on-failure
 
 [Install]

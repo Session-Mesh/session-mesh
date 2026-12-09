@@ -210,7 +210,10 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.deepEqual(directive(front, 'ExecStart'), [`:"${share}/bin/mesh-web" "${share}/app/static"`]);
     assert.deepEqual(directive(front, 'Environment'), ['"MESH_PORT=7690"']);
     assert.deepEqual(directive(front, 'EnvironmentFile'), ['-%h/.config/session-mesh/web.env'], 'optional file for MESH_WHISPER_* and MESH_NODE');
-    assert.deepEqual(directive(backend, 'EnvironmentFile'), []);
+    assert.deepEqual(directive(backend, 'EnvironmentFile'), ['-%h/.config/session-mesh/web.env'], 'server.py gets the configuration and runtime directories of mesh-web');
+    assert.deepEqual(directive(backend, 'UnsetEnvironment'), ['MESH_WHISPER_URL'], 'mesh-web serves dictation');
+    assert.deepEqual(directive(front, 'UnsetEnvironment'), []);
+    for (const text of [front, backend]) assert.deepEqual(directive(text, 'UMask'), ['0077']);
     assert.deepEqual(directive(front, 'Conflicts'), [WEB]);
     assert.deepEqual(directive(front, 'RestartPreventExitStatus'), ['75']);
     assert.deepEqual(directive(unit(fx, WEB), 'RestartPreventExitStatus'), ['75']);
@@ -454,14 +457,16 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(present(fx, PTY), 'the PTY host, and its sessions, stay');
   });
 
-  test('a drop-in of session-mesh.service that sets the environment refuses --pair enable before any change', () => {
+  test('a drop-in of session-mesh.service that sets the environment refuses --pair enable without a terminal or --migrate-dropins', () => {
     const {fx} = installedPair();
     const dropins = path.join(fx.units, `${WEB}.d`);
     fs.mkdirSync(dropins);
     fs.writeFileSync(path.join(dropins, 'port.conf'), '[Service]\nEnvironment=MESH_CONF_DIR=/elsewhere\n');
     const done = run(fx, installed(fx), ['--pair', 'enable']);
     assert.equal(done.status, 1, done.output);
-    assert.match(done.stderr, /port\.conf, a drop-in of session-mesh\.service/);
+    assert.match(done.stdout, /port\.conf\n.*\n\s+-> web\.env: MESH_CONF_DIR=\/elsewhere/);
+    assert.match(done.stderr, /session-mesh\.service has drop-ins that pair mode does not read .*--pair enable with --migrate-dropins/);
+    assert.ok(fs.existsSync(path.join(dropins, 'port.conf')));
     assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
     assert.deepEqual(changes(done.calls), []);
   });

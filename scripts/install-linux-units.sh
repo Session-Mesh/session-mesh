@@ -63,12 +63,15 @@ bundle_of() {
 }
 
 # KIND: ours, bundle (KIND_DIR its directory), legacy, absent or user, for unit $1 (web or pty)
-# as observed by observe_unit.
+# as observed by observe_unit. With $3 "bare", its drop-ins are not looked at: the kind its own
+# file gives (the move to pair mode carries the web unit's drop-ins, scripts/install-linux-dropins.sh).
+# A $file.d directory counts only when it holds a *.conf, the files systemd reads.
 unit_kind() {
   local file=$UNIT_DIR/$2 value current python
   KIND=user KIND_DIR=''
   if [[ $load == not-found && -z $fragment && ! -e $file && ! -L $file ]]; then KIND=absent; return 0; fi
-  if [[ $load != loaded || $fragment != "$file" || -n $dropins || -L $file || ! -f $file || -e $file.d ]]; then return 0; fi
+  if [[ $load != loaded || $fragment != "$file" || -L $file || ! -f $file ]]; then return 0; fi
+  if [[ ${3:-} != bare ]] && { [[ -n $dropins ]] || has_conf_dropins "$file.d"; }; then return 0; fi
   value=$(single_exec "$file") || return 0
   current=$(systemd_quote "$CURRENT")
   # The interpreter: the first quoted word of an ExecStart=:"<python>" "<script>" line.
@@ -87,10 +90,13 @@ unit_kind() {
 }
 
 # The kinds of both units: WEB_KIND, PTY_KIND and their bundle directories WEB_BUNDLE, PTY_BUNDLE
-# (the PTY observation stays in load, active, ...).
-WEB_KIND='' WEB_BUNDLE='' PTY_BUNDLE='' WEB_DROPINS='' PTY_DROPINS=''
+# (the PTY observation stays in load, active, ...). WEB_KIND_BARE: the web unit's kind but for its
+# drop-ins.
+WEB_KIND='' WEB_KIND_BARE='' WEB_BUNDLE='' PTY_BUNDLE='' WEB_DROPINS='' PTY_DROPINS=''
 observe_both_units() {
   observe_unit "$UNIT" web
+  unit_kind web "$UNIT" bare
+  WEB_KIND_BARE=$KIND
   unit_kind web "$UNIT"
   WEB_KIND=$KIND WEB_BUNDLE=$KIND_DIR WEB_DROPINS=$dropins
   observe_unit "$PTY_UNIT" PTY
@@ -155,13 +161,20 @@ dropin_refusal_state() {
 # A release, bundle or switching install rewrites the units with its own command and environment.
 # A drop-in (an overlay such as one made with systemctl --user edit) that sets them still wins: the
 # service would keep running what the drop-in says, and the health check would pass on it. Refused
-# before the units change, with the way to migrate; the installer never edits or removes a drop-in.
-# (A source install keeps reading MESH_PORT from a drop-in: installed_port.)
+# before the units change, with the way to migrate; the installer never edits or removes such a
+# drop-in. (A source install keeps reading MESH_PORT from a drop-in: installed_port.) The web unit's
+# drop-ins are not refused here when this run moves to pair mode and can carry them
+# (DROPIN_PLAN_READY, scripts/install-linux-dropins.sh): they are moved after a confirmation.
 check_overriding_dropins() {
   local name dropins found file keys port hint
-  [[ -n $MESH_RELEASE_TAG || -n $RUN_ROOT ]] || ((SWITCH_FROM_BUNDLE || SWITCH_FROM_RELEASE)) || return 0
+  dropins_refused_here || return 0
   for name in "$UNIT" "$PTY_UNIT"; do
-    if [[ $name == "$UNIT" ]]; then dropins=$WEB_DROPINS; else dropins=$PTY_DROPINS; fi
+    if [[ $name == "$UNIT" ]]; then
+      ((DROPIN_PLAN_READY == 0)) || continue
+      dropins=$WEB_DROPINS
+    else
+      dropins=$PTY_DROPINS
+    fi
     found=$(overriding_dropin "$name" "$dropins") || continue
     file=${found%%$'\n'*} found=${found#*$'\n'}
     port=${found%%$'\n'*} keys=${found#*$'\n'}
@@ -187,10 +200,13 @@ check_bundle_install() {
   [[ -z $PTY_BUNDLE || $PTY_BUNDLE == "$RUN_ROOT" ]] || REWRITE_PTY=1
 }
 
-# --upgrade and --rollback act only on the installer's own units.
+# --upgrade and --rollback act only on the installer's own units. An upgrade, which moves to pair
+# mode, also takes a web unit whose drop-ins it can carry (web_dropins_ok_for_upgrade).
 require_own_units() {
   observe_both_units
-  [[ $WEB_KIND == ours ]] || refuse "$UNIT_DIR/$UNIT is not the unit a release install writes (its own file, no drop-in, running $CURRENT/app/server.py): the installer does not change it. Run the release installer without --upgrade to replace it, or adapt it by hand; nothing was changed"
+  [[ $WEB_KIND == ours ]] \
+    || { ((UPGRADE)) && [[ $PAIR_ACTION != disable && $WEB_KIND_BARE == ours ]] && web_dropins_ok_for_upgrade; } \
+    || refuse "$UNIT_DIR/$UNIT is not the unit a release install writes (its own file, no drop-in, running $CURRENT/app/server.py): the installer does not change it. Run the release installer without --upgrade to replace it, or adapt it by hand; nothing was changed"
   [[ $PTY_KIND == ours ]] || refuse "$PTY_UNIT is not the unit a release install writes (its own file $UNIT_DIR/$PTY_UNIT, no drop-in, running $CURRENT/bin/mesh-ptyhost): the installer never replaces a PTY host it did not install. To move it to the release's host (this ends every mesh session): systemctl --user disable --now $PTY_UNIT; remove its unit file and drop-ins; systemctl --user daemon-reload; then run the release installer without --upgrade. Nothing was changed"
 }
 
@@ -276,6 +292,7 @@ roll_back_web() {
   if [[ -n $WEB_UNIT_BEFORE ]]; then printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"; fi
   if [[ -n $PTY_UNIT_BEFORE ]]; then printf '%s\n' "$PTY_UNIT_BEFORE" > "$UNIT_DIR/$PTY_UNIT"; fi
   pair_restore_units
+  dropin_restore
   systemctl --user daemon-reload
   systemctl --user status "$UNIT" --no-pager || true
   if restart_web; then

@@ -231,6 +231,7 @@ release_upgrade() {
   [[ -z $ASSETS_DIR ]] || args+=(--assets-dir "$ASSETS_DIR")
   ((RESTART_PTY == 0)) || args+=(--restart-pty)
   [[ -z $PAIR_ACTION ]] || args+=(--pair "$PAIR_ACTION")
+  ((MIGRATE_DROPINS == 0)) || args+=(--migrate-dropins)
   exec bash "$work/install.sh" "${args[@]}"
 }
 

@@ -45,6 +45,11 @@
 #                  a standalone install to it with the same port and data (standalone, with a
 #                  warning, when the pair cannot run there); --rollback keeps the mode it finds
 #                  (docs/operations.md, "Pair mode")
+#   --migrate-dropins
+#                  Linux: when the move to pair mode finds drop-ins of session-mesh.service
+#                  (systemctl --user edit), move their settings to ~/.config/session-mesh/web.env
+#                  without asking; without it the installer shows them and asks on a terminal,
+#                  and refuses without one. Settings it cannot carry are refused either way.
 # MESH_PYTHON=/absolute/python selects the interpreter of a source install or of a release installed
 # from its native programs (for example a venv); default: python3 on PATH. Installs from a bundle
 # always run the bundle's own Python.
@@ -83,12 +88,12 @@ PROGRAMS_MACOS_FLOOR=13.0
 
 usage() {
   cat >&2 <<USAGE
-usage: $0 [--tailscale] [--at-boot] [--restart-pty] [--assets-dir DIR] [--switch-from-bundle]   (release install)
-       $0 --upgrade [--to TAG] [--restart-pty | --pair disable] [--assets-dir DIR]   (release install)
+usage: $0 [--tailscale] [--at-boot] [--restart-pty] [--assets-dir DIR] [--switch-from-bundle] [--migrate-dropins]   (release install)
+       $0 --upgrade [--to TAG] [--restart-pty | --pair disable] [--assets-dir DIR] [--migrate-dropins]   (release install)
        $0 --rollback [--restart-pty]                                    (release install)
-       $0 [--tailscale] [--at-boot] [--switch-from-bundle]                 (bundle install: ./mesh install)
-       $0 [--tailscale] [--at-boot] [--ptyhost ABSOLUTE_PATH | --from-source] [--switch-from-bundle]   (source install)
-       $0 --pair enable|disable|status                                      (any install)
+       $0 [--tailscale] [--at-boot] [--switch-from-bundle] [--migrate-dropins]   (bundle install: ./mesh install)
+       $0 [--tailscale] [--at-boot] [--ptyhost ABSOLUTE_PATH | --from-source] [--switch-from-bundle] [--migrate-dropins]   (source install)
+       $0 --pair enable [--migrate-dropins] | --pair disable | --pair status   (any install)
        $0 --uninstall
 USAGE
   exit 2
@@ -98,6 +103,7 @@ USAGE
 # one kind of install refuses is checked by release_bootstrap and source_bootstrap.
 PTY_BINARY='' PTY_ARGUMENT='' PTY_EXPLICIT=0 UNINSTALL=0 TAILSCALE=0 AT_BOOT=0
 UPGRADE=0 ROLLBACK=0 RESTART_PTY=0 UPGRADE_TO='' UPGRADE_FROM='' ASSETS_DIR='' SWITCH_FROM_BUNDLE=0 PAIR_ACTION=''
+MIGRATE_DROPINS=0
 absolute_argument() { [[ $1 == /* && ! $1 =~ [[:cntrl:]] ]] || usage; }
 release_tag_argument() { [[ $1 =~ $RELEASE_TAG_PATTERN ]] || usage; }
 parse_arguments() {
@@ -116,6 +122,7 @@ parse_arguments() {
       --from) (($# >= 2)) && [[ -z $UPGRADE_FROM ]] || usage; release_tag_argument "$2"; UPGRADE_FROM=$2; shift 2 ;;
       --assets-dir) (($# >= 2)) && [[ -z $ASSETS_DIR ]] || usage; absolute_argument "$2"; ASSETS_DIR=$2; shift 2 ;;
       --switch-from-bundle) ((SWITCH_FROM_BUNDLE == 0)) || usage; SWITCH_FROM_BUNDLE=1; shift ;;
+      --migrate-dropins) ((MIGRATE_DROPINS == 0)) || usage; MIGRATE_DROPINS=1; shift ;;
       --pair) (($# >= 2)) && [[ -z $PAIR_ACTION ]] || usage
         case $2 in enable|disable|status) PAIR_ACTION=$2 ;; *) usage ;; esac
         shift 2 ;;
@@ -133,6 +140,10 @@ check_combination() {
   # Offline, an upgrade needs the tag: the latest release can only be asked from GitHub.
   if [[ -n $ASSETS_DIR ]] && ((UPGRADE)) && [[ -z $UPGRADE_TO$UPGRADE_FROM ]]; then usage; fi
   if ((ROLLBACK)) && [[ -n $ASSETS_DIR ]]; then usage; fi
+  # --migrate-dropins goes with a run that may move to pair mode: an install, --upgrade, --pair enable.
+  if ((MIGRATE_DROPINS)); then
+    ((UNINSTALL + ROLLBACK == 0)) && [[ $PAIR_ACTION != status && $PAIR_ACTION != disable ]] || usage
+  fi
   # A rollback keeps the mode it finds. --pair enable|disable may name the mode of an install;
   # --upgrade takes --pair disable only, to keep a standalone install standalone (an upgrade without
   # --pair moves it to the pair); --pair status runs alone.
@@ -526,6 +537,7 @@ source "$HERE/scripts/install-common.sh"
 # shellcheck source=scripts/install-release.sh
 source "$HERE/scripts/install-release.sh"
 if [[ $SYSTEM == Darwin ]]; then
+  ((MIGRATE_DROPINS == 0)) || refuse "--migrate-dropins is for the systemd drop-ins of Linux; launchd has none (boot-time daemons ask before using sudo); nothing was changed"
   # shellcheck source=scripts/install-macos.sh
   source "$HERE/scripts/install-macos.sh"
 else

@@ -20,6 +20,8 @@ user_session_refusal() { refuse "$NO_USER_SESSION ($1 failed)"; }
 source "$HERE/scripts/install-linux-units.sh"
 # shellcheck source=scripts/install-linux-pair.sh
 source "$HERE/scripts/install-linux-pair.sh"
+# shellcheck source=scripts/install-linux-dropins.sh
+source "$HERE/scripts/install-linux-dropins.sh"
 
 # The port of an already installed web unit, or nothing. Rerunning the installer without MESH_PORT
 # keeps it instead of falling back to 7690. Read as systemd reads it: the unit, then its drop-ins
@@ -219,8 +221,19 @@ decide_pty() {
 # Before observe_both_units: observe_unit overwrites the observation decide_pty reads.
 check_pair_units
 observe_both_units
+# The mode this run leaves: mesh-web found (or the default pair turned off), then the drop-ins of
+# session-mesh.service read for the move to pair mode, all before any change.
+choose_opam_switch
+if ((PAIR_TARGET)); then find_front; fi
+if ((PAIR_TARGET)) && ! systemd_safe_path "$FRONT"; then
+  if ((PAIR_DEFAULT)); then
+    pair_default_off "mesh-web executable path contains unsupported quote/backslash/glob for systemd"
+  else
+    unsupported_path mesh-web
+  fi
+fi
+if ((PAIR_TARGET)); then plan_web_dropins; fi
 check_overriding_dropins
-check_pair_dropins
 check_bundle_install
 decide_pty
 [[ -z $MESH_RELEASE_TAG ]] || release_web_decision
@@ -286,18 +299,6 @@ fi
 ACCOUNT=${USER:-$(id -un)} || refuse "cannot determine the user name"
 [[ -n $ACCOUNT && ! $ACCOUNT =~ [[:cntrl:]] ]] || refuse "cannot determine the user name"
 
-choose_opam_switch
-if ((PAIR_TARGET)); then
-  find_front
-  if ((PAIR_TARGET)) && ! systemd_safe_path "$FRONT"; then
-    if ((PAIR_DEFAULT)); then
-      pair_default_off "mesh-web executable path contains unsupported quote/backslash/glob for systemd"
-    else
-      unsupported_path mesh-web
-    fi
-  fi
-fi
-
 # One left-to-right pass: a substituted value is never scanned again for @TOKEN@.
 render_line() {
   local line=$1 out='' prefix rest token
@@ -338,6 +339,9 @@ board_warning() {
   event_hook_warning "$switch_bin"
 }
 
+# The drop-ins of session-mesh.service, shown, then a yes or --migrate-dropins (or a refusal).
+confirm_web_dropins
+
 step "systemd user service"
 mkdir -p "$UNIT_DIR"
 WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT" 2>/dev/null || true)
@@ -351,6 +355,7 @@ if ((CREATE_PTY || REWRITE_PTY)); then
 fi
 board_warning
 if [[ -n $MESH_RELEASE_TAG ]]; then release_activate "$MESH_RELEASE_TAG"; else source_remove_current; fi
+dropin_apply
 systemctl --user daemon-reload
 pair_enable_units
 # ptyhost is only started, never restarted: restarting it would end the mesh sessions.
@@ -358,6 +363,7 @@ if ((START_PTY)); then systemctl --user start "$PTY_UNIT"; fi
 if ! restart_web; then
   pair_switch_failed
   if ((PAIR_FELL_BACK == 0)); then
+    dropin_restore
     if can_go_back; then roll_back_web "${MESH_RELEASE_TAG:-${RUN_ROOT:-$HERE}}"; fi
     systemctl --user status "$UNIT" --no-pager || true
     no_go_back
