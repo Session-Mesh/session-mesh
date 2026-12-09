@@ -109,6 +109,10 @@ install is moved to it on its next rerun or upgrade):
 `session-mesh-web.service` (`mesh-web` on the port) with `session-mesh-backend.service` (`server.py`
 behind it), `session-mesh.service` (`server.py` alone) staying installed but disabled
 ([pair mode](operations.md#pair-mode-mesh-web-in-front-of-serverpy)). All run from `current/`.
+A drop-in of `session-mesh.service` (`systemctl --user edit`) is shown line by line and moved to
+`~/.config/session-mesh/web.env` after you confirm it (`--migrate-dropins` without a terminal), or
+refused before any change when it holds a setting the pair cannot carry
+([Drop-ins of session-mesh.service](operations.md#drop-ins-of-session-meshservice)).
 It enables and starts them, and links `mesh-open`, `mesh-attach`, `mesh-rename` and
 `mesh-logout-all` into `~/.local/bin` ([command-line tools](configuration.md#command-line-tools)).
 The installer preserves a user-provided `mesh-open` or `mesh-logout-all` in `~/.local/bin` and prints the path to the
@@ -168,7 +172,8 @@ sudo loginctl enable-linger "$USER"
 
 On a Mac without a graphical login, which is the usual case for a Mac used over SSH, the equivalent
 is `bash install.sh --at-boot`: it lists its `sudo` commands, asks for one confirmation, and installs
-the two jobs as daemons that start at boot with nobody logged in
+the jobs (the PTY host and the pair, `mesh-web` in front of `server.py`) as daemons that start at
+boot with nobody logged in; daemons installed in standalone mode move to the pair on that rerun
 ([Running at boot on a headless Mac](operations.md#running-at-boot-on-a-headless-mac)). It has been
 verified on macOS 15 across a reboot with nobody logged in.
 

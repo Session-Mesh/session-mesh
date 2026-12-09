@@ -507,6 +507,10 @@ checked its release into `releases/<tag>`, which a rerun uses. When the drop-in 
 the refusal says so. The
 installation's own unit then provides the server, so the migration is by hand and happens before
 the switch: move the drop-in aside (or remove it), reload systemd, and run the installer again.
+This applies to standalone mode (`--pair disable`) and to the PTY unit. When the run moves to pair
+mode, the drop-ins of `session-mesh.service` are read line by line instead, and moved after a
+confirmation, or refused before any change ([Drop-ins of
+session-mesh.service](#drop-ins-of-session-meshservice)).
 
 ```sh
 mv -- ~/.config/systemd/user/session-mesh.service.d/override.conf{,.disabled}
@@ -546,12 +550,12 @@ Every run of the installer without `--pair` that installs (a first install, a re
 install is migrated: the pair's units take the port, the configuration directory and the data of
 `session-mesh.service` (on macOS, of `io.session-mesh.web`), so the master token and the
 cookie generation stay as they are and browsers that are signed in stay signed in. The installer
-says `moved from standalone mode to pair mode` when it does so. It installs or keeps standalone
-mode instead, with a warning that names the reason, when pair mode cannot run there: no
-`mesh-web`, a drop-in of `session-mesh.service` that sets the web server's command or
-environment (on a source install; a release install refuses such a drop-in before any change, as
-it always did), boot-time daemons on macOS (`--at-boot`), a socket path over macOS's 103-byte
-limit, or a pair that does not answer (the standalone server is then started again; when it does
+says `moved from standalone mode to pair mode` when it does so. A drop-in of
+`session-mesh.service` is moved to the pair after a confirmation, or the run is refused before any
+change ([Drop-ins of session-mesh.service](#drop-ins-of-session-meshservice)). Boot-time daemons
+on macOS (`--at-boot`) move too, after the sudo confirmation, which says so. It installs or keeps
+standalone mode instead, with a warning that names the reason, when pair mode cannot run there: no
+`mesh-web`, a socket path over macOS's 103-byte limit, or a pair that does not answer (the standalone server is then started again; when it does
 not answer either, the installer goes back to the installation it replaced, and with none to go
 back to, a first install or a source rerun, the run is refused and the pair is not kept). `--rollback` and
 `--uninstall` keep the mode they find: after an upgrade that moved the install to the pair, a
@@ -582,7 +586,7 @@ release's `bin/mesh-web`, or for a clone `mesh-web` in the opam switch or on `PA
 installer refuses `--pair enable` and changes nothing: a release from before `mesh-web` was bundled,
 or a clone without it.
 
-| Mode | Linux units | macOS agents |
+| Mode | Linux units | macOS agents (or daemons, `--at-boot`) |
 |---|---|---|
 | standalone | `session-mesh` (`server.py` on the port) | `io.session-mesh.web` |
 | pair | `session-mesh-web` (`mesh-web` on the port) and `session-mesh-backend` (`server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1`) | `io.session-mesh.front` and `io.session-mesh.backend` |
@@ -628,8 +632,57 @@ A PTY host stopped, then started, by hand leaves the backend stopped: run
 **macOS.** launchd has no ordering between jobs and no equivalent of `Conflicts=` or
 `RestartPreventExitStatus=`. The installer orders the switch itself and removes the web agent's
 plist in pair mode, which launchd would otherwise load beside the pair at the next login. A
-`mesh-web` refused on the store is retried after `ThrottleInterval` (30 s). Pair mode is
-available for launchd agents only, not for boot-time daemons (`--at-boot`).
+`mesh-web` refused on the store is retried after `ThrottleInterval` (30 s). Boot-time daemons
+(`--at-boot`) run the pair too: the installer writes `io.session-mesh.backend.plist` and
+`io.session-mesh.front.plist` in `/Library/LaunchDaemons` and removes `io.session-mesh.web.plist`
+through `sudo`, after its one confirmation ([Running at boot on a headless
+Mac](#running-at-boot-on-a-headless-mac)).
+
+### Drop-ins of session-mesh.service
+
+The pair's units take no drop-in, so what a drop-in of `session-mesh.service` sets (a `.conf` file
+under `~/.config/systemd/user/session-mesh.service.d/`, such as one made with `systemctl --user
+edit`) would not reach them. When a run moves to pair mode (a rerun, `--upgrade`, `--pair enable`)
+and finds such files, it reads every line of each, before any change, and shows where each goes:
+
+| Drop-in line | In pair mode |
+|---|---|
+| `Environment=NAME=VALUE` | a `NAME=VALUE` line of `~/.config/session-mesh/web.env`, which both pair units read (the last assignment of a name wins, as in systemd) |
+| `Environment=MESH_PORT=N` | the port the installer writes into every unit, never `web.env` |
+| `UMask=0077` | already set by the pair's units |
+| `UnsetEnvironment=NAME` | nothing, when the user manager does not set `NAME` (`systemctl --user show-environment`): it has no effect, and the pair's units cannot unset a variable. Refused when the user manager sets it: run `systemctl --user unset-environment NAME` first |
+
+On a terminal it then asks `Move these settings and switch to pair mode? [y/N]`. Without a terminal
+(a script, the first stage of an unattended `--upgrade`), it needs `--migrate-dropins`; otherwise it
+refuses and changes nothing. A source install may also stay in standalone mode with its drop-in for
+now (`./install.sh --pair disable`); a release or bundle install refuses a drop-in in standalone
+mode too ([Drop-ins on the units](#moving-from-an-extracted-bundle)).
+
+```sh
+~/.local/share/session-mesh/current/install.sh --migrate-dropins             # a rerun, without asking
+~/.local/share/session-mesh/current/install.sh --upgrade --migrate-dropins   # an unattended upgrade
+```
+
+After a yes, the installer moves the drop-in files into
+`~/.config/systemd/user/session-mesh.service.d.pre-pair/` (a directory systemd does not read; `.1`,
+`.2`, ... when it exists), appends the settings to `web.env` under a comment naming the file they
+came from (it creates the file 0600 when needed, and never rewrites a line already there), removes
+the empty `session-mesh.service.d`, reloads systemd and starts the pair. When the pair does not
+answer, the drop-in files and `web.env` are put back as they were before standalone mode starts
+again. `web.env` values that are not plain are written in single quotes.
+
+Everything else is refused before any change, listed with its file, line and reason, and
+`--migrate-dropins` does not override that: `ExecStart=` and the other commands, `EnvironmentFile=`,
+`PassEnvironment=` and any other directive, a section other than `[Service]`, an empty
+`Environment=` (it also clears the installer's own variables), `MESH_FRONT` or
+`MESH_FRONT_OWNS_STATE`, another umask, systemd specifiers such as `%h`, backslash escapes, a value
+holding a single quote, a name `web.env` already sets to another value, and a drop-in that is a
+symbolic link or lives elsewhere (`/etc/systemd/user/session-mesh.service.d/`, for example). Move
+those settings aside by hand, reload systemd, then rerun. Drop-ins that systemd applies to every
+service (`service.d/`) or to every unit named `session-*` apply to the pair's units as well: they
+are left alone. Files systemd does not read, such as `override.conf.disabled`, stay in the
+directory. A drop-in of `session-mesh-pty.service` is not concerned: the PTY unit is the same in
+both modes.
 
 ## The local session extension
 
@@ -1220,8 +1273,10 @@ The installer prepares and checks everything first, then lists every command it 
 for one confirmation, a `y` typed on the terminal; without a terminal, or with any other answer,
 it changes nothing. It runs each of them by its absolute path (`/usr/bin/install`, `/bin/launchctl`,
 `/bin/rm`), not through `PATH`. It
-writes `/Library/LaunchDaemons/io.session-mesh.pty.plist` and `io.session-mesh.web.plist` (owner
-root, mode 644, which launchd requires there) and loads them in the `system` domain. Each daemon
+writes `/Library/LaunchDaemons/io.session-mesh.pty.plist` and, in pair mode (the default),
+`io.session-mesh.backend.plist` and `io.session-mesh.front.plist` (with `--pair disable`,
+`io.session-mesh.web.plist`), owner root, mode 644, which launchd requires there, and loads them in
+the `system` domain. Each daemon
 runs as your account (`UserName`, `GroupName`) with the environment a login would give it, which
 launchd gives a daemon none of: `HOME`, `USER`, `LOGNAME`, `SHELL`, plus the same `PATH`, `LANG`
 and `MESH_RUNTIME_DIR` as the agents. Logs, configuration and runtime directory stay in your home.
@@ -1230,7 +1285,11 @@ Verified on macOS 15 (Apple silicon): both daemons ran as your account, never as
 login page answered after a restart with nobody logged in.
 
 Once daemons are installed, run the installer again with `--at-boot` (it asks again before
-`sudo`); without it, it refuses. It does not move existing agents to daemons, because that ends
+`sudo`); without it, it refuses. Daemons installed in standalone mode (`io.session-mesh.web`) move
+to pair mode on that rerun: the confirmation says so and lists the commands (install of the pair's
+plists, removal of the web daemon's, `bootout` and `bootstrap`); without a terminal it refuses, and
+`--at-boot --pair disable` keeps standalone mode for now. When the pair does not answer, the web
+daemon is installed and loaded again the same way. It does not move existing agents to daemons, because that ends
 every mesh session. To move deliberately:
 
 ```sh
@@ -1445,9 +1504,13 @@ supplied by a browser request.
 In pair mode on Linux, `mesh-web` supervises the dictation worker and reads the settings from its
 own environment. Put them, one `KEY=value` per line and without quotes, in
 `~/.config/session-mesh/web.env`, which the installer's `session-mesh-web.service` reads when it
-exists (`EnvironmentFile=-`). Do not use a drop-in of the pair's units: the installer refuses them
+exists (`EnvironmentFile=-`), and `session-mesh-backend.service` too (without `MESH_WHISPER_URL`:
+`mesh-web` serves dictation), so that `server.py` gets the same `MESH_CONF_DIR` or
+`MESH_RUNTIME_DIR`. Do not use a drop-in of the pair's units: the installer refuses them
 (`systemctl --user edit` creates one). The file may also hold a `MESH_NODE` override; it must not
-set `MESH_PORT`, which would split `mesh-web` from `server.py`. A unit written by an earlier
+set `MESH_PORT`, which would split `mesh-web` from `server.py`, nor `MESH_FRONT` or
+`MESH_FRONT_OWNS_STATE`. On the move to pair mode, the installer appends the settings of a drop-in of
+`session-mesh.service` to it ([Drop-ins of session-mesh.service](#drop-ins-of-session-meshservice)). A unit written by an earlier
 installer has no such line: `install.sh --upgrade` or `install.sh --pair enable` rewrites it. The unit reads this path whatever `MESH_CONF_DIR` is.
 
 ```sh
@@ -2562,7 +2625,10 @@ mesh.
 - On Linux, a release install, a bundle install or a switch refuses while a drop-in of either unit
   sets `ExecStart=`, `Environment=`, `EnvironmentFile=`, `UnsetEnvironment=` or
   `PassEnvironment=` ([Moving from an extracted
-  bundle](#moving-from-an-extracted-bundle), "Drop-ins on the units").
+  bundle](#moving-from-an-extracted-bundle), "Drop-ins on the units"). When the run moves to pair
+  mode, a drop-in of `session-mesh.service` is moved after a confirmation (or `--migrate-dropins`),
+  and a setting the pair cannot carry is refused ([Drop-ins of
+  session-mesh.service](#drop-ins-of-session-meshservice)).
 - `MESH_PORT` (default: the port of the installed web unit, otherwise 7690) must be a number from 1
   to 65535 without a leading zero.
 - systemd does not accept quotes, backslashes or glob characters (`*`, `?`, `[`) in an executable
