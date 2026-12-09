@@ -59,6 +59,9 @@ mac_rollback() {
   mac_require_own_jobs
   target=$(rollback_target) || exit 1
   pair_check_release "$target"
+  # Rollback exits before mac_observe, so select the installed PTY runtime before checking the
+  # pair backend. This reads the existing job's configuration before changing the release link.
+  if ((PAIR_TARGET)); then mac_choose_runtime_dir; fi
   if [[ $FORM == daemon ]]; then
     confirm_sudo "--rollback reloads the boot-time web daemon with sudo: $SUDO_LAUNCHCTL bootout system/$WEB_LABEL; $SUDO_LAUNCHCTL bootstrap system '$WEB_PLIST'" \
       "--rollback of boot-time daemons needs sudo and asks before using it: run it from a terminal; nothing was changed"

@@ -151,12 +151,7 @@ pair_restart() {
     if ((PAIR_DEFAULT && !PAIR_MIGRATE)); then
       local socket
       socket=$(pair_backend_socket) || return 1
-      local ready=0 attempt
-      for attempt in $(seq 20); do
-        if backend_health "$socket" 1; then ready=1; break; fi
-        sleep 0.3
-      done
-      ((ready)) || return 1
+      initial_backend_ready "$socket" || return 1
     fi
     systemctl --user start "$FRONT_UNIT" || true
   else

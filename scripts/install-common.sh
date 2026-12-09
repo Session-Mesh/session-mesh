@@ -81,6 +81,16 @@ backend_socket_path() { printf '%s/session-mesh/web-%s.sock' "$1" "$((10#$PORT))
 # The backend's restricted socket need only answer HTTP; its root may return
 # 404. Transport errors still mean that the backend is not ready.
 backend_health() { curl --noproxy '*' -s -o /dev/null --max-time "${2:-2}" --unix-socket "$1" http://localhost/; }
+# Initial installation only: the backend must initialize before the front starts. Later service
+# restarts remain independent; the installer falls back when this bounded wait fails.
+initial_backend_ready() {
+  local socket=$1 attempt
+  for attempt in $(seq 20); do
+    backend_health "$socket" 1 && return 0
+    sleep 0.3
+  done
+  return 1
+}
 
 # Pair mode (scripts/install-linux-pair.sh, scripts/install-macos-pair.sh). FRONT: the mesh-web
 # the front service runs, checked before any change. A bundle's (and a bundle

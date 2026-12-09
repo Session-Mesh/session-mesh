@@ -149,6 +149,9 @@ mac_pair_restart() {
   store_lock_free "${MESH_CONF_DIR:-$PW_HOME/.config/session-mesh}" || return 1
   if ((PAIR_TARGET)); then
     mac_pair_boot_in "$BACKEND_PLIST" || return 1
+    if ((PAIR_DEFAULT && !PAIR_MIGRATE)); then
+      initial_backend_ready "$(backend_socket_path "$RUNTIME_DIR")" || return 1
+    fi
     mac_pair_boot_in "$FRONT_PLIST" || return 1
   else
     mac_pair_boot_in "$WEB_PLIST" || return 1
