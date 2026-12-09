@@ -390,6 +390,10 @@ let overflow_aborts_only_that_observer () =
       let slow_total = ref 0 and slow_tail = ref "" in
       let rec drain () =
         match next_frame ~timeout:10. slow with
+        | exception
+            (Connection_closed | Unix.Unix_error (Unix.ECONNRESET, _, _)) ->
+            (* An overflowing observer can be cut during a frame payload. *)
+            ()
         | Some (_, bytes) ->
             slow_total := !slow_total + String.length bytes;
             let joined = !slow_tail ^ bytes in

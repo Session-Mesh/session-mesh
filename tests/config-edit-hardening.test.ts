@@ -34,12 +34,14 @@ type Raw = {status: number; text: string};
 
 /** One HTTP request over a raw socket, the body sent in the given pieces with a pause between them. */
 async function rawPost(target: ConfigMesh, route: string, headers: Record<string, string>, pieces: string[],
-  options: {chunked?: boolean; gapMs?: number; between?: () => Promise<void>} = {}): Promise<Raw> {
+  options: {chunked?: boolean; finishChunked?: boolean; timeoutMs?: number; gapMs?: number;
+    between?: () => Promise<void>} = {}): Promise<Raw> {
   const body = pieces.join('');
   const lines = [`POST ${route} HTTP/1.1`, `Host: 127.0.0.1:${target.port}`,
     ...Object.entries(headers).map(([key, value]) => `${key}: ${value}`),
     options.chunked ? 'Transfer-Encoding: chunked' : `Content-Length: ${Buffer.byteLength(body)}`, 'Connection: close'];
   const socket = net.connect(target.port, '127.0.0.1');
+  if (options.timeoutMs) socket.setTimeout(options.timeoutMs, () => socket.destroy());
   let data = '';
   socket.on('data', chunk => { data += chunk; });
   socket.on('error', () => undefined);           // the server may answer 413 and close while we still write
@@ -53,7 +55,7 @@ async function rawPost(target: ConfigMesh, route: string, headers: Record<string
     if (socket.destroyed) break;
     socket.write(options.chunked ? `${Buffer.byteLength(piece).toString(16)}\r\n${piece}\r\n` : piece);
   }
-  if (options.chunked && !socket.destroyed) socket.write('0\r\n\r\n');
+  if (options.chunked && options.finishChunked !== false && !socket.destroyed) socket.write('0\r\n\r\n');
   await closed;
   const status = Number(/^HTTP\/1\.1 (\d{3})/.exec(data)?.[1] ?? 0);
   return {status, text: data.slice(data.indexOf('\r\n\r\n') + 4)};
@@ -84,8 +86,11 @@ describe('reading the body', () => {
 
   test('a body with no declared length (chunked) over the limit is 413 too, and under it is accepted', async () => {
     const big = JSON.stringify({revision: await mesh.revision(), enabled_agents: ['claude'], workspace_roots: ['/' + 'a'.repeat(40000)]});
-    const pieces = [big.slice(0, 20000), big.slice(20000)];
-    assert.equal((await rawPost(mesh, '/api/config/launch', headersOf(mesh), pieces, {chunked: true})).status, 413);
+    // Send one byte beyond the limit and wait for the rejection before finishing the stream.
+    // Sending the rest after the server rejects can reset the socket before its 413 is read.
+    const pieces = [big.slice(0, 20000), big.slice(20000, 32769)];
+    assert.equal((await rawPost(mesh, '/api/config/launch', headersOf(mesh), pieces,
+      {chunked: true, finishChunked: false, timeoutMs: 15000})).status, 413);
     const small = await saveBody(mesh, path.join(mesh.home, 'work'));
     const accepted = await rawPost(mesh, '/api/config/launch', headersOf(mesh), [small.slice(0, 30), small.slice(30)], {chunked: true});
     assert.equal(accepted.status, 200, accepted.text);
