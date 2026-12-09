@@ -153,7 +153,7 @@ describe('Copilot CLI full-screen TUI in the page (witness)', {skip}, () => {
     await settle(page);
     const {offset: before} = await witnessStatus(page, 15000);
     await swipe(page, 300);
-    const after = await offsetOf(page);
+    const {offset: after} = await witnessStatus(page, 5000, status => status.offset < before);
     assert.ok(after < before, `a downward swipe scrolls the program view up (${before} -> ${after})`);
     await page.locator('#line-text').fill('/status');
     await page.locator('#line-text').press('Enter');

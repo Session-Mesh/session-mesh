@@ -136,7 +136,8 @@ describe('full-screen agent TUI in the page', {skip}, () => {
     await settle(page);
     const before = await offsetOf(page);
     await swipe(page, 300);
-    assert.ok(await offsetOf(page) < before, 'a swipe scrolls the program view');
+    const {offset: after} = await witnessStatus(page, 5000, status => status.offset < before);
+    assert.ok(after < before, 'a swipe scrolls the program view');
     await page.locator('#line-text').fill('/status');
     await page.evaluate(() => active.term.resize(20, active.term.rows));
     await page.locator('#line-text').press('Enter');
@@ -179,7 +180,7 @@ describe('full-screen agent TUI in the page', {skip}, () => {
     await settle(page);
     const {offset: before} = await witnessStatus(page, 15000);
     await swipe(page, 300);
-    const after = await offsetOf(page);
+    const {offset: after} = await witnessStatus(page, 5000, status => status.offset < before);
     assert.ok(after < before, `a downward swipe scrolls the program view up (${before} -> ${after})`);
     await page.locator('#line-text').fill('/status');
     await page.locator('#line-text').press('Enter');
