@@ -42,6 +42,15 @@ function pair(fx: Fx, action: string, env: Record<string, string> = {}) {
 const present = (fx: Fx, label: string) => fs.existsSync(plistFile(fx, label));
 
 describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
+  test('a port with leading zeroes is refused before starting a pair', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const done = install(fx, [], {MESH_PORT: '007690'});
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /MESH_PORT must be a port number/);
+    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
+    assert.ok(!loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
+  });
   test('a first install runs the pair: the backend and mesh-web loaded, no web job', () => {
     const fx = fixture({fakes: {...FAKES, curl: CURL}});
     writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');

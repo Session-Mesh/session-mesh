@@ -59,6 +59,15 @@ function enable(fx: ReturnType<typeof fixture>, env: Record<string, string> = {}
 }
 
 describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
+  test('a port with leading zeroes is refused before starting a pair', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const done = run(fx, downloaded(fx, 'v1.0.0'), [], {MESH_PORT: '007690'});
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /MESH_PORT must be a port number/);
+    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
+    assert.ok(!isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
+  });
   test('a first install runs the pair: both units enabled and started, session-mesh.service disabled', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0');
