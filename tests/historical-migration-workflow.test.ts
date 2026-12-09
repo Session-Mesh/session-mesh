@@ -14,7 +14,7 @@ test('scheduled migration checks run isolated on main and do not skip historical
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /persist-credentials: false/);
   assert.match(workflow, /permissions:\n  contents: read/);
-  assert.match(workflow, /- name: Download and verify the latest releases\n        env:\n          MESH_GITHUB_API_TOKEN: \$\{\{ github\.token \}\}\n        run: node --experimental-strip-types tools\/fetch-historical-releases\.ts/);
+  assert.match(workflow, /- name: Download and verify the latest releases\n        env:\n          MESH_GITHUB_API_TOKEN: \$\{\{ github\.ref == 'refs\/heads\/main' && \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) && github\.token \|\| '' \}\}\n        run: node --experimental-strip-types tools\/fetch-historical-releases\.ts/);
   assert.equal((workflow.match(/github\.token/g) ?? []).length, 1);
   assert.doesNotMatch(workflow, /secrets\.|workflow_run|pull_request_target/);
   assert.match(workflow, /set -o pipefail/);
