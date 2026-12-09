@@ -477,11 +477,13 @@ dropin_apply() {
   echo "drop-ins moved: their settings are in $WEB_ENV, the files are kept in $DROPIN_BACKUP"
 }
 
-# dropin_apply, undone at once when it fails midway.
+# dropin_apply, undone at once when it fails midway, with what the run changed before it (current/
+# and the unit files: undo_unit_writes); no service was stopped or restarted yet.
 dropin_apply_or_restore() {
   dropin_apply && return 0
   dropin_restore
-  refuse "could not move the drop-ins of $UNIT (see above); they and $WEB_ENV are back as they were, and $UNIT was not restarted: fix the cause, then rerun"
+  undo_unit_writes
+  refuse "could not move the drop-ins of $UNIT (see above); they and $WEB_ENV are back as they were, as are current/ and the unit files, and no service was restarted: fix the cause, then rerun"
 }
 
 # Undoes dropin_apply (nothing when it did not run, or already undone): the files back in

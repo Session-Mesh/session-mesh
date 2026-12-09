@@ -436,13 +436,20 @@ describe('install.sh (Linux): drop-ins of session-mesh.service on the move to pa
     const fx = standalone({}, {mv: '[[ -n ${FAKE_MV_FAIL:-} && $* == *"$FAKE_MV_FAIL"* && $* == *.pre-pair* ]] && exit 1\nexec /bin/mv "$@"'});
     const first = dropin(fx, '10-a.conf', '[Service]\nEnvironment=A=1\n');
     const second = dropin(fx, '20-b.conf', '[Service]\nEnvironment=B=2\n');
-    const result = run(fx, installed(fx), ['--migrate-dropins'], {FAKE_MV_FAIL: '20-b.conf'});
+    const unitBefore = unit(fx, WEB);
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const result = run(fx, installed(fx), ['--upgrade', '--migrate-dropins'], {FAKE_MV_FAIL: '20-b.conf'});
     assert.equal(result.status, 1, result.output);
-    assert.match(result.stderr, /could not move the drop-ins of session-mesh\.service \(see above\); they and .*web\.env are back as they were/);
+    assert.match(result.stderr, /could not move the drop-ins of session-mesh\.service \(see above\); they and .*web\.env are back as they were, as are current\/ and the unit files, and no service was restarted/);
     assert.ok(fs.existsSync(first) && fs.existsSync(second));
     assert.ok(!fs.existsSync(webEnv(fx)) && !fs.existsSync(backupDir(fx)));
     assert.deepEqual(fs.readdirSync(path.dirname(webEnv(fx))).filter((name) => name.startsWith('.web.env')), [], 'no temporary file left');
+    assert.equal(current(fx), 'releases/v1.0.0', 'current/ back on the release it was on');
+    assert.equal(unit(fx, WEB), unitBefore, 'session-mesh.service as it was');
+    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND), 'the pair units this run wrote are removed');
     assert.ok(!isRunning(fx, FRONT) && isRunning(fx, WEB));
+    assert.doesNotMatch(result.calls, /systemctl --user (start|stop|restart) /, 'no service stopped or restarted');
   });
 
   test('a configuration directory that cannot be written is refused before any change', {skip: process.getuid?.() === 0}, () => {

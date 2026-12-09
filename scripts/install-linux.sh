@@ -343,6 +343,23 @@ render_web_unit() {
   render_unit "$HERE/systemd/$UNIT.in" > "$UNIT_DIR/$UNIT"
 }
 
+# A failed move of drop-ins (dropin_apply_or_restore), before any reload or restart: current/ and
+# the unit files this run wrote go back as they were (a unit it created is removed), so the
+# services still run what they ran, untouched. Not roll_back_web: nothing stopped, nothing to
+# restart.
+undo_unit_writes() {
+  if [[ -n $MESH_RELEASE_TAG ]]; then release_revert; else source_restore_current; fi
+  if [[ -n $WEB_UNIT_BEFORE ]]; then printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"; else rm -f -- "$UNIT_DIR/$UNIT"; fi
+  if [[ -n $PTY_UNIT_BEFORE ]]; then printf '%s\n' "$PTY_UNIT_BEFORE" > "$UNIT_DIR/$PTY_UNIT"
+  elif ((CREATE_PTY)); then rm -f -- "$UNIT_DIR/$PTY_UNIT"; fi
+  if ((PAIR_TARGET)); then
+    pair_restore_units
+    [[ -n $BACKEND_UNIT_BEFORE ]] || rm -f -- "$UNIT_DIR/$BACKEND_UNIT"
+    [[ -n $FRONT_UNIT_BEFORE ]] || rm -f -- "$UNIT_DIR/$FRONT_UNIT"
+  fi
+  systemctl --user daemon-reload || true
+}
+
 # A source install without mesh-board-mcp in its opam switch gives agents no board; without
 # mesh-event (checkout or switch), no state hook.
 board_warning() {
