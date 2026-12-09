@@ -211,6 +211,22 @@ daemon_sudo_commands() {
     echo "  $SUDO_LAUNCHCTL bootstrap system '$WEB_PLIST'"
     for plist in "$FRONT_PLIST" "$BACKEND_PLIST"; do ! present "$plist" || echo "  $SUDO_RM -f -- '$plist'"; done
   fi
+  ((PAIR_TARGET != PAIR_NOW)) || return 0
+  # A switch whose new mode does not answer goes back (mac_pair_switch_failed).
+  echo "  if the web server does not answer in the new mode, going back runs:"
+  if ((PAIR_TARGET)); then
+    echo "    $install <previous plist> '$WEB_PLIST'"
+    echo "    $SUDO_LAUNCHCTL bootout system/$FRONT_LABEL"
+    echo "    $SUDO_LAUNCHCTL bootout system/$BACKEND_LABEL"
+    echo "    $SUDO_LAUNCHCTL bootstrap system '$WEB_PLIST'"
+    echo "    $SUDO_RM -f -- '$BACKEND_PLIST'"
+    echo "    $SUDO_RM -f -- '$FRONT_PLIST'"
+  else
+    echo "    $SUDO_RM -f -- '$WEB_PLIST'"
+    echo "    $SUDO_LAUNCHCTL bootout system/$WEB_LABEL"
+    echo "    $SUDO_LAUNCHCTL bootstrap system '$BACKEND_PLIST'"
+    echo "    $SUDO_LAUNCHCTL bootstrap system '$FRONT_PLIST'"
+  fi
 }
 
 # Daemons only: the one confirmation, asked before any change, lists every sudo command. A move
@@ -220,7 +236,7 @@ mac_confirm_daemons() {
   local intro='' move=''
   [[ $FORM == daemon ]] || return 0
   if ((PAIR_TARGET && PAIR_NOW == 0)) && present "$WEB_PLIST"; then
-    intro="This run moves the boot-time daemons from standalone mode ($WEB_LABEL, server.py alone) to pair mode ($BACKEND_LABEL and $FRONT_LABEL, mesh-web in front of server.py), with the same port, configuration and data; if the pair does not answer, $WEB_LABEL is installed and loaded again the same way.
+    intro="This run moves the boot-time daemons from standalone mode ($WEB_LABEL, server.py alone) to pair mode ($BACKEND_LABEL and $FRONT_LABEL, mesh-web in front of server.py), with the same port, configuration and data; if the pair does not answer, it goes back to $WEB_LABEL (the commands are listed below).
 "
     move=" (this run would also move the daemons to pair mode; to keep standalone mode for now: --at-boot --pair disable, which asks too)"
   fi

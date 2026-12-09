@@ -389,6 +389,8 @@ describe('install.sh --at-boot (macOS): boot-time daemons in pair mode', () => {
       `/bin/launchctl bootstrap system '${daemonFile(fx, FRONT)}'`]) {
       assert.match(run.output, new RegExp(`\\n  ${escape(line)}`), line);
     }
+    // The way back, should the pair not answer, is listed too.
+    assert.match(run.output, new RegExp(`\\n  if the web server does not answer in the new mode, going back runs:\\r?\\n    ${escape(`/usr/bin/install -m 644 -o root -g wheel <previous plist> '${daemonFile(fx, WEB)}'`)}\\r?\\n    ${escape(`/bin/launchctl bootout system/${FRONT}`)}\\r?\\n    ${escape(`/bin/launchctl bootout system/${BACKEND}`)}\\r?\\n    ${escape(`/bin/launchctl bootstrap system '${daemonFile(fx, WEB)}'`)}\\r?\\n    ${escape(`/bin/rm -f -- '${daemonFile(fx, BACKEND)}'`)}\\r?\\n    ${escape(`/bin/rm -f -- '${daemonFile(fx, FRONT)}'`)}`));
     assert.match(run.output, /moved from standalone mode to pair mode/);
     for (const label of [BACKEND, FRONT]) {
       const job = readJob(daemonFile(fx, label));
