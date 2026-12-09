@@ -43,5 +43,8 @@ test('the isolated PTY runner receives completion from the requested case',
   {skip: process.platform !== 'linux'}, async t =>
     isolatedPtyCase(import.meta.filename, t.name, 20_000, async () => {
       assert.equal(process.pid, 1);
+      const account = os.userInfo();
+      assert.equal(account.homedir, process.env.HOME);
+      assert.ok(fs.statSync(account.homedir).isDirectory());
       assert.equal(fs.realpathSync(os.tmpdir()), '/tmp');
     }));

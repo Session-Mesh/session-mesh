@@ -31,10 +31,11 @@ export async function isolatedPtyCase(file: string, name: string, timeout: numbe
     MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe'),
     MESH_PTYHOST_CMD: host!,
   };
+  const fixtureHome = '/fixture-home';
   const args = ['--unshare-all', '--as-pid-1', '--new-session', '--die-with-parent', '--clearenv',
     '--ro-bind', '/usr', '/usr', '--ro-bind', '/bin', '/bin', '--ro-bind', '/lib', '/lib',
     '--ro-bind-try', '/lib64', '/lib64', '--ro-bind-try', '/etc/ld.so.cache', '/etc/ld.so.cache',
-    '--proc', '/proc', '--dev', '/dev', '--dir', '/home/test', '--setenv', 'HOME', '/home/test',
+    '--proc', '/proc', '--dev', '/dev', '--dir', fixtureHome, '--setenv', 'HOME', fixtureHome,
     '--setenv', 'PATH', '/runtime:/usr/bin:/bin', '--setenv', 'SHELL', '/bin/bash',
     '--setenv', 'LANG', 'C.UTF-8', '--setenv', 'LANGUAGE', 'en', '--setenv', 'EIO_BACKEND', 'posix',
     '--setenv', 'MESH_PARENT_PID_NS', fs.readlinkSync('/proc/self/ns/pid'), '--setenv', 'MESH_PTY_CASE', name,
@@ -49,7 +50,7 @@ export async function isolatedPtyCase(file: string, name: string, timeout: numbe
   }
   const pattern = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'pty-case-'));
-  fs.writeFileSync(path.join(scratch, 'passwd'), 'fixture:x:' + process.getuid!() + ':' + process.getgid!() + ':Fixture:/home/test:/bin/bash\n');
+  fs.writeFileSync(path.join(scratch, 'passwd'), 'fixture:x:' + process.getuid!() + ':' + process.getgid!() + ':Fixture:' + fixtureHome + ':/bin/bash\n');
   fs.writeFileSync(path.join(scratch, 'group'), 'fixture:x:' + process.getgid!() + ':\n');
   args.push('--ro-bind', path.join(scratch, 'passwd'), '/etc/passwd', '--ro-bind', path.join(scratch, 'group'), '/etc/group',
     '--bind', scratch, '/tmp', '--chdir', '/fixture', '--', '/runtime/node',
