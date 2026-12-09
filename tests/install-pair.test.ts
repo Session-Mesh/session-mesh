@@ -100,11 +100,13 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
       FAKE_BACKEND_FAILS: '2',
     });
     assert.equal(first.status, 0, first.output);
-    const probes = first.calls.split('\n').filter((line) => line.startsWith('curl ') && line.includes('--unix-socket'));
+    const calls = first.calls.split('\n');
+    const frontStart = calls.indexOf(`systemctl --user start ${FRONT}`);
+    const probes = calls.slice(0, frontStart).filter((line) => line.startsWith('curl ') && line.includes('--unix-socket'));
     assert.equal(probes.length, 3);
     for (const probe of probes) assert.ok(probe.includes(`--unix-socket ${socket} `), probe);
-    const calls = first.calls.split('\n');
-    assert.ok(calls.lastIndexOf(probes[2]) < calls.indexOf(`systemctl --user start ${FRONT}`));
+    const afterStart = calls.slice(frontStart + 1).filter((line) => line.startsWith('curl ') && line.includes('--unix-socket'));
+    assert.equal(afterStart.length, 1, 'the existing post-start readiness check also runs');
     assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND));
   });
 
@@ -251,6 +253,8 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     const rerun = run(fx, installed(fx));
     assert.equal(rerun.status, 0, rerun.output);
     assert.match(rerun.stdout, /moved from standalone mode to pair mode/);
+    const callsBeforeFront = rerun.calls.split(`systemctl --user start ${FRONT}`)[0];
+    assert.ok(!callsBeforeFront.includes('--unix-socket'), 'migration keeps its existing startup order');
     assert.ok(present(fx, FRONT) && present(fx, BACKEND) && present(fx, WEB));
     assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND) && !isRunning(fx, WEB));
     for (const name of [WEB, FRONT, BACKEND]) assert.deepEqual(directive(unit(fx, name), 'Environment').filter((e) => e.includes('MESH_PORT')), ['"MESH_PORT=7711"'], name);
