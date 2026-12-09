@@ -87,6 +87,15 @@ let new_session ~socket ~home =
           row |> member "pid" |> to_int
       | _ -> failwith "PTY host did not list one fixture session")
 
+let read_pipe_byte fd =
+  let byte = Bytes.create 1 in
+  let rec read () =
+    match Unix.read fd byte 0 1 with
+    | count -> count
+    | exception Unix.Unix_error (Unix.EINTR, _, _) -> read ()
+  in
+  read ()
+
 let client ~harness ~host ~root control reports =
   Sys.set_signal Sys.sigterm Sys.Signal_default;
   ignore (Unix.setsid ());
@@ -109,12 +118,12 @@ let client ~harness ~host ~root control reports =
   report reports (`Int (new_session ~socket ~home));
   (* The writer stays open until the test requests EOF or this process dies. *)
   require "unexpected byte in client lifetime pipe"
-    (Unix.read control (Bytes.create 1) 0 1 = 0);
+    (read_pipe_byte control = 0);
   close stdin_write;
   require "harness did not exit successfully"
     (snd (Unix.waitpid [] adapter) = Unix.WEXITED 0);
   require "harness stdout contained more than its readiness line"
-    (Unix.read stdout_read (Bytes.create 1) 0 1 = 0)
+    (read_pipe_byte stdout_read = 0)
 
 let platform = function
   | Ok value -> value
