@@ -9,6 +9,6 @@ kind: changed
   `session-mesh.service.d.pre-pair`, removes them and switches; if the pair does not answer, they
   come back with standalone mode. Without a terminal, pass `--migrate-dropins`. Settings the pair
   cannot carry (`ExecStart=`, `EnvironmentFile=`, other directives) are refused before any change.
-  The web units of either mode now read `web.env` (`--pair disable` keeps its settings) and unset
-  the variables of a mesh session (`session-mesh.service` only while it runs, in standalone mode); the pair's units set `UMask=0077`. See
+  The web units of the mode in use now read `web.env` (`--pair disable` keeps its settings) and
+  unset the variables of a mesh session; the pair's units set `UMask=0077`. See
   [Drop-ins of session-mesh.service](docs/operations.md#drop-ins-of-session-meshservice).
