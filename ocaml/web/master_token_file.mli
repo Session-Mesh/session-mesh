@@ -35,6 +35,3 @@ val ensure :
     and refuses an empty, short or unreadable one. [Error] carries a one-line
     message when the directory or the file cannot be created. [random n] gives
     [n] random bytes (default: [/dev/urandom]). *)
-
-val token_urlsafe : string -> string
-(** [secrets.token_urlsafe]'s encoding of raw bytes: base64url, no padding. *)

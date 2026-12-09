@@ -97,6 +97,11 @@
  (libraries mesh_cli alcotest))
 
 (test
+ (name mesh_secrets_test)
+ (modules mesh_secrets_test)
+ (libraries mesh_cli test_scratch alcotest unix))
+
+(test
  (name mesh_generation_test)
  (modules mesh_generation_test)
  (libraries mesh_cli test_scratch alcotest fmt unix))

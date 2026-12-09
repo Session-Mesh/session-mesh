@@ -352,9 +352,7 @@ let prune db now =
 
 let umask_lock = Mutex.create ()
 
-let token_urlsafe n =
-  let raw = In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic n) in
-  Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet raw
+let token_urlsafe n = Mesh_secrets.token_urlsafe (Mesh_secrets.urandom n)
 
 let connect t =
   t.db <- None;

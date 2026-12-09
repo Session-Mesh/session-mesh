@@ -118,7 +118,6 @@
   ca-certs
   domain-name
   mirage-crypto-rng.unix
-  base64
   uucp
   uunf
   mesh_front_history

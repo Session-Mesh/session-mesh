@@ -136,7 +136,7 @@ let send_test t (sub : W.Subscription.t) =
 let subs t = Eio.Mutex.use_ro t.subs_lock (fun () -> W.Files.load_subs (subs_file t))
 
 (* secrets.token_urlsafe(18) *)
-let token t () = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet (t.deps.random 18)
+let token t () = Mesh_secrets.token_urlsafe (t.deps.random 18)
 
 let issue t ~message ~session =
   W.Actions.with_actions t.actions ~enabled:t.answer_buttons ~now:(t.deps.now ())
