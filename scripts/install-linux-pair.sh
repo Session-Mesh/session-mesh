@@ -145,6 +145,27 @@ pair_restart() {
     systemctl --user stop "$UNIT" || true
     pair_stop || return 1
     systemctl --user start "$BACKEND_UNIT" || true
+    # On a fresh install the backend initializes state needed by the front. systemd's
+    # Type=simple start only means the process was spawned; wait for its HTTP socket.
+    # This applies only while installing the default pair, not to later service starts.
+    if ((PAIR_DEFAULT)); then
+      local environment line runtime='' xdg='' socket port
+      environment=$(systemctl --user show-environment) || return 1
+      while IFS= read -r line; do
+        case $line in
+          MESH_RUNTIME_DIR=*) runtime=${line#MESH_RUNTIME_DIR=} ;;
+          XDG_RUNTIME_DIR=*) xdg=${line#XDG_RUNTIME_DIR=} ;;
+        esac
+      done <<< "$environment"
+      port=$((10#$PORT))
+      socket="${runtime:-${xdg:-/run/user/$EUID}}/session-mesh/web-$port.sock"
+      local ready=0 attempt
+      for attempt in $(seq 20); do
+        if curl --noproxy '*' -s -o /dev/null --max-time 1 --unix-socket "$socket" http://localhost/; then ready=1; break; fi
+        sleep 0.3
+      done
+      ((ready)) || return 1
+    fi
     systemctl --user start "$FRONT_UNIT" || true
   else
     pair_stop || return 1

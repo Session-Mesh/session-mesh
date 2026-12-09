@@ -83,8 +83,10 @@ export function writeExecutable(file: string, body: string): void {
   fs.writeFileSync(file, `#!/bin/bash\nprintf '%s\\n' "${path.basename(file)} $*" >> "$LOG"\n${body}\n`, {mode: 0o700});
 }
 
-export const CURL = `[[ $* == *--unix-socket*web-*.sock* ]] && { [[ -z \${FAKE_BACKEND_DOWN:-} ]] && exit 0 || exit 7; }
-[[ $* == *--unix-socket* ]] && exit 7
+export const CURL = `if [[ $* == *--unix-socket* ]]; then
+  if [[ $* == */web-*.sock* && -f $FAKE_STATE/session-mesh-backend.service && -z \${FAKE_BACKEND_DOWN:-} ]]; then exit 0; fi
+  exit 7
+fi
 if [[ $* == *127.0.0.1* ]]; then
   # FAKE_BAD_ROOT: the web server of a unit that runs from that directory does not answer.
   [[ -n \${FAKE_BAD_ROOT:-} ]] && grep -qF "$FAKE_BAD_ROOT/" "$HOME/.config/systemd/user/session-mesh.service" 2>/dev/null && exit 7
