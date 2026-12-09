@@ -87,6 +87,27 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.deepEqual(changes(status.calls), []);
   });
 
+  test('first install probes the manager runtime until the backend answers', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const managerRuntime = path.join(fx.root, 'manager-runtime');
+    const socket = path.join(managerRuntime, 'session-mesh', 'web-7690.sock');
+    const first = run(fx, downloaded(fx, 'v1.0.0'), [], {
+      MESH_RUNTIME_DIR: path.join(fx.root, 'shell-runtime'),
+      FAKE_MANAGER_RUNTIME: managerRuntime,
+      FAKE_MANAGER_XDG: path.join(fx.root, 'manager-xdg'),
+      FAKE_EXPECT_SOCKET: socket,
+      FAKE_BACKEND_FAILS: '2',
+    });
+    assert.equal(first.status, 0, first.output);
+    const probes = first.calls.split('\n').filter((line) => line.startsWith('curl ') && line.includes('--unix-socket'));
+    assert.equal(probes.length, 3);
+    for (const probe of probes) assert.ok(probe.includes(`--unix-socket ${socket} `), probe);
+    const calls = first.calls.split('\n');
+    assert.ok(calls.lastIndexOf(probes[2]) < calls.indexOf(`systemctl --user start ${FRONT}`));
+    assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND));
+  });
+
   test('a first install whose backend never answers falls back without starting the front', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0');
@@ -96,6 +117,7 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(isRunning(fx, WEB));
     assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
     assert.ok(!systemctl(first.calls).includes(`systemctl --user start ${FRONT}`));
+    assert.equal(first.calls.split('\n').filter((line) => line.startsWith('curl ') && line.includes('--unix-socket')).length, 20);
   });
 
   test('a first install whose pair does not answer runs standalone, with a warning, and succeeds', () => {
