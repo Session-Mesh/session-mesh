@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
-import {FAKES, SOURCE, UID, WEB, defaultRuntime, fixture, install, loaded, plist, plistFile, readJob, writeExecutable} from './install-macos-lib.ts';
+import {FAKES, PTY, SOURCE, UID, WEB, daemonFile, defaultRuntime, escape, fixture, hasScript, install, loaded, plist, plistFile, readJob, sudoCalls,
+  writeExecutable} from './install-macos-lib.ts';
 import {CURL as RELEASE_CURL, current, downloaded, fixture as releaseFixture, installed as releaseInstaller, publish, run, setLatest}
   from './install-release-lib.ts';
 
@@ -286,14 +287,14 @@ ${CURL}`;
     assert.ok(!loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
   });
 
-  test('pair mode is refused for boot-time daemons', () => {
+  test('installed as boot-time daemons, a run without --at-boot is refused, --pair included', () => {
     const fx = installed();
     for (const file of fs.readdirSync(path.join(fx.home, 'Library/LaunchAgents'))) {
       fs.renameSync(path.join(fx.home, 'Library/LaunchAgents', file), path.join(fx.daemons, file));
     }
     const done = pair(fx, 'enable');
     assert.equal(done.status, 1, done.output);
-    assert.match(done.stderr, /pair mode is available for launchd agents only/);
+    assert.match(done.stderr, /installed as boot-time daemons .*rerun with --at-boot/);
     assert.deepEqual(jobs(done.calls), []);
   });
 
@@ -348,5 +349,118 @@ ${CURL}`;
     assert.deepEqual(jobs(back.calls).slice(-2), [`launchctl bootstrap ${GUI} ${BACKEND}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
     const loadedJob = (label: string) => fs.existsSync(path.join(fx.state, `${GUI}/${label}`.replaceAll('/', '_')));
     assert.ok(loadedJob(FRONT) && loadedJob(BACKEND) && !loadedJob(WEB));
+  });
+});
+
+// Boot-time daemons (--at-boot) run the pair too: a standalone daemon install moves to it on its
+// next --at-boot run, after the one sudo confirmation, which says so. Every privileged command goes
+// through the fake sudo.
+describe('install.sh --at-boot (macOS): boot-time daemons in pair mode', () => {
+  const terminal = {skip: !hasScript && 'util-linux script absent'};
+  // answer null: stdin is not a terminal.
+  const atBoot = (fx: Fx, args: string[] = [], env: Record<string, string> = {}, answer: string | null = 'y') =>
+    install(fx, ['--at-boot', ...args], {FAKE_GUI: '0', ...env}, answer === null ? {} : {answer});
+  const daemon = (fx: Fx, label: string) => fs.existsSync(daemonFile(fx, label));
+  // Every command run as root is named by an absolute path, and every launchctl call in the system
+  // domain went through sudo.
+  function privileged(calls: string): void {
+    for (const line of sudoCalls(calls)) assert.match(line, /^sudo (\/usr\/bin\/install|\/bin\/launchctl|\/bin\/rm) /);
+    const system = calls.split('\n').filter((line) => /^launchctl (bootstrap system|bootout system\/|kickstart system\/)/.test(line));
+    assert.equal(system.length, sudoCalls(calls).filter((line) => line.startsWith('sudo /bin/launchctl ')).length);
+  }
+  // Standalone daemons (--at-boot --pair disable), mesh-web in the switch.
+  function standaloneDaemons(): Fx {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const first = atBoot(fx, ['--pair', 'disable']);
+    assert.equal(first.status, 0, first.output);
+    assert.ok(daemon(fx, WEB) && loaded(fx, 'system', WEB) && !daemon(fx, FRONT));
+    return fx;
+  }
+
+  test('a rerun with --at-boot moves standalone daemons to pair daemons after saying so', terminal, () => {
+    const fx = standaloneDaemons();
+    const run = atBoot(fx);
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, /This run moves the boot-time daemons from standalone mode \(io\.session-mesh\.web, server\.py alone\) to pair mode/);
+    for (const line of [`/usr/bin/install -m 644 -o root -g wheel <new plist> '${daemonFile(fx, BACKEND)}'`,
+      `/usr/bin/install -m 644 -o root -g wheel <new plist> '${daemonFile(fx, FRONT)}'`, `/bin/rm -f -- '${daemonFile(fx, WEB)}'`,
+      `/bin/launchctl bootout system/${WEB}   (stops the web server`, `/bin/launchctl bootstrap system '${daemonFile(fx, BACKEND)}'`,
+      `/bin/launchctl bootstrap system '${daemonFile(fx, FRONT)}'`]) {
+      assert.match(run.output, new RegExp(`\\n  ${escape(line)}`), line);
+    }
+    assert.match(run.output, /moved from standalone mode to pair mode/);
+    for (const label of [BACKEND, FRONT]) {
+      const job = readJob(daemonFile(fx, label));
+      assert.equal(job.UserName, 'fixture');
+      assert.equal(job.EnvironmentVariables.MESH_PORT, '7690');
+      assert.equal(fs.statSync(daemonFile(fx, label)).mode & 0o777, 0o644);
+      assert.ok(loaded(fx, 'system', label), label);
+    }
+    assert.ok(!daemon(fx, WEB) && !loaded(fx, 'system', WEB));
+    assert.ok(daemon(fx, PTY) && !fs.existsSync(plistFile(fx, FRONT)));
+    const boots = run.calls.split('\n').filter((line) => line.startsWith('sudo /bin/launchctl bootstrap system'));
+    assert.ok(boots.findIndex((line) => line.includes(BACKEND)) < boots.findIndex((line) => line.includes(FRONT)), 'the backend is loaded before mesh-web');
+    privileged(run.calls);
+    assert.match(run.output, new RegExp(`restart  : sudo launchctl kickstart -k system/${escape(FRONT)}`));
+    const status = install(fx, ['--pair', 'status']);
+    assert.equal(status.status, 0, status.output);
+    assert.match(status.stdout, /runs in pair mode/);
+  });
+
+  test('without a terminal the move is refused before sudo, naming --at-boot --pair disable', () => {
+    const fx = standaloneDaemons();
+    const run = atBoot(fx, [], {}, null);
+    assert.equal(run.status, 1, run.output);
+    assert.match(run.stderr, /run it from a terminal \(this run would also move the daemons to pair mode; to keep standalone mode for now: --at-boot --pair disable, which asks too\); nothing was changed/);
+    assert.deepEqual(sudoCalls(run.calls), []);
+    assert.ok(daemon(fx, WEB) && loaded(fx, 'system', WEB) && !daemon(fx, FRONT));
+  });
+
+  test('answered no, nothing changes; --at-boot --pair disable keeps standalone daemons', terminal, () => {
+    const fx = standaloneDaemons();
+    const declined = atBoot(fx, [], {}, 'n');
+    assert.equal(declined.status, 1, declined.output);
+    assert.match(declined.output, /sudo declined; nothing was changed/);
+    assert.deepEqual(sudoCalls(declined.calls), []);
+    assert.ok(loaded(fx, 'system', WEB) && !daemon(fx, FRONT));
+    const kept = atBoot(fx, ['--pair', 'disable']);
+    assert.equal(kept.status, 0, kept.output);
+    assert.doesNotMatch(kept.output, /This run moves the boot-time daemons/);
+    assert.ok(daemon(fx, WEB) && loaded(fx, 'system', WEB) && !daemon(fx, FRONT) && !daemon(fx, BACKEND));
+  });
+
+  test('pair daemons that do not answer: the web daemon is installed and loaded again through sudo', terminal, () => {
+    const fx = standaloneDaemons();
+    const run = atBoot(fx, [], {FAKE_FRONT_DOWN: '1'});
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, /this install keeps standalone mode/);
+    assert.ok(daemon(fx, WEB) && loaded(fx, 'system', WEB));
+    assert.ok(!daemon(fx, FRONT) && !daemon(fx, BACKEND) && !loaded(fx, 'system', FRONT));
+    assert.match(run.calls, new RegExp(`^sudo /bin/rm -f -- ${escape(daemonFile(fx, FRONT))}$`, 'm'));
+    assert.match(run.calls, new RegExp(`^sudo /usr/bin/install -m 644 -o root -g wheel \\S+ ${escape(daemonFile(fx, WEB))}$`, 'm'));
+    assert.equal(fs.statSync(daemonFile(fx, WEB)).mode & 0o777, 0o644);
+    privileged(run.calls);
+  });
+
+  test('--uninstall removes the pair daemons through sudo, mesh-web first, and keeps the PTY daemon', terminal, () => {
+    const fx = standaloneDaemons();
+    assert.equal(atBoot(fx).status, 0);
+    const run = install(fx, ['--uninstall'], {FAKE_GUI: '0'}, {answer: 'y'});
+    assert.equal(run.status, 0, run.output);
+    assert.match(run.output, new RegExp(`Removing the boot-time web daemons needs sudo: /bin/launchctl bootout system/${escape(FRONT)} .*system/${escape(BACKEND)}`));
+    assert.ok(!daemon(fx, FRONT) && !daemon(fx, BACKEND) && !daemon(fx, WEB));
+    assert.ok(!loaded(fx, 'system', FRONT) && !loaded(fx, 'system', BACKEND));
+    assert.ok(daemon(fx, PTY) && loaded(fx, 'system', PTY));
+    privileged(run.calls);
+    const refused = install(fx, ['--uninstall'], {FAKE_GUI: '0'});
+    assert.equal(refused.status, 0, refused.output);
+  });
+
+  test('--migrate-dropins is refused on macOS', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 1, run.output);
+    assert.match(run.stderr, /--migrate-dropins is for the systemd drop-ins of Linux/);
   });
 });

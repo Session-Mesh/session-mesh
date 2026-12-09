@@ -2,15 +2,17 @@
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 # shellcheck shell=bash disable=SC2034,SC2153,SC2154 # shares its variables with install.sh and scripts/install-macos.sh
-# session-mesh installer, macOS: the pair mode, mesh-web in front of server.py, as launchd agents.
+# session-mesh installer, macOS: the pair mode, mesh-web in front of server.py, as launchd agents
+# or, with --at-boot, as boot-time daemons.
 # Sourced by scripts/install-macos.sh; never run on its own. Written for the bash 3.2 of macOS.
 #
 # As on Linux (scripts/install-linux-pair.sh), two modes, never both loaded:
-#   standalone  io.session-mesh.web runs server.py on the web port (boot-time daemons, --pair disable).
+#   standalone  io.session-mesh.web runs server.py on the web port (--pair disable).
 #   pair        io.session-mesh.front runs mesh-web on the web port, and io.session-mesh.backend
 #               runs server.py behind it (MESH_FRONT=1, MESH_FRONT_OWNS_STATE=1).
-# The mode is the presence of the pair's plists. Every run without --pair that installs launchd
-# agents (a first install, a rerun, the second stage of --upgrade) writes them and removes the web
+# The mode is the presence of the pair's plists. Every run without --pair that installs the jobs (a
+# first install, a rerun, the second stage of --upgrade, a rerun with --at-boot) writes them and
+# removes the web
 # job's plist, which launchd would otherwise load at the next login beside them: a standalone
 # install is migrated to the pair with the same port, configuration directory and data, so the
 # token and the cookies of signed-in browsers stay valid, unless the pair cannot run there (then it
@@ -22,8 +24,10 @@
 # RestartPreventExitStatus=: the installer unloads the jobs of the mode it leaves itself
 # (mesh-web first, with ExitTimeOut above its 10 s bounded stop), checks that the store's lock is
 # free, then loads the backend before mesh-web. A mesh-web refused on the store's lock exits 75 and
-# KeepAlive retries it after ThrottleInterval (30 s), not in a tight loop. Pair mode is available
-# for launchd agents only: --at-boot daemons stay standalone.
+# KeepAlive retries it after ThrottleInterval (30 s), not in a tight loop. Boot-time daemons
+# (/Library/LaunchDaemons, root:wheel 0644) run the pair as well: their plists are installed and
+# removed through sudo (mac_place_plist, mac_drop_plist), after the one confirmation of
+# mac_confirm_daemons, which says when the run moves them from standalone mode.
 
 BACKEND_LABEL=io.session-mesh.backend
 FRONT_LABEL=io.session-mesh.front
@@ -41,23 +45,16 @@ mac_pair_init() {
     *) PAIR_TARGET=$PAIR_NOW
        # A first install, a rerun or the second stage of --upgrade on a standalone install: the pair
        # by default (PAIR_DEFAULT; PAIR_MIGRATE when the web job exists; see pair_default_off).
-       # --rollback and --uninstall keep the mode they find; boot-time daemons stay standalone.
+       # --rollback and --uninstall keep the mode they find.
        if ((PAIR_NOW == 0 && UNINSTALL + ROLLBACK == 0)) && [[ -z $PAIR_ACTION ]] && { ((UPGRADE == 0)) || [[ -n $UPGRADE_FROM ]]; }; then
-         if [[ $FORM == daemon ]]; then
-           warn "boot-time daemons (--at-boot) run standalone mode (server.py alone): pair mode is available for launchd agents only"
-         else
-           PAIR_TARGET=1 PAIR_DEFAULT=1
-           if present "$WEB_PLIST"; then PAIR_MIGRATE=1; fi
-         fi
+         PAIR_TARGET=1 PAIR_DEFAULT=1
+         if present "$WEB_PLIST"; then PAIR_MIGRATE=1; fi
        fi ;;
   esac
   # --upgrade --pair disable keeps a standalone install standalone; it does not switch a pair
   # install, whose switch would then have no release to go back to when neither mode answers.
   if ((UPGRADE && PAIR_NOW)) && [[ $PAIR_ACTION == disable ]]; then
     refuse "--upgrade --pair disable keeps a standalone install standalone; this account runs in pair mode: switch first ($CURRENT/install.sh --pair disable), then upgrade; nothing was changed"
-  fi
-  if ((PAIR_TARGET)) && [[ $FORM == daemon ]]; then
-    refuse "pair mode is available for launchd agents only, not for boot-time daemons; nothing was changed"
   fi
   # The plist that holds server.py, and the port: the web job's, or the backend's in pair mode.
   SERVER_PLIST=$WEB_PLIST
@@ -116,17 +113,18 @@ mac_pair_stage() {
   FRONT_STAGED=$STAGED
 }
 
-# Agents only (pair mode is refused for daemons). In pair mode the pair's plists replace the web
-# job's, whose text is kept for going back (mac_pair_switch_failed); in standalone mode the
-# pair's plists stay until the pair is unloaded (mac_pair_remove).
+# In pair mode the pair's plists replace the web job's, whose text is kept for going back
+# (mac_pair_switch_failed); in standalone mode the pair's plists stay until the pair is unloaded
+# (mac_pair_remove). Daemons through sudo (mac_place_plist, mac_drop_plist).
 WEB_PLIST_TEXT=''
 mac_pair_install() {
-  ((PAIR_TARGET)) || { mv -f -- "$WEB_STAGED" "$WEB_PLIST"; return 0; }
+  ((PAIR_TARGET)) || { mac_place_plist "$WEB_STAGED" "$WEB_PLIST"; return 0; }
   touch "$LOG_DIR/backend.log" "$LOG_DIR/front.log" || refuse "cannot create the logs in $LOG_DIR"
   WEB_PLIST_TEXT=$(cat -- "$WEB_STAGED")
-  mv -f -- "$BACKEND_STAGED" "$BACKEND_PLIST"
-  mv -f -- "$FRONT_STAGED" "$FRONT_PLIST"
-  rm -f -- "$WEB_PLIST" "$WEB_STAGED"
+  mac_place_plist "$BACKEND_STAGED" "$BACKEND_PLIST"
+  mac_place_plist "$FRONT_STAGED" "$FRONT_PLIST"
+  rm -f -- "$WEB_STAGED"
+  ! present "$WEB_PLIST" || mac_drop_plist "$WEB_PLIST"
 }
 
 # boot_in without the refusal: a bootstrap failure returns to mac_pair_switch_failed, which
@@ -160,9 +158,10 @@ mac_pair_restart() {
 
 # Standalone mode: the pair's plists go once the pair is unloaded.
 mac_pair_remove() {
+  local plist
   ((PAIR_TARGET == 0)) || return 0
   mac_pair_present || return 0
-  rm -f -- "$BACKEND_PLIST" "$FRONT_PLIST"
+  for plist in "$BACKEND_PLIST" "$FRONT_PLIST"; do ! present "$plist" || mac_drop_plist "$plist"; done
 }
 
 # A switch whose new mode does not answer: the mode it left is loaded again, then the run is
@@ -175,9 +174,13 @@ mac_pair_switch_failed() {
   warn "the web server does not answer on 127.0.0.1:$PORT in $wanted: going back to $before"
   PAIR_TARGET=$PAIR_NOW
   if ((PAIR_TARGET)); then
-    rm -f -- "$WEB_PLIST"
+    ! present "$WEB_PLIST" || mac_drop_plist "$WEB_PLIST"
   else
-    { printf '%s\n' "$WEB_PLIST_TEXT" > "$WEB_PLIST" && chmod 644 "$WEB_PLIST"; } || refuse "cannot write $WEB_PLIST back"
+    local saved
+    saved=$(mktemp "$LOG_DIR/.web-plist.XXXXXXXX") || refuse "cannot write $WEB_PLIST back"
+    { printf '%s\n' "$WEB_PLIST_TEXT" > "$saved" && chmod 644 "$saved"; } || { rm -f -- "$saved"; refuse "cannot write $WEB_PLIST back"; }
+    mac_place_plist "$saved" "$WEB_PLIST"
+    rm -f -- "$saved"
   fi
   if ! mac_restart_web; then
     mac_pair_remove
@@ -213,7 +216,7 @@ mac_pair_report() {
   fi
 }
 
-# --uninstall: the pair's agents, mesh-web first.
+# --uninstall: the pair's agents, mesh-web first (mac_uninstall removed the daemons).
 mac_pair_uninstall() {
   boot_out "$FRONT_LABEL"
   boot_out "$BACKEND_LABEL"

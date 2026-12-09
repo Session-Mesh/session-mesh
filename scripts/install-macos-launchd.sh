@@ -175,33 +175,69 @@ mac_stage_plists() {
   fi
   stage_plist "$WEB_LABEL" "$LOG_DIR/web.log" "$PYTHON" "$APP_ROOT/server.py" -- "${JOB_ENV[@]}" \
     "MESH_PORT=$PORT" ${OPAM_SWITCH:+"MESH_OPAM_SWITCH=$OPAM_SWITCH"}
+  # shellcheck disable=SC2034 # installed by scripts/install-macos-pair.sh (mac_pair_install)
   WEB_STAGED=$STAGED
   mac_pair_stage
 }
 
 # The commands of this run that sudo will execute, one per line, in the order they run.
 daemon_sudo_commands() {
-  local install="$SUDO_INSTALL -m 644 -o root -g wheel" pty="system/$PTY_LABEL"
+  local install="$SUDO_INSTALL -m 644 -o root -g wheel" pty="system/$PTY_LABEL" label plist what
   [[ -z $PTY_STAGED ]] || echo "  $install <new plist> '$PTY_PLIST'"
-  echo "  $install <new plist> '$WEB_PLIST'"
+  if ((PAIR_TARGET)); then
+    echo "  $install <new plist> '$BACKEND_PLIST'"
+    echo "  $install <new plist> '$FRONT_PLIST'"
+    ! present "$WEB_PLIST" || echo "  $SUDO_RM -f -- '$WEB_PLIST'"
+  else
+    echo "  $install <new plist> '$WEB_PLIST'"
+  fi
   case $PTY_ACTION in
     create|bootstrap) echo "  $SUDO_LAUNCHCTL bootstrap system '$PTY_PLIST'" ;;
     reload) echo "  $SUDO_LAUNCHCTL bootout $pty   (the PTY host is not running: no session ends)"
       echo "  $SUDO_LAUNCHCTL bootstrap system '$PTY_PLIST'" ;;
     kickstart) echo "  $SUDO_LAUNCHCTL kickstart $pty   (starts the stopped PTY host)" ;;
   esac
-  if job_loaded system "$WEB_LABEL"; then
-    echo "  $SUDO_LAUNCHCTL bootout system/$WEB_LABEL   (stops the web server; the PTY host keeps running)"
+  for label in "$FRONT_LABEL" "$BACKEND_LABEL" "$WEB_LABEL"; do
+    job_loaded system "$label" || continue
+    case $label in
+      "$FRONT_LABEL") what='mesh-web' ;; "$BACKEND_LABEL") what='server.py behind mesh-web' ;; *) what='the web server' ;;
+    esac
+    echo "  $SUDO_LAUNCHCTL bootout system/$label   (stops $what; the PTY host keeps running)"
+  done
+  if ((PAIR_TARGET)); then
+    echo "  $SUDO_LAUNCHCTL bootstrap system '$BACKEND_PLIST'"
+    echo "  $SUDO_LAUNCHCTL bootstrap system '$FRONT_PLIST'"
+  else
+    echo "  $SUDO_LAUNCHCTL bootstrap system '$WEB_PLIST'"
+    for plist in "$FRONT_PLIST" "$BACKEND_PLIST"; do ! present "$plist" || echo "  $SUDO_RM -f -- '$plist'"; done
   fi
-  echo "  $SUDO_LAUNCHCTL bootstrap system '$WEB_PLIST'"
 }
 
-# Daemons only: the one confirmation, asked before any change, lists every sudo command.
+# Daemons only: the one confirmation, asked before any change, lists every sudo command. A move
+# from standalone mode to pair mode says so; going back when the pair does not answer installs and
+# removes the same plists the same way.
 mac_confirm_daemons() {
+  local intro='' move=''
   [[ $FORM == daemon ]] || return 0
-  confirm_sudo "--at-boot installs boot-time daemons (owner root, group wheel, mode 644) that launchd starts at boot as $ACCOUNT. This run executes with sudo:
+  if ((PAIR_TARGET && PAIR_NOW == 0)) && present "$WEB_PLIST"; then
+    intro="This run moves the boot-time daemons from standalone mode ($WEB_LABEL, server.py alone) to pair mode ($BACKEND_LABEL and $FRONT_LABEL, mesh-web in front of server.py), with the same port, configuration and data; if the pair does not answer, $WEB_LABEL is installed and loaded again the same way.
+"
+    move=" (this run would also move the daemons to pair mode; to keep standalone mode for now: --at-boot --pair disable, which asks too)"
+  fi
+  confirm_sudo "$intro--at-boot installs boot-time daemons (owner root, group wheel, mode 644) that launchd starts at boot as $ACCOUNT. This run executes with sudo:
 $(daemon_sudo_commands)" \
-    "--at-boot needs sudo and asks before using it: run it from a terminal; nothing was changed"
+    "--at-boot needs sudo and asks before using it: run it from a terminal$move; nothing was changed"
+}
+
+# A staged plist $1 put in place as $2: renamed (agents), or installed root:wheel 0644 through sudo
+# (daemons, as launchd requires of /Library/LaunchDaemons). mac_drop_plist removes one the same way.
+mac_place_plist() {
+  if [[ $FORM == agent ]]; then mv -f -- "$1" "$2"; return 0; fi
+  privileged "$SUDO_INSTALL" -m 644 -o root -g wheel "$1" "$2" || refuse "sudo install of $2 failed"
+}
+mac_drop_plist() {
+  if [[ $FORM == agent ]]; then rm -f -- "$1"; return 0; fi
+  privileged "$SUDO_RM" -f -- "$1" || refuse "sudo rm of $1 failed"
 }
 
 # Agents: renamed into ~/Library/LaunchAgents. Daemons: installed as root:wheel 0644, which
@@ -219,7 +255,7 @@ mac_install_plists() {
     if [[ -n $PTY_STAGED ]]; then
       privileged "$SUDO_INSTALL" -m 644 -o root -g wheel "$PTY_STAGED" "$PTY_PLIST" || refuse "sudo install of $PTY_PLIST failed"
     fi
-    privileged "$SUDO_INSTALL" -m 644 -o root -g wheel "$WEB_STAGED" "$WEB_PLIST" || refuse "sudo install of $WEB_PLIST failed"
+    mac_pair_install
   fi
   remove_stage
   trap - EXIT

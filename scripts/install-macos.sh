@@ -83,7 +83,7 @@ present() { [[ -e $1 || -L $1 ]]; }
 # before any change from the installed files: the two jobs are never left in different forms.
 mac_choose_form() {
   local agents=0 daemons=0 label
-  for label in "$PTY_LABEL" "$WEB_LABEL"; do
+  for label in "$PTY_LABEL" "$WEB_LABEL" "$FRONT_LABEL" "$BACKEND_LABEL"; do
     present "$AGENT_DIR/$label.plist" && agents=1
     present "$DAEMON_DIR/$label.plist" && daemons=1
   done
@@ -93,9 +93,10 @@ mac_choose_form() {
   if ((AT_BOOT)); then
     ((agents == 0)) || refuse "session-mesh is installed as launchd agents; moving to boot-time daemons ends every mesh session, so the installer does not do it: $0 --uninstall; launchctl bootout user/$EUID/$PTY_LABEL (or gui/$EUID/$PTY_LABEL); rm '$AGENT_DIR/$PTY_LABEL.plist'; then $0 --at-boot"
     FORM=daemon
+  elif ((daemons)) && [[ $PAIR_ACTION == status ]]; then
+    FORM=daemon
   elif ((daemons && UNINSTALL == 0)); then
-    [[ -z $PAIR_ACTION ]] || refuse "pair mode is available for launchd agents only, not for the boot-time daemons installed in $DAEMON_DIR; nothing was changed"
-    refuse "session-mesh is installed as boot-time daemons ($DAEMON_DIR): rerun with --at-boot (it asks before using sudo), or use --uninstall"
+    refuse "session-mesh is installed as boot-time daemons ($DAEMON_DIR): rerun with --at-boot (it asks before using sudo; with --pair enable or --pair disable to choose the mode), or use --uninstall"
   fi
   if [[ $FORM == daemon ]]; then JOB_DIR=$DAEMON_DIR; else JOB_DIR=$AGENT_DIR; fi
   PTY_PLIST=$JOB_DIR/$PTY_LABEL.plist
@@ -156,16 +157,24 @@ mac_choose_port() {
 # Removes the web job of each form found, from every domain it is loaded in; the PTY host keeps
 # running, as on Linux.
 mac_uninstall() {
-  local agent_web=$AGENT_DIR/$WEB_LABEL.plist daemon_web=$DAEMON_DIR/$WEB_LABEL.plist pty_domain
+  local agent_web=$AGENT_DIR/$WEB_LABEL.plist pty_domain label labels=() commands='' manual=''
   step "Stopping session-mesh"
-  if present "$daemon_web" || launchctl print "system/$WEB_LABEL" >/dev/null 2>&1; then
-    confirm_sudo "Removing the boot-time web daemon needs sudo: $SUDO_LAUNCHCTL bootout system/$WEB_LABEL (when it is loaded); $SUDO_RM -f '$daemon_web'" \
-      "the boot-time web daemon needs sudo to be removed and the installer asks first: run --uninstall from a terminal, or run: sudo launchctl bootout system/$WEB_LABEL; sudo rm -f '$daemon_web'"
-    boot_out "$WEB_LABEL"
-    privileged "$SUDO_RM" -f -- "$daemon_web" || refuse "sudo $SUDO_RM of $daemon_web failed"
-  else
-    boot_out "$WEB_LABEL"
+  # The boot-time web daemons, mesh-web first: the web job, or the pair's.
+  for label in "$FRONT_LABEL" "$BACKEND_LABEL" "$WEB_LABEL"; do
+    present "$DAEMON_DIR/$label.plist" || launchctl print "system/$label" >/dev/null 2>&1 || continue
+    labels+=("$label")
+    commands+="${commands:+; }$SUDO_LAUNCHCTL bootout system/$label (when it is loaded); $SUDO_RM -f '$DAEMON_DIR/$label.plist'"
+    manual+="${manual:+; }sudo launchctl bootout system/$label; sudo rm -f '$DAEMON_DIR/$label.plist'"
+  done
+  if ((${#labels[@]})); then
+    confirm_sudo "Removing the boot-time web daemons needs sudo: $commands" \
+      "the boot-time web daemons need sudo to be removed and the installer asks first: run --uninstall from a terminal, or run: $manual"
+    for label in "${labels[@]}"; do
+      boot_out "$label"
+      privileged "$SUDO_RM" -f -- "$DAEMON_DIR/$label.plist" || refuse "sudo $SUDO_RM of $DAEMON_DIR/$label.plist failed"
+    done
   fi
+  boot_out "$WEB_LABEL"
   rm -f -- "$agent_web"
   mac_pair_uninstall
   pty_domain=$(job_domain "$PTY_LABEL")
@@ -445,11 +454,11 @@ mac_observe() {
 
 mac_ready() {
   local restart="launchctl kickstart -k $DOMAIN/$WEB_LABEL" logs="tail -f '$LOG_DIR/web.log'" which="the web server only"
-  [[ $FORM == agent ]] || restart="sudo $restart"
   if ((PAIR_TARGET)); then
     restart="launchctl kickstart -k $DOMAIN/$FRONT_LABEL" which="mesh-web only"
     logs="tail -f '$LOG_DIR/front.log' '$LOG_DIR/backend.log'"
   fi
+  [[ $FORM == agent ]] || restart="sudo $restart"
   step "Ready"
   cat <<READY
   URL      : $1

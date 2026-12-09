@@ -62,7 +62,10 @@ mac_rollback() {
   # Rollback exits before mac_observe, so select the installed PTY runtime before checking the
   # pair backend. This reads the existing job's configuration before changing the release link.
   if ((PAIR_TARGET)); then mac_choose_runtime_dir; fi
-  if [[ $FORM == daemon ]]; then
+  if [[ $FORM == daemon ]] && ((PAIR_TARGET)); then
+    confirm_sudo "--rollback reloads the boot-time daemons of pair mode with sudo: $SUDO_LAUNCHCTL bootout system/$FRONT_LABEL; $SUDO_LAUNCHCTL bootout system/$BACKEND_LABEL; $SUDO_LAUNCHCTL bootstrap system '$BACKEND_PLIST'; $SUDO_LAUNCHCTL bootstrap system '$FRONT_PLIST'" \
+      "--rollback of boot-time daemons needs sudo and asks before using it: run it from a terminal; nothing was changed"
+  elif [[ $FORM == daemon ]]; then
     confirm_sudo "--rollback reloads the boot-time web daemon with sudo: $SUDO_LAUNCHCTL bootout system/$WEB_LABEL; $SUDO_LAUNCHCTL bootstrap system '$WEB_PLIST'" \
       "--rollback of boot-time daemons needs sudo and asks before using it: run it from a terminal; nothing was changed"
   fi
