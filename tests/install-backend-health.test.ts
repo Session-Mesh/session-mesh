@@ -13,6 +13,11 @@ import {promisify} from 'node:util';
 const exec = promisify(execFile);
 const common = path.resolve(import.meta.dirname, '../scripts/install-common.sh');
 
+test('backend socket path uses the numeric port even with leading zeroes', async () => {
+  const {stdout} = await exec('/bin/bash', ['-c', 'source "$1"; PORT=007690; backend_socket_path "$2"', '_', common, '/tmp/runtime']);
+  assert.equal(stdout, '/tmp/runtime/session-mesh/web-7690.sock');
+});
+
 test('backend health accepts HTTP 404 but refuses an unavailable socket', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-health-'));
   const socket = path.join(dir, 'web.sock');
