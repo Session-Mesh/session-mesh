@@ -38,7 +38,7 @@ before(async () => {
 });
 after(async () => { await mesh?.stop(); });
 
-/** The witness's status row ("offset=N pasted=[…] submitted=N"), '' while it is not drawn. */
+/** The witness's status row ("offset=N p=[…] s=N"), '' while it is not drawn. */
 const statusRow = (page: Page): Promise<string> => page.evaluate(() => {
   const buffer = active.term.buffer.active;
   for (let y = 0; y < buffer.length; y++) {
@@ -159,7 +159,7 @@ describe('full-screen agent TUI in the page', {skip}, () => {
       const buffer = active.term.buffer.active;
       for (let y = 0; y < buffer.length; y++) {
         const text = buffer.getLine(y)!.translateToString(true);
-        if (text.includes('pasted=[/status]') && text.includes('submitted=1')) return true;
+        if (text.includes('p=[/status]') && /(?:^| )s=1(?: |$)/.test(text)) return true;
       }
       return false;
     }, undefined, {timeout: 10000});
