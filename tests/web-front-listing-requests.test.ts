@@ -149,7 +149,8 @@ test('the front lists the pending session requests, on a real PTY host', {timeou
     // an approved create starts the fake Codex (a `sleep` named codex), never an agent of the machine
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-lreq-bin-${label}-`));
     const {log, PATH} = installFakeCodex(bin);
-    const where = await scratchHome(`front-lreq-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, PATH,
+    // Keep optional MCP helpers from the installed switch out of this preset fixture.
+    const where = await scratchHome(`front-lreq-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, MESH_BIN_DIR: bin, PATH,
       CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined});
     fixtures.push({side: new Side(label, where), bin, log, created: new Map()});
   }
