@@ -278,6 +278,10 @@ describe('Gemini preset', () => {
   });
 
   test('after a PTY host restart the conversation is restored with --resume and the overlay again', async () => {
+    const name = 'gm-restore';
+    await launch(name);
+    hook(name, {hook_event_name: 'BeforeAgent', prompt: 'x'});
+    await until('conversation recorded before restart', async () => (await agentOf(name))?.session_id === CONVERSATION);
     host?.kill('SIGKILL');
     await new Promise(resolve => setTimeout(resolve, 500));
     fs.rmSync(path.join(mesh.home, 'run', 'session-mesh', 'ptyhost.sock'), {force: true});
@@ -286,16 +290,16 @@ describe('Gemini preset', () => {
     const offered = await until('the lost session offered', async () => {
       const data = await (await fetch(`${mesh.base}/api/sessions`, {headers: headers()})).json() as
         {restorable: {name: string; resumable: boolean; agent: string}[]};
-      return data.restorable.find(item => item.name === 'gm-main');
+      return data.restorable.find(item => item.name === name);
     });
     assert.deepEqual([offered.agent, offered.resumable], ['gemini', true]);
-    const mainLaunches = () => launches().filter(item => item.session === 'gm-main');
-    const count = mainLaunches().length;
-    const restored = await post('/api/restore', {names: ['gm-main']});
+    const restoredLaunches = () => launches().filter(item => item.session === name);
+    const count = restoredLaunches().length;
+    const restored = await post('/api/restore', {names: [name]});
     assert.equal(restored.status, 200, await restored.clone().text());
-    const launch = await until('the restored gemini record', () => mainLaunches()[count]);
+    const launch = await until('the restored Gemini launch', () => restoredLaunches()[count]);
     assert.deepEqual(launch.argv, ['--resume', CONVERSATION]);
-    assert.ok(launch.home.startsWith(mesh.confDir));
+    assert.ok(launch.home.startsWith(mesh.confDir + path.sep), 'the restored overlay is under the configuration directory');
   });
 
   test('a Gemini whose settings cannot be read fails alone in a restore batch', async () => {
