@@ -23,7 +23,7 @@ import {checkTriageEvent, checkTriagePermissions, checkTriageSecrets, checkTriag
 import {checkReleasePermissions, checkReleaseRunners, checkReleaseTimeouts, RELEASE_CHECKS, releaseTokenLines} from './release-workflow-checks.ts';
 import {checkNightlyPermissions, checkNightlyTriggers, NIGHTLY_CHECKS, nightlyTokenLines} from './nightly-workflow-checks.ts';
 
-export type Profile = 'public' | 'macos' | 'description' | 'release' | 'site' | 'preview' | 'preview-cleanup' | 'policy' | 'backport' | 'register' | 'nightly' | 'triage';
+export type Profile = 'public' | 'macos' | 'description' | 'release' | 'site' | 'preview' | 'preview-cleanup' | 'policy' | 'backport' | 'register' | 'nightly' | 'triage' | 'historical';
 
 // The one place where untrusted event text may enter an expression: the description workflow hands
 // the pull request body to its script through an environment variable.
@@ -279,6 +279,21 @@ function policyTokenLines(lines: Line[]): Set<Line> {
   return allowed;
 }
 
+// The `historical` profile (historical-migrations.yml): the public rules, and the run's token named in
+// one place, `MESH_GITHUB_API_TOKEN: ${{ github.token }}` in the env of the script step (no action) that
+// lists the releases, so the API call is authenticated and the unauthenticated rate limit is not hit.
+const HISTORICAL_TOKEN_LINE = /^\s+MESH_GITHUB_API_TOKEN: \$\{\{ github\.token \}\}\s*$/;
+
+function historicalTokenLines(lines: Line[]): Set<Line> {
+  const allowed = new Set<Line>();
+  for (const env of lines.filter((line) => line.key === 'env' && !line.inBlock && line.indent === 8)) {
+    const step = stepOf(lines, lines.indexOf(env));
+    if (!step.some((item) => item.key === 'run') || step.some((item) => usesOf(item).length > 0)) continue;
+    for (const line of blockOf(lines, lines.indexOf(env))) if (HISTORICAL_TOKEN_LINE.test(line.raw)) allowed.add(line);
+  }
+  return allowed;
+}
+
 type Check = (items: Line[]) => string[];
 
 // The checks that differ from one profile to the next.
@@ -295,6 +310,8 @@ function profileChecks(profile: Profile): {runners: Check; secrets: Check; injec
       return {...shared, secrets: (items) => checkSecrets(items, nightlyTokenLines(items)), triggers: checkNightlyTriggers, permissions: checkNightlyPermissions};
     case 'triage':
       return {...shared, secrets: checkTriageSecrets, injection: checkTriageEvent, triggers: checkTriageTriggers, permissions: checkTriagePermissions};
+    case 'historical':
+      return {...shared, secrets: (items) => checkSecrets(items, historicalTokenLines(items)), injection: (items) => checkInjection(items, false, true)};
     case 'site':
       return {...shared, permissions: checkSitePermissions};
     case 'preview':

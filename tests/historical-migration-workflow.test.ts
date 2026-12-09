@@ -13,7 +13,10 @@ test('scheduled migration checks run isolated on main and do not skip historical
     assert.ok(workflow.includes(covered), `migration-sensitive path ${covered} must trigger the check`);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /persist-credentials: false/);
-  assert.doesNotMatch(workflow, /github\.token|secrets\.|workflow_run|pull_request_target/);
+  assert.match(workflow, /permissions:\n  contents: read/);
+  assert.match(workflow, /- name: Download and verify the latest releases\n        env:\n          MESH_GITHUB_API_TOKEN: \$\{\{ github\.token \}\}\n        run: node --experimental-strip-types tools\/fetch-historical-releases\.ts/);
+  assert.equal((workflow.match(/github\.token/g) ?? []).length, 1);
+  assert.doesNotMatch(workflow, /secrets\.|workflow_run|pull_request_target/);
   assert.match(workflow, /set -o pipefail/);
   assert.match(workflow, /MESH_HISTORICAL_DYNAMIC=1 MESH_REQUIRE_HISTORICAL_MIGRATION=1/);
   assert.match(workflow, /grep -qx '# skipped 0'/);

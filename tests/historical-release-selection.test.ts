@@ -2,15 +2,73 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {selectHistoricalReleases, type Release} from '../tools/historical-release-selection.ts';
-import {verifyAsset} from '../tools/fetch-historical-releases.ts';
+import {releasePage, verifyAsset} from '../tools/fetch-historical-releases.ts';
 import {candidateHistoryFor, historicalArtifacts} from './helpers/historical-artifacts.ts';
 
 const digest = `sha256:${'a'.repeat(64)}`;
+
+test('release API sends credentials only on stdin to the fixed API without redirects', () => {
+  const secret = 'fixture_token_123';
+  const previous = process.env.MESH_GITHUB_API_TOKEN;
+  process.env.MESH_GITHUB_API_TOKEN = secret;
+  try {
+    const invoke = (reply: string) => (args: string[], input: string, env: NodeJS.ProcessEnv) => {
+      assert.equal(args[0], '--disable');
+      assert.ok(args.includes('--proto') && args.includes('=https'));
+      assert.ok(!args.includes('--location') && !args.includes('--location-trusted'));
+      assert.equal(args.at(-1), 'https://api.github.com/repos/Session-Mesh/session-mesh/releases?per_page=100&page=1');
+      assert.ok(!args.join(' ').includes(secret));
+      assert.equal(input, `Authorization: Bearer ${secret}\n`);
+      assert.equal(env.MESH_GITHUB_API_TOKEN, undefined);
+      return reply;
+    };
+    assert.deepEqual(releasePage(1, secret, invoke('[]\n200')), []);
+    assert.throws(() => releasePage(1, secret, invoke('[]\n302')), /returned 302/);
+    assert.throws(() => releasePage(1, secret, invoke(`${secret}\n200`)), error =>
+      error instanceof Error && !error.message.includes(secret));
+    assert.throws(() => releasePage(1, secret, () => { throw new Error(secret); }), error =>
+      error instanceof Error && !error.message.includes(secret));
+    assert.throws(() => releasePage(1, `${secret}\r\ninjected`, () => ''), /invalid GitHub API token/);
+  } finally {
+    if (previous === undefined) delete process.env.MESH_GITHUB_API_TOKEN;
+    else process.env.MESH_GITHUB_API_TOKEN = previous;
+  }
+});
+
+test('release API subprocess keeps the token out of argv and diagnostics on redirects', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mesh-api-credential-'));
+  const secret = 'fixture_token_123';
+  try {
+    const curl = path.join(dir, 'curl');
+    writeFileSync(curl, '#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE_ARGS"\ncat > "$CAPTURE_STDIN"\nif [ "$MODE" = fail ]; then cat "$CAPTURE_STDIN" >&2; exit 22; fi\nprintf "[]\\n302"\n');
+    chmodSync(curl, 0o700);
+    const argsFile = path.join(dir, 'args'), stdinFile = path.join(dir, 'stdin');
+    const script = `import {releasePage} from './tools/fetch-historical-releases.ts';\n` +
+      `try { releasePage(1, process.env.MESH_GITHUB_API_TOKEN); } catch (e) { console.log(e.message); }`;
+    const result = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script], {
+      encoding: 'utf8', env: {...process.env, PATH: `${dir}:${process.env.PATH}`, CAPTURE_ARGS: argsFile,
+        CAPTURE_STDIN: stdinFile, MESH_GITHUB_API_TOKEN: secret, MODE: 'ok'},
+    });
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /returned 302/);
+    assert.ok(!`${result.stdout}${result.stderr}${readFileSync(argsFile, 'utf8')}`.includes(secret));
+    assert.equal(readFileSync(stdinFile, 'utf8'), `Authorization: Bearer ${secret}\n`);
+    assert.doesNotMatch(readFileSync(argsFile, 'utf8'), /--location/);
+    const failed = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script], {
+      encoding: 'utf8', env: {...process.env, PATH: `${dir}:${process.env.PATH}`, CAPTURE_ARGS: argsFile,
+        CAPTURE_STDIN: stdinFile, MESH_GITHUB_API_TOKEN: secret, MODE: 'fail'},
+    });
+    assert.equal(failed.status, 0);
+    assert.match(failed.stdout, /request failed/);
+    assert.ok(!`${failed.stdout}${failed.stderr}`.includes(secret));
+  } finally { rmSync(dir, {recursive: true, force: true}); }
+});
 function release(tag_name: string, prerelease = false): Release {
   return {tag_name, prerelease, draft: false, assets: [
     {name: `session-mesh-${tag_name}.tar.gz`, digest, size: 100},
