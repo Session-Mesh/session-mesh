@@ -21,7 +21,7 @@ const v2 = process.argv.includes('v2');
 function draw() {
   const lines = [];
   for (let row = 0; row < rows() - 1; row += 1) lines.push(`item ${offset + row + 1}`);
-  const status = `offset=${offset} pasted=[${pasted}] submitted=${submitted}`;
+  const status = `offset=${offset} p=[${pasted}] s=${submitted}`;
   const frame = `\x1b[H\x1b[2J${lines.join('\r\n')}\r\n${status}`;
   fs.writeSync(1, v2 ? `\x1b[?2026h${frame}\x1b[?2026l` : frame);
 }
