@@ -76,11 +76,26 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(present(fx, BACKEND) && present(fx, FRONT) && present(fx, WEB));
     assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND) && !isRunning(fx, WEB));
     assert.ok(systemctl(first.calls).includes(`systemctl --user enable ${PTY} ${BACKEND} ${FRONT}`));
+    const backendStart = first.calls.indexOf(`systemctl --user start ${BACKEND}`);
+    const readiness = first.calls.indexOf('--unix-socket');
+    const frontStart = first.calls.indexOf(`systemctl --user start ${FRONT}`);
+    assert.ok(backendStart >= 0 && backendStart < readiness && readiness < frontStart, 'backend answers before the first front start');
     assert.match(first.stdout, /pair mode: mesh-web/);
     const status = run(fx, installed(fx), ['--pair', 'status']);
     assert.equal(status.status, 0, status.output);
     assert.match(status.stdout, /runs in pair mode/);
     assert.deepEqual(changes(status.calls), []);
+  });
+
+  test('a first install whose backend never answers falls back without starting the front', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const first = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BACKEND_DOWN: '1'});
+    assert.equal(first.status, 0, first.output);
+    assert.match(first.output, /this first install runs standalone mode/);
+    assert.ok(isRunning(fx, WEB));
+    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(!systemctl(first.calls).includes(`systemctl --user start ${FRONT}`));
   });
 
   test('a first install whose pair does not answer runs standalone, with a warning, and succeeds', () => {
