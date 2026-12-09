@@ -17,7 +17,7 @@ import {offsetOf, waitForStatusCommand, witnessStatus} from './alt-screen-witnes
 import {READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 
 type Line = {translateToString(trim: boolean): string};
-type Pane = {term: {cols: number; rows: number; resize(cols: number, rows: number): void; buffer: {active: {type: string; length: number; getLine(y: number): Line | undefined}};
+type Pane = {term: {cols: number; buffer: {active: {type: string; length: number; getLine(y: number): Line | undefined}};
   modes: {mouseTrackingMode: string}}; conn: {terminal: object} | null};
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
@@ -134,15 +134,22 @@ describe('full-screen agent TUI in the page', {skip}, () => {
     await page.evaluate(() => (document.querySelector('#list .item[data-id="witness-v2"]') as HTMLElement).click());
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await settle(page);
+    // Resize the browser so normal pane refits keep the narrow geometry after Enter.
+    const screen = page.locator('.pane.active .xterm-screen');
+    const box = (await screen.boundingBox())!;
+    const cols = await page.evaluate(() => active.term.cols);
+    const cellWidth = box.width / cols;
+    const targetCols = 20;
+    await page.setViewportSize({width: PHONE.width - Math.round((cols - targetCols) * cellWidth), height: PHONE.height});
+    await page.waitForFunction(expected => active.term.cols === expected, targetCols, {timeout: 5000});
     const before = await offsetOf(page);
     await swipe(page, 300);
     const {offset: after} = await witnessStatus(page, 5000, status => status.offset < before);
     assert.ok(after < before, 'a swipe scrolls the program view');
     await page.locator('#line-text').fill('/status');
-    await page.evaluate(() => active.term.resize(20, active.term.rows));
     await page.locator('#line-text').press('Enter');
     await waitForStatusCommand(page);
-    assert.equal(await page.evaluate(() => active.term.cols), 20);
+    assert.equal(await page.evaluate(() => active.term.cols), targetCols);
     const physical = await rows(page);
     const start = physical.findIndex(row => row.startsWith(' |offset='));
     assert.ok(start >= 0 && physical[start + 1]?.startsWith('w|'), 'the status spans physical rows');
