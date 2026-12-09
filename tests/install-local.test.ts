@@ -75,10 +75,11 @@ const isLink = (file: string) => { try { return fs.lstatSync(file).isSymbolicLin
 const unit = (fx: Fixture, name: string) => fs.readFileSync(path.join(fx.home, '.config/systemd/user', name), 'utf8');
 
 describe('install.sh: local install without Tailscale', () => {
-  for (const explicit of [false, true]) {
-    test(`incompatible mesh-web path ${explicit ? 'refuses explicit pair' : 'falls back for automatic pair'}`, () => {
+  for (const {character, explicit} of ['"', "'", '\\', '*', '?', '[']
+    .flatMap(character => [false, true].map(explicit => ({character, explicit})))) {
+    test(`incompatible mesh-web path ${JSON.stringify(character)} ${explicit ? 'refuses explicit pair' : 'falls back for automatic pair'}`, () => {
       const fx = fixture();
-      const badDir = path.join(fx.root, 'front"path');
+      const badDir = path.join(fx.root, `front${character}path`);
       fs.mkdirSync(badDir);
       const front = path.join(badDir, 'mesh-web');
       writeExecutable(front, 'exit 97');
@@ -96,6 +97,53 @@ describe('install.sh: local install without Tailscale', () => {
         assert.ok(fs.existsSync(path.join(units, 'session-mesh.service')));
         assert.ok(!fs.existsSync(path.join(units, 'session-mesh-web.service')));
         assert.ok(!fs.existsSync(path.join(units, 'session-mesh-backend.service')));
+      }
+    });
+  }
+
+  for (const character of ['"', "'", '\\', '*', '?', '[']) {
+    test(`existing pair refuses incompatible mesh-web path ${JSON.stringify(character)} without changes`, () => {
+      const systemctl = `if [[ $* == "--user show "* ]]; then
+  file="$HOME/.config/systemd/user/$3"
+  if [[ -f $file ]]; then
+    if [[ -f "$HOME/.fixture-active/$3" ]]; then active=active sub=running; else active=inactive sub=dead; fi
+    printf '%s\\n' LoadState=loaded "ActiveState=$active" "SubState=$sub" "FragmentPath=$file" DropInPaths= NeedDaemonReload=no
+  else
+    printf '%s\\n' LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no
+  fi
+  exit 0
+fi
+exit 0`;
+      const fx = fixture('checkout', {...FAKES, systemctl});
+      const units = path.join(fx.home, '.config/systemd/user');
+      fs.mkdirSync(units, {recursive: true});
+      const names = ['session-mesh-web.service', 'session-mesh-backend.service'];
+      const state = path.join(fx.home, '.fixture-active');
+      fs.mkdirSync(state);
+      for (const name of names) {
+        fs.writeFileSync(path.join(units, name), `[Service]\n# ${name} fixture\n`, {mode: 0o600});
+        fs.writeFileSync(path.join(state, name), 'running\n');
+      }
+      const before = names.map(name => {
+        const file = path.join(units, name);
+        const stat = fs.statSync(file);
+        return {text: fs.readFileSync(file, 'utf8'), ino: stat.ino, mode: stat.mode & 0o777};
+      });
+      const badDir = path.join(fx.root, `front${character}path`);
+      fs.mkdirSync(badDir);
+      const front = path.join(badDir, 'mesh-web');
+      writeExecutable(front, 'exit 97');
+      fs.symlinkSync(front, path.join(fx.fakes, 'mesh-web'));
+      const run = install(fx);
+      assert.equal(run.status, 1, run.stdout + run.stderr);
+      assert.match(run.stderr, /mesh-web executable path contains unsupported quote\/backslash\/glob/);
+      for (const name of names) assert.ok(run.calls.includes(`systemctl --user show ${name} `));
+      assert.doesNotMatch(run.calls, /^systemctl --user (?:enable|disable|start|stop|restart|daemon-reload)\b/m);
+      for (let i = 0; i < names.length; i++) {
+        const file = path.join(units, names[i]);
+        const stat = fs.statSync(file);
+        assert.deepEqual({text: fs.readFileSync(file, 'utf8'), ino: stat.ino, mode: stat.mode & 0o777}, before[i]);
+        assert.equal(fs.readFileSync(path.join(state, names[i]), 'utf8'), 'running\n');
       }
     });
   }
