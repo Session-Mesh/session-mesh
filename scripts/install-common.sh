@@ -76,6 +76,8 @@ remove_serve_publication() {
 
 # --noproxy: a proxy set in the environment (http_proxy) must not answer for the loopback service.
 health() { curl --noproxy '*' -fs -o /dev/null "http://127.0.0.1:$PORT/login"; }
+# The backend constructs its socket name from the numeric port, not its spelling.
+backend_socket_path() { printf '%s/session-mesh/web-%s.sock' "$1" "$((10#$PORT))"; }
 # The backend's restricted socket need only answer HTTP; its root may return
 # 404. Transport errors still mean that the backend is not ready.
 backend_health() { curl --noproxy '*' -s -o /dev/null --max-time 2 --unix-socket "$1" http://localhost/; }

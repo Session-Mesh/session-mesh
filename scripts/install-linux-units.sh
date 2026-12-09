@@ -216,7 +216,7 @@ pair_backend_socket() {
       XDG_RUNTIME_DIR=*) xdg=${line#XDG_RUNTIME_DIR=} ;;
     esac
   done <<< "$environment"
-  printf '%s/session-mesh/web-%s.sock' "${runtime:-${xdg:-/run/user/$EUID}}" "$PORT"
+  backend_socket_path "${runtime:-${xdg:-/run/user/$EUID}}"
 }
 restart_web() {
   local backend_socket=''
