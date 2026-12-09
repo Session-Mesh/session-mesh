@@ -173,6 +173,9 @@ pair_switch_failed() {
   warn "the web server does not answer on 127.0.0.1:$PORT in $wanted: going back to $before"
   PAIR_TARGET=$PAIR_NOW
   dropin_restore
+  # session-mesh.service as the mode going back needs it (web.env in standalone mode only).
+  render_web_unit
+  systemctl --user daemon-reload
   pair_enable_units
   if ! restart_web; then
     systemctl --user status "$UNIT" "$BACKEND_UNIT" "$FRONT_UNIT" --no-pager || true

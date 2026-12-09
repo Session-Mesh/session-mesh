@@ -667,9 +667,15 @@ mode too ([Drop-ins on the units](#moving-from-an-extracted-bundle)).
 An installed release older than this one runs the first stage of `--upgrade` with its own
 installer, which knows neither the move of drop-ins nor `--migrate-dropins`: it refuses the drop-in.
 Run the new release's installer directly instead (download its `install.sh` and run `bash install.sh`,
-a plain install over the old release, not `--upgrade`): it asks, or takes `--migrate-dropins`. Going
-back to such an older release later (`--upgrade --to` it, then a rerun) makes its installer refuse the
-`EnvironmentFile=` line of `session-mesh.service`; `--rollback` does not rewrite the units.
+a plain install over the old release, not `--upgrade`): it asks, or takes `--migrate-dropins`.
+
+In standalone mode, `session-mesh.service` reads `web.env` through an `EnvironmentFile=` line, which
+an installer older than this one refuses; in pair mode that unit is disabled and the installer
+writes it without the line. So only an install left in standalone mode (`--pair disable`) and then
+taken back to such an older release (`--rollback`, which does not rewrite the units) is affected:
+the old release's `--upgrade` and reruns refuse. To leave, run a newer release's installer directly
+(download its `install.sh` and run `bash install.sh`, with `--pair disable` to stay in standalone
+mode): it reads the line and rewrites the unit.
 
 After a yes, the installer moves the drop-in files into
 `~/.config/systemd/user/session-mesh.service.d.pre-pair/` (a directory systemd does not read; `.1`,

@@ -91,6 +91,7 @@ function migrated(fx: Fx, result: ReturnType<typeof run>, file: string, text: st
   assert.equal(fs.readFileSync(path.join(backupDir(fx), path.basename(file)), 'utf8'), text, 'the drop-in is kept, byte for byte');
   assert.ok(!fs.existsSync(dropinDir(fx)), 'the emptied drop-in directory is removed');
   assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND) && !isRunning(fx, WEB));
+  assert.doesNotMatch(unit(fx, WEB), /^EnvironmentFile=/m, 'disabled in pair mode, without the line an older installer refuses');
   for (const name of [FRONT, BACKEND]) {
     assert.match(unit(fx, name), /^UMask=0077$/m);
     assert.match(unit(fx, name), /^EnvironmentFile=-%h\/\.config\/session-mesh\/web\.env$/m);

@@ -26,12 +26,14 @@
 
 WEB_ENV=$HOME/.config/session-mesh/web.env
 DROPIN_DIR=$UNIT_DIR/$UNIT.d
-# The names every web unit unsets (systemd/*.service.in, UnsetEnvironment=): those of a mesh
+# The names every running web unit unsets (systemd/*.service.in, UnsetEnvironment=; render_unit
+# for session-mesh.service, in standalone mode only): those of a mesh
 # session, which a user manager may import (systemctl --user import-environment,
 # dbus-update-activation-environment) from a shell opened in a session. Not MESH_LAUNCH_SETTINGS,
 # MESH_ALLOW_NON_LOOPBACK or MESH_TRUST_PROXY: they configure the web server, possibly from web.env,
 # and systemd applies UnsetEnvironment= after EnvironmentFile=.
-SESSION_UNSET=' DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN '
+SESSION_VARIABLES='DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN'
+SESSION_UNSET=" $SESSION_VARIABLES "
 
 # The plan (plan_web_dropins). DROPIN_PLAN_READY=1: there are drop-ins and every line can be
 # carried. DROPIN_SRC: the files, in systemd's order. DROPIN_ROWS: the preview, one entry per line

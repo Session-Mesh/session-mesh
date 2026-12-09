@@ -6,13 +6,11 @@ After=network.target session-mesh-pty.service
 [Service]
 ExecStart=:"@PYTHON@" "@ROOT@/server.py"
 Environment="MESH_PORT=@PORT@"
-# The settings of ~/.config/session-mesh/web.env, as in pair mode (MESH_WHISPER_*, MESH_NODE, and
-# what the move to pair mode carried from a drop-in): `--pair disable` keeps them. Not MESH_PORT.
-EnvironmentFile=-%h/.config/session-mesh/web.env
-# The variables of a mesh session, which the user manager may have imported from a shell opened
-# in one: never the web server's. (MESH_LAUNCH_SETTINGS, MESH_ALLOW_NON_LOOPBACK and
-# MESH_TRUST_PROXY configure it and may come from web.env: systemd applies UnsetEnvironment= last.)
-UnsetEnvironment=DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN
+# Standalone mode only (render_unit): the settings of ~/.config/session-mesh/web.env, as in pair
+# mode, so that `--pair disable` keeps them (not MESH_PORT), and the variables of a mesh session
+# unset. In pair mode this disabled unit has neither line, so that an installer older than them,
+# which refuses an EnvironmentFile= in it, can still read it (docs/operations.md).
+@ENV_STANDALONE@
 @ENV_OPAM_SWITCH@
 Restart=on-failure
 # Status 75: another process (mesh-web) holds the session-request store's lock; not restarted.

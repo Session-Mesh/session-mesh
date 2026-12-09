@@ -324,10 +324,23 @@ render_unit() {
   while IFS= read -r line; do
     if [[ $line == '@ENV_OPAM_SWITCH@' ]]; then
       [[ -z $OPAM_SWITCH ]] || printf 'Environment="MESH_OPAM_SWITCH=%s"\n' "$(systemd_quote "$OPAM_SWITCH")"
+    elif [[ $line == '@ENV_STANDALONE@' ]]; then
+      # session-mesh.service: web.env and the unset session variables when it runs (PAIR_TARGET=0),
+      # as the pair's units do (systemd/session-mesh-web.service.in).
+      if ((PAIR_TARGET == 0)); then
+        printf '%s\n' "$OWN_ENVIRONMENT_FILE" "UnsetEnvironment=$SESSION_VARIABLES"
+      fi
     else
       render_line "$line"
     fi
   done < "$1"
+}
+
+# session-mesh.service, for the mode PAIR_TARGET names (again when a switch goes back:
+# pair_switch_failed).
+render_web_unit() {
+  rm -f "$UNIT_DIR/$UNIT"
+  render_unit "$HERE/systemd/$UNIT.in" > "$UNIT_DIR/$UNIT"
 }
 
 # A source install without mesh-board-mcp in its opam switch gives agents no board; without
@@ -351,8 +364,7 @@ step "systemd user service"
 mkdir -p "$UNIT_DIR"
 WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT" 2>/dev/null || true)
 # units are rendered from templates so the code can live anywhere
-rm -f "$UNIT_DIR/$UNIT"
-render_unit "$HERE/systemd/$UNIT.in" > "$UNIT_DIR/$UNIT"
+render_web_unit
 pair_write_units
 if ((REWRITE_PTY)); then PTY_UNIT_BEFORE=$(cat "$UNIT_DIR/$PTY_UNIT" 2>/dev/null || true); fi
 if ((CREATE_PTY || REWRITE_PTY)); then

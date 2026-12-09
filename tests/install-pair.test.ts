@@ -24,6 +24,8 @@ const isRunning = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSyn
 const present = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.units, name));
 // The systemctl calls that change a unit's state, in order.
 const changes = (calls: string) => systemctl(calls).filter((line) => / (start|stop|restart) /.test(line));
+const WEB_ENV_LINE = '-%h/.config/session-mesh/web.env';
+const SESSION_VARIABLES = 'DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN';
 const directive = (text: string, key: string) => text.split('\n').filter((line) => line.startsWith(`${key}=`)).map((line) => line.slice(key.length + 1));
 
 // v1.0.0 installed from its downloaded install.sh in standalone mode (--pair disable), the PTY
@@ -214,8 +216,9 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     const session = 'DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN';
     assert.deepEqual(directive(backend, 'UnsetEnvironment'), ['MESH_WHISPER_URL', session], 'mesh-web serves dictation');
     assert.deepEqual(directive(front, 'UnsetEnvironment'), [session], 'the variables of a mesh session are never the web server\'s');
-    assert.deepEqual(directive(unit(fx, WEB), 'UnsetEnvironment'), [session]);
-    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), ['-%h/.config/session-mesh/web.env'], 'standalone mode reads web.env too');
+    // Disabled in pair mode: without either line, so that an older installer still reads it.
+    assert.deepEqual(directive(unit(fx, WEB), 'UnsetEnvironment'), []);
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), [], 'an older installer refuses an EnvironmentFile= line');
     for (const text of [front, backend]) assert.deepEqual(directive(text, 'UMask'), ['0077']);
     assert.deepEqual(directive(front, 'Conflicts'), [WEB]);
     assert.deepEqual(directive(front, 'RestartPreventExitStatus'), ['75']);
@@ -267,6 +270,8 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
     assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
     assert.match(done.stdout, /standalone mode: server\.py/);
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), [WEB_ENV_LINE], 'standalone mode reads web.env');
+    assert.deepEqual(directive(unit(fx, WEB), 'UnsetEnvironment'), [SESSION_VARIABLES]);
     const again = run(fx, installed(fx), ['--pair', 'disable']);
     assert.equal(again.status, 0, again.output);
     assert.deepEqual(changes(again.calls), [`systemctl --user restart ${WEB}`]);
@@ -346,6 +351,7 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.match(rerun.stdout, /this install keeps standalone mode \(server\.py alone\) instead of moving to pair mode; once that is fixed, switch with: .*--pair enable/);
     assert.ok(!present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, WEB));
     assert.deepEqual(signedIn(fx, false), secrets);
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), [WEB_ENV_LINE], 'rendered for the mode it stays in');
   });
 
   test('--upgrade --pair disable is refused in pair mode before anything is downloaded', () => {
@@ -383,6 +389,22 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
     assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
     assert.ok(systemctl(done.calls).includes(`systemctl --user enable ${PTY} ${WEB}`));
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), [WEB_ENV_LINE], 'rendered again for standalone mode');
+    assert.deepEqual(directive(unit(fx, WEB), 'UnsetEnvironment'), [SESSION_VARIABLES]);
+  });
+
+  test('a pair install writes session-mesh.service without web.env, which --pair disable adds back', () => {
+    const {fx} = installedPair();
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), [WEB_ENV_LINE], 'standalone install');
+    enable(fx);
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), []);
+    const rerun = run(fx, installed(fx));
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), [], 'a rerun in pair mode');
+    const back = run(fx, installed(fx), ['--pair', 'disable']);
+    assert.equal(back.status, 0, back.output);
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), [WEB_ENV_LINE]);
+    assert.deepEqual(directive(unit(fx, WEB), 'UnsetEnvironment'), [SESSION_VARIABLES]);
   });
 
   test('a healthy front with an unavailable backend goes back to standalone', () => {
