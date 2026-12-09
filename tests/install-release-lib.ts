@@ -84,7 +84,15 @@ export function writeExecutable(file: string, body: string): void {
 }
 
 export const CURL = `if [[ $* == *--unix-socket* ]]; then
-  if [[ $* == */web-*.sock* && -f $FAKE_STATE/session-mesh-backend.service && -z \${FAKE_BACKEND_DOWN:-} ]]; then exit 0; fi
+  if [[ $* == */web-*.sock* && -f $FAKE_STATE/session-mesh-backend.service && -z \${FAKE_BACKEND_DOWN:-} ]]; then
+    if [[ -n \${FAKE_EXPECT_SOCKET:-} ]]; then
+      case "$*" in *"--unix-socket $FAKE_EXPECT_SOCKET "*) ;; *) exit 7 ;; esac
+    fi
+    count_file=$FAKE_STATE/backend-probes
+    count=0; [[ ! -f $count_file ]] || read -r count < "$count_file"
+    count=$((count + 1)); printf '%s\\n' "$count" > "$count_file"
+    ((count > \${FAKE_BACKEND_FAILS:-0})) && exit 0
+  fi
   exit 7
 fi
 if [[ $* == *127.0.0.1* ]]; then
@@ -103,7 +111,8 @@ esac`;
 const SYSTEMCTL = `units=$HOME/.config/systemd/user
 case "$1 $2" in
   "--user show-environment")
-    [[ -z \${FAKE_MANAGER_RUNTIME:-} ]] || printf 'MESH_RUNTIME_DIR=%s\\n' "$FAKE_MANAGER_RUNTIME" ;;
+    [[ -z \${FAKE_MANAGER_RUNTIME:-} ]] || printf 'MESH_RUNTIME_DIR=%s\\n' "$FAKE_MANAGER_RUNTIME"
+    [[ -z \${FAKE_MANAGER_XDG:-} ]] || printf 'XDG_RUNTIME_DIR=%s\\n' "$FAKE_MANAGER_XDG" ;;
   "--user show")
     if [[ $* == *"-p MainPID"* ]]; then echo "MainPID=\${FAKE_PTY_PID:-0}"; exit 0; fi
     unit=$3 file=$units/$3 drop=
