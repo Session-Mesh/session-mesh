@@ -93,8 +93,8 @@ release except `SHA256SUMS`. It downloads the bundle of your platform for that t
 (`mesh-linux-x86_64.tar.gz`, `mesh-linux-arm64.tar.gz` or `mesh-macos-arm64.tar.gz`: the code, its
 own Python and Node runtimes with their locked dependencies, and the fifteen native programs
 `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`,
-`mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write` and `mesh-web`, the
-OCaml front server, which nothing starts yet), checks it
+`mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-attach`,
+`mesh-event`, `mesh-rename` and `mesh-web`, the OCaml front server), checks it
 against that hash, and extracts it into `~/.local/share/session-mesh/releases/<tag>/`. An archive
 that does not match, or whose native programs do not match its own manifest, stops the install, and
 nothing of the release is kept. The installer then points `~/.local/share/session-mesh/current` at
