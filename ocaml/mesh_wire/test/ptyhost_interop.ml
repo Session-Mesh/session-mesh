@@ -281,8 +281,7 @@ let run harness =
         (with_read_phase New (fun () ->
              request socket
                (Printf.sprintf
-                  "{\"op\":\"new\",\"name\":\"ocaml-interop\",\"cwd\":%S,\"command\":\"sleep \
-                   60\"}"
+                  "{\"op\":\"new\",\"name\":\"ocaml-interop\",\"cwd\":%S}"
                   home)));
       expect_listed "ocaml-interop"
         (with_read_phase Listed (fun () -> request socket "{\"op\":\"list\"}"));
@@ -390,6 +389,9 @@ let diagnostic_tests () =
   Printf.printf "interop diagnostics: 14 controls passed\n%!"
 
 let normal_interop () =
+  (* The host invokes SHELL -l. Use our silent child mode so a user's login
+     prompt can never enter the replay before the client attaches. *)
+  Unix.putenv "SHELL" (Unix.realpath Sys.executable_name);
   let harness =
     Filename.concat (Filename.dirname Sys.executable_name) "ptyhost_harness.exe"
     |> Unix.realpath
@@ -399,6 +401,7 @@ let normal_interop () =
 let () =
   match Array.to_list Sys.argv with
   | [ _ ] -> normal_interop ()
+  | [ _; "-l" ] -> while true do Unix.pause () done
   | [ _; "--diagnostic-test" ] -> (
       Printexc.record_backtrace true;
       try diagnostic_tests ()
