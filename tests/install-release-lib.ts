@@ -83,7 +83,8 @@ export function writeExecutable(file: string, body: string): void {
   fs.writeFileSync(file, `#!/bin/bash\nprintf '%s\\n' "${path.basename(file)} $*" >> "$LOG"\n${body}\n`, {mode: 0o700});
 }
 
-export const CURL = `[[ $* == *--unix-socket* ]] && exit 7
+export const CURL = `[[ $* == *--unix-socket*web-*.sock* ]] && { [[ -z \${FAKE_BACKEND_DOWN:-} ]] && exit 0 || exit 7; }
+[[ $* == *--unix-socket* ]] && exit 7
 if [[ $* == *127.0.0.1* ]]; then
   # FAKE_BAD_ROOT: the web server of a unit that runs from that directory does not answer.
   [[ -n \${FAKE_BAD_ROOT:-} ]] && grep -qF "$FAKE_BAD_ROOT/" "$HOME/.config/systemd/user/session-mesh.service" 2>/dev/null && exit 7
@@ -99,6 +100,8 @@ case $url in
 esac`;
 const SYSTEMCTL = `units=$HOME/.config/systemd/user
 case "$1 $2" in
+  "--user show-environment")
+    [[ -z \${FAKE_MANAGER_RUNTIME:-} ]] || printf 'MESH_RUNTIME_DIR=%s\\n' "$FAKE_MANAGER_RUNTIME" ;;
   "--user show")
     if [[ $* == *"-p MainPID"* ]]; then echo "MainPID=\${FAKE_PTY_PID:-0}"; exit 0; fi
     unit=$3 file=$units/$3 drop=

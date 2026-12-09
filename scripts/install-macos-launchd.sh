@@ -247,10 +247,10 @@ mac_restart_web() {
     boot_in "$WEB_PLIST"
   fi
   for _ in $(seq 20); do
-    health && return 0
+    health && { ((PAIR_TARGET == 0)) || backend_health "$RUNTIME_DIR/session-mesh/web-$PORT.sock"; } && return 0
     sleep 0.3
   done
-  health
+  health && { ((PAIR_TARGET == 0)) || backend_health "$RUNTIME_DIR/session-mesh/web-$PORT.sock"; }
 }
 
 # Status 1 when the web server does not answer (the caller decides between exit and rollback).
