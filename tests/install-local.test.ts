@@ -19,7 +19,7 @@ const FAKES: Record<string, string> = {
   systemctl: `if [[ $* == "--user show "* ]]; then
   printf '%s\\n' LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no; exit 0; fi`,
   // A probe of the PTY socket answers like curl: 7 when nothing accepts the connection.
-  curl: '[[ $* == *--unix-socket* ]] && exit "${FAKE_UNIX_CURL:-7}"; exit 0',
+  curl: '[[ $* == *--unix-socket*web-*.sock* ]] && { [[ -z ${FAKE_BACKEND_DOWN:-} ]] && exit 0 || exit 7; }; [[ $* == *--unix-socket* ]] && exit "${FAKE_UNIX_CURL:-7}"; exit 0',
   loginctl: 'printf "Linger=yes\\n"',
   python3: `[[ $1 == -c && $2 == "import sys;"* ]] && { echo "\${FAKE_PYTHON_VERSION:-3.12}"; exit 0; }
 [[ $1 == -c && ( $2 == "import aiohttp" || $2 == "import cryptography" ) ]] || exit 97`,

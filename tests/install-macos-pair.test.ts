@@ -201,6 +201,26 @@ describe('install.sh --pair (macOS): mesh-web in front of server.py', () => {
     assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, BACKEND) && !loaded(fx, GUI, FRONT));
   });
 
+  test('a healthy front with an unavailable backend goes back to the web job', () => {
+    const fx = installed();
+    const done = pair(fx, 'enable', {FAKE_BACKEND_DOWN: '1'});
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /pair mode .* was not kept/);
+    assert.match(done.calls, /--unix-socket .*web-\d+\.sock http:\/\/localhost\//);
+    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, BACKEND) && !loaded(fx, GUI, FRONT));
+  });
+
+  test('automatic pair falls back if its backend is unavailable', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const done = install(fx, [], {FAKE_BACKEND_DOWN: '1'});
+    assert.equal(done.status, 0, done.output);
+    assert.match(done.output, /this first install runs standalone mode/);
+    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, WEB));
+  });
+
   test('--pair enable without mesh-web is refused before any change', () => {
     const fx = installed({meshWeb: false});
     const before = fs.readFileSync(plistFile(fx, WEB), 'utf8');

@@ -99,6 +99,7 @@ tests/i18n.test.ts
 tests/index-html-structure.test.ts
 tests/install-bundle.test.ts
 tests/install-local.test.ts
+tests/install-backend-health.test.ts
 tests/install-logout-all-link.test.ts
 tests/install-macos-daemons.test.ts
 tests/install-macos-runtime.test.ts

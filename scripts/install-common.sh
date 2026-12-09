@@ -76,6 +76,9 @@ remove_serve_publication() {
 
 # --noproxy: a proxy set in the environment (http_proxy) must not answer for the loopback service.
 health() { curl --noproxy '*' -fs -o /dev/null "http://127.0.0.1:$PORT/login"; }
+# The backend's restricted socket need only answer HTTP; its root may return
+# 404. Transport errors still mean that the backend is not ready.
+backend_health() { curl --noproxy '*' -s -o /dev/null --max-time 2 --unix-socket "$1" http://localhost/; }
 
 # Pair mode (scripts/install-linux-pair.sh, scripts/install-macos-pair.sh). FRONT: the mesh-web
 # the front service runs, checked before any change. A bundle's (and a bundle
