@@ -522,7 +522,8 @@ systemd reads only `*.conf` files, so the renamed file no longer applies and sta
 A port the drop-in set is given to the installer instead (`MESH_PORT=7691 bash install.sh
 --switch-from-bundle`). Any drop-in, even one without those settings, makes a later `--upgrade`
 refuse (see "Refusals" in [Upgrading a release install](#upgrading-a-release-install)), so other
-customisation is kept by hand. The installer never edits or removes a drop-in. A source install
+customisation is kept by hand. The installer never edits or removes a drop-in, except to move the
+drop-ins of `session-mesh.service` to pair mode after you confirm it (below). A source install
 still reads `MESH_PORT` from a drop-in.
 
 ### Moving a release install to a clone
@@ -650,7 +651,7 @@ and finds such files, it reads every line of each, before any change, and shows 
 | `Environment=NAME=VALUE` | a `NAME=VALUE` line of `~/.config/session-mesh/web.env`, which both pair units read (the last assignment of a name wins, as in systemd) |
 | `Environment=MESH_PORT=N` | the port the installer writes into every unit, never `web.env` |
 | `UMask=0077` | already set by the pair's units |
-| `UnsetEnvironment=NAME` | nothing, when the user manager does not set `NAME` (`systemctl --user show-environment`): it has no effect, and the pair's units cannot unset a variable. Refused when the user manager sets it: run `systemctl --user unset-environment NAME` first |
+| `UnsetEnvironment=NAME` | already done by the units for the variables of a mesh session (`DECK_SESSION`, `DECK_SESSION_TOKEN`, `DECK_HOST`, `DECK_PORT`, `MESH_SESSION`, `MESH_SESSION_TOKEN`), which every web unit unsets. Any other name is not carried: when the user manager does not set it now (`systemctl --user show-environment`), the preview says so, and that the pair's units would inherit it if the manager set it later; when the manager sets it now, the run is refused: run `systemctl --user unset-environment NAME` first |
 
 On a terminal it then asks `Move these settings and switch to pair mode? [y/N]`. Without a terminal
 (a script, the first stage of an unattended `--upgrade`), it needs `--migrate-dropins`; otherwise it
@@ -662,6 +663,13 @@ mode too ([Drop-ins on the units](#moving-from-an-extracted-bundle)).
 ~/.local/share/session-mesh/current/install.sh --migrate-dropins             # a rerun, without asking
 ~/.local/share/session-mesh/current/install.sh --upgrade --migrate-dropins   # an unattended upgrade
 ```
+
+An installed release older than this one runs the first stage of `--upgrade` with its own
+installer, which knows neither the move of drop-ins nor `--migrate-dropins`: it refuses the drop-in.
+Run the new release's installer directly instead (download its `install.sh` and run `bash install.sh`,
+a plain install over the old release, not `--upgrade`): it asks, or takes `--migrate-dropins`. Going
+back to such an older release later (`--upgrade --to` it, then a rerun) makes its installer refuse the
+`EnvironmentFile=` line of `session-mesh.service`; `--rollback` does not rewrite the units.
 
 After a yes, the installer moves the drop-in files into
 `~/.config/systemd/user/session-mesh.service.d.pre-pair/` (a directory systemd does not read; `.1`,
@@ -1502,11 +1510,13 @@ redirects are not followed. The URL is operator-controlled, shared by all sessio
 supplied by a browser request.
 
 In pair mode on Linux, `mesh-web` supervises the dictation worker and reads the settings from its
-own environment. Put them, one `KEY=value` per line and without quotes, in
-`~/.config/session-mesh/web.env`, which the installer's `session-mesh-web.service` reads when it
-exists (`EnvironmentFile=-`), and `session-mesh-backend.service` too (without `MESH_WHISPER_URL`:
-`mesh-web` serves dictation), so that `server.py` gets the same `MESH_CONF_DIR` or
-`MESH_RUNTIME_DIR`. Do not use a drop-in of the pair's units: the installer refuses them
+own environment. Put them, one `KEY=value` per line, in `~/.config/session-mesh/web.env`, which
+the installer's `session-mesh-web.service` reads when it exists (`EnvironmentFile=-`), and
+`session-mesh-backend.service` too (without `MESH_WHISPER_URL`: `mesh-web` serves dictation), so that
+`server.py` gets the same `MESH_CONF_DIR` or `MESH_RUNTIME_DIR`. `session-mesh.service` reads it as
+well, so `--pair disable` keeps these settings (standalone `server.py` then serves dictation itself).
+systemd reads a value as written, or between single quotes literally (the installer writes a value
+that is not plain that way), or between double quotes. Do not use a drop-in of the pair's units: the installer refuses them
 (`systemctl --user edit` creates one). The file may also hold a `MESH_NODE` override; it must not
 set `MESH_PORT`, which would split `mesh-web` from `server.py`, nor `MESH_FRONT` or
 `MESH_FRONT_OWNS_STATE`. On the move to pair mode, the installer appends the settings of a drop-in of
@@ -1523,9 +1533,9 @@ chmod 600 ~/.config/session-mesh/web.env
 systemctl --user restart session-mesh-web.service
 ```
 
-For standalone Python on Linux, use `systemctl --user edit session-mesh.service` with
-`Environment="MESH_WHISPER_URL=..."` lines, then `systemctl --user daemon-reload` and restart the
-unit. On macOS, set the variables in the standalone web job's `EnvironmentVariables`. After editing
+For standalone Python on Linux, the same `web.env` works (restart `session-mesh.service`); a drop-in
+(`systemctl --user edit session-mesh.service` with `Environment="MESH_WHISPER_URL=..."` lines, then
+`systemctl --user daemon-reload`) does too until the next move to pair mode. On macOS, set the variables in the standalone web job's `EnvironmentVariables`. After editing
 the plist, reload the job in its existing launchd domain and label:
 
 ```sh
@@ -2047,7 +2057,7 @@ and source: confirm them with the checks above the first time you set it up.
 
 By default "New session" accepts any existing folder and offers every integrated agent. To narrow
 that, write a JSON file and give its absolute path in the web server's environment as
-`MESH_LAUNCH_SETTINGS` (with `systemctl --user edit session-mesh`, as in
+`MESH_LAUNCH_SETTINGS` (a line of `~/.config/session-mesh/web.env`, as in
 [configuration.md](configuration.md#environment-variables)), then restart the web server:
 
 ```json

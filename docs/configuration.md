@@ -18,9 +18,13 @@ The installer links these into `~/.local/bin`.
 
 ## Environment variables
 
-The web server reads its settings from its environment. Set them with
-`systemctl --user edit session-mesh` (lines `Environment=NAME=value` under `[Service]`), then
-`systemctl --user restart session-mesh`; restarting the web server does not end sessions. On macOS,
+The web server reads its settings from its environment. On Linux, set them in
+`~/.config/session-mesh/web.env`, one `NAME=value` per line, which every web unit the installer
+writes reads (pair mode and standalone mode), then restart the web server
+(`systemctl --user restart session-mesh-web`, or `session-mesh` in standalone mode); restarting the
+web server does not end sessions. The pair's units take no drop-in; a drop-in of
+`session-mesh.service` is moved to `web.env` on the move to pair mode
+([Drop-ins of session-mesh.service](operations.md#drop-ins-of-session-meshservice)). On macOS,
 see [macOS](operations.md#macos).
 
 | Variable | Default | Effect |
