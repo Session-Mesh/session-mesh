@@ -63,7 +63,7 @@ export const FAKES: Record<string, string> = {
   *) exit 97 ;;
 esac`,
   launchctl: LAUNCHCTL,
-  curl: '[[ $* == *--unix-socket* ]] && exit "${FAKE_UNIX_CURL:-7}"; exit 0',
+  curl: '[[ $* == *--unix-socket*web-*.sock* ]] && { [[ -z ${FAKE_BACKEND_DOWN:-} ]] && exit 0 || exit 7; }; [[ $* == *--unix-socket* ]] && exit "${FAKE_UNIX_CURL:-7}"; exit 0',
   python3: `[[ $1 == -c && $2 == "import sys;"* ]] && { echo "\${FAKE_PYTHON_VERSION:-3.12}"; exit 0; }
 [[ $1 == -c && ( $2 == "import aiohttp" || $2 == "import cryptography" ) ]] || exit 97`,
   sudo: `[[ -z \${FAKE_SUDO_FAIL:-} ]] || { echo "sudo: a password is required" >&2; exit 1; }

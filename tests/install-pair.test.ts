@@ -288,6 +288,29 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(systemctl(done.calls).includes(`systemctl --user enable ${PTY} ${WEB}`));
   });
 
+  test('a healthy front with an unavailable backend goes back to standalone', () => {
+    const {fx} = installedPair();
+    const managerRuntime = path.join(fx.root, 'manager-runtime');
+    const done = run(fx, installed(fx), ['--pair', 'enable'], {
+      FAKE_BACKEND_DOWN: '1', FAKE_MANAGER_RUNTIME: managerRuntime,
+      MESH_RUNTIME_DIR: path.join(fx.root, 'shell-runtime'),
+    });
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /pair mode .* was not kept/);
+    assert.ok(done.calls.includes(`--unix-socket ${managerRuntime}/session-mesh/web-7690.sock http://localhost/`));
+    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
+    assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
+  });
+
+  test('automatic pair falls back if its backend is unavailable', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const done = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BACKEND_DOWN: '1'});
+    assert.equal(done.status, 0, done.output);
+    assert.match(done.output, /this first install runs standalone mode/);
+    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, WEB));
+  });
+
   test('in pair mode, a rollback to a release without mesh-web is refused before current moves', () => {
     const {fx} = installedPair();
     publish(fx, 'v1.2.0');

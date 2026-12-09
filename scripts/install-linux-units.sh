@@ -207,17 +207,30 @@ pty_host_pid() {
 
 # Starts the web server again and waits up to 6 s for it to answer: session-mesh.service, or in
 # pair mode, or when leaving it, the pair (scripts/install-linux-pair.sh, pair_restart).
+pair_backend_socket() {
+  local environment line runtime='' xdg=''
+  environment=$(systemctl --user show-environment) || return 1
+  while IFS= read -r line; do
+    case $line in
+      MESH_RUNTIME_DIR=*) runtime=${line#MESH_RUNTIME_DIR=} ;;
+      XDG_RUNTIME_DIR=*) xdg=${line#XDG_RUNTIME_DIR=} ;;
+    esac
+  done <<< "$environment"
+  printf '%s/session-mesh/web-%s.sock' "${runtime:-${xdg:-/run/user/$EUID}}" "$PORT"
+}
 restart_web() {
+  local backend_socket=''
   if ((PAIR_TARGET)) || pair_present; then
     pair_restart || return 1
   else
     systemctl --user restart "$UNIT" || true
   fi
+  if ((PAIR_TARGET)); then backend_socket=$(pair_backend_socket) || return 1; fi
   for _ in $(seq 20); do
-    health && return 0
+    health && { ((PAIR_TARGET == 0)) || backend_health "$backend_socket"; } && return 0
     sleep 0.3
   done
-  health
+  health && { ((PAIR_TARGET == 0)) || backend_health "$backend_socket"; }
 }
 
 # The web server did not answer on the new release or bundle: current goes back (a release
