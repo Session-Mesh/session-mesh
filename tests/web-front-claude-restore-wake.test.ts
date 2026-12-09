@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {isolatedPtyCase} from './helpers/isolated-pty-case.ts';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -13,7 +14,7 @@ import {HISTORY, http, Side} from './web-front-sides-lib.ts';
 
 test('native restore resumes a lost Claude on the new incarnation wake socket', {
   timeout: 60_000, skip: MANAGED.length > 0 && 'managed Claude settings affect socket delivery',
-}, async () => {
+}, async t => isolatedPtyCase(import.meta.filename, t.name, 60_000, async isolated => {
   const {bin, PATH, MESH_BIN_DIR} = installFakeClaude();
   let front: Side | undefined;
   try {
@@ -80,12 +81,13 @@ test('native restore resumes a lost Claude on the new incarnation wake socket', 
     await waitFor('the restored Claude binds its wake socket', 5_000, () => fs.existsSync(socket));
     assert.ok(fs.lstatSync(socket).isSocket());
   } finally {
-    if (front) {
-      await front.stopServer().catch(() => undefined);
-      await front.stopHost().catch(() => undefined);
-      await front.endSessions();
-      removeScratch(front.where.scratch);
+    if (!isolated) {
+      if (front) {
+        await front.stopServer().catch(() => undefined);
+        await front.stopHost().catch(() => undefined);
+        removeScratch(front.where.scratch);
+      }
+      removeScratch(bin);
     }
-    removeScratch(bin);
   }
-});
+}));
