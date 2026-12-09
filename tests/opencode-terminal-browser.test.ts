@@ -12,11 +12,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import type {Page} from 'playwright-core';
-import {REPO, settle, skip, TerminalMesh, typeLine} from './terminal-browser-lib.ts';
+import {REPO, rows, settle, skip, TerminalMesh, typeLine} from './terminal-browser-lib.ts';
+import {offsetOf, waitForStatusCommand, witnessStatus} from './alt-screen-witness-lib.ts';
 import {READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 
 type Line = {translateToString(trim: boolean): string};
-type Pane = {term: {buffer: {active: {type: string; length: number; getLine(y: number): Line | undefined}};
+type Pane = {term: {cols: number; rows: number; resize(cols: number, rows: number): void; buffer: {active: {type: string; length: number; getLine(y: number): Line | undefined}};
   modes: {mouseTrackingMode: string}}; conn: {terminal: object} | null};
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
@@ -35,26 +36,12 @@ before(async () => {
 });
 after(async () => { await mesh?.stop(); });
 
-/** The witness's status row ("offset=N p=[…] s=N"), '' while it is not drawn. */
-const statusRow = (page: Page): Promise<string> => page.evaluate(() => {
-  const buffer = active.term.buffer.active;
-  for (let y = 0; y < buffer.length; y++) {
-    const text = buffer.getLine(y)!.translateToString(true);
-    if (text.startsWith('offset=')) return text;
-  }
-  return '';
-});
-const offsetOf = async (page: Page): Promise<number> => Number(/^offset=(\d+)/.exec(await statusRow(page))?.[1]);
 const bufferKind = (page: Page): Promise<[string, string]> =>
   page.evaluate(() => [active.term.buffer.active.type, active.term.modes.mouseTrackingMode]);
 
 async function startWitness(page: Page, args = ''): Promise<void> {
   await typeLine(page, `exec node ${WITNESS} ${args}`.trim());
-  await page.waitForFunction(() => {
-    const buffer = active.term.buffer.active;
-    for (let y = 0; y < buffer.length; y++) if (buffer.getLine(y)!.translateToString(true).startsWith('offset=')) return true;
-    return false;
-  }, undefined, {timeout: READY_TIMEOUT_MS});
+  await witnessStatus(page, READY_TIMEOUT_MS);
   await settle(page);
 }
 
@@ -151,15 +138,13 @@ describe('full-screen agent TUI in the page', {skip}, () => {
     await swipe(page, 300);
     assert.ok(await offsetOf(page) < before, 'a swipe scrolls the program view');
     await page.locator('#line-text').fill('/status');
+    await page.evaluate(() => active.term.resize(20, active.term.rows));
     await page.locator('#line-text').press('Enter');
-    await page.waitForFunction(() => {
-      const buffer = active.term.buffer.active;
-      for (let y = 0; y < buffer.length; y++) {
-        const text = buffer.getLine(y)!.translateToString(true);
-        if (text.includes('p=[/status]') && /(?:^| )s=1(?: |$)/.test(text)) return true;
-      }
-      return false;
-    }, undefined, {timeout: 10000});
+    await waitForStatusCommand(page);
+    assert.equal(await page.evaluate(() => active.term.cols), 20);
+    const physical = await rows(page);
+    const start = physical.findIndex(row => row.startsWith(' |offset='));
+    assert.ok(start >= 0 && physical[start + 1]?.startsWith('w|'), 'the status spans physical rows');
     await page.context().close();
   });
 
@@ -192,24 +177,12 @@ describe('full-screen agent TUI in the page', {skip}, () => {
     await page.evaluate(() => (document.querySelector('#list .item[data-id="witness"]') as HTMLElement).click());
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await settle(page);
-    await page.waitForFunction(() => {
-      const buffer = active.term.buffer.active;
-      for (let y = 0; y < buffer.length; y++) if (buffer.getLine(y)!.translateToString(true).startsWith('offset=')) return true;
-      return false;
-    }, undefined, {timeout: 15000});
-    const before = await offsetOf(page);
+    const {offset: before} = await witnessStatus(page, 15000);
     await swipe(page, 300);
     const after = await offsetOf(page);
     assert.ok(after < before, `a downward swipe scrolls the program view up (${before} -> ${after})`);
     await page.locator('#line-text').fill('/status');
     await page.locator('#line-text').press('Enter');
-    await page.waitForFunction(() => {
-      const buffer = active.term.buffer.active;
-      for (let y = 0; y < buffer.length; y++) {
-        const text = buffer.getLine(y)!.translateToString(true);
-        if (text.includes('p=[/status]') && /(?:^| )s=1(?: |$)/.test(text)) return true;
-      }
-      return false;
-    }, undefined, {timeout: 10000});
+    await waitForStatusCommand(page);
   });
 });
