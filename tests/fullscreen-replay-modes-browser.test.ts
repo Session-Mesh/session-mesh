@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import type {Page} from 'playwright-core';
+import {offsetOf, witnessStatus} from './alt-screen-witness-lib.ts';
 import {REPO, settle, skip, TerminalMesh, typeLine} from './terminal-browser-lib.ts';
 
 type Line = {translateToString(trim: boolean): string};
@@ -34,16 +35,6 @@ after(async () => { await mesh?.stop(); });
 const bufferKind = (page: Page): Promise<[string, string]> =>
   page.evaluate(() => [active.term.buffer.active.type, active.term.modes.mouseTrackingMode]);
 
-/** The witness's "offset=N" from its status row, NaN while it is not drawn. */
-const offsetOf = (page: Page): Promise<number> => page.evaluate(() => {
-  const buffer = active.term.buffer.active;
-  for (let y = 0; y < buffer.length; y++) {
-    const match = /^offset=(\d+)/.exec(buffer.getLine(y)!.translateToString(true));
-    if (match) return Number(match[1]);
-  }
-  return NaN;
-});
-
 async function wheelUp(page: Page): Promise<void> {
   const box = (await page.locator('.pane.active .xterm-screen').boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -59,10 +50,8 @@ describe('a full-screen agent attached late, after a replay cut', {skip}, () => 
     assert.deepEqual(await bufferKind(phone), ['alternate', 'any'], 'the phone got the modes live');
     await phone.waitForTimeout(5000);   // the churn (more than 2 MiB of redraws) is over
     const desk = await mesh.openPage('pi-late', DESKTOP);
-    await desk.waitForFunction(() => /^offset=/m.test(Array.from({length: active.term.buffer.active.length},
-      (_, y) => active.term.buffer.active.getLine(y)!.translateToString(true)).join('\n')), undefined, {timeout: 20000});
+    const {offset: before} = await witnessStatus(desk, 20000);
     assert.deepEqual(await bufferKind(desk), ['alternate', 'any'], 'the desktop is in the program modes');
-    const before = await offsetOf(desk);
     await wheelUp(desk);
     const scrolled = await offsetOf(desk);
     assert.ok(scrolled < before, `the wheel reaches the program (${before} -> ${scrolled})`);
