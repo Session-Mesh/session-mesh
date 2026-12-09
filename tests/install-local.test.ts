@@ -75,6 +75,59 @@ const isLink = (file: string) => { try { return fs.lstatSync(file).isSymbolicLin
 const unit = (fx: Fixture, name: string) => fs.readFileSync(path.join(fx.home, '.config/systemd/user', name), 'utf8');
 
 describe('install.sh: local install without Tailscale', () => {
+  for (const explicit of [false, true]) {
+    test(`incompatible mesh-web path ${explicit ? 'refuses explicit pair' : 'falls back for automatic pair'}`, () => {
+      const fx = fixture();
+      const badDir = path.join(fx.root, 'front"path');
+      fs.mkdirSync(badDir);
+      const front = path.join(badDir, 'mesh-web');
+      writeExecutable(front, 'exit 97');
+      fs.symlinkSync(front, path.join(fx.fakes, 'mesh-web'));
+      const run = install(fx, explicit ? ['--pair', 'enable'] : []);
+      const units = path.join(fx.home, '.config/systemd/user');
+      if (explicit) {
+        assert.equal(run.status, 1, run.stdout + run.stderr);
+        assert.match(run.stderr, /mesh-web executable path contains unsupported quote\/backslash\/glob/);
+        assert.ok(!fs.existsSync(path.join(units, 'session-mesh.service')));
+        assert.doesNotMatch(run.calls, /^systemctl --user (?:enable|start|daemon-reload)\b/m);
+      } else {
+        assert.equal(run.status, 0, run.stdout + run.stderr);
+        assert.match(run.stderr + run.stdout, /mesh-web executable path contains unsupported quote\/backslash\/glob.*this first install runs standalone mode/);
+        assert.ok(fs.existsSync(path.join(units, 'session-mesh.service')));
+        assert.ok(!fs.existsSync(path.join(units, 'session-mesh-web.service')));
+        assert.ok(!fs.existsSync(path.join(units, 'session-mesh-backend.service')));
+      }
+    });
+  }
+
+  test('incompatible mesh-web path keeps an existing standalone install', () => {
+    const fx = fixture();
+    const units = path.join(fx.home, '.config/systemd/user');
+    fs.mkdirSync(units, {recursive: true});
+    fs.writeFileSync(path.join(units, 'session-mesh.service'), '[Service]\nEnvironment="MESH_PORT=7711"\n');
+    const badDir = path.join(fx.root, 'front"path');
+    fs.mkdirSync(badDir);
+    const front = path.join(badDir, 'mesh-web');
+    writeExecutable(front, 'exit 97');
+    fs.symlinkSync(front, path.join(fx.fakes, 'mesh-web'));
+    const rerun = install(fx);
+    assert.equal(rerun.status, 0, rerun.stderr + rerun.stdout);
+    assert.match(rerun.stderr + rerun.stdout, /this install keeps standalone mode/);
+    assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_PORT=7711"$/m);
+    assert.ok(!fs.existsSync(path.join(units, 'session-mesh-web.service')));
+    assert.ok(!fs.existsSync(path.join(units, 'session-mesh-backend.service')));
+  });
+
+  test('a compatible mesh-web path still installs the automatic pair', () => {
+    const fx = fixture();
+    writeExecutable(path.join(fx.fakes, 'mesh-web'), 'exit 97');
+    const run = install(fx);
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    const units = path.join(fx.home, '.config/systemd/user');
+    assert.ok(fs.existsSync(path.join(units, 'session-mesh-web.service')));
+    assert.ok(fs.existsSync(path.join(units, 'session-mesh-backend.service')));
+  });
+
   test('no option, no tailscale: installs on loopback with the native PTY host found on PATH', () => {
     const fx = fixture();
     const run = install(fx);
