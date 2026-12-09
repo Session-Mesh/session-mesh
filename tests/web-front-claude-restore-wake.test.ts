@@ -83,6 +83,7 @@ test('native restore resumes a lost Claude on the new incarnation wake socket', 
     if (front) {
       await front.stopServer().catch(() => undefined);
       await front.stopHost().catch(() => undefined);
+      await front.endSessions();
       removeScratch(front.where.scratch);
     }
     removeScratch(bin);
