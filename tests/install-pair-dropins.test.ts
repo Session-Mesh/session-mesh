@@ -28,8 +28,8 @@ const dropinDir = (fx: Fx) => path.join(fx.units, `${WEB}.d`);
 const backupDir = (fx: Fx) => path.join(fx.units, `${WEB}.d.pre-pair`);
 
 // v1.0.0 installed in standalone mode (--pair disable), the PTY host then running.
-function standalone(env: Record<string, string> = {}): Fx {
-  const fx = fixture({curl: FRONT_DOWN_CURL});
+function standalone(env: Record<string, string> = {}, fakes: Record<string, string> = {}): Fx {
+  const fx = fixture({curl: FRONT_DOWN_CURL, ...fakes});
   publish(fx, 'v1.0.0');
   const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable'], env);
   assert.equal(first.status, 0, first.output);
@@ -110,7 +110,10 @@ describe('install.sh (Linux): drop-ins of session-mesh.service on the move to pa
     assert.match(result.stdout, new RegExp(`Drop-ins of session-mesh\\.service \\(pair mode does not read them\\)\\n    ${escape(file)}\\n`));
     assert.match(result.stdout, /      2: UMask=0077\n         -> already set by the pair's units \(UMask=0077\)/);
     for (const line of localLines(fx)) assert.match(result.stdout, new RegExp(`\\n         -> web\\.env: ${escape(line)}\\n`));
-    assert.match(result.stdout, /-> MESH_TRUST_PROXY: not carried; the user manager does not set it, so it has no effect/);
+    assert.match(result.stdout, /-> DECK_SESSION: already unset by the pair's units\n/);
+    assert.match(result.stdout, /-> MESH_SESSION_TOKEN: already unset by the pair's units\n/);
+    assert.match(result.stdout, /-> MESH_TRUST_PROXY: not carried; the user manager does not set it now, but the pair's units would inherit it if the manager set it later/);
+    assert.match(result.stdout, /-> MESH_LAUNCH_SETTINGS: not carried; the user manager does not set it now/);
     assert.match(result.stdout, new RegExp(`web\\.env: ${escape(webEnv(fx))} \\(created with 7 line\\(s\\)\\)`));
     assert.match(result.stdout, new RegExp(`backup: the drop-in files move to ${escape(backupDir(fx))};`));
     assert.match(result.stderr, /installer: session-mesh\.service has drop-ins that pair mode does not read \(listed above\); the services, their units and current\/ were not changed.*rerun on a terminal and answer yes, or rerun .*install\.sh with --migrate-dropins\./);
@@ -235,11 +238,11 @@ describe('install.sh (Linux): drop-ins of session-mesh.service on the move to pa
     assert.match(refused.stderr, new RegExp(`${escape(webEnv(fx))} already sets MESH_WHISPER_LANGUAGE to another value than the drop-ins do`));
     assert.doesNotMatch(refused.stderr, /=en|=fr/, 'the values are not printed');
     assert.equal(fs.readFileSync(file, 'utf8'), text);
-    const before = '# dictation\nMESH_WHISPER_LANGUAGE=fr\n';
+    const before = "# dictation\nMESH_WHISPER_LANGUAGE='fr'\n";
     fs.writeFileSync(webEnv(fx), before, {mode: 0o600});
     const done = run(fx, installed(fx), ['--migrate-dropins']);
     assert.equal(done.status, 0, done.output);
-    assert.match(done.stdout, /-> already in web\.env: MESH_WHISPER_LANGUAGE=fr/);
+    assert.match(done.stdout, /-> already in web\.env: MESH_WHISPER_LANGUAGE=fr/, 'a quoted value is compared unquoted');
     assert.match(done.stdout, /\(6 line\(s\) appended; 1 already there\)/);
     assert.equal(fs.readFileSync(webEnv(fx), 'utf8'), before + [moved(file), ...localLines(fx).slice(0, 6)].join('\n') + '\n');
   });
@@ -377,5 +380,84 @@ describe('install.sh (Linux): drop-ins of session-mesh.service on the move to pa
     const upgrade = run(fx, installed(fx), ['--upgrade']);
     assert.equal(upgrade.status, 0, upgrade.output);
     assert.equal(current(fx), 'releases/v1.1.0');
+  });
+
+  test('after a move, --pair disable keeps the moved settings: session-mesh.service reads web.env', () => {
+    const fx = standalone();
+    const text = localRuntime(fx);
+    dropin(fx, '10-local-runtime.conf', text);
+    assert.equal(run(fx, installed(fx), ['--migrate-dropins']).status, 0);
+    const back = run(fx, installed(fx), ['--pair', 'disable']);
+    assert.equal(back.status, 0, back.output);
+    assert.ok(isRunning(fx, WEB) && !present(fx, FRONT));
+    assert.match(unit(fx, WEB), /^EnvironmentFile=-%h\/\.config\/session-mesh\/web\.env$/m);
+    assert.match(unit(fx, WEB), /^UnsetEnvironment=DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN$/m);
+    assert.ok(fs.readFileSync(webEnv(fx), 'utf8').includes(`MESH_CONF_DIR=${fx.home}/.config/session-mesh\n`));
+    const rerun = run(fx, installed(fx), ['--pair', 'disable']);
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.doesNotMatch(rerun.output, /EnvironmentFile=, which the installer does not read/, 'the unit\'s own web.env line is not a user\'s EnvironmentFile=');
+  });
+
+  test('%% in a drop-in value is a literal %', () => {
+    const fx = standalone();
+    dropin(fx, 'pct.conf', '[Service]\nEnvironment="MESH_GREETING=100%%"\n');
+    const result = run(fx, installed(fx), ['--migrate-dropins']);
+    assert.equal(result.status, 0, result.output);
+    assert.match(fs.readFileSync(webEnv(fx), 'utf8'), /^MESH_GREETING=100%$/m);
+  });
+
+  test('on a release install, a drop-in\'s MESH_OPAM_SWITCH goes to web.env in both stages of --upgrade', () => {
+    const fx = standalone();
+    dropin(fx, 'opam.conf', '[Service]\nEnvironment=MESH_OPAM_SWITCH=dev\n');
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const upgrade = run(fx, installed(fx), ['--upgrade', '--migrate-dropins']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.match(upgrade.stdout, /-> web\.env: MESH_OPAM_SWITCH=dev/);
+    assert.match(fs.readFileSync(webEnv(fx), 'utf8'), /^MESH_OPAM_SWITCH=dev$/m);
+  });
+
+  test('--upgrade answered no on a terminal: the new release\'s installer refuses, naming the way forward', {skip: !hasScript}, () => {
+    const fx = standalone();
+    const text = localRuntime(fx);
+    const file = dropin(fx, '10-local-runtime.conf', text);
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const result = run(fx, installed(fx), ['--upgrade'], {}, {answer: 'n'});
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, new RegExp(`installer: drop-ins not moved: session-mesh\\.service has drop-ins that pair mode does not read \\(listed above\\); the services, their units and current/ were not changed; release v1\\.1\\.0 stays downloaded .* or rerun ${escape(fx.share)}/current/install\\.sh --upgrade with --migrate-dropins\\.`));
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+  });
+
+  test('a failure while the drop-ins move puts back the files already moved and web.env', () => {
+    const fx = standalone({}, {mv: '[[ -n ${FAKE_MV_FAIL:-} && $* == *"$FAKE_MV_FAIL"* && $* == *.pre-pair* ]] && exit 1\nexec /bin/mv "$@"'});
+    const first = dropin(fx, '10-a.conf', '[Service]\nEnvironment=A=1\n');
+    const second = dropin(fx, '20-b.conf', '[Service]\nEnvironment=B=2\n');
+    const result = run(fx, installed(fx), ['--migrate-dropins'], {FAKE_MV_FAIL: '20-b.conf'});
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.stderr, /could not move the drop-ins of session-mesh\.service \(see above\); they and .*web\.env are back as they were/);
+    assert.ok(fs.existsSync(first) && fs.existsSync(second));
+    assert.ok(!fs.existsSync(webEnv(fx)) && !fs.existsSync(backupDir(fx)));
+    assert.deepEqual(fs.readdirSync(path.dirname(webEnv(fx))).filter((name) => name.startsWith('.web.env')), [], 'no temporary file left');
+    assert.ok(!isRunning(fx, FRONT) && isRunning(fx, WEB));
+  });
+
+  test('a configuration directory that cannot be written is refused before any change', {skip: process.getuid?.() === 0}, () => {
+    const fx = standalone();
+    const text = localRuntime(fx);
+    const file = dropin(fx, '10-local-runtime.conf', text);
+    const conf = path.dirname(webEnv(fx));
+    fs.mkdirSync(conf, {recursive: true});
+    fs.chmodSync(conf, 0o500);
+    try {
+      const result = run(fx, installed(fx), ['--migrate-dropins']);
+      assert.equal(result.status, 1, result.output);
+      assert.match(result.stderr, new RegExp(`cannot write in ${escape(conf)}, where web\\.env goes; the services, their units and current/ were not changed`));
+      unchanged(fx, result, file, text);
+    } finally {
+      fs.chmodSync(conf, 0o700);
+    }
   });
 });

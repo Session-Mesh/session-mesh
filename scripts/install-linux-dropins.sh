@@ -13,8 +13,10 @@
 #   Environment=NAME=VALUE   ~/.config/session-mesh/web.env, which both pair units read
 #   Environment=MESH_PORT=N  the port the installer writes into every unit (installed_port)
 #   UMask=0077               already set by the pair's units
-#   UnsetEnvironment=NAME    nothing, when the user manager does not set NAME (it then has no
-#                            effect); refused when it does
+#   UnsetEnvironment=NAME    already unset by the units for a session-scoped name (SESSION_UNSET);
+#                            any other name is shown as not carried (the user manager does not set
+#                            it now, though the pair would inherit it if it did later), and refused
+#                            when the user manager sets it now
 # Anything else (ExecStart=, EnvironmentFile=, other directives, systemd specifiers, escapes) is
 # refused, listed, before any change; --migrate-dropins never overrides that refusal.
 # confirm_web_dropins shows the plan, then asks on a terminal; without a terminal it needs
@@ -24,6 +26,12 @@
 
 WEB_ENV=$HOME/.config/session-mesh/web.env
 DROPIN_DIR=$UNIT_DIR/$UNIT.d
+# The names every web unit unsets (systemd/*.service.in, UnsetEnvironment=): those of a mesh
+# session, which a user manager may import (systemctl --user import-environment,
+# dbus-update-activation-environment) from a shell opened in a session. Not MESH_LAUNCH_SETTINGS,
+# MESH_ALLOW_NON_LOOPBACK or MESH_TRUST_PROXY: they configure the web server, possibly from web.env,
+# and systemd applies UnsetEnvironment= after EnvironmentFile=.
+SESSION_UNSET=' DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN '
 
 # The plan (plan_web_dropins). DROPIN_PLAN_READY=1: there are drop-ins and every line can be
 # carried. DROPIN_SRC: the files, in systemd's order. DROPIN_ROWS: the preview, one entry per line
@@ -111,26 +119,35 @@ dropin_assignment() {
         dropin_bad "$where" "$3" "MESH_PORT=$value is not the port this run uses, $PORT"
       fi ;;
     MESH_OPAM_SWITCH)
-      if [[ -n $OPAM_SWITCH && $value == "$OPAM_SWITCH" ]]; then
+      # A release or bundle install writes no MESH_OPAM_SWITCH into its units: the drop-in's goes to
+      # web.env like any variable (both stages of --upgrade agree). A source install writes its own.
+      if [[ -n $RUN_ROOT$MESH_RELEASE_TAG ]]; then
+        dropin_env_assignment "$name" "$value" "$where" "$3"
+      elif [[ -n $OPAM_SWITCH && $value == "$OPAM_SWITCH" ]]; then
         dropin_row "         -> already in the units (MESH_OPAM_SWITCH=$OPAM_SWITCH)"
       else
         dropin_bad "$where" "$3" "the units of this install set MESH_OPAM_SWITCH themselves; rerun with MESH_OPAM_SWITCH=$value in the environment"
       fi ;;
     MESH_FRONT | MESH_FRONT_OWNS_STATE)
       dropin_bad "$where" "$3" "$name is set by the pair's units" ;;
-    *)
-      dropin_env_line "$name" "$value" >/dev/null \
-        || { dropin_bad "$where" "$3" "the value of $name holds a single quote or a control character, which web.env cannot carry"; return 0; }
-      for k in ${DROPIN_ENV_NAMES[@]+"${!DROPIN_ENV_NAMES[@]}"}; do
-        [[ ${DROPIN_ENV_NAMES[k]} == "$name" ]] || continue
-        DROPIN_ROWS[DROPIN_ENV_ROW[k]]="         -> replaced by $where"
-        DROPIN_ENV_VALUES[k]=$value DROPIN_ENV_ROW[k]=${#DROPIN_ROWS[@]}
-        dropin_row "         -> web.env: $name=$value"
-        return 0
-      done
-      DROPIN_ENV_NAMES+=("$name") DROPIN_ENV_VALUES+=("$value") DROPIN_ENV_ROW+=("${#DROPIN_ROWS[@]}")
-      dropin_row "         -> web.env: $name=$value" ;;
+    *) dropin_env_assignment "$name" "$value" "$where" "$3" ;;
   esac
+}
+
+# NAME=VALUE ($1, $2) of $3 (file:line, logical line $4) for web.env; a later one replaces it.
+dropin_env_assignment() {
+  local name=$1 value=$2 where=$3 k
+  dropin_env_line "$name" "$value" >/dev/null \
+    || { dropin_bad "$where" "$4" "the value of $name holds a single quote or a control character, which web.env cannot carry"; return 0; }
+  for k in ${DROPIN_ENV_NAMES[@]+"${!DROPIN_ENV_NAMES[@]}"}; do
+    [[ ${DROPIN_ENV_NAMES[k]} == "$name" ]] || continue
+    DROPIN_ROWS[DROPIN_ENV_ROW[k]]="         -> replaced by $where"
+    DROPIN_ENV_VALUES[k]=$value DROPIN_ENV_ROW[k]=${#DROPIN_ROWS[@]}
+    dropin_row "         -> web.env: $name=$value"
+    return 0
+  done
+  DROPIN_ENV_NAMES+=("$name") DROPIN_ENV_VALUES+=("$value") DROPIN_ENV_ROW+=("${#DROPIN_ROWS[@]}")
+  dropin_row "         -> web.env: $name=$value"
 }
 
 # One setting KEY=VALUE of a drop-in, the logical line $3 at $4 (file:line).
@@ -209,8 +226,9 @@ dropin_read_file() {
 }
 
 # UnsetEnvironment= names, once every assignment is known: refused when this plan also sets the
-# name, or when the user manager sets it (pair units could not unset it); otherwise shown as not
-# carried, since it has no effect.
+# name; already unset by the units for a session-scoped name; otherwise refused when the user
+# manager sets it now (the pair's units could not unset it), else shown as not carried: it has no
+# effect now, and the preview says that the pair would inherit it if the manager set it later.
 dropin_check_unsets() {
   local k j name shown manager_ok=1 manager=' '
   ((${#DROPIN_UNSET_NAMES[@]})) || return 0
@@ -227,14 +245,25 @@ dropin_check_unsets() {
         continue 2
       fi
     done
-    if ((manager_ok == 0)); then
+    if [[ $SESSION_UNSET == *" $name "* ]]; then
+      DROPIN_ROWS[DROPIN_UNSET_ROW[k]]="         -> $name: already unset by the pair's units"
+    elif ((manager_ok == 0)); then
       dropin_bad "${DROPIN_UNSET_WHERE[k]}" "UnsetEnvironment=$name" "cannot check the user manager's environment (systemctl --user show-environment failed)"
     elif [[ $manager == *" $name "* ]]; then
       dropin_bad "${DROPIN_UNSET_WHERE[k]}" "UnsetEnvironment=$name" "the user manager sets $name and pair units cannot unset it: run systemctl --user unset-environment $name, then rerun"
     else
-      DROPIN_ROWS[DROPIN_UNSET_ROW[k]]="         -> $name: not carried; the user manager does not set it, so it has no effect (pair units cannot unset variables)"
+      DROPIN_ROWS[DROPIN_UNSET_ROW[k]]="         -> $name: not carried; the user manager does not set it now, but the pair's units would inherit it if the manager set it later (they cannot unset it)"
     fi
   done
+}
+
+# The value of a web.env line's right-hand side as systemd reads a simple one: '...' literally,
+# "..." without escapes or expansions, else as written.
+web_env_value() {
+  local text=$1
+  if [[ $text =~ ^\'([^\']*)\'$ ]]; then printf '%s' "${BASH_REMATCH[1]}"
+  elif [[ $text =~ ^\"([^\"\\\$\`]*)\"$ ]]; then printf '%s' "${BASH_REMATCH[1]}"
+  else printf '%s' "$text"; fi
 }
 
 # web.env as it is: a regular file of this account when it exists. Each planned line already there
@@ -262,7 +291,7 @@ web_env_check() {
     fi
     if [[ -z $existing ]]; then
       DROPIN_ENV_LINES+=("$line")
-    elif [[ $existing == "$line" ]]; then
+    elif [[ $existing == "$line" ]] || [[ $(web_env_value "${existing#*=}") == "$value" ]]; then
       DROPIN_ROWS[DROPIN_ENV_ROW[k]]="         -> already in web.env: $line"
       DROPIN_ENV_KEPT=$((DROPIN_ENV_KEPT + 1))
     else
@@ -391,30 +420,52 @@ web_dropins_ok_for_upgrade() {
   return 0
 }
 
-# After a yes: the drop-in files move into the backup directory, web.env gets the settings
-# (appended, never rewritten; its previous bytes are kept in the backup), the empty DROPIN_DIR goes.
+# Before any change: the directory of web.env can take the new file (dropin_apply writes it there
+# before it moves a drop-in). Refuses otherwise.
+dropin_check_writable() {
+  local dir=${WEB_ENV%/*} probe
+  ((DROPIN_PLAN_READY && ${#DROPIN_ENV_LINES[@]})) || return 0
+  if [[ -d $dir ]]; then
+    probe=$(mktemp "$dir/.web.env.XXXXXXXX" 2>/dev/null) && rm -f -- "$probe" && return 0
+    refuse "cannot write in $dir, where web.env goes; $(dropin_state)"
+  fi
+  [[ -w ${dir%/*} || ! -e ${dir%/*} ]] || refuse "cannot create $dir, where web.env goes; $(dropin_state)"
+}
+
+# After a yes: web.env written first (a temporary file beside it, holding its previous bytes and the
+# settings), then the drop-in files moved into the backup directory, then web.env replaced and the
+# empty DROPIN_DIR removed. Status 1 at the first failure, with DROPIN_MIGRATED set as soon as
+# anything changed: the caller then runs dropin_restore. Each step is checked explicitly: errexit
+# does not apply inside a function called on the left of ||.
+DROPIN_TMP=''
 dropin_apply() {
-  local file tmp
+  local file
   ((DROPIN_PLAN_READY)) || return 0
   DROPIN_BACKUP=$(dropin_backup_dir)
-  mkdir -m 700 -- "$DROPIN_BACKUP"
-  DROPIN_HAD_ENV=0
-  if [[ -f $WEB_ENV ]]; then cp -p -- "$WEB_ENV" "$DROPIN_BACKUP/web.env.before"; DROPIN_HAD_ENV=1; fi
-  DROPIN_MIGRATED=1
-  for file in "${DROPIN_SRC[@]}"; do mv -- "$file" "$DROPIN_BACKUP/"; done
+  mkdir -m 700 -- "$DROPIN_BACKUP" || return 1
+  DROPIN_MIGRATED=1 DROPIN_HAD_ENV=0
+  if [[ -f $WEB_ENV ]]; then
+    # Set first: dropin_restore must never remove a web.env that existed, even if this copy fails.
+    DROPIN_HAD_ENV=1
+    cp -p -- "$WEB_ENV" "$DROPIN_BACKUP/web.env.before" || return 1
+  fi
   if ((${#DROPIN_ENV_LINES[@]})); then
-    mkdir -p "${WEB_ENV%/*}"
-    chmod 700 "${WEB_ENV%/*}"
-    tmp=$(mktemp "${WEB_ENV%/*}/.web.env.XXXXXXXX")
+    # shellcheck disable=SC2174 # 0700 for the configuration directory only, when it is created
+    mkdir -p -m 700 -- "${WEB_ENV%/*}" || return 1
+    DROPIN_TMP=$(mktemp "${WEB_ENV%/*}/.web.env.XXXXXXXX") || return 1
     {
       if ((DROPIN_HAD_ENV)); then
-        cat -- "$WEB_ENV"
+        cat -- "$WEB_ENV" || return 1
         if [[ -s $WEB_ENV && -n $(tail -c 1 -- "$WEB_ENV") ]]; then echo; fi
       fi
       for file in "${DROPIN_SRC[@]}"; do printf '# Moved from %s by install.sh (standalone mode to pair mode)\n' "$file"; done
       printf '%s\n' "${DROPIN_ENV_LINES[@]}"
-    } > "$tmp"
-    mv -f -- "$tmp" "$WEB_ENV"
+    } > "$DROPIN_TMP" || return 1
+  fi
+  for file in "${DROPIN_SRC[@]}"; do mv -- "$file" "$DROPIN_BACKUP/" || return 1; done
+  if [[ -n $DROPIN_TMP ]]; then
+    mv -f -- "$DROPIN_TMP" "$WEB_ENV" || return 1
+    DROPIN_TMP=''
   fi
   if ! rmdir -- "$DROPIN_DIR" 2>/dev/null; then
     local left='' entry
@@ -424,18 +475,27 @@ dropin_apply() {
   echo "drop-ins moved: their settings are in $WEB_ENV, the files are kept in $DROPIN_BACKUP"
 }
 
+# dropin_apply, undone at once when it fails midway.
+dropin_apply_or_restore() {
+  dropin_apply && return 0
+  dropin_restore
+  refuse "could not move the drop-ins of $UNIT (see above); they and $WEB_ENV are back as they were, and $UNIT was not restarted: fix the cause, then rerun"
+}
+
 # Undoes dropin_apply (nothing when it did not run, or already undone): the files back in
 # DROPIN_DIR, web.env as it was, systemd reloaded so that standalone mode starts with them.
 dropin_restore() {
   local file
   ((DROPIN_MIGRATED)) || return 0
   DROPIN_MIGRATED=0
+  [[ -z $DROPIN_TMP ]] || rm -f -- "$DROPIN_TMP"
+  DROPIN_TMP=''
   mkdir -p -- "$DROPIN_DIR"
   for file in "${DROPIN_SRC[@]}"; do
     [[ ! -e $DROPIN_BACKUP/${file##*/} ]] || mv -f -- "$DROPIN_BACKUP/${file##*/}" "$file"
   done
   if ((DROPIN_HAD_ENV)); then
-    mv -f -- "$DROPIN_BACKUP/web.env.before" "$WEB_ENV"
+    [[ ! -e $DROPIN_BACKUP/web.env.before ]] || mv -f -- "$DROPIN_BACKUP/web.env.before" "$WEB_ENV"
   elif ((${#DROPIN_ENV_LINES[@]})); then
     rm -f -- "$WEB_ENV"
   fi

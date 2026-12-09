@@ -211,8 +211,11 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.deepEqual(directive(front, 'Environment'), ['"MESH_PORT=7690"']);
     assert.deepEqual(directive(front, 'EnvironmentFile'), ['-%h/.config/session-mesh/web.env'], 'optional file for MESH_WHISPER_* and MESH_NODE');
     assert.deepEqual(directive(backend, 'EnvironmentFile'), ['-%h/.config/session-mesh/web.env'], 'server.py gets the configuration and runtime directories of mesh-web');
-    assert.deepEqual(directive(backend, 'UnsetEnvironment'), ['MESH_WHISPER_URL'], 'mesh-web serves dictation');
-    assert.deepEqual(directive(front, 'UnsetEnvironment'), []);
+    const session = 'DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN';
+    assert.deepEqual(directive(backend, 'UnsetEnvironment'), ['MESH_WHISPER_URL', session], 'mesh-web serves dictation');
+    assert.deepEqual(directive(front, 'UnsetEnvironment'), [session], 'the variables of a mesh session are never the web server\'s');
+    assert.deepEqual(directive(unit(fx, WEB), 'UnsetEnvironment'), [session]);
+    assert.deepEqual(directive(unit(fx, WEB), 'EnvironmentFile'), ['-%h/.config/session-mesh/web.env'], 'standalone mode reads web.env too');
     for (const text of [front, backend]) assert.deepEqual(directive(text, 'UMask'), ['0077']);
     assert.deepEqual(directive(front, 'Conflicts'), [WEB]);
     assert.deepEqual(directive(front, 'RestartPreventExitStatus'), ['75']);

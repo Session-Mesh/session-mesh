@@ -92,7 +92,7 @@ describe('units the installer did not write', () => {
       // In standalone mode, the drop-in overrides the unit the installer writes.
       const result = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
       assert.equal(result.status, 1, result.output);
-      assert.match(result.stderr, new RegExp(`${escape(dropin)}, a drop-in of ${escape(name.split('.d/')[0])}, sets (ExecStart=|Environment=|UnsetEnvironment=|PassEnvironment=): it overrides .*remove the drop-in or move it aside .*daemon-reload, then rerun .*never edits or removes a drop-in; the services, their units and current/ were not changed; release v1\\.0\\.0 stays downloaded and checked in ${escape(fx.share)}/releases/v1\\.0\\.0, where a rerun finds it`));
+      assert.match(result.stderr, new RegExp(`${escape(dropin)}, a drop-in of ${escape(name.split('.d/')[0])}, sets (ExecStart=|Environment=|UnsetEnvironment=|PassEnvironment=): it overrides .*remove the drop-in or move it aside .*daemon-reload, then rerun .*never edits or removes such a drop-in \\(it moves those of session-mesh\\.service to pair mode only after a confirmation\\); the services, their units and current/ were not changed; release v1\\.0\\.0 stays downloaded and checked in ${escape(fx.share)}/releases/v1\\.0\\.0, where a rerun finds it`));
       // Only MESH_PORT itself: FOO_MESH_PORT is another variable.
       const port = /[\s"'=]MESH_PORT=([0-9]+)/.exec(text)?.[1];
       if (port) assert.match(result.stderr, new RegExp(`sets MESH_PORT=${port}, .*rerun with MESH_PORT=${port} in the environment`));

@@ -162,7 +162,7 @@ dropin_refusal_state() {
 # A drop-in (an overlay such as one made with systemctl --user edit) that sets them still wins: the
 # service would keep running what the drop-in says, and the health check would pass on it. Refused
 # before the units change, with the way to migrate; the installer never edits or removes such a
-# drop-in. (A source install keeps reading MESH_PORT from a drop-in: installed_port.) The web unit's
+# drop-in, except the confirmed move to pair mode of scripts/install-linux-dropins.sh. (A source install keeps reading MESH_PORT from a drop-in: installed_port.) The web unit's
 # drop-ins are not refused here when this run moves to pair mode and can carry them
 # (DROPIN_PLAN_READY, scripts/install-linux-dropins.sh): they are moved after a confirmation.
 check_overriding_dropins() {
@@ -180,7 +180,7 @@ check_overriding_dropins() {
     port=${found%%$'\n'*} keys=${found#*$'\n'}
     hint=''
     [[ -z $port ]] || hint=" The drop-in sets MESH_PORT=$port, which the moved-aside drop-in no longer gives: rerun with MESH_PORT=$port in the environment to keep that port."
-    refuse "$file, a drop-in of $name, sets $keys: it overrides the command and environment this installer writes into $name, so $name would keep running what the drop-in says instead of ${RUN_ROOT:-$HERE}. The installation's own unit provides the server: before switching, remove the drop-in or move it aside (mv -- '$file' '$file.disabled'), run systemctl --user daemon-reload, then rerun this installer.$hint The installer never edits or removes a drop-in; $(dropin_refusal_state)"
+    refuse "$file, a drop-in of $name, sets $keys: it overrides the command and environment this installer writes into $name, so $name would keep running what the drop-in says instead of ${RUN_ROOT:-$HERE}. The installation's own unit provides the server: before switching, remove the drop-in or move it aside (mv -- '$file' '$file.disabled'), run systemctl --user daemon-reload, then rerun this installer.$hint The installer never edits or removes such a drop-in (it moves those of $UNIT to pair mode only after a confirmation); $(dropin_refusal_state)"
   done
 }
 

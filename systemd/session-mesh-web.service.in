@@ -12,6 +12,10 @@ Environment="MESH_PORT=@PORT@"
 # Optional settings of mesh-web that the installer does not write (MESH_WHISPER_* for dictation,
 # MESH_NODE): one KEY=value per line. Not MESH_PORT, which would split mesh-web from server.py.
 EnvironmentFile=-%h/.config/session-mesh/web.env
+# The variables of a mesh session, which the user manager may have imported from a shell opened
+# in one: never the web server's. (MESH_LAUNCH_SETTINGS, MESH_ALLOW_NON_LOOPBACK and
+# MESH_TRUST_PROXY configure it and may come from web.env: systemd applies UnsetEnvironment= last.)
+UnsetEnvironment=DECK_SESSION DECK_SESSION_TOKEN DECK_HOST DECK_PORT MESH_SESSION MESH_SESSION_TOKEN
 @ENV_OPAM_SWITCH@
 # Every file of session-mesh belongs to its account alone.
 UMask=0077

@@ -31,9 +31,11 @@ source "$HERE/scripts/install-linux-dropins.sh"
 # naming MESH_PORT in another form gives the value "unreadable", refused below
 # rather than silently replaced by 7690. `EnvironmentFile=` is not read: its file may set
 # MESH_PORT and would override every `Environment=` line, so it gives the value "envfile",
-# refused below.
+# refused below. The installer's own optional web.env line in the unit (which must not set
+# MESH_PORT: docs/operations.md) is not such a line.
 # MESH_PORT itself, not a variable whose name ends with it (FOO_MESH_PORT).
 NAMES_MESH_PORT='(^|[^A-Za-z0-9_])MESH_PORT'
+OWN_ENVIRONMENT_FILE='EnvironmentFile=-%h/.config/session-mesh/web.env'
 installed_port() {
   local file line value found=
   [[ -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] || return 0
@@ -41,7 +43,9 @@ installed_port() {
     [[ -f $file ]] || continue
     while IFS= read -r line || [[ -n $line ]]; do
       [[ $line =~ ^[[:space:]]*[#\;] ]] && continue
-      if [[ $line =~ ^[[:space:]]*EnvironmentFile[[:space:]]*= ]]; then
+      if [[ $file == "$UNIT_DIR/$UNIT" && $line == "$OWN_ENVIRONMENT_FILE" ]]; then
+        continue
+      elif [[ $line =~ ^[[:space:]]*EnvironmentFile[[:space:]]*= ]]; then
         found="envfile"$'\n'"$file"
       elif [[ $found == envfile$'\n'* ]]; then
         continue
@@ -341,6 +345,7 @@ board_warning() {
 
 # The drop-ins of session-mesh.service, shown, then a yes or --migrate-dropins (or a refusal).
 confirm_web_dropins
+dropin_check_writable
 
 step "systemd user service"
 mkdir -p "$UNIT_DIR"
@@ -355,7 +360,7 @@ if ((CREATE_PTY || REWRITE_PTY)); then
 fi
 board_warning
 if [[ -n $MESH_RELEASE_TAG ]]; then release_activate "$MESH_RELEASE_TAG"; else source_remove_current; fi
-dropin_apply
+dropin_apply_or_restore
 systemctl --user daemon-reload
 pair_enable_units
 # ptyhost is only started, never restarted: restarting it would end the mesh sessions.
