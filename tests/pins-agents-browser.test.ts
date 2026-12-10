@@ -1067,12 +1067,17 @@ test('stale pin reconciliation is bounded, releases the queue, and recovers on a
   await page.evaluate(() => syncPins());
   const pin = {agent: 'pi', id: '8d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22', label: 'Bounded reconcile'};
   let posts = 0, gets = 0;
-  await page.route('**/api/pins', async route => {
-    if (route.request().method() === 'POST') posts++;
-    else gets++;
-    const response = await route.fetch();
-    await page.evaluate(() => { pinsRequestGeneration++; });
-    await route.fulfill({response});
+  const routeHandlers: Promise<void>[] = [];
+  await page.route('**/api/pins', route => {
+    const handler = (async () => {
+      if (route.request().method() === 'POST') posts++;
+      else gets++;
+      const response = await route.fetch();
+      await page.evaluate(() => { pinsRequestGeneration++; });
+      await route.fulfill({response});
+    })();
+    routeHandlers.push(handler);
+    return handler;
   });
   await page.evaluate(row => queuePinAction(() => requestPinsAndReconcile({op: 'pin', pin: row})), pin);
   assert.equal(posts, 1, 'the mutation is never blindly replayed');
@@ -1081,6 +1086,7 @@ test('stale pin reconciliation is bounded, releases the queue, and recovers on a
   await page.evaluate(() => queuePinAction(async () => { document.body.dataset.pinQueueReleased = 'yes'; }));
   assert.equal(await page.locator('body').getAttribute('data-pin-queue-released'), 'yes', 'the pin queue can process later actions');
   await page.unroute('**/api/pins');
+  await Promise.all(routeHandlers);
   await page.evaluate(() => syncPins());
   assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
     [{...pin, scope: 'shared'}], 'a normal later read recovers the server-accepted pin');
