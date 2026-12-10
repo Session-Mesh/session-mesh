@@ -8,7 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {selectHistoricalReleases, type Release, type ReleaseAsset, type SelectedRelease} from './historical-release-selection.ts';
 
 const repository = 'Session-Mesh/session-mesh';
-const curl = ['--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--retry', '3'];
+const curl = ['--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--retry', '3'];
 const maxAssetSize = 200_000_000;
 const releaseChecksumAttempts = 19;
 const releaseChecksumDelaySeconds = 20;
