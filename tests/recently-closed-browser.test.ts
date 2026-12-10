@@ -14,6 +14,7 @@ declare function setTab(tab: string): void;
 declare function pollHistory(): void;
 declare let histLoadedAt: number;
 declare let histLoading: Promise<unknown> | null;
+declare const inventoryPoller: {stop(): void};
 
 const SID = '01900000-0000-0000-0000-000000000123';
 
@@ -95,12 +96,13 @@ describe('recently closed', {skip}, () => {
     const page = await mesh.page();
     await mesh.signInContext(page.context());
     let unchangedNext = false;
+    let unchangedPayload = {gen: 1, names_gen: 'names-1', unchanged: true, names_unchanged: true,
+      indexing: false, skipped: 0, degraded: false};
     let unchangedReply: (() => void) | undefined;
     await page.route('**/api/history*', async route => {
       if (unchangedNext) {
         unchangedNext = false;
-        await route.fulfill({json: {gen: 1, names_gen: 'names-1', unchanged: true, names_unchanged: true,
-          indexing: false, skipped: 0, degraded: false}});
+        await route.fulfill({json: unchangedPayload});
         unchangedReply?.();
         return;
       }
@@ -114,6 +116,7 @@ describe('recently closed', {skip}, () => {
     const row = page.locator('#hlist .hitem').filter({hasText: 'Stable history row'});
     await row.waitFor();
     await page.waitForFunction(() => histLoading === null);
+    await page.evaluate(() => inventoryPoller.stop());
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.evaluate(() => {
       const list = document.querySelector('#hlist')!;
@@ -128,11 +131,25 @@ describe('recently closed', {skip}, () => {
         return render(...args);
       };
     });
-    const response = new Promise<void>(resolve => { unchangedReply = resolve; });
-    unchangedNext = true;
-    await page.evaluate(() => { histLoadedAt = 0; pollHistory(); });
-    await response;
-    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const pollWith = async (payload: typeof unchangedPayload) => {
+      unchangedPayload = payload;
+      const response = new Promise<void>(resolve => { unchangedReply = resolve; });
+      unchangedNext = true;
+      await page.evaluate(() => { histLoadedAt = 0; pollHistory(); });
+      await response;
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
+    await pollWith({...unchangedPayload, indexing: true, skipped: 3, degraded: true});
+    assert.ok((await page.locator('#hlist .meta').first().innerText()).includes(ui('history.indexing')));
+    assert.equal(await page.locator('#hlist .hist-note').innerText(), ui('history.degraded'));
+    assert.ok(await page.evaluate(() => (window as any).__historyListMutations) > 0);
+    assert.equal(await page.evaluate(() => (window as any).__historyRenderCalls), 1);
+
+    await page.evaluate(() => {
+      (window as any).__historyListMutations = 0;
+      (window as any).__historyRenderCalls = 0;
+    });
+    await pollWith({...unchangedPayload});
     assert.equal(await page.evaluate(() => (window as any).__historyListMutations), 0);
     assert.equal(await page.evaluate(() => (window as any).__historyRenderCalls), 0);
     assert.equal(await row.count(), 1);
