@@ -147,8 +147,20 @@ mac_activate() {
 
 # Release install: the web job's plist before it is replaced, for mac_start_failed (the plist of
 # a git checkout's install when no release was installed yet).
-WEB_PLIST_BEFORE='' FRONT_PLIST_BEFORE=''
+WEB_PLIST_BEFORE='' FRONT_PLIST_BEFORE='' SOURCE_WEB_PLIST_BACKUP=''
+SOURCE_WEB_WAS_LOADED=0 SOURCE_WEB_WAS_RUNNING=0
 mac_save_web_plist() {
+  if [[ -z $MESH_RELEASE_TAG && -z $RUN_ROOT && $FORM == daemon && $NO_PYTHON == 1 ]] \
+      && [[ -f $WEB_PLIST && ! -L $WEB_PLIST ]]; then
+    SOURCE_WEB_WAS_LOADED=0 SOURCE_WEB_WAS_RUNNING=0
+    if job_loaded system "$WEB_LABEL"; then
+      SOURCE_WEB_WAS_LOADED=1
+      [[ $(job_state system "$WEB_LABEL") != running ]] || SOURCE_WEB_WAS_RUNNING=1
+    fi
+    SOURCE_WEB_PLIST_BACKUP=$(mktemp "$LOG_DIR/.web-plist-before.XXXXXXXX") || return 1
+    cat -- "$WEB_PLIST" > "$SOURCE_WEB_PLIST_BACKUP" || { rm -f -- "$SOURCE_WEB_PLIST_BACKUP"; SOURCE_WEB_PLIST_BACKUP=''; return 1; }
+    return 0
+  fi
   [[ -n $MESH_RELEASE_TAG ]] || return 0
   if [[ -f $WEB_PLIST && ! -L $WEB_PLIST ]]; then
     WEB_PLIST_BEFORE=$(cat -- "$WEB_PLIST") || WEB_PLIST_BEFORE=''
@@ -173,6 +185,19 @@ mac_restore_web_plist() {
 # it replaced, or the web job of a git checkout (its plist restored).
 mac_start_failed() {
   local before=$OLD_TAG
+  if [[ -z $MESH_RELEASE_TAG && -z $RUN_ROOT && -n $SOURCE_WEB_PLIST_BACKUP ]]; then
+    warn "the web server does not answer with this source install: restoring the previous web daemon"
+    mac_undo_pty_start
+    boot_out "$WEB_LABEL"
+    privileged "$SUDO_INSTALL" -m 644 -o root -g wheel "$SOURCE_WEB_PLIST_BACKUP" "$WEB_PLIST" \
+      || refuse "the source web server did not answer on 127.0.0.1:$PORT, and $WEB_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+    rm -f -- "$SOURCE_WEB_PLIST_BACKUP"
+    if ((SOURCE_WEB_WAS_LOADED && SOURCE_WEB_WAS_RUNNING)); then
+      launchctl_in system bootstrap system "$WEB_PLIST" \
+        || refuse "the source web server did not answer on 127.0.0.1:$PORT, and the previous web daemon could not be loaded$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+    fi
+    refuse "the source web server did not answer on 127.0.0.1:$PORT; the previous web daemon was restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+  fi
   [[ -n $MESH_RELEASE_TAG ]] || no_go_back
   if [[ -n $OLD_TAG ]]; then
     [[ $OLD_TAG != "$MESH_RELEASE_TAG" ]] || no_go_back
@@ -235,6 +260,7 @@ pty_host_pid() { return 1; }
 
 # After the web server answers: what happened to a PTY host that kept running, then the pruning.
 mac_after_start() {
+  [[ -z $SOURCE_WEB_PLIST_BACKUP ]] || { rm -f -- "$SOURCE_WEB_PLIST_BACKUP"; SOURCE_WEB_PLIST_BACKUP=''; }
   if [[ $PTY_ACTION == keep ]] && ((PRESERVED_PTY == 0)); then
     if [[ -n $MESH_RELEASE_TAG ]]; then
       pty_host_report "$OLD_TAG" "$MESH_RELEASE_TAG" "$(mac_pty_restart_command)"
