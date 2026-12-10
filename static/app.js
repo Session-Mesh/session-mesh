@@ -5043,6 +5043,9 @@ function clearConfirmedUnpin(pin) {
     writeDevicePin(local);
   }
 }
+function clearConfirmedUnpinSafely(pin) {
+  try { clearConfirmedUnpin(pin); } catch {}
+}
 function notifyPinMutation(body, confirmed, attempt) {
   const pin = body.pin ?? body;
   try { localStorage.setItem(pinsRevisionKey(), JSON.stringify({token: crypto.getRandomValues(new Uint32Array(4)).join("-"),
@@ -5102,10 +5105,17 @@ function writeDevicePin(pin, remove = false) {
   localStorage.setItem(pinsKey(), JSON.stringify(next));
 }
 function pinFeedback(force = true) {
+  const focusedScope = document.activeElement?.closest?.("[data-pin-scope-agent]");
+  const focusAgent = focusedScope?.dataset.pinScopeAgent, focusId = focusedScope?.dataset.pinScopeId;
   renderList(force);
   renderHistList();
   if (exploring) renderExplorer(true);
   for (const pane of panes) if (pane.hist?.d) pane.renderHist();
+  if (focusAgent && focusId) {
+    const replacement = [...document.querySelectorAll("#list [data-pin-scope-agent]")]
+      .find(button => button.dataset.pinScopeAgent === focusAgent && button.dataset.pinScopeId === focusId);
+    replacement?.focus({preventScroll: true});
+  }
 }
 let pinQueue = Promise.resolve(), pendingPinsRefresh = null, pinsSyncTimer = null;
 const pinsMutationsInFlight = new Map();
@@ -5173,17 +5183,20 @@ async function requestPins(body, unshareAttempt) {
     }
     if (body) {
       const pin = body.pin ?? body;
-      if (body.op === "unpin") confirmUnpin(pin, unshareAttempt);
-      else if (body.op === "pin" || body.op === "rename") clearConfirmedUnpin(pin);
+      try {
+        if (body.op === "unpin") confirmUnpin(pin, unshareAttempt);
+        else if (body.op === "pin" || body.op === "rename") clearConfirmedUnpin(pin);
+      } catch {}
       notifyPinMutation(body, true, unshareAttempt);
       notified = true;
     }
     const next = pins.map(p => ({...p, scope: "shared"}));
-    for (const pin of next) clearConfirmedUnpin(pin);
     const becameKnown = !sharedPinsKnown;
-    sharedPinsKnown = true;
     const changed = JSON.stringify(sharedPins) !== JSON.stringify(next);
-    if (changed) sharedPins = next;
+    // The response is authoritative even when cleaning a local tombstone fails.
+    sharedPins = next;
+    sharedPinsKnown = true;
+    for (const pin of next) clearConfirmedUnpinSafely(pin);
     if (changed || becameKnown) {
       pinFeedback(Boolean(body));
     }
@@ -5207,7 +5220,10 @@ async function requestPins(body, unshareAttempt) {
 }
 async function requestPinsAndReconcile(body, unshareAttempt) {
   let result = await requestPins(body, unshareAttempt);
+  let staleReads = 0;
   while (result === "stale") {
+    if (staleReads >= 3) throw new Error("unavailable");
+    staleReads++;
     const pin = body?.pin ?? body;
     const staged = body?.op === "unpin" && unshareAttempt !== undefined
       ? storedDevicePins().find(p => samePin(p, pin)) : null;
@@ -5258,8 +5274,16 @@ function setPinScope(agent, id, scope) {
   if (!persistsInBrowser()) return;
   const pin = findPin(agent, id);
   if (!pin || pin.scope === scope) return;
+  if (scope === "shared") {
+    const local = storedDevicePins().find(p => samePin(p, pin));
+    if (local && local._generation === undefined) writeDevicePin(local);
+  }
   const deviceGeneration = scope === "shared" ? storedDevicePins().find(p => samePin(p, pin))?._generation : undefined;
-  const sameDevicePin = () => storedDevicePins().find(p => samePin(p, pin))?._generation === deviceGeneration;
+  const sameDevicePin = () => {
+    const local = storedDevicePins().find(p => samePin(p, pin));
+    return Boolean(local && deviceGeneration !== undefined && local._generation === deviceGeneration
+      && local.label === pin.label && local.guessed === pin.guessed);
+  };
   const stillSelected = () => {
     const current = findPin(agent, id);
     return current?.scope === pin.scope && current.label === pin.label && current.guessed === pin.guessed;
@@ -5270,7 +5294,7 @@ function setPinScope(agent, id, scope) {
       await unsharePin(pin, true);
     } else {
       await requestPinsAndReconcile(sharedPinBody(pin));
-      if (sharedPins.some(p => samePin(p, pin)) && stillSelected() && sameDevicePin()) writeDevicePin(pin, true);
+      if (sharedPins.some(p => samePin(p, pin)) && sameDevicePin()) writeDevicePin(pin, true);
       pinFeedback();
     }
   });
