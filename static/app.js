@@ -2564,7 +2564,6 @@ class Pane {
       // Horizontal edge navigation does not become terminal wheel input.
       if (narrow() && (x0 < 40 || x0 > innerWidth - 40)
           && Math.abs(p.clientX - x0) >= 2 * Math.abs(p.clientY - y0)) {
-        lastY = null;
         return;
       }
       e.preventDefault();
@@ -7402,7 +7401,7 @@ function closeMobileSessions(restoreFocus = true) {
 }
 
 function revealMobileSessions() {
-  $("#btn-sessions").click();
+  if (projecting) $("#btn-sessions").click();
 }
 
 function openMobileSessions() {
