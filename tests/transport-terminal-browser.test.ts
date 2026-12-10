@@ -32,8 +32,9 @@ const LAYOUTS = [
 // The page's entry, in place of static/local-entry.js: one live session whose host takes raw input.
 const ENTRY = `
 const json = (value) => new Response(JSON.stringify(value), {headers: {'Content-Type': 'application/json'}});
+globalThis.listingOverride = null;
 const routes = {
-  '/api/sessions': () => json({mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234, pty_capabilities: [],
+  '/api/sessions': () => json(globalThis.listingOverride ?? {mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234, pty_capabilities: [],
     cwd: '/tmp/zqtermsess', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000, management: {state: 'observed', sessions: []}}),
   '/api/dirs': () => json([]),
   '/api/history': () => json({sessions: [], full: true, gen: 't'}),
@@ -46,7 +47,8 @@ globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? 
 
 declare const testTransport: ReturnType<typeof createTestTransport>;
 declare const startOutcome: Promise<string>;
-declare global { var outputOnlyTest: boolean | undefined; }
+declare const started: Promise<{refresh(): Promise<unknown>}>;
+declare global { var outputOnlyTest: boolean | undefined; var listingOverride: unknown; }
 declare const active: {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}};
   refit(): void; sendSize(force?: boolean): void; takeSize(): boolean; redraw(): void;
   conn?: {terminal?: {state: string}}} | null;
@@ -224,6 +226,20 @@ describe('a terminal through a transport adapter', {skip}, () => {
         await page.keyboard.type('still-read-only');
         await page.waitForTimeout(100);
         assert.deepEqual(await page.evaluate(() => testTransport.terminals.map(terminal => terminal.sent)), [[], []]);
+
+        // A stale row cannot keep an explicitly revoked incarnation alive. Closing its pane
+        // detaches the channel, so later listing polls cannot reconnect it.
+        await page.evaluate(() => {
+          globalThis.listingOverride = {mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234,
+            pty_capabilities: [], cwd: '/tmp/zqtermsess', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000,
+          management: {state: 'observed', sessions: []}, transport_session_listing: {version: 1,
+            coverage: {kind: 'scoped', scope: 'project-a'}, revoked: [{name: 'zqtermsess', created: 1234}]}};
+          return started.then(control => control.refresh());
+        });
+        await page.waitForFunction(() => testTransport.terminals[1]!.state === 'closed');
+        assert.equal(await page.evaluate(() => active?.conn ?? null), null, 'the revoked pane detached');
+        await page.waitForTimeout(1_200);
+        assert.equal(await page.evaluate(() => testTransport.terminals.length), 2, 'revocation never opens a retry channel');
         assert.deepEqual(errors, []);
       } finally {
         await context.close();

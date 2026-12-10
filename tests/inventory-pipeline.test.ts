@@ -198,7 +198,7 @@ describe('inventory pipeline', () => {
     assert.ok(oldTarget && context.paneTargets.valid(oldTarget));
 
     let cleared = 0;
-    context.panes = [{id: 't1', clear: () => {cleared++;}, header: () => {}}];
+    context.panes = [{id: 't1', conn: {name: 'shell', created: 10}, clear: () => {cleared++;}, header: () => {}}];
     value = {...snapshot(11), mesh: [], transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'project-a'}}};
     await context.refresh();
     assert.deepEqual(context.data.mesh, []);
@@ -206,7 +206,7 @@ describe('inventory pipeline', () => {
       visible: [], ended: [], leftScope: [{name: 'shell', created: 10}], revoked: [],
     });
     assert.equal(context.paneTargets.valid(oldTarget), false, 'a pane grant for the omitted incarnation is retired');
-    assert.equal(cleared, 1, 'a pane outside the new scope is hidden');
+    assert.equal(cleared, 0, 'a scoped omission keeps an already-open pane attached');
     context.inventoryPoller.stop();
   });
 
@@ -217,12 +217,15 @@ describe('inventory pipeline', () => {
     const value = {...snapshot(20), mesh: [{...snapshot(20).mesh[0], id: 't-revoked', ...revoked}],
       transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'project-a'}, revoked: [revoked]}};
     context.requestLocal = async () => ({status: 200, ok: true, json: async () => value});
+    let cleared = 0;
+    context.panes = [{id: 'arbitrary-pane-id', conn: {name: revoked.name, created: revoked.created}, clear: () => {cleared++;}, header: () => {}}];
     await context.startInventory(context.meshContext);
     assert.deepEqual(context.data.mesh, [], 'a stale row included beside its revocation is never visible');
     assert.deepEqual(JSON.parse(JSON.stringify(context.lastListing.session_listing_reconciliation)), {
       visible: [], ended: [], leftScope: [], revoked: [revoked],
     });
     assert.deepEqual(context.paneTargets.identity('t-revoked'), null);
+    assert.equal(cleared, 1, 'an explicit revocation closes the matching pane even when its row is stale');
     context.inventoryPoller.stop();
   });
 
