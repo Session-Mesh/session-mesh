@@ -224,6 +224,39 @@ describe('install.sh on macOS: boot-time daemons (--at-boot)', () => {
 });
 
 describe('install.sh on macOS: rerunning --at-boot', () => {
+  test('a successful source migration keeps the native mesh-web daemon without Python fallback', terminal, () => {
+    const fx = fixture();
+    assert.equal(atBoot(fx).status, 0);
+    const web = daemonFile(fx, WEB);
+    const oldPlist = fs.readFileSync(web, 'utf8')
+      .replace(`${fx.switchBin}/mesh-web`, '/usr/bin/python3')
+      .replace(`${fx.checkout}/static`, `${fx.checkout}/server.py`);
+    fs.writeFileSync(web, oldPlist);
+    const run = atBoot(fx);
+    assert.equal(run.status, 0, run.output);
+    assert.deepEqual(readJob(web).ProgramArguments, [path.join(fx.switchBin, 'mesh-web'), path.join(fx.checkout, 'static')]);
+    assert.doesNotMatch(run.calls, /python3/);
+    assert.ok(loaded(fx, 'system', WEB) && loaded(fx, 'system', PTY));
+  });
+
+  test('a failed source migration restores the exact previous web plist and running state, and keeps the PTY daemon', terminal, () => {
+    const fx = fixture({fakes: {...FAKES, curl: 'grep -q "mesh-web" "$FAKE_WEB_PLIST" && exit 7; exit 0'}});
+    assert.equal(atBoot(fx).status, 0);
+    const web = daemonFile(fx, WEB);
+    const oldPlist = fs.readFileSync(web, 'utf8')
+      .replace(`${fx.switchBin}/mesh-web`, '/usr/bin/python3')
+      .replace(`${fx.checkout}/static`, `${fx.checkout}/server.py`);
+    assert.notEqual(oldPlist, fs.readFileSync(web, 'utf8'));
+    fs.writeFileSync(web, oldPlist);
+    const run = atBoot(fx, {FAKE_WEB_PLIST: web});
+    assert.equal(run.status, 1, run.output);
+    assert.equal(fs.readFileSync(web, 'utf8'), oldPlist);
+    assert.ok(loaded(fx, 'system', WEB), 'previous web daemon is loaded again');
+    assert.ok(loaded(fx, 'system', PTY), 'the PTY daemon stays loaded');
+    assert.match(fs.readFileSync(stateFile(fx, 'system', WEB), 'utf8'), /^running\n$/);
+    assert.doesNotMatch(run.calls, /python3 .*install|python .*install/);
+  });
+
   test('a new LANG rewrites the running PTY daemon\'s plist with sudo, never unloads it, and says how to apply it',
     terminal, () => {
       const fx = fixture();
