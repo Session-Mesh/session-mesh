@@ -19,6 +19,28 @@ const PTY = 'session-mesh-pty.service';
 // FAKE_FRONT_DOWN=1: the web port does not answer while the front unit runs; FAKE_WEB_DOWN=1: it never answers.
 const FRONT_DOWN_CURL = `[[ -n \${FAKE_WEB_DOWN:-} && $* == *127.0.0.1* ]] && exit 7\n[[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* && -f $FAKE_STATE/${FRONT} ]] && exit 7\n${CURL}`;
 const systemdQuote = (value: string) => `$'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
+const legacyBackendUnit = (root = '/x', python = '/x/bin/mesh-python', port = '7690') => `[Unit]
+Description=session-mesh web backend (server.py behind mesh-web, pair mode)
+Wants=session-mesh-pty.service
+# Ordered after the standalone web server, which it conflicts with: a stop job runs before a start
+# job only between ordered units, so the standalone server.py has released the session-request
+# store before this one starts, and the other way round.
+After=network.target session-mesh-pty.service session-mesh.service
+Conflicts=session-mesh.service
+# Stopped and restarted with mesh-web. Restarted with the PTY host too: its RuntimeDirectory= is
+# removed on stop, and with it this server's socket web-<port>.sock.
+PartOf=session-mesh-web.service session-mesh-pty.service
+
+[Service]
+ExecStart=:"${python}" "${root}/server.py"
+Environment="MESH_PORT=${port}"
+Environment="MESH_FRONT=1"
+Environment="MESH_FRONT_OWNS_STATE=1"
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+`;
 
 const isRunning = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.state, name));
 const present = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.units, name));
@@ -203,7 +225,7 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     const {fx} = installedPair();
     enable(fx);
     // session-mesh-backend.service as an earlier installer wrote it, running behind mesh-web
-    fs.writeFileSync(path.join(fx.units, BACKEND), '[Service]\nExecStart=:"/x/bin/mesh-python" "/x/app/server.py"\n');
+    fs.writeFileSync(path.join(fx.units, BACKEND), legacyBackendUnit('/x/app', '/x/bin/mesh-python'));
     running(fx, BACKEND);
     const rerun = run(fx, installed(fx));
     assert.equal(rerun.status, 0, rerun.output);
@@ -326,7 +348,7 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     const legacyTemplate = path.join(fx.share, 'releases/v1.0.0/app/systemd/session-mesh-backend.service.in');
     fs.mkdirSync(path.dirname(legacyTemplate), {recursive: true});
     fs.writeFileSync(legacyTemplate, '[Service]\nExecStart=legacy server.py pair backend\n');
-    fs.writeFileSync(path.join(fx.units, BACKEND), '[Service]\nExecStart=legacy server.py pair backend\n');
+    fs.writeFileSync(path.join(fx.units, BACKEND), legacyBackendUnit('/x/app', '/x/bin/mesh-python'));
     running(fx, BACKEND);
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
@@ -414,6 +436,20 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.match(done.stderr, /session-mesh-backend\.service is not the unit this installer writes/);
     assert.deepEqual(changes(done.calls), []);
     assert.ok(present(fx, BACKEND) && isRunning(fx, FRONT));
+  });
+
+  test('a custom regular backend unit without drop-ins is refused before any mutation', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    const backend = path.join(fx.units, BACKEND);
+    const custom = '[Unit]\nDescription=personal service\n[Service]\nExecStart=/custom/backend\n';
+    fs.writeFileSync(backend, custom);
+    const done = run(fx, installed(fx));
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /session-mesh-backend\.service is not the legacy backend unit this installer writes/);
+    assert.deepEqual(changes(done.calls), []);
+    assert.equal(fs.readFileSync(backend, 'utf8'), custom);
+    assert.ok(isRunning(fx, FRONT));
   });
 
   test('a legacy backend unit symlink is refused before removal', () => {

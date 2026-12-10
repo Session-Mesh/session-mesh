@@ -75,12 +75,68 @@ pair_status() {
 # mesh-web's unit must be the installer's own: a regular file, no drop-in. The backend unit of an
 # earlier pair is removed whatever it holds.
 check_pair_units() {
-  local name
+  local name expected actual exec port opam root python line count saved_root saved_python saved_port saved_opam
   for name in "$BACKEND_UNIT" "$FRONT_UNIT"; do
     [[ -e $UNIT_DIR/$name || -L $UNIT_DIR/$name ]] || continue
     observe_unit "$name" "$name"
     [[ -f $UNIT_DIR/$name && ! -L $UNIT_DIR/$name && $fragment == "$UNIT_DIR/$name" && -z $dropins && ! -e $UNIT_DIR/$name.d ]] \
       || refuse "$UNIT_DIR/$name is not the unit this installer writes (its own regular file, no drop-in): the installer does not change it; remove it or its drop-in, run systemctl --user daemon-reload, then rerun. Nothing was changed"
+    if [[ $name == "$BACKEND_UNIT" ]]; then
+      # This unit is no longer written. A regular file alone does not establish ownership: only
+      # remove the complete historical definition, allowing its rendered paths, port and optional
+      # opam switch to vary. Anything else may be a user's service.
+      exec=$(single_exec "$UNIT_DIR/$name") || refuse "$UNIT_DIR/$name is not the legacy backend unit this installer writes; it was left unchanged"
+      [[ $exec =~ ^:\"([^\"]+)\"\ \"([^\"]+)/server\.py\"$ ]] \
+        || refuse "$UNIT_DIR/$name is not the legacy backend unit this installer writes; it was left unchanged"
+      python=${BASH_REMATCH[1]} root=${BASH_REMATCH[2]}
+      port='' opam='' count=0
+      while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line =~ ^Environment=\"MESH_PORT=([0-9]+)\"$ ]]; then port=${BASH_REMATCH[1]}; count=$((count + 1)); fi
+        if [[ $line =~ ^Environment=\"MESH_OPAM_SWITCH=([^\"]+)\"$ ]]; then opam=${BASH_REMATCH[1]}; fi
+      done < "$UNIT_DIR/$name"
+      [[ $count == 1 ]] || refuse "$UNIT_DIR/$name is not the legacy backend unit this installer writes; it was left unchanged"
+      saved_root=${APP_ROOT:-} saved_python=${PYTHON:-} saved_port=${PORT:-} saved_opam=${OPAM_SWITCH:-}
+      APP_ROOT=$root PYTHON=$python PORT=$port OPAM_SWITCH=$opam
+      expected=''
+      while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line == '@ENV_OPAM_SWITCH@' ]]; then
+          [[ -z $OPAM_SWITCH ]] || expected+="Environment=\"MESH_OPAM_SWITCH=$(systemd_quote "$OPAM_SWITCH")\""$'\n'
+        else
+          line=${line//@ROOT@/$(systemd_quote "$APP_ROOT")}
+          line=${line//@PYTHON@/$(systemd_quote "$PYTHON")}
+          line=${line//@PORT@/$(systemd_quote "$PORT")}
+          expected+="$line"$'\n'
+        fi
+      done <<'LEGACY_BACKEND_TEMPLATE'
+[Unit]
+Description=session-mesh web backend (server.py behind mesh-web, pair mode)
+Wants=session-mesh-pty.service
+# Ordered after the standalone web server, which it conflicts with: a stop job runs before a start
+# job only between ordered units, so the standalone server.py has released the session-request
+# store before this one starts, and the other way round.
+After=network.target session-mesh-pty.service session-mesh.service
+Conflicts=session-mesh.service
+# Stopped and restarted with mesh-web. Restarted with the PTY host too: its RuntimeDirectory= is
+# removed on stop, and with it this server's socket web-<port>.sock.
+PartOf=session-mesh-web.service session-mesh-pty.service
+
+[Service]
+ExecStart=:"@PYTHON@" "@ROOT@/server.py"
+Environment="MESH_PORT=@PORT@"
+Environment="MESH_FRONT=1"
+Environment="MESH_FRONT_OWNS_STATE=1"
+@ENV_OPAM_SWITCH@
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+LEGACY_BACKEND_TEMPLATE
+      expected=${expected%$'\n'}
+      actual=$(cat "$UNIT_DIR/$name")
+      APP_ROOT=$saved_root PYTHON=$saved_python PORT=$saved_port OPAM_SWITCH=$saved_opam
+      [[ $actual == "$expected" ]] \
+        || refuse "$UNIT_DIR/$name is not the legacy backend unit this installer writes; it was left unchanged"
+    fi
   done
 }
 
