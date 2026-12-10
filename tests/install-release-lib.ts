@@ -115,7 +115,11 @@ const SYSTEMCTL = `units=$HOME/.config/systemd/user
 manager_value() {
   local name=$1 value=$2
   if [[ \${FAKE_MANAGER_QUOTED:-} == "$name" ]]; then
-    printf "%s=\\$'%s'\\n" "$name" "$value"
+    if [[ -n \${FAKE_MANAGER_QUOTED_VALUE:-} ]]; then
+      printf '%s=%s\\n' "$name" "$FAKE_MANAGER_QUOTED_VALUE"
+    else
+      printf "%s=\\$'%s'\\n" "$name" "$value"
+    fi
   else
     printf '%s=%s\\n' "$name" "$value"
   fi

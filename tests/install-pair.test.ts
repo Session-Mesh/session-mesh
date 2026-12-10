@@ -18,6 +18,7 @@ const FRONT = 'session-mesh-web.service';
 const PTY = 'session-mesh-pty.service';
 // FAKE_FRONT_DOWN=1: the web port does not answer while the front unit runs; FAKE_WEB_DOWN=1: it never answers.
 const FRONT_DOWN_CURL = `[[ -n \${FAKE_WEB_DOWN:-} && $* == *127.0.0.1* ]] && exit 7\n[[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* && -f $FAKE_STATE/${FRONT} ]] && exit 7\n${CURL}`;
+const systemdQuote = (value: string) => `$'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
 
 const isRunning = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.state, name));
 const present = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.units, name));
@@ -129,6 +130,26 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
       assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND));
     });
   }
+
+  test('quoted manager runtime escapes stay literal and decode backslashes and apostrophes', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const marker = path.join(fx.root, 'manager-value-was-evaluated');
+    const shellShaped = `$(touch ${marker})`;
+    const managerRuntime = path.join(fx.root, `manager runtime ' \\ ${shellShaped}`);
+    const socket = `${managerRuntime}/session-mesh/web-7690.sock`;
+    const first = run(fx, downloaded(fx, 'v1.0.0'), [], {
+      MESH_RUNTIME_DIR: path.join(fx.root, 'shell-runtime'),
+      FAKE_MANAGER_RUNTIME: managerRuntime,
+      FAKE_MANAGER_QUOTED: 'MESH_RUNTIME_DIR',
+      FAKE_MANAGER_QUOTED_VALUE: systemdQuote(managerRuntime),
+      FAKE_EXPECT_SOCKET: socket,
+    });
+    assert.equal(first.status, 0, first.output);
+    assert.ok(first.calls.includes(`--unix-socket ${socket} http://localhost/`), first.calls);
+    assert.equal(fs.existsSync(marker), false, 'shell-shaped text from the manager stays literal');
+    assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND));
+  });
 
   test('a first install whose backend never answers falls back without starting the front', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
