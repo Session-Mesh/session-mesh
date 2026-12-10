@@ -8961,12 +8961,14 @@ const LINE_HOLD_MS = 5000;
 async function heldLineTarget(pane, pending) {
   const id = pane.id, view = pane.actionView;
   const connection = pane.conn, name = connection?.name, created = connection?.created;
+  const knownName = typeof name === "string" && !!name;
+  const knownCreated = typeof created === "number" && Number.isFinite(created);
   const bound = () => !!pane.conn?.terminal?.isBound(pane.conn.name, pane.conn.created);
   const hold = MeshPaneActions.holdLineForTarget({
     capture: () => { observePaneActions(pane); return bound() ? paneTargets.capture(pane) : null; },
     waiting: () => !inventoryLoaded || !!pane.provisional || !bound(),
     same: () => active === pane && pane.id === id && pane.actionView === view
-      && pane.conn?.name === name && pane.conn?.created === created,
+      && (!knownName || pane.conn?.name === name) && (!knownCreated || pane.conn?.created === created),
     listed: () => refresh(),
     timers: window, limitMs: LINE_HOLD_MS, pauseMs: 250,
   });

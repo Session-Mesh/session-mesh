@@ -17,11 +17,12 @@ assert.ok(start >= 0 && end > start, 'heldLineTarget remains extractable from ap
 const heldLineTargetSource = `${source.slice(start, end + 2)}\nheldLineTarget`;
 
 type Probe = {id: string; actionView: string; provisional: boolean;
-  conn: {name: string; created: number; terminal: {isBound(name: string, created: number): boolean}}};
+  conn: {name: string | undefined; created: number | undefined; terminal: {isBound(name: string | undefined, created: number | undefined): boolean}}};
 
-async function targetAfterReplacement(initialCreated: number, replacementCreated: number): Promise<number | null> {
+async function targetAfterReplacement(initialName: string | undefined, initialCreated: number | undefined,
+  replacementName: string | undefined, replacementCreated: number | undefined): Promise<string | null> {
   const pane: Probe = {id: 'alpha', actionView: 'terminal', provisional: true,
-    conn: {name: 'alpha', created: initialCreated, terminal: {isBound: () => false}}};
+    conn: {name: initialName, created: initialCreated, terminal: {isBound: () => false}}};
   const pending = {operation: null, done: false, hold: null as {cancel(): boolean} | null};
   const context = {
     MeshPaneActions: {holdLineForTarget},
@@ -40,14 +41,16 @@ async function targetAfterReplacement(initialCreated: number, replacementCreated
   const getTarget = runInNewContext(heldLineTargetSource, context) as (pane: Probe, pending: typeof pending) => Promise<unknown>;
   const result = getTarget(pane, pending);
   // Match a new connection object while the name-based listing is pending.
-  pane.conn = {name: 'alpha', created: replacementCreated, terminal: {isBound: () => true}};
+  pane.conn = {name: replacementName, created: replacementCreated, terminal: {isBound: () => true}};
   pane.provisional = false;
   const target = await result;
   return target && typeof target === 'object' && 'created' in target
-    ? (target as {created: number}).created : null;
+    ? `${(target as {name: string}).name}/${(target as {created: number}).created}` : null;
 }
 
-test('app held line permits same-incarnation reconnect and refuses a replacement incarnation', async () => {
-  assert.equal(await targetAfterReplacement(1, 1), 1, 'a reconnect to alpha/1 keeps its typed line');
-  assert.equal(await targetAfterReplacement(1, 2), null, 'a line typed in alpha/1 is not captured for alpha/2');
+test('app held line binds unknown identity once, preserves known reconnects, and refuses changes', async () => {
+  assert.equal(await targetAfterReplacement('alpha', undefined, 'alpha', 1), 'alpha/1', 'an unknown incarnation may bind from the listing');
+  assert.equal(await targetAfterReplacement('alpha', 1, 'alpha', 1), 'alpha/1', 'a reconnect to alpha/1 keeps its typed line');
+  assert.equal(await targetAfterReplacement('alpha', 1, 'alpha', 2), null, 'a line typed in alpha/1 is not captured for alpha/2');
+  assert.equal(await targetAfterReplacement('alpha', 1, 'beta', 1), null, 'a line typed in alpha is not captured after a name change');
 });
