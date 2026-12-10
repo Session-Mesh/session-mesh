@@ -441,8 +441,10 @@ native programs come from `--ptyhost`, from `PATH` or from your opam switch
 `--restart-pty` and `--assets-dir` belong to release installs and are refused there.
 
 A *bundle install* runs an extracted bundle in place: `./mesh install` in that directory runs its
-`app/install.sh`, and the units run `<bundle>/bin/mesh-python <bundle>/app/server.py` and
-`<bundle>/bin/mesh-ptyhost`, with the bundle's own Python and programs. It follows the rules of a
+`app/install.sh`, and the units run the bundle's web server and `<bundle>/bin/mesh-ptyhost`, with
+the bundle's own programs. Bundles that include `bin/mesh-python` run
+`<bundle>/bin/mesh-python <bundle>/app/server.py`; Python-free bundles run `mesh-web` directly.
+It follows the rules of a
 source install, except that the bundle brings its PTY host (`--ptyhost` is refused) and is not
 upgraded in place: extract the newer bundle elsewhere and move to it as below, or install a
 release. In an installed release (`~/.local/share/session-mesh/current/mesh install`), `./mesh

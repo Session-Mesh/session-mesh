@@ -114,7 +114,8 @@ mac_check_bundle_install() {
 }
 
 # The bundle's own programs: mesh-web runs the web server, nothing runs on this Mac's own Python. A
-# bundle without bin/mesh-python has no Python server at all (NO_PYTHON): pair mode only.
+# bundle without bin/mesh-python has no Python server (NO_PYTHON); agents use pair mode, while
+# boot-time daemons run mesh-web directly as the web job.
 mac_check_bundle_python() {
   PYTHON=$RUN_ROOT/bin/mesh-python
   command -v curl >/dev/null || refuse "missing: curl (the installer checks the web server with it)"

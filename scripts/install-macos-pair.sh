@@ -25,7 +25,8 @@
 # (mesh-web first, with ExitTimeOut above its 10 s bounded stop), checks that the store's lock is
 # free, then loads mesh-web. A mesh-web refused on the store's lock exits 75 and
 # KeepAlive retries it after ThrottleInterval (30 s), not in a tight loop. Pair mode is available
-# for launchd agents only: --at-boot daemons stay standalone.
+# for launchd agents only: --at-boot daemons stay in the web-job form. A bundle without Python
+# uses mesh-web directly for that job.
 
 BACKEND_LABEL=io.session-mesh.backend
 FRONT_LABEL=io.session-mesh.front
@@ -46,7 +47,7 @@ mac_pair_init() {
        # --rollback and --uninstall keep the mode they find; boot-time daemons stay standalone.
        if ((PAIR_NOW == 0 && UNINSTALL + ROLLBACK == 0)) && [[ -z $PAIR_ACTION ]] && { ((UPGRADE == 0)) || [[ -n $UPGRADE_FROM ]]; }; then
          if [[ $FORM == daemon ]]; then
-           warn "boot-time daemons (--at-boot) run standalone mode (server.py alone): pair mode is available for launchd agents only"
+           warn "boot-time daemons (--at-boot) use the web job; pair mode is available for launchd agents only"
          else
            PAIR_TARGET=1 PAIR_DEFAULT=1
            if present "$WEB_PLIST"; then PAIR_MIGRATE=1; fi
