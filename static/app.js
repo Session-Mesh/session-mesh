@@ -6790,6 +6790,14 @@ function validateInventorySnapshot(next) {
   }
   const previous = data.mesh.filter(session => session?.kind === "mesh" && typeof session.name === "string"
     && typeof session.created === "number" && Number.isFinite(session.created));
+  // A scoped omission removes the row from data.mesh while an open pane keeps its incarnation.
+  // Carry that attached identity forward so a later complete listing can end it.
+  for (const pane of panes) {
+    const identity = pane.conn;
+    if (typeof identity?.name !== "string" || typeof identity.created !== "number" || !Number.isFinite(identity.created)
+        || previous.some(session => session.name === identity.name && session.created === identity.created)) continue;
+    previous.push({name: identity.name, created: identity.created});
+  }
   // Metadata-free adapters follow the legacy contract: each unmerged response covers the complete
   // catalogue even if it does not expose the local management observation field.
   const reconciliation = MeshPaneActions.transport.reconcileSessionListing(previous.map(({name, created}) => ({name, created})),

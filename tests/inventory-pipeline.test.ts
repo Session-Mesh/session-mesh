@@ -207,6 +207,12 @@ describe('inventory pipeline', () => {
     });
     assert.equal(context.paneTargets.valid(oldTarget), false, 'a pane grant for the omitted incarnation is retired');
     assert.equal(cleared, 0, 'a scoped omission keeps an already-open pane attached');
+    value = {...snapshot(12), mesh: [], transport_session_listing: {version: 1, coverage: {kind: 'complete'}}};
+    await context.refresh();
+    assert.deepEqual(JSON.parse(JSON.stringify(context.lastListing.session_listing_reconciliation)), {
+      visible: [], ended: [{name: 'shell', created: 10}], leftScope: [], revoked: [],
+    }, 'the attached incarnation remains known after it leaves scope');
+    assert.equal(cleared, 1, 'a later complete omission closes the pane that survived scope exit');
     context.inventoryPoller.stop();
   });
 
