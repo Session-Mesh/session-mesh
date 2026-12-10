@@ -291,6 +291,9 @@ mac_pair_switch_failed() {
       mac_pair_remove
       { printf '%s\n' "$WEB_PLIST_BEFORE" > "$WEB_PLIST" && chmod 644 "$WEB_PLIST"; } \
         || refuse "cannot restore $WEB_PLIST"
+      # The restored release-owned web job may execute through current/; put its release link
+      # back before launchd tries to load the standalone plist.
+      if ((SWITCH_FROM_RELEASE)); then source_restore_current; fi
       if ((WEB_WAS_LOADED)) && mac_legacy_web_job_owned; then
         mac_restart_web || true
         if health; then
