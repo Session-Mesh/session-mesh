@@ -234,6 +234,11 @@ describe('Mesh account metadata badges in list and terminal header', {skip}, () 
         await page.reload();
         await drawer(page, phone);
         await collisionBadge('collision-a').waitFor({state: 'attached'});
+        await page.waitForFunction(() => {
+          const a = document.querySelector('#list .item[data-id="collision-a"] .account-badge')?.getAttribute('data-account-color');
+          const b = document.querySelector('#list .item[data-id="collision-b"] .account-badge')?.getAttribute('data-account-color');
+          return typeof a === 'string' && typeof b === 'string' && a !== b;
+        });
         const reloadedA = await collisionBadge('collision-a').getAttribute('data-account-color');
         const reloadedB = await collisionBadge('collision-b').getAttribute('data-account-color');
         assert.notEqual(reloadedA, reloadedB, 'collisions stay distinct after reload');
@@ -277,6 +282,9 @@ describe('Mesh account metadata badges in list and terminal header', {skip}, () 
           await page.reload();
           await drawer(page, phone);
           await collisionBadge('saturation-other').waitFor({state: 'attached'});
+          await page.waitForFunction(expected => ['saturation-new', 'saturation-old', 'saturation-other']
+            .every((id, index) => document.querySelector(`#list .item[data-id="${id}"] .account-badge`)
+              ?.getAttribute('data-account-color') === expected[index]), activeColors);
           const afterReload = await Promise.all(['saturation-new', 'saturation-old', 'saturation-other']
             .map(id => collisionBadge(id).getAttribute('data-account-color')));
           assert.deepEqual(afterReload, activeColors, 'resolved active slots survive reload');
