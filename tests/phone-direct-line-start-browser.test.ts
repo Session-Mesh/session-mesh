@@ -30,6 +30,17 @@ describe('phone direct writing: how it starts', {skip}, () => {
     assert.equal(await keyboardOpen(page), true);
   });
 
+  test('opening the Sessions drawer preserves direct writing', async () => {
+    const page = await phone('drawer-keeps-direct-writing', 'claude');
+    await page.keyboard.type('/he');
+    await waitForShellLine(page, '/he');
+    assert.equal(await direct(page), true);
+    await page.locator('#btn-menu').click();
+    assert.equal(await page.locator('body').evaluate(el => el.classList.contains('drawer')), true);
+    assert.equal(await direct(page), true, 'opening the drawer does not end direct writing');
+    assert.deepEqual(await frames(page), ['/', 'h', 'e']);
+  });
+
   test('$ starts it in Codex, and not in Claude Code', async () => {
     const codex = await phone('dollar-codex', 'codex');
     await codex.keyboard.type('$sk');

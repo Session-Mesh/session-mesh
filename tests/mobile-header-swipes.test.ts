@@ -92,6 +92,13 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     assert.ok(await p.evaluate(() => active.term.buffer.active.viewportY) < before, 'vertical edge touch scrolls terminal');
     assert.equal(await drawer(p), false);
     await p.evaluate(() => active.stopGlide());
+    const edgeBefore = await p.evaluate(() => active.term.buffer.active.viewportY);
+    await touchSequence(p, [[{x:20,y:230}],[{x:45,y:230}],[{x:65,y:230}],[{x:66,y:260}],[{x:67,y:330}]]);
+    await p.waitForTimeout(100);
+    assert.ok(await p.evaluate(() => active.term.buffer.active.viewportY) < edgeBefore,
+      'vertical movement after an edge-origin horizontal move scrolls the terminal');
+    assert.equal(await drawer(p), false, 'vertical turn rejects the edge navigation gesture');
+    await p.evaluate(() => active.stopGlide());
     const box = await p.locator('.pane.active .xterm-screen').boundingBox();
     assert.ok(box);
     await touchSequence(p, [[{x:box.x+25,y:box.y+10}]], {delay: 600});
