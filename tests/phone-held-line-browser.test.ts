@@ -33,6 +33,7 @@ after(async () => { await mesh?.stop(); });
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: {id: string; provisional?: boolean; conn: {terminal: object | null} | null} | null;
+declare const inventoryLoaded: boolean;
 declare let linePending: unknown;
 declare const line: HTMLTextAreaElement;
 declare function enterLine(): void;
@@ -92,6 +93,34 @@ async function sessionHas(page: Page, name: string, marker: string): Promise<boo
 }
 
 const flashText = (page: Page) => page.evaluate(() => document.querySelector('#flash')?.textContent ?? '');
+
+test('an open socket does not send a line before terminal binding is confirmed', {skip}, async () => {
+  const page = await mesh.openPage('alpha', VIEW);
+  await page.waitForFunction(() => inventoryLoaded && !active?.provisional
+    && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1 && active.id === 'alpha',
+    undefined, {timeout: 20_000});
+  const marker = 'HELD_LINE_BINDING_6204';
+  await page.evaluate((text) => {
+    const terminal = active!.conn!.terminal as {isBound: (name: string, created: string) => boolean};
+    const isBound = terminal.isBound;
+    terminal.isBound = () => false;
+    (window as typeof window & {releaseBinding: () => void}).releaseBinding = () => { terminal.isBound = isBound; };
+    line.value = text;
+    enterLine();
+  }, `echo ${marker}`);
+  await page.waitForFunction(() => !!linePending, undefined, {timeout: 3000});
+  assert.equal(await page.evaluate(() => line.value), `echo ${marker}`);
+  assert.equal(await flashText(page), '', 'no premature connection refusal');
+  await page.evaluate(() => (window as typeof window & {releaseBinding: () => void}).releaseBinding());
+  await page.waitForFunction(() => !linePending && line.value === '', undefined, {timeout: 20_000});
+  await page.waitForFunction((wanted) => {
+    const buffer = (active as unknown as {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}}})
+      .term.buffer.active;
+    for (let y = 0; y < buffer.length; y++) if (buffer.getLine(y)?.translateToString(true).includes(wanted)) return true;
+    return false;
+  }, marker, {timeout: 20_000});
+  await page.context().close();
+});
 
 test('the pane switched to another session during the wait: sent nowhere, text kept', {skip}, async () => {
   const marker = 'echo HELD_LINE_MOVED_4127';
