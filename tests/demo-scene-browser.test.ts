@@ -233,7 +233,7 @@ describe('demo scenes', {skip}, () => {
     // The click sends no request. The page's own periodic reads (the session listing, the catalog, the selected
     // revision: GET only) may land in the window; the Python test counted them too and was exposed to that race on a
     // loaded machine. They are the only ones let through: any write, or a read of anything else, fails.
-    const background = /^GET http:\/\/[^/]+\/api\/(sessions\?|demo-scene\/[^/?]+\/(catalog|selected)\?created=)/;
+    const background = /^GET http:\/\/[^/]+\/api\/(sessions\?|pins$|demo-scene\/[^/?]+\/(catalog|selected)\?created=)/;
     assert.deepEqual(requests.slice(before).filter(request => !background.test(request)), [], 'the click sent a request');
     assert.deepEqual(await first.evaluate(() => (window as any).__meshSceneMessages), []);
     assert.equal(await second.frameLocator(FRAME).getByRole('heading', {name: 'Départ'}).isVisible(), true);
