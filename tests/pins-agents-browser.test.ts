@@ -28,7 +28,11 @@ declare const pinQueue: Promise<void>;
 declare const pinsSyncTimer: number;
 declare function syncPins(): Promise<void>;
 declare function requestPins(body?: {op: string; agent?: string; id?: string; pin?: {agent: string; id: string; label: string}}): Promise<'applied' | 'stale'>;
-declare const pinsRequestGeneration: number;
+declare function requestPinsAndReconcile(body: {op: string; pin: {agent: string; id: string; label: string}}): Promise<'applied' | 'stale'>;
+declare function queuePinAction(action: () => Promise<unknown>): Promise<void>;
+declare function pinsKey(): string;
+declare function writeDevicePin(pin: Record<string, unknown>, remove?: boolean): void;
+declare let pinsRequestGeneration: number;
 declare let sharedPinsKnown: boolean;
 declare let sharedPins: {agent: string; id: string; label: string; scope: string}[];
 declare function storedDevicePins(): {agent: string; id: string; pendingDevicePin?: boolean}[];
@@ -936,3 +940,80 @@ for (const outcome of ['refused', 'lost reply'] as const)
     assert.equal(mutationPosts, 1, 'reconciliation performs no blind POST retry');
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: 'pi', id: UUID}});
   });
+
+test('promotion removes its exact device copy and keeps focus on the scope control', {skip}, async () => {
+  const {page} = await board([]);
+  await page.evaluate(() => syncPins());
+  const pin = {agent: 'pi', id: UUID, label: 'Promote this pin'};
+  await page.evaluate(row => addPin(row.agent, row.id, row.label, false, 'device'), pin);
+  await page.evaluate(row => writeDevicePin({...row, pendingUnshare: 'previous-device-choice', pendingUnshareKeep: true}), pin);
+  const scope = page.locator(`[data-pin-scope-agent="pi"][data-pin-scope-id="${UUID}"]`);
+  await scope.focus();
+  await scope.click();
+  await page.waitForFunction(id => pinnedSessions().some(row => row.agent === 'pi' && row.id === id && row.scope === 'shared'), UUID,
+    {timeout: READY_TIMEOUT_MS});
+  assert.equal(await page.evaluate(id => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')
+    .some((row: {agent: string; id: string}) => row.agent === 'pi' && row.id === id), UUID), false,
+  'promotion removes the exact backing device row');
+  assert.equal(await page.evaluate(() => document.activeElement?.matches('[data-pin-scope-agent="pi"]')), true,
+    'the focused scope button remains focused after the pin row redraw');
+  await page.reload();
+  await page.waitForFunction(id => pinnedSessions().some(row => row.agent === 'pi' && row.id === id && row.scope === 'shared'), UUID,
+    {timeout: READY_TIMEOUT_MS});
+  assert.equal(await page.locator('.pinned-sessions .pin-row').count(), 1, 'reload does not resurrect a duplicate local pin');
+  await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
+});
+
+test('a valid shared snapshot survives local confirmed-unpin cleanup failure', {skip}, async () => {
+  const {page} = await board([]);
+  await page.evaluate(() => syncPins());
+  const pin = {agent: 'pi', id: '7d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22', label: 'Snapshot pin'};
+  await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
+  await page.evaluate(row => writeDevicePin({...row, pendingUnshare: 'confirmed', pendingUnshareKeep: true, confirmedUnshare: true}), pin);
+  await page.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    Object.defineProperty(window, '__originalStorageSetItem', {value: original, configurable: true});
+    Storage.prototype.setItem = function(this: Storage, key: string, value: string) {
+      if (key === pinsKey()) throw new Error('device storage unavailable');
+      return original.call(this, key, value);
+    };
+  });
+  try {
+    await page.evaluate(async () => { try { await requestPins(); } catch {} });
+    assert.equal(await page.evaluate(({agent, id}) => sharedPins.some(row => row.agent === agent && row.id === id), pin), true,
+      'the validated server snapshot is installed despite failed local cleanup');
+    assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+      [{...pin, scope: 'shared'}]);
+  } finally {
+    await page.evaluate(() => {
+      Storage.prototype.setItem = (window as unknown as {__originalStorageSetItem: Storage['setItem']}).__originalStorageSetItem;
+      delete (window as unknown as {__originalStorageSetItem?: Storage['setItem']}).__originalStorageSetItem;
+    });
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
+  }
+});
+
+test('stale pin reconciliation is bounded, releases the queue, and recovers on a later read', {skip}, async () => {
+  const {page} = await board([]);
+  await page.evaluate(() => syncPins());
+  const pin = {agent: 'pi', id: '8d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22', label: 'Bounded reconcile'};
+  let posts = 0, gets = 0;
+  await page.route('**/api/pins', async route => {
+    if (route.request().method() === 'POST') posts++;
+    else gets++;
+    const response = await route.fetch();
+    await page.evaluate(() => { pinsRequestGeneration++; });
+    await route.fulfill({response});
+  });
+  await page.evaluate(row => queuePinAction(() => requestPinsAndReconcile({op: 'pin', pin: row})), pin);
+  assert.equal(posts, 1, 'the mutation is never blindly replayed');
+  assert.equal(gets, 3, 'only three stale authoritative reads are attempted');
+  assert.equal(await page.locator('#flash').textContent(), 'Could not save the pin change', 'exhaustion is visible');
+  await page.evaluate(() => queuePinAction(async () => { document.body.dataset.pinQueueReleased = 'yes'; }));
+  assert.equal(await page.locator('body').getAttribute('data-pin-queue-released'), 'yes', 'the pin queue can process later actions');
+  await page.unroute('**/api/pins');
+  await page.evaluate(() => syncPins());
+  assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+    [{...pin, scope: 'shared'}], 'a normal later read recovers the server-accepted pin');
+  await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
+});
