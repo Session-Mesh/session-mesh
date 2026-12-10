@@ -72,6 +72,16 @@ mac_pair_init() {
 mac_pair_present() { present "$BACKEND_PLIST" || present "$FRONT_PLIST"; }
 pair_mode_name() { if (($1)); then echo "pair mode (mesh-web)"; else echo "standalone mode (server.py alone)"; fi; }
 
+mac_legacy_web_job_owned() {
+  local python server extra extra_code=0
+  [[ -f $WEB_PLIST && ! -L $WEB_PLIST ]] || return 1
+  [[ $(plist_value "$WEB_PLIST" Label 2>/dev/null || true) == "$WEB_LABEL" ]] || return 1
+  python=$(plist_value "$WEB_PLIST" ProgramArguments.0 2>/dev/null) || return 1
+  server=$(plist_value "$WEB_PLIST" ProgramArguments.1 2>/dev/null) || return 1
+  extra=$(plist_value "$WEB_PLIST" ProgramArguments.2 2>/dev/null) || extra_code=$?
+  [[ $extra_code == 1 && -z $extra && $python == /* && $server == "$HERE/server.py" ]]
+}
+
 # --pair status: the mode and each job's state; nothing is changed.
 mac_pair_status() {
   local label plist domain state command=$INSTALL_COMMAND
@@ -236,6 +246,24 @@ mac_pair_switch_failed() {
   ((PAIR_TARGET != PAIR_NOW)) || return 0
   wanted=$(pair_mode_name "$PAIR_TARGET") before=$(pair_mode_name "$PAIR_NOW")
   if ((NO_PYTHON && PAIR_NOW == 0)); then
+    if [[ -n $WEB_PLIST_BEFORE ]]; then
+      # Restart only the exact source web job that was already loaded. This is transactional
+      # rollback after a failed migration, not a Python runtime path for successful installs.
+      launchctl_in "$DOMAIN" bootout "$DOMAIN/$FRONT_LABEL" >/dev/null 2>&1 || true
+      PAIR_TARGET=0 PAIR_DEFAULT=0 PAIR_MIGRATE=0
+      mac_pair_remove
+      { printf '%s\n' "$WEB_PLIST_BEFORE" > "$WEB_PLIST" && chmod 644 "$WEB_PLIST"; } \
+        || refuse "cannot restore $WEB_PLIST"
+      if ((WEB_WAS_LOADED)) && mac_legacy_web_job_owned; then
+        mac_restart_web || true
+        if health; then
+          PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT; the previously loaded standalone job was restored for rollback (logs: $LOG_DIR/web.log)"
+          return 0
+        fi
+      fi
+      PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT; the previous standalone plist was restored, but it was not loaded or could not be restarted (logs: $LOG_DIR/web.log)"
+      return 0
+    fi
     # No Python server to go back to: the caller goes back to the installation this run replaced,
     # when there is one, else refuses with PAIR_NOT_KEPT (no_go_back).
     warn "$wanted did not answer on 127.0.0.1:$PORT, and ${RUN_ROOT:-this installation} has no Python server for $before (logs: $LOG_DIR/front.log)"

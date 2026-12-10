@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
-import {FAKES, SOURCE, UID, WEB, defaultRuntime, fixture, install, loaded, plist, plistFile, readJob, writeExecutable} from './install-macos-lib.ts';
+import {FAKES, SOURCE, UID, WEB, defaultRuntime, fixture, install, loaded, plist, plistFile, readJob, stateFile, writeExecutable} from './install-macos-lib.ts';
 import {CURL as RELEASE_CURL, current, downloaded, fixture as releaseFixture, installed as releaseInstaller, publish, run, setLatest}
   from './install-release-lib.ts';
 
@@ -93,6 +93,31 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.ok(!present(fx, WEB) && !present(fx, BACKEND) && present(fx, FRONT));
     assert.ok(!loaded(fx, GUI, BACKEND) && loaded(fx, GUI, FRONT) && !loaded(fx, GUI, WEB));
     assert.match(first.stdout, /pair mode: mesh-web .*no Python server/);
+  });
+
+  test('a failed source-to-pair migration restores the exact legacy standalone plist', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const first = install(fx);
+    assert.equal(first.status, 0, first.output);
+    const frontPath = plistFile(fx, FRONT);
+    const webPath = plistFile(fx, WEB);
+    const prior = fs.readFileSync(frontPath, 'utf8')
+      .replaceAll(FRONT, WEB)
+      .replace(path.join(fx.switchBin, 'mesh-web'), path.join(fx.fakes, 'python3'))
+      .replace(path.join(fx.checkout, 'static'), path.join(fx.checkout, 'server.py'));
+    fs.rmSync(frontPath);
+    fs.writeFileSync(webPath, prior);
+    fs.mkdirSync(path.dirname(stateFile(fx, `gui/${UID}`, WEB)), {recursive: true});
+    fs.writeFileSync(stateFile(fx, `gui/${UID}`, WEB), 'running\n');
+
+    const migrated = install(fx, [], {FAKE_BOOTSTRAP_FAIL: FRONT});
+
+    assert.equal(migrated.status, 1, migrated.output);
+    assert.match(migrated.stderr, /previously loaded standalone job was restored for rollback/);
+    assert.equal(fs.readFileSync(webPath, 'utf8'), prior);
+    assert.ok(loaded(fx, `gui/${UID}`, WEB));
+    assert.ok(!present(fx, FRONT) && !loaded(fx, `gui/${UID}`, FRONT));
   });
 
   test('a legacy backend plist symlink is refused before the installer removes it', () => {
@@ -387,7 +412,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     setLatest(fx, 'v1.2.0');
     const refusedUpgrade = run(fx, releaseInstaller(fx), ['--upgrade', '--pair', 'disable']);
     assert.equal(refusedUpgrade.status, 1, refusedUpgrade.output);
-    assert.match(refusedUpgrade.stderr, /has no Python server \(standalone mode\)/);
+    assert.match(refusedUpgrade.stderr, /--upgrade --pair disable keeps a standalone install standalone/);
     assert.doesNotMatch(refusedUpgrade.calls, /curl .*https:/);
     assert.equal(current(fx), 'releases/v1.1.0');
     const disable = run(fx, releaseInstaller(fx), ['--pair', 'disable']);
@@ -460,6 +485,29 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.ok(loadedJob(FRONT) && !loadedJob(BACKEND) && !loadedJob(WEB));
   });
 
+  test('release upgrade refuses a pair plist with a modified native program before any change', () => {
+    const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+    publish(fx, 'v1.0.0');
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    const enabled = run(fx, releaseInstaller(fx), ['--pair', 'enable']);
+    assert.equal(enabled.status, 0, enabled.output);
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const front = plistFile(fx, FRONT);
+    const customized = fs.readFileSync(front, 'utf8').replace('/bin/mesh-web', '/bin/custom-web');
+    fs.writeFileSync(front, customized);
+
+    const refused = run(fx, releaseInstaller(fx), ['--upgrade']);
+
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.stderr, /is not the native pair job this release writes/);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.equal(fs.readFileSync(front, 'utf8'), customized);
+    assert.deepEqual(jobs(refused.calls), []);
+  });
+
   test('an old two-unit pair release cannot be rolled back to until pair mode is disabled', () => {
     const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
@@ -480,7 +528,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
 
     const rollback = run(fx, releaseInstaller(fx), ['--rollback']);
     assert.equal(rollback.status, 1, rollback.output);
-    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend, which this installer removes; the current installer cannot run that release/);
+    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend, which this installer removes; switch to standalone first/);
     assert.equal(current(fx), 'releases/v1.1.0');
     assert.ok(loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
     assert.deepEqual(jobs(rollback.calls), []);
