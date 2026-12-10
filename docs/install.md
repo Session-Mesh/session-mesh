@@ -29,13 +29,8 @@ restores and the other maintenance tasks are in [operations.md](operations.md), 
   bundles need glibc 2.28 or later (RHEL 8, Debian 10, Ubuntu 18.10 or newer) on x86_64 or arm64;
   its macOS bundle needs macOS 13.5 or later on Apple silicon. On an older system, or
   with musl, the release installer installs the release's native programs and code instead (`mesh-web`
-  runs the default pair-mode web server; your Python is needed only for standalone mode, as for a
-  source install, below); a Mac older than macOS 13.0 installs from a
+  runs the web server); a Mac older than macOS 13.0 installs from a
   clone, as does an Intel Mac.
-- For a source install, and for a release installed from its native programs: Python 3.10 or later
-  with `aiohttp` (3.x), which the installer checks and standalone mode (`--pair disable`) runs; the
-  default pair mode runs mesh-web. CI tests Python 3.12; the sources also compile with Python 3.10 and 3.11,
-  but the suite does not run on them.
 - `curl`, used by the installer to download a release and to check that the service answers; `git`
   for a source install from a clone.
 - `~/.local/bin` on your `PATH`, where the installer links the command-line tools. The installer
@@ -43,20 +38,8 @@ restores and the other maintenance tasks are in [operations.md](operations.md), 
   only if it existed when you logged in: log in again after the first install, or run
   `export PATH="$HOME/.local/bin:$PATH"` in the current shell.
 
-Packages for a source install, as printed by `install.sh` when something is missing (add `git` if
-you do not have it; on a fresh Debian or Ubuntu image, run `sudo apt update` first):
-
-| Distribution | Command |
-|---|---|
-| Debian, Ubuntu | `sudo apt install python3 python3-aiohttp curl` |
-| Fedora | `sudo dnf install python3 python3-aiohttp curl` |
-| Arch | `sudo pacman -S python python-aiohttp curl` |
-
 Optional:
 
-- `cryptography` for Python (`python3-cryptography`, or `python-cryptography` on Arch) enables push
-  notifications in a source install (a release bundle includes it). Without it the 🔔 button says
-  they are unavailable and everything else works.
 - `rg` (ripgrep) speeds up the literal part of the History full-text search; without it the server
   uses `grep -r`. The ranked part comes from the `mesh-history` full-text database, which a release
   brings and a source install builds ([Native PTY host](#native-pty-host)); see
@@ -103,14 +86,14 @@ that does not match, or whose native programs do not match its own manifest, sto
 nothing of the release is kept. The installer then points `~/.local/share/session-mesh/current` at
 that release. A release also publishes the fifteen native programs of each platform (static
 executables on Linux) and the code archive: for a platform without a bundle in the release, the
-installer installs those instead and runs the web server with your Python
+installer installs those instead and runs the native `mesh-web` server
 ([Installing a release](operations.md#installing-a-release)).
 
 It writes systemd user units in `~/.config/systemd/user/`: `session-mesh-pty.service` (the PTY host
 that owns the sessions), and the web server, which the installer runs in pair mode (a standalone
 install is moved to it on its next rerun or upgrade):
-`session-mesh-web.service` (`mesh-web` on the port), with `session-mesh.service` (`server.py` alone)
-staying installed but disabled as a rollback option
+`session-mesh-web.service` (`mesh-web` on the port). An older `session-mesh.service` is removed
+after migration; a failed migration restores its original unit
 ([pair mode](operations.md#pair-mode-mesh-web-alone)). All run from `current/`.
 It enables and starts them, and links `mesh-open`, `mesh-attach`, `mesh-rename` and
 `mesh-logout-all` into `~/.local/bin` ([command-line tools](configuration.md#command-line-tools)).
@@ -118,7 +101,7 @@ The installer preserves a user-provided `mesh-open` or `mesh-logout-all` in `~/.
 release executable.
 On macOS it writes two launchd jobs instead ([macOS](operations.md#macos)). The agent web job runs
 `mesh-web` in pair mode. A boot-time daemon installed from a Python-free bundle runs `mesh-web`
-directly as its web job; older and source installs may run `server.py`. Python commands
+directly as its web job. Older installs may still run `server.py` until migrated. Python commands
 are not part of the Python-free bundle. `mesh-open`, `mesh-attach`, `mesh-rename` and `mesh-logout-all` are native
 programs of the release. Your configuration and data stay in
 `~/.config/session-mesh` and `~/.cache/session-mesh`, never inside a release directory.
@@ -213,23 +196,12 @@ Keep the checkout where it is, and run `./install.sh` again after moving it. A s
 upgraded with `git pull` then `./install.sh`; `--upgrade` refuses there. Moving an account between a
 release install and a source install is described in [Source installs](operations.md#source-installs).
 
-### Python from a virtual environment
+### Migrating an older Python install
 
-For a source install: when your distribution has no `aiohttp` package, or you prefer a venv, install
-the packages in it and give the installer the interpreter with `MESH_PYTHON` (an absolute path). A
-release install ignores `MESH_PYTHON` in pair mode because `mesh-web` is native; standalone mode
-uses the configured Python. On Debian and Ubuntu,
-`python3 -m venv` needs the `python3-venv` package.
-
-```sh
-python3 -m venv ~/.venvs/session-mesh
-~/.venvs/session-mesh/bin/pip install 'aiohttp>=3,<4' cryptography   # cryptography: optional, push notifications
-MESH_PYTHON="$HOME/.venvs/session-mesh/bin/python" ./install.sh
-```
-
-From a clone, `pip install -r requirements.txt` installs the same packages. The web unit runs that
-interpreter; the PTY host is a native program and uses none. Without `MESH_PYTHON`, the installer
-uses `python3` from your `PATH`.
+Current source and release installs run the native `mesh-web` server and need no Python runtime.
+If an older install still runs `server.py`, keep its checkout and interpreter available until the
+new server answers: the installer restores that exact service if migration fails. A current install
+cannot start standalone mode with `--pair disable`.
 
 ## Native PTY host
 
@@ -283,11 +255,11 @@ that root as well: the installer records `MESH_OPAM_SWITCH` in it, not `OPAMROOT
 `OPAMROOT` the server looks for `mesh-board-mcp` under `~/.opam`, so agents start without the board.
 Run `install.sh` with the same `OPAMROOT` exported. On Linux, also set it in the user service
 manager with `systemctl --user set-environment OPAMROOT=/path/to/that/root` and restart the active
-web service: `session-mesh-web.service` in pair mode, or `session-mesh.service` in standalone mode.
+web service: `session-mesh-web.service`.
 This manager setting also reaches other user services
 and lasts until the user manager exits; arrange to set it again for a new login. The pair frontend
 needs the root as well when it finds `work-read` or `work-write` in the opam switch. A drop-in on
-the disabled standalone unit does not configure the pair, and overriding drop-ins can make later
+an older standalone unit does not configure the pair, and overriding drop-ins can make later
 installer runs refuse to proceed.
 Unit environment settings can override or unset the manager's value. In particular, if
 `~/.config/session-mesh/web.env` sets `OPAMROOT`, remove that entry or give it the same value:
@@ -304,10 +276,8 @@ MESH_OPAM_SWITCH=session-mesh ./install.sh --ptyhost "$(opam var --switch=sessio
 With `mesh-ptyhost` on your `PATH`, or `MESH_OPAM_SWITCH` naming the switch, `--ptyhost` is not
 needed: `MESH_OPAM_SWITCH=session-mesh ./install.sh`.
 
-Without `--install-only`, the bootstrap also runs the OCaml tests before installing. Some of them
-drive the host through the Python test harness and need a Python with `pytest`, so that mode is for
-development: `scripts/test-local.sh` prepares the Python environment and calls it
-([development.md](development.md)).
+Without `--install-only`, the bootstrap also runs the OCaml tests before installing. The local
+test suite runs the OCaml and TypeScript checks ([development.md](development.md)).
 
 **The host is chosen on the first install.** `--ptyhost` and `--from-source` only apply when no PTY
 unit exists yet: with an existing `session-mesh-pty.service`, the installer refuses them rather than
