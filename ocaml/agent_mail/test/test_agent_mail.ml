@@ -7,6 +7,7 @@
 
 open Mesh_mail_ids
 module Mail = Mesh_agent_mail
+external flock_try : Unix.file_descr -> bool = "mesh_worklog_flock_try"
 module Wake = Mesh_agent_wake
 module Pi = Mesh_pi_wake
 
@@ -1066,6 +1067,105 @@ let test_prune_keeps_newer_than_listing () =
     "the newer incarnation keeps its message, the gone one's is pruned"
     [ "newer" ] targets
 
+let test_transfer_waits_for_mail_lock () =
+  let root = tmpdir () in
+  let mail, file, _, _ = make_mail root in
+  let old_ = ident (`Assoc [ ("id", `String "old"); ("created", `Int 3); ("agent", `String "claude") ]) in
+  let new_ = ident (`Assoc [ ("id", `String "new"); ("created", `Int 4); ("agent", `String "claude") ]) in
+  (match
+     Mail.Agent.send mail ~source:alpha ~target:old_ ~kind:"message" ~text:"x"
+       ~live:(live_list [ alpha; old_ ]) ()
+   with
+  | Ok _ -> ()
+  | Error e -> Alcotest.fail (Mail.error_message e));
+  let lock_fd =
+    Unix.openfile (file ^ ".lock") [ Unix.O_RDWR; Unix.O_CREAT; Unix.O_CLOEXEC ] 0o600
+  in
+  Alcotest.(check bool) "test owns the mailbox flock" true (flock_try lock_fd);
+  let contention_r, contention_w = Unix.pipe ()
+  and result_r, result_w = Unix.pipe () in
+  let spawn_transfer () =
+    match Unix.fork () with
+    | 0 ->
+        Unix.close contention_r;
+        Unix.close result_r;
+        (* The child must not keep the parent's locked open file description alive. *)
+        Unix.close lock_fd;
+        let probe =
+          Unix.openfile (file ^ ".lock") [ Unix.O_RDWR; Unix.O_CLOEXEC ] 0
+        in
+        let contended = not (flock_try probe) in
+        Unix.close probe;
+        ignore (Unix.write_substring contention_w (if contended then "b" else "u") 0 1);
+        let result =
+          match Mail.Maintenance.transfer_incarnation mail ~old_ ~new_ with
+          | Ok true -> "1"
+          | Ok false -> "0"
+          | Error _ -> "e"
+        in
+        ignore (Unix.write_substring result_w result 0 1);
+        Unix._exit 0
+    | pid -> pid
+  in
+  let children = [ spawn_transfer (); spawn_transfer () ] in
+  Unix.close contention_w;
+  Unix.close result_w;
+  let read_with_timeout fd timeout label =
+    let ready, _, _ = Unix.select [ fd ] [] [] timeout in
+    Alcotest.(check bool) label true (ready <> []);
+    let byte = Bytes.create 1 in
+    Alcotest.(check int) (label ^ " byte") 1 (Unix.read fd byte 0 1);
+    Bytes.get byte 0
+  in
+  let wait_child pid =
+    let deadline = Unix.gettimeofday () +. 2. in
+    let rec poll () =
+      match Unix.waitpid [ Unix.WNOHANG ] pid with
+      | exception Unix.Unix_error (Unix.EINTR, _, _) -> poll ()
+      | found, status ->
+          if found <> 0 then status
+          else if Unix.gettimeofday () < deadline then (
+            Unix.sleepf 0.01;
+            poll ())
+          else (
+            Unix.kill pid Sys.sigkill;
+            snd (Unix.waitpid [] pid))
+    in
+    poll ()
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      (try Unix.close lock_fd with _ -> ());
+      List.iter (fun pid -> try ignore (wait_child pid) with _ -> ()) children;
+      List.iter (fun fd -> try Unix.close fd with _ -> ()) [ contention_r; result_r ])
+    (fun () ->
+      let acknowledgements =
+        [ read_with_timeout contention_r 2. "first child observed flock contention";
+          read_with_timeout contention_r 2. "second child observed flock contention" ]
+      in
+      Alcotest.(check (list char)) "both child transfers saw the held lock"
+        [ 'b'; 'b' ] (List.sort compare acknowledgements);
+      Unix.sleepf 0.05;
+      let ready, _, _ = Unix.select [ result_r ] [] [] 0. in
+      Alcotest.(check bool)
+        "transfer remains blocked while another process owns the lock" false
+        (ready <> []);
+      Unix.close lock_fd;
+      let outcomes =
+        [ read_with_timeout result_r 2. "first transfer finishes after release";
+          read_with_timeout result_r 2. "second transfer finishes after release" ]
+      in
+      Alcotest.(check (list char)) "serialized transfers have one change and one no-op"
+        [ '0'; '1' ] (List.sort compare outcomes);
+      match Yojson.Safe.from_file file with
+      | `Assoc fields -> (
+          match List.assoc_opt "messages" fields with
+          | Some (`List [ `Assoc message ]) ->
+              Alcotest.(check bool) "the old identity was replaced under the lock" true
+                (List.assoc_opt "target" message = Some (Identity.to_json new_))
+          | _ -> Alcotest.fail "expected one transferred message")
+      | _ -> Alcotest.fail "invalid mailbox state")
+
 let () =
   Alcotest.run "agent_mail"
     (( "properties",
@@ -1079,6 +1179,9 @@ let () =
          ( "pruning keeps incarnations newer than the listing",
            `Quick,
            test_prune_keeps_newer_than_listing );
+         ( "concurrent transfers serialize on the cross-process mailbox lock",
+           `Quick,
+           test_transfer_waits_for_mail_lock );
          ("default token", `Quick, test_default_token);
          ("smart constructors", `Quick, test_smart_constructors);
          ("codex queue enabled flag", `Quick, test_codex_queue_enabled);
