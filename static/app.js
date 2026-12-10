@@ -5145,7 +5145,7 @@ function resolvePendingDevicePins() {
         writeDevicePin(attempted);
         await unsharePin(attempted, true);
       } else {
-        const {pendingDevicePin, pendingDeviceAttempt, pendingUnshare, pendingUnshareKeep,
+        const {pendingDevicePin, pendingDeviceAttempt, pendingDeviceAttemptFailed, pendingUnshare, pendingUnshareKeep,
           confirmedUnshare, ...devicePin} = current;
         writeDevicePin(devicePin);
         pinFeedback();
@@ -5248,13 +5248,16 @@ function sharedPinBody({agent, id, label, guessed}, op = "pin") {
 }
 async function unsharePin(pin, keepOnDevice) {
   const deviceCopy = () => storedDevicePins().find(p => samePin(p, pin));
-  const staged = keepOnDevice ? pin : deviceCopy();
+  const staged = keepOnDevice ? {...pin, ...(persistsInBrowser() ? {pendingDevicePin: true} : {})} : deviceCopy();
   const attempt = (keepOnDevice || staged?.pendingUnshare)
     ? crypto.getRandomValues(new Uint32Array(4)).join("-") : null;
   // Both actions use the same idempotent native unpin. Reserve the latest
   // choice for the staged copy before a reply from another tab can settle it.
-  if (attempt) writeDevicePin({...staged, pendingUnshare: attempt, pendingUnshareKeep: keepOnDevice,
-    ...(keepOnDevice && staged?.pendingDevicePin ? {pendingDeviceAttempt: attempt} : {})});
+  if (attempt) {
+    const {pendingDeviceAttemptFailed, ...active} = staged;
+    writeDevicePin({...active, pendingUnshare: attempt, pendingUnshareKeep: keepOnDevice,
+      ...(keepOnDevice && staged?.pendingDevicePin ? {pendingDeviceAttempt: attempt} : {})});
+  }
   const isCurrent = copy => attempt ? copy?.pendingUnshare === attempt : !copy;
   try {
     await requestPinsAndReconcile({op: "unpin", agent: pin.agent, id: pin.id}, attempt ?? undefined);
