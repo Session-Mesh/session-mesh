@@ -276,6 +276,15 @@ pair_switch_failed() {
       if [[ -n $PTY_UNIT_BEFORE ]]; then
         printf '%s\n' "$PTY_UNIT_BEFORE" > "$UNIT_DIR/$PTY_UNIT"
       fi
+      if [[ -n $PTY_UNIT_ENABLEMENT ]]; then
+        case $PTY_UNIT_ENABLEMENT in
+          enabled) systemctl --user enable "$PTY_UNIT" >/dev/null ;;
+          enabled-runtime)
+            systemctl --user disable "$PTY_UNIT" >/dev/null 2>&1 || true
+            systemctl --user enable --runtime "$PTY_UNIT" >/dev/null ;;
+          disabled) systemctl --user disable "$PTY_UNIT" >/dev/null 2>&1 || true ;;
+        esac
+      fi
       restore_legacy_web_dropins
       # The old standalone unit may run current/app/server.py. Restore its
       # release link before attempting to start that rollback target.

@@ -20,6 +20,12 @@ const PTY = 'session-mesh-pty.service';
 const WEB = 'session-mesh.service';
 const PAIR_WEB = 'session-mesh-web.service';
 const changes = (calls: string) => systemctl(calls).filter((line) => !/daemon-reload|enable|status/.test(line));
+const enabledState = (fx: Fixture, name: string) => {
+  const file = path.join(fx.state, `enabled.${name}`);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim() : 'disabled';
+};
+const enableUnit = (fx: Fixture, name: string, state: string) =>
+  fs.writeFileSync(path.join(fx.state, `enabled.${name}`), `${state}\n`);
 
 function writeUnit(fx: Fixture, name: string, text: string): string {
   fs.mkdirSync(path.dirname(path.join(fx.units, name)), {recursive: true});
@@ -200,7 +206,55 @@ describe('moving a clone-based install to a release', () => {
     assert.equal(unit(fx, WEB), web);
     assert.equal(unit(fx, PTY), pty);
     assert.ok(!fs.existsSync(path.join(fx.state, PTY)), 'the PTY host it started is stopped');
-    assert.deepEqual(changes(result.calls).filter((line) => line.includes(PTY)), [`systemctl --user start ${PTY}`, `systemctl --user stop ${PTY}`]);
+    assert.deepEqual(changes(result.calls).filter((line) => line.includes(PTY)), [`systemctl --user start ${PTY}`, `systemctl --user stop ${PTY}`,
+      `systemctl --user disable ${PTY}`]);
+  });
+
+  test('going back to a checkout restores a disabled PTY unit without starting it', () => {
+    const fx = fixture();
+    const {web, pty} = legacyCheckoutUnits(fx);
+    writeUnit(fx, WEB, web);
+    writeUnit(fx, PTY, pty);
+    running(fx, WEB);
+    publish(fx, 'v1.0.0');
+    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_ROOT: fx.share});
+    assert.equal(result.status, 1, result.output);
+    assert.equal(unit(fx, PTY), pty);
+    assert.equal(enabledState(fx, PTY), 'disabled');
+    assert.ok(!fs.existsSync(path.join(fx.state, PTY)), 'the stopped PTY host stays stopped');
+  });
+
+  test('going back to a checkout preserves a running but disabled PTY host', () => {
+    const fx = fixture();
+    const {web, pty} = legacyCheckoutUnits(fx);
+    writeUnit(fx, WEB, web);
+    writeUnit(fx, PTY, pty);
+    running(fx, WEB);
+    running(fx, PTY);
+    publish(fx, 'v1.0.0');
+    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_ROOT: fx.share});
+    assert.equal(result.status, 1, result.output);
+    assert.equal(unit(fx, PTY), pty);
+    assert.equal(enabledState(fx, PTY), 'disabled');
+    assert.ok(fs.existsSync(path.join(fx.state, PTY)), 'the already running PTY host keeps running');
+    assert.deepEqual(changes(result.calls).filter((line) => line.includes(PTY)), [`systemctl --user disable ${PTY}`],
+      'the running PTY host is left running while its disabled state is restored');
+  });
+
+  test('going back to a checkout restores runtime-only PTY enablement without starting it', () => {
+    const fx = fixture();
+    const {web, pty} = legacyCheckoutUnits(fx);
+    writeUnit(fx, WEB, web);
+    writeUnit(fx, PTY, pty);
+    running(fx, WEB);
+    enableUnit(fx, PTY, 'enabled-runtime');
+    publish(fx, 'v1.0.0');
+    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_ROOT: fx.share});
+    assert.equal(result.status, 1, result.output);
+    assert.equal(unit(fx, PTY), pty);
+    assert.equal(enabledState(fx, PTY), 'enabled-runtime');
+    assert.ok(!fs.existsSync(path.join(fx.state, `persistent.${PTY}`)), 'runtime-only enablement has no persistent link');
+    assert.ok(!fs.existsSync(path.join(fx.state, PTY)), 'the stopped PTY host stays stopped');
   });
 });
 

@@ -120,10 +120,17 @@ case "$1 $2" in
     enable_state=enabled
     [[ $3 != --runtime ]] || enable_state=enabled-runtime
     shift 2
-    for unit in "$@"; do [[ $unit == -* ]] || printf '%s\n' "$enable_state" > "$FAKE_STATE/enabled.$unit"; done ;;
+    for unit in "$@"; do
+      [[ $unit == -* ]] && continue
+      printf '%s\n' "$enable_state" > "$FAKE_STATE/enabled.$unit"
+      if [[ $enable_state == enabled ]]; then touch "$FAKE_STATE/persistent.$unit"; fi
+    done ;;
   "--user disable")
     shift 2
-    for unit in "$@"; do [[ $unit == -* ]] || rm -f "$FAKE_STATE/enabled.$unit"; done ;;
+    for unit in "$@"; do
+      [[ $unit == -* ]] && continue
+      rm -f "$FAKE_STATE/enabled.$unit" "$FAKE_STATE/persistent.$unit"
+    done ;;
   "--user status")
     # as systemctl does: status 3 when a unit named is not running; with FAKE_WEB_DOWN the web
     # server never comes up, so its units are not running either

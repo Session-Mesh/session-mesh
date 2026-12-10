@@ -322,7 +322,7 @@ restart_web() {
 # restarted.
 # START_PTY and CREATE_PTY are read by undo_pty_start: set here, before any path that can reach
 # roll_back_web (--rollback runs it before decide_pty assigns them for a real install).
-WEB_UNIT_BEFORE='' WEB_UNIT_ENABLEMENT='' PTY_UNIT_BEFORE='' PTY_UNDONE='' START_PTY=0 CREATE_PTY=0
+WEB_UNIT_BEFORE='' WEB_UNIT_ENABLEMENT='' PTY_UNIT_BEFORE='' PTY_UNIT_ENABLEMENT='' PTY_UNDONE='' START_PTY=0 CREATE_PTY=0
 roll_back_web() {
   local before=${OLD_TAG:-the installation it replaced ($UNIT as it was)}
   if [[ -z $OLD_TAG ]] && ((PAIR_NOW)) && [[ -n $FRONT_UNIT_BEFORE ]]; then
