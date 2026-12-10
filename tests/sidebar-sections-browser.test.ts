@@ -11,6 +11,7 @@ import {Batch0Mesh, skip, ui} from './browser-fixtures/batch0-harness.ts';
 import {Boards, FirstReplyGate, type BoardPage, type Spec} from './browser-fixtures/batch0-sidebar.ts';
 
 declare const data: {mesh: unknown[]; external: unknown[]; management: any};
+declare let lastListing: any;
 declare const active: {id?: string} | null;
 declare const activityRanking: unknown;
 declare function togglePin(agent: string, sid: string, label: string): void;
@@ -135,8 +136,10 @@ describe('sidebar sections', {skip}, () => {
   test('renaming updates saved pin without changing its identity', async () => {
     const tab = await boards.open([]);
     await tab.evaluate(sid => {
-      data.mesh = [{id: 'mesh-clean', kind: 'mesh', name: 'Disque', cwd: '/tmp', cmd: 'codex',
-        agent: {type: 'codex', session_id: sid, status: 'idle'}}];
+      const session = {id: 'mesh-clean', kind: 'mesh', name: 'Disque', created: 1, cwd: '/tmp', cmd: 'codex',
+        agent: {type: 'codex', session_id: sid, status: 'idle'}};
+      data.mesh = [session];
+      lastListing = {...lastListing, mesh: [session], management: {...lastListing?.management, state: 'observed'}};
       togglePin('codex', sid, 'Disque');
     }, SID);
     await tab.route('**/api/organize', route => route.fulfill({json: {sessions: {'mesh-clean': {label: 'Nettoyage'}}}}));

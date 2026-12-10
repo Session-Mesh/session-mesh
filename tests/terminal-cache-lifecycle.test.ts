@@ -13,6 +13,7 @@ function fixture() {
   const context = vm.createContext({paneTargets: targets, localMeshEffectsAllowed: () => !context.meshPageSuspended,
     meshPageFinal: false, meshStopped: false, meshPageSuspended: false, meshPageCache: null,
     meshCacheFocusRevision: 0, meshPageEpoch: 0, meshContext: {}, panes: [] as any[], document: {activeElement: null},
+    renameReceipts: new Map(), renameStates: new Map(),
     disposeBackendAccountSettings() {}, startBackendAccountSettings: async () => {},
     flowGeneration: 0, flowController: null, flowing: false,
     projectsGeneration: 0, workGeneration: 0, projectsController: null, workController: null,

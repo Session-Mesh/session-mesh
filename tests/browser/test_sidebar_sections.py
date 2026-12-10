@@ -229,8 +229,10 @@ async def test_renaming_updates_saved_pin_without_changing_its_identity(board):
     tab = await board([])
     sid = "01a162e0-89bf-75d2-93db-abc74e04973f"
     await tab.evaluate("""sid => {
-      data.mesh = [{id: 'mesh-clean', kind: 'mesh', name: 'Disque', cwd: '/tmp', cmd: 'codex',
-        agent: {type: 'codex', session_id: sid, status: 'idle'}}];
+      const session = {id: 'mesh-clean', kind: 'mesh', name: 'Disque', created: 1, cwd: '/tmp', cmd: 'codex',
+        agent: {type: 'codex', session_id: sid, status: 'idle'}};
+      data.mesh = [session];
+      lastListing = {...lastListing, mesh: [session], management: {...lastListing?.management, state: 'observed'}};
       togglePin('codex', sid, 'Disque');
     }""", sid)
     await tab.route("**/api/organize", lambda route: route.fulfill(json={"sessions": {"mesh-clean": {"label": "Nettoyage"}}}))
