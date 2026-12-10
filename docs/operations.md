@@ -2547,8 +2547,8 @@ mesh.
 - `MESH_PORT` (default: the port of the installed web unit, otherwise 7690) must be a number from 1
   to 65535 without a leading zero.
 - systemd does not accept quotes, backslashes or glob characters (`*`, `?`, `[`) in an executable
-  path: the installer refuses such a path for the Python interpreter or the native PTY host. Spaces,
-  `%` and `$` are supported. The checkout path may not contain control characters.
+  path: the installer refuses such a path for the native web server or PTY host. Spaces, `%` and
+  `$` are supported. The checkout path may not contain control characters.
 - On macOS: the system must be macOS 12.3 or later; the PTY socket path must fit in 103 bytes;
   agents and boot-time daemons are never mixed, and the session type of an installed PTY agent
   must be loadable from the current login ([macOS](#macos)).

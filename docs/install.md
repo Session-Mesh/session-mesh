@@ -116,8 +116,9 @@ When it finishes, it prints:
   release  : v0.2.0 (upgrade: .../current/install.sh --upgrade; back: .../current/install.sh --rollback)
 ```
 
-In standalone mode the Linux logs command names `session-mesh` instead. On macOS the block also gives the runtime directory and the command that restarts the web server,
-and the logs are in `~/Library/Logs/session-mesh/`.
+An older standalone installation logs under `session-mesh` until migration. On macOS the block
+also gives the runtime directory and the command that restarts the web server, and the logs are in
+`~/Library/Logs/session-mesh/`.
 
 Open the URL and paste the token. The server created that token, readable only by you, on its first
 start. The browser then keeps a login cookie; it stays valid until you log out every device or
