@@ -389,7 +389,7 @@ describe('pins of every History agent', {skip}, () => {
     const {page} = await board([]);
     const pin = {agent: 'pi', id: 'e52aab9e-0863-47bb-b659-106fe5f74db2', label: 'confirmed device pin'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
-    await page.evaluate(() => syncPins());
+    await page.evaluate(() => requestPins());
     await page.evaluate(() => clearInterval(pinsSyncTimer));
     assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
       [{...pin, scope: 'shared'}], 'the shared pin is synchronized before starting the device-only switch');
