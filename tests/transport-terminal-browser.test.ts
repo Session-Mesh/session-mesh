@@ -32,7 +32,7 @@ const LAYOUTS = [
 // The page's entry, in place of static/local-entry.js: one live session whose host takes raw input.
 const ENTRY = `
 const json = (value) => new Response(JSON.stringify(value), {headers: {'Content-Type': 'application/json'}});
-globalThis.listingOverride = null;
+globalThis.listingOverride ??= null;
 const routes = {
   '/api/sessions': () => json(globalThis.listingOverride ?? {mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234, pty_capabilities: [],
     cwd: '/tmp/zqtermsess', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000, management: {state: 'observed', sessions: []}}),
@@ -238,9 +238,36 @@ describe('a terminal through a transport adapter', {skip}, () => {
         });
         await page.waitForFunction(() => testTransport.terminals[1]!.state === 'closed');
         assert.equal(await page.evaluate(() => active?.conn ?? null), null, 'the revoked pane detached');
-        await page.waitForTimeout(1_200);
+        // The visible-tab poll interval is four seconds; observe a full later poll as well as
+        // the revocation-triggered refresh before asserting that reconnect stays prohibited.
+        await page.waitForTimeout(4_500);
         assert.equal(await page.evaluate(() => testTransport.terminals.length), 2, 'revocation never opens a retry channel');
         assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`${layout.name}: output-only attach waits for a listed incarnation`, {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      try {
+        await page.addInitScript(() => {
+          globalThis.outputOnlyTest = true;
+          globalThis.listingOverride = {mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh'}], external: [], management: {state: 'observed', sessions: []}};
+        });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        await page.evaluate(() => openSession('zqtermsess'));
+        await page.waitForTimeout(100);
+        assert.equal(await page.evaluate(() => testTransport.terminals.length), 0, 'an identity without creation time cannot open a terminal');
+        await page.evaluate(() => {
+          globalThis.listingOverride = {mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234,
+            pty_capabilities: [], cwd: '/tmp/zqtermsess', pid: 7}], external: [], management: {state: 'observed', sessions: []}};
+          return started.then(control => control.refresh());
+        });
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        assert.equal(await page.evaluate(() => testTransport.terminals[0]!.spec.created), 1234);
       } finally {
         await context.close();
       }

@@ -503,6 +503,12 @@ function localTerminalSocketReady(socket) {
   return socket?.readyState === WebSocket.OPEN;
 }
 function outputOnlyTerminal() { return meshContext?.capabilities?.terminalMode === "output-only"; }
+function outputOnlyIdentityReady(session) {
+  if (!inventoryLoaded || session?.kind !== "mesh" || !Number.isFinite(session.created) || session.created <= 0
+      || !rowAuthoritative(session)) return false;
+  const identity = paneTargets.identity(session.id);
+  return identity?.name === session.name && identity.created === session.created;
+}
 function listedInputVersion(session) {
   if (outputOnlyTerminal()) return 0;
   if (session?.kind !== "mesh" || !(inventoryLoaded || session.provisional === true) ||
@@ -3189,7 +3195,8 @@ class Pane {
     const c = { name, created: session?.created, cachedAck: !!session?.provisional && !!this.inputAck,
       piFullscreenScroll: false, retry: 0, closed: false,
       terminal: null,   // the terminal handle: paste and input identity (openTerminalHandle)
-      initializing: true, cacheRestore: opts.cacheRestore === true, waitingListing: !outputOnlyTerminal() && !this.inputLease,
+      initializing: true, cacheRestore: opts.cacheRestore === true,
+      waitingListing: outputOnlyTerminal() ? !outputOnlyIdentityReady(session) : !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
       focusRequested: opts.focusTerminal === true, draining: true };
     this.conn = c;
