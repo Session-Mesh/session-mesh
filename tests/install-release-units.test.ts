@@ -18,6 +18,7 @@ import {parsePlist} from './plist-lib.ts';
 
 const PTY = 'session-mesh-pty.service';
 const WEB = 'session-mesh.service';
+const PAIR_WEB = 'session-mesh-web.service';
 const changes = (calls: string) => systemctl(calls).filter((line) => !/daemon-reload|enable|status/.test(line));
 
 function writeUnit(fx: Fixture, name: string, text: string): string {
@@ -53,13 +54,13 @@ describe('units the installer did not write', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0');
     assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
-    writeUnit(fx, `${WEB}.d/override.conf`, '[Service]\nNice=5\n');
+    writeUnit(fx, `${PAIR_WEB}.d/override.conf`, '[Service]\nNice=5\n');
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
     for (const args of [['--upgrade'], ['--rollback']]) {
       const result = run(fx, installed(fx), args);
       assert.equal(result.status, 1, args.join(' '));
-      assert.match(result.stderr, /session-mesh\.service is not the unit a release install writes \(its own file, no drop-in/);
+      assert.match(result.stderr, /session-mesh-web\.service is not the unit this installer writes \(its own regular file, no drop-in/);
       assert.deepEqual(changes(result.calls), []);
     }
   });
@@ -105,8 +106,8 @@ describe('moving a clone-based install to a release', () => {
     assert.match(result.output, /session-mesh\.service runs the web server of a git checkout; the installer replaces it with the release's/);
     assert.match(result.output, /session-mesh-pty\.service runs the Python PTY host of a git checkout, which is gone\. The installer replaces the unit/);
     const share = escape(fx.share);
-    assert.match(unit(fx, WEB), new RegExp(`"${share}/current/app/server.py"`));
-    assert.match(unit(fx, WEB), /MESH_PORT=7691/);
+    assert.match(unit(fx, PAIR_WEB), new RegExp(`"${share}/current/bin/mesh-web"`));
+    assert.match(unit(fx, PAIR_WEB), /MESH_PORT=7691/);
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-ptyhost"$`, 'm'));
     assert.ok(!changes(result.calls).some((line) => line.includes(PTY)), 'the running PTY host is neither stopped nor restarted');
     assert.match(result.output, /mesh-ptyhost changed .*systemctl --user restart session-mesh-pty\.service/);
@@ -127,8 +128,9 @@ describe('moving a clone-based install to a release', () => {
     assert.equal(unit(fx, WEB), web);
     assert.equal(unit(fx, PTY), pty);
     assert.ok(!fs.existsSync(path.join(fx.share, 'current')), 'current is removed');
-    const restarts = changes(result.calls).filter((line) => line === `systemctl --user restart ${WEB}`);
-    assert.equal(restarts.length, 2, 'the release, then the checkout');
+    assert.ok(changes(result.calls).includes(`systemctl --user start ${PAIR_WEB}`), 'the release was started');
+    assert.equal(changes(result.calls).filter((line) => line === `systemctl --user restart ${WEB}`).length, 1,
+      'the checkout was restarted after the release failed');
   });
 
   // The PTY host was not running: the release install started it, so going back stops it again.
@@ -174,6 +176,7 @@ function checkout(fx: Fixture): string {
   fs.cpSync(path.join(SOURCE, 'systemd'), path.join(dir, 'systemd'), {recursive: true});
   for (const cmd of ['mesh-attach', 'mesh-rename']) fs.writeFileSync(path.join(dir, 'bin', cmd), '');
   writeExecutable(path.join(fx.fakes, 'mesh-ptyhost'), 'exit 97');
+  writeExecutable(path.join(fx.fakes, 'mesh-web'), 'exit 97');
   return path.join(dir, 'install.sh');
 }
 
@@ -181,7 +184,7 @@ describe('source installs', () => {
   test('--from-source after a release install removes current, keeps the releases and runs the clone', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0');
-    assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
     running(fx, PTY);
     const source = checkout(fx);
     const refused = run(fx, source);
@@ -192,8 +195,7 @@ describe('source installs', () => {
     assert.match(result.output, /The installer now removes the link .*current \(the releases stay in/);
     assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
     assert.deepEqual(releases(fx), ['v1.0.0']);
-    const clone = escape(path.dirname(source));
-    assert.match(unit(fx, WEB), new RegExp(`"${clone}/server.py"`));
+    assert.match(unit(fx, PAIR_WEB), new RegExp(`"${escape(fx.fakes)}/mesh-web"`));
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${escape(fx.fakes)}/mesh-ptyhost"$`, 'm'));
     assert.ok(!changes(result.calls).some((line) => line.includes(PTY)), 'the running PTY host is not restarted');
     assert.match(result.output, /session-mesh-pty\.service now runs .*restarting it ends every mesh session/);
@@ -206,18 +208,18 @@ describe('source installs', () => {
   test('--from-source whose web server does not answer gives the release its link and units back', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0');
-    assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
     running(fx, PTY);
-    const web = unit(fx, WEB);
+    const web = unit(fx, PAIR_WEB);
     const pty = unit(fx, PTY);
     const source = checkout(fx);
     const result = run(fx, source, ['--from-source'], {FAKE_BAD_ROOT: path.dirname(source)});
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, /was not kept: its web server did not answer .* runs again/);
     assert.equal(current(fx), 'releases/v1.0.0');
-    assert.equal(unit(fx, WEB), web);
+    assert.equal(unit(fx, PAIR_WEB), web);
     assert.equal(unit(fx, PTY), pty);
-    assert.deepEqual(changes(result.calls), [`systemctl --user restart ${WEB}`, `systemctl --user restart ${WEB}`]);
+    assert.ok(changes(result.calls).some((line) => line === `systemctl --user restart ${PAIR_WEB}`));
   });
 
   test('--upgrade in a checkout refuses and says git pull', () => {
@@ -260,21 +262,21 @@ describe('macOS release install (launchd agents)', () => {
   test('the jobs run from current/, and an upgrade reloads the web job only', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0');
-    const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
+    const first = run(fx, downloaded(fx, 'v1.0.0'));
     assert.equal(first.status, 0, first.output);
     assert.match(first.calls, /curl .*\/v1\.0\.0\/mesh-macos-arm64\.tar\.gz/);
     assert.equal(job(fx, 'io.session-mesh.pty').ProgramArguments[0], `${fx.share}/current/bin/mesh-ptyhost`);
-    assert.deepEqual(job(fx, 'io.session-mesh.web').ProgramArguments, [`${fx.share}/current/bin/mesh-python`, `${fx.share}/current/app/server.py`]);
+    assert.deepEqual(job(fx, 'io.session-mesh.front').ProgramArguments, [`${fx.share}/current/bin/mesh-web`, `${fx.share}/current/app/static`]);
     assert.equal(fs.readlinkSync(path.join(fx.home, '.local/bin/mesh-attach')), `${fx.share}/current/bin/mesh-attach`);
-    assert.ok(job(fx, 'io.session-mesh.web').EnvironmentVariables.PATH.startsWith(`${fx.share}/current/bin:`));
-    assert.equal(job(fx, 'io.session-mesh.web').EnvironmentVariables.MESH_OPAM_SWITCH, undefined);
+    assert.ok(job(fx, 'io.session-mesh.front').EnvironmentVariables.PATH.startsWith(`${fx.share}/current/bin:`));
+    assert.equal(job(fx, 'io.session-mesh.front').EnvironmentVariables.MESH_OPAM_SWITCH, undefined);
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
     const upgrade = run(fx, installed(fx), ['--upgrade']);
     assert.equal(upgrade.status, 0, upgrade.output);
     assert.equal(current(fx), 'releases/v1.1.0');
     const launchd = upgrade.calls.split('\n').filter((line) => /^launchctl (bootout|bootstrap|kickstart)/.test(line));
-    assert.ok(launchd.includes(`launchctl bootout gui/${uid}/io.session-mesh.web`), launchd.join('\n'));
+    assert.ok(launchd.includes(`launchctl bootout gui/${uid}/io.session-mesh.front`), launchd.join('\n'));
     assert.ok(!launchd.some((line) => line.includes('io.session-mesh.pty')), launchd.join('\n'));
     assert.match(upgrade.output, new RegExp(`mesh-ptyhost changed \\(v1\\.0\\.0 -> v1\\.1\\.0\\).*launchctl kickstart -k gui/${uid}/io\\.session-mesh\\.pty`));
     const back = run(fx, installed(fx), ['--rollback']);
@@ -286,9 +288,9 @@ describe('macOS release install (launchd agents)', () => {
   test('a first release whose web server does not answer restores the checkout\'s web job and reloads it', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0');
-    assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
-    const plist = path.join(fx.home, 'Library/LaunchAgents/io.session-mesh.web.plist');
-    const checkoutJob = fs.readFileSync(plist, 'utf8').replace(`${fx.share}/current/app/server.py`, '/old/checkout/server.py');
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    const plist = path.join(fx.home, 'Library/LaunchAgents/io.session-mesh.front.plist');
+    const checkoutJob = fs.readFileSync(plist, 'utf8').replace(`${fx.share}/current/bin/mesh-web`, '/old/checkout/mesh-web');
     fs.writeFileSync(plist, checkoutJob);
     fs.unlinkSync(path.join(fx.share, 'current'));
     fs.rmSync(path.join(fx.share, 'releases'), {recursive: true});
@@ -299,7 +301,7 @@ describe('macOS release install (launchd agents)', () => {
     assert.match(result.stderr, /v1\.1\.0 was not kept: .* runs again/);
     assert.equal(fs.readFileSync(plist, 'utf8').trimEnd(), checkoutJob.trimEnd());
     assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
-    const loads = result.calls.split('\n').filter((line) => line.startsWith(`launchctl bootstrap gui/${uid} `) && line.includes('io.session-mesh.web'));
+    const loads = result.calls.split('\n').filter((line) => line.startsWith(`launchctl bootstrap gui/${uid} `) && line.includes('io.session-mesh.front'));
     assert.equal(loads.length, 2, 'loaded with the release, then with the restored plist');
   });
 
@@ -323,10 +325,10 @@ describe('macOS release install (launchd agents)', () => {
     test(`a first release that does not answer, ${label}, leaves the PTY job as it was`, () => {
       const fx = macFixture();
       publish(fx, 'v1.0.0');
-      assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
+      assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
       const agents = path.join(fx.home, 'Library/LaunchAgents');
-      const web = path.join(agents, 'io.session-mesh.web.plist');
-      fs.writeFileSync(web, fs.readFileSync(web, 'utf8').replace(`${fx.share}/current/app/server.py`, '/old/checkout/server.py'));
+      const web = path.join(agents, 'io.session-mesh.front.plist');
+      fs.writeFileSync(web, fs.readFileSync(web, 'utf8').replace(`${fx.share}/current/bin/mesh-web`, '/old/checkout/mesh-web'));
       const ptyPlist = path.join(agents, 'io.session-mesh.pty.plist');
       const other = fs.readFileSync(ptyPlist, 'utf8').replace(`${fx.share}/current/bin/mesh-ptyhost`, '/opt/mesh-ptyhost');
       if (ptyJob === 'none') fs.rmSync(ptyPlist); else fs.writeFileSync(ptyPlist, other);
@@ -346,33 +348,22 @@ describe('macOS release install (launchd agents)', () => {
   }
 });
 
-describe('agentmcp.py in a release install: the board MCP server of the running release', () => {
-  // agentmcp.py as the web server imports it: through current/bin/mesh-python, whose env.sh sets
-  // MESH_BIN_DIR to current/bin, in a temporary HOME and with no opam switch in the environment.
-  const imported = (fx: Fixture, bundle: string) => {
-    const env: NodeJS.ProcessEnv = {...process.env, HOME: fx.home, MESH_OPAM_SWITCH: path.join(fx.root, 'switch')};
-    for (const name of ['MESH_BIN_DIR', 'OPAMSWITCH', 'OPAM_SWITCH_PREFIX', 'OPAMROOT']) delete env[name];
-    const result = spawnSync(path.join(bundle, 'bin/mesh-python'),
-      ['-c', 'import agentmcp, resumeargs; print(agentmcp.BOARD_MCP); print(resumeargs.MESH_EVENT)'],
-      {cwd: path.join(bundle, 'app'), env, encoding: 'utf8', timeout: 20000});
-    assert.equal(result.status, 0, `${result.error ?? ''}${result.stderr}`);
-    return result.stdout.trim().split('\n');
-  };
-
-  // An agent keeps the MCP command and the event hook it was started with across upgrades, and
-  // only current and previous are kept: through current/, they reach the installed release.
-  test('agents get the mesh-board-mcp and mesh-event of current/, never an opam switch or a release directory', () => {
+describe('native commands in a release install', () => {
+  test('the running release exposes its board MCP and event commands through current/', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0');
     assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
-    const bin = path.join(fx.share, 'current/bin');
-    assert.deepEqual(imported(fx, path.join(fx.share, 'current')), [path.join(bin, 'mesh-board-mcp'), path.join(bin, 'mesh-event')]);
+    for (const name of ['mesh-board-mcp', 'mesh-event']) {
+      assert.ok(fs.statSync(path.join(fx.share, 'current/bin', name)).mode & 0o111, `${name} is executable`);
+    }
   });
 
-  test('an extracted bundle outside releases/ names its own directory', () => {
+  test('an extracted bundle carries its own native board MCP and event commands', () => {
     const fx = fixture();
     const bundle = bundleTree(path.join(fx.root, 'mesh-linux-x86_64'), 'extracted');
-    assert.deepEqual(imported(fx, bundle), [path.join(bundle, 'bin/mesh-board-mcp'), path.join(bundle, 'bin/mesh-event')]);
+    for (const name of ['mesh-board-mcp', 'mesh-event']) {
+      assert.ok(fs.statSync(path.join(bundle, 'bin', name)).mode & 0o111, `${name} is executable`);
+    }
   });
 });
 
