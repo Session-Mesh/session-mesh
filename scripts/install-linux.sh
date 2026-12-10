@@ -20,6 +20,8 @@ user_session_refusal() { refuse "$NO_USER_SESSION ($1 failed)"; }
 source "$HERE/scripts/install-linux-units.sh"
 # shellcheck source=scripts/install-linux-pair.sh
 source "$HERE/scripts/install-linux-pair.sh"
+# shellcheck source=scripts/install-linux-dropins.sh
+source "$HERE/scripts/install-linux-dropins.sh"
 
 # The port of an already installed web unit, or nothing. Rerunning the installer without MESH_PORT
 # keeps it instead of falling back to 7690. Read as systemd reads it: the unit, then its drop-ins
@@ -116,6 +118,9 @@ fi
 # --rollback, and the first stage of --upgrade: only the installer's own units, nothing else.
 if ((ROLLBACK)); then linux_rollback; fi
 if ((UPGRADE)) && [[ -z $UPGRADE_FROM ]]; then
+  observe_both_units
+  plan_legacy_web_dropins
+  confirm_legacy_web_dropins
   require_own_units
   pair_check_downgrade
   release_upgrade
@@ -224,6 +229,7 @@ decide_pty() {
 # Before observe_both_units: observe_unit overwrites the observation decide_pty reads.
 check_pair_units
 observe_both_units
+plan_legacy_web_dropins
 check_overriding_dropins
 check_legacy_standalone_dropins
 check_pair_dropins
@@ -317,6 +323,7 @@ if [[ -n $WEB_UNIT_BEFORE ]]; then
     *) refuse "cannot determine $UNIT's enablement state ($WEB_UNIT_ENABLEMENT); nothing was changed" ;;
   esac
 fi
+apply_legacy_web_dropins
 # Keep only the prior standalone unit as rollback state. Current installs have no Python server
 # and must never write a new session-mesh.service that starts server.py.
 rm -f -- "$UNIT_DIR/$UNIT"

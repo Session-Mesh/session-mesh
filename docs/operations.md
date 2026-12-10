@@ -520,8 +520,15 @@ systemd reads only `*.conf` files, so the renamed file no longer applies and sta
 A port the drop-in set is given to the installer instead (`MESH_PORT=7691 bash install.sh
 --switch-from-bundle`). Any drop-in, even one without those settings, makes a later `--upgrade`
 refuse (see "Refusals" in [Upgrading a release install](#upgrading-a-release-install)), so other
-customisation is kept by hand. The installer never edits or removes a drop-in. A source install
-still reads `MESH_PORT` from a drop-in.
+customisation is kept by hand. A Python-free pair migration can carry a narrow subset of drop-ins
+from the legacy standalone web unit: simple `Environment=NAME=VALUE` assignments and `UMask=0077`.
+Review them, then opt in with `--migrate-dropins`; the settings move to `web.env` and the native
+web unit, and the original files stay in `session-mesh.service.d.pre-pair`. Other directives or
+syntax are refused before changes. If the native web server fails its health check, the installer
+restores the original unit, drop-ins and `web.env` and starts the standalone service again. The
+legacy interpreter and `server.py` must still exist for that rollback. Without the option, any
+drop-in keeps the existing fail-closed behavior. A source install still reads `MESH_PORT` from a
+drop-in when no migration is requested.
 
 ### Moving a release install to a clone
 

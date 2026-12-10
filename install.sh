@@ -43,6 +43,7 @@
 #                  refuse standalone mode (disable); status changes nothing and --rollback keeps
 #                  the mode it finds. Without --pair, an install, rerun and --upgrade run pair mode.
 #                  (docs/operations.md, "Pair mode")
+#   --migrate-dropins (Linux) carry supported legacy web-unit drop-ins into native pair mode
 # MESH_PORT selects the loopback port; default: the port of the installed web unit, otherwise 7690.
 # Linux: needs a systemd user session of an ordinary account: never run it with sudo or as root.
 # macOS: launchd agents (scripts/install-macos.sh). Runtime directory there: MESH_RUNTIME_DIR,
@@ -78,11 +79,11 @@ PROGRAMS_MACOS_FLOOR=13.0
 
 usage() {
   cat >&2 <<USAGE
-usage: $0 [--tailscale] [--at-boot] [--restart-pty] [--assets-dir DIR] [--switch-from-bundle]   (release install)
-       $0 --upgrade [--to TAG] [--restart-pty | --pair disable] [--assets-dir DIR]   (release install)
+usage: $0 [--tailscale] [--at-boot] [--restart-pty] [--assets-dir DIR] [--switch-from-bundle] [--migrate-dropins]   (release install)
+       $0 --upgrade [--to TAG] [--restart-pty | --pair disable] [--assets-dir DIR] [--migrate-dropins]   (release install)
        $0 --rollback [--restart-pty]                                    (release install)
        $0 [--tailscale] [--at-boot] [--switch-from-bundle]                 (bundle install: ./mesh install)
-       $0 [--tailscale] [--at-boot] [--ptyhost ABSOLUTE_PATH | --from-source] [--switch-from-bundle]   (source install)
+       $0 [--tailscale] [--at-boot] [--ptyhost ABSOLUTE_PATH | --from-source] [--switch-from-bundle] [--migrate-dropins]   (source install)
        $0 --pair enable|disable|status                                      (any install)
        $0 --uninstall
 USAGE
@@ -92,7 +93,7 @@ USAGE
 # The options of both platforms and every kind of install. Combinations are checked here; what
 # one kind of install refuses is checked by release_bootstrap and source_bootstrap.
 PTY_BINARY='' PTY_ARGUMENT='' PTY_EXPLICIT=0 UNINSTALL=0 TAILSCALE=0 AT_BOOT=0
-UPGRADE=0 ROLLBACK=0 RESTART_PTY=0 UPGRADE_TO='' UPGRADE_FROM='' ASSETS_DIR='' SWITCH_FROM_BUNDLE=0 PAIR_ACTION=''
+UPGRADE=0 ROLLBACK=0 RESTART_PTY=0 UPGRADE_TO='' UPGRADE_FROM='' ASSETS_DIR='' SWITCH_FROM_BUNDLE=0 PAIR_ACTION='' MIGRATE_DROPINS=0
 absolute_argument() { [[ $1 == /* && ! $1 =~ [[:cntrl:]] ]] || usage; }
 release_tag_argument() { [[ $1 =~ $RELEASE_TAG_PATTERN ]] || usage; }
 parse_arguments() {
@@ -111,6 +112,7 @@ parse_arguments() {
       --from) (($# >= 2)) && [[ -z $UPGRADE_FROM ]] || usage; release_tag_argument "$2"; UPGRADE_FROM=$2; shift 2 ;;
       --assets-dir) (($# >= 2)) && [[ -z $ASSETS_DIR ]] || usage; absolute_argument "$2"; ASSETS_DIR=$2; shift 2 ;;
       --switch-from-bundle) ((SWITCH_FROM_BUNDLE == 0)) || usage; SWITCH_FROM_BUNDLE=1; shift ;;
+      --migrate-dropins) ((MIGRATE_DROPINS == 0)) || usage; MIGRATE_DROPINS=1; shift ;;
       --pair) (($# >= 2)) && [[ -z $PAIR_ACTION ]] || usage
         case $2 in enable|disable|status) PAIR_ACTION=$2 ;; *) usage ;; esac
         shift 2 ;;
@@ -121,13 +123,17 @@ parse_arguments() {
 }
 check_combination() {
   if ((UNINSTALL)); then
-    ((TAILSCALE + AT_BOOT + PTY_EXPLICIT + UPGRADE + ROLLBACK + RESTART_PTY + SWITCH_FROM_BUNDLE == 0)) && [[ -z $ASSETS_DIR ]] || usage
+    ((TAILSCALE + AT_BOOT + PTY_EXPLICIT + UPGRADE + ROLLBACK + RESTART_PTY + SWITCH_FROM_BUNDLE + MIGRATE_DROPINS == 0)) && [[ -z $ASSETS_DIR ]] || usage
   fi
   if ((UPGRADE + ROLLBACK)); then ((TAILSCALE + AT_BOOT + PTY_EXPLICIT + SWITCH_FROM_BUNDLE == 0 && UPGRADE + ROLLBACK == 1)) || usage; fi
   if [[ -n $UPGRADE_TO || -n $UPGRADE_FROM ]]; then ((UPGRADE)) || usage; fi
   # Offline, an upgrade needs the tag: the latest release can only be asked from GitHub.
   if [[ -n $ASSETS_DIR ]] && ((UPGRADE)) && [[ -z $UPGRADE_TO$UPGRADE_FROM ]]; then usage; fi
   if ((ROLLBACK)) && [[ -n $ASSETS_DIR ]]; then usage; fi
+  if ((MIGRATE_DROPINS)); then
+    ((AT_BOOT + ROLLBACK + UNINSTALL == 0)) || usage
+    [[ $PAIR_ACTION != disable && $PAIR_ACTION != status ]] || usage
+  fi
   # A rollback keeps the mode it finds. --pair enable|disable may name the mode of an install;
   # --upgrade takes --pair disable only, to keep a standalone install standalone (an upgrade without
   # --pair moves it to the pair); --pair status runs alone.

@@ -458,6 +458,7 @@ READY
 
 mac_main() {
   local url
+  ((MIGRATE_DROPINS == 0)) || refuse "--migrate-dropins applies to Linux systemd services only"
   mac_check_version
   mac_account
   [[ ! $HERE =~ [[:cntrl:]] ]] || refuse "checkout path contains a control character"

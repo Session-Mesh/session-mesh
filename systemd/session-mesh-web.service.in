@@ -13,6 +13,8 @@ Environment="MESH_PORT=@PORT@"
 # MESH_NODE): one KEY=value per line. Not MESH_PORT, which the line above sets.
 EnvironmentFile=-%h/.config/session-mesh/web.env
 @ENV_OPAM_SWITCH@
+# Private files created by the web service belong to this account alone.
+UMask=0077
 Restart=on-failure
 # Status 75 (EX_TEMPFAIL): another process holds the session-request store's lock, and a restart
 # would be refused the same way. Every other failure (status 1 or 2) is restarted.
