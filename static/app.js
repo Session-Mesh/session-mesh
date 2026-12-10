@@ -5024,7 +5024,13 @@ function pinIdentity(s) {
     ? { agent: a.type, id, guessed: a.identity_source === "history_cwd" } : null;
 }
 const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
-let sharedPins = [];
+const pinsRevisionKey = () => `${meshContext.storagePrefix}.sharedPinsRevision`;
+let sharedPins = [], pinsRequestGeneration = 0, pinsRefreshQueued = false;
+function notifyPinMutation(body) {
+  const pin = body.pin ?? body;
+  try { localStorage.setItem(pinsRevisionKey(), JSON.stringify({token: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+    op: body.op, agent: pin.agent, id: pin.id})); } catch {}
+}
 function storedDevicePins() {
   if (!persistsInBrowser()) {
     let rows;
@@ -5088,22 +5094,29 @@ function queuePinAction(action, failureKey = "pins.storageUnavailable") {
 }
 async function requestPins(body) {
   if (!persistsInBrowser()) throw new Error("unavailable");
-  const signal = AbortSignal.timeout(10000);
-  const response = await requestLocal("/api/pins", body ? {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(body), signal} : {cache: "no-store", signal});
-  if (!response.ok) throw new Error(response.status === 409 ? "limit" : "unavailable");
-  const {pins} = await response.json();
-  if (!Array.isArray(pins) || pins.length > 100 || !pins.every(validPin)) throw new Error("unavailable");
-  requireLocalMesh();
-  const next = pins.map(p => ({...p, scope: "shared"}));
-  if (JSON.stringify(sharedPins) !== JSON.stringify(next)) {
-    sharedPins = next;
-    pinFeedback(Boolean(body));
-  }
+  const generation = ++pinsRequestGeneration;
+  try {
+    const signal = AbortSignal.timeout(10000);
+    const response = await requestLocal("/api/pins", body ? {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(body), signal} : {cache: "no-store", signal});
+    if (!response.ok) throw new Error(response.status === 409 ? "limit" : "unavailable");
+    const {pins} = await response.json();
+    if (!Array.isArray(pins) || pins.length > 100 || !pins.every(validPin)) throw new Error("unavailable");
+    requireLocalMesh();
+    if (generation !== pinsRequestGeneration) return;
+    const next = pins.map(p => ({...p, scope: "shared"}));
+    if (JSON.stringify(sharedPins) !== JSON.stringify(next)) {
+      sharedPins = next;
+      pinFeedback(Boolean(body));
+    }
+  } finally { if (body) notifyPinMutation(body); }
 }
 function syncPins() {
   if (!pendingPinsRefresh && persistsInBrowser() && localMeshEffectsAllowed())
-    pendingPinsRefresh = queuePinAction(() => requestPins(), null).finally(() => { pendingPinsRefresh = null; });
+    pendingPinsRefresh = queuePinAction(() => requestPins(), null).finally(() => {
+      pendingPinsRefresh = null;
+      if (pinsRefreshQueued) { pinsRefreshQueued = false; void syncPins(); }
+    });
   return pendingPinsRefresh;
 }
 function sharedPinBody({agent, id, label, guessed}, op = "pin") {
@@ -5179,7 +5192,22 @@ function removePin(agent, id, scope) {
     flash(t("pins.unpinned"));
   });
 }
-window.addEventListener("storage", e => { if (meshContext && e.key === pinsKey()) pinFeedback(false); });
+window.addEventListener("storage", e => {
+  if (!meshContext) return;
+  if (e.key === pinsKey()) pinFeedback(false);
+  else if (e.key === pinsRevisionKey()) {
+    pinsRequestGeneration++;
+    try {
+      const mutation = JSON.parse(e.newValue || "");
+      if (mutation.op === "unpin" && validPin({agent: mutation.agent, id: mutation.id})) {
+        sharedPins = sharedPins.filter(pin => !samePin(pin, mutation));
+        pinFeedback(false);
+      }
+    } catch {}
+    if (pendingPinsRefresh) pinsRefreshQueued = true;
+    else void syncPins();
+  }
+});
 
 function pinnedHtml(query) {
   const pins = pinnedSessions().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query));

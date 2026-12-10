@@ -26,6 +26,8 @@ declare function setPinScope(agent: string, id: string, scope: string): Promise<
 declare function pinnedSessions(): {agent: string; id: string; label: string; guessed?: true; scope: string}[];
 declare const pinQueue: Promise<void>;
 declare function syncPins(): Promise<void>;
+declare function requestPins(body?: {op: string; agent: string; id: string}): Promise<void>;
+declare const pinsRequestGeneration: number;
 declare function histCardHtml(d: Record<string, unknown>, live: unknown): string;
 declare function menuEntries(id: string): {label: string}[];
 declare const restoringWorkspace: boolean;
@@ -164,6 +166,104 @@ describe('pins of every History agent', {skip}, () => {
     const {page} = await board([]);
     await page.evaluate(uuid => localStorage.setItem('mesh.pinnedSessions', JSON.stringify([{agent: 'claude', id: uuid}])), UUID);
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: UUID, label: UUID, scope: 'device'}]);
+  });
+
+  test('an older pins read cannot restore a shared pin after unpin settles', async () => {
+    const {page} = await board([]);
+    const pin = {agent: 'pi', id: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff', label: 'stale read'};
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
+    await page.evaluate(() => requestPins());
+    await page.evaluate(() => renderList(true));
+    const samePin = ({agent, id}: {agent: string; id: string}) => ({agent, id});
+    assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)),
+      [{...pin, scope: 'shared'}]);
+    await page.evaluate(() => {
+      const originalTimeout = AbortSignal.timeout;
+      Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true,
+        value: (ms: number) => originalTimeout.call(AbortSignal, Math.max(ms, 60000))});
+    });
+
+    let captured!: () => void, release!: () => void;
+    const snapshot = new Promise<void>(resolve => { captured = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/pins', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      captured(); // this GET has the pre-unpin server snapshot
+      await held;
+      await route.fulfill({response});
+    });
+    const reading = page.evaluate(() => requestPins());
+    try {
+      await snapshot;
+      await page.evaluate(([agent, id]) => removePin(agent!, id!, 'shared'), [pin.agent, pin.id]);
+      await page.evaluate(() => pinQueue);
+      assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)), []);
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')), []);
+    } finally {
+      release();
+      await reading.catch(() => undefined);
+      await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
+    }
+    assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)), []);
+    assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins.filter((p: {agent: string; id: string}) =>
+      p.agent === pin.agent && p.id === pin.id), []);
+  });
+
+  test('a delayed pins read in another tab cannot restore a shared pin after unpin settles', async () => {
+    const {page} = await board([]);
+    await page.evaluate(() => syncPins());
+    const other = await page.context().newPage();
+    await other.goto(lab.base);
+    await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await other.evaluate(() => syncPins());
+    const pin = {agent: 'pi', id: 'd52aab9e-0863-47bb-b659-106fe5f74db2', label: 'cross-tab stale read'};
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
+    await Promise.all([page, other].map(current => current.evaluate(() => requestPins())));
+
+    let captured!: (pins: {agent: string; id: string}[]) => void, release!: () => void;
+    const snapshot = new Promise<{agent: string; id: string}[]>(resolve => { captured = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let holdFirstGet = true;
+    await other.route('**/api/pins', async route => {
+      if (route.request().method() !== 'GET' || !holdFirstGet) return route.continue();
+      holdFirstGet = false;
+      const response = await route.fetch();
+      captured(((await response.json()) as {pins: {agent: string; id: string}[]}).pins);
+      await held;
+      await route.fulfill({response});
+    });
+    await other.evaluate(() => {
+      const originalTimeout = AbortSignal.timeout;
+      Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true,
+        value: (ms: number) => originalTimeout.call(AbortSignal, Math.max(ms, 60000))});
+    });
+    let staleReadSettled = false;
+    const reading = other.evaluate(() => requestPins()).finally(() => { staleReadSettled = true; });
+    try {
+      const stalePins = await snapshot;
+      assert.ok(stalePins.some(candidate => candidate.agent === pin.agent && candidate.id === pin.id),
+        'the held GET captured the shared pin before unpin');
+      const generation = await other.evaluate(() => pinsRequestGeneration);
+      await page.evaluate(([agent, id]) => removePin(agent!, id!, 'shared'), [pin.agent, pin.id]);
+      await page.evaluate(() => pinQueue);
+      await other.waitForFunction(previous => pinsRequestGeneration > previous, generation);
+      assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), pin), []);
+      assert.equal(staleReadSettled, false, 'the pre-unpin GET remains held while the other tab invalidates it');
+      release();
+      await reading;
+      assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), pin), [],
+        'the held stale response is ignored before the queued refresh settles');
+      await other.evaluate(() => syncPins());
+      assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), pin), []);
+    } finally {
+      release();
+      await reading.catch(() => undefined);
+      await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
+    }
+    assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), pin), []);
+    assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins.filter((p: {agent: string; id: string}) =>
+      p.agent === pin.agent && p.id === pin.id), []);
   });
 
   test('the French interface says it in French', async () => {
