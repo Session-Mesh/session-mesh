@@ -7401,7 +7401,7 @@ function closeMobileSessions(restoreFocus = true) {
 }
 
 function revealMobileSessions() {
-  if (projecting) $("#btn-sessions").click();
+  if (projecting || exploring || managing || flowing) $("#btn-sessions").click();
 }
 
 function openMobileSessions() {
