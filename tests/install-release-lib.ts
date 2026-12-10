@@ -113,6 +113,15 @@ case "$1 $2" in
     printf '%s\\n' "LoadState=$load" "ActiveState=$a" "SubState=$s" "FragmentPath=$fragment" "DropInPaths=$drop" NeedDaemonReload=no ;;
   "--user start"|"--user restart") touch "$FAKE_STATE/$3" ;;
   "--user stop") rm -f "$FAKE_STATE/$3" ;;
+  "--user is-enabled")
+    if [[ -f $FAKE_STATE/enabled.$3 ]]; then echo enabled; exit 0; fi
+    echo disabled; exit 1 ;;
+  "--user enable")
+    shift 2
+    for unit in "$@"; do [[ $unit == -* ]] || : > "$FAKE_STATE/enabled.$unit"; done ;;
+  "--user disable")
+    shift 2
+    for unit in "$@"; do [[ $unit == -* ]] || rm -f "$FAKE_STATE/enabled.$unit"; done ;;
   "--user status")
     # as systemctl does: status 3 when a unit named is not running; with FAKE_WEB_DOWN the web
     # server never comes up, so its units are not running either
