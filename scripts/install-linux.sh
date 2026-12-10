@@ -225,6 +225,7 @@ decide_pty() {
 check_pair_units
 observe_both_units
 check_overriding_dropins
+check_legacy_standalone_dropins
 check_pair_dropins
 check_bundle_install
 decide_pty
