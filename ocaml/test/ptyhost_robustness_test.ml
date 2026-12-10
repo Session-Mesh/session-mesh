@@ -808,8 +808,10 @@ let attached_input_one_control_reply_then_data_and_exit () =
           Fun.protect
             ~finally:(fun () -> Unix.close socket)
             (fun () ->
-              expect "first frame is the empty data frame"
-                (read_frame socket = ('D', ""));
+              (* The shell may already have printed a prompt into the replay. *)
+              let first_kind, _ = read_frame socket in
+              expect "first frame after the attach reply is data"
+                (first_kind = 'D');
               for _ = 1 to 128 do
                 write_all socket (frame 'D' "")
               done;
