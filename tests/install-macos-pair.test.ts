@@ -44,15 +44,32 @@ function pair(fx: Fx, action: string, env: Record<string, string> = {}) {
   return install(fx, ['--pair', action], env);
 }
 
-function legacyBackendPlist(fx: Fx, server: string): void {
-  const port = plist(fx, FRONT).EnvironmentVariables.MESH_PORT;
+function legacyBackendPlist(fx: Fx, server: string, python = path.join(fx.fakes, 'python3'), extraEnv = ''): void {
+  const front = plist(fx, FRONT);
+  const env = front.EnvironmentVariables;
+  const port = env.MESH_PORT;
+  const log = path.join(fx.home, 'Library/Logs/session-mesh/backend.log');
   fs.writeFileSync(plistFile(fx, BACKEND), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${BACKEND}</string>
-<key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>${server}</string></array>
-<key>EnvironmentVariables</key><dict><key>MESH_PORT</key><string>${port}</string></dict>
-<key>LimitLoadToSessionType</key><string>Aqua</string>
+<key>ProgramArguments</key><array><string>${python}</string><string>${server}</string></array>
+<key>EnvironmentVariables</key><dict>
+<key>MESH_RUNTIME_DIR</key><string>${env.MESH_RUNTIME_DIR}</string>
+<key>PATH</key><string>${env.PATH}</string>
+<key>LANG</key><string>${env.LANG}</string>
+<key>MESH_PORT</key><string>${port}</string>
+<key>MESH_FRONT</key><string>1</string>
+<key>MESH_FRONT_OWNS_STATE</key><string>1</string>
+${extraEnv}
+</dict>
+<key>WorkingDirectory</key><string>${fx.home}</string>
+<key>LimitLoadToSessionType</key><string>${front.LimitLoadToSessionType}</string>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>ThrottleInterval</key><integer>30</integer>
+<key>StandardOutPath</key><string>${log}</string>
+<key>StandardErrorPath</key><string>${log}</string>
 </dict></plist>
 `);
 }
@@ -103,6 +120,64 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.deepEqual(jobs(done.calls), []);
     assert.equal(fs.readFileSync(backend, 'utf8'), before);
     assert.ok(loaded(fx, GUI, FRONT));
+  });
+
+  test('a backend plist with a spoofed interpreter is refused without replacing it', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const backend = plistFile(fx, BACKEND);
+    legacyBackendPlist(fx, path.join(fx.checkout, 'server.py'), path.join(fx.root, 'custom-python'));
+    const before = fs.readFileSync(backend, 'utf8');
+    const done = install(fx);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /io\.session-mesh\.backend\.plist is not the legacy backend job this installer writes/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.equal(fs.readFileSync(backend, 'utf8'), before);
+    assert.ok(loaded(fx, GUI, FRONT));
+  });
+
+  test('a backend plist with an extra environment behavior is refused without replacing it', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const backend = plistFile(fx, BACKEND);
+    legacyBackendPlist(fx, path.join(fx.checkout, 'server.py'), path.join(fx.fakes, 'python3'),
+      '<key>PYTHONPATH</key><string>/custom/modules</string>');
+    const before = fs.readFileSync(backend, 'utf8');
+    const done = install(fx);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /io\.session-mesh\.backend\.plist is not the legacy backend job this installer writes/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.equal(fs.readFileSync(backend, 'utf8'), before);
+    assert.ok(loaded(fx, GUI, FRONT));
+  });
+
+  test('--pair disable refuses and preserves a custom regular backend plist', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const backend = plistFile(fx, BACKEND);
+    legacyBackendPlist(fx, path.join(fx.root, 'custom-backend.py'));
+    const before = fs.readFileSync(backend, 'utf8');
+    const done = install(fx, ['--pair', 'disable']);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /io\.session-mesh\.backend\.plist is not the legacy backend job this installer writes/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.equal(fs.readFileSync(backend, 'utf8'), before);
+    assert.ok(loaded(fx, GUI, FRONT));
+    assert.ok(!present(fx, WEB));
+  });
+
+  test('--uninstall refuses and preserves a custom regular backend plist before stopping jobs', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const backend = plistFile(fx, BACKEND);
+    legacyBackendPlist(fx, path.join(fx.root, 'custom-backend.py'));
+    const before = fs.readFileSync(backend, 'utf8');
+    const done = install(fx, ['--uninstall']);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /io\.session-mesh\.backend\.plist is not the legacy backend job this installer writes/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.equal(fs.readFileSync(backend, 'utf8'), before);
+    assert.ok(present(fx, FRONT) && loaded(fx, GUI, FRONT));
   });
 
   test('a first install without mesh-web, or whose pair does not answer, runs standalone with a warning', () => {
@@ -336,7 +411,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     publish(fx, 'v1.0.0');
     assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
     assert.equal(run(fx, releaseInstaller(fx), ['--pair', 'enable']).status, 0);
-    legacyBackendPlist(fx, path.join(fx.share, 'current/app/server.py'));
+    legacyBackendPlist(fx, path.join(fx.share, 'current/app/server.py'), path.join(fx.share, 'current/bin/mesh-python'));
     const legacyTemplate = path.join(fx.share, 'releases/v1.0.0/app/systemd/session-mesh-backend.service.in');
     fs.mkdirSync(path.dirname(legacyTemplate), {recursive: true});
     fs.writeFileSync(legacyTemplate, 'legacy pair backend template\n');
@@ -355,6 +430,31 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.deepEqual(jobs(rollback.calls), []);
   });
 
+  test('release rollback refuses a custom regular backend plist before stopping jobs or moving current', () => {
+    const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+    publish(fx, 'v1.0.0');
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    assert.equal(run(fx, releaseInstaller(fx), ['--pair', 'enable']).status, 0);
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    assert.equal(run(fx, releaseInstaller(fx), ['--upgrade']).status, 0);
+    legacyBackendPlist(fx, path.join(fx.share, 'current/app/server.py'), path.join(fx.share, 'current/bin/mesh-python'),
+      '<key>PYTHONPATH</key><string>/custom/modules</string>');
+    const backend = plistFile(fx, BACKEND);
+    const before = fs.readFileSync(backend, 'utf8');
+    fs.writeFileSync(path.join(fx.state, `${GUI}/${BACKEND}`.replaceAll('/', '_')), '');
+
+    const rollback = run(fx, releaseInstaller(fx), ['--rollback']);
+    assert.equal(rollback.status, 1, rollback.output);
+    assert.match(rollback.stderr, /io\.session-mesh\.backend\.plist is not the legacy backend job this installer writes/);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.equal(fs.readFileSync(backend, 'utf8'), before);
+    assert.ok(loaded(fx, GUI, BACKEND) && loaded(fx, GUI, FRONT));
+    assert.deepEqual(jobs(rollback.calls), []);
+  });
+
   test('a failed release upgrade restores an earlier pair backend before restarting mesh-web', () => {
     const fx = releaseFixture({...FAKES, curl: RELEASE_FRONT_DOWN_CURL});
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
@@ -362,7 +462,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     publish(fx, 'v1.0.0');
     assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
     assert.equal(run(fx, releaseInstaller(fx), ['--pair', 'enable']).status, 0);
-    legacyBackendPlist(fx, path.join(fx.share, 'current/app/server.py'));
+    legacyBackendPlist(fx, path.join(fx.share, 'current/app/server.py'), path.join(fx.share, 'current/bin/mesh-python'));
     const loadedFile = path.join(fx.state, `${GUI}/${BACKEND}`.replaceAll('/', '_'));
     fs.writeFileSync(loadedFile, '');
     publish(fx, 'v1.1.0');
