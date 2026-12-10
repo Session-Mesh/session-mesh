@@ -45,6 +45,10 @@ function pair(fx: Fx, action: string, env: Record<string, string> = {}) {
 }
 
 function legacyBackendPlist(fx: Pick<Fx, 'home' | 'fakes'>, server: string, python = path.join(fx.fakes, 'python3'), extraEnv = ''): void {
+  fs.mkdirSync(path.dirname(server), {recursive: true});
+  if (!fs.existsSync(server)) fs.writeFileSync(server, '');
+  fs.mkdirSync(path.dirname(python), {recursive: true});
+  if (!fs.existsSync(python)) writeExecutable(python, 'exit 97');
   const front = readJob(path.join(fx.home, 'Library/LaunchAgents', `${FRONT}.plist`));
   const env = front.EnvironmentVariables;
   const port = env.MESH_PORT;
@@ -106,6 +110,31 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.ok(!present(fx, BACKEND) && loaded(fx, GUI, FRONT));
     assert.equal(plist(fx, FRONT).ProgramArguments[1], path.join(fx.checkout, 'static'));
     assert.match(done.stdout, /removed io\.session-mesh\.backend/);
+  });
+
+  test('a same-checkout old backend without server.py is refused before migration', () => {
+    const fx = installed();
+    const server = path.join(fx.checkout, 'server.py');
+    legacyBackendPlist(fx, server);
+    fs.rmSync(server);
+    const before = fs.readFileSync(plistFile(fx, BACKEND));
+    const done = install(fx);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /server\.py or Python runtime is unavailable; it cannot be restored/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.equal(fs.readFileSync(plistFile(fx, BACKEND)).toString('hex'), before.toString('hex'));
+    assert.ok(loaded(fx, GUI, FRONT));
+  });
+
+  test('an old source pair without its Python runtime is refused before migration', () => {
+    const fx = installed();
+    historicalSourcePair(fx);
+    fs.rmSync(path.join(fx.root, 'previous-venv/bin/python'));
+    const done = install(fx);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /server\.py or Python runtime is unavailable; it cannot be restored/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.ok(present(fx, BACKEND) && loaded(fx, GUI, FRONT));
   });
 
   for (const [label, change] of [
