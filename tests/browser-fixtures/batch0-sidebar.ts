@@ -6,6 +6,8 @@
 import type {BrowserContext, BrowserContextOptions, Page, Route} from 'playwright-core';
 import {type Batch0Mesh, goto} from './batch0-harness.ts';
 
+declare const sharedPinsKnown: boolean;
+
 export type Spec = readonly [name: string, status: string, offset: number, since: number | null];
 
 /** An outside session whose agent is in `status`. */
@@ -89,10 +91,15 @@ export class Boards {
     const sessions = new Sessions(gate);
     sessions.specs = specs;
     await tab.route('**/api/sessions*', route => sessions.reply(route));
+    // These tests cover device pins; let their pending choices reconcile against an empty shared list.
+    await tab.route('**/api/pins', route => route.request().method() === 'GET'
+      ? route.fulfill({json: {pins: []}}) : route.continue());
     await goto(tab, `${this.mesh.base}/`);
     if (gate) { gate.readyStarted.set(); await gate.readyRelease.promise; }
     // `external` starts empty, so it cannot prove the first reply was applied; `now` comes only from it.
     await tab.waitForFunction(n => typeof data?.now === 'number' && data.external.length >= n, specs.length, {timeout: 10000});
+    // A device pin stays pending until the first shared-pin read confirms that it does not shadow a shared pin.
+    await tab.waitForFunction(() => sharedPinsKnown, undefined, {timeout: 10000});
     tab.sessions = sessions;
     return tab;
   }
