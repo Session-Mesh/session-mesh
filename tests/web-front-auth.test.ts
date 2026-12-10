@@ -17,6 +17,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
 import {GOLDEN_DIR} from './helpers/golden.ts';
+import {nativeProbe} from './native-probe.ts';
 import {REPO, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {exchange, fakePtyHost, parseResponse} from './web-front-lib.ts';
 
@@ -130,7 +131,7 @@ async function observeOnce(where: Scratch, request: string, head: boolean): Prom
 }
 
 test('mesh-web admits and refuses every route as recorded', {timeout: 900_000}, async t => {
-  const where = await scratchHome('front-auth-');
+  const where = await scratchHome('front-auth-', {MESH_MESH_PROFILE_CMD: nativeProbe('MESH_MESH_PROFILE_CMD')});
   const listing = [{name: NAME, created: 1_700_000_000.5, meta: {nonce: NONCE}}];
   const host = await fakePtyHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'), () => listing);
   const started = await runServer(where);
