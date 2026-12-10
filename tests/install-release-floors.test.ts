@@ -75,6 +75,7 @@ describe('macOS: the floors of the bundle (13.5) and of the native programs (13.
     const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_MACOS: '13.5'});
     assert.equal(result.status, 0, result.output);
     assert.doesNotMatch(result.output, NOTICE);
+    assert.ok(fs.existsSync(path.join(fx.share, 'releases/v1.0.0/bundle.json')));
     assert.deepEqual(webJob(fx).ProgramArguments, [`${fx.share}/current/bin/mesh-web`, `${fx.share}/current/app/static`]);
   });
 
