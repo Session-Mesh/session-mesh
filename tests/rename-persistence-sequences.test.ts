@@ -99,10 +99,13 @@ test('after their agents restarted (in place, or in a replacement for Pi), the n
 /** label(s) of static/app.js: the name the list and the pane header show for a listed session. */
 function shownName(session: Record<string, unknown>): string {
   const source = fs.readFileSync(path.join(REPO, 'static', 'app.js'), 'utf8');
-  const body = /\nfunction label\(s\) \{\n[\s\S]*?\n\}\n/.exec(source);
-  assert.ok(body, 'label(s) found in static/app.js');
+  const functions = ['savedSessionLabel', 'defaultSessionLabel', 'label'].map(name => {
+    const body = new RegExp(`\\nfunction ${name}\\(s\\) \\{\\n[\\s\\S]*?\\n\\}\\n`).exec(source);
+    assert.ok(body, `${name}(s) found in static/app.js`);
+    return body[0];
+  });
   const context = {short: (folder: string) => folder, session, renameReceipts: new Map(), meshContext: null, out: ''};
-  vm.runInNewContext(`${body[0]}\nout = label(session);`, context);
+  vm.runInNewContext(`${functions.join('\n')}\nout = label(session);`, context);
   return context.out;
 }
 

@@ -10,10 +10,11 @@ import {createTargetRegistry} from '../static/pane-actions.ts';
 const source = readFileSync('static/app.js', 'utf8');
 function fixture() {
   const targets = createTargetRegistry();
+  const clearedTimers: unknown[] = [];
   const context = vm.createContext({paneTargets: targets, localMeshEffectsAllowed: () => !context.meshPageSuspended,
     meshPageFinal: false, meshStopped: false, meshPageSuspended: false, meshPageCache: null,
     meshCacheFocusRevision: 0, meshPageEpoch: 0, meshContext: {}, panes: [] as any[], document: {activeElement: null},
-    renameReceipts: new Map(), renameStates: new Map(),
+    renameReceipts: new Map(), renameStates: new Map(), clearTimeout: (timer: unknown) => clearedTimers.push(timer),
     disposeBackendAccountSettings() {}, startBackendAccountSettings: async () => {},
     flowGeneration: 0, flowController: null, flowing: false,
     projectsGeneration: 0, workGeneration: 0, projectsController: null, workController: null,
@@ -23,7 +24,9 @@ function fixture() {
     inlineDictation: null, renderInlineDictation() {},
     dictation: null, syncDictationDraft() {},
     startInventory: async () => {}});
-  vm.runInContext(source.slice(source.indexOf('function suspendLocalPage()'), source.indexOf('function disposeLocalInputScopes()')), context);
+  const clearRenameReceipts = /\nfunction clearRenameReceipts\(\) \{\n[\s\S]*?\n\}\n/.exec(source);
+  assert.ok(clearRenameReceipts, 'clearRenameReceipts() found in static/app.js');
+  vm.runInContext(clearRenameReceipts[0] + source.slice(source.indexOf('function suspendLocalPage()'), source.indexOf('function disposeLocalInputScopes()')), context);
   function pane(id: string, created: number | null) {
     const p = {id, conn: {name: id, created} as any, actionView: 0, actionDisposed: false,
       el: {contains: () => false}, attached: [] as any[],
@@ -36,7 +39,7 @@ function fixture() {
     assert.equal(targets.applyInventory(++issue, rows), true);
     context.restorePendingCachedTerminals();
   };
-  return {context, pane, listing};
+  return {context, pane, listing, clearedTimers};
 }
 
 test('suspension closes account and Flow controllers; resumption restarts them once', async () => {
@@ -52,6 +55,14 @@ test('suspension closes account and Flow controllers; resumption restarts them o
   assert.deepEqual(calls, ['accounts-close', 'flow-close', 'accounts-start', 'flow-true']);
   await f.context.resumeLocalPage();
   assert.equal(calls.length, 4);
+});
+
+test('suspension clears pending rename receipts and their timers', () => {
+  const f = fixture(), timer = {};
+  f.context.renameReceipts.set('session', {timer});
+  f.context.suspendLocalPage();
+  assert.equal(f.context.renameReceipts.size, 0);
+  assert.deepEqual(f.clearedTimers, [timer]);
 });
 
 test('a stale resume cannot restart Flow after a second suspension', async () => {
