@@ -113,22 +113,6 @@ mac_check_bundle_install() {
   warn "--switch-from-bundle: the web job moves from the bundle in $other to ${RUN_ROOT:-$HERE}. The PTY job is preserved and keeps running the host of $other with its sessions: keep $other; the installer never deletes it."
 }
 
-# The bundle's own programs: mesh-web runs the web server, nothing runs on this Mac's own Python. A
-# bundle without bin/mesh-python has no Python server (NO_PYTHON); agents use pair mode, while
-# boot-time daemons run mesh-web directly as the web job.
-mac_check_bundle_python() {
-  PYTHON=$RUN_ROOT/bin/mesh-python
-  command -v curl >/dev/null || refuse "missing: curl (the installer checks the web server with it)"
-  if [[ ! -e $BUNDLE_DIR/bin/mesh-python ]]; then
-    NO_PYTHON=1
-    echo "ok: no Python needed (mesh-web)"
-    return 0
-  fi
-  "$BUNDLE_DIR/bin/mesh-python" -c 'import aiohttp, cryptography' \
-    || refuse "the bundled Python of $BUNDLE_DIR cannot import its dependencies: extract the bundle again"
-  echo "ok: bundled Python ($PYTHON)"
-}
-
 # Before anything is observed: --rollback, the first stage of --upgrade, and the checks of the
 # second stage, of a source install over a release install and of another bundle's jobs.
 mac_release_actions() {

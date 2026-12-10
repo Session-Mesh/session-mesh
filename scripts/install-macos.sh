@@ -335,33 +335,10 @@ mac_find_ptyhost() {
   [[ -f $PTY_BINARY && -x $PTY_BINARY && ! $PTY_BINARY =~ [[:cntrl:]] ]] || refuse "native binary must be an executable regular file"
 }
 
-mac_dependency_help() {
-  printf '%s\n' "Install the missing packages with Homebrew, for example:" \
-    "  brew install python opam" \
-    "  then a venv: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" \
-    "  then run:    MESH_PYTHON=\"\$PWD/.venv/bin/python\" ./install.sh"
-}
-
-# The interpreter checked here is the one the web job runs. /usr/bin/python3 of the Xcode
-# Command Line Tools is often older than 3.10 and has no aiohttp: the venv hint follows.
+# mesh-web is native; the installer only needs curl for its loopback health check.
 mac_check_python() {
-  local version missing=''
-  if [[ -n $RUN_ROOT ]]; then mac_check_bundle_python; return 0; fi
-  PYTHON=${MESH_PYTHON:-$(command -v python3 || true)}
-  if [[ -z $PYTHON ]]; then missing='python3'
-  elif [[ $PYTHON != /* || $PYTHON =~ [[:cntrl:]] || ! -f $PYTHON || ! -x $PYTHON ]]; then
-    refuse "the interpreter must be an absolute path to an executable file (MESH_PYTHON or python3 on PATH)"
-  elif version=$("$PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null) \
-       && [[ $version =~ ^([0-9]{1,3})\.([0-9]{1,3})$ ]] \
-       && ((10#${BASH_REMATCH[1]} < 3 || (10#${BASH_REMATCH[1]} == 3 && 10#${BASH_REMATCH[2]} < 10))); then
-    refuse "session-mesh needs Python 3.10 or newer; $PYTHON is Python $version (set MESH_PYTHON to a newer interpreter)"
-  elif ! "$PYTHON" -c 'import aiohttp'; then missing='aiohttp'
-  fi
-  command -v curl >/dev/null || missing="${missing:+$missing }curl"
-  if [[ -n $missing ]]; then echo "missing: $missing"; mac_dependency_help; exit 1; fi
-  "$PYTHON" -c 'import cryptography' 2>/dev/null \
-    || echo "optional: the Python cryptography package enables push notifications"
-  echo "ok: $PYTHON"
+  command -v curl >/dev/null || refuse "missing: curl (the installer checks the web server with it)"
+  echo "ok: curl (mesh-web is native)"
 }
 
 # The jobs' LANG: the installer's, else the installed PTY job's, else the account's region

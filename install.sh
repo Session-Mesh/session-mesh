@@ -13,8 +13,7 @@
 #   release has no bundle for this platform, or this machine is older than the bundle needs
 #   (BUNDLE_*_FLOOR below), it installs the native programs <program>-<os>-<arch> and the code
 #   archive session-mesh-<tag>.tar.gz instead, checked the same way, into releases/<tag>/{bin,app};
-#   the web server is then the release's native mesh-web (pair mode); only standalone mode
-#   (--pair disable) runs server.py with this machine's Python (MESH_PYTHON, else python3 on PATH).
+#   the web server is then the release's native mesh-web (pair mode).
 #     bash install.sh                   install this release (or move to it from another one)
 #     install.sh --upgrade [--to TAG]   move to the latest published release (or TAG): its
 #                                       install.sh is checked against its SHA256SUMS, then it runs
@@ -40,15 +39,10 @@
 #   --uninstall    stop the web service and remove only its own tailnet publication
 #   --at-boot      macOS: boot-time launchd daemons instead of agents (asks before sudo)
 #   --pair enable|disable|status
-#                  pair mode: mesh-web alone on the web port (enable), or
-#                  server.py alone for this run (disable); status shows the mode and changes
-#                  nothing. Without --pair, an install, a rerun and --upgrade run the pair, moving
-#                  a standalone install to it with the same port and data (standalone, with a
-#                  warning, when the pair cannot run there); --rollback keeps the mode it finds
+#                  pair mode: mesh-web alone on the web port (enable). Python-free installs
+#                  refuse standalone mode (disable); status changes nothing and --rollback keeps
+#                  the mode it finds. Without --pair, an install, rerun and --upgrade run pair mode.
 #                  (docs/operations.md, "Pair mode")
-# MESH_PYTHON=/absolute/python selects the interpreter of a source install or of a release installed
-# from its native programs (for example a venv); default: python3 on PATH. A bundle without a
-# Python (bin/mesh-python) runs mesh-web alone: pair mode only.
 # MESH_PORT selects the loopback port; default: the port of the installed web unit, otherwise 7690.
 # Linux: needs a systemd user session of an ordinary account: never run it with sudo or as root.
 # macOS: launchd agents (scripts/install-macos.sh). Runtime directory there: MESH_RUNTIME_DIR,
