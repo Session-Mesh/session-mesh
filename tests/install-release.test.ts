@@ -14,13 +14,13 @@ import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {bundleAsset, current, downloaded, DOWNLOAD, escape, fixture, GH, installed, installedV1, LATEST, mode, NATIVE, previous, PROGRAMS,
-  linkedHome, publish, releases, run, running, setLatest, sha, SOURCE, systemctl, unit, withPythonLogoutAll} from './install-release-lib.ts';
+  linkedHome, publish, releases, run, running, setLatest, sha, SOURCE, systemctl, unit, withLegacyLogoutAllCommand} from './install-release-lib.ts';
 
-const WEB_RESTART = 'systemctl --user restart session-mesh.service';
+const WEB_RESTART = 'systemctl --user restart session-mesh-web.service';
 const PTY_RESTART = 'systemctl --user restart session-mesh-pty.service';
 
 describe('a first release install', () => {
-  test('installs the bundle of its tag and platform, verified, and runs everything from current/ with the bundled Python', () => {
+  test('installs the bundle of its tag and platform, verified, and runs everything from current/ with native mesh-web', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0');
     const result = run(fx, downloaded(fx, 'v1.0.0'));
@@ -33,7 +33,6 @@ describe('a first release install', () => {
       assert.equal(fs.readFileSync(path.join(release, NATIVE[program]), 'utf8'), `v1.0.0 ${program}`);
       assert.equal(mode(path.join(release, NATIVE[program])), 0o755);
     }
-    assert.equal(fs.readFileSync(path.join(release, 'app/server.py'), 'utf8'), '# server of v1.0.0\n');
     assert.equal(fs.readFileSync(path.join(release, 'install.sh'), 'utf8'), fs.readFileSync(downloaded(fx, 'v1.0.0'), 'utf8'),
       'the stamped installer is kept for --upgrade and --rollback');
     const archive = fs.readFileSync(path.join(fx.served, 'v1.0.0', bundleAsset('linux-x86_64')));
@@ -43,9 +42,9 @@ describe('a first release install', () => {
     }
     assert.deepEqual(fs.readdirSync(path.join(fx.share, 'releases')), ['v1.0.0'], 'no staging directory or archive is left');
     const share = escape(fx.share);
-    assert.match(unit(fx, 'session-mesh.service'), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-python" "${share}/current/app/server.py"$`, 'm'));
+    assert.match(unit(fx, 'session-mesh-web.service'), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-web" "${share}/current/app/static"$`, 'm'));
     assert.match(unit(fx, 'session-mesh-pty.service'), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-ptyhost"$`, 'm'));
-    assert.doesNotMatch(unit(fx, 'session-mesh.service'), /MESH_OPAM_SWITCH/);
+    assert.doesNotMatch(unit(fx, 'session-mesh-web.service'), /MESH_OPAM_SWITCH/);
     assert.doesNotMatch(result.calls, /^python3 /m, 'no Python of the machine is used');
     assert.equal(fs.readlinkSync(path.join(fx.home, '.local/bin/mesh-open')), `${fx.share}/current/bin/mesh-open`);
     assert.equal(fs.readlinkSync(path.join(fx.home, '.local/bin/mesh-logout-all')), `${fx.share}/current/bin/mesh-logout-all`);
@@ -146,7 +145,7 @@ describe('install.sh --upgrade', () => {
     const fx = installedV1();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    const result = run(fx, installed(fx), ['--upgrade', '--pair', 'disable']);
+    const result = run(fx, installed(fx), ['--upgrade']);
     assert.equal(result.status, 0, result.output);
     assert.ok(result.calls.includes(`curl -fsSL --proto =https --tlsv1.2 --connect-timeout 20 --max-time 60 -H Accept: application/vnd.github+json -- ${LATEST}`));
     assert.match(result.stdout, /install\.sh of v1\.1\.0: SHA-256 matches its SHA256SUMS/);
@@ -159,20 +158,14 @@ describe('install.sh --upgrade', () => {
     assert.match(result.output, /mesh-ptyhost changed \(v1\.0\.0 -> v1\.1\.0\)\. .*restarting it ends every mesh session.*systemctl --user restart session-mesh-pty\.service \(or rerun the installer with --restart-pty\)/);
   });
 
-  // A 0.1.x release ran mesh-logout-all as a Python command (withPythonLogoutAll). The installer of
-  // the new release (the second stage of an upgrade, which the 0.1.x installer downloads and runs)
-  // links the command to the new release's native program, whatever the link named before.
-  test('update from 0.1.x re-links mesh-logout-all to the native binary', () => {
+  test('an upgrade relinks an existing mesh-logout-all command into app/bin to the native program', () => {
     const fx = installedV1();
-    const link = withPythonLogoutAll(fx);
-    const elf = '\x7fELF';
-    publish(fx, 'v1.1.0', {program: (program: string) => `${program === 'mesh-logout-all' ? elf : ''}v1.1.0 ${program}`});
+    const link = withLegacyLogoutAllCommand(fx);
+    publish(fx, 'v1.1.0');
     const result = run(fx, downloaded(fx, 'v1.1.0'));
     assert.equal(result.status, 0, result.output);
     assert.equal(fs.readlinkSync(link), `${fx.share}/current/bin/mesh-logout-all`);
-    const target = fs.realpathSync(link);
-    assert.equal(target, fs.realpathSync(path.join(fx.share, 'releases/v1.1.0/bin/mesh-logout-all')));
-    assert.equal(fs.readFileSync(target).subarray(0, 4).toString('hex'), '7f454c46', 'an ELF executable, not a Python file');
+    assert.equal(fs.readFileSync(fs.realpathSync(link), 'utf8'), 'v1.1.0 mesh-logout-all');
   });
 
   test('an unchanged mesh-ptyhost is reported as such; --restart-pty restarts a changed one', () => {
@@ -259,13 +252,13 @@ describe('install.sh --upgrade', () => {
     const fx = installedV1();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    const before = unit(fx, 'session-mesh.service');
+    const before = unit(fx, 'session-mesh-web.service');
     const result = run(fx, installed(fx), ['--upgrade'], {FAKE_BAD_TAG: 'v1.1.0'});
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, /v1\.1\.0 was not kept: its web server did not answer on 127\.0\.0\.1:7690, and v1\.0\.0 runs again/);
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.ok(!fs.existsSync(path.join(fx.share, 'previous')), 'previous is as it was: absent');
-    assert.equal(unit(fx, 'session-mesh.service'), before);
+    assert.equal(unit(fx, 'session-mesh-web.service'), before);
     assert.equal(systemctl(result.calls).filter((line) => line === WEB_RESTART).length, 2);
     assert.ok(!systemctl(result.calls).includes(PTY_RESTART));
     // the upgrade tried the pair first (a standalone install moves to it), then left no unit of it
@@ -279,7 +272,7 @@ describe('install.sh --rollback and the pruning', () => {
     const fx = installedV1();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    assert.equal(run(fx, installed(fx), ['--upgrade', '--pair', 'disable']).status, 0);
+    assert.equal(run(fx, installed(fx), ['--upgrade']).status, 0);
     const result = run(fx, installed(fx), ['--rollback']);
     assert.equal(result.status, 0, result.output);
     assert.equal(current(fx), 'releases/v1.0.0');
@@ -293,7 +286,7 @@ describe('install.sh --rollback and the pruning', () => {
     const fx = installedV1();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    assert.equal(run(fx, installed(fx), ['--upgrade', '--pair', 'disable']).status, 0);
+    assert.equal(run(fx, installed(fx), ['--upgrade']).status, 0);
     const result = run(fx, installed(fx), ['--rollback'], {FAKE_BAD_TAG: 'v1.0.0'});
     assert.equal(result.status, 1, result.output);
     assert.doesNotMatch(result.output, /unbound variable/);
