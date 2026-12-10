@@ -235,14 +235,18 @@ decode_manager_runtime() {
   fi
 }
 pair_backend_socket() {
-  local environment line runtime='' xdg=''
+  local environment line runtime='' xdg='' raw_runtime='' raw_xdg=''
   environment=$(systemctl --user show-environment) || return 1
   while IFS= read -r line; do
     case $line in
-      MESH_RUNTIME_DIR=*) runtime=$(decode_manager_runtime "${line#MESH_RUNTIME_DIR=}") || return 1 ;;
-      XDG_RUNTIME_DIR=*) xdg=$(decode_manager_runtime "${line#XDG_RUNTIME_DIR=}") || return 1 ;;
+      MESH_RUNTIME_DIR=*) raw_runtime=${line#MESH_RUNTIME_DIR=} ;;
+      XDG_RUNTIME_DIR=*) raw_xdg=${line#XDG_RUNTIME_DIR=} ;;
     esac
   done <<< "$environment"
+  runtime=$(decode_manager_runtime "$raw_runtime") || return 1
+  if [[ -z $runtime ]]; then
+    xdg=$(decode_manager_runtime "$raw_xdg") || return 1
+  fi
   backend_socket_path "${runtime:-${xdg:-/run/user/$EUID}}"
 }
 restart_web() {
