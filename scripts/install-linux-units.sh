@@ -274,14 +274,20 @@ restart_web() {
 WEB_UNIT_BEFORE='' WEB_UNIT_ENABLED_BEFORE='' PTY_UNIT_BEFORE='' PTY_UNDONE='' START_PTY=0 CREATE_PTY=0
 roll_back_web() {
   local before=${OLD_TAG:-the installation it replaced ($UNIT as it was)}
+  if [[ -z $OLD_TAG ]] && ((PAIR_NOW)) && [[ -n $FRONT_UNIT_BEFORE ]]; then
+    before="the installation it replaced ($FRONT_UNIT as it was)"
+  fi
   warn "the web server does not answer with $1: going back to $before"
   if [[ -n $MESH_RELEASE_TAG ]]; then release_revert; else source_restore_current; fi
   undo_pty_start
   if [[ -n $WEB_UNIT_BEFORE ]]; then printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"; fi
   if [[ -n $PTY_UNIT_BEFORE ]]; then printf '%s\n' "$PTY_UNIT_BEFORE" > "$UNIT_DIR/$PTY_UNIT"; fi
   pair_restore_units
+  PAIR_TARGET=$PAIR_NOW
   systemctl --user daemon-reload
-  if [[ -n $WEB_UNIT_BEFORE && $WEB_UNIT_ENABLED_BEFORE == enabled ]]; then
+  if ((PAIR_NOW)); then
+    pair_enable_units
+  elif [[ -n $WEB_UNIT_BEFORE && $WEB_UNIT_ENABLED_BEFORE == enabled ]]; then
     systemctl --user enable "$UNIT" || refuse "could not restore $UNIT boot enablement after rollback"
   fi
   systemctl --user status "$UNIT" --no-pager || true
@@ -316,7 +322,7 @@ can_go_back() {
     return 1
   fi
   [[ -n $MESH_RELEASE_TAG || -n $SWITCHED_FROM ]] || ((SWITCH_FROM_RELEASE)) || return 1
-  [[ -n $WEB_UNIT_BEFORE ]] && return 0
+  [[ -n $WEB_UNIT_BEFORE || -n $FRONT_UNIT_BEFORE ]] && return 0
   return 1
 }
 

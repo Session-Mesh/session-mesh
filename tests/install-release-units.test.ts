@@ -219,7 +219,8 @@ describe('source installs', () => {
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.equal(unit(fx, PAIR_WEB), web);
     assert.equal(unit(fx, PTY), pty);
-    assert.ok(changes(result.calls).some((line) => line === `systemctl --user restart ${PAIR_WEB}`));
+    assert.ok(changes(result.calls).some((line) => line === `systemctl --user start ${PAIR_WEB}`),
+      'the previous release pair starts again');
   });
 
   test('--upgrade in a checkout refuses and says git pull', () => {
