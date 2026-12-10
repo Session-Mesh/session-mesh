@@ -20,14 +20,22 @@ test('document load invalidates an early menu; a frame-loaded document can be re
     const markdown = path.join(mesh.home, 'README.md');
     fs.writeFileSync(markdown, '# Document readiness\n');
     page = await mesh.openPage('document-owner', {width: 1200, height: 800});
+    page.setDefaultTimeout(10000);
+    page.setDefaultNavigationTimeout(10000);
     const response = await fetch(mesh.base + '/api/view', {method: 'POST',
       headers: {Authorization: `Bearer ${mesh.token()}`, 'Content-Type': 'application/json'},
       body: JSON.stringify({target: markdown})});
     assert.equal(response.status, 200);
     const described = await response.json();
     const loading = new Promise<void>(resolve => {release = resolve;});
-    await page.route('**/view/**', async route => {await loading; await route.continue();});
-    await page.evaluate(target => openWeb(target), markdown);
+    await page.route('**/view/**', async route => {
+      if (route.request().resourceType() === 'document') await loading;
+      await route.continue();
+    });
+    // Do not await the whole open operation here: openWeb resolves only after its description
+    // request and pane update. Keep it observable while waiting for the iframe, whose route is
+    // deliberately held below, and bound the DOM waits independently of the test timeout.
+    await page.evaluate(target => { (window as any).viewOpen = openWeb(target); }, markdown);
     const frame = page.locator('iframe.web:not([hidden])');
     await frame.waitFor();
     const pane = page.locator('section.pane', {has: frame});
@@ -42,6 +50,7 @@ test('document load invalidates an early menu; a frame-loaded document can be re
     await pane.locator('[data-act="more"]').click();
     assert.equal(await pane.getByRole('menuitem', {name: 'Reload', exact: true}).isVisible(), true);
     release();
+    await page.evaluate(() => (window as any).viewOpen);
     await page.waitForFunction(() => (window as any).documentPane.identityLoad === 'frame-loaded');
     await pane.locator('[role="menu"]').waitFor({state: 'hidden'});
     const invalidations = await page.evaluate(() => (window as any).menuInvalidations as string[]);
@@ -53,7 +62,8 @@ test('document load invalidates an early menu; a frame-loaded document can be re
     assert.equal((await refreshed).ok(), true);
     assert.equal(await frame.getAttribute('sandbox'), described.sandbox, 're-description preserves the server sandbox policy');
   } finally {
-    try {release(); await page?.unrouteAll({behavior: 'wait'});}
-    finally {await mesh.stop();}
+    release();
+    try { await page?.close({runBeforeUnload: false}); }
+    finally { await mesh.stop(); }
   }
 });
