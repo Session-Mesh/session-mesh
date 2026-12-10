@@ -248,6 +248,24 @@ describe('inventory pipeline', () => {
     context.inventoryPoller.stop();
   });
 
+  test('a metadata-free local pending skeleton does not retire identities', async () => {
+    const context = page(page => page.loadLocalInventory);
+    let value = {...snapshot(45), management: {state: 'pending'}};
+    context.requestLocal = async () => ({status: 200, ok: true, json: async () => value});
+    let cleared = 0;
+    context.panes = [{id: 't1', conn: {name: 'shell', created: 44}, clear: () => {cleared++;}, header: () => {}}];
+    await context.startInventory(context.meshContext);
+    assert.equal(context.inventoryLoaded, true, 'the skeleton remains available for presentation');
+    assert.equal(context.paneTargets.identity('t1'), null, 'pending rows grant no pane identity');
+    assert.equal(context.lastListing.session_listing_reconciliation, undefined, 'pending is not a complete legacy listing');
+    assert.equal(cleared, 0, 'a pending local snapshot cannot close an attached pane');
+
+    value = snapshot(45);
+    await context.refresh();
+    assert.equal(context.paneTargets.identity('t1')?.created, 45, 'the later observed listing grants the identity');
+    context.inventoryPoller.stop();
+  });
+
   test('requests to open a pane wait until the saved panes are restored', async () => {
     const started = Date.now() / 1000;   // the server's clock is the page's here
     const opens = [{seq: 1, at: started - 5}, {seq: 2, at: started + 5}];   // made before and after the page started
