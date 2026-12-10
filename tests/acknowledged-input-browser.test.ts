@@ -773,6 +773,10 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         active.send("printf 'RESTART-%s\\n' once\r");
       });
       await page.waitForFunction(() => active.inputAck?.state === 'sending' && active.inputAck.pendingBytes > 0);
+      // The ACK handler is withheld, not the command bytes. Wait until the PTY has
+      // rendered the command before restarting mesh-web so this test isolates a
+      // lost receipt rather than racing the server's input write against shutdown.
+      await waitForRow(page, 'RESTART-once');
       // Once the resumed actor is attached, every listing answers as a just-started server does,
       // until the copy has been dropped.
       let hideSessions = false;
