@@ -546,9 +546,9 @@ server; it stays available, as a rollback, until `server.py` is removed.
 Earlier installers also ran `server.py` behind `mesh-web` in pair mode
 (`session-mesh-backend.service`, `io.session-mesh.backend`). Every run of the installer that leaves
 the pair installed (a rerun, `--upgrade`, `--pair enable`) stops, disables and removes that backend
-and says `removed session-mesh-backend.service` (`io.session-mesh.backend` on macOS). A backend unit
-file that a `--rollback` puts back, with a release that still runs one, is started again before
-`mesh-web`.
+and says `removed session-mesh-backend.service` (`io.session-mesh.backend` on macOS). A rollback to a
+release that still needs that backend is refused while pair mode is active; run `--pair disable`
+first, then rerun `--rollback`.
 
 Every run of the installer without `--pair` that installs (a first install, a rerun, and
 `--upgrade`, whose second stage is the new release's installer) runs pair mode. A standalone
@@ -564,7 +564,8 @@ standalone server is then started again; when it does not answer either, the ins
 the installation it replaced, and with none to go back to, a first install or a source rerun, the
 run is refused and the pair is not kept). `--rollback` and
 `--uninstall` keep the mode they find: after an upgrade that moved the install to the pair, a
-rollback to a release without `mesh-web` is refused until `--pair disable` has been run.
+rollback to a release without `mesh-web`, or to a release that still requires the legacy backend,
+is refused until `--pair disable` has been run.
 
 `--pair disable` runs `server.py` alone for that run only. It may be combined with the options
 of an install, and with `--upgrade` on a standalone install (`install.sh --upgrade --pair disable`
@@ -588,8 +589,9 @@ created by `server.py` first.
 
 **Going back to a Python server.** During the transition the previous arrangement stays one command
 away: `install.sh --pair disable` runs `server.py` alone (standalone mode, above), and
-`install.sh --rollback` goes back to the previous release with the units it ran. A release whose
-pair still has a backend runs it again after such a rollback.
+`install.sh --rollback` goes back to the previous release in the mode it finds. If the previous
+release needs the legacy backend, switch to standalone mode with `--pair disable` before rolling
+back; otherwise the rollback is refused before changing `current`.
 
 `--pair enable` needs `mesh-web`: a bundle's `bin/mesh-web` (which runs `libexec/mesh-web`), a
 release's `bin/mesh-web`, or for a clone `mesh-web` in the opam switch or on `PATH`. Without it, the

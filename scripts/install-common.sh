@@ -145,9 +145,14 @@ pair_check_downgrade() {
 
 # --rollback in pair mode: the release it goes back to must provide mesh-web.
 pair_check_release() {
+  local legacy_backend
   ((PAIR_TARGET)) || return 0
   [[ -x $RELEASES/$1/bin/mesh-web ]] \
     || refuse "this account runs in pair mode and release $1 has no mesh-web: go back to standalone first ($CURRENT/install.sh --pair disable), then rerun; nothing was changed"
+  legacy_backend=$RELEASES/$1/app/systemd/session-mesh-backend.service.in
+  if [[ -f $legacy_backend && ! -L $legacy_backend ]]; then
+    refuse "release $1 uses the legacy pair backend, which this installer removes; switch to standalone first ($CURRENT/install.sh --pair disable), then rerun --rollback; nothing was changed"
+  fi
 }
 
 # 0 once no process holds the lock of the session-request store in configuration directory $1

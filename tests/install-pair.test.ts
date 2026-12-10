@@ -320,6 +320,29 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.deepEqual(changes(rollback.calls), []);
   });
 
+  test('an old two-unit pair release cannot be rolled back to until pair mode is disabled', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    const legacyTemplate = path.join(fx.share, 'releases/v1.0.0/app/systemd/session-mesh-backend.service.in');
+    fs.mkdirSync(path.dirname(legacyTemplate), {recursive: true});
+    fs.writeFileSync(legacyTemplate, '[Service]\nExecStart=legacy server.py pair backend\n');
+    fs.writeFileSync(path.join(fx.units, BACKEND), '[Service]\nExecStart=legacy server.py pair backend\n');
+    running(fx, BACKEND);
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const upgrade = run(fx, installed(fx), ['--upgrade']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.ok(!present(fx, BACKEND) && !isRunning(fx, BACKEND));
+    assert.equal(current(fx), 'releases/v1.1.0');
+
+    const rollback = run(fx, installed(fx), ['--rollback']);
+    assert.equal(rollback.status, 1, rollback.output);
+    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend.*--pair disable.*--rollback/);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.ok(isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
+    assert.deepEqual(changes(rollback.calls), []);
+  });
+
   test('in pair mode, --upgrade --to an older release is refused before its installer runs', () => {
     const {fx} = installedPair();
     publish(fx, 'v1.1.0');
@@ -377,6 +400,35 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.equal(done.status, 1, done.output);
     assert.match(done.stderr, /session-mesh-web\.service is not the unit this installer writes/);
     assert.deepEqual(changes(done.calls), []);
+  });
+
+  test('a legacy backend unit with a custom drop-in is refused before removal', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    fs.writeFileSync(path.join(fx.units, BACKEND), '[Service]\nExecStart=/custom/backend\n');
+    const dropins = path.join(fx.units, `${BACKEND}.d`);
+    fs.mkdirSync(dropins);
+    fs.writeFileSync(path.join(dropins, 'custom.conf'), '[Service]\nExecStart=/custom/backend\n');
+    const done = run(fx, installed(fx));
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /session-mesh-backend\.service is not the unit this installer writes/);
+    assert.deepEqual(changes(done.calls), []);
+    assert.ok(present(fx, BACKEND) && isRunning(fx, FRONT));
+  });
+
+  test('a legacy backend unit symlink is refused before removal', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    const backend = path.join(fx.units, BACKEND);
+    const custom = path.join(fx.root, 'custom-backend.service');
+    fs.writeFileSync(custom, '[Service]\nExecStart=/custom/backend\n');
+    fs.symlinkSync(custom, backend);
+    const done = run(fx, installed(fx));
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /session-mesh-backend\.service is not the unit this installer writes/);
+    assert.deepEqual(changes(done.calls), []);
+    assert.equal(fs.lstatSync(backend).isSymbolicLink(), true);
+    assert.ok(isRunning(fx, FRONT));
   });
 
   test('the switch waits for the store lock that server.py held, then starts the pair', async () => {
