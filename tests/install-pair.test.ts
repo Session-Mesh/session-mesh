@@ -20,6 +20,7 @@ const PTY = 'session-mesh-pty.service';
 // FAKE_FRONT_DOWN=1: the web port does not answer while the front unit runs; FAKE_WEB_DOWN=1: it never answers.
 const FRONT_DOWN_CURL = `[[ -n \${FAKE_WEB_DOWN:-} && $* == *127.0.0.1* ]] && exit 7\n[[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* && -f $FAKE_STATE/${FRONT} ]] && exit 7\n${CURL}`;
 const systemdQuote = (value: string) => `$'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
+const systemdUnitQuote = (value: string) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%');
 const legacyBackendUnit = (root = '/x', python = '/x/bin/mesh-python', port = '7690', front = FRONT, opam = '') => `[Unit]
 Description=session-mesh web backend (server.py behind mesh-web, pair mode)
 Wants=session-mesh-pty.service
@@ -86,8 +87,15 @@ function enable(fx: ReturnType<typeof fixture>, env: Record<string, string> = {}
   return done;
 }
 
-function legacyStandaloneUpgrade() {
+function legacyStandaloneUpgrade(percentHome = false) {
   const fx = fixture({curl: FRONT_DOWN_CURL});
+  if (percentHome) {
+    const home = `${fx.home}%home`;
+    fs.renameSync(fx.home, home);
+    fx.home = home;
+    fx.share = path.join(home, '.local/share/session-mesh');
+    fx.units = path.join(home, '.config/systemd/user');
+  }
   publish(fx, 'v1.0.0');
   const first = run(fx, downloaded(fx, 'v1.0.0'));
   assert.equal(first.status, 0, first.output);
@@ -98,7 +106,7 @@ function legacyStandaloneUpgrade() {
   fs.rmSync(path.join(fx.units, FRONT));
   fs.rmSync(path.join(fx.state, FRONT));
   const service = path.join(fx.units, WEB);
-  fs.writeFileSync(service, `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${python}" "${path.join(fx.share, 'current/app/server.py')}"\nEnvironment="MESH_PORT=7711"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`);
+  fs.writeFileSync(service, `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${systemdUnitQuote(python)}" "${systemdUnitQuote(path.join(fx.share, 'current/app/server.py'))}"\nEnvironment="MESH_PORT=7711"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`);
   running(fx, WEB);
   enableUnit(fx, WEB);
   const dropin = path.join(fx.units, `${WEB}.d/override.conf`);
@@ -121,6 +129,14 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.match(unit(fx, FRONT), /^Environment="MESH_PORT=7711"$/m);
     assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
     assert.match(upgrade.calls, /curl .*releases\/latest/);
+  });
+
+  test('--upgrade --migrate-dropins accepts a percent-quoted current release path', () => {
+    const {fx} = legacyStandaloneUpgrade(true);
+    const upgrade = run(fx, installed(fx), ['--upgrade', '--migrate-dropins']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
   });
 
   test('--upgrade --migrate-dropins refuses an unsupported drop-in before download or service changes', () => {
