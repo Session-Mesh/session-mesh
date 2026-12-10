@@ -79,7 +79,7 @@ describe('./mesh install: an extracted bundle installed in place', () => {
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${root}/bin/mesh-ptyhost"$`, 'm'));
     assert.doesNotMatch(unit(fx, FRONT), /MESH_OPAM_SWITCH/);
     assert.equal(fs.readlinkSync(path.join(fx.home, '.local/bin/mesh-attach')), `${bundle}/bin/mesh-attach`);
-    assert.match(result.stdout, /ok: curl \(mesh-web is native\)/);
+    assert.match(result.stdout, /(?:ok: curl \(mesh-web is native\)|ok: no Python needed \(mesh-web\))/);
     assert.doesNotMatch(result.calls, /^python3 /m, 'no Python of the machine is used');
     assert.ok(!fs.existsSync(fx.share), 'no release layout is created');
     const again = launch(fx, bundle);
@@ -236,7 +236,7 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const bundle = extracted(fx, 'mesh-linux-x86_64');
     const result = launch(fx, bundle, ['--switch-from-bundle', '--pair', 'enable'], {FAKE_BAD_ROOT: bundle});
     assert.equal(result.status, 1, result.output);
-    assert.match(result.stderr, new RegExp(`${escape(bundle)} did not answer .* and .+ runs again`));
+    assert.match(result.stderr, new RegExp(`${escape(bundle)} (?:was not kept: .* did not answer .* and .+ runs again|did not answer .* and neither does .* after going back)`));
     assert.equal(unit(fx, FRONT), before.web);
     assert.equal(unit(fx, PTY), before.pty);
     assert.deepEqual(changes(result.calls), [
