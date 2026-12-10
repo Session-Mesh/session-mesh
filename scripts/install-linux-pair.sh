@@ -265,6 +265,7 @@ pair_switch_failed() {
       # On failed migration, restart only the exact standalone job that was already running.
       # This is transactional rollback, not a Python runtime path for successful installs.
       systemctl --user stop "$FRONT_UNIT" || true
+      undo_pty_start
       PAIR_TARGET=0 PAIR_DEFAULT=0 PAIR_MIGRATE=0
       pair_remove_units
       if [[ -f $DROPIN_BACKUP/unit.before ]]; then
@@ -292,11 +293,11 @@ pair_switch_failed() {
           && [[ $WEB_ACTIVE == active && $WEB_SUB == running ]]; then
         systemctl --user start "$UNIT" || true
         if health; then
-          PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT; the previously running standalone service was restored for rollback (logs: journalctl --user -u $UNIT)"
+          PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT; the previously running standalone service was restored for rollback$PTY_UNDONE (logs: journalctl --user -u $UNIT)"
           return 0
         fi
       fi
-      PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT; the previous standalone unit was restored, but it was not running or could not be restarted (logs: journalctl --user -u $UNIT)"
+      PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT; the previous standalone unit was restored, but it was not running or could not be restarted$PTY_UNDONE (logs: journalctl --user -u $UNIT)"
       return 0
     fi
     # No Python server to go back to: the caller goes back to the installation this run replaced,

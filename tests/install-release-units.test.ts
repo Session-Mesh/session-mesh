@@ -110,10 +110,30 @@ describe('units the installer did not write', () => {
 });
 
 describe('moving a clone-based install to a release', () => {
+  // A legacy checkout service is migratable only while its runtime is still available for rollback.
+  // Give the fake unit a real Python executable and source files so this fixture reaches the
+  // migration and rollback paths instead of exercising the installer's missing-runtime refusal.
+  function legacyCheckoutUnits(fx: Fixture): {web: string; pty: string} {
+    const root = path.join(fx.root, 'old-checkout');
+    fs.mkdirSync(root, {recursive: true});
+    const python = path.join(fx.fakes, 'python3');
+    writeExecutable(python, 'exit 97');
+    const server = path.join(root, 'server.py');
+    const ptyhost = path.join(root, 'ptyhost.py');
+    fs.writeFileSync(server, '# legacy checkout web server\n');
+    fs.writeFileSync(ptyhost, '# legacy checkout PTY host\n');
+    return {
+      web: `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${python}" "${server}"\nEnvironment="MESH_PORT=7691"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`,
+      pty: `[Service]\nExecStart=:"${python}" "${ptyhost}"\n`,
+    };
+  }
+
   test('the units of a checkout are replaced after a notice; the running PTY host and the port stay', () => {
     const fx = fixture();
-    writeUnit(fx, WEB, '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/server.py"\nEnvironment="MESH_PORT=7691"\n');
-    writeUnit(fx, PTY, '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/ptyhost.py"\n');
+    const {web, pty} = legacyCheckoutUnits(fx);
+    writeUnit(fx, WEB, web);
+    writeUnit(fx, PTY, pty);
+    running(fx, WEB);
     running(fx, PTY);
     publish(fx, 'v1.0.0');
     const result = run(fx, downloaded(fx, 'v1.0.0'));
@@ -130,33 +150,35 @@ describe('moving a clone-based install to a release', () => {
 
   test('a release whose web server does not answer gives the checkout its units back, and its web server runs again', () => {
     const fx = fixture();
-    const web = '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/server.py"\nEnvironment="MESH_PORT=7691"\n';
-    const pty = '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/ptyhost.py"\n';
+    const {web, pty} = legacyCheckoutUnits(fx);
     writeUnit(fx, WEB, web);
     writeUnit(fx, PTY, pty);
+    running(fx, WEB);
     running(fx, PTY);
     publish(fx, 'v1.0.0');
-    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_TAG: 'v1.0.0'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_ROOT: fx.share});
     assert.equal(result.status, 1, result.output);
-    assert.match(result.output, /the web server does not answer with v1\.0\.0: going back to the installation it replaced \(session-mesh\.service as it was\)/);
-    assert.match(result.stderr, /v1\.0\.0 was not kept: .* and the installation it replaced \(session-mesh\.service as it was\) runs again/);
+    assert.match(result.output, /pair mode \(mesh-web\) was not kept: it did not answer on 127\.0\.0\.1:7691; the previously running standalone service was restored for rollback/);
+    assert.match(result.stderr, /the previously running standalone service was restored for rollback/);
     assert.equal(unit(fx, WEB), web);
     assert.equal(unit(fx, PTY), pty);
+    assert.ok(fs.existsSync(path.join(fx.state, WEB)), 'the previously running checkout service is restored');
     assert.ok(!fs.existsSync(path.join(fx.share, 'current')), 'current is removed');
     assert.ok(changes(result.calls).includes(`systemctl --user start ${PAIR_WEB}`), 'the release was started');
-    assert.equal(changes(result.calls).filter((line) => line === `systemctl --user restart ${WEB}`).length, 1,
-      'the checkout was restarted after the release failed');
+    assert.equal(changes(result.calls).filter((line) => line === `systemctl --user start ${WEB}`).length, 1,
+      'the previously running checkout service was started after the release failed');
   });
 
   // The PTY host was not running: the release install started it, so going back stops it again.
   test('going back to a checkout without a PTY unit stops the host it started and removes the unit it created', () => {
     const fx = fixture();
-    const web = '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/server.py"\n';
+    const {web} = legacyCheckoutUnits(fx);
     writeUnit(fx, WEB, web);
+    running(fx, WEB);
     publish(fx, 'v1.0.0');
-    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_TAG: 'v1.0.0'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_ROOT: fx.share});
     assert.equal(result.status, 1, result.output);
-    assert.match(result.stderr, /runs again; the PTY host it started is stopped and session-mesh-pty\.service, which it created, is removed \(logs:/);
+    assert.match(result.stderr, /previously running standalone service was restored for rollback; the PTY host it started is stopped and session-mesh-pty\.service, which it created, is removed \(logs:/);
     assert.equal(unit(fx, WEB), web);
     assert.ok(!fs.existsSync(path.join(fx.units, PTY)), 'the PTY unit it created is removed');
     assert.ok(!fs.existsSync(path.join(fx.state, PTY)), 'the PTY host it started is stopped');
@@ -167,14 +189,14 @@ describe('moving a clone-based install to a release', () => {
 
   test('going back to a checkout whose Python PTY host was stopped stops the native host it started and restores the unit', () => {
     const fx = fixture();
-    const web = '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/server.py"\n';
-    const pty = '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/ptyhost.py"\n';
+    const {web, pty} = legacyCheckoutUnits(fx);
     writeUnit(fx, WEB, web);
     writeUnit(fx, PTY, pty);
+    running(fx, WEB);
     publish(fx, 'v1.0.0');
-    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_TAG: 'v1.0.0'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_ROOT: fx.share});
     assert.equal(result.status, 1, result.output);
-    assert.match(result.stderr, /runs again; the PTY host it started is stopped, as it was before \(logs:/);
+    assert.match(result.stderr, /previously running standalone service was restored for rollback; the PTY host it started is stopped, as it was before \(logs:/);
     assert.equal(unit(fx, WEB), web);
     assert.equal(unit(fx, PTY), pty);
     assert.ok(!fs.existsSync(path.join(fx.state, PTY)), 'the PTY host it started is stopped');
