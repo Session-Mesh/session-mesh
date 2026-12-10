@@ -2,33 +2,31 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // ~/.local/bin/mesh-logout-all across releases (scripts/install-common.sh: place_native_command,
-// relink_native_command). Two rules: after --rollback the link names the command of the release
-// restored, which for a 0.1.x release of native programs is the Python command app/bin/mesh-logout-all
-// (such a release has no bin/mesh-logout-all), so the link never dangles; and the installer replaces
-// or removes at that path only a link an install of session-mesh made, never the user's own file or
-// link. The fixture is tests/install-release-lib.ts, with tests/install-macos-lib.ts's stand-ins
-// for macOS.
+// relink_native_command). After --rollback the link names the command in the release restored,
+// including a legacy app/bin/mesh-logout-all command where older releases had no bin/ command, so the
+// link never dangles. The installer replaces or removes at that path only a link an install of
+// session-mesh made, never the user's own file or link. The fixture is tests/install-release-lib.ts,
+// with tests/install-macos-lib.ts's stand-ins for macOS.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 import {FAKES as MAC_FAKES} from './install-macos-lib.ts';
 import {CURL, current, downloaded, type Fixture, fixture, installed, installedV1, PROGRAM_PLATFORMS, publish, run, running, setLatest,
-  withPythonLogoutAll, writeExecutable} from './install-release-lib.ts';
+  withLegacyLogoutAllCommand, writeExecutable} from './install-release-lib.ts';
 
 const linkOf = (fx: Fixture) => path.join(fx.home, '.local/bin/mesh-logout-all');
 const NATIVE_LINK = (fx: Fixture) => `${fx.share}/current/bin/mesh-logout-all`;
-const PYTHON_LINK = (fx: Fixture) => `${fx.share}/current/app/bin/mesh-logout-all`;
+const LEGACY_LINK = (fx: Fixture) => `${fx.share}/current/app/bin/mesh-logout-all`;
 const LEFT = /mesh-logout-all was not made by this installer: it is left as it is\. The mesh-logout-all of this install is \S+\/current\/bin\/mesh-logout-all/;
 
-// Turns the installed release of native programs $tag into a 0.1.x one: no bin/mesh-logout-all, the
-// Python command in app/bin, and the link naming that command.
-function asPythonProgramsRelease(fx: Fixture, tag: string): void {
+// Models an older native-program release whose mesh-logout-all lived under app/bin, not bin/.
+function asLegacyProgramsRelease(fx: Fixture, tag: string): void {
   const release = path.join(fx.share, 'releases', tag);
   for (const name of ['mesh-open', 'mesh-logout-all']) {
     fs.rmSync(path.join(release, 'bin', name));
     fs.rmSync(path.join(release, 'app/bin', name), {force: true});
-    writeExecutable(path.join(release, 'app/bin', name), `echo "python ${name} of ${tag}"`);
+    writeExecutable(path.join(release, 'app/bin', name), `echo "legacy ${name} of ${tag}"`);
     const link = path.join(fx.home, '.local/bin', name);
     fs.unlinkSync(link);
     fs.symlinkSync(path.join(fx.share, 'current/app/bin', name), link);
@@ -42,12 +40,12 @@ function resolved(fx: Fixture): string {
 }
 
 describe('install.sh --rollback and the native command links (Linux)', () => {
-  test('back to a 0.1.x release of native programs, the link names its Python command; the next upgrade names the native program again', () => {
+  test('rollback to a legacy release keeps its app/bin command linked; the next upgrade restores the native link', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0', {platforms: [], programs: PROGRAM_PLATFORMS});
     assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
     running(fx, 'session-mesh-pty.service');
-    asPythonProgramsRelease(fx, 'v1.0.0');
+    asLegacyProgramsRelease(fx, 'v1.0.0');
     publish(fx, 'v1.1.0', {platforms: [], programs: PROGRAM_PLATFORMS});
     setLatest(fx, 'v1.1.0');
     const up = run(fx, downloaded(fx, 'v1.1.0'));
@@ -58,9 +56,9 @@ describe('install.sh --rollback and the native command links (Linux)', () => {
     const back = run(fx, installed(fx), ['--rollback']);
     assert.equal(back.status, 0, back.output);
     assert.equal(current(fx), 'releases/v1.0.0');
-    assert.equal(resolved(fx), PYTHON_LINK(fx));
+    assert.equal(resolved(fx), LEGACY_LINK(fx));
     assert.equal(fs.readlinkSync(openLink), path.join(fx.share, 'current/app/bin/mesh-open'));
-    assert.match(fs.readFileSync(openLink, 'utf8'), /python mesh-open of v1.0.0/);
+    assert.match(fs.readFileSync(openLink, 'utf8'), /legacy mesh-open of v1.0.0/);
     assert.equal(fs.realpathSync(linkOf(fx)), fs.realpathSync(path.join(fx.share, 'releases/v1.0.0/app/bin/mesh-logout-all')));
     const again = run(fx, downloaded(fx, 'v1.1.0'));
     assert.equal(again.status, 0, again.output);
@@ -69,9 +67,9 @@ describe('install.sh --rollback and the native command links (Linux)', () => {
     assert.doesNotMatch(again.output, LEFT);
   });
 
-  test('back to a 0.1.x bundle, the link names its bin/mesh-logout-all wrapper', () => {
+  test('rollback from a legacy app/bin link restores the native program link', () => {
     const fx = installedV1();
-    withPythonLogoutAll(fx);
+    withLegacyLogoutAllCommand(fx);
     publish(fx, 'v1.1.0');
     const up = run(fx, downloaded(fx, 'v1.1.0'));
     assert.equal(up.status, 0, up.output);
@@ -79,7 +77,7 @@ describe('install.sh --rollback and the native command links (Linux)', () => {
     assert.equal(back.status, 0, back.output);
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.equal(resolved(fx), NATIVE_LINK(fx));
-    assert.match(fs.readFileSync(linkOf(fx), 'utf8'), /^#!.*bash/, 'the wrapper of the 0.1.x bundle');
+    assert.equal(fs.readFileSync(linkOf(fx), 'utf8'), 'v1.0.0 mesh-logout-all');
   });
 
   test('between two releases that hold the native program, the link stays on current/bin', () => {
@@ -141,12 +139,12 @@ describe('install.sh --rollback and the mesh-logout-all link (macOS)', () => {
     return fx;
   }
 
-  test('back to a 0.1.x release of native programs, the link names its Python command', () => {
+  test('rollback to an older macOS release keeps its app/bin command linked', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0', {programs: PROGRAM_PLATFORMS});
     const first = run(fx, downloaded(fx, 'v1.0.0'), [], MAC);
     assert.equal(first.status, 0, first.output);
-    asPythonProgramsRelease(fx, 'v1.0.0');
+    asLegacyProgramsRelease(fx, 'v1.0.0');
     publish(fx, 'v1.1.0', {programs: PROGRAM_PLATFORMS});
     const up = run(fx, downloaded(fx, 'v1.1.0'), [], MAC);
     assert.equal(up.status, 0, up.output);
@@ -154,7 +152,7 @@ describe('install.sh --rollback and the mesh-logout-all link (macOS)', () => {
     const back = run(fx, installed(fx), ['--rollback'], MAC);
     assert.equal(back.status, 0, back.output);
     assert.equal(current(fx), 'releases/v1.0.0');
-    assert.equal(resolved(fx), PYTHON_LINK(fx));
+    assert.equal(resolved(fx), LEGACY_LINK(fx));
   });
 });
 
