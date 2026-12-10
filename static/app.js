@@ -5126,11 +5126,14 @@ function resolvePendingDevicePins() {
     if (mutationInFlight(pin)) continue;
     const shared = sharedPins.some(p => samePin(p, pin));
     if (shared && pin.pendingDeviceAttempt) {
-      // The requested unpin failed or its reply was lost. Keep the server copy and
-      // discard this local intent; the owner can explicitly choose device-only again.
-      writeDevicePin(pin, true);
-      pinFeedback();
-      flash(t("pins.storageUnavailable"));
+      // An attempt is owned by another tab unless that tab recorded its failure.
+      // Keep the intent while the POST is unresolved; a failed POST falls back to
+      // the shared pin after the owner marks it settled.
+      if (pin.pendingDeviceAttemptFailed) {
+        writeDevicePin(pin, true);
+        pinFeedback();
+        flash(t("pins.storageUnavailable"));
+      }
       continue;
     }
     void queuePinAction(async () => {
@@ -5250,7 +5253,8 @@ async function unsharePin(pin, keepOnDevice) {
     ? crypto.getRandomValues(new Uint32Array(4)).join("-") : null;
   // Both actions use the same idempotent native unpin. Reserve the latest
   // choice for the staged copy before a reply from another tab can settle it.
-  if (attempt) writeDevicePin({...staged, pendingUnshare: attempt, pendingUnshareKeep: keepOnDevice});
+  if (attempt) writeDevicePin({...staged, pendingUnshare: attempt, pendingUnshareKeep: keepOnDevice,
+    ...(keepOnDevice && staged?.pendingDevicePin ? {pendingDeviceAttempt: attempt} : {})});
   const isCurrent = copy => attempt ? copy?.pendingUnshare === attempt : !copy;
   try {
     await requestPinsAndReconcile({op: "unpin", agent: pin.agent, id: pin.id}, attempt ?? undefined);
@@ -5259,12 +5263,17 @@ async function unsharePin(pin, keepOnDevice) {
     // A failed explicit removal must restore the staged device pin it superseded. The
     // prior scope switch may already have unpinned the shared copy successfully.
     if (attempt && !keepOnDevice && staged) writeDevicePin(staged);
+    else if (attempt && keepOnDevice) {
+      const current = deviceCopy();
+      if (current?.pendingUnshare === attempt) writeDevicePin({...current, pendingDeviceAttempt: attempt, pendingDeviceAttemptFailed: true});
+    }
     throw error;
   }
   const copy = deviceCopy();
   if (!isCurrent(copy) || sharedPins.some(p => samePin(p, pin))) return false;
   if (attempt) {
-    const {pendingUnshare, pendingUnshareKeep, confirmedUnshare, pendingDevicePin, pendingDeviceAttempt, ...local} = copy;
+    const {pendingUnshare, pendingUnshareKeep, confirmedUnshare, pendingDevicePin, pendingDeviceAttempt,
+      pendingDeviceAttemptFailed, ...local} = copy;
     writeDevicePin(local, !keepOnDevice);
     pinFeedback();
   }
@@ -5306,9 +5315,10 @@ function addPin(agent, id, label, guessed = false, scope = "shared") {
   return queuePinAction(async () => {
     if (findPin(agent, id)) return;
     if (scope === "device" || !persistsInBrowser()) {
-      writeDevicePin(persistsInBrowser() && !sharedPinsKnown ? {...pin, pendingDevicePin: true} : pin);
+      writeDevicePin(persistsInBrowser() ? {...pin, pendingDevicePin: true} : pin);
       if (!persistsInBrowser() && guessed) pinsGuessed.add(`${agent}:${id}`);
       pinFeedback();
+      if (persistsInBrowser()) await requestPins();
     } else await requestPinsAndReconcile(sharedPinBody(pin));
     flash(t(scope === "device" ? "pins.pinned" : "pins.pinnedShared"));
   });
