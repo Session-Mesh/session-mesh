@@ -366,7 +366,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     }
     const done = pair(fx, 'enable');
     assert.equal(done.status, 1, done.output);
-    assert.match(done.stderr, /pair mode is available for launchd agents only/);
+    assert.match(done.stderr, /pair mode controls are available for launchd agents only/);
     assert.deepEqual(jobs(done.calls), []);
   });
 
