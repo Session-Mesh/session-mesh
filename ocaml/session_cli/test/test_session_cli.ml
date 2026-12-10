@@ -240,6 +240,19 @@ let test_ancestry_with_non_utf8_command () =
              with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
             ignore (Unix.waitpid [] child))
           (fun () ->
+            let rec await_exec attempts =
+              match Mesh_platform.process child with
+              | Ok row when row.comm = command -> ()
+              | _ when attempts > 0 ->
+                  Unix.sleepf 0.01;
+                  await_exec (attempts - 1)
+              | Ok row ->
+                  check_string "the kernel reports the non-UTF-8 command"
+                    command row.comm
+              | Error error ->
+                  Alcotest.fail (Mesh_platform.error_to_string error)
+            in
+            await_exec 200;
             let parent pid =
               match Mesh_platform.process pid with
               | Ok row ->
