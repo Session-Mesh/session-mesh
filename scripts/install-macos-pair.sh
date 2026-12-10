@@ -88,20 +88,66 @@ mac_pair_status() {
   exit 0
 }
 
-# Pair mode, before any change: mesh-web's plist is a regular file and mesh-web is there.
+# A regular legacy backend plist may be removed only when its full launchd definition matches
+# the one this installer generates: command, environment, session and launchd settings included.
+mac_pair_check_backend() {
+  local label python server extra runtime path lang port front owns opam opam_code=0 session
+  local expected actual saved_session saved_timeout
+  local -a env
+  present "$BACKEND_PLIST" || return 0
+  [[ -f $BACKEND_PLIST && ! -L $BACKEND_PLIST ]] \
+    || refuse "$BACKEND_PLIST is not a regular file (a symbolic link is refused); nothing was changed"
+  label=$(plist_value "$BACKEND_PLIST" Label 2>/dev/null || true)
+  python=$(plist_value "$BACKEND_PLIST" ProgramArguments.0 2>/dev/null || true)
+  server=$(plist_value "$BACKEND_PLIST" ProgramArguments.1 2>/dev/null || true)
+  extra=$(plist_value "$BACKEND_PLIST" ProgramArguments.2 2>/dev/null || true)
+  if [[ -n $RUN_ROOT ]]; then expected=$RUN_ROOT/bin/mesh-python
+  else expected=${MESH_PYTHON:-$(command -v python3 || true)}; fi
+  [[ $label == "$BACKEND_LABEL" && $python == "$expected" && $server == "$APP_ROOT/server.py" && -z $extra ]] \
+    || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+
+  runtime=$(plist_env "$BACKEND_PLIST" MESH_RUNTIME_DIR 2>/dev/null || true)
+  path=$(plist_env "$BACKEND_PLIST" PATH 2>/dev/null || true)
+  lang=$(plist_env "$BACKEND_PLIST" LANG 2>/dev/null || true)
+  port=$(plist_env "$BACKEND_PLIST" MESH_PORT 2>/dev/null || true)
+  front=$(plist_env "$BACKEND_PLIST" MESH_FRONT 2>/dev/null || true)
+  owns=$(plist_env "$BACKEND_PLIST" MESH_FRONT_OWNS_STATE 2>/dev/null || true)
+  opam=$(plist_env "$BACKEND_PLIST" MESH_OPAM_SWITCH) || opam_code=$?
+  session=$(plist_value "$BACKEND_PLIST" LimitLoadToSessionType 2>/dev/null || true)
+  [[ -n $runtime && -n $path && -n $lang ]] && port_number "$port" \
+    && [[ $front == 1 && $owns == 1 && ( $session == Aqua || $session == Background ) ]] \
+    || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+  ((opam_code == 0)) && [[ -z $opam ]] \
+    && refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+  ((opam_code == 0 || opam_code == 1)) \
+    || refuse "$BACKEND_PLIST is not a readable launchd plist; it was left unchanged"
+  env=("MESH_RUNTIME_DIR=$runtime" "PATH=$path" "LANG=$lang")
+  saved_session=$SESSION_TYPE saved_timeout=${EXIT_TIMEOUT:-}
+  SESSION_TYPE=$session
+  EXIT_TIMEOUT=''
+  if ((opam_code == 0)); then
+    expected=$(render_plist "$BACKEND_LABEL" "$LOG_DIR/backend.log" "$python" "$server" -- \
+      "${env[@]}" "MESH_PORT=$port" MESH_FRONT=1 MESH_FRONT_OWNS_STATE=1 "MESH_OPAM_SWITCH=$opam" \
+      | sed -e ':a' -e 'N' -e '$!ba' -e 's/>[[:space:]]*</></g')
+  else
+    expected=$(render_plist "$BACKEND_LABEL" "$LOG_DIR/backend.log" "$python" "$server" -- \
+      "${env[@]}" "MESH_PORT=$port" MESH_FRONT=1 MESH_FRONT_OWNS_STATE=1 \
+      | sed -e ':a' -e 'N' -e '$!ba' -e 's/>[[:space:]]*</></g')
+  fi
+  actual=$(sed -e ':a' -e 'N' -e '$!ba' -e 's/>[[:space:]]*</></g' "$BACKEND_PLIST")
+  SESSION_TYPE=$saved_session EXIT_TIMEOUT=$saved_timeout
+  [[ $actual == "$expected" ]] \
+    || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+}
+
+# Pair mode, before any change: the backend is ours to remove, and mesh-web is there.
 mac_pair_checks() {
-  local backend_label backend_program
+  mac_pair_check_backend
   ((PAIR_TARGET)) || return 0
-  for plist in "$BACKEND_PLIST" "$FRONT_PLIST"; do
+  for plist in "$FRONT_PLIST"; do
     ! present "$plist" || [[ -f $plist && ! -L $plist ]] \
       || refuse "$plist is not a regular file (a symbolic link is refused); nothing was changed"
   done
-  if present "$BACKEND_PLIST"; then
-    backend_label=$(plist_value "$BACKEND_PLIST" Label 2>/dev/null || true)
-    backend_program=$(plist_value "$BACKEND_PLIST" ProgramArguments.1 2>/dev/null || true)
-    [[ $backend_label == "$BACKEND_LABEL" && $backend_program == "$APP_ROOT/server.py" ]] \
-      || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
-  fi
   find_front
 }
 
@@ -122,6 +168,7 @@ mac_pair_stage() {
 # until the pair is unloaded (mac_pair_remove).
 WEB_PLIST_TEXT='' BACKEND_PLIST_TEXT='' BACKEND_REMOVED=0
 mac_pair_install() {
+  mac_pair_check_backend
   ((PAIR_TARGET)) || { mv -f -- "$WEB_STAGED" "$WEB_PLIST"; return 0; }
   touch "$LOG_DIR/front.log" || refuse "cannot create the logs in $LOG_DIR"
   WEB_PLIST_TEXT=$(cat -- "$WEB_STAGED")
@@ -163,6 +210,7 @@ mac_pair_restart() {
 mac_pair_remove() {
   ((PAIR_TARGET == 0)) || return 0
   mac_pair_present || return 0
+  mac_pair_check_backend
   rm -f -- "$BACKEND_PLIST" "$FRONT_PLIST"
 }
 
@@ -221,6 +269,7 @@ mac_pair_report() {
 
 # --uninstall: the pair's agents, mesh-web first.
 mac_pair_uninstall() {
+  mac_pair_check_backend
   boot_out "$FRONT_LABEL"
   boot_out "$BACKEND_LABEL"
   rm -f -- "$AGENT_DIR/$FRONT_LABEL.plist" "$AGENT_DIR/$BACKEND_LABEL.plist"

@@ -157,6 +157,7 @@ mac_choose_port() {
 # running, as on Linux.
 mac_uninstall() {
   local agent_web=$AGENT_DIR/$WEB_LABEL.plist daemon_web=$DAEMON_DIR/$WEB_LABEL.plist pty_domain
+  mac_pair_check_backend
   step "Stopping session-mesh"
   if present "$daemon_web" || launchctl print "system/$WEB_LABEL" >/dev/null 2>&1; then
     confirm_sudo "Removing the boot-time web daemon needs sudo: $SUDO_LAUNCHCTL bootout system/$WEB_LABEL (when it is loaded); $SUDO_RM -f '$daemon_web'" \

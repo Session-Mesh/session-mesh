@@ -59,6 +59,7 @@ mac_switch_pty() {
 # --rollback: current back to the previous release, the web job reloaded and checked.
 mac_rollback() {
   local target
+  mac_pair_check_backend
   mac_require_own_jobs
   target=$(rollback_target) || exit 1
   pair_check_release "$target"
