@@ -95,6 +95,15 @@ async def board(browser, mesh):
         sessions = Sessions(gate)
         sessions.specs = specs
         await tab.route("**/api/sessions*", sessions.reply)
+        # These tests cover device pins; provide an authoritative empty shared
+        # list so their pending device choices can finish reconciliation.
+        async def empty_shared_pins(route):
+            if route.request.method == "GET":
+                await route.fulfill(json={"pins": []})
+            else:
+                await route.continue_()
+
+        await tab.route("**/api/pins", empty_shared_pins)
         await goto(tab, mesh.origin + "/")
         if gate is not None:
             gate.ready_started.set()
@@ -106,6 +115,9 @@ async def board(browser, mesh):
         # injected by a test below.
         await tab.wait_for_function(
             f"typeof data?.now === 'number' && data.external.length >= {len(specs)}", timeout=10000)
+        # A device pin stays pending until the first shared-pin read confirms
+        # that it does not shadow a pin on another device.
+        await tab.wait_for_function("sharedPinsKnown", timeout=10000)
         tab.sessions = sessions
         return tab
 
