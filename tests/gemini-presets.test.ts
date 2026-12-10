@@ -279,9 +279,10 @@ describe('Gemini preset', () => {
 
   test('after a PTY host restart the conversation is restored with --resume and the overlay again', async () => {
     const name = 'gm-restore';
+    const conversation = 'ab47c861-3d25-4960-9cb1-17e08d5274a6';
     await launch(name);
-    hook(name, {hook_event_name: 'BeforeAgent', prompt: 'x'});
-    await until('conversation recorded before restart', async () => (await agentOf(name))?.session_id === CONVERSATION);
+    hook(name, {hook_event_name: 'BeforeAgent', prompt: 'x', session_id: conversation});
+    await until('conversation recorded before restart', async () => (await agentOf(name))?.session_id === conversation);
     host?.kill('SIGKILL');
     await new Promise(resolve => setTimeout(resolve, 500));
     fs.rmSync(path.join(mesh.home, 'run', 'session-mesh', 'ptyhost.sock'), {force: true});
@@ -297,9 +298,9 @@ describe('Gemini preset', () => {
     const count = restoredLaunches().length;
     const restored = await post('/api/restore', {names: [name]});
     assert.equal(restored.status, 200, await restored.clone().text());
-    const launch = await until('the restored Gemini launch', () => restoredLaunches()[count]);
-    assert.deepEqual(launch.argv, ['--resume', CONVERSATION]);
-    assert.ok(launch.home.startsWith(mesh.confDir + path.sep), 'the restored overlay is under the configuration directory');
+    const observedLaunch = await until('the restored Gemini launch', () => restoredLaunches()[count]);
+    assert.deepEqual(observedLaunch.argv, ['--resume', conversation]);
+    assert.ok(observedLaunch.home.startsWith(mesh.confDir + path.sep), 'the restored overlay is under the configuration directory');
   });
 
   test('a Gemini whose settings cannot be read fails alone in a restore batch', async () => {
