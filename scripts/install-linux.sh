@@ -323,6 +323,13 @@ if [[ -n $WEB_UNIT_BEFORE ]]; then
     *) refuse "cannot determine $UNIT's enablement state ($WEB_UNIT_ENABLEMENT); nothing was changed" ;;
   esac
 fi
+if [[ -n $WEB_UNIT_BEFORE && -f $UNIT_DIR/$PTY_UNIT ]]; then
+  PTY_UNIT_ENABLEMENT=$(systemctl --user is-enabled "$PTY_UNIT" 2>/dev/null || true)
+  case $PTY_UNIT_ENABLEMENT in
+    enabled|disabled|enabled-runtime) ;;
+    *) refuse "cannot determine $PTY_UNIT's enablement state ($PTY_UNIT_ENABLEMENT); nothing was changed" ;;
+  esac
+fi
 apply_legacy_web_dropins
 # Keep only the prior standalone unit as rollback state. Current installs have no Python server
 # and must never write a new session-mesh.service that starts server.py.
