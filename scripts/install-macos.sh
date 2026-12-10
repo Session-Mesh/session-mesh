@@ -83,7 +83,9 @@ present() { [[ -e $1 || -L $1 ]]; }
 # before any change from the installed files: the two jobs are never left in different forms.
 mac_choose_form() {
   local agents=0 daemons=0 label
-  for label in "$PTY_LABEL" "$WEB_LABEL"; do
+  # Pair-mode jobs share the same agent/daemon domains as the legacy web and PTY jobs.
+  # In particular, a native FRONT agent must not be left beside a legacy WEB daemon.
+  for label in "$PTY_LABEL" "$WEB_LABEL" "$BACKEND_LABEL" "$FRONT_LABEL"; do
     present "$AGENT_DIR/$label.plist" && agents=1
     present "$DAEMON_DIR/$label.plist" && daemons=1
   done

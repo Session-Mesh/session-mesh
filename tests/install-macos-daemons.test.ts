@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 import {FAKES, LAUNCHCTL, PTY, SUPPORT, UID, WEB, changes, daemonFile, defaultRuntime, escape, fixture, hasScript, install, loaded,
-  plistFile, readJob, stateFile, sudoCalls} from './install-macos-lib.ts';
+  plistFile, readJob, stateFile, sudoCalls, writeExecutable} from './install-macos-lib.ts';
 
 const terminal = {skip: !hasScript && 'util-linux script absent'};
 const ROOT_COMMANDS = /^sudo (\/usr\/bin\/install|\/bin\/launchctl|\/bin\/rm) /;
@@ -131,7 +131,8 @@ describe('install.sh on macOS: boot-time daemons (--at-boot)', () => {
 
   test('agents and daemons installed together are refused before any change', () => {
     const fx = fixture();
-    assert.equal(install(fx, [], {FAKE_GUI: '0'}).status, 0);
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    assert.equal(install(fx, ['--pair', 'enable'], {FAKE_GUI: '0'}).status, 0);
     fs.writeFileSync(daemonFile(fx, WEB), '');
     for (const args of [[], ['--at-boot']]) {
       const run = install(fx, args, {FAKE_GUI: '0'});
@@ -139,7 +140,8 @@ describe('install.sh on macOS: boot-time daemons (--at-boot)', () => {
       assert.match(run.stderr, /has both launchd agents .* and boot-time daemons .*; keep one form/);
       assert.doesNotMatch(run.calls, changes);
     }
-    assert.ok(loaded(fx, `user/${UID}`, WEB) && fs.existsSync(plistFile(fx, WEB)));
+    assert.ok(loaded(fx, `user/${UID}`, 'io.session-mesh.front') && fs.existsSync(plistFile(fx, 'io.session-mesh.front')));
+    assert.ok(fs.existsSync(daemonFile(fx, WEB)));
   });
 
   test('a web daemon plist that is a symbolic link is refused before sudo', terminal, () => {
