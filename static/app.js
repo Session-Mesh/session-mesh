@@ -7407,8 +7407,8 @@ function syncPanesWithListing(observedInventory) {
     const replacedIncarnation = listedReplacement?.kind === "mesh" && listedReplacement.name === p.conn.name &&
       Number.isFinite(listedReplacement.created) && listedReplacement.created > 0 &&
       listedReplacement.created !== p.conn.created;
-    if (connectionIdentity && revoked.has(connectionIdentity) && !replacedIncarnation) { p.clear(); continue; }
-    if (connectionIdentity && ended.has(connectionIdentity) && !replacedIncarnation) { p.clear(); continue; }
+    if (connectionIdentity && revoked.has(connectionIdentity) && !replacedIncarnation && !p.conn?.cacheRestore) { p.clear(); continue; }
+    if (connectionIdentity && ended.has(connectionIdentity) && !replacedIncarnation && !p.conn?.cacheRestore) { p.clear(); continue; }
     if (p.back && data.moved?.[p.back]) p.back = data.moved[p.back];   // adopted: back to its new id
     if (!p.id || isAdjacentPane(p.id)) { p.header(); continue; }
     const moved = data.moved?.[p.id];
