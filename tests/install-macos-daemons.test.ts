@@ -22,6 +22,7 @@ function assertPrivilegedCalls(calls: string): void {
   assert.equal(system.length, sudoCalls(calls).filter((line) => /^sudo \/bin\/launchctl (bootstrap|bootout|kickstart) /.test(line)).length);
 }
 const sudoLaunchctl = (action: string, target: string) => new RegExp(`^sudo /bin/launchctl ${action} ${escape(target)}`, 'm');
+const FRONT = 'io.session-mesh.front';
 const atBoot = (fx: ReturnType<typeof fixture>, env: Record<string, string> = {}, answer = 'y') =>
   install(fx, ['--at-boot'], {FAKE_GUI: '0', ...env}, {answer});
 
@@ -202,7 +203,7 @@ describe('install.sh on macOS: boot-time daemons (--at-boot)', () => {
       assert.equal(run.status, 1);
       assert.match(run.stderr, /unsupported pair daemon .* needs manual removal before --uninstall; nothing was changed/);
       assert.ok(fs.existsSync(daemonFile(fx, pairLabel)));
-      assert.ok(fs.existsSync(plistFile(fx, WEB)) && loaded(fx, `user/${UID}`, WEB));
+      assert.ok(fs.existsSync(plistFile(fx, FRONT)) && loaded(fx, `user/${UID}`, FRONT));
       assert.doesNotMatch(run.calls, changes);
       assert.deepEqual(sudoCalls(run.calls), []);
     });
@@ -351,7 +352,7 @@ describe('install.sh on macOS: a job that is still exiting', () => {
     assert.equal(install(fx, [], {FAKE_GUI: '0'}).status, 0);
     const run = install(fx, [], {FAKE_GUI: '0'});
     assert.equal(run.status, 0, run.stderr);
-    assert.ok(loaded(fx, `user/${UID}`, WEB));
-    assert.match(run.calls, new RegExp(`^launchctl bootstrap user/${UID} `, 'm'));
+    assert.ok(loaded(fx, `user/${UID}`, FRONT));
+    assert.match(run.calls, new RegExp(`^launchctl bootstrap user/${UID} ${escape(plistFile(fx, FRONT))}$`, 'm'));
   });
 });
