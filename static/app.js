@@ -2010,6 +2010,7 @@ class Pane {
     if (!c || c.closed || this.conn !== c) return;
     c.followCandidate = false;
     c.followOutput = true;
+    c.readerScrollIntentUntil = 0;
     this.dropReaderAnchor(c);
     if (c.followFrame) cancelAnimationFrame(c.followFrame);
     c.followFrame = 0;
@@ -2032,7 +2033,6 @@ class Pane {
     if (!c || c.closed || this.conn !== c || c.preserveViewport === null) return;
     const { row, marker } = c.preserveViewport;
     const viewportY = marker?.line >= 0 ? marker.line : row;
-    this.dropReaderAnchor(c);
     const b = this.term.buffer.active;
     // xterm normally follows its own writes. While the person reads history,
     // put it back on the same absolute row after that parsed write instead.
@@ -2047,6 +2047,8 @@ class Pane {
     c.bottomSync = false;
     c.followOutput = false;  // stop before a concurrent write can snap the reader back
     c.followCandidate = !!towardEnd;
+    c.readerScrollIntentUntil = performance.now() + 250;
+    c.readerScrollStartY = this.term.buffer.active.viewportY;
     this.dropReaderAnchor(c);
     this.cancelInitialFollow();
     // Scrolling towards history is decisive even before xterm has painted its
@@ -2070,6 +2072,7 @@ class Pane {
     if (this.conn?.replaySize) return;   // leaveReplayGeometry refits once the replay is parsed
     if (this.termEl.hidden || this.followPtySize(this.conn)) return;
     try { this.fit.fit(); } catch {}
+    this.restoreReaderViewport();
     this.sendSize();
   }
   focusLimitedKeyboard() {
@@ -2633,7 +2636,16 @@ class Pane {
       button.classList.toggle("on", b.type === "normal" && b.viewportY < b.baseY);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(refresh); };
-    t.onScroll(() => { schedule(); this.commitFollowAtBottom(); });
+    t.onScroll(() => {
+      schedule();
+      this.commitFollowAtBottom();
+      const c = this.conn;
+      if (c?.readerScrollIntentUntil >= performance.now()
+          && this.term.buffer.active.viewportY !== c.readerScrollStartY) {
+        c.readerScrollIntentUntil = 0;
+        this.preserveReaderViewport(c);
+      }
+    });
     t.onWriteParsed(() => {
       this.restoreReaderViewport();
       // A forced live follow updates xterm synchronously.  Do not leave an
