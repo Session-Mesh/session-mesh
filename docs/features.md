@@ -720,6 +720,15 @@ multi-line message dialog; on a phone the ✎ key and the input line stay), "Bro
 "Open this session's demo", "Move to a folder" and "Stop the session…" for a terminal; "Reload",
 "Open in an external tab" and "Watch the file" for a document.
 
+When the interface uses another transport adapter, its session list can cover the whole catalogue or
+one scope. Leaving a scope hides that row but does not close an already-open pane. A complete listing
+(the default when listing metadata is absent) treats an omitted session as ended and closes its pane.
+An explicit revocation closes the pane for that exact session incarnation, even if the response also
+contains a stale row. An adapter can also declare all its terminals output-only: the pane shows a
+read-only status while replay and live output remain visible; input, paste and resizing are disabled.
+Third-party adapters must honor `TerminalOpen.mode: "output-only"` and treat its rows and columns as
+display hints, not PTY resize requests. See the [transport adapter contract](transport-adapter.md).
+
 ## Documents beside the terminals
 
 A column can show a document instead of a terminal: HTML, Markdown (tables, highlighted code,
