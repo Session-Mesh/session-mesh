@@ -90,8 +90,8 @@ installer installs those instead and runs the native `mesh-web` server
 ([Installing a release](operations.md#installing-a-release)).
 
 It writes systemd user units in `~/.config/systemd/user/`: `session-mesh-pty.service` (the PTY host
-that owns the sessions), and the web server, which the installer runs in pair mode (a standalone
-install is moved to it on its next rerun or upgrade):
+that owns the sessions), and the web server, which the installer runs in pair mode (an older
+standalone install is moved to it on its next rerun or upgrade):
 `session-mesh-web.service` (`mesh-web` on the port). An older `session-mesh.service` is removed
 after migration; a failed migration restores its original unit
 ([pair mode](operations.md#pair-mode-mesh-web-alone)). All run from `current/`.
