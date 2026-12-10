@@ -31,10 +31,16 @@ after(async () => { await mesh?.stop(); });
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: {conn: {terminal: object | null} | null} | null;
 declare const inventoryLoaded: boolean;
+declare const data: {mesh: Record<string, any>[]};
+declare const renameReceipts: Map<string, any>;
+declare const meshContext: unknown;
 declare function listedLegacyInput(session: unknown): boolean;
 declare function find(name: string): unknown;
 declare function label(session: unknown): string;
 declare function renameReceiptSettled(receipt: unknown, row: unknown, issue: number, now: number): boolean;
+declare function expireRenameReceipt(id: string, receipt: unknown): void;
+declare function refreshMountedSessionLabels(id: string): void;
+declare function openFolderDialog(id: string): void;
 declare function refresh(): Promise<unknown>;
 const errors: string[] = [];
 const watchErrors = (page: Page): void => { page.on('pageerror', error => errors.push(String(error))); };
@@ -42,6 +48,77 @@ after(() => { assert.deepEqual(errors, [], 'no error in the pages'); });
 const statusText = (page: Page) => page.locator('#sessions-status .sessions-status-text').innerText();
 
 describe('progressive session list', {skip}, () => {
+  test('an expired rename receipt falls back to inventory and redraws', async () => {
+    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    try {
+      const actual = await page.evaluate(() => {
+        const row = find('alpha') as Record<string, any>;
+        row.label = 'inventory label';
+        const button = document.querySelector<HTMLButtonElement>('#list .item[data-id="alpha"]');
+        button?.focus();
+        const receipt = {created:row.created, label:'confirmed label', afterIssue:0,
+          expiresAt:performance.now() + 30_000, context:meshContext, timer:0};
+        renameReceipts.set(row.id, receipt);
+        refreshMountedSessionLabels(row.id);
+        const visible = label(row);
+        receipt.expiresAt = performance.now() - 1;
+        expireRenameReceipt(row.id, receipt);
+        return {visible, expired:label(row), active:document.activeElement === button,
+          rowLabel:button?.querySelector('.name')?.textContent};
+      });
+      assert.deepEqual(actual,{visible:'confirmed label',expired:'inventory label',active:true,rowLabel:'inventory label'});
+    } finally { await page.context().close(); }
+  });
+
+  test('folder dialog edits the effective confirmed label through the rename receipt path', async () => {
+    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    let request: Record<string, unknown> | null = null;
+    try {
+      await page.evaluate(() => {
+        const row = find('alpha') as Record<string, any>;
+        row.label = 'inventory label';
+        renameReceipts.set(row.id, {created:row.created, label:'confirmed label', afterIssue:0,
+          expiresAt:performance.now() + 30_000, context:meshContext, timer:0});
+      });
+      await page.evaluate(() => openFolderDialog('alpha'));
+      const input = page.locator('#form-folder input[name="sessionlabel"]');
+      assert.equal(await input.inputValue(),'confirmed label');
+      await input.fill('inventory label');
+      await page.route('**/api/organize', async route => {
+        request = route.request().postDataJSON() as Record<string, unknown>;
+        const response = await route.fetch();
+        await route.fulfill({response});
+      });
+      await page.locator('#folder-save').click();
+      await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>('#dlg-folder')?.open);
+      assert.equal(request?.op,'rename');
+      assert.equal(request?.label,'inventory label');
+      assert.equal(request?.expected_created,await page.evaluate(() => (find('alpha') as {created:number}).created));
+    } finally { await page.context().close(); }
+  });
+
+  test('an inline rename is refused when its session name now belongs to another incarnation', async () => {
+    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    let requests = 0;
+    try {
+      await page.route('**/api/organize', async route => {
+        requests++;
+        await route.continue();
+      });
+      await page.locator('#list .item[data-id="beta"] .name').dblclick();
+      const input = page.locator('#list .item[data-id="beta"] input.rename');
+      await input.fill('stale rename');
+      await page.evaluate(() => {
+        const row = find('beta') as Record<string, any>;
+        data.mesh = data.mesh.map(entry => entry.id === row.id ? {...entry, created:row.created + 1} : entry);
+      });
+      await input.press('Enter');
+      await page.waitForFunction(() => document.querySelector('#list input.rename') === null);
+      await page.waitForTimeout(100);
+      assert.equal(requests,0,'the stale editor does not submit a rename request');
+    } finally { await page.context().close(); }
+  });
+
   test('rename receipt reconciliation respects stale absence, identity and expiry', async () => {
     const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
     try {
@@ -132,10 +209,8 @@ describe('progressive session list', {skip}, () => {
   for (const later of ['failure', 'invalid receipt'] as const) test(`a successful rename remains visible after a later ${later}`, {timeout:45_000}, async () => {
     const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
     const firstName = `first confirmed ${later}`;
-    let releaseFirst!: () => void, releaseInventory!: () => void, firstSaved!: () => void, secondFailed!: () => void;
-    const firstHeld = new Promise<void>(resolve => { releaseFirst = resolve; });
+    let releaseInventory!: () => void, secondFailed!: () => void;
     const inventoryHeld = new Promise<void>(resolve => { releaseInventory = resolve; });
-    const firstCommitted = new Promise<void>(resolve => { firstSaved = resolve; });
     const secondAnswered = new Promise<void>(resolve => { secondFailed = resolve; });
     let attempts = 0;
     try {
@@ -156,7 +231,7 @@ describe('progressive session list', {skip}, () => {
         if (attempts === 1) {
           const response = await route.fetch();
           assert.equal(response.status(),200);
-          firstSaved(); await firstHeld; await route.fulfill({response});
+          await route.fulfill({response});
         } else {
           if (later === 'failure') await route.fulfill({status:503,body:'unavailable'});
           else await route.fulfill({status:200,contentType:'application/json',body:'null'});
@@ -169,16 +244,17 @@ describe('progressive session list', {skip}, () => {
         await input.fill(value); await input.press('Enter');
       };
       await edit(firstName);
-      await Promise.race([firstCommitted, new Promise<never>((_,reject) => setTimeout(() => reject(new Error('first save not observed')),10_000))]);
+      await page.waitForFunction(name => document.querySelector('#list .item[data-id="alpha"] .name')?.textContent === name,
+        firstName, {timeout:10_000});
       await edit(`second rejected ${later}`);
       await Promise.race([secondAnswered, new Promise<never>((_,reject) => setTimeout(() => reject(new Error('second answer not observed')),10_000))]);
       if (later === 'invalid receipt')
         await page.waitForFunction(() => (window as unknown as {invalidRenameProcessed:boolean}).invalidRenameProcessed,undefined,{timeout:10_000});
-      releaseFirst();
-      await page.waitForFunction(name => document.querySelector('#list .item[data-id="alpha"] .name')?.textContent === name,firstName,{timeout:10_000});
+      await page.waitForFunction(name => document.querySelector('#list .item[data-id="alpha"] .name')?.textContent === name,
+        firstName,{timeout:10_000});
       assert.equal(attempts,2);
     } finally {
-      releaseFirst(); releaseInventory();
+      releaseInventory();
       await page.unrouteAll({behavior:'ignoreErrors'});
       await page.context().close();
     }

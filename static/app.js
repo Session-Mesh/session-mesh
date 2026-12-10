@@ -236,11 +236,37 @@ function renameReceiptSettled(receipt, row, issue, now) {
   return issue > receipt.afterIssue &&
     ((row?.created === receipt.created && (row.label || "") === receipt.label) || now >= receipt.expiresAt);
 }
-function label(s) {
+function savedSessionLabel(s) {
+  const receipt = s?.kind === "mesh" ? renameReceipts.get(s.id) : null;
+  return receipt && receipt.context === meshContext && receipt.created === s.created && performance.now() < receipt.expiresAt
+    ? receipt.label : s?.label || "";
+}
+function defaultSessionLabel(s) {
   const a = s.agent;
-  const receipt = s.kind === "mesh" ? renameReceipts.get(s.id) : null;
-  const saved = receipt && receipt.context === meshContext && receipt.created === s.created ? receipt.label : s.label;
-  return saved || (a && (a.title || a.name)) || (s.kind === "mesh" ? s.name : short(s.cwd).split("/").pop() || "~");
+  return (a && (a.title || a.name)) || (s.kind === "mesh" ? s.name : short(s.cwd).split("/").pop() || "~");
+}
+function label(s) {
+  return savedSessionLabel(s) || defaultSessionLabel(s);
+}
+function refreshMountedSessionLabels(id) {
+  const session = find(id);
+  if (session?.kind !== "mesh") return;
+  for (const row of document.querySelectorAll("#list .item[data-id]")) {
+    if (row.dataset.id !== id || row.classList.contains("hitem")) continue;
+    const name = row.querySelector(".top .name");
+    if (name && !name.querySelector("input.rename")) name.textContent = label(session);
+  }
+}
+function expireRenameReceipt(id, receipt) {
+  if (renameReceipts.get(id) !== receipt) return;
+  renameReceipts.delete(id);
+  refreshMountedSessionLabels(id);
+  renderList();
+  for (const pane of panes) pane.header();
+}
+function clearRenameReceipts() {
+  for (const receipt of renameReceipts.values()) clearTimeout(receipt.timer);
+  renameReceipts.clear();
 }
 const lastSeen = (s) => s.agent?.updated || s.activity || 0;
 // Documents use "web:<target>"; session boards use "board:<session id>".
@@ -5390,46 +5416,59 @@ function editInline(el, value, save) {
   input.addEventListener("blur", () => finish(true));
 }
 
+async function saveSessionLabel(id, created, value, session) {
+  if (localActionUnavailable()) return false;
+  const current = find(id);
+  if (current?.kind !== "mesh" || !rowAuthoritative(current) ||
+      (Number.isFinite(created) && current.created !== created)) return false;
+  const generation = ++renameSerial;
+  const context = meshContext, epoch = meshPageEpoch;
+  const state = renameStates.get(id) || { confirmed: 0, inFlight: 0 };
+  state.inFlight += 1;
+  renameStates.set(id, state);
+  const expectedCreated = Number.isFinite(created) ? { expected_created: created } : {};
+  try { return await organize({ op: "rename", id, label: value, ...expectedCreated }, (result) => {
+    // Apply the server's receipt now; a fresh inventory can be queued behind a slow poll.
+    const savedLabel = result?.sessions?.[id]?.label;
+    const latest = find(id);
+    if (generation < state.confirmed || context !== meshContext || epoch !== meshPageEpoch) return;
+    if (latest?.kind !== "mesh" || (Number.isFinite(created) && latest.created !== created) ||
+        (typeof savedLabel !== "string" && savedLabel !== null)) return;
+    state.confirmed = generation;
+    const previous = renameReceipts.get(id);
+    if (previous) clearTimeout(previous.timer);
+    const receipt = { created: latest.created, label: savedLabel || "", afterIssue: paneInventoryIssue, context,
+      expiresAt: performance.now() + 30_000, timer: 0 };
+    renameReceipts.set(id, receipt);
+    receipt.timer = setTimeout(() => expireRenameReceipt(id, receipt), 30_000);
+    refreshMountedSessionLabels(id);
+    renderList();
+    for (const pane of panes) pane.header();
+
+    // Under another adapter, a pin keeps no label: the list shows the renamed session's.
+    if (!persistsInBrowser()) return;
+    const agent = session.agent?.type, sid = session.agent?.session_id;
+    const pins = pinnedSessions();
+    const pin = pins.find(p => p.agent === agent && p.id === sid);
+    if (!pin) return;
+    pin.label = String(savedLabel || session.name || sid).slice(0, 256);
+    try { localStorage.setItem(pinsKey(), JSON.stringify(pins)); }
+    catch { flash(t("pins.renameLabelStale")); }
+  }); } finally {
+    state.inFlight -= 1;
+    if (state.inFlight === 0 && renameStates.get(id) === state) {
+      renameStates.delete(id);
+      renderList();
+      for (const pane of panes) pane.header();
+    }
+  }
+}
+
 function renameSession(id, el) {
   if (localActionUnavailable()) return;
   const s = find(id);
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return;   // a session not listed as observed fact yet
-  if (s?.kind === "mesh") editInline(el, label(s), async (v) => {
-    const generation = ++renameSerial;
-    const context = meshContext, epoch = meshPageEpoch;
-    const state = renameStates.get(id) || { confirmed: 0, inFlight: 0 };
-    state.inFlight += 1;
-    renameStates.set(id, state);
-    try { await organize({ op: "rename", id, label: v }, (result) => {
-    // Apply the server's receipt now; a fresh inventory can be queued behind a slow poll.
-    const current = find(id), savedLabel = result?.sessions?.[id]?.label;
-    if (generation < state.confirmed || context !== meshContext || epoch !== meshPageEpoch) return;
-    if (current?.kind === "mesh" && Number.isFinite(s.created) && s.created > 0 && current.created === s.created && (typeof savedLabel === "string" || savedLabel === null)) {
-      state.confirmed = generation;
-      renameReceipts.set(id, { created: s.created, label: savedLabel || "", afterIssue: paneInventoryIssue, context,
-        expiresAt: performance.now() + 30_000 });
-      el.textContent = label(current);
-      renderList();
-      for (const pane of panes) pane.header();
-    } else return;
-    // Under another adapter, a pin keeps no label: the list shows the renamed session's.
-    if (!persistsInBrowser()) return;
-    const agent = s.agent?.type, sid = s.agent?.session_id;
-    const pins = pinnedSessions();
-    const pin = pins.find(p => p.agent === agent && p.id === sid);
-    if (!pin) return;
-    pin.label = String(result?.sessions?.[id]?.label || s.name || sid).slice(0, 256);
-    try { localStorage.setItem(pinsKey(), JSON.stringify(pins)); }
-    catch { flash(t("pins.renameLabelStale")); }
-    }); } finally {
-      state.inFlight -= 1;
-      if (state.inFlight === 0 && renameStates.get(id) === state) {
-        renameStates.delete(id);
-        renderList();
-        for (const pane of panes) pane.header();
-      }
-    }
-  });
+  if (s?.kind === "mesh") editInline(el, label(s), (value) => saveSessionLabel(id, s.created, value, s));
 }
 
 // Folder headers are buttons (fold and drag), so their editor must be their
@@ -6709,7 +6748,10 @@ function applyInventorySnapshot(issue, { next, identities }) {
     if (observedInventory && Progress.complete(next)) {
       for (const [id, receipt] of renameReceipts) {
         const row = next.mesh.find((entry) => entry.id === id);
-        if (renameReceiptSettled(receipt, row, issue, performance.now())) renameReceipts.delete(id);
+        if (renameReceiptSettled(receipt, row, issue, performance.now())) {
+          clearTimeout(receipt.timer);
+          renameReceipts.delete(id);
+        }
       }
     }
     accountSwitchPicker.revalidate();
@@ -9826,15 +9868,17 @@ function finishRecording(owner, recorder, chunks) {
 
 const fdlg = $("#dlg-folder"), fform = $("#form-folder");
 let folderTarget = null, folderPick = null;
+let folderTargetCreated = null;
 function openFolderDialog(id) {
   if (localActionUnavailable()) return;
   const s = find(id);
   if (s?.kind !== "mesh") return;
   folderTarget = id;
+  folderTargetCreated = s.created;
   folderPick = s.folder || null;
   fform.reset();
-  fform.sessionlabel.value = s.label || "";
-  fform.sessionlabel.placeholder = label({ ...s, label: null });
+  fform.sessionlabel.value = savedSessionLabel(s);
+  fform.sessionlabel.placeholder = defaultSessionLabel(s);
   $("#folder-session").textContent = label(s);
   const opts = [null, ...(data.folders || [])];
   $("#folder-choices").innerHTML = opts.map((f) =>
@@ -9850,11 +9894,16 @@ $("#folder-choices").addEventListener("click", (e) => {
 fform.addEventListener("submit", async (e) => {
   e.preventDefault();
   const s = find(folderTarget);
+  if (s?.kind !== "mesh" || (Number.isFinite(folderTargetCreated) && s.created !== folderTargetCreated)) {
+    flash(t("pane.actionCancelled")); fdlg.close(); return;
+  }
   const fresh = fform.newfolder.value.trim();
   if (fresh && !(await organize({ op: "folder-add", name: fresh }))) return;
   const folder = fresh || folderPick;
   if ((folder || null) !== (s.folder || null)) await organize({ op: "move", id: folderTarget, folder, before: null });
-  if (fform.sessionlabel.value.trim() !== (s.label || "")) await organize({ op: "rename", id: folderTarget, label: fform.sessionlabel.value.trim() });
+  const current = find(folderTarget);
+  if (current?.kind === "mesh" && fform.sessionlabel.value.trim() !== savedSessionLabel(current))
+    await saveSessionLabel(folderTarget, folderTargetCreated, fform.sessionlabel.value.trim(), current);
   fdlg.close();
   active?.focus();
 });
@@ -11050,7 +11099,7 @@ function retirePageInput(preserveDraft = false) {
 }
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
-  renameReceipts.clear(); renameStates.clear();
+  clearRenameReceipts(); renameStates.clear();
   meshPageCache = null;
   // The transport is disposed last, even when an earlier step throws.
   try {
@@ -11085,7 +11134,7 @@ function suspendLocalPage() {
     name: pane.conn.name, created: pane.conn.created});
   meshPageCache = {bindings: [...bindings.values()], focus: document.activeElement};
   meshPageSuspended = true; meshPageEpoch++; dictationInventoryReady = false;
-  renameReceipts.clear(); renameStates.clear();
+  clearRenameReceipts(); renameStates.clear();
   disposeBackendAccountSettings();
   flowGeneration++; flowController?.close();
   projectsGeneration++; workGeneration++;

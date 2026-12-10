@@ -68,7 +68,7 @@ val carry :
 (** {1 Operations} *)
 
 type op =
-  | Rename of { id : string; label : string }
+  | Rename of { id : string; label : string; expected_created : json option }
   | Move of { id : string; folder : string option; shown : string list option; before : string option }
   | Folder_add of string
   | Folder_rename of { old_name : string; new_name : string }
@@ -78,7 +78,9 @@ type op =
 type error =
   | Not_an_object
   | Not_a_string of string  (** The key. *)
+  | Not_a_number of string  (** The key. *)
   | Session_not_found
+  | Session_changed
   | Unknown_folder of string
   | Empty_folder_name
   | Unknown_folder_or_empty
