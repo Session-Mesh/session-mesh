@@ -876,28 +876,63 @@ describe('pins of every History agent', {skip}, () => {
   });
 });
 
-test('a device-only pin made while shared pins are unavailable is staged until it can safely replace a shared pin', {skip}, async () => {
-  const {page} = await board([]);
-  const shared = {agent: 'pi', id: UUID, label: 'Existing shared pin'};
-  await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
-  let failNextGet = true;
-  await page.route('**/api/pins', async route => {
-    if (route.request().method() === 'GET' && failNextGet) {
-      failNextGet = false;
-      await route.fulfill({status: 503, body: 'temporarily unavailable'});
-    } else await route.continue();
-  });
-  await page.evaluate(() => { sharedPins = []; sharedPinsKnown = false; });
-  await page.evaluate(async () => { try { await requestPins(); } catch {} });
-  await page.evaluate(id => addPin('pi', id, 'Device choice', false, 'device'), UUID);
-  assert.deepEqual(await page.evaluate(() => storedDevicePins().map(({agent, id, pendingDevicePin}) => ({agent, id, pendingDevicePin}))),
-    [{agent: 'pi', id: UUID, pendingDevicePin: true}], 'the chosen scope is retained as an unresolved intent');
-  assert.deepEqual(await page.evaluate(() => pinnedSessions()), [], 'an unresolved intent must not claim device-only scope');
+for (const outcome of ['refused', 'lost reply'] as const)
+  test(`a staged device-only choice resolves safely after an unpin POST with a ${outcome}`, {skip}, async () => {
+    const {page} = await board([]);
+    await page.evaluate(() => syncPins()); // drain the initial background read before the controlled failure
+    const shared = {agent: 'pi', id: UUID, label: 'Existing shared pin'};
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
+    let failNextGet = true;
+    let mutationPosts = 0;
+    let postSeen!: () => void;
+    const mutationSeen = new Promise<void>(resolve => { postSeen = resolve; });
+    let serverMutationSettled!: () => void;
+    const serverStateReady = new Promise<void>(resolve => { serverMutationSettled = resolve; });
+    let releasePost!: () => void;
+    const postGate = new Promise<void>(resolve => { releasePost = resolve; });
+    await page.route('**/api/pins', async route => {
+      const method = route.request().method();
+      if (method === 'GET' && failNextGet) {
+        failNextGet = false;
+        await route.fulfill({status: 503, body: 'temporarily unavailable'});
+      } else if (method === 'POST') {
+        mutationPosts++;
+        postSeen();
+        if (outcome === 'lost reply') await route.fetch(); // the server applies the unpin, but its reply is lost
+        serverMutationSettled();
+        await postGate;
+        await route.fulfill({status: 503, body: outcome === 'refused' ? 'temporarily unavailable' : 'reply lost'});
+      } else await route.continue();
+    });
+    await page.evaluate(() => { sharedPins = []; sharedPinsKnown = false; });
+    await page.evaluate(async () => { try { await requestPins(); } catch {} });
+    await page.evaluate(id => addPin('pi', id, 'Device choice', false, 'device'), UUID);
+    assert.deepEqual(await page.evaluate(() => storedDevicePins().map(({agent, id, pendingDevicePin}) => ({agent, id, pendingDevicePin}))),
+      [{agent: 'pi', id: UUID, pendingDevicePin: true}], 'the chosen scope is retained as an unresolved intent');
+    assert.deepEqual(await page.evaluate(() => pinnedSessions()), [], 'an unresolved intent must not claim device-only scope');
 
-  await page.unroute('**/api/pins');
-  await page.evaluate(() => requestPins());
-  await page.waitForFunction(() => pinnedSessions().some(pin => pin.agent === 'pi' && pin.id === '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22'
-    && pin.scope === 'device'), undefined, {timeout: READY_TIMEOUT_MS});
-  const response = await page.request.get(`${lab.base}/api/pins`);
-  assert.deepEqual((await response.json()).pins, [], 'the existing shared pin is explicitly removed before the local pin appears');
-});
+    await page.evaluate(() => requestPins());
+    await mutationSeen;
+    await serverStateReady;
+    try {
+      await page.evaluate(() => requestPins()); // this GET races the unresolved POST
+      assert.equal(await page.evaluate(() => storedDevicePins().some(pin => pin.pendingDevicePin)), true,
+        'a concurrent read cannot settle the local intent while its unpin POST is still in flight');
+    } finally { releasePost(); }
+    if (outcome === 'refused') {
+      await page.waitForFunction(() => storedDevicePins().length === 0
+        && pinnedSessions().some(pin => pin.agent === 'pi' && pin.id === '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22'
+          && pin.scope === 'shared'), undefined, {timeout: READY_TIMEOUT_MS});
+      assert.equal(await page.locator('#flash').textContent(), 'Could not save the pin change',
+        'the failed choice is reported after the confirming read');
+      assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [shared],
+        'a refused unpin keeps the shared pin');
+    } else {
+      await page.waitForFunction(() => pinnedSessions().some(pin => pin.agent === 'pi' && pin.id === '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22'
+        && pin.scope === 'device'), undefined, {timeout: READY_TIMEOUT_MS});
+      assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [],
+        'a lost reply is resolved from the server state without replaying the POST');
+    }
+    assert.equal(mutationPosts, 1, 'reconciliation performs no blind POST retry');
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: 'pi', id: UUID}});
+  });
