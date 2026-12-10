@@ -8,7 +8,7 @@ The two systemd user units are:
 
 | Unit | Process | Restarting it |
 |---|---|---|
-| `session-mesh` | the web server (`server.py`) | safe: sessions keep running, pages reconnect |
+| `session-mesh-web` | the native web server (`mesh-web`) | safe: sessions keep running, pages reconnect |
 | `session-mesh-pty` | the PTY host, which owns the sessions | ends every mesh session |
 
 On macOS the same two processes are the launchd jobs `io.session-mesh.web` and
@@ -1250,13 +1250,14 @@ Both processes need the same private runtime directory, and the native host vali
 described in [Replacing the PTY host](#replacing-the-pty-host). The server also needs
 `MESH_OPAM_SWITCH`: without it, it looks for `mesh-board-mcp` in the switch of its own opam
 environment, or else in `<checkout>/_opam/bin`, so agents started by the mesh do not find it.
+Run these commands from the checkout root so `mesh-web` can serve its `static` directory.
 
 ```sh
 export MESH_RUNTIME_DIR="$HOME/.local/state/session-mesh-dev"   # any private directory you own, not the installed jobs' default
 export MESH_OPAM_SWITCH=session-mesh   # the switch the bootstrap installed into
 mkdir -p -m 700 "$MESH_RUNTIME_DIR"
 opam exec --switch=session-mesh -- mesh-ptyhost &
-MESH_PORT=7699 .venv/bin/python server.py   # in another terminal with the same MESH_RUNTIME_DIR
+MESH_PORT=7699 opam exec --switch=session-mesh -- mesh-web "$PWD/static"   # in another terminal with the same MESH_RUNTIME_DIR
 ```
 
 Use another runtime directory and port than the installed agents, or unload them first.
@@ -2376,8 +2377,6 @@ Limits of this version:
   exits, a `claude` typed in the same pane runs under the default account.
 - The history panel, "Resume" from the history, and moving in an agent running in another terminal
   only know the default account's folders.
-- Waking Codex with `codex queue` (below) runs under the session's account only when `mesh-web` owns
-  the wakes (pair mode); `server.py` alone still reaches the default Codex home, not an alias's.
 - A new session that an agent requests (and you approve) starts under the default account, even
   when the requesting session runs under an alias.
 - The session list's details for a Claude session under an alias (its conversation id and last
