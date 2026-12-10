@@ -75,7 +75,7 @@ pair_status() {
 # mesh-web's unit must be the installer's own: a regular file, no drop-in. The backend unit of an
 # earlier pair is removed whatever it holds.
 check_pair_units() {
-  local name expected actual exec port opam root python line count saved_root saved_python saved_port saved_opam
+  local name expected expected_early actual exec port opam root python line count saved_root saved_python saved_port saved_opam
   for name in "$BACKEND_UNIT" "$FRONT_UNIT"; do
     [[ -e $UNIT_DIR/$name || -L $UNIT_DIR/$name ]] || continue
     observe_unit "$name" "$name"
@@ -132,9 +132,12 @@ Restart=on-failure
 WantedBy=default.target
 LEGACY_BACKEND_TEMPLATE
       expected=${expected%$'\n'}
+      # The original pair used session-mesh-front.service before its web-unit rename.
+      # Both complete, installer-generated definitions are safe to remove.
+      expected_early=${expected/PartOf=session-mesh-web.service session-mesh-pty.service/PartOf=session-mesh-front.service session-mesh-pty.service}
       actual=$(cat "$UNIT_DIR/$name")
       APP_ROOT=$saved_root PYTHON=$saved_python PORT=$saved_port OPAM_SWITCH=$saved_opam
-      [[ $actual == "$expected" ]] \
+      [[ $actual == "$expected" || $actual == "$expected_early" ]] \
         || refuse "$UNIT_DIR/$name is not the legacy backend unit this installer writes; it was left unchanged"
     fi
   done

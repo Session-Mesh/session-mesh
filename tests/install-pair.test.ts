@@ -19,7 +19,7 @@ const PTY = 'session-mesh-pty.service';
 // FAKE_FRONT_DOWN=1: the web port does not answer while the front unit runs; FAKE_WEB_DOWN=1: it never answers.
 const FRONT_DOWN_CURL = `[[ -n \${FAKE_WEB_DOWN:-} && $* == *127.0.0.1* ]] && exit 7\n[[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* && -f $FAKE_STATE/${FRONT} ]] && exit 7\n${CURL}`;
 const systemdQuote = (value: string) => `$'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
-const legacyBackendUnit = (root = '/x', python = '/x/bin/mesh-python', port = '7690') => `[Unit]
+const legacyBackendUnit = (root = '/x', python = '/x/bin/mesh-python', port = '7690', front = FRONT) => `[Unit]
 Description=session-mesh web backend (server.py behind mesh-web, pair mode)
 Wants=session-mesh-pty.service
 # Ordered after the standalone web server, which it conflicts with: a stop job runs before a start
@@ -29,7 +29,7 @@ After=network.target session-mesh-pty.service session-mesh.service
 Conflicts=session-mesh.service
 # Stopped and restarted with mesh-web. Restarted with the PTY host too: its RuntimeDirectory= is
 # removed on stop, and with it this server's socket web-<port>.sock.
-PartOf=session-mesh-web.service session-mesh-pty.service
+PartOf=${front} session-mesh-pty.service
 
 [Service]
 ExecStart=:"${python}" "${root}/server.py"
@@ -233,6 +233,17 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(systemctl(rerun.calls).includes(`systemctl --user disable ${BACKEND}`));
     assert.deepEqual(changes(rerun.calls).slice(-2), [`systemctl --user stop ${BACKEND}`, `systemctl --user start ${FRONT}`]);
     assert.match(rerun.stdout, /removed session-mesh-backend\.service: mesh-web answers every route/);
+  });
+
+  test('a run removes the backend unit from before the front service rename', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    fs.writeFileSync(path.join(fx.units, BACKEND), legacyBackendUnit('/x/app', '/x/bin/mesh-python', '7690', 'session-mesh-front.service'));
+    running(fx, BACKEND);
+    const rerun = run(fx, installed(fx));
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.ok(!present(fx, BACKEND) && !isRunning(fx, BACKEND) && isRunning(fx, FRONT));
+    assert.ok(systemctl(rerun.calls).includes(`systemctl --user disable ${BACKEND}`));
   });
 
   // A standalone install moves to the pair on its next run without --pair: the same port, the same
