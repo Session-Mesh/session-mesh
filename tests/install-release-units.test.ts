@@ -19,6 +19,8 @@ import {parsePlist} from './plist-lib.ts';
 const PTY = 'session-mesh-pty.service';
 const WEB = 'session-mesh.service';
 const PAIR_WEB = 'session-mesh-web.service';
+// Used only to represent a historical unit; these tests never launch the Python host.
+const LEGACY_PTYHOST = 'ptyhost.py';
 const changes = (calls: string) => systemctl(calls).filter((line) => !/daemon-reload|enable|status/.test(line));
 const enabledState = (fx: Fixture, name: string) => {
   const file = path.join(fx.state, `enabled.${name}`);
@@ -41,7 +43,7 @@ function legacyPythonInstall(fx: Fixture) {
   fs.mkdirSync(path.dirname(python), {recursive: true});
   fs.writeFileSync(python, '#!/bin/sh\nexit 0\n', {mode: 0o700});
   fs.writeFileSync(path.join(root, 'server.py'), '# legacy web server\n');
-  fs.writeFileSync(path.join(root, 'ptyhost.py'), '# legacy PTY host\n');
+  fs.writeFileSync(path.join(root, LEGACY_PTYHOST), '# legacy PTY host\n');
   const web = `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${python}" "${root}/server.py"\nEnvironment="MESH_PORT=7690"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`;
   const pty = `[Service]\nExecStart=:"${python}" "${root}/ptyhost.py"\n`;
   return {web, pty};
@@ -125,7 +127,7 @@ describe('moving a clone-based install to a release', () => {
     const python = path.join(fx.fakes, 'python3');
     writeExecutable(python, 'exit 97');
     const server = path.join(root, 'server.py');
-    const ptyhost = path.join(root, 'ptyhost.py');
+    const ptyhost = path.join(root, LEGACY_PTYHOST);
     fs.writeFileSync(server, '# legacy checkout web server\n');
     fs.writeFileSync(ptyhost, '# legacy checkout PTY host\n');
     return {
