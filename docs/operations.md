@@ -291,9 +291,9 @@ Overlapping parts of other pending ranges are also excluded from future wakes, w
 their remaining messages can still wake. Messages and existing permissions are
 preserved, but recovery cannot determine whether a previous wake was delivered.
 
-Use the same user, configuration directory and Python environment as the web server.
-For a release install, run `cd ~/.local/share/session-mesh/current/app` and use
-`../bin/mesh-python` for `python` below. For a source install, run from the checkout
+Use the same user and configuration directory as the web server. For a release install,
+run `cd ~/.local/share/session-mesh/current/app` and use the system Python with the
+project dependencies for `python` below. For a source install, run from the checkout
 and use its configured Python. Set `MESH_CONF_DIR` to the server's value if it uses
 a non-default directory. Coordinate with other mailbox writers while inspecting and
 recovering. This makes a private, exclusive backup and prints its SHA-256 and wake
@@ -442,8 +442,8 @@ native programs come from `--ptyhost`, from `PATH` or from your opam switch
 
 A *bundle install* runs an extracted bundle in place: `./mesh install` in that directory runs its
 `app/install.sh`, and the units run the bundle's web server and `<bundle>/bin/mesh-ptyhost`, with
-the bundle's own programs. Bundles that include `bin/mesh-python` run
-`<bundle>/bin/mesh-python <bundle>/app/server.py`; Python-free bundles run `mesh-web` directly.
+the bundle's own programs. Bundles have no `bin/mesh-python` or Python web server: pair mode runs
+`mesh-web` directly, and standalone mode is unavailable.
 It follows the rules of a
 source install, except that the bundle brings its PTY host (`--ptyhost` is refused) and is not
 upgraded in place: extract the newer bundle elsewhere and move to it as below, or install a
@@ -2596,14 +2596,15 @@ mesh.
 ### Prebuilt binaries
 
 A release of session-mesh carries its own installer, a *bundle* per platform (an archive that runs
-session-mesh without Python, Node, opam or a compiler on the machine;
+session-mesh without an installed Python, Node, opam or compiler on the machine; it includes Node
+but no Python server;
 [docs/binary-bundles.md](binary-bundles.md) describes its content and how it is built), and the
 native programs of each platform with the code of the tagged commit. Releases are on the
 [releases page](https://github.com/Session-Mesh/session-mesh/releases) of the repository. Check
 `install.sh` as shown below before you run it; once running, it installs the bundle of your
 platform when your system meets the bundle's floor (table below), otherwise the release's native
-programs and the code, run with your Python (`MESH_PYTHON`, else `python3` on `PATH`, 3.10 or later
-with `aiohttp`), and says why. It checks every file it downloads against the checksum stamped into
+programs and the code, using `mesh-web` in pair mode and your Python (`MESH_PYTHON`, else `python3`
+on `PATH`, 3.10 or later with `aiohttp`) only in standalone mode; it says why. It checks every file it downloads against the checksum stamped into
 it. On Linux it reads the glibc version with `getconf GNU_LIBC_VERSION`; where that fails (musl, as
 on Alpine) it installs the native programs, which are static. A Mac older than macOS 13.0 is
 refused, with the floors named: install from a clone there.
@@ -2613,7 +2614,7 @@ refused, with the floors named: install from a clone there.
 | File | Content |
 |---|---|
 | `install.sh` | the installer of that release, with the release tag and the SHA-256 of every other file written into it |
-| `mesh-<platform>.tar.gz` | the bundle of a platform: the code of the tagged commit, its own CPython and Node runtimes with the locked Python dependencies, and the native programs `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-web`, `mesh-attach`, `mesh-event` and `mesh-rename`; `mesh-macos-arm64.tar.gz` only when its build passed (the release notes say whether it is there) |
+| `mesh-<platform>.tar.gz` | the bundle of a platform: the code of the tagged commit, its own Node runtime, and the native programs `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-web`, `mesh-attach`, `mesh-event` and `mesh-rename`; `mesh-macos-arm64.tar.gz` only when its build passed (the release notes say whether it is there) |
 | `<program>-<platform>` | each of the fifteen native programs alone, for `linux-x86_64`, `linux-aarch64` and `macos-arm64` |
 | `session-mesh-<tag>.tar.gz` | the code of the tagged commit (`git archive`), which the native programs run with |
 | `SHA256SUMS` | the SHA-256 of every file above, `install.sh` included |
@@ -2757,11 +2758,10 @@ rename that directory to `releases/<tag>`.
   Mac, another architecture): the installer names the platforms the release has and downloads
   nothing; use a source install.
 
-In pair mode, a release bundle runs `mesh-web` alone in `session-mesh-web.service` on the Linux web
-port; macOS launchd agents also run `mesh-web` alone. In standalone mode,
-`session-mesh.service` on Linux and the web launchd job on macOS run `server.py` directly on the
-port; boot-time daemons on macOS also run `server.py` directly.
-A bundle without `bin/mesh-python` has no Python server: `--pair disable` is refused, and
+In pair mode, Linux uses `mesh-web` alone in `session-mesh-web.service`; macOS launchd agents also
+run `mesh-web` alone. In standalone mode, Linux `session-mesh.service` and the macOS web launchd
+agent run `server.py` directly. macOS boot-time daemons always run `server.py` directly and do not
+support pair mode. Bundles have no Python server, so `--pair disable` is refused, and
 `--rollback` to a release that has one is the way back to standalone mode.
 The `current/bin/mesh-ptyhost` wrapper executes `current/libexec/mesh-ptyhost`.
 The links in `~/.local/bin` for `mesh-open`, `mesh-logout-all`, `mesh-attach` and `mesh-rename`
