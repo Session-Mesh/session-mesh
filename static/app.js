@@ -7014,6 +7014,7 @@ function syncPanesWithListing(observedInventory) {
     const connectionIdentity = p.conn && JSON.stringify([p.conn.name, p.conn.created]);
     const listedReplacement = p.conn && p.id && find(p.id);
     const replacedIncarnation = listedReplacement?.kind === "mesh" && listedReplacement.name === p.conn.name &&
+      Number.isFinite(listedReplacement.created) && listedReplacement.created > 0 &&
       listedReplacement.created !== p.conn.created;
     if (connectionIdentity && revoked.has(connectionIdentity) && !replacedIncarnation) { p.clear(); continue; }
     if (connectionIdentity && ended.has(connectionIdentity) && !replacedIncarnation) { p.clear(); continue; }
