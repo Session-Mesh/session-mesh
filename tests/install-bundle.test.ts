@@ -160,7 +160,7 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     publish(fx, 'v1.0.0');
     const result = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'enable'], {FAKE_BAD_TAG: 'v1.0.0'});
     assert.equal(result.status, 1, result.output);
-    assert.match(result.stderr, /v1.0.0 was not kept:.*runs again/);
+    assert.match(result.stderr, /pair mode \(mesh-web\) was not kept:.*previously running standalone service was restored for rollback/);
     assert.equal(unit(fx, WEB), before.web);
     assert.equal(unit(fx, PTY), before.pty);
     assert.deepEqual(snapshot(before.bundle), files);
