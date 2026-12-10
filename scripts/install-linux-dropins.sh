@@ -11,12 +11,47 @@ DROPIN_PLAN_READY=0 DROPIN_MIGRATED=0 DROPIN_HAD_ENV=0 DROPIN_HAD_CONFIG_DIR=0 D
 DROPIN_SRC=() DROPIN_ENV_NAMES=() DROPIN_ENV_VALUES=() DROPIN_ENV_LINES=()
 
 legacy_python_web_unit() {
-  local exec
+  local exec python server line mesh_port='' normalized='' expected expected_old switch_line=''
   [[ ( $WEB_KIND == user || $WEB_KIND == legacy ) && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] || return 1
-  exec=$(single_exec "$UNIT_DIR/$UNIT") || return 1
-  [[ $exec =~ ^:\"([^\"]+)\"\ \"([^\"]+/server\.py)\"$ ]] || return 1
-  [[ -x ${BASH_REMATCH[1]} && -f ${BASH_REMATCH[2]} ]] \
+  if ! exec=$(single_exec "$UNIT_DIR/$UNIT"); then
+    while IFS= read -r line || [[ -n $line ]]; do
+      [[ $line =~ ^[[:space:]]*ExecStart[[:space:]]*=.*server\.py ]] \
+        && dropin_refuse "$UNIT has a custom base-unit shape; adapt it to a known installer unit before migrating"
+    done < "$UNIT_DIR/$UNIT"
+    return 1
+  fi
+  if [[ ! $exec =~ ^:\"([^\"]+)\"\ \"([^\"]+/server\.py)\"$ ]]; then
+    [[ $exec != *server.py* ]] || dropin_refuse "$UNIT has a custom base-unit shape; adapt it to a known installer unit before migrating"
+    return 1
+  fi
+  python=${BASH_REMATCH[1]} server=${BASH_REMATCH[2]}
+  [[ -x $python && -f $server ]] \
     || dropin_refuse "$UNIT is a Python standalone unit but its interpreter or server.py is missing; restore that runtime before migrating so rollback remains possible"
+  # Only remove the unit when it still has the exact shape written by known installer versions.
+  # Comments and blank lines are harmless; every active directive and its order must match.
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ ^[[:space:]]*([#\;].*)?$ ]] && continue
+    if [[ $line =~ ^Environment=\"MESH_PORT=([0-9]+)\"$ ]]; then
+      [[ -z $mesh_port ]] || break
+      mesh_port=${BASH_REMATCH[1]}
+    elif [[ $line == 'Environment="MESH_OPAM_SWITCH='*'"' ]]; then
+      [[ $line =~ ^Environment=\"MESH_OPAM_SWITCH=[A-Za-z0-9_./+-]*\"$ && -z $switch_line ]] || break
+      switch_line=$line
+    fi
+    normalized+="$line"$'\n'
+  done < "$UNIT_DIR/$UNIT"
+  expected=$'[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n[Service]\n'
+  expected+="ExecStart=$exec"$'\nEnvironment="MESH_PORT='
+  # MESH_PORT is the only generated unit environment apart from the optional opam switch.
+  [[ -n $mesh_port ]] || dropin_refuse "$UNIT has a custom base-unit shape; adapt it to a known installer unit before migrating"
+  expected+="$mesh_port"$'"\n'
+  [[ -z $switch_line ]] || expected+="$switch_line"$'\n'
+  expected+=$'Restart=on-failure\n'
+  expected_old=$expected
+  expected+=$'RestartPreventExitStatus=75\n[Install]\nWantedBy=default.target\n'
+  expected_old+=$'[Install]\nWantedBy=default.target\n'
+  [[ $normalized == "$expected" || $normalized == "$expected_old" ]] \
+    || dropin_refuse "$UNIT has a custom base-unit shape; adapt it to a known installer unit before migrating"
   # unit_kind labels any unit with drop-ins as user. This validated command is the exact
   # standalone rollback target, so retain its kind for failed-start recovery.
   WEB_KIND=legacy
@@ -128,22 +163,28 @@ dropin_backup_dir() {
   printf '%s' "$dir"
 }
 
+discard_legacy_web_backup() {
+  rm -f -- "$DROPIN_BACKUP/unit.before" "$DROPIN_BACKUP/web.env.before"
+  rmdir -- "$DROPIN_BACKUP" 2>/dev/null || true
+}
+
 # Move the drop-ins and append their environment to web.env before removing the legacy unit.
 apply_legacy_web_dropins() {
   local file
   ((DROPIN_PLAN_READY)) || return 0
   DROPIN_BACKUP=$(dropin_backup_dir)
   mkdir -m 700 -- "$DROPIN_BACKUP" || dropin_refuse "cannot create $DROPIN_BACKUP"
-  DROPIN_MIGRATED=1 DROPIN_HAD_ENV=0 DROPIN_HAD_CONFIG_DIR=0 DROPIN_HAD_CONFIG_ROOT=0
+  DROPIN_MIGRATED=0 DROPIN_HAD_ENV=0 DROPIN_HAD_CONFIG_DIR=0 DROPIN_HAD_CONFIG_ROOT=0
+  [[ ! -e $WEB_ENV ]] || DROPIN_HAD_ENV=1
+  [[ ! -d ${WEB_ENV%/*} ]] || DROPIN_HAD_CONFIG_DIR=1
+  [[ ! -d ${WEB_ENV%/*/*} ]] || DROPIN_HAD_CONFIG_ROOT=1
   cp -p -- "$UNIT_DIR/$UNIT" "$DROPIN_BACKUP/unit.before" \
-    || { restore_legacy_web_dropins; dropin_refuse "cannot back up $UNIT_DIR/$UNIT"; }
-  if [[ -f $WEB_ENV ]]; then
-    DROPIN_HAD_ENV=1
-    cp -p -- "$WEB_ENV" "$DROPIN_BACKUP/web.env.before" || { restore_legacy_web_dropins; dropin_refuse "cannot back up $WEB_ENV"; }
+    || { discard_legacy_web_backup; dropin_refuse "cannot back up $UNIT_DIR/$UNIT"; }
+  if ((DROPIN_HAD_ENV)); then
+    cp -p -- "$WEB_ENV" "$DROPIN_BACKUP/web.env.before" || { discard_legacy_web_backup; dropin_refuse "cannot back up $WEB_ENV"; }
   fi
+  DROPIN_MIGRATED=1
   if ((${#DROPIN_ENV_LINES[@]})); then
-    [[ ! -d ${WEB_ENV%/*} ]] || DROPIN_HAD_CONFIG_DIR=1
-    [[ ! -d ${WEB_ENV%/*/*} ]] || DROPIN_HAD_CONFIG_ROOT=1
     (umask 077; mkdir -p -- "${WEB_ENV%/*}") || { restore_legacy_web_dropins; dropin_refuse "cannot create ${WEB_ENV%/*}"; }
     for file in "${DROPIN_SRC[@]}"; do mv -- "$file" "$DROPIN_BACKUP/" || { restore_legacy_web_dropins; dropin_refuse "cannot move $file"; }; done
     { [[ ! -s $WEB_ENV ]] || printf '\n'; printf '# Migrated from %s by install.sh\n' "${DROPIN_SRC[0]}"; printf '%s\n' "${DROPIN_ENV_LINES[@]}"; } >> "$WEB_ENV" \

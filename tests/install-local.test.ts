@@ -674,7 +674,7 @@ exit 0`;
     fs.writeFileSync(python, '#!/bin/sh\nexit 0\n', {mode: 0o700});
     fs.writeFileSync(server, '# legacy server fixture\n');
     fs.mkdirSync(path.dirname(dropin), {recursive: true});
-    fs.writeFileSync(service, `[Unit]\nDescription=legacy standalone web server\n[Service]\nExecStart=:"${python}" "${server}"\nEnvironment="MESH_PORT=7711"\n`);
+    fs.writeFileSync(service, `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${python}" "${server}"\nEnvironment="MESH_PORT=7711"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`);
     fs.writeFileSync(dropin, '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
     fs.writeFileSync(state, 'standalone\n');
     return {fx, service, dropin, webEnv, state, server};
@@ -721,6 +721,32 @@ exit 0`;
     assert.doesNotMatch(run.calls, changes);
   });
 
+  test('refuses a legacy unit with extra service directives before changing anything', () => {
+    const {fx, service, dropin, webEnv} = legacyDropinFixture();
+    fs.writeFileSync(service, fs.readFileSync(service, 'utf8').replace('[Service]\n', '[Service]\nExecStartPre=/custom/check\n'));
+    const before = fs.readFileSync(service, 'utf8');
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /custom base-unit shape.*nothing was changed/);
+    assert.equal(fs.readFileSync(service, 'utf8'), before);
+    assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
+    assert.ok(!fs.existsSync(webEnv));
+    assert.doesNotMatch(run.calls, changes);
+  });
+
+  test('refuses duplicate ExecStart directives on a legacy-looking unit before changes', () => {
+    const {fx, service, dropin, webEnv} = legacyDropinFixture();
+    fs.writeFileSync(service, fs.readFileSync(service, 'utf8').replace('ExecStart=:', 'ExecStart=/custom/command\nExecStart=:'));
+    const before = fs.readFileSync(service, 'utf8');
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /custom base-unit shape.*nothing was changed/);
+    assert.equal(fs.readFileSync(service, 'utf8'), before);
+    assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
+    assert.ok(!fs.existsSync(webEnv));
+    assert.doesNotMatch(run.calls, changes);
+  });
+
   test('refuses migration before mutation when the legacy rollback script is missing', () => {
     const {fx, service, dropin, webEnv, server} = legacyDropinFixture();
     fs.rmSync(server);
@@ -745,6 +771,31 @@ exit 0`;
     assert.equal(fs.readFileSync(service, 'utf8'), before);
     assert.ok(!fs.existsSync(webEnv));
     assert.doesNotMatch(run.calls, changes);
+  });
+
+  test('a failed unit backup leaves an existing web.env and config directories intact', () => {
+    const {fx, service, dropin, webEnv} = legacyDropinFixture();
+    fs.mkdirSync(path.dirname(webEnv), {recursive: true});
+    fs.writeFileSync(webEnv, 'MESH_NODE=preserved\n');
+    fs.chmodSync(webEnv, 0o640);
+    fs.unlinkSync(path.join(fx.fakes, 'cp'));
+    writeExecutable(path.join(fx.fakes, 'cp'), `for arg; do destination=$arg; done
+[[ $destination != */unit.before ]] || exit 1
+exec /bin/cp "$@"`);
+    const beforeUnit = fs.readFileSync(service);
+    const beforeDropin = fs.readFileSync(dropin);
+    const beforeEnv = fs.readFileSync(webEnv);
+    const beforeMode = fs.statSync(webEnv).mode & 0o777;
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /cannot back up .*session-mesh\.service; nothing was changed/);
+    assert.deepEqual(fs.readFileSync(service), beforeUnit);
+    assert.deepEqual(fs.readFileSync(dropin), beforeDropin);
+    assert.deepEqual(fs.readFileSync(webEnv), beforeEnv);
+    assert.equal(fs.statSync(webEnv).mode & 0o777, beforeMode);
+    assert.ok(fs.existsSync(path.dirname(webEnv)));
+    assert.ok(fs.existsSync(path.dirname(path.dirname(webEnv))));
+    assert.doesNotMatch(run.calls, /^systemctl --user (?:enable|disable|start|stop|restart|daemon-reload)\b/m);
   });
 
   test('a failed pair start restores the legacy unit, drop-ins and web.env byte for byte', () => {
@@ -780,6 +831,7 @@ exit 0`;
   fi
   exit 0
 fi
+if [[ $1 == --user && $2 == is-enabled ]]; then echo enabled; exit 0; fi
 exit 0`;
     const fx = fixture('checkout', {...FAKES, systemctl});
     const units = path.join(fx.home, '.config/systemd/user');
@@ -788,12 +840,12 @@ exit 0`;
     const server = path.join(fx.checkout, 'server.py');
     fs.writeFileSync(server, '# legacy server fixture\n');
     fs.mkdirSync(path.dirname(dropin), {recursive: true});
-    fs.writeFileSync(service, `[Service]\nExecStart=:\"/usr/bin/python3\" \"${server}\"\n`);
+    fs.writeFileSync(service, `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:\"/usr/bin/python3\" \"${server}\"\nEnvironment=\"MESH_PORT=7690\"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`);
     fs.writeFileSync(dropin, '[Service]\nUMask=0077\n');
     const before = fs.readFileSync(service, 'utf8');
-    const run = install(fx, ['--pair', 'enable']);
+    const run = install(fx);
     assert.equal(run.status, 1, run.stdout + run.stderr);
-    assert.match(run.stderr, /does not read; review the migration and rerun with --migrate-dropins/);
+    assert.match(run.stderr, /has settings that pair mode does not read; review the migration and rerun with --migrate-dropins/);
     assert.ok(fs.existsSync(service));
     assert.equal(fs.readFileSync(service, 'utf8'), before);
     assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nUMask=0077\n');
