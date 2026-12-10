@@ -331,8 +331,13 @@ for (const reload of [true, false]) test(`lost creation receipt remains inspecta
       await control('close').click();
       fs.chmodSync(fake,0o600);
       const fresh = page.waitForResponse(r => r.url() === configURL);
+      const profilesLoaded = page.waitForResponse(r => r.url() === `${mesh.base}/api/accounts/consent`
+        && r.request().method() === 'GET');
       await page.locator('#btn-accounts').click();
       assert.equal((await (await fresh).json()).capabilities.profile_provision, undefined);
+      // The capability response and the account snapshot are independent reads.
+      // Wait for the latter before releasing the deliberately delayed stale reply.
+      await profilesLoaded;
       const deliveredOld = page.waitForResponse(r => r.url() === configURL);
       releaseOld();
       await (await deliveredOld).finished();
