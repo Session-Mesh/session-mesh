@@ -182,6 +182,7 @@ LEGACY_BACKEND_TEMPLATE
 check_pair_dropins() {
   local found
   ((PAIR_TARGET)) || return 0
+  ((DROPIN_PLAN_READY == 0)) || return 0
   found=$(overriding_dropin "$UNIT" "$WEB_DROPINS") || return 0
   if ((PAIR_DEFAULT)); then
     pair_default_off "${found%%$'\n'*}, a drop-in of $UNIT, sets the command or the environment of the web server, which the pair's units would not get"
@@ -266,7 +267,12 @@ pair_switch_failed() {
       systemctl --user stop "$FRONT_UNIT" || true
       PAIR_TARGET=0 PAIR_DEFAULT=0 PAIR_MIGRATE=0
       pair_remove_units
-      printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"
+      if [[ -f $DROPIN_BACKUP/unit.before ]]; then
+        cp -p -- "$DROPIN_BACKUP/unit.before" "$UNIT_DIR/$UNIT"
+      else
+        printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"
+      fi
+      restore_legacy_web_dropins
       systemctl --user daemon-reload
       case $WEB_UNIT_ENABLEMENT in
         enabled) systemctl --user enable "$UNIT" >/dev/null ;;

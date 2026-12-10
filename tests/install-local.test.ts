@@ -14,7 +14,7 @@ import {copyInstallerScripts} from './install-scripts.ts';
 import {linkSystemTools} from './helpers/system-tool.ts';
 
 const SOURCE = process.env.MESH_INSTALL_SOURCE || path.resolve(import.meta.dirname, '..');
-const REAL_TOOLS = ['dirname', 'readlink', 'mkdir', 'rm', 'seq', 'sleep', 'grep', 'cat', 'ln', 'mktemp'];
+const REAL_TOOLS = ['dirname', 'readlink', 'mkdir', 'rm', 'seq', 'sleep', 'grep', 'cat', 'ln', 'mktemp', 'cp', 'mv', 'chmod'];
 // The fake manager reports unit files as loaded and active; enablement is explicit per fixture.
 const FAKES: Record<string, string> = {
   systemctl: `if [[ $* == "--user is-enabled "* ]]; then
@@ -644,16 +644,45 @@ describe('install.sh: rerunning keeps the installed port', () => {
 });
 
 describe('install.sh: Python-free Linux migration with legacy drop-ins', () => {
-  test('a loaded legacy standalone unit migrates its custom port to the native pair', () => {
-    const fx = fixture();
+  function legacyDropinFixture(): {fx: Fixture; service: string; dropin: string; webEnv: string; state: string; server: string} {
+    const systemctl = `if [[ $* == "--user show "* ]]; then
+  name=$3; file="$HOME/.config/systemd/user/$name"
+  if [[ -f $file ]]; then
+    dropins=''
+    [[ $name != session-mesh.service || ! -f $file.d/override.conf ]] || dropins="$file.d/override.conf"
+    printf '%s\\n' LoadState=loaded ActiveState=active SubState=running "FragmentPath=$file" "DropInPaths=$dropins" NeedDaemonReload=no
+  else
+    printf '%s\\n' LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no
+  fi
+  exit 0
+fi
+if [[ $1 == --user && $2 == is-enabled ]]; then echo enabled; exit 0; fi
+if [[ $1 == --user && $2 == start && $3 == session-mesh-web.service ]]; then echo pair > "$FAKE_WEB_STATE"; fi
+if [[ $1 == --user && $2 == start && $3 == session-mesh.service ]]; then echo standalone > "$FAKE_WEB_STATE"; fi
+exit 0`;
+    const curl = `[[ $* == *--unix-socket* ]] && exit 7
+if [[ -n \${FAKE_FAIL_PAIR:-} && -f \${FAKE_WEB_STATE:-} ]] && [[ $(<"$FAKE_WEB_STATE") == pair ]]; then exit 7; fi
+exit 0`;
+    const fx = fixture('checkout', {...FAKES, systemctl, curl});
     const units = path.join(fx.home, '.config/systemd/user');
     const service = path.join(units, 'session-mesh.service');
-    const enabled = path.join(fx.home, '.fixture-enabled');
-    fs.mkdirSync(units, {recursive: true});
-    fs.mkdirSync(enabled, {recursive: true});
-    fs.writeFileSync(service, '[Unit]\nDescription=legacy session-mesh web server\nAfter=network.target\n\n[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/server.py"\nEnvironment="MESH_PORT=7711"\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n');
-    fs.writeFileSync(path.join(enabled, 'session-mesh.service'), 'enabled\\n');
+    const dropin = path.join(units, 'session-mesh.service.d/override.conf');
+    const webEnv = path.join(fx.home, '.config/session-mesh/web.env');
+    const state = path.join(fx.root, 'web-state');
+    const python = path.join(fx.root, 'python');
+    const server = path.join(fx.checkout, 'server.py');
+    fs.writeFileSync(python, '#!/bin/sh\nexit 0\n', {mode: 0o700});
+    fs.writeFileSync(server, '# legacy server fixture\n');
+    fs.mkdirSync(path.dirname(dropin), {recursive: true});
+    fs.writeFileSync(service, `[Unit]\nDescription=legacy standalone web server\n[Service]\nExecStart=:"${python}" "${server}"\nEnvironment="MESH_PORT=7711"\n`);
+    fs.writeFileSync(dropin, '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
+    fs.writeFileSync(state, 'standalone\n');
+    return {fx, service, dropin, webEnv, state, server};
+  }
 
+  test('a loaded legacy standalone unit migrates its custom port to the native pair', () => {
+    const {fx, service, dropin} = legacyDropinFixture();
+    fs.rmSync(dropin);
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr + run.stdout);
     assert.match(run.stdout, /moved from standalone mode to pair mode/);
@@ -663,6 +692,82 @@ describe('install.sh: Python-free Linux migration with legacy drop-ins', () => {
     assert.ok(!fs.existsSync(service), 'the standalone Python unit was removed');
     assert.ok(run.calls.includes('curl --noproxy * -fs -o /dev/null http://127.0.0.1:7711/login'));
     assert.doesNotMatch(run.calls, /^python3 /m);
+  });
+
+  test('a source checkout carries simple environment and UMask settings into the native pair', () => {
+    const {fx, service, dropin, webEnv} = legacyDropinFixture();
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_PORT=7711"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^UMask=0077$/m);
+    assert.match(fs.readFileSync(webEnv, 'utf8'), /^MESH_CONF_DIR=\/var\/lib\/session-mesh$/m);
+    assert.ok(!fs.existsSync(service));
+    assert.ok(!fs.existsSync(dropin));
+    assert.equal(fs.readFileSync(path.join(fx.home, '.config/systemd/user/session-mesh.service.d.pre-pair/override.conf'), 'utf8'),
+      '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
+    assert.match(run.calls, /http:\/\/127\.0\.0\.1:7711\/login/);
+  });
+
+  test('a source checkout refuses unsupported drop-in directives before changing anything', () => {
+    const {fx, service, dropin, webEnv} = legacyDropinFixture();
+    fs.writeFileSync(dropin, '[Service]\nExecStart=/custom/server\n');
+    const original = fs.readFileSync(service, 'utf8');
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /unsupported setting.*nothing was changed/);
+    assert.equal(fs.readFileSync(service, 'utf8'), original);
+    assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nExecStart=/custom/server\n');
+    assert.ok(!fs.existsSync(webEnv));
+    assert.doesNotMatch(run.calls, changes);
+  });
+
+  test('refuses migration before mutation when the legacy rollback script is missing', () => {
+    const {fx, service, dropin, webEnv, server} = legacyDropinFixture();
+    fs.rmSync(server);
+    const before = fs.readFileSync(service, 'utf8');
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /interpreter or server\.py is missing.*nothing was changed/);
+    assert.equal(fs.readFileSync(service, 'utf8'), before);
+    assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
+    assert.ok(!fs.existsSync(webEnv));
+    assert.doesNotMatch(run.calls, changes);
+  });
+
+  test('refuses a no-drop-in migration before mutation when the legacy rollback script is missing', () => {
+    const {fx, service, dropin, webEnv, server} = legacyDropinFixture();
+    fs.rmSync(server);
+    fs.rmSync(dropin);
+    const before = fs.readFileSync(service, 'utf8');
+    const run = install(fx);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /interpreter or server\.py is missing.*nothing was changed/);
+    assert.equal(fs.readFileSync(service, 'utf8'), before);
+    assert.ok(!fs.existsSync(webEnv));
+    assert.doesNotMatch(run.calls, changes);
+  });
+
+  test('a failed pair start restores the legacy unit, drop-ins and web.env byte for byte', () => {
+    const {fx, service, dropin, webEnv, state} = legacyDropinFixture();
+    fs.mkdirSync(path.dirname(webEnv), {recursive: true});
+    fs.writeFileSync(webEnv, 'MESH_NODE=existing\n');
+    fs.chmodSync(webEnv, 0o640);
+    const beforeUnit = fs.readFileSync(service);
+    const beforeUnitMode = fs.statSync(service).mode & 0o777;
+    const beforeDropin = fs.readFileSync(dropin);
+    const beforeEnv = fs.readFileSync(webEnv);
+    const beforeMode = fs.statSync(webEnv).mode & 0o777;
+    const run = install(fx, ['--migrate-dropins'], {FAKE_WEB_STATE: state, FAKE_FAIL_PAIR: '1'});
+    assert.equal(run.status, 1);
+    assert.match(run.calls, /systemctl --user start session-mesh\.service/);
+    assert.match(run.stderr, /previously running standalone service was restored for rollback/);
+    assert.deepEqual(fs.readFileSync(service), beforeUnit);
+    assert.equal(fs.statSync(service).mode & 0o777, beforeUnitMode);
+    assert.deepEqual(fs.readFileSync(dropin), beforeDropin);
+    assert.deepEqual(fs.readFileSync(webEnv), beforeEnv);
+    assert.equal(fs.statSync(webEnv).mode & 0o777, beforeMode);
+    assert.equal(fs.readFileSync(state, 'utf8'), 'standalone\n');
+    assert.ok(!fs.existsSync(path.join(fx.home, '.config/systemd/user/session-mesh-web.service')));
   });
 
   test('refuses before removing or restarting a legacy standalone service with drop-ins', () => {
@@ -680,13 +785,15 @@ exit 0`;
     const units = path.join(fx.home, '.config/systemd/user');
     const service = path.join(units, 'session-mesh.service');
     const dropin = path.join(units, 'session-mesh.service.d/override.conf');
+    const server = path.join(fx.checkout, 'server.py');
+    fs.writeFileSync(server, '# legacy server fixture\n');
     fs.mkdirSync(path.dirname(dropin), {recursive: true});
-    fs.writeFileSync(service, '[Service]\nExecStart=:\"/usr/bin/python3\" \"/old/checkout/server.py\"\n');
+    fs.writeFileSync(service, `[Service]\nExecStart=:\"/usr/bin/python3\" \"${server}\"\n`);
     fs.writeFileSync(dropin, '[Service]\nUMask=0077\n');
     const before = fs.readFileSync(service, 'utf8');
     const run = install(fx, ['--pair', 'enable']);
     assert.equal(run.status, 1, run.stdout + run.stderr);
-    assert.match(run.stderr, /cannot preserve their settings.*Nothing was changed/);
+    assert.match(run.stderr, /does not read; review the migration and rerun with --migrate-dropins/);
     assert.ok(fs.existsSync(service));
     assert.equal(fs.readFileSync(service, 'utf8'), before);
     assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nUMask=0077\n');

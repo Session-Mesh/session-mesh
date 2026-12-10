@@ -162,6 +162,8 @@ check_overriding_dropins() {
   [[ -n $MESH_RELEASE_TAG || -n $RUN_ROOT ]] || ((SWITCH_FROM_BUNDLE || SWITCH_FROM_RELEASE)) || return 0
   for name in "$UNIT" "$PTY_UNIT"; do
     if [[ $name == "$UNIT" ]]; then dropins=$WEB_DROPINS; else dropins=$PTY_DROPINS; fi
+    # A validated legacy standalone drop-in is being carried to pair mode.
+    [[ $name != "$UNIT" || $DROPIN_PLAN_READY == 0 ]] || continue
     found=$(overriding_dropin "$name" "$dropins") || continue
     file=${found%%$'\n'*} found=${found#*$'\n'}
     port=${found%%$'\n'*} keys=${found#*$'\n'}
@@ -176,13 +178,7 @@ check_overriding_dropins() {
 # legacy standalone service while those overlays are present. This guard runs during preflight,
 # before source_remove_current, unit writes, daemon-reload or restart.
 check_legacy_standalone_dropins() {
-  local file exec
-  ((NO_PYTHON && PAIR_TARGET)) || return 0
-  [[ $WEB_KIND == user && -n $WEB_DROPINS && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] || return 0
-  exec=$(single_exec "$UNIT_DIR/$UNIT") || return 0
-  [[ $exec =~ ^:\"[^\"]+\"\ \"[^\"]+/server\.py\"$ ]] || return 0
-  file=${WEB_DROPINS%% *}
-  refuse "$UNIT_DIR/$UNIT has systemd drop-ins ($file) while running the legacy Python server; this Python-free migration cannot preserve their settings. Nothing was changed: the service was not restarted, and its unit and checkout were left intact. Move or copy the required settings into the new service configuration, remove the drop-ins and run systemctl --user daemon-reload, then rerun the installer"
+  confirm_legacy_web_dropins
 }
 
 # An account whose units run another extracted bundle in place is left as it is: refused before
@@ -230,10 +226,18 @@ front_unit_matches_release() {
 }
 
 require_own_units() {
+  local exec
   observe_both_units
   if ((PAIR_NOW)); then
     front_unit_matches_release \
       || refuse "$UNIT_DIR/$FRONT_UNIT is not the native pair unit this release writes (its exact file, no drop-in, running $CURRENT/bin/mesh-web); the installer does not change it. Run the release installer without --upgrade to replace it, or adapt it by hand; nothing was changed"
+  elif ((DROPIN_PLAN_READY)); then
+    observe_unit "$UNIT" web
+    [[ $load == loaded && $fragment == "$UNIT_DIR/$UNIT" && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] \
+      || refuse "$UNIT_DIR/$UNIT is not the installed release unit; its drop-ins were left untouched"
+    exec=$(single_exec "$UNIT_DIR/$UNIT") || refuse "$UNIT_DIR/$UNIT is not the installed release unit; its drop-ins were left untouched"
+    [[ $exec == ":\"$CURRENT/app/server.py\"" ]] \
+      || refuse "$UNIT_DIR/$UNIT does not run this account's current release; its drop-ins were left untouched"
   else
     [[ $WEB_KIND == ours ]] || refuse "$UNIT_DIR/$UNIT is not the unit a release install writes (its own file, no drop-in, running $CURRENT/app/server.py): the installer does not change it. Run the release installer without --upgrade to replace it, or adapt it by hand; nothing was changed"
   fi
