@@ -375,7 +375,9 @@ let exit_is_delivered () =
    overflows; another observer and the session go on. *)
 let overflow_aborts_only_that_observer () =
   with_host (fun fixture ->
-      let chunk_size = 1_048_576 and chunks = 11 in
+      (* Nine MiB still exceeds the observer's eight MiB queue cap, with less
+         producer work before the fast observer's deadline on a loaded runner. *)
+      let chunk_size = 1_048_576 and chunks = 9 in
       let chunk = open_out_bin (Filename.concat fixture.home "chunk") in
       output_string chunk (String.make chunk_size 'a');
       close_out chunk;
