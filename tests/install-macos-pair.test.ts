@@ -471,6 +471,29 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.ok(loaded(fx, GUI, FRONT) && loaded(fx, GUI, BACKEND));
   });
 
+  test('a failed mesh-web-only release upgrade restores the previous front and its port', () => {
+    const failNewPort = `[[ $* != *127.0.0.1:7711* ]] || exit 7\n${RELEASE_CURL}`;
+    const fx = releaseFixture({...FAKES, curl: failNewPort});
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+    publish(fx, 'v1.0.0');
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    assert.equal(run(fx, releaseInstaller(fx), ['--pair', 'enable'], {MESH_PORT: '7690'}).status, 0);
+    const front = path.join(fx.home, 'Library/LaunchAgents', `${FRONT}.plist`);
+    const oldFront = fs.readFileSync(front, 'utf8');
+    assert.ok(!present(fx, BACKEND));
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+
+    const failed = run(fx, releaseInstaller(fx), ['--upgrade'], {MESH_PORT: '7711'});
+    assert.equal(failed.status, 1, failed.output);
+    assert.match(failed.stderr, /v1\.0\.0 runs again/);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.equal(fs.readFileSync(front, 'utf8'), oldFront);
+    assert.ok(failed.calls.includes('127.0.0.1:7690'), 'rollback probes the restored front port');
+    assert.ok(loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
+  });
+
   test('release rollback refuses a custom regular backend plist before stopping jobs or moving current', () => {
     const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
@@ -517,21 +540,23 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
   });
 
   test('a failed first release upgrade restores the source pair front plist byte for byte', () => {
-    const fx = releaseFixture({...FAKES, curl: RELEASE_FRONT_DOWN_CURL, 'mesh-ptyhost': 'exit 97'});
+    const failNewPort = `[[ $* != *127.0.0.1:7711* ]] || exit 7\n${RELEASE_FRONT_DOWN_CURL}`;
+    const fx = releaseFixture({...FAKES, curl: failNewPort, 'mesh-ptyhost': 'exit 97'});
     writeExecutable(path.join(fx.fakes, 'mesh-web'), 'exit 97');
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
-    const source = run(fx, path.join(SOURCE, 'install.sh'), ['--pair', 'enable', '--ptyhost', path.join(fx.fakes, 'mesh-ptyhost')]);
+    const source = run(fx, path.join(SOURCE, 'install.sh'), ['--pair', 'enable', '--ptyhost', path.join(fx.fakes, 'mesh-ptyhost')], {MESH_PORT: '7690'});
     assert.equal(source.status, 0, source.output);
     const front = path.join(fx.home, 'Library/LaunchAgents', `${FRONT}.plist`);
     const before = fs.readFileSync(front);
     assert.ok(loaded(fx, GUI, FRONT));
 
     publish(fx, 'v1.0.0');
-    const failed = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_TAG: 'v1.0.0'});
+    const failed = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_TAG: 'v1.0.0', MESH_PORT: '7711'});
     assert.equal(failed.status, 1, failed.output);
     assert.match(failed.stderr, /the installation it replaced .*front\.plist as it was/);
     assert.match(failed.stderr, /runs again/);
     assert.equal(fs.readFileSync(front).toString('hex'), before.toString('hex'));
+    assert.ok(failed.calls.includes('127.0.0.1:7690'), 'rollback probes the restored source front port');
     assert.ok(loaded(fx, GUI, FRONT));
     assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
   });
