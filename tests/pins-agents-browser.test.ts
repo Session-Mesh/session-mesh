@@ -390,6 +390,9 @@ describe('pins of every History agent', {skip}, () => {
     const pin = {agent: 'pi', id: 'e52aab9e-0863-47bb-b659-106fe5f74db2', label: 'confirmed device pin'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
     await page.evaluate(() => syncPins());
+    await page.evaluate(() => clearInterval(pinsSyncTimer));
+    assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+      [{...pin, scope: 'shared'}], 'the shared pin is synchronized before starting the device-only switch');
 
     let postCaptured!: () => void, releasePost!: () => void;
     const postReceived = new Promise<void>(resolve => { postCaptured = resolve; });
@@ -403,7 +406,7 @@ describe('pins of every History agent', {skip}, () => {
     });
     try {
       await page.evaluate(([agent, id]) => { void setPinScope(agent!, id!, 'device'); }, [pin.agent, pin.id]);
-      await postReceived;
+      await waitForRouteCapture(postReceived, 'scope-switch unpin');
       await page.evaluate(() => requestPins());
       const pendingUnshare = await page.evaluate(({agent, id}) =>
         JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]').find((row: {agent: string; id: string}) =>
