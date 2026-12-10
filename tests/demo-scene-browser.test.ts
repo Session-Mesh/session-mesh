@@ -257,6 +257,7 @@ describe('demo scenes', {skip}, () => {
     await pane.locator('.demo-history').click();
     await revision(1).getByRole('button', {name: ui('demoCatalog.history.restore')}).click();
     await dialog.getByRole('button', {name: ui('demo.restoreConfirm')}).click();
+    await first.locator(`${FRAME}[src*="/${demoId}/3?"]`).waitFor();
     await first.frameLocator(FRAME).getByRole('heading', {name: 'Départ', exact: true}).waitFor();
     assert.deepEqual(await agentJson(`/api/demo-scene/@self/selected/revisions?demo_id=${demoId}`, auth, 'GET'),
       {demo_id: demoId, format: 'mesh-scene-v1', current: 3, versions: [1, 2, 3]});
@@ -461,6 +462,7 @@ describe('demo scenes', {skip}, () => {
     await revision(1).getByRole('button', {name: ui('demoCatalog.history.restore')}).click();
     assert.ok((await dialog.locator('[data-demo-history-confirmation-text]').textContent())!.includes(ui('demoCatalog.history.restoreConfirm', {version: 1})));
     await dialog.getByRole('button', {name: ui('demo.restoreConfirm')}).click();
+    await tab.locator(`${FRAME}[src*="/${demoId}/3?"]`).waitFor();
     await frame.locator('h2').filter({hasText: 'Première version'}).waitFor();
     assert.deepEqual(await agentJson(`/api/demo-scene/@self/selected/revisions?demo_id=${demoId}`, auth, 'GET'),
       {demo_id: demoId, format: 'mesh-scene-v0', current: 3, versions: [1, 2, 3]});
