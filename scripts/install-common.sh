@@ -99,9 +99,9 @@ no_go_back() {
   [[ -z $PAIR_NOT_KEPT ]] || refuse "$PAIR_NOT_KEPT"
   exit 1
 }
-# NO_PYTHON=1: this install has no Python server (a bundle without bin/mesh-python): pair mode only.
-# Its session-mesh.service (io.session-mesh.web) keeps the server.py command an install with a
-# Python writes, never started, so that an upgrade or a rollback recognises it as its own.
+# NO_PYTHON=1: this bundle has no Python server. Agent-form installs run mesh-web in pair mode;
+# a macOS daemon-form install can run mesh-web in its standalone web job. On Linux, the disabled
+# standalone service retains its installer-owned server.py command for mode and rollback checks.
 NO_PYTHON=0
 no_python_refusal() {
   refuse "$1: ${RUN_ROOT:-this installation} has no Python server (standalone mode), only mesh-web (pair mode). Run pair mode (${INSTALL_COMMAND_HINT:-./install.sh} --pair enable), or go back to a release that has one (--rollback); nothing was changed"
