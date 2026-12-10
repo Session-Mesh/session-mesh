@@ -4,6 +4,7 @@
 module Store = Mesh_watch_store
 module Watch = Mesh_watch_dispatch
 module Identity = Mesh_mail_ids.Identity
+module Runtime = Forge_watch_runtime
 module J = Yojson.Safe
 module U = J.Util
 
@@ -12,6 +13,20 @@ let ok = function
   | Error _ -> Alcotest.fail "expected watch store success"
 
 let ok_string = function Ok x -> x | Error error -> Alcotest.fail error
+
+let poll_schedule () =
+  let items = List.init 40 Fun.id in
+  let next, first = Runtime.poll_batches ~cursor:0 items in
+  Alcotest.(check int) "next sweep advances by one bounded batch" 16 next;
+  Alcotest.(check (list (list int))) "sweep chunks are bounded and ordered"
+    [ List.init 16 Fun.id; List.init 16 (fun i -> i + 16); [ 32; 33; 34; 35; 36; 37; 38; 39 ] ]
+    first;
+  let next, second = Runtime.poll_batches ~cursor:next items in
+  Alcotest.(check int) "cursor advances on the round-robin ring" 32 next;
+  Alcotest.(check int) "the first bounded batch rotates" 16
+    (List.hd (List.hd second));
+  Alcotest.(check bool) "every batch stays bounded" true
+    (List.for_all (fun batch -> List.length batch <= Runtime.poll_batch_size) second)
 
 let identity created =
   Identity.of_json
@@ -833,6 +848,8 @@ let () =
             "storage limit remains visible without stranding notices" `Quick
             reports_storage_limit;
         ] );
+      ( "poll scheduling",
+        [ Alcotest.test_case "bounded rotating sweep" `Quick poll_schedule ] );
       ( "transport",
         [
           Alcotest.test_case "configured resource and page scope" `Quick

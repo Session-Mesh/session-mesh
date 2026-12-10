@@ -364,7 +364,7 @@ let connector_notice t ~(recipient : Identity.t) ~reserve ~defer =
           | Some target ->
               match reserve () with
               | None -> ()
-              | Some (batch, ids) -> (
+              | Some (batch, ids, lease) -> (
                   match Hex32.of_string (String.sub batch 0 32) with
                   | None -> ()
                   | Some notification_id ->
@@ -379,7 +379,10 @@ let connector_notice t ~(recipient : Identity.t) ~reserve ~defer =
                           extras = target.extras;
                         }
                       in
-                      ignore (notify ~on_definite_refusal:(fun () -> defer ids) t request)))
+                      ignore
+                        (notify
+                           ~on_definite_refusal:(fun () -> defer ids lease)
+                           t request)))
 
 let pass t =
   (* before the host's list: the pass prunes by it (Mesh_agent_mail.Live) *)

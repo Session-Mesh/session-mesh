@@ -96,10 +96,21 @@ let open_store path =
                   NULL, state INTEGER NOT NULL,PRIMARY KEY (watch, \
                   key));CREATE TABLE notices (id TEXT PRIMARY KEY, watch TEXT \
                   NOT NULL,key TEXT NOT NULL, acknowledged INTEGER NOT NULL \
-                  DEFAULT 0,wake_claimed INTEGER NOT NULL DEFAULT 0,FOREIGN \
+                  DEFAULT 0,wake_claimed INTEGER NOT NULL DEFAULT 0, \
+                  wake_claimed_until REAL NOT NULL DEFAULT 0, \
+                  wake_claim_token TEXT NOT NULL DEFAULT '', \
+                  wake_claim_generation INTEGER NOT NULL DEFAULT 0,FOREIGN \
                   KEY (watch, key) REFERENCES events(watch, key));PRAGMA \
-                  user_version=1")
-        | [ [| Db.Data.INT 1L |] ] -> ()
+                  user_version=2")
+        | [ [| Db.Data.INT 1L |] ] ->
+            check
+              (Db.exec db
+                 "ALTER TABLE notices ADD COLUMN wake_claimed_until REAL NOT \
+                  NULL DEFAULT 0;ALTER TABLE notices ADD COLUMN \
+                  wake_claim_token TEXT NOT NULL DEFAULT '';ALTER TABLE notices \
+                  ADD COLUMN wake_claim_generation INTEGER NOT NULL DEFAULT 0;PRAGMA \
+                  user_version=2")
+        | [ [| Db.Data.INT 2L |] ] -> ()
         | _ -> raise (Failure Storage));
         check (Db.exec db "COMMIT");
         { db; lock = Mutex.create () }
@@ -116,6 +127,9 @@ let digest parts =
 
 let max_watch_count = 128L
 let max_event_count = 20000L
+(* The native wake dispatcher backs off at most 60 seconds. Two intervals keep
+   an ambiguous send from being retried immediately, while bounding recovery. *)
+let wake_claim_lease_seconds = 120.
 
 let count db sql params =
   match query db sql params with
@@ -346,34 +360,61 @@ let acknowledge_notice ?bindings t ~recipient ~id =
         (text id :: text (recipient_key recipient) :: args);
       Db.changes db = 1)
 
-let claim_notice_wake t watch =
-  transaction t (fun db ->
-      require_active db watch;
-      match
-        query db
-          "SELECT n.id FROM notices n JOIN watches w ON w.id=n.watch WHERE \
-           n.watch=? AND w.notice_consent=1 AND n.acknowledged=0 AND \
-           n.wake_claimed=0 ORDER BY n.rowid LIMIT 64"
-          [ text watch ]
-      with
-      | [] -> None
-      | first :: _ as rows ->
-          let get = function
-            | [| Db.Data.TEXT id |] -> id
-            | _ -> raise (Failure Storage)
-          in
-          let ids = List.map get rows in
-          List.iter
-            (fun id ->
-              exec db "UPDATE notices SET wake_claimed=1 WHERE id=?" [ text id ])
-            ids;
-          Some (get first, ids))
+let claim_notice_wake t watch ~now =
+  if not (Float.is_finite now) then Error Invalid
+  else
+    transaction t (fun db ->
+        require_active db watch;
+        match
+          query db
+            "SELECT n.id,n.wake_claim_generation FROM notices n JOIN \
+             watches w ON w.id=n.watch WHERE \
+             n.watch=? AND w.notice_consent=1 AND n.acknowledged=0 AND \
+             (n.wake_claimed=0 OR n.wake_claimed_until<=?) \
+             ORDER BY n.rowid LIMIT 64"
+            [ text watch; Db.Data.FLOAT now ]
+        with
+        | [] -> None
+        | first :: _ as rows ->
+            let get = function
+              | [| Db.Data.TEXT id; Db.Data.INT generation |] -> (id, generation)
+              | _ -> raise (Failure Storage)
+            in
+            let decoded = List.map get rows in
+            let ids = List.map fst decoded in
+            let first_id, generation = get first in
+            let token =
+              digest
+                [
+                  `String watch;
+                  `Float now;
+                  `Intlit (Int64.to_string generation);
+                  `List (List.map (fun id -> `String id) ids);
+                ]
+            in
+            List.iter
+              (fun id ->
+                exec db
+                  "UPDATE notices SET wake_claimed=1,wake_claimed_until=?, \
+                   wake_claim_token=?,wake_claim_generation= \
+                     wake_claim_generation+1 WHERE id=? AND watch=?"
+                  [
+                    Db.Data.FLOAT (now +. wake_claim_lease_seconds);
+                    text token;
+                    text id;
+                    text watch;
+                  ])
+              ids;
+            Some (first_id, ids, token))
 
-let defer_notice_wake t watch ids =
+let defer_notice_wake t watch ~token ids =
   transaction t (fun db ->
       require_active db watch;
       List.iter
         (fun id ->
-          exec db "UPDATE notices SET wake_claimed=0 WHERE id=? AND watch=?"
-            [ text id; text watch ])
+          exec db
+            "UPDATE notices SET wake_claimed=0,wake_claimed_until=0, \
+             wake_claim_token='' WHERE id=? AND watch=? AND \
+             wake_claim_token=?"
+            [ text id; text watch; text token ])
         ids)

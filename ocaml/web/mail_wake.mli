@@ -92,12 +92,13 @@ val note_inbox_read : t -> name:string -> created:float -> unit
 val connector_notice :
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
-  reserve:(unit -> (string * string list) option) ->
-  defer:(string list -> unit) ->
+  reserve:(unit -> (string * string list * string) option) ->
+  defer:(string list -> string -> unit) ->
   unit
 (** Reserve an approved connector batch under the wake lock and send the usual
-    fixed inbox notice to the current incarnation. Only a definite readiness
-    refusal releases its durable reservation. *)
+    fixed inbox notice to the current incarnation. A definite readiness
+    refusal releases its reservation immediately; an unresolved reservation
+    becomes retryable after the store's bounded lease. *)
 
 (** {1 Pi streams} *)
 

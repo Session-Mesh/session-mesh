@@ -354,6 +354,7 @@ let connector_wake ~refusals ~lost_reply () =
   Front_state.start ~sw hub;
   Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
   let nonce = "0123456789abcdef0123456789abcdef" in
+  let wake_now = ref 100. in
   let recipient = session ~name:"beta" ~created:2. ~agent:"claude" in
   finished_turn hub ~name:"beta" ~nonce;
   let store =
@@ -401,7 +402,8 @@ let connector_wake ~refusals ~lost_reply () =
             refusals_left := rest;
             Host_request.Reply
               (`Assoc [ ("ok", `Bool false); ("reason", `String reason) ])
-        | [] when lost_reply -> Host_request.Unreachable
+        | [] when lost_reply && List.length !attempts = 1 ->
+            Host_request.Unreachable
         | [] ->
             Host_request.Reply
               (`Assoc [ ("ok", `Bool true); ("accepted", `Bool true) ]))
@@ -438,8 +440,9 @@ let connector_wake ~refusals ~lost_reply () =
     Mail_wake.connector_notice wake ~recipient
       ~reserve:(fun () ->
         incr reservations;
-        Store.claim_notice_wake store watch |> store_ok)
-      ~defer:(fun ids -> Store.defer_notice_wake store watch ids |> store_ok)
+        Store.claim_notice_wake store watch ~now:!wake_now |> store_ok)
+      ~defer:(fun ids token ->
+        Store.defer_notice_wake store watch ~token ids |> store_ok)
   in
   notify recipient;
   Alcotest.(check int)
@@ -450,8 +453,16 @@ let connector_wake ~refusals ~lost_reply () =
   Alcotest.(check int) "replacement never reserves the notice" 1 !reservations;
   Alcotest.(check int) "replacement never wakes" 0 (List.length !attempts);
   List.iter (fun _ -> notify recipient) refusals;
-  notify recipient;
-  notify recipient;
+  if lost_reply then (
+    notify recipient;
+    notify recipient;
+    Alcotest.(check int)
+      "ambiguous delivery is held during its lease" 1 (List.length !attempts);
+    wake_now := !wake_now +. Store.wake_claim_lease_seconds;
+    notify recipient)
+  else (
+    notify recipient;
+    notify recipient);
   let check_request request =
     Alcotest.(check string)
       "target name" "beta"
@@ -467,8 +478,8 @@ let connector_wake ~refusals ~lost_reply () =
       (Json.member "text" request = `Null)
   in
   Alcotest.(check int)
-    "retry only proven refusals, stop after acceptance or a lost reply"
-    (List.length refusals + 1)
+    "definite refusals retry; ambiguous sends retry after the lease"
+    (List.length refusals + if lost_reply then 2 else 1)
     (List.length !attempts);
   List.iter check_request !attempts;
   let ids =
@@ -509,7 +520,7 @@ let () =
                  ]
                ~lost_reply:false);
           Alcotest.test_case
-            "connector wake retains claim when the reply is lost" `Quick
+            "connector wake retries an ambiguous send after its lease" `Quick
             (connector_wake ~refusals:[] ~lost_reply:true);
         ] );
     ]

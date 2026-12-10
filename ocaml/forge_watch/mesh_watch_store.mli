@@ -87,10 +87,16 @@ val acknowledge_notice :
   (bool, error) result
 (** Acknowledgement hides the notice while retaining its durable receipt. *)
 
-val claim_notice_wake :
-  t -> watch -> ((string * string list) option, error) result
-(** Durably reserve a batch of approved, unread notices before attempting a
-    wake. *)
+val wake_claim_lease_seconds : float
+(** Maximum time a durable wake reservation remains unavailable after a
+    worker exits before resolving it. *)
 
-val defer_notice_wake : t -> watch -> string list -> (unit, error) result
+val claim_notice_wake :
+  t -> watch -> now:float -> ((string * string list * string) option, error) result
+(** Durably reserve a batch of approved, unread notices before attempting a
+    wake. A reservation expires after {!wake_claim_lease_seconds}; the returned
+    token fences a late refusal from releasing a newer reservation. *)
+
+val defer_notice_wake :
+  t -> watch -> token:string -> string list -> (unit, error) result
 (** Release a reservation only when the transport proves it did not send. *)
