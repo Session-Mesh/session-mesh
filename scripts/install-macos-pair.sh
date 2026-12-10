@@ -90,11 +90,18 @@ mac_pair_status() {
 
 # Pair mode, before any change: mesh-web's plist is a regular file and mesh-web is there.
 mac_pair_checks() {
+  local backend_label backend_program
   ((PAIR_TARGET)) || return 0
   for plist in "$BACKEND_PLIST" "$FRONT_PLIST"; do
     ! present "$plist" || [[ -f $plist && ! -L $plist ]] \
       || refuse "$plist is not a regular file (a symbolic link is refused); nothing was changed"
   done
+  if present "$BACKEND_PLIST"; then
+    backend_label=$(plist_value "$BACKEND_PLIST" Label 2>/dev/null || true)
+    backend_program=$(plist_value "$BACKEND_PLIST" ProgramArguments.1 2>/dev/null || true)
+    [[ $backend_label == "$BACKEND_LABEL" && $backend_program == "$APP_ROOT/server.py" ]] \
+      || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+  fi
   find_front
 }
 
