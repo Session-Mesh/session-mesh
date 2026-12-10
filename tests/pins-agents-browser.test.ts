@@ -25,6 +25,7 @@ declare function removePin(agent: string, id: string, scope: string): Promise<vo
 declare function setPinScope(agent: string, id: string, scope: string): Promise<void> | void;
 declare function pinnedSessions(): {agent: string; id: string; label: string; guessed?: true; scope: string}[];
 declare const pinQueue: Promise<void>;
+declare const pinsSyncTimer: number;
 declare function syncPins(): Promise<void>;
 declare function requestPins(body?: {op: string; agent?: string; id?: string; pin?: {agent: string; id: string; label: string}}): Promise<'applied' | 'stale'>;
 declare const pinsRequestGeneration: number;
@@ -566,6 +567,8 @@ describe('pins of every History agent', {skip}, () => {
       const tab = await page.context().newPage();
       await tab.goto(lab.base);
       await Promise.all([page, tab].map(p => p.evaluate(() => syncPins())));
+      // The timer is useful in normal tabs but can race the controlled, held replies below.
+      await Promise.all([page, tab].map(p => p.evaluate(() => clearInterval(pinsSyncTimer))));
       // The first native unpin has committed before the second tab acts.
       async function holdPost(p: Page, result: string) {
         const received = Promise.withResolvers<void>();
@@ -601,7 +604,11 @@ describe('pins of every History agent', {skip}, () => {
         }
         removal.reply();
         await tab.evaluate(() => pinQueue);
-      } finally { demotion.reply(); removal.reply(); }
+      } finally {
+        demotion.reply(); removal.reply();
+        await Promise.all([page, tab].map(p => p.evaluate(() => pinQueue).catch(() => undefined)));
+        await Promise.all([page, tab].map(p => p.unroute('**/api/pins').catch(() => undefined)));
+      }
       if (outcome === 'removal refused' || outcome === 'removal reply lost') {
         await tab.reload();
         await tab.evaluate(() => syncPins());
