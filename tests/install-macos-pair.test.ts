@@ -102,10 +102,13 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.equal(first.status, 0, first.output);
     const frontPath = plistFile(fx, FRONT);
     const webPath = plistFile(fx, WEB);
+    const oldCheckout = path.join(fx.root, 'previous-checkout');
+    fs.mkdirSync(oldCheckout);
+    fs.writeFileSync(path.join(oldCheckout, 'server.py'), '');
     const prior = fs.readFileSync(frontPath, 'utf8')
       .replaceAll(FRONT, WEB)
       .replace(path.join(fx.switchBin, 'mesh-web'), path.join(fx.fakes, 'python3'))
-      .replace(path.join(fx.checkout, 'static'), path.join(fx.checkout, 'server.py'));
+      .replace(path.join(fx.checkout, 'static'), path.join(oldCheckout, 'server.py'));
     fs.rmSync(frontPath);
     fs.writeFileSync(webPath, prior);
     fs.mkdirSync(path.dirname(stateFile(fx, `gui/${UID}`, WEB)), {recursive: true});
