@@ -5049,7 +5049,7 @@ function pinLabel(p) {
 const pinGuessed = (p) => persistsInBrowser() ? p.guessed === true
   : pinsGuessed.has(`${p.agent}:${p.id}`) || liveOf(p.id, p.agent)?.agent?.identity_source === "history_cwd";
 function devicePins() {
-  return storedDevicePins().map(p => ({...p, scope: "device"}));
+  return storedDevicePins().map(({_generation, ...p}) => ({...p, scope: "device"}));
 }
 function samePin(a, b) { return a.agent === b.agent && a.id === b.id; }
 function pinnedSessions() {
@@ -5065,7 +5065,10 @@ function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agen
 function writeDevicePin(pin, remove = false) {
   const others = storedDevicePins().filter(p => !samePin(p, pin));
   if (!remove && others.length >= 100) throw new Error("limit");
-  const next = remove ? others : [persistsInBrowser() ? {...pin, scope: "device"} : {agent: pin.agent, id: pin.id}, ...others];
+  const existing = storedDevicePins().find(p => samePin(p, pin));
+  const next = remove ? others : [persistsInBrowser()
+    ? {...pin, _generation: existing?._generation ?? crypto.getRandomValues(new Uint32Array(4)).join("-"), scope: "device"}
+    : {agent: pin.agent, id: pin.id}, ...others];
   localStorage.setItem(pinsKey(), JSON.stringify(next));
 }
 function pinFeedback(force = true) {
@@ -5085,8 +5088,9 @@ function queuePinAction(action, failureKey = "pins.storageUnavailable") {
 }
 async function requestPins(body) {
   if (!persistsInBrowser()) throw new Error("unavailable");
+  const signal = AbortSignal.timeout(10000);
   const response = await requestLocal("/api/pins", body ? {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(body)} : {cache: "no-store"});
+    body: JSON.stringify(body), signal} : {cache: "no-store", signal});
   if (!response.ok) throw new Error(response.status === 409 ? "limit" : "unavailable");
   const {pins} = await response.json();
   if (!Array.isArray(pins) || pins.length > 100 || !pins.every(validPin)) throw new Error("unavailable");
@@ -5133,6 +5137,8 @@ function setPinScope(agent, id, scope) {
   if (!persistsInBrowser()) return;
   const pin = findPin(agent, id);
   if (!pin || pin.scope === scope) return;
+  const deviceGeneration = scope === "shared" ? storedDevicePins().find(p => samePin(p, pin))?._generation : undefined;
+  const sameDevicePin = () => storedDevicePins().find(p => samePin(p, pin))?._generation === deviceGeneration;
   const stillSelected = () => {
     const current = findPin(agent, id);
     return current?.scope === pin.scope && current.label === pin.label && current.guessed === pin.guessed;
@@ -5143,7 +5149,7 @@ function setPinScope(agent, id, scope) {
       await unsharePin(pin, true);
     } else {
       await requestPins(sharedPinBody(pin));
-      if (stillSelected()) writeDevicePin(pin, true);
+      if (stillSelected() && sameDevicePin()) writeDevicePin(pin, true);
       pinFeedback();
     }
   });

@@ -13,7 +13,8 @@ import {Boards, FirstReplyGate, type BoardPage, type Spec} from './browser-fixtu
 declare const data: {mesh: unknown[]; external: unknown[]; management: any};
 declare const active: {id?: string} | null;
 declare const activityRanking: unknown;
-declare function addPin(agent: string, sid: string, label: string, guessed: boolean, scope: string): void;
+declare let pinQueue: Promise<void>;
+declare function addPin(agent: string, sid: string, label: string, guessed: boolean, scope: string): Promise<void> | void;
 declare function renderList(force?: boolean): void;
 declare function refresh(): Promise<void>;
 declare function pinnedSessions(): {id: string; label: string}[];
@@ -196,8 +197,21 @@ describe('sidebar sections', {skip}, () => {
     const tab = await boards.open([]);
     await tab.evaluate(() => {
       Storage.prototype.setItem = function () { throw new Error('quota'); };
-      addPin('codex', '01a162e0-89bf-75d2-93db-abc74e04973f', 'Disque', false, 'device');
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      pinQueue = pinQueue.then(() => gate);
+      (window as any).__releasePinQueue = release;
     });
+    let settled = false;
+    const attempt = tab.evaluate(() => {
+      (window as any).__pinAttemptStarted = true;
+      return addPin('codex', '01a162e0-89bf-75d2-93db-abc74e04973f', 'Disque', false, 'device');
+    }).then(() => { settled = true; });
+    await tab.waitForFunction(() => (window as any).__pinAttemptStarted === true);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(settled, false, 'evaluate must remain pending while the pin attempt is queued');
+    await tab.evaluate(() => (window as any).__releasePinQueue());
+    await attempt;
     assert.equal(await tab.locator('#flash').innerText(), ui('pins.storageUnavailable'));
     assert.equal(await tab.locator('.pinned-sessions').count(), 0);
   });
