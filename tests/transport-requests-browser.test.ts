@@ -170,7 +170,7 @@ declare function documentsSupported(): boolean;
 declare function histCardHtml(d: Record<string, unknown>, live: unknown): string;
 declare function liveOf(sid: string, agent?: string | null): unknown;
 declare function pushSupported(): boolean;
-declare function togglePin(agent: string, id: string, label: string): void;
+declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): Promise<void> | void;
 declare function renameSession(id: string, el: Element): void;
 declare function loadHistory(fresh?: boolean): Promise<void>;
 declare function histTitle(d: unknown): string;
@@ -556,7 +556,7 @@ return {routes, documents: 'unsupported'};`);
       const from = reached.length;
       // Distinctive names, searched for in every key and value (and in their decoded forms): any of them
       // stored or in the URL came from the listing, a session or a document.
-      // Pins keep only {agent, id}: a session's label, its new name and a History title are listing data.
+      // Stored device pins keep only {agent, id}: a session's label, its new name and a History title are listing data.
       const SECRETS = ['zqsessa', 'zqsessb', 'ZQLABELA', 'ZQLABELB', 'ZQRENAMED', 'ZQHISTTITLE', 'ZQLEGACY', 'zqacctname', 'zqdira', 'zqdirb',
         'zqfoldername', 'zqdocdir', 'zqnotes', 'v9.9.9'];
       const {page, errors} = await open(layout, `let renamed = false;
@@ -576,7 +576,7 @@ return {routes, documents: 'unsupported'};`);
       assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')), JSON.stringify([{agent: 'claude', id: 'legacyconv-0001'}]));
       // A pin stored with a label later (by another page using the same storagePrefix) is rewritten at the next read.
       await page.evaluate(() => localStorage.setItem('adapter.pinnedSessions', JSON.stringify([{agent: 'claude', id: 'legacyconv-0001', label: 'ZQLEGACY', guessed: true}])));
-      assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: 'legacyconv-0001'}]);
+      assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: 'legacyconv-0001', scope: 'device'}]);
       assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')), JSON.stringify([{agent: 'claude', id: 'legacyconv-0001'}]));
       // The account is shown with its colour, the folder can be folded, two sessions and a document are opened.
       await page.locator('.account-badge', {hasText: 'zqacctname'}).first().waitFor({state: 'attached'});
@@ -586,9 +586,9 @@ return {routes, documents: 'unsupported'};`);
       await page.locator('.transport-unsupported').first().waitFor();
       await page.evaluate(() => (document.querySelector('.group[data-group*="zqfoldername"]') as HTMLElement | null)?.click());
       await page.evaluate(() => started.then(control => control.refresh()));
-      await page.evaluate(() => togglePin('claude', 'pinned-session-0001', 'my pin'));
+      await page.evaluate(() => addPin('claude', 'pinned-session-0001', 'my pin', false, 'device'));
       // A live session pinned from its menu (with its label), then renamed from the list.
-      await page.evaluate(() => togglePin('claude', 'pinconv-0001', find('zqsessa')!.label!));
+      await page.evaluate(() => addPin('claude', 'pinconv-0001', find('zqsessa')!.label!, false, 'device'));
       await page.evaluate(() => {
         renameSession('zqsessa', document.querySelector('#list .item[data-id="zqsessa"] .name')!);
         const input = document.querySelector('#list input.rename') as HTMLInputElement;
@@ -601,7 +601,7 @@ return {routes, documents: 'unsupported'};`);
         [{agent: 'claude', id: 'pinconv-0001'}, {agent: 'claude', id: 'pinned-session-0001'}, {agent: 'claude', id: 'legacyconv-0001'}]);
       // A History conversation pinned from its card, with its title.
       await page.evaluate(() => loadHistory(true));
-      await page.evaluate(() => togglePin('codex', 'histconv-0001', histTitle(hist.by.get('h:codex:histconv-0001')!)));
+      await page.evaluate(() => addPin('codex', 'histconv-0001', histTitle(hist.by.get('h:codex:histconv-0001')!), false, 'device'));
       // The labels shown come from the page's memory: the renamed session, the History title, else the id.
       await page.waitForFunction(() => document.querySelector('.pinned-sessions')?.textContent?.includes('ZQHISTTITLE'));
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.pinned-sessions .pin-row .name')].map(node => node.textContent)),

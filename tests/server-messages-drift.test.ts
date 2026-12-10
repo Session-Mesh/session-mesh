@@ -139,6 +139,9 @@ export function samples(literal: Literal): string[] {
 // text. No catalog key exists for them; add a row and a key if a screen starts
 // displaying one. Each entry states why it has no row.
 const NOT_SHOWN: Record<string, string> = {
+  'Pins unavailable': 'pins API failure: the page maps non-OK responses to its own unavailable feedback',
+  'Pin limit reached': 'pins API conflict: the page maps HTTP 409 to its localized limit feedback',
+  'Invalid pin': 'pins API validation failure: the page maps non-OK responses to its own unavailable feedback',
   'Invalid acknowledged input binding': 'terminal WebSocket upgrade; the browser does not read the response body',
   'Invalid acknowledged input incarnation': 'terminal WebSocket upgrade; the browser does not read the response body',
   'Invalid acknowledged input negotiation': 'terminal WebSocket upgrade; the browser does not read the response body',
