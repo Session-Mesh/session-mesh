@@ -170,39 +170,44 @@ describe('pins of every History agent', {skip}, () => {
 
   test('an older pins read cannot restore a shared pin after unpin settles', async () => {
     const {page} = await board([]);
+    // board() waits for workspace restoration, while the initial pins refresh is fire-and-forget.
+    // Let that empty snapshot settle before adding a server pin so it cannot become the newest read.
+    await page.evaluate(() => syncPins());
     const pin = {agent: 'pi', id: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff', label: 'stale read'};
-    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
-    await page.evaluate(() => requestPins());
-    await page.evaluate(() => renderList(true));
     const samePin = ({agent, id}: {agent: string; id: string}) => ({agent, id});
-    assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)),
-      [{...pin, scope: 'shared'}]);
-    await page.evaluate(() => {
-      const originalTimeout = AbortSignal.timeout;
-      Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true,
-        value: (ms: number) => originalTimeout.call(AbortSignal, Math.max(ms, 60000))});
-    });
-
-    let captured!: () => void, release!: () => void;
-    const snapshot = new Promise<void>(resolve => { captured = resolve; });
-    const held = new Promise<void>(resolve => { release = resolve; });
-    await page.route('**/api/pins', async route => {
-      if (route.request().method() !== 'GET') return route.continue();
-      const response = await route.fetch();
-      captured(); // this GET has the pre-unpin server snapshot
-      await held;
-      await route.fulfill({response});
-    });
-    const reading = page.evaluate(() => requestPins());
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
+    let release!: () => void;
+    let reading: Promise<unknown> | undefined;
     try {
+      await page.evaluate(() => requestPins());
+      await page.evaluate(() => renderList(true));
+      assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)),
+        [{...pin, scope: 'shared'}]);
+      await page.evaluate(() => {
+        const originalTimeout = AbortSignal.timeout;
+        Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true,
+          value: (ms: number) => originalTimeout.call(AbortSignal, Math.max(ms, 60000))});
+      });
+
+      let captured!: () => void;
+      const snapshot = new Promise<void>(resolve => { captured = resolve; });
+      const held = new Promise<void>(resolve => { release = resolve; });
+      await page.route('**/api/pins', async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const response = await route.fetch();
+        captured(); // this GET has the pre-unpin server snapshot
+        await held;
+        await route.fulfill({response});
+      });
+      reading = page.evaluate(() => requestPins());
       await snapshot;
       await page.evaluate(([agent, id]) => removePin(agent!, id!, 'shared'), [pin.agent, pin.id]);
       await page.evaluate(() => pinQueue);
       assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)), []);
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')), []);
     } finally {
-      release();
-      await reading.catch(() => undefined);
+      release?.();
+      await reading?.catch(() => undefined);
       await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
     }
     assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)), []);
