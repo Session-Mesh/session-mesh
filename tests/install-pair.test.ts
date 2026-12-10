@@ -45,7 +45,10 @@ WantedBy=default.target
 
 const isRunning = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.state, name));
 const isEnabled = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.state, `enabled.${name}`));
-const enableUnit = (fx: ReturnType<typeof fixture>, name: string) => fs.writeFileSync(path.join(fx.state, `enabled.${name}`), 'enabled\n');
+const enabledState = (fx: ReturnType<typeof fixture>, name: string) =>
+  isEnabled(fx, name) ? fs.readFileSync(path.join(fx.state, `enabled.${name}`), 'utf8').trim() : 'disabled';
+const enableUnit = (fx: ReturnType<typeof fixture>, name: string, state = 'enabled') =>
+  fs.writeFileSync(path.join(fx.state, `enabled.${name}`), `${state}\n`);
 const present = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(path.join(fx.units, name));
 // The systemctl calls that change a unit's state, in order.
 const changes = (calls: string) => systemctl(calls).filter((line) => / (start|stop|restart) /.test(line));
@@ -119,14 +122,14 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
   });
 
   test('a failed source-to-pair migration restores the exact legacy standalone unit', () => {
-    for (const wasEnabled of [true, false]) {
+    for (const priorState of ['enabled', 'disabled', 'enabled-runtime']) {
       const fx = fixture({curl: FRONT_DOWN_CURL});
       publish(fx, 'v1.0.0');
       fs.mkdirSync(fx.units, {recursive: true});
       const prior = `[Unit]\nDescription=legacy source web server\n[Service]\nExecStart=:\"/usr/bin/python3\" \"/old/session-mesh/server.py\"\nEnvironment=\"MESH_PORT=7690\"\n`;
       fs.writeFileSync(path.join(fx.units, WEB), prior);
       running(fx, WEB);
-      if (wasEnabled) enableUnit(fx, WEB);
+      if (priorState !== 'disabled') enableUnit(fx, WEB, priorState);
 
       const migrated = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_FRONT_DOWN: '1'});
 
@@ -134,7 +137,7 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
       assert.match(migrated.stderr, /previously running standalone service was restored for rollback/);
       assert.equal(fs.readFileSync(path.join(fx.units, WEB), 'utf8'), prior);
       assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT));
-      assert.equal(isEnabled(fx, WEB), wasEnabled, `enabled state should return to ${wasEnabled}`);
+      assert.equal(enabledState(fx, WEB), priorState, `enabled state should return to ${priorState}`);
       assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
     }
   });

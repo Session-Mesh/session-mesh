@@ -114,11 +114,13 @@ case "$1 $2" in
   "--user start"|"--user restart") touch "$FAKE_STATE/$3" ;;
   "--user stop") rm -f "$FAKE_STATE/$3" ;;
   "--user is-enabled")
-    if [[ -f $FAKE_STATE/enabled.$3 ]]; then echo enabled; exit 0; fi
+    if [[ -f $FAKE_STATE/enabled.$3 ]]; then cat "$FAKE_STATE/enabled.$3"; exit 0; fi
     echo disabled; exit 1 ;;
   "--user enable")
+    enable_state=enabled
+    [[ $3 != --runtime ]] || enable_state=enabled-runtime
     shift 2
-    for unit in "$@"; do [[ $unit == -* ]] || : > "$FAKE_STATE/enabled.$unit"; done ;;
+    for unit in "$@"; do [[ $unit == -* ]] || printf '%s\n' "$enable_state" > "$FAKE_STATE/enabled.$unit"; done ;;
   "--user disable")
     shift 2
     for unit in "$@"; do [[ $unit == -* ]] || rm -f "$FAKE_STATE/enabled.$unit"; done ;;
