@@ -257,9 +257,10 @@ By hand: `WL_HOME=/tmp/demo MESH_SESSION=demo ./_build/default/work_mcp/bin/work
 ## mesh-web (front server)
 
 `web/` holds `mesh-web`, the OCaml web server. Run it as `mesh-web STATIC_DIR` with `MESH_PORT`, `MESH_HOST`,
-`MESH_CONF_DIR` and the runtime directory. A request it does not answer goes to a backend on
-`<runtime dir>/session-mesh/web-<port>.sock`, the socket the former `server.py` listened on. Pass `MESH_WHISPER_*`
-and any `MESH_NODE` override to `mesh-web` when configuring dictation.
+`MESH_CONF_DIR` and the runtime directory. The installed/default composition answers every route
+without a Python backend. Partial compositions used by protocol tests can forward an unhandled
+request to a scripted backend socket. Pass `MESH_WHISPER_*` and any `MESH_NODE` override to
+`mesh-web` when configuring dictation.
 
 For each request, `mesh-web`:
 
@@ -282,9 +283,9 @@ For each request, `mesh-web`:
      the PTY host request of `Host_request`). `GET /api/portfolio/diff/{selector}` is
      answered with the native listing, whose producer signs its selectors. The work programs are
      looked up as `server.py` looked them up, from the directory that holds `STATIC_DIR`.
-4. Forwards everything else to the backend socket (`Reverse_proxy`). Each request uses
-   its own backend connection, the request is written again from what was parsed, and the
-   response streams in bounded pieces.
+4. In partial test compositions only, forwards unhandled requests to a backend socket
+   (`Reverse_proxy`). Each request uses its own backend connection, the request is written
+   again from what was parsed, and the response streams in bounded pieces.
 
 With its default composition (`Front_composition.mesh_web`, below), `mesh-web` answers every route itself, the six
 `/api/transcribe*` routes included (`Dictation_routes`, the Node worker started by `Front_main.run ~native_dictation`).
