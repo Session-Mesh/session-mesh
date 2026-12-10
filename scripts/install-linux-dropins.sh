@@ -10,8 +10,30 @@ DROPIN_DIR=$UNIT_DIR/$UNIT.d
 DROPIN_PLAN_READY=0 DROPIN_MIGRATED=0 DROPIN_HAD_ENV=0 DROPIN_HAD_CONFIG_DIR=0 DROPIN_HAD_CONFIG_ROOT=0 DROPIN_BACKUP=''
 DROPIN_SRC=() DROPIN_ENV_NAMES=() DROPIN_ENV_VALUES=() DROPIN_ENV_LINES=()
 
+dropin_systemd_unquote() {
+  local encoded=$1 decoded='' i=0 char next
+  while ((i < ${#encoded})); do
+    char=${encoded:i:1}
+    if [[ $char == '\\' || $char == % ]]; then
+        ((i + 1 < ${#encoded})) || return 1
+        next=${encoded:i+1:1}
+        if [[ $char == '\\' ]]; then
+          [[ $next == '\\' || $next == '"' ]] || return 1
+        else
+          [[ $next == % ]] || return 1
+        fi
+        decoded+=$next
+        i=$((i + 2))
+    else
+      decoded+=$char
+      i=$((i + 1))
+    fi
+  done
+  printf '%s' "$decoded"
+}
+
 legacy_python_web_unit() {
-  local exec python server line mesh_port='' normalized='' expected expected_old switch_line=''
+  local exec python server encoded_python encoded_server line mesh_port='' normalized='' expected expected_old switch_line=''
   [[ ( $WEB_KIND == user || $WEB_KIND == legacy ) && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] || return 1
   if ! exec=$(single_exec "$UNIT_DIR/$UNIT"); then
     while IFS= read -r line || [[ -n $line ]]; do
@@ -20,11 +42,15 @@ legacy_python_web_unit() {
     done < "$UNIT_DIR/$UNIT"
     return 1
   fi
-  if [[ ! $exec =~ ^:\"([^\"]+)\"\ \"([^\"]+/server\.py)\"$ ]]; then
+  if [[ ! $exec =~ ^:\"((\\.|[^\"\\])+)\"\ \"((\\.|[^\"\\])+/server\.py)\"$ ]]; then
     [[ $exec != *server.py* ]] || dropin_refuse "$UNIT has a custom base-unit shape; adapt it to a known installer unit before migrating"
     return 1
   fi
-  python=${BASH_REMATCH[1]} server=${BASH_REMATCH[2]}
+  encoded_python=${BASH_REMATCH[1]} encoded_server=${BASH_REMATCH[3]}
+  python=$(dropin_systemd_unquote "$encoded_python") && server=$(dropin_systemd_unquote "$encoded_server") \
+    || dropin_refuse "$UNIT has a non-canonical ExecStart quoting; adapt it to a known installer unit before migrating"
+  [[ $(systemd_quote "$python") == "$encoded_python" && $(systemd_quote "$server") == "$encoded_server" ]] \
+    || dropin_refuse "$UNIT has a non-canonical ExecStart quoting; adapt it to a known installer unit before migrating"
   [[ -x $python && -f $server ]] \
     || dropin_refuse "$UNIT is a Python standalone unit but its interpreter or server.py is missing; restore that runtime before migrating so rollback remains possible"
   # Only remove the unit when it still has the exact shape written by known installer versions.
@@ -35,7 +61,12 @@ legacy_python_web_unit() {
       [[ -z $mesh_port ]] || break
       mesh_port=${BASH_REMATCH[1]}
     elif [[ $line == 'Environment="MESH_OPAM_SWITCH='*'"' ]]; then
-      [[ $line =~ ^Environment=\"MESH_OPAM_SWITCH=[A-Za-z0-9_./+-]*\"$ && -z $switch_line ]] || break
+      [[ $line =~ ^Environment=\"MESH_OPAM_SWITCH=((\\.|[^\"\\])*)\"$ && -z $switch_line ]] || break
+      line=${BASH_REMATCH[1]}
+      local decoded_switch
+      decoded_switch=$(dropin_systemd_unquote "$line") || break
+      [[ $(systemd_quote "$decoded_switch") == "$line" ]] || break
+      line="Environment=\"MESH_OPAM_SWITCH=$line\""
       switch_line=$line
     fi
     normalized+="$line"$'\n'
@@ -153,8 +184,16 @@ plan_legacy_web_dropins() {
 }
 
 confirm_legacy_web_dropins() {
-  ((DROPIN_PLAN_READY)) || return 0
-  ((MIGRATE_DROPINS)) || dropin_refuse "$UNIT has settings that pair mode does not read; review the migration and rerun with --migrate-dropins"
+  if ((DROPIN_PLAN_READY)); then
+    ((MIGRATE_DROPINS)) || dropin_refuse "$UNIT has settings that pair mode does not read; review the migration and rerun with --migrate-dropins"
+    return 0
+  fi
+  if ((NO_PYTHON && PAIR_TARGET)) && [[ -n $WEB_DROPINS ]]; then
+    dropin_refuse "$UNIT has drop-ins but its base unit is not a known standalone unit; adapt it by hand before migrating to pair mode"
+  fi
+  if ((NO_PYTHON && PAIR_TARGET)) && [[ $WEB_KIND == user && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]]; then
+    dropin_refuse "$UNIT is not a known standalone unit written by this installer; adapt it by hand before migrating to pair mode"
+  fi
 }
 
 dropin_backup_dir() {
