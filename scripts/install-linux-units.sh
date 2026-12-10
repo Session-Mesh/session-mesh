@@ -207,13 +207,40 @@ pty_host_pid() {
 
 # Starts the web server again and waits up to 6 s for it to answer: session-mesh.service, or in
 # pair mode, or when leaving it, the pair (scripts/install-linux-pair.sh, pair_restart).
+# Decode only the simple escapes systemd uses inside its POSIX $'...' output. Do not eval manager
+# output: the user manager environment is input, not shell code. Control-character escapes are not
+# valid runtime paths and are refused.
+decode_manager_runtime() {
+  local value=$1 decoded='' i=0 ch next
+  if [[ $value == \$\'* ]]; then
+    [[ $value == \$\'*\' ]] || return 1
+    value=${value#\$\'}
+    value=${value%\'}
+    while ((i < ${#value})); do
+      ch=${value:i:1}
+      if [[ $ch == \\ ]]; then
+        i=$((i + 1))
+        ((i < ${#value})) || return 1
+        next=${value:i:1}
+        case $next in \\|\') decoded+=$next ;; *) return 1 ;; esac
+      else
+        [[ $ch != \' ]] || return 1
+        decoded+=$ch
+      fi
+      i=$((i + 1))
+    done
+    printf '%s' "$decoded"
+  else
+    printf '%s' "$value"
+  fi
+}
 pair_backend_socket() {
   local environment line runtime='' xdg=''
   environment=$(systemctl --user show-environment) || return 1
   while IFS= read -r line; do
     case $line in
-      MESH_RUNTIME_DIR=*) runtime=${line#MESH_RUNTIME_DIR=} ;;
-      XDG_RUNTIME_DIR=*) xdg=${line#XDG_RUNTIME_DIR=} ;;
+      MESH_RUNTIME_DIR=*) runtime=$(decode_manager_runtime "${line#MESH_RUNTIME_DIR=}") || return 1 ;;
+      XDG_RUNTIME_DIR=*) xdg=$(decode_manager_runtime "${line#XDG_RUNTIME_DIR=}") || return 1 ;;
     esac
   done <<< "$environment"
   backend_socket_path "${runtime:-${xdg:-/run/user/$EUID}}"
