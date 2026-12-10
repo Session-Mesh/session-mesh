@@ -18,6 +18,7 @@ import net from 'node:net';
 import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import {chromium, type Browser, type BrowserContext, type Locator, type Page, type Response} from 'playwright-core';
+import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import {chromiumLaunchOptions, enableTouch, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {removeScratch, REPO, type Scratch, scratchHome} from './mesh-server-lib.ts';
@@ -222,7 +223,7 @@ async function openPage(lab: Lab, size: {width: number; height: number}):
 
 async function openPanel(page: Page, phone: boolean): Promise<Locator> {
   if (phone) {
-    await page.locator('#btn-mobile-actions').click();
+    await openMobileActions(page, true);
     await page.locator('[data-mobile-action="btn-local-clients"]').click();
   } else {
     await page.locator('#btn-local-clients').click();
