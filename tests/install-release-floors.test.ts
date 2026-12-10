@@ -3,7 +3,7 @@
 
 // The floors of the prebuilt files (install.sh: BUNDLE_GLIBC_FLOOR, BUNDLE_MACOS_FLOOR,
 // PROGRAMS_MACOS_FLOOR), end to end: a release install uses the bundle only on a machine that meets
-// its floor, otherwise the native programs and the code archive with this machine's Python, with a
+// its floor, otherwise the native programs and the Python-free native web server, with a
 // notice saying why; a Mac older than the native programs' floor is refused, naming the floors; an
 // extracted bundle refuses a Mac older than its floor; a source install keeps its own floor
 // (macOS 12.3). The fixture is tests/install-release-lib.ts, with tests/install-macos-lib.ts's
@@ -18,6 +18,7 @@ import {bundleTree, CURL, current, downloaded, type Fixture, fixture, PROGRAM_PL
 import {parsePlist} from './plist-lib.ts';
 
 const NOTICE = /not the bundle mesh-[\w-]+\.tar\.gz: (.*)\. Installing the native programs and the code instead \(mesh-web runs the web server\)/;
+const FRONT_UNIT = 'session-mesh-web.service';
 
 describe('Linux: the glibc floor of the bundles', () => {
   for (const [label, glibc, why] of [['glibc 2.27', '2.27', /this machine has glibc 2\.27; the bundle needs glibc 2\.28 or later/],
@@ -31,7 +32,8 @@ describe('Linux: the glibc floor of the bundles', () => {
       assert.match(result.stdout, why);
       assert.ok(!result.calls.includes('mesh-linux-x86_64.tar.gz'), 'the bundle is not downloaded');
       assert.ok(fs.existsSync(path.join(fx.share, 'releases/v1.0.0/app.manifest')));
-      assert.match(unit(fx, 'session-mesh.service'), /^ExecStart=:".*\/python3" ".*\/current\/app\/server\.py"$/m);
+      assert.match(unit(fx, FRONT_UNIT), /^ExecStart=:".*\/current\/bin\/mesh-web" ".*\/current\/app\/static"$/m);
+      assert.ok(!fs.existsSync(path.join(fx.units, 'session-mesh.service')), 'no Python web unit is installed');
     });
   }
 
@@ -53,27 +55,27 @@ describe('macOS: the floors of the bundle (13.5) and of the native programs (13.
     return fx;
   }
   const webJob = (fx: Fixture) =>
-    parsePlist(fs.readFileSync(path.join(fx.home, 'Library/LaunchAgents/io.session-mesh.web.plist'), 'utf8')) as {ProgramArguments: string[]};
+    parsePlist(fs.readFileSync(path.join(fx.home, 'Library/LaunchAgents/io.session-mesh.front.plist'), 'utf8')) as {ProgramArguments: string[]};
 
   test('macOS 13.2: the native programs and the code, with a notice, never the bundle', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0', {programs: PROGRAM_PLATFORMS});
-    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable'], {FAKE_MACOS: '13.2'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_MACOS: '13.2'});
     assert.equal(result.status, 0, result.output);
     assert.match(result.stdout, NOTICE);
     assert.match(result.stdout, /this Mac runs macOS 13\.2; the bundle needs macOS 13\.5 or later/);
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.ok(!fs.existsSync(path.join(fx.share, 'releases/v1.0.0/bundle.json')));
-    assert.match(webJob(fx).ProgramArguments[0], /\/python3$/);
+    assert.deepEqual(webJob(fx).ProgramArguments, [`${fx.share}/current/bin/mesh-web`, `${fx.share}/current/app/static`]);
   });
 
   test('macOS 13.5: the bundle', () => {
     const fx = macFixture();
     publish(fx, 'v1.0.0', {programs: PROGRAM_PLATFORMS});
-    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable'], {FAKE_MACOS: '13.5'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_MACOS: '13.5'});
     assert.equal(result.status, 0, result.output);
     assert.doesNotMatch(result.output, NOTICE);
-    assert.deepEqual(webJob(fx).ProgramArguments, [`${fx.share}/current/bin/mesh-python`, `${fx.share}/current/app/server.py`]);
+    assert.deepEqual(webJob(fx).ProgramArguments, [`${fx.share}/current/bin/mesh-web`, `${fx.share}/current/app/static`]);
   });
 
   test('macOS 12.7: a release is refused before any download, naming the floors', () => {
