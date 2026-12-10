@@ -69,8 +69,9 @@ const DOCUMENT_REFUSALS = Object.freeze({ "too-large": "transport.documentTooLar
 // The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
 // adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
 function snapshotCapabilities(capabilities) {
-  const { documents, push } = capabilities;
-  return Object.freeze({ documents: DOCUMENT_MODES.includes(documents) ? documents : "unsupported", push: push === true });
+  const { documents, push, terminalMode } = capabilities;
+  return Object.freeze({ documents: DOCUMENT_MODES.includes(documents) ? documents : "unsupported", push: push === true,
+    ...(terminalMode === "output-only" ? { terminalMode } : {}) });
 }
 // What the listing, the sessions and the documents give is kept in this browser (localStorage, sessionStorage,
 // the URL and its history) only for the local mesh: under another adapter it stays in the page's memory and is
@@ -501,7 +502,9 @@ function initializeLocalInputTab() {
 function localTerminalSocketReady(socket) {
   return socket?.readyState === WebSocket.OPEN;
 }
+function outputOnlyTerminal() { return meshContext?.capabilities?.terminalMode === "output-only"; }
 function listedInputVersion(session) {
+  if (outputOnlyTerminal()) return 0;
   if (session?.kind !== "mesh" || !(inventoryLoaded || session.provisional === true) ||
       !Number.isFinite(session?.created) || session.created <= 0 ||
       !Array.isArray(session.pty_capabilities)) return 0;
@@ -517,6 +520,7 @@ function listedInputAcknowledgement(session) { return listedInputVersion(session
 const ackAttempted = new Set();
 const v2Attempted = new Set();
 function listedLegacyInput(session) {
+  if (outputOnlyTerminal()) return false;
   // A missing cached hint is not evidence of an older host. Only an observed
   // live incarnation that did not attempt ACK may take the legacy raw path.
   return inventoryLoaded && lastListing?.management?.state === "observed" &&
@@ -604,7 +608,8 @@ function terminalOpenSpec(name, rows, cols, created, inputBinding) {
       ...(inputBinding.mode === "resume" ? { slot: inputBinding.slot, generation: inputBinding.generation,
         actorNonce: inputBinding.actorNonce } : {}) })
     : Object.freeze({ version: 1, created: inputBinding.created, id: inputBinding.id });
-  return Object.freeze({ name, rows, cols, created, inputAck });
+  return Object.freeze({ name, rows, cols, created, inputAck,
+    ...(outputOnlyTerminal() ? { mode: "output-only" } : {}) });
 }
 
 // Original-socket binding with admitted control frames, not replay confidence.
@@ -674,6 +679,7 @@ function openTerminalHandle(name, size, observer, inputBinding = null) {
     disposed = true; dictationMode.dispose(); terminalHandles.delete(handle); channel?.close();
   });
   const send = (payload) => {
+    if (outputOnlyTerminal()) throw new Error("terminal-read-only");
     if (!handle.isOpen()) throw new Error("terminal disconnected");
     channel.send(payload); // queued locally; this is not a PTY delivery receipt
   };
@@ -850,6 +856,7 @@ class Pane {
     this.unresolvedSince = new WeakMap();
     this.defaultEmptyHtml = $(".empty", this.el).innerHTML;
     this.termEl = $(".term", this.el);
+    this.outputOnlyBanner = $(".output-only-banner", this.el);
     $(".demo-offer button", this.el).addEventListener("click", () => {
       const demo = find(this.id);
       if (demo?.kind !== "demo" || !Number.isSafeInteger(demo.offeredVersion)
@@ -904,7 +911,7 @@ class Pane {
       fontSize, lineHeight: 1.12, cursorBlink: true, allowProposedApi: true,
       // Option still forces a selection on macOS (Shift does elsewhere) when a program tracks the mouse
       scrollback: localMeshEffectsAllowed() ? 20000 : 0,
-      disableStdin: !localMeshEffectsAllowed(),
+      disableStdin: !localMeshEffectsAllowed() || outputOnlyTerminal(),
       macOptionIsMeta: true, macOptionClickForcesSelection: true, theme: terminalTheme(),
       // OSC 8 hyperlinks (claude prints file paths this way): same rule as
       // plain links, file:// URLs become documents in the side panel
@@ -989,7 +996,7 @@ class Pane {
     t.onData((d) => {
       const human = this.inputOrigin.consume();
       const reply = this.inputOrigin.target();
-      if (!localMeshEffectsAllowed()) return;
+      if (!localMeshEffectsAllowed() || outputOnlyTerminal()) return;
       // xterm answers the queries (device attributes, cursor position...) the replayed output
       // contains: they were asked long ago, and their answers would land at the prompt.
       // While draining, xterm is still parsing output written for the previous session
@@ -1087,7 +1094,7 @@ class Pane {
     // there, while a replay (or a previous session's output) is parsed, since the modes
     // they follow are not yet the replayed program's.
     t.onBinary((d) => {
-      if (!localMeshEffectsAllowed() || this.conn?.replaying || this.conn?.draining) return;
+      if (!localMeshEffectsAllowed() || outputOnlyTerminal() || this.conn?.replaying || this.conn?.draining) return;
       this.sendRaw(Uint8Array.from(d, (c) => c.charCodeAt(0)), true);
     });
     t.onResize(() => this.sendSize());
@@ -1101,7 +1108,7 @@ class Pane {
     t.attachCustomKeyEventHandler((e) => {
       // A key the shortcut table owns while a terminal has the focus is the page's, never the program's.
       if (e.type === "keydown" && /* shortcut veto */ MeshShortcuts.resolve(MeshShortcuts.SHORTCUTS, e, "terminal", shortcutPlatform)) return false;
-      if (!localMeshEffectsAllowed()) {
+      if (!localMeshEffectsAllowed() || outputOnlyTerminal()) {
         if (e.type === "keydown" && e.ctrlKey && e.key.toLowerCase() === "c" && (e.shiftKey || t.hasSelection())) {
           e.preventDefault(); this.copySelection();
         }
@@ -1131,6 +1138,7 @@ class Pane {
 
     // capture phase: grab file pastes before xterm turns them into (empty) text
     this.termEl.addEventListener("paste", (e) => {
+      if (outputOnlyTerminal()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       const files = pastedFiles(e);
       if (!files.length) return;
       e.preventDefault();
@@ -1140,7 +1148,7 @@ class Pane {
 
     const body = $(".pane-body", this.el), drop = $(".drop", this.el);
     let depth = 0;
-    const dragging = (e) => this.conn && [...(e.dataTransfer?.types || [])].includes("Files");
+    const dragging = (e) => !outputOnlyTerminal() && this.conn && [...(e.dataTransfer?.types || [])].includes("Files");
     body.addEventListener("dragenter", (e) => { if (dragging(e)) { depth++; drop.hidden = false; } });
     body.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; drop.hidden = true; } });
     body.addEventListener("dragover", (e) => { if (dragging(e)) e.preventDefault(); });
@@ -1250,7 +1258,7 @@ class Pane {
     this.sendRaw(enc.encode(str), complete);
   }
   sendRaw(bytes, complete = false) {
-    if (!localMeshEffectsAllowed()) return false;
+    if (!localMeshEffectsAllowed() || outputOnlyTerminal()) return false;
     const c = this.conn;
     if (!c || c.closed || c.ended) return false;
     if (!c.terminal?.isOpen()) {
@@ -1554,6 +1562,7 @@ class Pane {
 
   inputLeaseFor(name) {
     requireLocalMesh();
+    if (outputOnlyTerminal()) { this.inputAck = null; return null; }
     const session = find(name);
     const incarnation = session?.created ?? null;
     if ((!session || session.provisional) &&
@@ -1653,7 +1662,7 @@ class Pane {
   // `mode` (MeshPaneActions.sendsSize): a pane that follows another device's size sends
   // only "keep" (a redraw at the PTY's size); "take" goes through takeSize.
   sendSize(force = false, rows = this.ownSize().rows, mode = "claim") {
-    if (!localMeshEffectsAllowed()) return;
+    if (!localMeshEffectsAllowed() || outputOnlyTerminal()) return;
     const c = this.conn;
     if (c?.initializing || !c?.terminal?.isOpen()) return;
     if (!c.terminal.isBound(c.name, c.created) && !((c.terminal.limited || c.created == null) && mode === "take")) return;
@@ -1712,6 +1721,7 @@ class Pane {
   // one takes it back. The take-over is sent before xterm fits, so the fit's own size, sent as
   // a claim, reaches the host after it.
   takeSize() {
+    if (outputOnlyTerminal()) return false;
     const c = this.conn, own = this.fitSize();
     if (localActionUnavailable() || !own || c?.initializing || c?.replaySize || !c?.terminal?.isOpen()) return false;
     if (c.terminal.limited) {
@@ -1805,7 +1815,7 @@ class Pane {
   }
   // A real size change and back: the program gets a genuine SIGWINCH and repaints.
   redraw() {
-    if (localActionUnavailable()) return;
+    if (localActionUnavailable() || outputOnlyTerminal()) return;
     const c = this.conn;
     if (!c?.terminal?.isOpen()) return;
     if (!c.terminal.isBound(c.name, c.created)) { flash(t("terminal.limitedInput")); return; }
@@ -2127,7 +2137,7 @@ class Pane {
   // changes only once the report is on the socket.
   reportFocus(focused) {
     if (this.focusReported === focused || !this.term.modes.sendFocusMode) return;
-    if (!localMeshEffectsAllowed() || this.conn?.replaying || this.conn?.draining) return;
+    if (!localMeshEffectsAllowed() || outputOnlyTerminal() || this.conn?.replaying || this.conn?.draining) return;
     const terminal = this.conn?.terminal;
     if (!terminal?.isOpen()) return;
     try {
@@ -2316,6 +2326,7 @@ class Pane {
     catch { paneTargets.release(target); flash(t("clipboard.pasteDenied")); }
   }
   filesIn(files) {
+    if (outputOnlyTerminal()) return;
     if (!files.length) return;
     const destination = captureTerminalDestination(this);
     if (!destination) { flash(t("upload.destinationUnavailable")); return; }
@@ -2898,6 +2909,7 @@ class Pane {
     const isContext = s?.kind === "contextual-diff";
     const h = !s && this.hist?.d;
     const mesh = s?.kind === "mesh" || (!s && this.actionKind === "mesh" && !!paneTargets.identity(this.id));
+    this.outputOnlyBanner.hidden = !(mesh && outputOnlyTerminal());
     const title = s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
     this.panelIdentity = MeshPaneActions.identityPresentation({
       kind: isBoard ? "board" : isDemo ? "demo" : isWeb ? "document" : h || isContext ? "diff" : mesh ? "terminal" : "unknown",
@@ -2956,11 +2968,11 @@ class Pane {
     if (!badge.hasAttribute("aria-expanded")) badge.setAttribute("aria-expanded", "false");
     if (waitingForOpenCode) badge.title = switchLabel;
     // Only a session launched as a messaging agent has a mailbox; a plain shell does not.
-    $('[data-act="compose"]', this.el).hidden = !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(s);
+    $('[data-act="compose"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(s);
     $('[data-act="compose"]', this.el).disabled = !localMeshEffectsAllowed();
     this.renderMailboxBadge(mesh && s ? s : null);
     this.renderQuestionsButton(mesh && s && localMeshEffectsAllowed() ? s : null);
-    $('[data-act="board"]', this.el).hidden = !mesh || !localMeshEffectsAllowed();
+    $('[data-act="board"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed();
     // External/history/empty retain direct local close; Mesh/documents use Plus.
     $('[data-act="close"]', this.el).hidden = panes.length < 2 || mesh || isWeb || isBoard || isDemo;
     const webBack = isWeb && this.nextWebBack();
@@ -3177,7 +3189,7 @@ class Pane {
     const c = { name, created: session?.created, cachedAck: !!session?.provisional && !!this.inputAck,
       piFullscreenScroll: false, retry: 0, closed: false,
       terminal: null,   // the terminal handle: paste and input identity (openTerminalHandle)
-      initializing: true, cacheRestore: opts.cacheRestore === true, waitingListing: !this.inputLease,
+      initializing: true, cacheRestore: opts.cacheRestore === true, waitingListing: !outputOnlyTerminal() && !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
       focusRequested: opts.focusTerminal === true, draining: true };
     this.conn = c;
@@ -3315,8 +3327,8 @@ class Pane {
           this.limitedKeyboard.hidden = true; c.liveKeyboard = false;
           if (touch) this.term.textarea.setAttribute("inputmode", "none");
           c.retry = 0; this.setConn("●");
-          if (version !== 2) this.inputLease.reconnect();
-          if (this.inputLease.dirty)
+          if (version !== 2) this.inputLease?.reconnect();
+          if (this.inputLease?.dirty)
             flash(t("conn.unsentInput"));
           // Desktop xterm focus emits the same forced size through its focus
           // handler. Let that be the socket-open resize, not a duplicate R.
@@ -4328,7 +4340,7 @@ function setActive(p, persist = false) {
 
 // the phone key bar follows the active pane: shown while it holds a terminal
 function updateKeys() {
-  const keys = $("#keys"), visible = !!(touch && active?.conn && localMeshEffectsAllowed());
+  const keys = $("#keys"), visible = !!(touch && active?.conn && localMeshEffectsAllowed() && !outputOnlyTerminal());
   const wasHidden = keys.hidden;
   keys.hidden = $("#line").hidden = !visible;
   if (!visible) endDirectLine();
@@ -4529,6 +4541,9 @@ function addPane(id, at = panes.length) {
 
 // Kill a mesh session after asking (from its pane, or from its menu in the list).
 function paneMenuActions(pane) {
+  if (outputOnlyTerminal()) return MeshPaneActions.availableActions({
+    kind: pane.actionKind, multiple: panes.length > 1,
+  }).filter((action) => action.id === "close");
   if (!localMeshEffectsAllowed()) {
     return MeshPaneActions.availableActions({
       kind: pane.actionKind, multiple: panes.length > 1,
@@ -8340,6 +8355,7 @@ const uploadHolds = new Set();
 const uploadName = (f) => f.name && f.name !== "image.png" ? f.name
   : `paste-${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.${(f.type.split("/")[1] || "bin").replace("jpeg", "jpg")}`;
 function beginUpload(files, destination, capturedRevision = destination.kind === "compose" ? destination.owner?.revision : null) {
+  if (outputOnlyTerminal()) return false;
   if (!files.length) { releasePickerDestination(destination); return null; }
   const owner = destination.kind === "compose" ? destination.owner : null;
   if (destination.kind === "compose" && !owner) { flash(t("upload.unknownDestination")); return null; }
@@ -8962,6 +8978,7 @@ function createDictationEncoder() {
     }};
 }
 function dictationCaptureEligible(session) {
+  if (outputOnlyTerminal()) return false;
   const owner = composeOwner, pane = owner?.target.pane, connection = pane?.conn;
   const identity = paneTargets.identity(owner?.target.sessionId);
   const row = find(owner?.target.sessionId);
@@ -9372,6 +9389,7 @@ function renderComposeUpload(record) {
 }
 // `automatic`: opened without a user action; a conflicting draft then refuses instead of asking.
 function openCompose(preset = "", fromRecovery = false, automatic = false) {
+  if (outputOnlyTerminal()) return false;
   if (localActionUnavailable()) return;
   if (active?.conn?.terminal?.limited) { flash(t("terminal.limitedInput")); return false; }
   if (cdlg.open) return false;
@@ -9668,6 +9686,7 @@ function startPicker(input) {
 }
 
 function openAttach() {
+  if (outputOnlyTerminal()) return false;
   if (localActionUnavailable()) return;
   if (pickerGate.pending) { flash(t("picker.alreadyOpenChoose")); return; }
   if (adlg.open) return;

@@ -2554,6 +2554,8 @@
   "server.invalidTerminalIncarnation": "Incarnation du terminal invalide",
   "server.conflictingTerminalIncarnation": "L’incarnation du terminal ne correspond pas",
   "terminal.limited": "Terminal en direct en mode limité : taille automatique, saisie différée et dictée indisponibles.",
+  "terminal.outputOnly": "Terminal en lecture seule : la sortie et l’historique disponible sont visibles ; la saisie et le redimensionnement sont désactivés.",
+  "terminal.outputOnly": "Terminal en lecture seule : la sortie et l’historique disponible sont visibles ; la saisie et le redimensionnement sont désactivés.",
   "terminal.limitedResize": "Adapter à ce panneau",
   "terminal.limitedKeyboard": "Utiliser le clavier en direct",
   "terminal.limitedKeyboardWaiting": "Attendez la fin du chargement du terminal, puis choisissez à nouveau Utiliser le clavier en direct.",
