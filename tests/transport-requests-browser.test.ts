@@ -696,6 +696,28 @@ return {routes, documents: 'unsupported'};`);
       assert.deepEqual(errors, []);
       await page.context().close();
     });
+
+    test(`${layout.name}: scoped listing omissions remove the row without reporting a session end`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `let listings = 0;
+routes['/api/sessions'] = () => {
+  listings++;
+  const rows = listings === 1 ? listing().mesh : [];
+  return json({...listing(), mesh: rows, transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'project-a'}}});
+};
+return {routes};`);
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      assert.equal(await page.evaluate(() => find('alpha')?.name), 'alpha');
+      await page.evaluate(() => openSession('alpha'));
+      await page.evaluate(() => started.then(control => control.refresh()));
+      await page.waitForFunction(() => !find('alpha'));
+      assert.deepEqual(await page.evaluate(() => data.session_listing_reconciliation), {
+        visible: [], ended: [], leftScope: [{name: 'alpha', created: 1234}], revoked: [],
+      });
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
   }
 
   test('a 401 calls the unauthenticated hook and does not leave for /login', async () => {

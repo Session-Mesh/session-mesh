@@ -42,7 +42,7 @@ function page(inventory: (page: Page) => Loader): Page {
     meshStopped: false, meshPageEpoch: 0, inventoryPoller: null, pageSignals: null,
     dictation: null, inlineDictation: null, inlineDictationView: null,
     reportDictationInventory: () => {}, restorePendingCachedTerminals: () => {},
-    data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
+    localTransport: Object.freeze({}), data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
     paneInventoryIssue: 0, activityRanking: {}, clockOffset: 0, lastOpen: null, pageStartedAt: 0,
     renameReceipts: new Map(),
     restoringWorkspace: false,
@@ -72,7 +72,7 @@ function page(inventory: (page: Page) => Loader): Page {
   vm.runInContext(region('function refresh() {', '// ---------------------------------------------------------------- restore after'), context);
   // The local start's 401 hook (MeshUI.start in app.js): leave for the sign-in page.
   vm.runInContext(region('function signedOut() {', 'function localActionUnavailable() {'), context);
-  context.meshContext = Object.freeze({inventory: inventory(context), unauthenticated: context.leaveForLogin});
+  context.meshContext = Object.freeze({inventory: inventory(context), transport: context.localTransport, unauthenticated: context.leaveForLogin});
   return context;
 }
 
@@ -111,7 +111,8 @@ describe('inventory pipeline', () => {
     for (const loader of [async () => ({kind: 'failed', status: 503}), async () => { throw Error('offline'); },
       async () => ({kind: 'loaded', value: {mesh: [], external: null}}),
       async () => ({kind: 'loaded', value: {...snapshot(2), mesh: [{...snapshot(2).mesh[0], created: NaN}]}}),
-      async () => ({kind: 'loaded', value: {...snapshot(2), mesh: [snapshot(2).mesh[0], snapshot(2).mesh[0]]}})]) {
+      async () => ({kind: 'loaded', value: {...snapshot(2), mesh: [snapshot(2).mesh[0], snapshot(2).mesh[0]]}}),
+      async () => ({kind: 'loaded', value: {...snapshot(2), transport_session_listing: {version: 2, coverage: {kind: 'complete'}}}})]) {
       next = loader as Loader;
       const before = loads;
       await context.refresh();
@@ -156,6 +157,65 @@ describe('inventory pipeline', () => {
     assert.equal(context.location.href, '/login');
     assert.ok(context.calls.includes('forgetKnownSessions'), 'a refused listing forgets the stored sessions');
     assert.equal(context.data, before);
+    context.inventoryPoller.stop();
+  });
+
+  test('a scoped adapter listing replaces prior rows without treating scope exit as a session end', async () => {
+    const context = page(page => page.loadLocalInventory);
+    const transport = {};
+    context.meshContext = Object.freeze({...context.meshContext, transport});
+    let value = {...snapshot(10), transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'project-a'}}};
+    const paths: string[] = [];
+    context.requestLocal = async (url: string) => {
+      paths.push(url);
+      return {status: 200, ok: true, json: async () => value};
+    };
+    await context.startInventory(context.meshContext);
+    assert.deepEqual(paths, ['/api/sessions'], 'an adapter receives an unmerged snapshot request');
+    assert.equal(context.data.mesh.length, 1);
+    const oldTarget = capture(context, 10);
+    assert.ok(oldTarget && context.paneTargets.valid(oldTarget));
+
+    let cleared = 0;
+    context.panes = [{id: 't1', clear: () => {cleared++;}, header: () => {}}];
+    value = {...snapshot(11), mesh: [], transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'project-a'}}};
+    await context.refresh();
+    assert.deepEqual(context.data.mesh, []);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.lastListing.session_listing_reconciliation)), {
+      visible: [], ended: [], leftScope: [{name: 'shell', created: 10}], revoked: [],
+    });
+    assert.equal(context.paneTargets.valid(oldTarget), false, 'a pane grant for the omitted incarnation is retired');
+    assert.equal(cleared, 1, 'a pane outside the new scope is hidden');
+    context.inventoryPoller.stop();
+  });
+
+  test('an explicit revocation hides a stale row and reaches the UI even without a prior row', async () => {
+    const context = page(page => page.loadLocalInventory);
+    context.meshContext = Object.freeze({...context.meshContext, transport: {}});
+    const revoked = {name: 'revoked', created: 20};
+    const value = {...snapshot(20), mesh: [{...snapshot(20).mesh[0], id: 't-revoked', ...revoked}],
+      transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'project-a'}, revoked: [revoked]}};
+    context.requestLocal = async () => ({status: 200, ok: true, json: async () => value});
+    await context.startInventory(context.meshContext);
+    assert.deepEqual(context.data.mesh, [], 'a stale row included beside its revocation is never visible');
+    assert.deepEqual(JSON.parse(JSON.stringify(context.lastListing.session_listing_reconciliation)), {
+      visible: [], ended: [], leftScope: [], revoked: [revoked],
+    });
+    assert.deepEqual(context.paneTargets.identity('t-revoked'), null);
+    context.inventoryPoller.stop();
+  });
+
+  test('an explicit complete listing reports an absent incarnation as ended', async () => {
+    const context = page(page => page.loadLocalInventory);
+    context.meshContext = Object.freeze({...context.meshContext, transport: {}});
+    let value = {...snapshot(30), transport_session_listing: {version: 1, coverage: {kind: 'complete'}}};
+    context.requestLocal = async () => ({status: 200, ok: true, json: async () => value});
+    await context.startInventory(context.meshContext);
+    value = {...snapshot(31), mesh: [], transport_session_listing: {version: 1, coverage: {kind: 'complete'}}};
+    await context.refresh();
+    assert.deepEqual(JSON.parse(JSON.stringify(context.lastListing.session_listing_reconciliation)), {
+      visible: [], ended: [{name: 'shell', created: 30}], leftScope: [], revoked: [],
+    });
     context.inventoryPoller.stop();
   });
 

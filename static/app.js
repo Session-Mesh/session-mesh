@@ -6551,7 +6551,11 @@ $("#btn-accounts").addEventListener("click", (event) => {
 async function loadLocalInventory(signal, attempt) {
   const epoch = meshPageEpoch, previous = lastListing;
   const current = () => localMeshEffectsAllowed() && !signal?.aborted && epoch === meshPageEpoch;
-  const { url, since } = Progress.inventoryUrl("/api/sessions", previous, focusNames(), attempt?.requested === true);
+  // A nonlocal adapter may have only scoped coverage. Ask it for an unmerged snapshot; it declares
+  // the coverage of that snapshot in transport_session_listing (static/transport-contract.ts).
+  const { url, since } = meshContext?.transport === localTransport
+    ? Progress.inventoryUrl("/api/sessions", previous, focusNames(), attempt?.requested === true)
+    : {url: "/api/sessions", since: null};
   const response = await requestLocal(url, { signal });
   if (!current()) return { kind: "failed", status: null };
   if (response.status === 401) {
@@ -6565,6 +6569,11 @@ async function loadLocalInventory(signal, attempt) {
   const dropped = (row) => console.debug("session-mesh: a listing row without an id was dropped", row);
   const value = await response.json();
   if (!current()) return { kind: "failed", status: null };
+  const listingMetadata = MeshPaneActions.transport.parseTransportSessionListing(value?.transport_session_listing);
+  if (listingMetadata === null) return {kind: "failed", status: null};
+  // Metadata describes a full snapshot for its declared coverage, so never merge it with a prior
+  // listing's rows. Legacy responses retain their existing complete-listing behavior.
+  if (listingMetadata !== undefined) return {kind: "loaded", value};
   return { kind: "loaded", value: Progress.mergeListing(previous, value, since, dropped) };
 }
 
@@ -6612,8 +6621,28 @@ function forgetKnownSessions() {
 // Validation has no registry, rendering or network effects.
 function validateInventorySnapshot(next) {
   if (!next || typeof next !== "object" || !Array.isArray(next.mesh) || !Array.isArray(next.external)) return null;
+  const metadata = MeshPaneActions.transport.parseTransportSessionListing(next.transport_session_listing);
+  if (metadata === null) return null;
   let identities = null;
-  if (next.management?.state === "observed") {
+  if (metadata !== undefined) {
+    const sessions = [];
+    for (const session of next.mesh) {
+      if (session?.kind !== "mesh") continue;
+      if (typeof session.id !== "string" || !session.id || typeof session.name !== "string" || !session.name
+          || typeof session.created !== "number" || !Number.isFinite(session.created)) return null;
+      sessions.push({id: session.id, name: session.name, created: session.created});
+    }
+    const previous = data.mesh.filter(session => session?.kind === "mesh" && typeof session.name === "string"
+      && typeof session.created === "number" && Number.isFinite(session.created));
+    const reconciliation = MeshPaneActions.transport.reconcileSessionListing(previous.map(({name, created}) => ({name, created})),
+      {...metadata, sessions: sessions.map(({name, created}) => ({name, created}))});
+    const visible = new Set(reconciliation.visible.map(({name, created}) => JSON.stringify([name, created])));
+    const mesh = next.mesh.filter(session => session?.kind !== "mesh"
+      || visible.has(JSON.stringify([session.name, session.created])));
+    next = {...next, mesh, session_listing_reconciliation: reconciliation};
+    identities = mesh.filter(session => session?.kind === "mesh")
+      .map(({id, name, created}) => ({id, name, created}));
+  } else if (next.management?.state === "observed") {
     identities = [];
     for (const session of next.mesh) {
       if (!session || session.kind !== "mesh" || typeof session.id !== "string" || !session.id
