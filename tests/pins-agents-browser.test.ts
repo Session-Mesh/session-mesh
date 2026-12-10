@@ -501,6 +501,7 @@ describe('pins of every History agent', {skip}, () => {
     const shared = {agent: 'pi', id: UUID, label: 'new shared pin'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
     await page.evaluate(([agent, id]) => addPin(agent!, id!, 'device choice', false, 'device'), [shared.agent, shared.id]);
+    await page.waitForFunction(() => pinnedSessions().some(pin => pin.agent === 'pi' && pin.id === '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22' && pin.scope === 'device'), undefined, {timeout: READY_TIMEOUT_MS});
     assert.deepEqual(await page.evaluate(() => pinnedSessions().map(({agent, id, scope}) => ({agent, id, scope}))),
       [{agent: 'pi', id: UUID, scope: 'device'}]);
     assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [],
@@ -514,23 +515,26 @@ describe('pins of every History agent', {skip}, () => {
     const shared = {agent: 'pi', id: UUID, label: 'in flight'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
     await Promise.all([page, tab].map(current => current.evaluate(() => syncPins())));
-    let captured!: () => void, release!: () => void;
-    const seen = new Promise<void>(resolve => { captured = resolve; });
+    // Reproduce a tab with an old empty snapshot: it stages the device intent,
+    // refreshes, and starts the unpin when the current server state shows shared.
+    await page.evaluate(() => { sharedPins = []; sharedPinsKnown = false; });
+    let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/api/pins', async route => {
-      if (route.request().method() === 'POST') { captured(); await gate; }
+      if (route.request().method() === 'POST') { await gate; const response = await route.fetch(); return route.fulfill({response}); }
       await route.continue();
     });
+    const seen = page.waitForRequest(request => new URL(request.url()).pathname === '/api/pins' && request.method() === 'POST', {timeout: READY_TIMEOUT_MS});
+    const action = page.evaluate(id => addPin('pi', id!, 'device intent', false, 'device'), UUID);
     try {
-      const unsharing = page.locator('[data-pin-scope="device"]').click().then(() => page.evaluate(() => pinQueue));
       await seen;
       await tab.evaluate(() => requestPins());
-      assert.equal(await tab.evaluate(() => storedDevicePins().some(pin => pin.pendingDevicePin)), true,
-        'the observing tab must preserve the owner tab’s unresolved local intent');
+      assert.equal(await tab.evaluate(() => storedDevicePins().some(pin => pin.pendingDevicePin && pin.pendingDeviceAttempt && !pin.pendingDeviceAttemptFailed)), true,
+        'the observing tab must preserve the owner tab’s active local intent');
       assert.deepEqual(await tab.evaluate(() => pinnedSessions().map(pin => pin.scope)), ['shared']);
-      release();
-      await unsharing;
     } finally { release(); }
+    await action;
+    await page.waitForFunction(() => pinnedSessions().some(pin => pin.scope === 'device'), undefined, {timeout: READY_TIMEOUT_MS});
     assert.deepEqual(await page.evaluate(() => pinnedSessions().map(pin => pin.scope)), ['device']);
     assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, []);
   });
