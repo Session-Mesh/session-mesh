@@ -9,7 +9,7 @@ import path from 'node:path';
 import {describe, test} from 'node:test';
 import vm from 'node:vm';
 import {checkTransport, MESH_TRANSPORT_VERSION, REQUEST_DESTINATIONS, RESPONSE_HEADERS, TransportNetworkError,
-  TransportUnavailableError, transportErrorKind} from '../static/transport-contract.ts';
+  TransportUnavailableError, parseTransportSessionListing, reconcileSessionListing, transportErrorKind} from '../static/transport-contract.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -92,6 +92,15 @@ describe('transport contract v1', () => {
     assert.equal(new TransportUnavailableError('disposed').message, 'disposed');
   });
 
+  test('the contract parses scoped listing metadata and reconciles by session incarnation', () => {
+    const metadata = {version: 1, coverage: {kind: 'scoped', scope: 'project-a'}, revoked: [{name: 'gone', created: 4}]};
+    assert.deepEqual(parseTransportSessionListing(metadata), metadata);
+    assert.equal(parseTransportSessionListing({version: 3, coverage: {kind: 'complete'}}), null);
+    assert.deepEqual(reconcileSessionListing([{name: 'old', created: 2}], {
+      coverage: {kind: 'scoped', scope: 'project-a'}, sessions: [],
+    }).leftScope, [{name: 'old', created: 2}]);
+  });
+
   test('request rejections are classified, a network failure stays a TypeError', () => {
     const network = new TransportNetworkError();
     assert.ok(network instanceof TypeError, 'callers that test for TypeError, as with fetch, still match');
@@ -145,12 +154,18 @@ describe('transport contract v1', () => {
     vm.runInContext(`${fs.readFileSync(path.join(root, 'static/pane-actions.js'), 'utf8')}
 globalThis.bundled = MeshPaneActions.transport;`, context);
     const bundled = context.bundled as {MESH_TRANSPORT_VERSION: number; checkTransport: (value: unknown) => unknown;
+      parseTransportSessionListing: (value: unknown) => unknown; reconcileSessionListing: (...args: unknown[]) => {leftScope: unknown[]};
       TransportUnavailableError: new () => Error};
     assert.equal(bundled.MESH_TRANSPORT_VERSION, 1);
     const checked = bundled.checkTransport(adapter({capabilities: {documents: 'unsupported', push: false}})) as {capabilities: unknown};
     assert.deepEqual({...checked.capabilities as object}, {documents: 'unsupported', push: false});
     assert.ok(Object.isFrozen(checked));
     assert.throws(() => bundled.checkTransport(adapter({version: 2})), /transport-invalid:version=2$/);
+    assert.equal(typeof bundled.parseTransportSessionListing, 'function');
+    assert.equal(typeof bundled.reconcileSessionListing, 'function');
+    assert.deepEqual(JSON.parse(JSON.stringify(bundled.reconcileSessionListing([{name: 'old', created: 1}], {
+      coverage: {kind: 'scoped', scope: 'project-a'}, sessions: [],
+    }).leftScope)), [{name: 'old', created: 1}]);
     assert.equal(new bundled.TransportUnavailableError().name, 'TransportUnavailableError');
   });
 });

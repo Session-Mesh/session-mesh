@@ -96,6 +96,31 @@
 
 export const MESH_TRANSPORT_VERSION = 1 as const;
 
+/** A stable session identity used by the optional `/api/sessions` transport metadata. */
+export interface SessionIncarnation {
+  readonly name: string;
+  readonly created: number;
+}
+
+/** Whether a transport listing covers its whole catalogue or one named subset. */
+export type SessionListingCoverage =
+  | { readonly kind: "complete" }
+  | { readonly kind: "scoped"; readonly scope: string };
+
+/**
+ * Optional `transport_session_listing` field in a `/api/sessions` JSON response. A scoped response
+ * contains the full current set for that scope; omissions from it are scope exits, not session ends.
+ * Explicit revocations identify incarnations whose access ended, even if a stale row is also present.
+ * The UI treats responses without this field as legacy complete listings.
+ */
+export interface TransportSessionListingMetadata {
+  readonly version: 1;
+  readonly coverage: SessionListingCoverage;
+  readonly revoked?: readonly SessionIncarnation[];
+}
+
+export {parseTransportSessionListing, reconcileSessionListing} from "./transport-session-listing.ts";
+
 /**
  * How frame documents, new tabs and downloads are served. v1 values: "same-origin" (the browser loads
  * them from the page's origin), "unsupported" (the adapter cannot serve them) and "request" (the UI reads
