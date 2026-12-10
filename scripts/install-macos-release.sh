@@ -192,7 +192,7 @@ mac_start_failed() {
     privileged "$SUDO_INSTALL" -m 644 -o root -g wheel "$SOURCE_WEB_PLIST_BACKUP" "$WEB_PLIST" \
       || refuse "the source web server did not answer on 127.0.0.1:$PORT, and $WEB_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
     rm -f -- "$SOURCE_WEB_PLIST_BACKUP"
-    if ((SOURCE_WEB_WAS_LOADED && SOURCE_WEB_WAS_RUNNING)); then
+    if ((SOURCE_WEB_WAS_LOADED)); then
       launchctl_in system bootstrap system "$WEB_PLIST" \
         || refuse "the source web server did not answer on 127.0.0.1:$PORT, and the previous web daemon could not be loaded$PTY_UNDONE (logs: $LOG_DIR/web.log)"
     fi
