@@ -5025,7 +5025,7 @@ function pinIdentity(s) {
 }
 const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
 const pinsRevisionKey = () => `${meshContext.storagePrefix}.sharedPinsRevision`;
-let sharedPins = [], pinsRequestGeneration = 0, pinsRefreshQueued = false;
+let sharedPins = [], sharedPinsKnown = false, pinsRequestGeneration = 0, pinsRefreshQueued = false;
 function notifyPinMutation(body, confirmed) {
   const pin = body.pin ?? body;
   try { localStorage.setItem(pinsRevisionKey(), JSON.stringify({token: crypto.getRandomValues(new Uint32Array(4)).join("-"),
@@ -5064,8 +5064,9 @@ function pinnedSessions() {
   const local = device.filter(p => !p.pendingUnshare);
   // A staged copy still shows as shared until the server confirms the removal.
   const pending = device.filter(p => p.pendingUnshare && !sharedPins.some(shared => samePin(p, shared)));
-  return [...sharedPins.filter(p => !local.some(d => samePin(p, d))), ...local,
-    ...pending.map(p => ({...p, scope: "shared"}))];
+  const confirmedLocal = sharedPinsKnown ? pending.map(({pendingUnshare, ...p}) => ({...p, scope: "device"})) : [];
+  return [...sharedPins.filter(p => !local.some(d => samePin(p, d))), ...local, ...confirmedLocal,
+    ...(!sharedPinsKnown ? pending.map(({pendingUnshare, ...p}) => ({...p, scope: "shared"})) : [])];
 }
 function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agent, id})); }
 function writeDevicePin(pin, remove = false) {
@@ -5107,8 +5108,11 @@ async function requestPins(body) {
     requireLocalMesh();
     if (generation !== pinsRequestGeneration) return "stale";
     const next = pins.map(p => ({...p, scope: "shared"}));
-    if (JSON.stringify(sharedPins) !== JSON.stringify(next)) {
-      sharedPins = next;
+    const becameKnown = !sharedPinsKnown;
+    sharedPinsKnown = true;
+    const changed = JSON.stringify(sharedPins) !== JSON.stringify(next);
+    if (changed) sharedPins = next;
+    if (changed || becameKnown) {
       pinFeedback(Boolean(body));
     }
     return "applied";
@@ -5207,13 +5211,14 @@ window.addEventListener("storage", e => {
   if (e.key === pinsKey()) pinFeedback(false);
   else if (e.key === pinsRevisionKey()) {
     pinsRequestGeneration++;
+    sharedPinsKnown = false;
     try {
       const mutation = JSON.parse(e.newValue || "");
       if (mutation.confirmed === true && mutation.op === "unpin" && validPin({agent: mutation.agent, id: mutation.id})) {
         sharedPins = sharedPins.filter(pin => !samePin(pin, mutation));
-        pinFeedback(false);
       }
     } catch {}
+    pinFeedback(false);
     if (pendingPinsRefresh) pinsRefreshQueued = true;
     else void syncPins();
   }

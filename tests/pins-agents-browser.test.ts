@@ -306,11 +306,11 @@ describe('pins of every History agent', {skip}, () => {
           await route.fulfill({response});
         } else await route.continue();
       });
-      const previousGeneration = await page.evaluate(() => pinsRequestGeneration);
       try {
         await page.evaluate(([agent, id, scope]) => { void setPinScope(agent!, id!, scope!); },
           [pin.agent, pin.id, transition === 'demotion' ? 'device' : 'shared']);
         await postCaptured;
+        const previousGeneration = await page.evaluate(() => pinsRequestGeneration);
         const otherPin = {agent: 'codex', id: 'e32aab9e-0863-47bb-b659-106fe5f74db2', label: 'other tab change'};
         await other.evaluate(row => addPin(row.agent, row.id, row.label, false, 'shared'), otherPin);
         await other.evaluate(() => pinQueue);
@@ -339,6 +339,39 @@ describe('pins of every History agent', {skip}, () => {
       }
     });
   }
+
+  test('an authoritative read that omits a pending unshare shows the device pin', async () => {
+    const {page} = await board([]);
+    const pin = {agent: 'pi', id: 'e52aab9e-0863-47bb-b659-106fe5f74db2', label: 'confirmed device pin'};
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
+    await page.evaluate(() => syncPins());
+
+    let postCaptured!: () => void, releasePost!: () => void;
+    const postReceived = new Promise<void>(resolve => { postCaptured = resolve; });
+    const heldPost = new Promise<void>(resolve => { releasePost = resolve; });
+    await page.route('**/api/pins', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const response = await route.fetch();
+      postCaptured();
+      await heldPost;
+      await route.fulfill({response});
+    });
+    try {
+      await page.evaluate(([agent, id]) => { void setPinScope(agent!, id!, 'device'); }, [pin.agent, pin.id]);
+      await postReceived;
+      await page.evaluate(() => requestPins());
+      const pendingUnshare = await page.evaluate(({agent, id}) =>
+        JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]').find((row: {agent: string; id: string}) =>
+          row.agent === agent && row.id === id)?.pendingUnshare, pin);
+      assert.equal(typeof pendingUnshare, 'string');
+      assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+        [{...pin, scope: 'device'}]);
+    } finally {
+      releasePost();
+      await page.evaluate(() => pinQueue);
+      await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
+    }
+  });
 
   test('a refused unpin invalidates other tabs without hiding the shared pin', async () => {
     const {page} = await board([]);
@@ -469,6 +502,7 @@ describe('pins of every History agent', {skip}, () => {
       await reading;
       await tab.unroute('**/api/pins');
       for (const current of [page, tab]) {
+        await current.waitForFunction(() => pinnedSessions()[0]?.scope === 'shared');
         assert.match(await current.locator('.pinned-sessions .meta').innerText(), /All devices/);
         assert.equal(await current.evaluate(() => pinnedSessions()[0]?.scope), 'shared');
       }
@@ -528,7 +562,8 @@ describe('pins of every History agent', {skip}, () => {
       if (outcome === 'removal refused' || outcome === 'removal reply lost') {
         await tab.reload();
         await tab.evaluate(() => syncPins());
-        assert.match(await tab.locator('.pinned-sessions .meta').innerText(), /All devices/);
+        assert.deepEqual(await tab.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}],
+          'the confirmed unpin leaves the staged device copy');
         await tab.unroute('**/api/pins');
         await tab.getByRole('button', {name: 'Unpin scope race'}).click();
         await tab.evaluate(() => pinQueue);
@@ -561,10 +596,7 @@ describe('pins of every History agent', {skip}, () => {
     await page.reload();
     await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
     await page.evaluate(() => syncPins());
-    assert.match(await page.locator('.pinned-sessions .meta').innerText(), /All devices/);
-    await page.unroute('**/api/pins');
-    await demote.click();
-    await page.locator('[data-pin-scope="shared"]').waitFor();
+    assert.match(await page.locator('.pinned-sessions .meta').innerText(), /This device only/);
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}]);
   });
 
