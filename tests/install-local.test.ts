@@ -38,7 +38,9 @@ function writeExecutable(file: string, body: string): void {
 
 function fixture(checkoutName = 'checkout', fakes: Record<string, string> = FAKES): Fixture {
   // Resolved, as the installer resolves the paths it writes into units (macOS: /var and /tmp are links).
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-install-')));
+  // A long macOS TMPDIR would make the fixture's ptyhost.sock exceed the UNIX socket path limit.
+  const scratch = os.tmpdir().length <= 20 ? os.tmpdir() : '/tmp';
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(scratch, 'mesh-install-')));
   fixtures.push(root);
   const checkout = path.join(root, checkoutName);
   fs.mkdirSync(path.join(checkout, 'bin'), {recursive: true});
