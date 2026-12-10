@@ -59,8 +59,8 @@ mac_pair_init() {
   if ((UPGRADE && PAIR_NOW)) && [[ $PAIR_ACTION == disable ]]; then
     refuse "--upgrade --pair disable keeps a standalone install standalone; this account runs in pair mode: switch first ($CURRENT/install.sh --pair disable), then upgrade; nothing was changed"
   fi
-  if ((PAIR_TARGET)) && [[ $FORM == daemon ]]; then
-    refuse "pair mode is available for launchd agents only, not for boot-time daemons; nothing was changed"
+  if [[ $FORM == daemon && ( $PAIR_ACTION == enable || $PAIR_ACTION == disable ) ]]; then
+    refuse "pair mode controls are available for launchd agents only; boot-time daemons use the web job; nothing was changed"
   fi
   # The plist that holds the web server, and the port: the web job's (server.py), or in pair mode
   # mesh-web's (the backend's, server.py, for a pair an earlier installer wrote).
@@ -76,7 +76,11 @@ pair_mode_name() { if (($1)); then echo "pair mode (mesh-web)"; else echo "stand
 mac_pair_status() {
   local label plist domain state command=$INSTALL_COMMAND
   [[ -z $MESH_RELEASE_TAG ]] || command=$CURRENT/install.sh
-  echo "session-mesh runs in $(pair_mode_name "$PAIR_NOW")."
+  if [[ $FORM == daemon ]]; then
+    echo "session-mesh runs as boot-time daemons with a web job."
+  else
+    echo "session-mesh runs in $(pair_mode_name "$PAIR_NOW")."
+  fi
   for label in "$WEB_LABEL" "$BACKEND_LABEL" "$FRONT_LABEL" "$PTY_LABEL"; do
     plist=$JOB_DIR/$label.plist
     domain=$(job_domain "$label")
@@ -84,8 +88,10 @@ mac_pair_status() {
     else state='not loaded'; fi
     if present "$plist"; then echo "  $label: $state"; else echo "  $label: not installed${domain:+ ($state)}"; fi
   done
-  if ((PAIR_NOW)); then echo "Back to standalone: $command --pair disable"
-  else echo "To run mesh-web: $command --pair enable"; fi
+  if [[ $FORM != daemon ]]; then
+    if ((PAIR_NOW)); then echo "Back to standalone: $command --pair disable"
+    else echo "To run mesh-web: $command --pair enable"; fi
+  fi
   exit 0
 }
 

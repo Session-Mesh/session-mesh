@@ -108,7 +108,7 @@ no_python_refusal() {
 }
 # Standalone mode, before any change: it needs a Python server.
 check_standalone_python() {
-  ((PAIR_TARGET || NO_PYTHON == 0)) || { [[ $FORM == daemon ]] || no_python_refusal "standalone mode runs server.py"; }
+  ((PAIR_TARGET || NO_PYTHON == 0)) || { [[ ${FORM:-} == daemon ]] || no_python_refusal "standalone mode runs server.py"; }
 }
 pair_default_off() {
   ((NO_PYTHON == 0)) || no_python_refusal "$1"
