@@ -153,10 +153,15 @@ mac_activate() {
 
 # Release install: the web job's plist before it is replaced, for mac_start_failed (the plist of
 # a git checkout's install when no release was installed yet).
-WEB_PLIST_BEFORE=''
+WEB_PLIST_BEFORE='' FRONT_PLIST_BEFORE=''
 mac_save_web_plist() {
-  [[ -n $MESH_RELEASE_TAG && -f $WEB_PLIST && ! -L $WEB_PLIST ]] || return 0
-  WEB_PLIST_BEFORE=$(cat -- "$WEB_PLIST") || WEB_PLIST_BEFORE=''
+  [[ -n $MESH_RELEASE_TAG ]] || return 0
+  if [[ -f $WEB_PLIST && ! -L $WEB_PLIST ]]; then
+    WEB_PLIST_BEFORE=$(cat -- "$WEB_PLIST") || WEB_PLIST_BEFORE=''
+  fi
+  if [[ -f $FRONT_PLIST && ! -L $FRONT_PLIST ]]; then
+    FRONT_PLIST_BEFORE=$(cat -- "$FRONT_PLIST") || FRONT_PLIST_BEFORE=''
+  fi
 }
 mac_restore_web_plist() {
   local saved
@@ -187,6 +192,12 @@ mac_start_failed() {
   if [[ -n $BACKEND_PLIST_TEXT ]]; then
     { printf '%s\n' "$BACKEND_PLIST_TEXT" > "$BACKEND_PLIST" && chmod 644 "$BACKEND_PLIST"; } \
       || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $BACKEND_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+    [[ -n $FRONT_PLIST_BEFORE ]] \
+      || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and the previous front plist was not saved$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+    { printf '%s\n' "$FRONT_PLIST_BEFORE" > "$FRONT_PLIST" && chmod 644 "$FRONT_PLIST"; } \
+      || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $FRONT_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+    PORT=$(plist_env "$BACKEND_PLIST" MESH_PORT) && port_number "$PORT" \
+      || refuse "$MESH_RELEASE_TAG did not answer, and the restored backend port could not be read$PTY_UNDONE (logs: $LOG_DIR/web.log)"
   fi
   if [[ -z $OLD_TAG ]]; then
     mac_restore_web_plist || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $WEB_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"

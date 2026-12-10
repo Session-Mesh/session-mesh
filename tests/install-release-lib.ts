@@ -165,7 +165,10 @@ const FAKES: Record<string, string> = {
 };
 
 export function fixture(extraFakes: Record<string, string> = {}): Fixture {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-rel-')));
+  // macOS often puts TMPDIR under a long /private/var/folders path. Native PTY socket paths
+  // have a 103-byte limit, so keep release fixtures under a short temporary root there.
+  const scratch = os.tmpdir().length <= 20 ? os.tmpdir() : '/tmp';
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(scratch, 'mesh-rel-')));
   roots.push(root);
   const home = path.join(root, 'home');
   const fakes = path.join(root, 'fakes');

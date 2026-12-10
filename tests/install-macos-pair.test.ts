@@ -151,6 +151,24 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.ok(loaded(fx, GUI, FRONT));
   });
 
+  test('a previous bundle backend is recognized when switching to another install', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const previous = path.join(fx.root, 'previous-bundle');
+    fs.mkdirSync(path.join(previous, 'bin'), {recursive: true});
+    fs.mkdirSync(path.join(previous, 'app'), {recursive: true});
+    fs.mkdirSync(path.join(previous, 'libexec'), {recursive: true});
+    fs.writeFileSync(path.join(previous, 'env.sh'), '# bundle environment\n');
+    fs.writeFileSync(path.join(previous, 'app/server.py'), '# previous server\n');
+    writeExecutable(path.join(previous, 'bin/mesh-python'), 'exit 97');
+    writeExecutable(path.join(previous, 'libexec/mesh-ptyhost'), 'exit 97');
+    legacyBackendPlist(fx, path.join(previous, 'app/server.py'), path.join(previous, 'bin/mesh-python'));
+    const done = install(fx, ['--switch-from-bundle']);
+    assert.equal(done.status, 0, done.output);
+    assert.ok(!present(fx, BACKEND) && present(fx, FRONT));
+    assert.ok(loaded(fx, GUI, FRONT));
+  });
+
   test('--pair disable refuses and preserves a custom regular backend plist', () => {
     const fx = installed();
     assert.equal(pair(fx, 'enable').status, 0);
@@ -428,6 +446,29 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.equal(current(fx), 'releases/v1.1.0');
     assert.ok(loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
     assert.deepEqual(jobs(rollback.calls), []);
+  });
+
+  test('a failed release upgrade restores the previous pair front and backend on their old port', () => {
+    const failNewPort = `[[ $* != *127.0.0.1:7711* ]] || exit 7\n${RELEASE_CURL}`;
+    const fx = releaseFixture({...FAKES, curl: failNewPort});
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+    publish(fx, 'v1.0.0');
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    assert.equal(run(fx, releaseInstaller(fx), ['--pair', 'enable']).status, 0);
+    const agents = path.join(fx.home, 'Library/LaunchAgents');
+    const oldFront = fs.readFileSync(path.join(agents, `${FRONT}.plist`), 'utf8');
+    legacyBackendPlist(fx, path.join(fx.share, 'current/app/server.py'), path.join(fx.share, 'current/bin/mesh-python'));
+    const oldBackend = fs.readFileSync(path.join(agents, `${BACKEND}.plist`), 'utf8');
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const upgrade = run(fx, releaseInstaller(fx), ['--upgrade'], {MESH_PORT: '7711'});
+    assert.equal(upgrade.status, 1, upgrade.output);
+    assert.match(upgrade.stderr, /v1\.0\.0 runs again/);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.equal(fs.readFileSync(path.join(agents, `${FRONT}.plist`), 'utf8'), oldFront);
+    assert.equal(fs.readFileSync(path.join(agents, `${BACKEND}.plist`), 'utf8'), oldBackend);
+    assert.ok(loaded(fx, GUI, FRONT) && loaded(fx, GUI, BACKEND));
   });
 
   test('release rollback refuses a custom regular backend plist before stopping jobs or moving current', () => {
