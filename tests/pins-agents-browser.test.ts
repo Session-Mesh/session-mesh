@@ -105,6 +105,11 @@ async function closeAll(page: Page): Promise<void> {
   await page.evaluate(() => renderList(true));   // an explicit redraw: a focused item defers the passive one
 }
 
+async function waitForDevicePin(page: Page, agent: string, id: string): Promise<void> {
+  await page.waitForFunction(([expectedAgent, expectedId]) => pinnedSessions().some(pin =>
+    pin.agent === expectedAgent && pin.id === expectedId && pin.scope === 'device'), [agent, id], {timeout: READY_TIMEOUT_MS});
+}
+
 async function menuLabels(page: Page, id: string): Promise<string[]> {
   return page.evaluate(sessionId => menuEntries(sessionId).map(entry => entry.label), id);
 }
@@ -129,6 +134,7 @@ describe('pins of every History agent', {skip}, () => {
       const {page, errors} = await board([{id: 's', type, session_id: id, identity_source: 'history_cwd'}]);
       await page.locator('#list .item[data-id="s"]').click({button: 'right'});
       await page.getByRole('menuitem', {name: 'This device only', exact: true}).click();
+      await waitForDevicePin(page, type, id);
       assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: type, id, label: 's', guessed: true, scope: 'device'}],
         'a pin from an id guessed out of the folder history is marked as guessed');
       assert.equal(await page.locator('.pinned-sessions .item').getAttribute('data-id'), 's', 'running: opens the terminal');
@@ -154,6 +160,7 @@ describe('pins of every History agent', {skip}, () => {
     const {page} = await board([{id: 's', type: 'claude', session_id: UUID, identity_source: 'claude_hook'}]);
     await page.locator('#list .item[data-id="s"]').click({button: 'right'});
     await page.getByRole('menuitem', {name: 'This device only', exact: true}).click();
+    await waitForDevicePin(page, 'claude', UUID);
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: UUID, label: 's', scope: 'device'}]);
     await closeAll(page);
     assert.equal((await page.locator('.pinned-sessions .item .meta').innerText()).trim(), 'Open the card · availability to be checked · This device only');
@@ -358,7 +365,7 @@ describe('pins of every History agent', {skip}, () => {
         const local = await page.evaluate(id => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')
           .find((row: {id: string}) => row.id === id), pin.id);
         assert.ok(local, 'the device copy is retained until the shared snapshot is reconciled');
-        if (transition === 'demotion') assert.equal(typeof local.pendingUnshare, 'string');
+        if (transition === 'demotion') assert.equal(local.scope, 'device', 'the local copy remains while another authoritative read may settle it');
         releaseGet();
         await page.evaluate(() => pinQueue);
         assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
@@ -512,7 +519,10 @@ describe('pins of every History agent', {skip}, () => {
     const {page} = await board([]);
     const tab = await page.context().newPage();
     await tab.goto(lab.base);
-    const shared = {agent: 'pi', id: UUID, label: 'in flight'};
+    const intentId = 'dddddddd-eeee-ffff-aaaa-bbbbbbbbbbbb';
+    const shared = {agent: 'pi', id: intentId, label: 'in flight'};
+    await Promise.all([page, tab].map(current => current.evaluate(() => localStorage.removeItem(pinsKey()))));
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: shared.agent, id: shared.id}});
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
     await Promise.all([page, tab].map(current => current.evaluate(() => syncPins())));
     // Reproduce a tab with an old empty snapshot: it stages the device intent,
@@ -524,12 +534,13 @@ describe('pins of every History agent', {skip}, () => {
       if (route.request().method() === 'POST') { await gate; const response = await route.fetch(); return route.fulfill({response}); }
       await route.continue();
     });
-    const seen = page.waitForRequest(request => new URL(request.url()).pathname === '/api/pins' && request.method() === 'POST', {timeout: READY_TIMEOUT_MS});
-    const action = page.evaluate(id => addPin('pi', id!, 'device intent', false, 'device'), UUID);
+    const seen = waitForRouteCapture(page.waitForRequest(request => new URL(request.url()).pathname === '/api/pins'
+      && request.method() === 'POST', {timeout: READY_TIMEOUT_MS}), 'device-only unpin POST');
+    const action = page.evaluate(id => addPin('pi', id!, 'device intent', false, 'device'), intentId);
     try {
       await seen;
       await tab.evaluate(() => requestPins());
-      assert.equal(await tab.evaluate(() => storedDevicePins().some(pin => pin.pendingDevicePin && pin.pendingDeviceAttempt && !pin.pendingDeviceAttemptFailed)), true,
+      assert.equal(await tab.evaluate(id => storedDevicePins().some(pin => pin.id === id && pin.pendingDevicePin && pin.pendingDeviceAttempt && !pin.pendingDeviceAttemptFailed), intentId), true,
         'the observing tab must preserve the owner tab’s active local intent');
       assert.deepEqual(await tab.evaluate(() => pinnedSessions().map(pin => pin.scope)), ['shared']);
     } finally { release(); }
@@ -733,6 +744,7 @@ describe('pins of every History agent', {skip}, () => {
     await tab.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
     const pin = {agent: 'pi', id: 'cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa', label: 'same incarnation data', guessed: true};
     await page.evaluate(row => addPin(row.agent, row.id, row.label, row.guessed, 'device'), pin);
+    await waitForDevicePin(page, pin.agent, pin.id);
     await page.evaluate(() => syncPins());
     await tab.evaluate(() => syncPins());
 
@@ -754,10 +766,13 @@ describe('pins of every History agent', {skip}, () => {
       }, ['pi', pin.id]);
       release.resolve();
       await page.evaluate(() => pinQueue);
+      await tab.evaluate(() => pinQueue);
     } finally { release.resolve(); }
 
+    await waitForDevicePin(tab, pin.agent, pin.id);
     assert.deepEqual(await tab.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}]);
-    assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [pin]);
+    assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [],
+      'the replacement device-only choice removes the shared copy observed during verification');
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
   });
 
@@ -800,16 +815,18 @@ describe('pins of every History agent', {skip}, () => {
         const afterGet = addPin('claude', ids.second, 'after GET timeout', false, 'device');
         await within(afterGet, 1500);
         await within(refresh!, 1500);
-        return {methods, pins: pinnedSessions().map(({agent, id, scope}) => ({agent, id, scope}))};
+        return {methods, pins: pinnedSessions().map(({agent, id, scope}) => ({agent, id, scope})),
+          pending: storedDevicePins().filter(pin => pin.pendingDevicePin).map(({agent, id}) => ({agent, id}))};
       } finally {
         window.fetch = originalFetch;
         Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true, value: originalTimeout});
       }
     }, ids);
-    assert.deepEqual(result.methods, ['POST:true', 'GET:true']);
-    assert.deepEqual(result.pins, [
-      {agent: 'claude', id: ids.second, scope: 'device'},
-      {agent: 'codex', id: ids.first, scope: 'device'},
+    assert.deepEqual(result.methods, ['POST:true', 'GET:true', 'GET:true', 'GET:true']);
+    assert.deepEqual(result.pins, [], 'timed-out verification leaves choices visibly unresolved');
+    assert.deepEqual(result.pending, [
+      {agent: 'claude', id: ids.second},
+      {agent: 'codex', id: ids.first},
     ]);
   });
 
