@@ -22,7 +22,7 @@ describe('install.sh on macOS: launchd agents', () => {
     const web = plist(fx, WEB);
     assert.equal(pty.Label, PTY);
     assert.deepEqual(pty.ProgramArguments, [path.join(fx.switchBin, 'mesh-ptyhost')]);
-    assert.deepEqual(web.ProgramArguments, [path.join(fx.fakes, 'python3'), path.join(fx.checkout, 'server.py')]);
+    assert.deepEqual(web.ProgramArguments, [path.join(fx.switchBin, 'mesh-web')]);
     const runtime = defaultRuntime(fx);
     assert.equal(pty.EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
     assert.equal(web.EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
@@ -84,7 +84,7 @@ describe('install.sh on macOS: launchd agents', () => {
     const text = fs.readFileSync(plistFile(fx, WEB), 'utf8');
     assert.doesNotMatch(text, /<x>|"q"|<r>/);
     const web = plist(fx, WEB);
-    assert.equal(web.ProgramArguments[1], path.join(fx.checkout, 'server.py'));
+    assert.deepEqual(web.ProgramArguments, [path.join(fx.switchBin, 'mesh-web')]);
     assert.equal(web.EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
     assert.equal(plist(fx, PTY).EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
   });
@@ -173,12 +173,12 @@ describe('install.sh on macOS: launchd agents', () => {
     assert.equal(install(fx, [], {FAKE_MACOS: '12.3'}).status, 0);
   });
 
-  test('Python older than 3.10 is refused before any change', () => {
-    const fx = fixture();
-    const run = install(fx, [], {FAKE_PYTHON_VERSION: '3.9'});
-    assert.equal(run.status, 1);
-    assert.match(run.stderr, /needs Python 3\.10 or newer; .* is Python 3\.9/);
-    assert.ok(!fs.existsSync(path.join(fx.home, 'Library/LaunchAgents')));
+  test('an unavailable Python runtime does not affect a native source install', () => {
+    const fx = fixture({fakes: {...FAKES, python3: 'exit 127'}});
+    const run = install(fx);
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    assert.deepEqual(plist(fx, WEB).ProgramArguments, [path.join(fx.switchBin, 'mesh-web')]);
+    assert.doesNotMatch(run.calls, /^python3 /m);
   });
 
   test('--uninstall unloads and removes the web agent only, and says how to stop the PTY host', () => {
@@ -270,15 +270,12 @@ describe('install.sh on macOS: the session type and the environment of the agent
 });
 
 describe('install.sh on macOS: dependencies and Tailscale', () => {
-  test('missing dependencies name Homebrew and the venv, before any change', () => {
-    const fakes = {...FAKES, python3: '[[ $2 == "import sys;"* ]] && echo 3.12; [[ $2 == "import aiohttp" ]] && exit 1; exit 0'};
-    const fx = fixture({fakes});
+  test('missing Python does not block the native web service', () => {
+    const fx = fixture({fakes: {...FAKES, python3: 'exit 127'}});
     const run = install(fx);
-    assert.equal(run.status, 1);
-    assert.match(run.stdout, /missing: aiohttp/);
-    assert.match(run.stdout, /brew install python opam/);
-    assert.match(run.stdout, /pip install -r requirements\.txt/);
-    assert.ok(!fs.existsSync(path.join(fx.home, 'Library/LaunchAgents')));
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    assert.deepEqual(plist(fx, WEB).ProgramArguments, [path.join(fx.switchBin, 'mesh-web')]);
+    assert.doesNotMatch(run.calls, /^python3 /m);
   });
 
   test('a refused tailscale serve never reaches sudo: the installer says what to check', () => {
