@@ -4,7 +4,7 @@
 // install.sh safety (publication review, section 5, point 2): Tailscale publication is an explicit
 // option, sudo only follows a yes typed on a terminal, a foreign tailscale serve configuration is
 // never changed, and unit paths are systemd-quoted. The real installer runs in an owned temporary
-// HOME with fake systemctl, tailscale, sudo, curl, loginctl and python3 on a closed PATH.
+// HOME with fake systemctl, tailscale, sudo, curl and loginctl on a closed PATH.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -25,8 +25,6 @@ const FAKES: Record<string, string> = {
   printf '%s\\n' LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no; fi`,
   curl: '',
   loginctl: 'printf "Linger=yes\\n"',
-  python3: `[[ $1 == -c && $2 == "import sys;"* ]] && { echo "\${FAKE_PYTHON_VERSION:-3.12}"; exit 0; }
-[[ $1 == -c && ( $2 == "import aiohttp" || $2 == "import cryptography" ) ]] || exit 97`,
   sudo: 'exec "$@"',
   // Present but unused by default: keeps the pre-fix installer (native default) on its normal path.
   'mesh-ptyhost': 'exit 97',
@@ -65,6 +63,7 @@ function fixture(opts: {checkoutName?: string; status?: string; deny?: boolean; 
   for (const [name, body] of Object.entries(FAKES)) {
     if (name !== 'tailscale' || opts.tailscale !== false) writeExecutable(path.join(bin, name), body);
   }
+  writeExecutable(path.join(bin, 'mesh-web'), 'exit 97');
   linkSystemTools(REAL_TOOLS, bin);
   const status = path.join(root, 'serve.json');
   fs.writeFileSync(status, opts.status ?? '{}\n');
@@ -209,16 +208,13 @@ describe('install.sh: unit paths are systemd-quoted', {skip: !fs.existsSync('/us
   for (const name of ['check out', 'odd #&%h$USER path']) {
     test(`a checkout named "${name}" gives units that systemd accepts`, () => {
       const fx = fixture({checkoutName: name});
-      // The interpreter lives inside the checkout, so the offline verifier checks the decoded path.
-      const python = path.join(fx.checkout, 'venv', 'bin', 'python');
-      fs.mkdirSync(path.dirname(python), {recursive: true});
-      writeExecutable(python, FAKES.python3);
-      const run = install(fx, [], {env: {MESH_PYTHON: python}});
+      const web = path.join(fx.fakes, 'mesh-web');
+      const run = install(fx, []);
       assert.equal(run.status, 0, run.output);
       const quoted = (text: string) => text.replaceAll('%', '%%');
       const host = path.join(fx.fakes, 'mesh-ptyhost');
       for (const [unit, executable, expected] of [
-        ['session-mesh.service', python, `"${quoted(python)}" "${quoted(fx.checkout)}/server.py"`],
+        ['session-mesh-web.service', web, `"${quoted(web)}" "${quoted(fx.checkout)}/static"`],
         ['session-mesh-pty.service', host, `"${quoted(host)}"`]]) {
         const text = fs.readFileSync(path.join(unitDir(fx), unit), 'utf8');
         assert.ok(text.includes(`\nExecStart=:${expected}\n`), text);
@@ -245,33 +241,14 @@ function verifyOffline(fx: Fixture, unit: string, executable: string): void {
   assert.equal(checked.status, 0, `${unit}: ${checked.stderr}\n${text}`);
 }
 
-// Installer safety: interpreter admission, Tailscale state, account and port.
-const fakePython = (fx: Fixture, ...parts: string[]) => {
-  const python = path.join(fx.root, ...parts);
-  fs.mkdirSync(path.dirname(python), {recursive: true});
-  writeExecutable(python, FAKES.python3);
-  return python;
-};
-
-describe('install.sh: the interpreter path is admitted like the native binary', () => {
-  for (const dir of ["it's", 'glob[1]']) {
-    test(`an interpreter under "${dir}" is refused before any change`, () => {
-      const fx = fixture();
-      const run = install(fx, [], {env: {MESH_PYTHON: fakePython(fx, dir, 'python')}});
-      assert.equal(run.status, 1, run.output);
-      assert.match(run.stderr, /executable path contains unsupported quote\/backslash\/glob/);
-      assert.ok(!fs.existsSync(unitDir(fx)));
-    });
-  }
-
-  test('a directory is not accepted as the interpreter', () => {
+// Installer safety: native mesh-web command links, Tailscale state, account and port.
+describe('install.sh: Python settings do not affect the native web service', () => {
+  test('a stale MESH_PYTHON setting is ignored and mesh-web is installed', () => {
     const fx = fixture();
-    const dir = path.join(fx.root, 'pydir');
-    fs.mkdirSync(dir);
-    const run = install(fx, [], {env: {MESH_PYTHON: dir}});
-    assert.equal(run.status, 1, run.output);
-    assert.match(run.stderr, /interpreter must be an absolute path to an executable/);
-    assert.ok(!fs.existsSync(unitDir(fx)));
+    const run = install(fx, [], {env: {MESH_PYTHON: '/does/not/exist'}});
+    assert.equal(run.status, 0, run.output);
+    assert.match(fs.readFileSync(path.join(unitDir(fx), 'session-mesh-web.service'), 'utf8'), /ExecStart=.*mesh-web/);
+    assert.doesNotMatch(run.calls, /python3/);
   });
 
   test('a command link pointing to a directory is left as it is, not followed', () => {
@@ -351,7 +328,7 @@ describe('install.sh: account and port', () => {
     const fx = fixture();
     const run = install(fx, [], {env: {MESH_PORT: '7691'}});
     assert.equal(run.status, 0, run.output);
-    assert.match(fs.readFileSync(path.join(unitDir(fx), 'session-mesh.service'), 'utf8'), /^Environment="MESH_PORT=7691"$/m);
+    assert.match(fs.readFileSync(path.join(unitDir(fx), 'session-mesh-web.service'), 'utf8'), /^Environment="MESH_PORT=7691"$/m);
   });
 
   for (const port of ['0', '65536', '99999', '07690']) {
