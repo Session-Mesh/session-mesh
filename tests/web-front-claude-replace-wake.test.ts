@@ -168,6 +168,7 @@ test('native restart through a legacy PTY replaces Claude with a fresh wake sock
     await front?.stopServer().catch(() => undefined);
     proxy?.close();
     await realHost?.stopHost().catch(() => undefined);
+    await realHost?.endSessions();
     if (front) removeScratch(front.where.scratch);
     removeScratch(bin);
   }

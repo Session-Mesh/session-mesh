@@ -25,7 +25,9 @@ export function removeScratch(directory: string): void {
     }
   };
   writable(directory);
-  fs.rmSync(directory, {recursive: true, force: true});
+  // A just-terminated session can still finish its final history write while cleanup
+  // traverses the home. Retry that bounded race; a persistent writer still fails.
+  fs.rmSync(directory, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
 }
 
 /** The variables that move an agent's data away from HOME: a developer's own values would point the server at their real conversations. */
