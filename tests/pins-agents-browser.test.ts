@@ -9,7 +9,7 @@
 // Needs a Chromium: MESH_CHROMIUM=<path>; skipped without it (MESH_REQUIRE_BROWSER=1 makes the
 // absence a failure).
 import assert from 'node:assert/strict';
-import {after, afterEach, before, describe, test} from 'node:test';
+import {after, afterEach, before, beforeEach, describe, test} from 'node:test';
 import {chromium, type Browser, type BrowserContext, type Page} from 'playwright-core';
 import {startPinsMesh} from './helpers/pins-mesh.ts';
 import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
@@ -58,20 +58,28 @@ let sessions: Spec[] = [];
 before(async () => {
   // A skipped describe does not skip this file-level hook: start nothing without a Chromium.
   if (skip) return;
-  lab = await startPinsMesh();
   browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox', '--mute-audio']));
 });
+beforeEach(async () => {
+  if (skip) return;
+  // Shared pins live on the server. Give each test case a fresh owner store while keeping
+  // all browser profiles created by that case on the same server.
+  lab = await startPinsMesh();
+});
 afterEach(async () => {
-  for (const context of contexts.splice(0)) {
-    closingContexts.add(context);
-    // A route handler still fetching when the page closes would reject with "Target page ... has been closed".
-    await Promise.all(context.pages().map(page => page.unrouteAll({behavior: 'ignoreErrors'}).catch(() => undefined)));
-    await context.close().catch(() => undefined);
+  try {
+    for (const context of contexts.splice(0)) {
+      closingContexts.add(context);
+      // A route handler still fetching when the page closes would reject with "Target page ... has been closed".
+      await Promise.all(context.pages().map(page => page.unrouteAll({behavior: 'ignoreErrors'}).catch(() => undefined)));
+      await context.close().catch(() => undefined);
+    }
+  } finally {
+    await lab?.stop();
   }
 });
 after(async () => {
   await browser?.close();
-  await lab?.stop();
 });
 
 async function board(specs: Spec[], locale = 'en'): Promise<{page: Page; errors: string[]}> {
