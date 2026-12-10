@@ -495,6 +495,46 @@ describe('pins of every History agent', {skip}, () => {
     assert.equal((await page.locator('.pinned-sessions .meta').innerText()).trim(), 'Ouvrir la fiche · disponibilité à vérifier · Cet appareil uniquement');
   });
 
+  test('device-only adds verify a previously known shared snapshot before settling', async () => {
+    const {page} = await board([{id: 'stale-device', type: 'pi', session_id: UUID, identity_source: 'pi_hook'}]);
+    await page.evaluate(() => { sharedPins = []; sharedPinsKnown = true; });
+    const shared = {agent: 'pi', id: UUID, label: 'new shared pin'};
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
+    await page.evaluate(([agent, id]) => addPin(agent!, id!, 'device choice', false, 'device'), [shared.agent, shared.id]);
+    assert.deepEqual(await page.evaluate(() => pinnedSessions().map(({agent, id, scope}) => ({agent, id, scope}))),
+      [{agent: 'pi', id: UUID, scope: 'device'}]);
+    assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [],
+      'the newly observed shared copy is removed before the local copy settles');
+  });
+
+  test('another tab preserves a device intent while its unpin is in flight', async () => {
+    const {page} = await board([]);
+    const tab = await page.context().newPage();
+    await tab.goto(lab.base);
+    const shared = {agent: 'pi', id: UUID, label: 'in flight'};
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
+    await Promise.all([page, tab].map(current => current.evaluate(() => syncPins())));
+    let captured!: () => void, release!: () => void;
+    const seen = new Promise<void>(resolve => { captured = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/pins', async route => {
+      if (route.request().method() === 'POST') { captured(); await gate; }
+      await route.continue();
+    });
+    try {
+      const unsharing = page.locator('[data-pin-scope="device"]').click().then(() => page.evaluate(() => pinQueue));
+      await seen;
+      await tab.evaluate(() => requestPins());
+      assert.equal(await tab.evaluate(() => storedDevicePins().some(pin => pin.pendingDevicePin)), true,
+        'the observing tab must preserve the owner tab’s unresolved local intent');
+      assert.deepEqual(await tab.evaluate(() => pinnedSessions().map(pin => pin.scope)), ['shared']);
+      release();
+      await unsharing;
+    } finally { release(); }
+    assert.deepEqual(await page.evaluate(() => pinnedSessions().map(pin => pin.scope)), ['device']);
+    assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, []);
+  });
+
   test('a queued device-only Unpin stays local after another tab removes the pin', async () => {
     const {page} = await board([]);
     const tab = await page.context().newPage();
