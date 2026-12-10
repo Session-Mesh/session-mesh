@@ -92,14 +92,28 @@ let connect fixture =
 
 (* A frame, or [None] at the end of the stream. *)
 let next_frame ?(timeout = 10.) socket =
-  Unix.setsockopt_float socket Unix.SO_RCVTIMEO timeout;
-  match read_exactly socket 5 with
+  let deadline = Unix.gettimeofday () +. timeout in
+  let read length =
+    let bytes = Bytes.create length in
+    let rec fill offset =
+      if offset < length then (
+        let remaining = deadline -. Unix.gettimeofday () in
+        if remaining <= 0. || Unix.select [ socket ] [] [] remaining = ([], [], [])
+        then failwith "observer frame timed out";
+        match Unix.read socket bytes offset (length - offset) with
+        | 0 -> raise Connection_closed
+        | count -> fill (offset + count))
+    in
+    fill 0;
+    bytes
+  in
+  match read 5 with
   | exception (Connection_closed | Unix.Unix_error (Unix.ECONNRESET, _, _)) ->
       (* The host closes an observer with our unread bytes pending: a reset. *)
       None
   | head ->
       let length = Int32.to_int (Bytes.get_int32_be head 1) in
-      Some (Bytes.get head 0, Bytes.to_string (read_exactly socket length))
+      Some (Bytes.get head 0, Bytes.to_string (read length))
 
 let observe_fields ?(replay = "snapshot") name created =
   [
@@ -361,21 +375,31 @@ let exit_is_delivered () =
    overflows; another observer and the session go on. *)
 let overflow_aborts_only_that_observer () =
   with_host (fun fixture ->
+      let chunk_size = 1_048_576 and chunks = 11 in
+      let chunk = open_out_bin (Filename.concat fixture.home "chunk") in
+      output_string chunk (String.make chunk_size 'a');
+      close_out chunk;
       let created =
         create fixture "obs"
-          "while [ ! -f \"$HOME/flood\" ]; do sleep 0.05; done; head -c \
-           24000000 /dev/zero | tr '\\000' a; echo; echo flood-done-$((1+1)); \
-           sleep 30"
+          (Printf.sprintf
+             "while [ ! -f \"$HOME/flood\" ]; do sleep 0.05; done; \
+              i=0; while [ \"$i\" -lt %d ]; do cat \"$HOME/chunk\"; \
+              i=$((i+1)); sleep 0.01; done; echo flood-done-$((1+1)); sleep 30"
+             chunks)
       in
       let slow, _ = observe ~replay:"none" fixture "obs" created in
       Unix.setsockopt_int slow Unix.SO_RCVBUF 4096;
       let fast, _ = observe ~replay:"none" fixture "obs" created in
       touch fixture "flood";
-      (* Keep only a tail of the fast stream: 24 MB flow through it. *)
+      (* Pace the producer so a healthy observer can drain on a slower CI
+         runner while an unread observer still exceeds its 8 MB queue. *)
       let tail = ref "" and total = ref 0 in
-      let deadline = Unix.gettimeofday () +. 60. in
+      let deadline = Unix.gettimeofday () +. 45. in
       while not (contains !tail "flood-done-2") do
-        if Unix.gettimeofday () > deadline then failwith "fast observer starved";
+        if Unix.gettimeofday () > deadline then
+          failwith
+            (Printf.sprintf "fast observer starved after %d bytes (tail %S)"
+               !total !tail);
         match next_frame fast with
         | Some ('D', bytes) ->
             total := !total + String.length bytes;
@@ -386,7 +410,8 @@ let overflow_aborts_only_that_observer () =
                 (min 64 (String.length joined))
         | _ -> failwith "fast observer lost its stream"
       done;
-      expect "the fast observer read the whole flood" (!total >= 24_000_000);
+      expect "the fast observer read the whole flood"
+        (!total >= chunk_size * chunks);
       let slow_total = ref 0 and slow_tail = ref "" in
       let rec drain () =
         match next_frame ~timeout:10. slow with
@@ -406,7 +431,8 @@ let overflow_aborts_only_that_observer () =
       in
       drain ();
       expect "the slow observer was cut, not delivered everything"
-        (!slow_total < 24_000_000 && not (contains !slow_tail "flood-done-2"));
+        (!slow_total < chunk_size * chunks
+        && not (contains !slow_tail "flood-done-2"));
       expect "the session goes on"
         (member "attached" (the_session fixture "obs") = `Int 0);
       Unix.close slow;
