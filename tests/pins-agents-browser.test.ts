@@ -399,6 +399,9 @@ describe('pins of every History agent', {skip}, () => {
 
   test('an authoritative read that omits a pending unshare shows the device pin', async () => {
     const {page} = await board([]);
+    // board() waits for workspace restoration, not the initial fire-and-forget pins read. Settle
+    // that snapshot before mutating the server so an older empty response cannot win afterward.
+    await page.evaluate(() => syncPins());
     const pin = {agent: 'pi', id: 'e52aab9e-0863-47bb-b659-106fe5f74db2', label: 'confirmed device pin'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
     await page.evaluate(() => requestPins());
