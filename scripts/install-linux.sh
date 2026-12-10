@@ -32,20 +32,22 @@ source "$HERE/scripts/install-linux-pair.sh"
 # refused below.
 # MESH_PORT itself, not a variable whose name ends with it (FOO_MESH_PORT).
 NAMES_MESH_PORT='(^|[^A-Za-z0-9_])MESH_PORT'
+INSTALLED_WEB_UNIT=$UNIT
+if ((PAIR_NOW)); then INSTALLED_WEB_UNIT=$FRONT_UNIT; fi
 installed_port() {
   local file line value found=
-  [[ -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] || return 0
-  for file in "$UNIT_DIR/$UNIT" "$UNIT_DIR/$UNIT.d"/*.conf; do
+  [[ -f $UNIT_DIR/$INSTALLED_WEB_UNIT && ! -L $UNIT_DIR/$INSTALLED_WEB_UNIT ]] || return 0
+  for file in "$UNIT_DIR/$INSTALLED_WEB_UNIT" "$UNIT_DIR/$INSTALLED_WEB_UNIT.d"/*.conf; do
     [[ -f $file ]] || continue
     while IFS= read -r line || [[ -n $line ]]; do
       [[ $line =~ ^[[:space:]]*[#\;] ]] && continue
       if [[ $line =~ ^[[:space:]]*EnvironmentFile[[:space:]]*= ]]; then
-        found="envfile"$'\n'"$file"
+        [[ $INSTALLED_WEB_UNIT == "$FRONT_UNIT" ]] || found="envfile"$'\n'"$file"
       elif [[ $found == envfile$'\n'* ]]; then
         continue
       elif [[ $line =~ ^[[:space:]]*Environment[[:space:]]*=[[:space:]]*$ ]]; then
         # In a drop-in, the reset also drops the unit's MESH_PORT: the server's default applies.
-        if [[ $file == "$UNIT_DIR/$UNIT" ]]; then found=; else found="7690"$'\n'"$file"; fi
+        if [[ $file == "$UNIT_DIR/$INSTALLED_WEB_UNIT" ]]; then found=; else found="7690"$'\n'"$file"; fi
       elif [[ $line =~ ^[[:space:]]*Environment=(\"MESH_PORT=([^\"]*)\"|MESH_PORT=([^[:space:]\"]*))[[:space:]]*$ ]]; then
         value="${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
         found="${value:-unreadable}"$'\n'"$file"
@@ -65,7 +67,7 @@ fi
 PORT=${MESH_PORT:-${INSTALLED_PORT:-7690}}
 
 # A drop-in's MESH_PORT overrides the unit the installer writes: another MESH_PORT would not apply.
-if [[ -n $INSTALLED && $INSTALLED_FROM != "$UNIT_DIR/$UNIT" && -n ${MESH_PORT:-} \
+if [[ -n $INSTALLED && $INSTALLED_FROM != "$UNIT_DIR/$INSTALLED_WEB_UNIT" && -n ${MESH_PORT:-} \
       && $MESH_PORT != "$INSTALLED_PORT" ]] && ((UNINSTALL == 0)); then
   refuse "$INSTALLED_FROM sets MESH_PORT and overrides the installed unit: change the port there, or rerun without MESH_PORT"
 fi
@@ -81,6 +83,9 @@ fi
 [[ ! $HERE =~ [[:cntrl:]] ]] || refuse "checkout path contains a control character"
 if [[ -n $MESH_RELEASE_TAG ]]; then INSTALL_COMMAND_HINT=$CURRENT/install.sh; else INSTALL_COMMAND_HINT=$HERE/install.sh; fi
 [[ $PAIR_ACTION != status ]] || pair_status
+if ((UPGRADE && PAIR_NOW && NO_PYTHON)) && [[ $PAIR_ACTION == disable ]]; then
+  no_python_refusal "standalone mode runs server.py"
+fi
 
 # systemd rejects an executable path with a quote, a backslash or a glob character.
 # shellcheck disable=SC1003 # the backslash pattern is meant literally
