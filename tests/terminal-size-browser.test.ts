@@ -176,19 +176,15 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
     // xterm locally. It must not send bytes to the shell or erase the terminal contents: a legitimate live
     // TUI keeps its modes until the person asks for recovery.
     const {page, name} = await terminal();
-    await page.evaluate(() => new Promise<void>(resolve => {
-      active.term.write('MODE-RECOVERY-MARKER\x1b[?1003h\x1b[?1004h', resolve);
-    }));
-    await page.waitForFunction(() => active.term.modes.mouseTrackingMode === 'any' && active.term.modes.sendFocusMode);
-    // X10 (DECSET ?9) is older but still supported by xterm. It replaces the any-event protocol above, so
-    // the recovery must clear it explicitly too.
-    await page.evaluate(() => new Promise<void>(resolve => { active.term.write('\x1b[?9h', resolve); }));
-    await page.waitForFunction(() => active.term.modes.mouseTrackingMode === 'x10' && active.term.modes.sendFocusMode);
-    // Opening a real context menu deliberately moves browser focus away from xterm, so a still enabled
-    // focus-reporting mode emits its normal focus-out report. Start the wire assertion after that user
-    // gesture: the recovery action itself must add no terminal input.
+    // X10 (DECSET ?9) is older but still supported by xterm; it replaces any-event mouse mode.
+    // First open the real menu, which moves focus away from xterm. Then install a local marker and modes;
+    // this avoids the live shell repainting its prompt on focus-out before the preservation assertion.
     await waitAuthoritative(page, name);
     await page.click(`#list .item[data-id="${name}"]`, {button: 'right'});
+    await page.evaluate(() => new Promise<void>(resolve => {
+      active.term.write('MODE-RECOVERY-MARKER\x1b[?1003h\x1b[?1004h\x1b[?9h', resolve);
+    }));
+    await page.waitForFunction(() => active.term.modes.mouseTrackingMode === 'x10' && active.term.modes.sendFocusMode);
     await page.evaluate(() => {
       (window as any).__terminalRecoveryInput = [];
       active.sendRaw = (bytes: Uint8Array) => (window as any).__terminalRecoveryInput.push([...bytes]);
