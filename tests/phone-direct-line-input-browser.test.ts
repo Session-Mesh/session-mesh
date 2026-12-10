@@ -187,7 +187,8 @@ describe('phone direct writing: what the field receives', {skip}, () => {
     await forget(page);
     await page.keyboard.press('Enter');   // submits what the user sees
     assert.deepEqual(await frames(page), ['\r']);
-    await waitForRowContaining(page, '/u: ');
+    await waitForRowContaining(page, '/u: ');  // the failed command is visible
+    await waitForShellLine(page, '$ ');       // wait for bash to finish before sending the next line
     await page.keyboard.type('echo fine');
     await page.keyboard.press('Enter');
     await waitForRow(page, 'fine');
