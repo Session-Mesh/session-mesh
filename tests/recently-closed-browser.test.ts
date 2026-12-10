@@ -11,6 +11,9 @@ import {Batch0Mesh, goto, skip, ui} from './browser-fixtures/batch0-harness.ts';
 
 declare const data: {now?: number; mesh: {id: string; label?: string}[]; external: {agent: {session_id: string}}[]};
 declare function setTab(tab: string): void;
+declare function pollHistory(): void;
+declare let histLoadedAt: number;
+declare let histLoading: Promise<unknown> | null;
 
 const SID = '01900000-0000-0000-0000-000000000123';
 
@@ -86,6 +89,53 @@ describe('recently closed', {skip}, () => {
     await page.waitForFunction(([text]) => document.querySelector('#hlist .hitem')?.textContent?.includes(text!),
       [expected], {timeout: 10000});
     assert.ok((await item.innerText()).includes(expected));
+  });
+
+  test('an unchanged History poll leaves the rendered list in place', async () => {
+    const page = await mesh.page();
+    await mesh.signInContext(page.context());
+    let unchangedNext = false;
+    let unchangedReply: (() => void) | undefined;
+    await page.route('**/api/history*', async route => {
+      if (unchangedNext) {
+        unchangedNext = false;
+        await route.fulfill({json: {gen: 1, names_gen: 'names-1', unchanged: true, names_unchanged: true,
+          indexing: false, skipped: 0, degraded: false}});
+        unchangedReply?.();
+        return;
+      }
+      return route.fulfill({json: {gen: 1, names_gen: 'names-1', full: true, sessions: [{agent: 'codex', id: SID,
+        name: 'Stable history row', cwd: '/tmp', updated: 100, started: 90, n_user: 1, n_assistant: 1,
+        tin: 0, tout: 0, tcr: 0, tcw: 0}], gone: [], indexing: false, skipped: 0, degraded: false,
+        mesh_names: []}});
+    });
+    await goto(page, `${mesh.base}/`);
+    await page.evaluate(() => { setTab('hist'); document.body.classList.add('drawer'); });
+    const row = page.locator('#hlist .hitem').filter({hasText: 'Stable history row'});
+    await row.waitFor();
+    await page.waitForFunction(() => histLoading === null);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => {
+      const list = document.querySelector('#hlist')!;
+      (window as any).__historyListMutations = 0;
+      (window as any).__historyRenderCalls = 0;
+      new MutationObserver(records => {
+        (window as any).__historyListMutations += records.filter(record => record.type === 'childList').length;
+      }).observe(list, {childList: true, subtree: true});
+      const render = (window as any).renderLists;
+      (window as any).renderLists = (...args: unknown[]) => {
+        (window as any).__historyRenderCalls += 1;
+        return render(...args);
+      };
+    });
+    const response = new Promise<void>(resolve => { unchangedReply = resolve; });
+    unchangedNext = true;
+    await page.evaluate(() => { histLoadedAt = 0; pollHistory(); });
+    await response;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(() => (window as any).__historyListMutations), 0);
+    assert.equal(await page.evaluate(() => (window as any).__historyRenderCalls), 0);
+    assert.equal(await row.count(), 1);
   });
 
   test('active session search includes previous mesh labels', async () => {
