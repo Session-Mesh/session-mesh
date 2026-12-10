@@ -43,6 +43,22 @@ function libexecInstall(fx: Fixture): {bundle: string; web: string; pty: string}
   return {bundle, web, pty};
 }
 
+// A pre-native bundle's old unit can still name Python even though this fixture ships no interpreter
+// or server.py. Only its generated service text and bundle layout are needed for migration checks.
+function legacyPythonBundleInstall(fx: Fixture): {bundle: string; web: string; pty: string} {
+  const bundle = bundleTree(path.join(fx.home, '.local/libexec/session-mesh/releases/7907944c-linux-x86_64'), 'legacy');
+  const web = '[Service]\nExecStart=:"' + bundle + '/bin/mesh-python" "' + bundle + '/app/server.py"\nEnvironment="MESH_PORT=7690"\n';
+  const pty = '[Service]\nExecStart=:"' + bundle + '/bin/mesh-ptyhost"\n';
+  fs.mkdirSync(fx.units, {recursive: true});
+  fs.writeFileSync(path.join(fx.units, WEB), web);
+  fs.writeFileSync(path.join(fx.units, PTY), pty);
+  running(fx, PTY);
+  running(fx, WEB);
+  assert.ok(!fs.existsSync(path.join(bundle, 'bin/mesh-python')));
+  assert.ok(!fs.existsSync(path.join(bundle, 'app/server.py')));
+  return {bundle, web, pty};
+}
+
 // Every file of a directory with its content, to show that nothing of it changed.
 function snapshot(dir: string): Record<string, string> {
   const files: Record<string, string> = {};
@@ -63,7 +79,7 @@ describe('./mesh install: an extracted bundle installed in place', () => {
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${root}/bin/mesh-ptyhost"$`, 'm'));
     assert.doesNotMatch(unit(fx, FRONT), /MESH_OPAM_SWITCH/);
     assert.equal(fs.readlinkSync(path.join(fx.home, '.local/bin/mesh-attach')), `${bundle}/bin/mesh-attach`);
-    assert.match(result.stdout, /no Python needed \(mesh-web\)/);
+    assert.match(result.stdout, /ok: curl \(mesh-web is native\)/);
     assert.doesNotMatch(result.calls, /^python3 /m, 'no Python of the machine is used');
     assert.ok(!fs.existsSync(fx.share), 'no release layout is created');
     const again = launch(fx, bundle);
@@ -114,6 +130,43 @@ describe('./mesh install: an extracted bundle installed in place', () => {
 });
 
 describe('an account whose services run another extracted bundle (~/.local/libexec/session-mesh)', () => {
+  test('a historical Python bundle is recognized, refused by default, and safely switched to native mesh-web', () => {
+    const fx = fixture();
+    const before = legacyPythonBundleInstall(fx);
+    const files = snapshot(before.bundle);
+    publish(fx, 'v1.0.0');
+    const refused = run(fx, downloaded(fx, 'v1.0.0'));
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.stderr, new RegExp(`services run the bundle in ${escape(before.bundle)}; they were left as they are.*rerun with --switch-from-bundle`));
+    assert.equal(unit(fx, WEB), before.web);
+    assert.equal(unit(fx, PTY), before.pty);
+    assert.deepEqual(changes(refused.calls), []);
+    assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
+    assert.deepEqual(snapshot(before.bundle), files);
+
+    const moved = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'enable']);
+    assert.equal(moved.status, 0, moved.output);
+    assert.ok(unit(fx, FRONT).includes(`${fx.share}/current/bin/mesh-web`));
+    assert.ok(unit(fx, FRONT).includes(`${fx.share}/current/app/static`));
+    assert.ok(unit(fx, PTY).includes(`${fx.share}/current/bin/mesh-ptyhost`));
+    assert.ok(!changes(moved.calls).some((line) => line.includes(PTY)), 'the running PTY host is not restarted');
+    assert.deepEqual(snapshot(before.bundle), files, 'the old bundle is preserved without Python runtime files');
+  });
+
+  test('a failed switch from a historical Python bundle restores its old service definitions', () => {
+    const fx = fixture();
+    const before = legacyPythonBundleInstall(fx);
+    const files = snapshot(before.bundle);
+    publish(fx, 'v1.0.0');
+    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'enable'], {FAKE_BAD_TAG: 'v1.0.0'});
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.stderr, /v1.0.0 was not kept:.*runs again/);
+    assert.equal(unit(fx, WEB), before.web);
+    assert.equal(unit(fx, PTY), before.pty);
+    assert.deepEqual(snapshot(before.bundle), files);
+    assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
+  });
+
   test('a release install leaves the services as they are and names --switch-from-bundle', () => {
     const fx = fixture();
     const before = libexecInstall(fx);
@@ -183,7 +236,7 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const bundle = extracted(fx, 'mesh-linux-x86_64');
     const result = launch(fx, bundle, ['--switch-from-bundle', '--pair', 'enable'], {FAKE_BAD_ROOT: bundle});
     assert.equal(result.status, 1, result.output);
-    assert.match(result.stderr, new RegExp(`${escape(bundle)} did not answer .* neither does the installation it replaced \\(session-mesh-web\\.service as it was\\) after going back`));
+    assert.match(result.stderr, new RegExp(`${escape(bundle)} did not answer .* and .+ runs again`));
     assert.equal(unit(fx, FRONT), before.web);
     assert.equal(unit(fx, PTY), before.pty);
     assert.deepEqual(changes(result.calls), [
