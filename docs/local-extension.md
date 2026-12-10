@@ -28,9 +28,8 @@ and what the extension does against a client that misbehaves, are in
 ## Enabling it
 
 The extension is off unless the web server's environment holds `MESH_LOCAL_EXTENSION=1` (any other
-value, or none, leaves it off). Only `mesh-web` serves it, so it needs
-[pair mode](operations.md#pair-mode-mesh-web-in-front-of-serverpy); `server.py` alone ignores the
-variable. Turning it on and off is described in
+value, or none, leaves it off). The current native `mesh-web` serves it; an older Python
+standalone install must migrate first. Turning it on and off is described in
 [operations.md](operations.md#the-local-session-extension).
 
 ## Transport
