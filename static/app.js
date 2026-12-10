@@ -6788,10 +6788,12 @@ function validateInventorySnapshot(next) {
     if (typeof session.created === "number" && Number.isFinite(session.created))
       sessions.push({name: session.name, created: session.created});
   }
-  // Local pending snapshots are skeletons, even for adapters that omit the optional coverage
-  // metadata. Third-party metadata-free responses retain the documented complete-list default.
-  const localPendingSkeleton = metadata === undefined && meshContext?.transport === localTransport && Progress.pending(next);
-  if (localPendingSkeleton) return {next, identities: null};
+  // A local pending skeleton or silent host cannot authoritatively retire identities, even if a
+  // response carries complete coverage metadata. Third-party metadata-free responses retain the
+  // documented complete-list default.
+  const localUnobservedListing = meshContext?.transport === localTransport &&
+    (Progress.pending(next) || Progress.hostSilent(next));
+  if (localUnobservedListing) return {next, identities: null};
   const previous = data.mesh.filter(session => session?.kind === "mesh" && typeof session.name === "string"
     && typeof session.created === "number" && Number.isFinite(session.created));
   // A scoped omission removes the row from data.mesh while an open pane keeps its incarnation.
@@ -7010,8 +7012,11 @@ function syncPanesWithListing(observedInventory) {
     // Retained input of a session or incarnation that is gone settles from the listing.
     if (observedInventory && p.inputAcks?.size) p.scheduleRetainedInputResolution();
     const connectionIdentity = p.conn && JSON.stringify([p.conn.name, p.conn.created]);
-    if (connectionIdentity && revoked.has(connectionIdentity)) { p.clear(); continue; }
-    if (connectionIdentity && ended.has(connectionIdentity)) { p.clear(); continue; }
+    const listedReplacement = p.conn && p.id && find(p.id);
+    const replacedIncarnation = listedReplacement?.kind === "mesh" && listedReplacement.name === p.conn.name &&
+      listedReplacement.created !== p.conn.created;
+    if (connectionIdentity && revoked.has(connectionIdentity) && !replacedIncarnation) { p.clear(); continue; }
+    if (connectionIdentity && ended.has(connectionIdentity) && !replacedIncarnation) { p.clear(); continue; }
     if (p.back && data.moved?.[p.back]) p.back = data.moved[p.back];   // adopted: back to its new id
     if (!p.id || isAdjacentPane(p.id)) { p.header(); continue; }
     const moved = data.moved?.[p.id];

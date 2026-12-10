@@ -28,7 +28,7 @@ function browserHandle(created: unknown = 1, legacy = false) {
     send(value: unknown) { this.sent.push(value); }
     close() { this.readyState = 3; this.onclose?.(); }
   }
-  const context = vm.createContext({WebSocket: Socket, Uint8Array, TextEncoder,
+  const context = vm.createContext({outputOnlyTerminal: () => false, WebSocket: Socket, Uint8Array, TextEncoder,
     t(key: string) {assert.equal(key, 'dictation.inline.invalidIncarnation'); return 'invalid terminal incarnation';},
     requireLocalMesh() {}, location: {protocol: 'https:', host: 'example.test'}, enc: new TextEncoder()});
   vm.runInContext(fs.readFileSync('static/pane-actions.js', 'utf8'), context);
@@ -220,7 +220,7 @@ test('null and omitted inventory incarnations support ordinary lease I/O without
   for (const omitted of [false, true]) {
     const f = browserHandle(null, omitted);
     const session = {name: 'alpha', ...(omitted ? {} : {created: null})};
-    const context = vm.createContext({requireLocalMesh() {}, find: () => session, humanInputScopes: new Map(),
+    const context = vm.createContext({outputOnlyTerminal: () => false, requireLocalMesh() {}, find: () => session, humanInputScopes: new Map(),
       listedInputVersion: () => 0, MeshPaneActions: {createHumanInputScope, createHumanInputLease, humanInputClientId}, inputLeaseTab: 'tab'});
     vm.runInContext(`class Pane {${source.slice(source.indexOf('  inputLeaseFor(name) {'), source.indexOf('  // Tell the pty this pane'))}}; globalThis.pane = new Pane();`, context);
     const pane = context.pane;

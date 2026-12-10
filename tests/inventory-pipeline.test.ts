@@ -287,6 +287,25 @@ describe('inventory pipeline', () => {
     context.inventoryPoller.stop();
   });
 
+  test('a locally unavailable listing does not retire identities or clear attached panes', async () => {
+    const context = page(page => page.loadLocalInventory);
+    let value = snapshot(46);
+    context.requestLocal = async () => ({status: 200, ok: true, json: async () => value});
+    await context.startInventory(context.meshContext);
+    const oldTarget = capture(context, 46);
+    assert.ok(oldTarget && context.paneTargets.valid(oldTarget));
+    let cleared = 0;
+    context.panes = [{id: 't1', conn: {name: 'shell', created: 46}, clear: () => {cleared++;}, header: () => {}}];
+
+    value = {...snapshot(47), mesh: [], management: {state: 'unavailable'},
+      transport_session_listing: {version: 1, coverage: {kind: 'complete'}}};
+    await context.refresh();
+
+    assert.equal(context.paneTargets.valid(oldTarget), true, 'an unavailable local inventory is not an authoritative omission');
+    assert.equal(cleared, 0, 'an unavailable local inventory cannot close an attached pane');
+    context.inventoryPoller.stop();
+  });
+
   test('requests to open a pane wait until the saved panes are restored', async () => {
     const started = Date.now() / 1000;   // the server's clock is the page's here
     const opens = [{seq: 1, at: started - 5}, {seq: 2, at: started + 5}];   // made before and after the page started
