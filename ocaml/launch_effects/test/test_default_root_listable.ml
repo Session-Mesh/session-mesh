@@ -78,37 +78,65 @@ let () =
     let dangling = listable "claude" claude in
     Unix.unlink transcript_link;
     check "claude, a dangling link" true dangling);
-  (* a transcript whose full path is past PATH_MAX (4096 with its NUL on Linux) is listed but cannot be inspected *)
+  (* Find the filesystem's path-length boundary instead of assuming Linux PATH_MAX:
+     the transcript path is rejected, while the root and its leaf remain usable. *)
   let name = "11111111-2222-3333-4444-555555555555.jsonl" in
   let below_root = "projects/proj" in
   let created = ref [] in
+  let transcript_created = ref false in
+  let leaf_for_cleanup = ref None in
+  let probe_name = String.make (String.length (Filename.concat below_root name)) 'x' in
+  if String.length probe_name > 255 then failwith "path probe exceeds NAME_MAX";
   let mkdir_tracked p =
     mkdir p;
     created := p :: !created
   in
+  let too_long path =
+    try
+      ignore (Unix.stat path);
+      failwith "expected a missing path while probing PATH_MAX"
+    with
+    | Unix.Unix_error (Unix.ENOENT, _, _) -> false
+    | Unix.Unix_error (Unix.ENAMETOOLONG, _, _) -> true
+  in
   let rec deepen root =
-    let total = String.length (String.concat "/" [ root; below_root; name ]) in
-    if total > 4100 then root
+    (* Probe one missing component below an existing directory. Its length
+       matches the transcript suffix, but stays below NAME_MAX. *)
+    if too_long (Filename.concat root probe_name) then root
     else (
-      let root = Filename.concat root (String.make (max 1 (min 200 (4100 - total))) 'r') in
+      let root = Filename.concat root (String.make 16 'r') in
       mkdir_tracked root;
       deepen root)
   in
-  mkdir_tracked (Filename.concat base "long");
-  let long_root = deepen (Filename.concat base "long") in
-  let leaf = Filename.concat long_root below_root in
-  mkdir_tracked (Filename.concat long_root "projects");
-  mkdir_tracked leaf;
-  check "claude, a long root" true (listable "claude" long_root);
-  (* the transcript is created and removed from its folder: its full path cannot be used *)
-  let in_leaf f =
-    let cwd = Sys.getcwd () in
-    Unix.chdir leaf;
-    Fun.protect ~finally:(fun () -> Unix.chdir cwd) f
-  in
-  in_leaf (fun () -> Unix.close (Unix.openfile name [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600));
-  let past_path_max = listable "claude" long_root in
-  in_leaf (fun () -> Unix.unlink name);
-  List.iter Unix.rmdir !created;
-  check "claude, a transcript past PATH_MAX" false past_path_max;
+  Fun.protect
+    ~finally:(fun () ->
+      Fun.protect
+        ~finally:(fun () -> List.iter Unix.rmdir !created)
+        (fun () ->
+          match (!transcript_created, !leaf_for_cleanup) with
+          | true, Some leaf ->
+              let cwd = Sys.getcwd () in
+              Unix.chdir leaf;
+              Fun.protect ~finally:(fun () -> Unix.chdir cwd) (fun () -> Unix.unlink name)
+          | _ -> ()))
+    (fun () ->
+      mkdir_tracked (Filename.concat base "long");
+      let long_root = deepen (Filename.concat base "long") in
+      let leaf = Filename.concat (Filename.concat long_root "projects") "proj" in
+      leaf_for_cleanup := Some leaf;
+      mkdir_tracked (Filename.concat long_root "projects");
+      mkdir_tracked leaf;
+      check "claude, a long root" true (listable "claude" long_root);
+      (* Create and remove the transcript from its folder: its full path cannot be used. *)
+      let in_leaf f =
+        let cwd = Sys.getcwd () in
+        Unix.chdir leaf;
+        Fun.protect ~finally:(fun () -> Unix.chdir cwd) f
+      in
+      in_leaf (fun () ->
+          let fd = Unix.openfile name [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600 in
+          transcript_created := true;
+          Unix.close fd);
+      let past_path_max = listable "claude" long_root in
+      check "claude, a transcript past PATH_MAX" false past_path_max);
   print_endline "default_root_listable: ok"
