@@ -131,6 +131,23 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     });
   }
 
+  test('a malformed unused manager XDG runtime does not block the selected Mesh runtime', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const managerRuntime = path.join(fx.root, 'manager-runtime');
+    const socket = path.join(managerRuntime, 'session-mesh', 'web-7690.sock');
+    const first = run(fx, downloaded(fx, 'v1.0.0'), [], {
+      MESH_RUNTIME_DIR: path.join(fx.root, 'shell-runtime'),
+      FAKE_MANAGER_RUNTIME: managerRuntime,
+      FAKE_MANAGER_XDG: path.join(fx.root, 'unused-xdg'),
+      FAKE_MANAGER_QUOTED: 'XDG_RUNTIME_DIR',
+      FAKE_MANAGER_QUOTED_VALUE: "$'invalid\\q'",
+      FAKE_EXPECT_SOCKET: socket,
+    });
+    assert.equal(first.status, 0, first.output);
+    assert.ok(first.calls.includes(`--unix-socket ${socket} http://localhost/`), first.calls);
+  });
+
   test('quoted manager runtime escapes stay literal and decode backslashes and apostrophes', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0');
