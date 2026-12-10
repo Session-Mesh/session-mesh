@@ -117,8 +117,9 @@ It enables and starts them, and links `mesh-open`, `mesh-attach`, `mesh-rename` 
 The installer preserves a user-provided `mesh-open` or `mesh-logout-all` in `~/.local/bin` and prints the path to the
 release executable.
 On macOS it writes two launchd jobs instead ([macOS](operations.md#macos)). The agent web job runs
-`mesh-web` in pair mode, while boot-time daemons run `server.py` in standalone mode; Python commands
-are not part of the bundle. `mesh-open`, `mesh-attach`, `mesh-rename` and `mesh-logout-all` are native
+`mesh-web` in pair mode. A boot-time daemon installed from a Python-free bundle runs `mesh-web`
+directly as its web job; older and source installs may run `server.py`. Python commands
+are not part of the Python-free bundle. `mesh-open`, `mesh-attach`, `mesh-rename` and `mesh-logout-all` are native
 programs of the release. Your configuration and data stay in
 `~/.config/session-mesh` and `~/.cache/session-mesh`, never inside a release directory.
 
