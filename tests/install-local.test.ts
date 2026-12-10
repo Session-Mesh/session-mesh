@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // install.sh on a machine without Tailscale. The real installer runs
-// in an owned temporary HOME, with fake systemctl, curl, loginctl, python3 and sudo on a closed PATH:
+// in an owned temporary HOME, with fake systemctl, curl, loginctl and sudo on a closed PATH:
 // nothing reaches the real service manager, network or account.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -17,12 +17,16 @@ const SOURCE = process.env.MESH_INSTALL_SOURCE || path.resolve(import.meta.dirna
 const REAL_TOOLS = ['dirname', 'readlink', 'mkdir', 'rm', 'seq', 'sleep', 'grep', 'cat', 'ln', 'mktemp'];
 const FAKES: Record<string, string> = {
   systemctl: `if [[ $* == "--user show "* ]]; then
-  printf '%s\\n' LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no; exit 0; fi`,
+  name=$3; file="$HOME/.config/systemd/user/$3"
+  if [[ -f $file ]]; then
+    printf '%s\\n' LoadState=loaded ActiveState=active SubState=running "FragmentPath=$file" DropInPaths= NeedDaemonReload=no
+  else
+    printf '%s\\n' LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no
+  fi; exit 0; fi`,
   // A probe of the PTY socket answers like curl: 7 when nothing accepts the connection.
   curl: '[[ $* == *--unix-socket*web-*.sock* ]] && { [[ -z ${FAKE_BACKEND_DOWN:-} ]] && exit 0 || exit 7; }; [[ $* == *--unix-socket* ]] && exit "${FAKE_UNIX_CURL:-7}"; exit 0',
   loginctl: 'printf "Linger=yes\\n"',
-  python3: `[[ $1 == -c && $2 == "import sys;"* ]] && { echo "\${FAKE_PYTHON_VERSION:-3.12}"; exit 0; }
-[[ $1 == -c && ( $2 == "import aiohttp" || $2 == "import cryptography" ) ]] || exit 97`,
+  'mesh-web': 'exit 97',
   sudo: 'exit 0',
   // The native PTY host the unit runs; the installer never executes it.
   'mesh-ptyhost': 'exit 97',
@@ -79,12 +83,13 @@ const unit = (fx: Fixture, name: string) => fs.readFileSync(path.join(fx.home, '
 describe('install.sh: local install without Tailscale', () => {
   for (const {character, explicit} of ['"', "'", '\\', '*', '?', '[']
     .flatMap(character => [false, true].map(explicit => ({character, explicit})))) {
-    test(`incompatible mesh-web path ${JSON.stringify(character)} ${explicit ? 'refuses explicit pair' : 'falls back for automatic pair'}`, () => {
+    test(`incompatible mesh-web path ${JSON.stringify(character)} refuses ${explicit ? 'explicit' : 'automatic'} pair install`, () => {
       const fx = fixture();
       const badDir = path.join(fx.root, `front${character}path`);
       fs.mkdirSync(badDir);
       const front = path.join(badDir, 'mesh-web');
       writeExecutable(front, 'exit 97');
+      fs.rmSync(path.join(fx.fakes, 'mesh-web'));
       fs.symlinkSync(front, path.join(fx.fakes, 'mesh-web'));
       const run = install(fx, explicit ? ['--pair', 'enable'] : []);
       const units = path.join(fx.home, '.config/systemd/user');
@@ -94,11 +99,12 @@ describe('install.sh: local install without Tailscale', () => {
         assert.ok(!fs.existsSync(path.join(units, 'session-mesh.service')));
         assert.doesNotMatch(run.calls, /^systemctl --user (?:enable|start|daemon-reload)\b/m);
       } else {
-        assert.equal(run.status, 0, run.stdout + run.stderr);
-        assert.match(run.stderr + run.stdout, /mesh-web executable path contains unsupported quote\/backslash\/glob.*this first install runs standalone mode/);
-        assert.ok(fs.existsSync(path.join(units, 'session-mesh.service')));
+        assert.equal(run.status, 1, run.stdout + run.stderr);
+        assert.match(run.stderr, /mesh-web executable path contains unsupported quote\/backslash\/glob.*no Python server.*pair mode/);
+        assert.ok(!fs.existsSync(path.join(units, 'session-mesh.service')));
         assert.ok(!fs.existsSync(path.join(units, 'session-mesh-web.service')));
         assert.ok(!fs.existsSync(path.join(units, 'session-mesh-backend.service')));
+        assert.doesNotMatch(run.calls, /^systemctl --user (?:enable|start|daemon-reload)\b/m);
       }
     });
   }
@@ -135,6 +141,7 @@ exit 0`;
       fs.mkdirSync(badDir);
       const front = path.join(badDir, 'mesh-web');
       writeExecutable(front, 'exit 97');
+      fs.rmSync(path.join(fx.fakes, 'mesh-web'));
       fs.symlinkSync(front, path.join(fx.fakes, 'mesh-web'));
       const run = install(fx);
       assert.equal(run.status, 1, run.stdout + run.stderr);
@@ -150,7 +157,7 @@ exit 0`;
     });
   }
 
-  test('incompatible mesh-web path keeps an existing standalone install', () => {
+  test('an incompatible mesh-web path refuses an existing standalone install without changing it', () => {
     const fx = fixture();
     const units = path.join(fx.home, '.config/systemd/user');
     fs.mkdirSync(units, {recursive: true});
@@ -159,13 +166,16 @@ exit 0`;
     fs.mkdirSync(badDir);
     const front = path.join(badDir, 'mesh-web');
     writeExecutable(front, 'exit 97');
+    fs.rmSync(path.join(fx.fakes, 'mesh-web'));
     fs.symlinkSync(front, path.join(fx.fakes, 'mesh-web'));
+    const before = fs.readFileSync(path.join(units, 'session-mesh.service'), 'utf8');
     const rerun = install(fx);
-    assert.equal(rerun.status, 0, rerun.stderr + rerun.stdout);
-    assert.match(rerun.stderr + rerun.stdout, /this install keeps standalone mode/);
-    assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_PORT=7711"$/m);
+    assert.equal(rerun.status, 1, rerun.stderr + rerun.stdout);
+    assert.match(rerun.stderr, /mesh-web executable path contains unsupported quote\/backslash\/glob/);
+    assert.equal(fs.readFileSync(path.join(units, 'session-mesh.service'), 'utf8'), before);
     assert.ok(!fs.existsSync(path.join(units, 'session-mesh-web.service')));
     assert.ok(!fs.existsSync(path.join(units, 'session-mesh-backend.service')));
+    assert.doesNotMatch(rerun.calls, changes);
   });
 
   test('a compatible mesh-web path installs the web-only automatic pair', () => {
@@ -186,46 +196,42 @@ exit 0`;
     assert.equal(run.status, 0, run.stderr + run.stdout);
     assert.match(run.stdout, /running on 127\.0\.0\.1:7690/);
     assert.match(run.stdout, /URL {6}: http:\/\/127\.0\.0\.1:7690/);
+    assert.match(unit(fx, 'session-mesh-web.service'), new RegExp(`^ExecStart=:\"${re(path.join(fx.fakes, 'mesh-web'))}\"`, 'm'));
+    assert.ok(!fs.existsSync(path.join(fx.home, '.config/systemd/user/session-mesh.service')));
     assert.match(unit(fx, 'session-mesh-pty.service'), new RegExp(`^ExecStart=:"${re(path.join(fx.fakes, 'mesh-ptyhost'))}"$`, 'm'));
     assert.doesNotMatch(run.calls, /^(tailscale|sudo) /m);
     assert.match(run.calls, /^systemctl --user start session-mesh-pty\.service$/m);
   });
 
-  test('the web unit runs the interpreter the installer checked (MESH_PYTHON); the PTY unit needs none', () => {
-    const fx = fixture();
-    const venv = path.join(fx.root, 'venv', 'bin');
-    fs.mkdirSync(venv, {recursive: true});
-    writeExecutable(path.join(venv, 'python'), FAKES.python3);
-    const run = install(fx, [], {MESH_PYTHON: path.join(venv, 'python')});
+  test('source install runs native mesh-web without invoking Python', () => {
+    const fx = fixture('checkout', {...FAKES, python3: 'exit 97'});
+    const run = install(fx);
     assert.equal(run.status, 0, run.stderr);
-    assert.match(run.calls, new RegExp(`^python -c import aiohttp$`, 'm'));
-    assert.match(unit(fx, 'session-mesh.service'), new RegExp(`^ExecStart=:"${re(venv)}/python" `, 'm'));
-    assert.doesNotMatch(unit(fx, 'session-mesh-pty.service'), /python/);
+    assert.match(unit(fx, 'session-mesh-web.service'), /mesh-web/);
+    assert.doesNotMatch(run.calls, /^python3 /m);
   });
 
-  test('the web unit receives MESH_OPAM_SWITCH so the server finds mesh-board-mcp', () => {
+  test('the native web unit receives MESH_OPAM_SWITCH so it can find mesh-board-mcp', () => {
     const fx = fixture();
     const run = install(fx, [], {MESH_OPAM_SWITCH: '/opt/my switch'});
     assert.equal(run.status, 0, run.stderr);
-    assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_OPAM_SWITCH=\/opt\/my switch"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_OPAM_SWITCH=\/opt\/my switch"$/m);
   });
 
-  test('without MESH_OPAM_SWITCH, the current opam switch is recorded', () => {
+  test('without MESH_OPAM_SWITCH, the current opam switch is recorded in the native web unit', () => {
     const fx = fixture('checkout', {...FAKES, opam: '[[ $* == "switch show" ]] && echo session-mesh'});
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr);
-    assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_OPAM_SWITCH=session-mesh"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_OPAM_SWITCH=session-mesh"$/m);
   });
 
-  test('missing dependencies name the packages for Debian, Ubuntu, Fedora and Arch, in English, before any change', () => {
-    const fakes = {...FAKES, python3: '[[ $2 == "import sys;"* ]] && echo 3.12; [[ $2 == "import aiohttp" ]] && exit 1; exit 0'};
+  test('a missing curl is named before any change', () => {
+    const fakes = {...FAKES};
     delete (fakes as Record<string, string>).curl;
     const fx = fixture('checkout', fakes);
     const run = install(fx);
     assert.equal(run.status, 1);
-    assert.match(run.stdout, /missing: aiohttp curl/);
-    for (const hint of [/Debian, Ubuntu: sudo apt install python3 python3-aiohttp curl/, /Fedora: +sudo dnf install python3 python3-aiohttp curl/,
-      /Arch: +sudo pacman -S python python-aiohttp curl/, /pip install -r requirements\.txt/]) assert.match(run.stdout, hint);
+    assert.match(run.stderr, /missing: curl/);
     assert.ok(!fs.existsSync(path.join(fx.home, '.config')));
     assert.doesNotMatch(run.calls, /^(sudo|systemctl --user (daemon-reload|enable|start|restart))/m);
   });
@@ -494,13 +500,12 @@ describe('install.sh: environment checks', () => {
     assert.match(run.stderr, /needs a systemd user session/);
   });
 
-  test('Python older than 3.10 is refused before any change', () => {
-    const fx = fixture();
-    const run = install(fx, [], {FAKE_PYTHON_VERSION: '3.9'});
-    assert.equal(run.status, 1);
-    assert.match(run.stderr, /needs Python 3\.10 or newer; \S+python3 is Python 3\.9/);
-    assert.ok(!fs.existsSync(path.join(fx.home, '.config')));
-    assert.doesNotMatch(run.calls, changes);
+  test('Python is not required for a source install', () => {
+    const fx = fixture('checkout', {...FAKES, python3: 'exit 97'});
+    const run = install(fx);
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    assert.match(unit(fx, 'session-mesh-web.service'), /mesh-web/);
+    assert.doesNotMatch(run.calls, /^python3 /m);
   });
 
   test('the health check bypasses any proxy of the environment', () => {
@@ -514,8 +519,8 @@ describe('install.sh: environment checks', () => {
 
 describe('install.sh: rerunning keeps the installed port', () => {
   function installedWith(fx: Fixture, port: string): void {
-    fs.mkdirSync(path.join(fx.home, '.config/systemd/user'), {recursive: true});
-    fs.writeFileSync(path.join(fx.home, '.config/systemd/user/session-mesh.service'), `[Service]\nEnvironment="MESH_PORT=${port}"\n`);
+    const first = install(fx, [], {MESH_PORT: port});
+    assert.equal(first.status, 0, first.stderr + first.stdout);
   }
 
   test('without MESH_PORT, the port of the installed unit is kept', () => {
@@ -524,7 +529,7 @@ describe('install.sh: rerunning keeps the installed port', () => {
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /Keeping the installed port 7700 \(set MESH_PORT to change it\)/);
-    assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_PORT=7700"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_PORT=7700"$/m);
     assert.match(run.calls, /^curl --noproxy \* -fs -o \/dev\/null http:\/\/127\.0\.0\.1:7700\/login$/m);
   });
 
@@ -534,86 +539,103 @@ describe('install.sh: rerunning keeps the installed port', () => {
     const run = install(fx, [], {MESH_PORT: '7701'});
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /the port changes from 7700 to 7701/);
-    assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_PORT=7701"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_PORT=7701"$/m);
   });
 
   // A port edited by hand: unquoted, or in a drop-in written by `systemctl --user edit`.
   function editedWith(fx: Fixture, file: string, text: string): void {
     const target = path.join(fx.home, '.config/systemd/user', file);
     fs.mkdirSync(path.dirname(target), {recursive: true});
-    fs.writeFileSync(target, text);
+    if (file === 'session-mesh-web.service') {
+      if (!fs.existsSync(target)) installedWith(fx, '7690');
+      const env = text.split('\n').filter((line) => /^Environment(?:=|File=)/.test(line)).join('\n');
+      let current = fs.readFileSync(target, 'utf8').replace(/^Environment=.*\n/gm, '');
+      current = current.replace('[Service]\n', `[Service]\n${env}\n`);
+      fs.writeFileSync(target, current);
+    } else {
+      fs.writeFileSync(target, text);
+    }
   }
 
   test('an unquoted hand-edited port is kept, not replaced by 7690', () => {
     const fx = fixture();
-    editedWith(fx, 'session-mesh.service', '[Service]\nEnvironment=MESH_PORT=7702\n');
+    editedWith(fx, 'session-mesh-web.service', '[Service]\nEnvironment=MESH_PORT=7702\n');
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /Keeping the installed port 7702/);
-    assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_PORT=7702"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_PORT=7702"$/m);
   });
 
-  test('the port of a drop-in is kept, and another MESH_PORT is refused before any change', () => {
+  test('a port drop-in on the native web unit is refused without changing it', () => {
     const fx = fixture();
     installedWith(fx, '7700');
-    editedWith(fx, 'session-mesh.service.d/override.conf', '[Service]\nEnvironment="MESH_PORT=7703"\n');
+    editedWith(fx, 'session-mesh-web.service.d/override.conf', '[Service]\nEnvironment="MESH_PORT=7703"\n');
+    const before = unit(fx, 'session-mesh-web.service');
     const kept = install(fx);
-    assert.equal(kept.status, 0, kept.stderr);
-    assert.match(kept.stdout, /Keeping the installed port 7703/);
+    assert.equal(kept.status, 1, kept.stderr);
+    assert.match(kept.stderr, /session-mesh-web\.service is not the unit this installer writes/);
+    assert.equal(unit(fx, 'session-mesh-web.service'), before);
     const refused = install(fx, [], {MESH_PORT: '7704'});
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /override\.conf sets MESH_PORT and overrides the installed unit/);
+    assert.equal(unit(fx, 'session-mesh-web.service'), before);
   });
 
   test('a MESH_PORT line the installer cannot read is refused, not replaced by 7690', () => {
     const fx = fixture();
-    editedWith(fx, 'session-mesh.service', '[Service]\nEnvironment="MESH_HOST=127.0.0.1" "MESH_PORT=7705"\n');
+    editedWith(fx, 'session-mesh-web.service', '[Service]\nEnvironment="MESH_HOST=127.0.0.1" "MESH_PORT=7705"\n');
     const run = install(fx);
     assert.equal(run.status, 1);
     assert.match(run.stderr, /sets MESH_PORT to unreadable.*set MESH_PORT to the port to use/);
-    assert.match(unit(fx, 'session-mesh.service'), /"MESH_PORT=7705"/);
+    assert.match(unit(fx, 'session-mesh-web.service'), /"MESH_PORT=7705"/);
   });
 
   test('a variable whose name ends with MESH_PORT is not read as the port', () => {
     const fx = fixture();
-    editedWith(fx, 'session-mesh.service', '[Service]\nEnvironment=FOO_MESH_PORT=7707\n');
+    editedWith(fx, 'session-mesh-web.service', '[Service]\nEnvironment=FOO_MESH_PORT=7707\n');
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr);
     assert.doesNotMatch(run.stderr, /unreadable/);
-    assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_PORT=7690"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_PORT=7690"$/m);
   });
 
   // systemd: an empty `Environment=` drops every earlier assignment, the unit's included.
-  test('a drop-in that resets Environment= leaves the default port, and another MESH_PORT is refused', () => {
+  test('an environment-reset drop-in on the native web unit is refused before changes', () => {
     const fx = fixture();
     installedWith(fx, '7700');
-    editedWith(fx, 'session-mesh.service.d/override.conf', '[Service]\nEnvironment=\n');
+    editedWith(fx, 'session-mesh-web.service.d/override.conf', '[Service]\nEnvironment=\n');
+    const before = unit(fx, 'session-mesh-web.service');
     const kept = install(fx);
-    assert.equal(kept.status, 0, kept.stderr);
-    assert.match(kept.stdout, /Keeping the installed port 7690/);
+    assert.equal(kept.status, 1, kept.stderr);
+    assert.match(kept.stderr, /session-mesh-web\.service is not the unit this installer writes/);
+    assert.equal(unit(fx, 'session-mesh-web.service'), before);
     const refused = install(fx, [], {MESH_PORT: '7706'});
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /override\.conf sets MESH_PORT and overrides the installed unit/);
   });
 
-  test('a reset followed by a port in the same drop-in keeps that port', () => {
+  test('a reset followed by a port in the native web-unit drop-in is refused', () => {
     const fx = fixture();
     installedWith(fx, '7700');
-    editedWith(fx, 'session-mesh.service.d/override.conf', '[Service]\nEnvironment=\nEnvironment="MESH_PORT=7707"\n');
+    editedWith(fx, 'session-mesh-web.service.d/override.conf', '[Service]\nEnvironment=\nEnvironment="MESH_PORT=7707"\n');
+    const before = unit(fx, 'session-mesh-web.service');
     const run = install(fx);
-    assert.equal(run.status, 0, run.stderr);
-    assert.match(run.stdout, /Keeping the installed port 7707/);
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /session-mesh-web\.service is not the unit this installer writes/);
+    assert.equal(unit(fx, 'session-mesh-web.service'), before);
   });
 
-  test('an EnvironmentFile= line is refused: the installer cannot read the port it may set', () => {
+  test('an EnvironmentFile= drop-in on the native web unit is refused before changes', () => {
     const fx = fixture();
     installedWith(fx, '7700');
-    editedWith(fx, 'session-mesh.service.d/env.conf', '[Service]\nEnvironmentFile=%h/.config/mesh.env\n');
+    editedWith(fx, 'session-mesh-web.service.d/env.conf', '[Service]\nEnvironmentFile=%h/.config/mesh.env\n');
+    const before = unit(fx, 'session-mesh-web.service');
     for (const env of [{}, {MESH_PORT: '7700'}]) {
       const run = install(fx, [], env);
       assert.equal(run.status, 1, run.output);
-      assert.match(run.stderr, /env\.conf uses EnvironmentFile=, which the installer does not read/);
-      assert.match(unit(fx, 'session-mesh.service'), /^Environment="MESH_PORT=7700"$/m);
+      assert.match(run.stderr, /session-mesh-web\.service is not the unit this installer writes/);
+      assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_PORT=7700"$/m);
+      assert.equal(unit(fx, 'session-mesh-web.service'), before);
     }
   });
 });
