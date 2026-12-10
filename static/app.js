@@ -6788,6 +6788,10 @@ function validateInventorySnapshot(next) {
     if (typeof session.created === "number" && Number.isFinite(session.created))
       sessions.push({name: session.name, created: session.created});
   }
+  // Local pending snapshots are skeletons, even for adapters that omit the optional coverage
+  // metadata. Third-party metadata-free responses retain the documented complete-list default.
+  const localPendingSkeleton = metadata === undefined && meshContext?.transport === localTransport && Progress.pending(next);
+  if (localPendingSkeleton) return {next, identities: null};
   const previous = data.mesh.filter(session => session?.kind === "mesh" && typeof session.name === "string"
     && typeof session.created === "number" && Number.isFinite(session.created));
   // A scoped omission removes the row from data.mesh while an open pane keeps its incarnation.
