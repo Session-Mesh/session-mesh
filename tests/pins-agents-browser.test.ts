@@ -26,7 +26,7 @@ declare function setPinScope(agent: string, id: string, scope: string): Promise<
 declare function pinnedSessions(): {agent: string; id: string; label: string; guessed?: true; scope: string}[];
 declare const pinQueue: Promise<void>;
 declare function syncPins(): Promise<void>;
-declare function requestPins(body?: {op: string; agent: string; id: string}): Promise<void>;
+declare function requestPins(body?: {op: string; agent: string; id: string}): Promise<'applied' | 'stale'>;
 declare const pinsRequestGeneration: number;
 declare function histCardHtml(d: Record<string, unknown>, live: unknown): string;
 declare function menuEntries(id: string): {label: string}[];
@@ -264,6 +264,118 @@ describe('pins of every History agent', {skip}, () => {
     assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), pin), []);
     assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins.filter((p: {agent: string; id: string}) =>
       p.agent === pin.agent && p.id === pin.id), []);
+  });
+
+  for (const transition of ['demotion', 'promotion']) {
+    test(`a stale ${transition} reply reconciles before local pin state settles`, async () => {
+      const {page} = await board([]);
+      await page.evaluate(() => syncPins());
+      const other = await page.context().newPage();
+      await other.goto(lab.base);
+      await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+      await other.evaluate(() => syncPins());
+      const pin = {agent: 'pi', id: transition === 'demotion'
+        ? 'e12aab9e-0863-47bb-b659-106fe5f74db2' : 'e22aab9e-0863-47bb-b659-106fe5f74db2', label: transition};
+      if (transition === 'demotion') {
+        await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
+        await Promise.all([page, other].map(current => current.evaluate(() => requestPins())));
+      } else {
+        await page.evaluate(row => addPin(row.agent, row.id, row.label, false, 'device'), pin);
+        await other.evaluate(() => renderList(true));
+      }
+
+      let postReceived!: () => void, releasePost!: () => void;
+      let getReceived!: () => void, releaseGet!: () => void;
+      const postCaptured = new Promise<void>(resolve => { postReceived = resolve; });
+      const getCaptured = new Promise<void>(resolve => { getReceived = resolve; });
+      const heldPost = new Promise<void>(resolve => { releasePost = resolve; });
+      const heldGet = new Promise<void>(resolve => { releaseGet = resolve; });
+      const operation = transition === 'demotion' ? 'unpin' : 'pin';
+      let holdGet = true;
+      await page.route('**/api/pins', async route => {
+        if (route.request().method() === 'POST' && JSON.parse(route.request().postData()!).op === operation) {
+          const response = await route.fetch();
+          postReceived();
+          await heldPost;
+          await route.fulfill({response});
+        } else if (route.request().method() === 'GET' && holdGet) {
+          holdGet = false;
+          const response = await route.fetch();
+          getReceived();
+          await heldGet;
+          await route.fulfill({response});
+        } else await route.continue();
+      });
+      const previousGeneration = await page.evaluate(() => pinsRequestGeneration);
+      try {
+        await page.evaluate(([agent, id, scope]) => { void setPinScope(agent!, id!, scope!); },
+          [pin.agent, pin.id, transition === 'demotion' ? 'device' : 'shared']);
+        await postCaptured;
+        const otherPin = {agent: 'codex', id: 'e32aab9e-0863-47bb-b659-106fe5f74db2', label: 'other tab change'};
+        await other.evaluate(row => addPin(row.agent, row.id, row.label, false, 'shared'), otherPin);
+        await other.evaluate(() => pinQueue);
+        await page.waitForFunction(previous => pinsRequestGeneration > previous, previousGeneration);
+        releasePost();
+        await getCaptured; // the stale write response must trigger an authoritative read before this resolves
+        const local = await page.evaluate(id => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')
+          .find((row: {id: string}) => row.id === id), pin.id);
+        assert.ok(local, 'the device copy is retained until the shared snapshot is reconciled');
+        if (transition === 'demotion') assert.equal(typeof local.pendingUnshare, 'string');
+        releaseGet();
+        await page.evaluate(() => pinQueue);
+        assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+          [{...pin, scope: transition === 'demotion' ? 'device' : 'shared'}]);
+        const settledLocal = await page.evaluate(id => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')
+          .find((row: {id: string}) => row.id === id), pin.id);
+        if (transition === 'demotion') assert.equal(settledLocal.pendingUnshare, undefined);
+        else assert.equal(settledLocal, undefined, 'promotion removes the device copy only after shared state is installed');
+      } finally {
+        releasePost();
+        releaseGet();
+        await page.evaluate(() => pinQueue).catch(() => undefined);
+        await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
+        await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: 'codex',
+          id: 'e32aab9e-0863-47bb-b659-106fe5f74db2'}});
+      }
+    });
+  }
+
+  test('a refused unpin invalidates other tabs without hiding the shared pin', async () => {
+    const {page} = await board([]);
+    await page.evaluate(() => syncPins());
+    const other = await page.context().newPage();
+    await other.goto(lab.base);
+    await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await other.evaluate(() => syncPins());
+    const pin = {agent: 'pi', id: 'e42aab9e-0863-47bb-b659-106fe5f74db2', label: 'refused cross-tab unpin'};
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
+    await Promise.all([page, other].map(current => current.evaluate(() => requestPins())));
+
+    let captured!: () => void, release!: () => void;
+    const snapshot = new Promise<void>(resolve => { captured = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await other.route('**/api/pins', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      captured();
+      await held;
+      await route.fulfill({response});
+    });
+    try {
+      await page.route('**/api/pins', route => route.request().method() === 'POST'
+        ? route.fulfill({status: 503}) : route.continue());
+      await page.evaluate(([agent, id]) => removePin(agent!, id!, 'shared'), [pin.agent, pin.id]);
+      await page.evaluate(() => pinQueue);
+      await snapshot;
+      assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+        [{...pin, scope: 'shared'}]);
+    } finally { release(); }
+    await other.evaluate(() => syncPins());
+    assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+      [{...pin, scope: 'shared'}]);
+    assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [pin]);
+    await page.unroute('**/api/pins');
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
   });
 
   test('the French interface says it in French', async () => {

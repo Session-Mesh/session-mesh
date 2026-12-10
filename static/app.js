@@ -5026,10 +5026,10 @@ function pinIdentity(s) {
 const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
 const pinsRevisionKey = () => `${meshContext.storagePrefix}.sharedPinsRevision`;
 let sharedPins = [], pinsRequestGeneration = 0, pinsRefreshQueued = false;
-function notifyPinMutation(body) {
+function notifyPinMutation(body, confirmed) {
   const pin = body.pin ?? body;
   try { localStorage.setItem(pinsRevisionKey(), JSON.stringify({token: crypto.getRandomValues(new Uint32Array(4)).join("-"),
-    op: body.op, agent: pin.agent, id: pin.id})); } catch {}
+    confirmed, op: body.op, agent: pin.agent, id: pin.id})); } catch {}
 }
 function storedDevicePins() {
   if (!persistsInBrowser()) {
@@ -5095,6 +5095,7 @@ function queuePinAction(action, failureKey = "pins.storageUnavailable") {
 async function requestPins(body) {
   if (!persistsInBrowser()) throw new Error("unavailable");
   const generation = ++pinsRequestGeneration;
+  let confirmed = false;
   try {
     const signal = AbortSignal.timeout(10000);
     const response = await requestLocal("/api/pins", body ? {method: "POST", headers: {"Content-Type": "application/json"},
@@ -5102,14 +5103,23 @@ async function requestPins(body) {
     if (!response.ok) throw new Error(response.status === 409 ? "limit" : "unavailable");
     const {pins} = await response.json();
     if (!Array.isArray(pins) || pins.length > 100 || !pins.every(validPin)) throw new Error("unavailable");
+    if (body) { confirmed = true; notifyPinMutation(body, true); }
     requireLocalMesh();
-    if (generation !== pinsRequestGeneration) return;
+    if (generation !== pinsRequestGeneration) return "stale";
     const next = pins.map(p => ({...p, scope: "shared"}));
     if (JSON.stringify(sharedPins) !== JSON.stringify(next)) {
       sharedPins = next;
       pinFeedback(Boolean(body));
     }
-  } finally { if (body) notifyPinMutation(body); }
+    return "applied";
+  } catch (error) {
+    if (body && !confirmed) notifyPinMutation(body, false);
+    throw error;
+  }
+}
+async function requestPinsAndReconcile(body) {
+  let result = await requestPins(body);
+  while (result === "stale") result = await requestPins();
 }
 function syncPins() {
   if (!pendingPinsRefresh && persistsInBrowser() && localMeshEffectsAllowed())
@@ -5132,7 +5142,7 @@ async function unsharePin(pin, keepOnDevice) {
   if (attempt) writeDevicePin({...staged, pendingUnshare: attempt});
   const isCurrent = copy => attempt ? copy?.pendingUnshare === attempt : !copy;
   try {
-    await requestPins({op: "unpin", agent: pin.agent, id: pin.id});
+    await requestPinsAndReconcile({op: "unpin", agent: pin.agent, id: pin.id});
   } catch (error) {
     if (isCurrent(deviceCopy())) throw error;
     return false;
@@ -5161,8 +5171,8 @@ function setPinScope(agent, id, scope) {
     if (scope === "device") {
       await unsharePin(pin, true);
     } else {
-      await requestPins(sharedPinBody(pin));
-      if (stillSelected() && sameDevicePin()) writeDevicePin(pin, true);
+      await requestPinsAndReconcile(sharedPinBody(pin));
+      if (sharedPins.some(p => samePin(p, pin)) && stillSelected() && sameDevicePin()) writeDevicePin(pin, true);
       pinFeedback();
     }
   });
@@ -5177,7 +5187,7 @@ function addPin(agent, id, label, guessed = false, scope = "shared") {
       writeDevicePin(pin);
       if (!persistsInBrowser() && guessed) pinsGuessed.add(`${agent}:${id}`);
       pinFeedback();
-    } else await requestPins(sharedPinBody(pin));
+    } else await requestPinsAndReconcile(sharedPinBody(pin));
     flash(t(scope === "device" ? "pins.pinned" : "pins.pinnedShared"));
   });
 }
@@ -5199,7 +5209,7 @@ window.addEventListener("storage", e => {
     pinsRequestGeneration++;
     try {
       const mutation = JSON.parse(e.newValue || "");
-      if (mutation.op === "unpin" && validPin({agent: mutation.agent, id: mutation.id})) {
+      if (mutation.confirmed === true && mutation.op === "unpin" && validPin({agent: mutation.agent, id: mutation.id})) {
         sharedPins = sharedPins.filter(pin => !samePin(pin, mutation));
         pinFeedback(false);
       }
