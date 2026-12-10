@@ -489,7 +489,8 @@ describe('the public CI as committed', () => {
       const body = step.map((line) => line.raw).join('\n');
       for (const needle of ['MESH_REQUIRE_BROWSER=1', 'MESH_PYTHON="$(command -v python)"',
         "grep -lZE 'MESH_CHROMIUM|terminal-browser-lib' -- tests/*.test.ts", 'xargs -0 -r grep -LZ MESH_NATIVE_PTYHOST --',
-        'LC_ALL=C sort -z', "mapfile -d '' -t candidates", 'set -o pipefail',
+        'LC_ALL=C sort -z', "mapfile -d '' -t candidates", 'set -o pipefail', 'wc -c <',
+        'loads[best]=$((loads[best] + weights[index]))', 'best == SHARD',
         "grep -qx '# skipped 0'", "grep -Eqx '# pass [1-9][0-9]*'"]) {
         assert.ok(body.includes(needle), `${needle} missing from the step`);
       }
@@ -505,6 +506,7 @@ describe('the public CI as committed', () => {
       const parts = body('browser_parts'), gate = body('browser');
       assert.match(parts, /shard: \[0, 1, 2, 3\]/);
       assert.match(parts, /kind: \[python, node\]/);
+      assert.match(parts, /SHARDS: 4/);
       assert.match(parts, /if: matrix\.kind == 'python'/);
       assert.match(parts, /if: matrix\.kind == 'node'/);
       assert.match(gate, /name: browser tests \(Chromium, shard \$\{\{ matrix\.shard \}\} of 4\)/);
@@ -536,10 +538,23 @@ describe('the public CI as committed', () => {
       const read = (file: string) => fs.readFileSync(path.join(ROOT, 'tests', file), 'utf8');
       const candidates = files.filter(file => /MESH_CHROMIUM|terminal-browser-lib/.test(read(file)))
         .filter(file => !/MESH_NATIVE_PTYHOST/.test(read(file))).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
-      const shards = Array.from({length: 4}, (_, shard) => candidates.filter((_, index) => index % 4 === shard));
+      const weights = candidates.map(file => Buffer.byteLength(read(file)));
+      const shardCount = 4;
+      const loads = Array(shardCount).fill(0);
+      const shards = Array.from({length: shardCount}, () => [] as string[]);
+      weights.map((weight, index) => ({weight, index}))
+        .sort((a, b) => b.weight - a.weight || a.index - b.index)
+        .forEach(({weight, index}) => {
+          const shard = loads.indexOf(Math.min(...loads));
+          loads[shard]! += weight;
+          shards[shard]!.push(candidates[index]!);
+        });
       assert.ok(shards.every(shard => shard.length > 0));
       assert.deepEqual(shards.flat().sort(), [...candidates].sort());
       assert.equal(new Set(shards.flat()).size, candidates.length);
+      const alphaLoads = Array(shardCount).fill(0);
+      weights.forEach((weight, index) => { alphaLoads[index % shardCount]! += weight; });
+      assert.ok(Math.max(...loads) <= Math.max(...alphaLoads), 'weighted assignment should not increase the modeled largest shard');
       // Exercise the exact awk assignment used by the Python step with uneven
       // weights: all collected files must reach one and only one shard.
       const collected = '25 tests/a.py\n8 tests/b.py\n7 tests/c.py\n5 tests/d.py\n1 tests/e.py\n';

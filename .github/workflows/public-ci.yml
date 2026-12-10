@@ -356,8 +356,8 @@ jobs:
     # the Node half stays on the hosted runner.
     runs-on: ${{ matrix.kind == 'python' && ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
-    # Run the Python and Node halves concurrently. Four shards per half keep
-    # the longest observed Node suite from delaying the Python phase as well.
+    # Run the Python and Node halves concurrently in four shards each. The Node
+    # half uses deterministic file-size weights to spread its browser workload.
     strategy:
       fail-fast: false
       matrix:
@@ -488,11 +488,12 @@ jobs:
           test "${#files[@]}" -gt 0
           python -m pytest -q -m browser "${files[@]}"
       # The Node tests that drive a Chromium skip themselves in the frontend job, which has none.
-      # They run here, with the Chromium installed above, split over the same four shards. The
+      # They run here, with the Chromium installed above, split over four Node shards. The
       # list is discovered, never typed: every tests/*.test.ts that names MESH_CHROMIUM or imports
       # terminal-browser-lib joins, so a new browser test cannot stay silently skipped. A test that
       # also needs the native ptyhost (MESH_NATIVE_PTYHOST) belongs to the ocaml job or stays
-      # local, outside these shards. Files are dealt out in name order.
+      # local, outside these shards. Largest source files go first to the least-loaded shard;
+      # file size is a deterministic, inexpensive heuristic for runtime.
       - name: Node browser tests (this shard's part)
         if: matrix.kind == 'node'
         run: |
@@ -509,9 +510,29 @@ jobs:
             | xargs -0 -r grep -LZ MESH_NATIVE_PTYHOST -- \
             | LC_ALL=C sort -z > "$RUNNER_TEMP/node-browser-candidates"
           mapfile -d '' -t candidates < "$RUNNER_TEMP/node-browser-candidates"
+          weights=() chosen=() order=()
+          for file in "${candidates[@]}"; do weights+=("$(wc -c < "$file")"); done
+          # Stable largest-first ordering (candidate names are already byte-sorted).
+          for ((pick = 0; pick < ${#candidates[@]}; pick++)); do
+            largest=-1 best=-1
+            for index in "${!candidates[@]}"; do
+              if [[ "${chosen[$index]:-0}" == 0 ]] && (( weights[index] > largest )); then
+                largest=${weights[index]} best=$index
+              fi
+            done
+            (( best >= 0 )) || { echo 'could not order browser tests' >&2; exit 1; }
+            chosen[best]=1 order+=("$best")
+          done
+          loads=()
+          for ((index = 0; index < SHARDS; index++)); do loads[index]=0; done
           files=()
-          for index in "${!candidates[@]}"; do
-            if (( index % SHARDS == SHARD )); then files+=("${candidates[$index]}"); fi
+          for index in "${order[@]}"; do
+            best=0
+            for ((shard = 1; shard < SHARDS; shard++)); do
+              if (( loads[shard] < loads[best] )); then best=$shard; fi
+            done
+            loads[best]=$((loads[best] + weights[index]))
+            if (( best == SHARD )); then files+=("${candidates[index]}"); fi
           done
           test "${#files[@]}" -gt 0
           printf 'shard %s of %s runs: %s\n' "$SHARD" "$SHARDS" "${files[*]}"
