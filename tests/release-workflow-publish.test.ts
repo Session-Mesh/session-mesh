@@ -3,8 +3,9 @@
 
 // The publish job of the release workflow (.github/workflows/release.yml), its scripts run: the
 // file check accepts exactly the release with the macOS bundle and the release without it, and
-// the release notes take the floors from install.sh (through the package job) and say whether the
-// macOS bundle is there. The rest of the workflow is checked in tests/release-workflow.test.ts.
+// the release notes take the floors from install.sh (through the package job), say whether the
+// macOS bundle is there, and describe native pair-mode installs. The rest of the workflow is
+// checked in tests/release-workflow.test.ts.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -62,7 +63,8 @@ describe('the publish job of release.yml', () => {
     const notes = scriptOf(lines, publishStep());
     assert.match(notes, /if \[ -e dist\/mesh-macos-arm64\.tar\.gz \]; then/);
     assert.match(notes, /macos="The macOS bundle is part of this release\."/);
-    assert.match(notes, /macos="This release has no macOS bundle \(its build did not pass\): on a Mac, install\.sh installs the macOS native programs/);
+    assert.match(notes, /macos="This release has no macOS bundle \(its build did not pass\): on a Mac, install\.sh installs the native programs and code archive; mesh-web runs alone in pair mode and standalone mode is unavailable\."/);
+    assert.doesNotMatch(notes, /MESH_PYTHON|standalone mode needs the Mac's Python/);
     assert.match(notes, /glibc \$GLIBC_FLOOR or newer/);
     assert.match(notes, /macOS \$MACOS_BUNDLE_FLOOR or newer/);
     assert.match(notes, /macOS \$MACOS_PROGRAMS_FLOOR or newer/);
