@@ -9,8 +9,10 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
-import {FAKES, PTY, escape, SOURCE, SUPPORT, UID, WEB, changes, defaultRuntime, fixture, install, loaded, plist, plistFile,
+import {FAKES, PTY, escape, SOURCE, SUPPORT, UID, changes, defaultRuntime, fixture, install, loaded, plist, plistFile,
   readJob, stateFile, sudoCalls, writeExecutable} from './install-macos-lib.ts';
+
+const FRONT = 'io.session-mesh.front';
 
 describe('install.sh on macOS: launchd agents', () => {
   test('a first install writes two valid plists sharing the default runtime directory, and loads both', () => {
@@ -19,10 +21,10 @@ describe('install.sh on macOS: launchd agents', () => {
     assert.equal(run.status, 0, run.stderr + run.stdout);
     assert.match(run.stdout, /running on 127\.0\.0\.1:7690/);
     const pty = plist(fx, PTY);
-    const web = plist(fx, WEB);
+    const web = plist(fx, FRONT);
     assert.equal(pty.Label, PTY);
     assert.deepEqual(pty.ProgramArguments, [path.join(fx.switchBin, 'mesh-ptyhost')]);
-    assert.deepEqual(web.ProgramArguments, [path.join(fx.switchBin, 'mesh-web')]);
+    assert.deepEqual(web.ProgramArguments, [path.join(fx.switchBin, 'mesh-web'), path.join(fx.checkout, 'static')]);
     const runtime = defaultRuntime(fx);
     assert.equal(pty.EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
     assert.equal(web.EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
@@ -40,8 +42,8 @@ describe('install.sh on macOS: launchd agents', () => {
       assert.equal(agent.UserName, undefined);
     }
     assert.equal(pty.StandardOutPath, path.join(fx.home, 'Library/Logs/session-mesh/pty.log'));
-    assert.equal(web.StandardErrorPath, path.join(fx.home, 'Library/Logs/session-mesh/web.log'));
-    assert.ok(loaded(fx, `gui/${UID}`, PTY) && loaded(fx, `gui/${UID}`, WEB));
+    assert.equal(web.StandardErrorPath, path.join(fx.home, 'Library/Logs/session-mesh/front.log'));
+    assert.ok(loaded(fx, `gui/${UID}`, PTY) && loaded(fx, `gui/${UID}`, FRONT));
     assert.match(run.stderr + run.stdout, /logging out stops them, and with them every mesh session/);
     assert.ok(!fs.existsSync(path.join(fx.home, '.config/systemd')));
     assert.ok(!fs.existsSync(path.join(fx.home, '.local/state')));
@@ -81,10 +83,10 @@ describe('install.sh on macOS: launchd agents', () => {
     fs.mkdirSync(runtime, {mode: 0o700});
     const run = install(fx, [], {MESH_RUNTIME_DIR: runtime});
     assert.equal(run.status, 0, run.stderr + run.stdout);
-    const text = fs.readFileSync(plistFile(fx, WEB), 'utf8');
+    const text = fs.readFileSync(plistFile(fx, FRONT), 'utf8');
     assert.doesNotMatch(text, /<x>|"q"|<r>/);
-    const web = plist(fx, WEB);
-    assert.deepEqual(web.ProgramArguments, [path.join(fx.switchBin, 'mesh-web')]);
+    const web = plist(fx, FRONT);
+    assert.deepEqual(web.ProgramArguments, [path.join(fx.switchBin, 'mesh-web'), path.join(fx.checkout, 'static')]);
     assert.equal(web.EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
     assert.equal(plist(fx, PTY).EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
   });
@@ -114,17 +116,17 @@ describe('install.sh on macOS: launchd agents', () => {
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /Keeping the installed port 7691/);
-    assert.equal(plist(fx, WEB).EnvironmentVariables.MESH_PORT, '7691');
+    assert.equal(plist(fx, FRONT).EnvironmentVariables.MESH_PORT, '7691');
     assert.equal(fs.readFileSync(plistFile(fx, PTY), 'utf8'), before);
     assert.doesNotMatch(run.calls, /^launchctl (bootstrap \S+ \S+pty|bootout \S+pty|kickstart)/m);
-    assert.match(run.calls, new RegExp(`^launchctl bootout gui/${UID}/${WEB}$`, 'm'));
-    assert.match(run.calls, new RegExp(`^launchctl bootstrap gui/${UID} \\S+${WEB}\\.plist$`, 'm'));
+    assert.match(run.calls, new RegExp(`^launchctl bootout gui/${UID}/${FRONT}$`, 'm'));
+    assert.match(run.calls, new RegExp(`^launchctl bootstrap gui/${UID} \\S+${FRONT}\\.plist$`, 'm'));
   });
 
   test('an unreadable installed port is refused, not replaced by 7690', () => {
     const fx = fixture();
     assert.equal(install(fx).status, 0);
-    fs.writeFileSync(plistFile(fx, WEB), 'not a plist');
+    fs.writeFileSync(plistFile(fx, FRONT), 'not a plist');
     const run = install(fx);
     assert.equal(run.status, 1);
     assert.match(run.stderr, /sets MESH_PORT to unreadable, which the installer cannot read as a port number/);
@@ -177,7 +179,7 @@ describe('install.sh on macOS: launchd agents', () => {
     const fx = fixture({fakes: {...FAKES, python3: 'exit 127'}});
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr + run.stdout);
-    assert.deepEqual(plist(fx, WEB).ProgramArguments, [path.join(fx.switchBin, 'mesh-web')]);
+    assert.deepEqual(plist(fx, FRONT).ProgramArguments, [path.join(fx.switchBin, 'mesh-web'), path.join(fx.checkout, 'static')]);
     assert.doesNotMatch(run.calls, /^python3 /m);
   });
 
@@ -186,7 +188,7 @@ describe('install.sh on macOS: launchd agents', () => {
     assert.equal(install(fx).status, 0);
     const run = install(fx, ['--uninstall']);
     assert.equal(run.status, 0, run.stderr);
-    assert.ok(!fs.existsSync(plistFile(fx, WEB)) && !loaded(fx, `gui/${UID}`, WEB));
+    assert.ok(!fs.existsSync(plistFile(fx, FRONT)) && !loaded(fx, `gui/${UID}`, FRONT));
     assert.ok(fs.existsSync(plistFile(fx, PTY)) && loaded(fx, `gui/${UID}`, PTY));
     assert.match(run.stdout, new RegExp(`keeps running\\. To stop everything: launchctl bootout gui/${UID}/${PTY}; rm '${escape(plistFile(fx, PTY))}'`));
     assert.deepEqual(sudoCalls(run.calls), []);
@@ -199,7 +201,7 @@ describe('install.sh on macOS: the session type and the environment of the agent
     const run = install(fx, [], {FAKE_GUI: '0'});
     assert.equal(run.status, 0, run.stderr);
     assert.equal(plist(fx, PTY).LimitLoadToSessionType, 'Background');
-    assert.ok(loaded(fx, `user/${UID}`, PTY) && loaded(fx, `user/${UID}`, WEB));
+    assert.ok(loaded(fx, `user/${UID}`, PTY) && loaded(fx, `user/${UID}`, FRONT));
     assert.match(run.output, /They run until the Mac restarts, and are not loaded again after a restart until you rerun \.\/install\.sh/);
     assert.match(run.output, /launchctl bootstrap user\/\d+ '.*io\.session-mesh\.pty\.plist'/);
     assert.match(run.output, /\.\/install\.sh --at-boot/);
@@ -209,14 +211,14 @@ describe('install.sh on macOS: the session type and the environment of the agent
     const fx = fixture();
     assert.equal(install(fx).status, 0);
     const pty = fs.readFileSync(plistFile(fx, PTY), 'utf8');
-    const web = fs.readFileSync(plistFile(fx, WEB), 'utf8');
+    const web = fs.readFileSync(plistFile(fx, FRONT), 'utf8');
     fs.rmSync(stateFile(fx, `gui/${UID}`, PTY));
-    fs.rmSync(stateFile(fx, `gui/${UID}`, WEB));
+    fs.rmSync(stateFile(fx, `gui/${UID}`, FRONT));
     const run = install(fx, [], {FAKE_GUI: '0'});
     assert.equal(run.status, 1);
     assert.match(run.stderr, /installed for a graphical login .* no graphical login session now; nothing was changed/);
     assert.equal(fs.readFileSync(plistFile(fx, PTY), 'utf8'), pty);
-    assert.equal(fs.readFileSync(plistFile(fx, WEB), 'utf8'), web);
+    assert.equal(fs.readFileSync(plistFile(fx, FRONT), 'utf8'), web);
     assert.doesNotMatch(run.calls, changes);
   });
 
@@ -226,9 +228,9 @@ describe('install.sh on macOS: the session type and the environment of the agent
     const run = install(fx, [], {FAKE_GUI: '1'});
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /Keeping the background domain user\/\d+ of the installed PTY agent/);
-    assert.equal(plist(fx, WEB).LimitLoadToSessionType, 'Background');
-    assert.ok(loaded(fx, `user/${UID}`, PTY) && loaded(fx, `user/${UID}`, WEB));
-    assert.ok(!loaded(fx, `gui/${UID}`, WEB));
+    assert.equal(plist(fx, FRONT).LimitLoadToSessionType, 'Background');
+    assert.ok(loaded(fx, `user/${UID}`, PTY) && loaded(fx, `user/${UID}`, FRONT));
+    assert.ok(!loaded(fx, `gui/${UID}`, FRONT));
   });
 
   test('a new LANG reaches the PTY plist without touching the running host, and says how to apply it', () => {
@@ -242,7 +244,7 @@ describe('install.sh on macOS: the session type and the environment of the agent
     assert.equal(pty.EnvironmentVariables.MESH_RUNTIME_DIR, defaultRuntime(fx));
     assert.doesNotMatch(run.calls, new RegExp(`^launchctl (bootout|kickstart) \\S+/${PTY}`, 'm'));
     assert.match(run.output, /The running PTY host keeps its environment until launchd loads the job again/);
-    assert.equal(plist(fx, WEB).EnvironmentVariables.LANG, 'de_DE.UTF-8');
+    assert.equal(plist(fx, FRONT).EnvironmentVariables.LANG, 'de_DE.UTF-8');
   });
 
   test('a loaded but stopped PTY agent whose LANG changes is loaded again, not kickstarted', () => {
@@ -274,7 +276,7 @@ describe('install.sh on macOS: dependencies and Tailscale', () => {
     const fx = fixture({fakes: {...FAKES, python3: 'exit 127'}});
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr + run.stdout);
-    assert.deepEqual(plist(fx, WEB).ProgramArguments, [path.join(fx.switchBin, 'mesh-web')]);
+    assert.deepEqual(plist(fx, FRONT).ProgramArguments, [path.join(fx.switchBin, 'mesh-web'), path.join(fx.checkout, 'static')]);
     assert.doesNotMatch(run.calls, /^python3 /m);
   });
 
@@ -289,7 +291,7 @@ esac`;
     assert.equal(run.status, 1);
     assert.match(run.stderr, /the installer runs no sudo for Tailscale on macOS/);
     assert.deepEqual(sudoCalls(run.calls), []);
-    assert.ok(loaded(fx, `gui/${UID}`, WEB));
+    assert.ok(loaded(fx, `gui/${UID}`, FRONT));
   });
 });
 
