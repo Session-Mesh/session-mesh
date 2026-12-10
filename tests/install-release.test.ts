@@ -16,7 +16,12 @@ import {describe, test} from 'node:test';
 import {bundleAsset, current, downloaded, DOWNLOAD, escape, fixture, GH, installed, installedV1, LATEST, mode, NATIVE, previous, PROGRAMS,
   linkedHome, publish, releases, run, running, setLatest, sha, SOURCE, systemctl, unit, withLegacyLogoutAllCommand} from './install-release-lib.ts';
 
-const WEB_RESTART = 'systemctl --user restart session-mesh-web.service';
+const WEB_CYCLE = [
+  'systemctl --user stop session-mesh.service',
+  'systemctl --user stop session-mesh-web.service',
+  'systemctl --user stop session-mesh-backend.service',
+  'systemctl --user start session-mesh-web.service',
+];
 const PTY_RESTART = 'systemctl --user restart session-mesh-pty.service';
 
 function assertNativePair(fx: ReturnType<typeof fixture>): void {
@@ -162,7 +167,7 @@ describe('install.sh --upgrade', () => {
     assert.equal(previous(fx), 'releases/v1.0.0');
     assert.deepEqual(releases(fx), ['v1.0.0', 'v1.1.0'], 'the upgrade directory is gone, both releases kept');
     const calls = systemctl(result.calls);
-    assert.ok(calls.includes(WEB_RESTART), calls.join('\n'));
+    assert.deepEqual(calls.slice(-WEB_CYCLE.length), WEB_CYCLE);
     assert.ok(!calls.some((line) => /session-mesh-pty\.service$/.test(line) && /restart|start|stop/.test(line)), calls.join('\n'));
     assert.match(result.output, /mesh-ptyhost changed \(v1\.0\.0 -> v1\.1\.0\)\. .*restarting it ends every mesh session.*systemctl --user restart session-mesh-pty\.service \(or rerun the installer with --restart-pty\)/);
   });
@@ -270,7 +275,7 @@ describe('install.sh --upgrade', () => {
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.ok(!fs.existsSync(path.join(fx.share, 'previous')), 'previous is as it was: absent');
     assert.equal(unit(fx, 'session-mesh-web.service'), before);
-    assert.equal(systemctl(result.calls).filter((line) => line === WEB_RESTART).length, 2);
+    assert.equal(systemctl(result.calls).filter((line) => line === WEB_CYCLE.at(-1)).length, 2);
     assert.ok(!systemctl(result.calls).includes(PTY_RESTART));
     // The failed upgrade restores the pair unit from the previous release.
     assert.ok(systemctl(result.calls).includes('systemctl --user start session-mesh-web.service'));
@@ -290,7 +295,7 @@ describe('install.sh --rollback and the pruning', () => {
     assert.equal(result.status, 0, result.output);
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.equal(previous(fx), 'releases/v1.1.0');
-    assert.deepEqual(systemctl(result.calls), [WEB_RESTART]);
+    assert.deepEqual(systemctl(result.calls), WEB_CYCLE);
     assert.match(result.output, /mesh-ptyhost changed \(v1\.1\.0 -> v1\.0\.0\)/);
     assert.doesNotMatch(result.calls, /curl .*https:/, 'nothing is downloaded');
   });
@@ -307,8 +312,9 @@ describe('install.sh --rollback and the pruning', () => {
     assert.match(result.stderr, /v1\.0\.0 was not kept: its web server did not answer on 127\.0\.0\.1:\d+, and v1\.1\.0 runs again/);
     assert.equal(current(fx), 'releases/v1.1.0');
     const calls = systemctl(result.calls);
-    assert.deepEqual(calls.filter((line) => /^systemctl --user (stop|start)/.test(line)), [], 'the PTY host is not stopped');
-    assert.equal(calls.filter((line) => line === WEB_RESTART).length, 2, 'restarted on v1.0.0, then again on v1.1.0');
+    assert.deepEqual(calls.filter((line) => /^systemctl --user (stop|start|restart) /.test(line)),
+      [...WEB_CYCLE, ...WEB_CYCLE], 'only the web service cycles on each release');
+    assert.ok(!calls.some((line) => /session-mesh-pty\.service$/.test(line) && /restart|start|stop/.test(line)));
   });
 
   test('--rollback without a previous release is refused', () => {
