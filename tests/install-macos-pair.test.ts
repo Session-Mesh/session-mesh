@@ -31,11 +31,11 @@ type Fx = ReturnType<typeof fixture>;
 const jobs = (calls: string) => calls.split('\n').filter((line) => /^launchctl (bootstrap|bootout) /.test(line))
   .map((line) => line.replace(/ '?\/.*\/([^/]+)\.plist'?$/, ' $1'));
 
-// A first install in standalone mode (--pair disable), with or without mesh-web in the switch.
+// A first install in the supported pair-only mode, with or without mesh-web in the switch.
 function installed(opts: {meshWeb?: boolean} = {}): Fx {
   const fx = fixture({fakes: {...FAKES, curl: CURL}});
   if (opts.meshWeb ?? true) writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
-  const first = install(fx, ['--pair', 'disable']);
+  const first = install(fx);
   assert.equal(first.status, 0, first.output);
   return fx;
 }
@@ -198,41 +198,47 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.ok(present(fx, FRONT) && loaded(fx, GUI, FRONT));
   });
 
-  test('a first install without mesh-web, or whose pair does not answer, runs standalone with a warning', () => {
+  test('a first install without a usable mesh-web is refused without Python fallback', () => {
     const missing = fixture({fakes: {...FAKES, curl: CURL}});
+    fs.rmSync(path.join(missing.switchBin, 'mesh-web'));
+    fs.rmSync(path.join(missing.fakes, 'mesh-web'));
     const first = install(missing, [], {PATH: missing.fakes});
-    assert.equal(first.status, 0, first.output);
-    assert.match(first.output, /pair mode needs mesh-web.*this first install runs standalone mode/);
-    assert.ok(present(missing, WEB) && !present(missing, BACKEND) && !present(missing, FRONT));
+    assert.equal(first.status, 1, first.output);
+    assert.match(first.stderr, /pair mode needs mesh-web.*nothing was changed/);
+    assert.ok(!present(missing, WEB) && !present(missing, BACKEND) && !present(missing, FRONT));
     const down = fixture({fakes: {...FAKES, curl: CURL}});
     writeExecutable(path.join(down.switchBin, 'mesh-web'), 'exit 97');
     const fell = install(down, [], {FAKE_FRONT_DOWN: '1'});
-    assert.equal(fell.status, 0, fell.output);
-    assert.match(fell.output, /did not answer.*this first install runs standalone mode/);
-    assert.ok(present(down, WEB) && !present(down, BACKEND) && !present(down, FRONT));
-    assert.ok(loaded(down, GUI, WEB) && !loaded(down, GUI, FRONT));
+    assert.equal(fell.status, 1, fell.output);
+    assert.match(fell.stderr, /no Python server.*there is no earlier installation to go back to/);
+    assert.ok(!present(down, WEB) && !present(down, BACKEND) && !present(down, FRONT));
+    assert.ok(!loaded(down, GUI, WEB) && !loaded(down, GUI, FRONT));
   });
 
-  test('a first install whose pair and then standalone mode do not answer is refused: nothing to go back to, not kept', () => {
+  test('a first install whose pair does not answer is refused with no Python fallback', () => {
     const fx = fixture({fakes: {...FAKES, curl: CURL}});
     writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
     const first = install(fx, [], {FAKE_WEB_DOWN: '1'});
     assert.equal(first.status, 1, first.output);
-    assert.match(first.stderr, /installer: pair mode \(mesh-web\) was not kept: it did not answer on 127\.0\.0\.1:\d+, neither does standalone mode \(server\.py alone\), and there is no earlier installation to go back to \(logs: /);
+    assert.match(first.stderr, /installer: pair mode \(mesh-web\) was not kept: it did not answer on 127\.0\.0\.1:\d+, this installation has no Python server for standalone mode \(server\.py alone\), and there is no earlier installation to go back to \(logs: /);
     assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
   });
 
-  test('a first install with --pair disable stays standalone, and --pair status says so without changing anything', () => {
+  test('--pair disable is refused, and status reports pair mode without changing anything', () => {
     const fx = installed();
-    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
+    assert.ok(!present(fx, WEB) && !present(fx, BACKEND) && present(fx, FRONT));
+    const disabled = pair(fx, 'disable');
+    assert.equal(disabled.status, 1, disabled.output);
+    assert.match(disabled.stderr, /has no Python server/);
+    assert.deepEqual(jobs(disabled.calls), []);
     const status = pair(fx, 'status');
     assert.equal(status.status, 0, status.output);
-    assert.match(status.stdout, /runs in standalone mode/);
-    assert.match(status.stdout, new RegExp(`${FRONT}: not installed`));
+    assert.match(status.stdout, /runs in pair mode/);
+    assert.match(status.stdout, new RegExp(`${FRONT}: loaded`));
     assert.deepEqual(jobs(status.calls), []);
   });
 
-  test('--pair enable replaces the web job with mesh-web alone', () => {
+  test('--pair enable keeps mesh-web alone', () => {
     const fx = installed();
     const done = pair(fx, 'enable');
     assert.equal(done.status, 0, done.output);
@@ -247,8 +253,8 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
       assert.deepEqual(job.KeepAlive, {SuccessfulExit: false});
       assert.equal(job.ThrottleInterval, 30);
     }
-    assert.ok(!present(fx, WEB), 'the web job would be loaded beside the pair at the next login');
-    assert.deepEqual(jobs(done.calls), [`launchctl bootout ${GUI}/${WEB}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
+    assert.ok(!present(fx, WEB));
+    assert.deepEqual(jobs(done.calls), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
     assert.ok(!loaded(fx, GUI, BACKEND) && loaded(fx, GUI, FRONT) && !loaded(fx, GUI, WEB));
     assert.match(done.stdout, /pair mode: mesh-web/);
     const status = pair(fx, 'status');
@@ -257,11 +263,11 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
   });
 
   // A standalone install moves to the pair on its next run without --pair, on the same port and
-  // configuration directory: the token and cookie generation stay the same file with the same bytes.
-  test('a rerun of a standalone install moves it to the pair, with its port, token and cookie generation', () => {
+  // The token and cookie generation stay the same files through a pair-only rerun.
+  test('a pair-only rerun keeps the port, token and cookie generation', () => {
     const fx = fixture({fakes: {...FAKES, curl: CURL}});
     writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
-    assert.equal(install(fx, ['--pair', 'disable'], {MESH_PORT: '7712'}).status, 0);
+    assert.equal(install(fx, [], {MESH_PORT: '7712'}).status, 0);
     const conf = path.join(fx.home, '.config/session-mesh');
     fs.mkdirSync(conf, {recursive: true, mode: 0o700});
     fs.writeFileSync(path.join(conf, 'token'), 't'.repeat(32) + '\n', {mode: 0o600});
@@ -273,10 +279,10 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     const before = kept();
     const rerun = install(fx);
     assert.equal(rerun.status, 0, rerun.output);
-    assert.match(rerun.stdout, /moved from standalone mode to pair mode/);
+    assert.doesNotMatch(rerun.stdout, /moved from standalone mode/);
     assert.ok(!present(fx, WEB) && !present(fx, BACKEND) && present(fx, FRONT));
     assert.ok(!loaded(fx, GUI, BACKEND) && loaded(fx, GUI, FRONT) && !loaded(fx, GUI, WEB));
-    assert.deepEqual(jobs(rerun.calls), [`launchctl bootout ${GUI}/${WEB}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
+    assert.deepEqual(jobs(rerun.calls), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
     for (const label of [FRONT]) {
       assert.equal(plist(fx, label).EnvironmentVariables.MESH_PORT, '7712', label);
       assert.equal(plist(fx, label).EnvironmentVariables.MESH_RUNTIME_DIR, defaultRuntime(fx), label);
@@ -284,13 +290,12 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.deepEqual(kept(), before);
   });
 
-  test('a migration whose pair does not answer keeps the web job, with a warning, and succeeds', () => {
+  test('a pair rerun whose web server does not answer refuses without standalone fallback', () => {
     const fx = installed();
     const rerun = install(fx, [], {FAKE_FRONT_DOWN: '1'});
-    assert.equal(rerun.status, 0, rerun.output);
-    assert.match(rerun.output, /did not answer.*this install keeps standalone mode/);
-    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
-    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, FRONT));
+    assert.equal(rerun.status, 1, rerun.output);
+    assert.match(rerun.output, /server does not answer/);
+    assert.ok(!present(fx, WEB) && !present(fx, BACKEND) && present(fx, FRONT));
   });
 
   test('--pair enable is idempotent and a rerun keeps the pair', () => {
@@ -306,47 +311,40 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.ok(present(fx, FRONT) && !present(fx, WEB) && loaded(fx, GUI, FRONT) && !loaded(fx, GUI, WEB));
   });
 
-  test('--pair disable unloads mesh-web and loads the web job again; it is idempotent', () => {
+  test('--pair disable refuses and leaves mesh-web running', () => {
     const fx = installed();
-    assert.equal(pair(fx, 'enable').status, 0);
     const done = pair(fx, 'disable');
-    assert.equal(done.status, 0, done.output);
-    assert.deepEqual(jobs(done.calls), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootstrap ${GUI} ${WEB}`]);
-    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
-    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
-    assert.equal(plist(fx, WEB).EnvironmentVariables.MESH_FRONT, undefined);
-    const again = pair(fx, 'disable');
-    assert.equal(again.status, 0, again.output);
-    assert.deepEqual(jobs(again.calls), [`launchctl bootout ${GUI}/${WEB}`, `launchctl bootstrap ${GUI} ${WEB}`]);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /has no Python server/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.ok(present(fx, FRONT) && !present(fx, WEB) && loaded(fx, GUI, FRONT));
   });
 
-  test('a pair that does not answer goes back to the web job', () => {
+  test('a pair that does not answer refuses without switching to standalone mode', () => {
     const fx = installed();
     const done = pair(fx, 'enable', {FAKE_FRONT_DOWN: '1'});
     assert.equal(done.status, 1, done.output);
-    assert.match(done.stderr, /pair mode \(mesh-web\) was not kept/);
-    assert.deepEqual(jobs(done.calls).slice(-2), [`launchctl bootout ${GUI}/${FRONT}`, `launchctl bootstrap ${GUI} ${WEB}`]);
-    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
-    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, FRONT));
+    assert.match(done.output, /server does not answer/);
+    assert.ok(!present(fx, WEB) && !present(fx, BACKEND) && present(fx, FRONT));
   });
 
-  test('a front job that fails to bootstrap goes back to the web job', () => {
+  test('a front job that fails to bootstrap does not install a Python web job', () => {
     const fx = installed();
     const done = pair(fx, 'enable', {FAKE_BOOTSTRAP_FAIL: FRONT});
     assert.equal(done.status, 1, done.output);
-    assert.ok(present(fx, WEB) && !present(fx, BACKEND) && !present(fx, FRONT));
-    assert.ok(loaded(fx, GUI, WEB) && !loaded(fx, GUI, BACKEND) && !loaded(fx, GUI, FRONT));
+    assert.ok(!present(fx, WEB) && !present(fx, BACKEND) && present(fx, FRONT));
+    assert.ok(!loaded(fx, GUI, WEB) && !loaded(fx, GUI, BACKEND) && !loaded(fx, GUI, FRONT));
   });
 
-  test('--pair enable without mesh-web is refused before any change', () => {
-    const fx = installed({meshWeb: false});
-    const before = fs.readFileSync(plistFile(fx, WEB), 'utf8');
-    const done = pair(fx, 'enable', {PATH: fx.fakes});
+  test('a first install without mesh-web is refused before any change', () => {
+    const fx = fixture({fakes: {...FAKES, curl: CURL}});
+    fs.rmSync(path.join(fx.switchBin, 'mesh-web'));
+    fs.rmSync(path.join(fx.fakes, 'mesh-web'));
+    const done = install(fx, [], {PATH: fx.fakes});
     assert.equal(done.status, 1, done.output);
     assert.match(done.stderr, /pair mode needs mesh-web.*nothing was changed/);
     assert.deepEqual(jobs(done.calls), []);
-    assert.equal(fs.readFileSync(plistFile(fx, WEB), 'utf8'), before);
-    assert.ok(!present(fx, FRONT) && loaded(fx, GUI, WEB));
+    assert.ok(!present(fx, WEB) && !present(fx, FRONT));
   });
 
   test('--uninstall in pair mode unloads mesh-web and removes its agent', () => {
@@ -370,24 +368,33 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.deepEqual(jobs(done.calls), []);
   });
 
-  test('a release install in standalone mode moves to the pair on --upgrade, and stays standalone with --pair disable', () => {
-    for (const disable of [false, true]) {
-      const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
-      writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
-      fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
-      publish(fx, 'v1.0.0');
-      assert.equal(run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']).status, 0);
-      const agents = path.join(fx.home, 'Library/LaunchAgents');
-      assert.ok(fs.existsSync(path.join(agents, `${WEB}.plist`)));
-      publish(fx, 'v1.1.0');
-      setLatest(fx, 'v1.1.0');
-      const upgrade = run(fx, releaseInstaller(fx), disable ? ['--upgrade', '--pair', 'disable'] : ['--upgrade']);
-      assert.equal(upgrade.status, 0, upgrade.output);
-      assert.equal(current(fx), 'releases/v1.1.0');
-      assert.equal(fs.existsSync(path.join(agents, `${WEB}.plist`)), disable);
-      assert.equal(fs.existsSync(path.join(agents, `${FRONT}.plist`)), !disable);
-      if (!disable) assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
-    }
+  test('release upgrades stay pair-only and standalone mode remains refused', () => {
+    const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+    publish(fx, 'v1.0.0');
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    const agents = path.join(fx.home, 'Library/LaunchAgents');
+    assert.ok(fs.existsSync(path.join(agents, `${FRONT}.plist`)));
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const upgrade = run(fx, releaseInstaller(fx), ['--upgrade']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.ok(fs.existsSync(path.join(agents, `${FRONT}.plist`)));
+    assert.ok(!fs.existsSync(path.join(agents, `${WEB}.plist`)));
+    publish(fx, 'v1.2.0');
+    setLatest(fx, 'v1.2.0');
+    const refusedUpgrade = run(fx, releaseInstaller(fx), ['--upgrade', '--pair', 'disable']);
+    assert.equal(refusedUpgrade.status, 1, refusedUpgrade.output);
+    assert.match(refusedUpgrade.stderr, /has no Python server \(standalone mode\)/);
+    assert.doesNotMatch(refusedUpgrade.calls, /curl .*https:/);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    const disable = run(fx, releaseInstaller(fx), ['--pair', 'disable']);
+    assert.equal(disable.status, 1, disable.output);
+    assert.match(disable.stderr, /has no Python server/);
+    assert.deepEqual(jobs(disable.calls), []);
+    assert.equal(current(fx), 'releases/v1.1.0');
   });
 
   test('a release whose bundle has no Python loads mesh-web alone and refuses standalone mode before any change', () => {
@@ -473,7 +480,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
 
     const rollback = run(fx, releaseInstaller(fx), ['--rollback']);
     assert.equal(rollback.status, 1, rollback.output);
-    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend.*--pair disable.*--rollback/);
+    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend, which this installer removes; the current installer cannot run that release/);
     assert.equal(current(fx), 'releases/v1.1.0');
     assert.ok(loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
     assert.deepEqual(jobs(rollback.calls), []);

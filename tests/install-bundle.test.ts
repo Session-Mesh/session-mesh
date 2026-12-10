@@ -20,6 +20,7 @@ import {roadmapObservation, roadmapTask} from './helpers/project-followup-fixtur
 
 const PTY = 'session-mesh-pty.service';
 const WEB = 'session-mesh.service';
+const FRONT = 'session-mesh-web.service';
 const changes = (calls: string) => systemctl(calls).filter((line) => !/daemon-reload|enable|status/.test(line));
 
 // An extracted bundle in the fixture; `./mesh install` is its launcher, which sources env.sh.
@@ -52,17 +53,17 @@ function snapshot(dir: string): Record<string, string> {
 }
 
 describe('./mesh install: an extracted bundle installed in place', () => {
-  test('the units and the mesh commands run the bundle\'s own Python, wrappers and PTY host, from where it was extracted', () => {
+  test('a Python-free bundle install runs mesh-web and the PTY host from where it was extracted', () => {
     const fx = fixture();
     const bundle = extracted(fx, 'mesh-linux-x86_64');
     const result = launch(fx, bundle);
     assert.equal(result.status, 0, result.output);
     const root = escape(bundle);
-    assert.match(unit(fx, WEB), new RegExp(`^ExecStart=:"${root}/bin/mesh-python" "${root}/app/server.py"$`, 'm'));
+    assert.match(unit(fx, FRONT), new RegExp(`^ExecStart=:"${root}/bin/mesh-web" "${root}/app/static"$`, 'm'));
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${root}/bin/mesh-ptyhost"$`, 'm'));
-    assert.doesNotMatch(unit(fx, WEB), /MESH_OPAM_SWITCH/);
+    assert.doesNotMatch(unit(fx, FRONT), /MESH_OPAM_SWITCH/);
     assert.equal(fs.readlinkSync(path.join(fx.home, '.local/bin/mesh-attach')), `${bundle}/bin/mesh-attach`);
-    assert.match(result.stdout, /ok: bundled Python/);
+    assert.match(result.stdout, /mesh-web is native/);
     assert.doesNotMatch(result.calls, /^python3 /m, 'no Python of the machine is used');
     assert.ok(!fs.existsSync(fx.share), 'no release layout is created');
     const again = launch(fx, bundle);
@@ -133,15 +134,15 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const before = libexecInstall(fx);
     const files = snapshot(before.bundle);
     publish(fx, 'v1.0.0');
-    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'disable']);
+    const result = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'enable']);
     assert.equal(result.status, 0, result.output);
     assert.match(result.output, new RegExp(`--switch-from-bundle: the services move from the bundle in ${escape(before.bundle)} to .*current.*never deletes it`));
     const share = escape(fx.share);
-    assert.match(unit(fx, WEB), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-python" "${share}/current/app/server.py"$`, 'm'));
-    assert.match(unit(fx, WEB), /MESH_PORT=7690/);
+    assert.match(unit(fx, FRONT), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-web" "${share}/current/app/static"$`, 'm'));
+    assert.match(unit(fx, FRONT), /MESH_PORT=7690/);
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-ptyhost"$`, 'm'));
     const calls = changes(result.calls);
-    assert.ok(calls.includes(`systemctl --user restart ${WEB}`), calls.join('\n'));
+    assert.ok(calls.includes(`systemctl --user start ${FRONT}`), calls.join('\n'));
     assert.ok(!calls.some((line) => line.includes(PTY)), 'the running PTY host is neither stopped nor restarted');
     assert.match(result.output, /restarting it ends every mesh session/);
     assert.deepEqual(snapshot(before.bundle), files, 'the bundle the PTY host still runs is left in place');
@@ -168,9 +169,9 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /services run the bundle in .*libexec.*--switch-from-bundle/);
     assert.equal(unit(fx, WEB), before.web);
-    const moved = launch(fx, bundle, ['--switch-from-bundle']);
+    const moved = launch(fx, bundle, ['--switch-from-bundle', '--pair', 'enable']);
     assert.equal(moved.status, 0, moved.output);
-    assert.match(unit(fx, WEB), new RegExp(`"${escape(bundle)}/app/server.py"`));
+    assert.match(unit(fx, FRONT), new RegExp(`"${escape(bundle)}/app/static"`));
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${escape(bundle)}/bin/mesh-ptyhost"$`, 'm'));
     assert.ok(!changes(moved.calls).some((line) => line.includes(PTY)));
     assert.ok(fs.existsSync(path.join(before.bundle, 'libexec/mesh-ptyhost')));
@@ -180,12 +181,21 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const fx = fixture();
     const before = libexecInstall(fx);
     const bundle = extracted(fx, 'mesh-linux-x86_64');
-    const result = launch(fx, bundle, ['--switch-from-bundle', '--pair', 'disable'], {FAKE_BAD_ROOT: bundle});
+    const result = launch(fx, bundle, ['--switch-from-bundle', '--pair', 'enable'], {FAKE_BAD_ROOT: bundle});
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, new RegExp(`${escape(bundle)} was not kept: its web server did not answer .* runs again`));
     assert.equal(unit(fx, WEB), before.web);
     assert.equal(unit(fx, PTY), before.pty);
-    assert.deepEqual(changes(result.calls), [`systemctl --user restart ${WEB}`, `systemctl --user restart ${WEB}`]);
+    assert.deepEqual(changes(result.calls), [
+      `systemctl --user disable ${WEB}`,
+      `systemctl --user stop ${WEB}`,
+      `systemctl --user stop ${FRONT}`,
+      'systemctl --user stop session-mesh-backend.service',
+      `systemctl --user start ${FRONT}`,
+      `systemctl --user stop ${FRONT}`,
+      `systemctl --user disable ${FRONT} session-mesh-backend.service`,
+      `systemctl --user restart ${WEB}`,
+    ]);
   });
 
   // The web unit of such an account may carry a drop-in that resets ExecStart= and sets its own:
@@ -248,17 +258,17 @@ describe('macOS: jobs that run another extracted bundle', () => {
   test('a release install refuses without the option; with it the web job moves and the PTY job is preserved', () => {
     const fx = macFixture();
     const first = extracted(fx, 'mesh-macos-arm64');
-    const installed = launch(fx, first, ['--pair', 'disable']);
+    const installed = launch(fx, first);
     assert.equal(installed.status, 0, installed.output);
-    assert.deepEqual(job(fx, 'io.session-mesh.web').ProgramArguments, [`${first}/bin/mesh-python`, `${first}/app/server.py`]);
+    assert.deepEqual(job(fx, 'io.session-mesh.front').ProgramArguments, [`${first}/bin/mesh-web`, `${first}/app/static`]);
     publish(fx, 'v1.0.0');
     const refused = run(fx, downloaded(fx, 'v1.0.0'));
     assert.equal(refused.status, 1, refused.output);
     assert.match(refused.stderr, new RegExp(`jobs run the bundle in ${escape(first)}; they were left as they are.*--switch-from-bundle`));
-    assert.deepEqual(job(fx, 'io.session-mesh.web').ProgramArguments[1], `${first}/app/server.py`);
-    const moved = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'disable']);
+    assert.deepEqual(job(fx, 'io.session-mesh.front').ProgramArguments[1], `${first}/app/static`);
+    const moved = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle', '--pair', 'enable']);
     assert.equal(moved.status, 0, moved.output);
-    assert.deepEqual(job(fx, 'io.session-mesh.web').ProgramArguments, [`${fx.share}/current/bin/mesh-python`, `${fx.share}/current/app/server.py`]);
+    assert.deepEqual(job(fx, 'io.session-mesh.front').ProgramArguments, [`${fx.share}/current/bin/mesh-web`, `${fx.share}/current/app/static`]);
     assert.equal(job(fx, 'io.session-mesh.pty').ProgramArguments[0], `${first}/bin/mesh-ptyhost`, 'the PTY job keeps its host');
     assert.ok(!moved.calls.split('\n').some((line) => /^launchctl (bootout|kickstart)/.test(line) && line.includes('io.session-mesh.pty')),
       'the PTY host is neither unloaded nor restarted');

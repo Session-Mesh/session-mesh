@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // install.sh --pair on Linux (scripts/install-linux-pair.sh): mesh-web alone on the web port as a
-// systemd user unit (the backend unit of an earlier pair removed), and back to server.py alone. Releases, the fake systemctl (unit states
+// systemd user unit (the backend unit of an earlier pair removed). Python-free targets refuse
+// standalone mode. Releases, the fake systemctl (unit states
 // in a directory) and the fake GitHub are those of tests/install-release-lib.ts; nothing reaches a
 // real service manager, port or account.
 import assert from 'node:assert/strict';
@@ -48,12 +49,11 @@ const present = (fx: ReturnType<typeof fixture>, name: string) => fs.existsSync(
 const changes = (calls: string) => systemctl(calls).filter((line) => / (start|stop|restart) /.test(line));
 const directive = (text: string, key: string) => text.split('\n').filter((line) => line.startsWith(`${key}=`)).map((line) => line.slice(key.length + 1));
 
-// v1.0.0 installed from its downloaded install.sh in standalone mode (--pair disable), the PTY
-// host then running.
+// v1.0.0 installed from its downloaded install.sh in pair-only mode, the PTY host then running.
 function installedPair(env: Record<string, string> = {}) {
   const fx = fixture({curl: FRONT_DOWN_CURL});
   publish(fx, 'v1.0.0');
-  const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable'], env);
+  const first = run(fx, downloaded(fx, 'v1.0.0'), [], env);
   assert.equal(first.status, 0, first.output);
   running(fx, PTY);
   return {fx, first};
@@ -91,12 +91,12 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
     assert.ok(!isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
   });
-  test('a first install runs mesh-web alone: its unit enabled and started, session-mesh.service disabled', () => {
+  test('a first install runs mesh-web alone without a Python unit', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0');
     const first = run(fx, downloaded(fx, 'v1.0.0'));
     assert.equal(first.status, 0, first.output);
-    assert.ok(!present(fx, BACKEND) && present(fx, FRONT) && present(fx, WEB));
+    assert.ok(!present(fx, BACKEND) && present(fx, FRONT) && !present(fx, WEB));
     assert.ok(isRunning(fx, FRONT) && !isRunning(fx, BACKEND) && !isRunning(fx, WEB));
     assert.ok(systemctl(first.calls).includes(`systemctl --user enable ${PTY} ${FRONT}`));
     assert.doesNotMatch(first.calls, new RegExp(`(start|enable) ${BACKEND}`));
@@ -107,15 +107,13 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.deepEqual(changes(status.calls), []);
   });
 
-  test('a first install whose pair does not answer runs standalone, with a warning, and succeeds', () => {
+  test('a first install whose mesh-web does not answer is refused without Python fallback', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0');
     const first = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_FRONT_DOWN: '1'});
-    assert.equal(first.status, 0, first.output);
-    assert.match(first.output, /this first install runs standalone mode \(server\.py alone\).*--pair enable/);
-    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
-    assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
-    assert.ok(systemctl(first.calls).includes(`systemctl --user enable ${PTY} ${WEB}`));
+    assert.equal(first.status, 1, first.output);
+    assert.match(first.stderr, /no Python server for standalone mode/);
+    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT) && !present(fx, WEB));
   });
 
   test('a first install whose pair and then standalone mode do not answer is refused: nothing to go back to, not kept', () => {
@@ -123,21 +121,17 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     publish(fx, 'v1.0.0');
     const first = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_WEB_DOWN: '1'});
     assert.equal(first.status, 1, first.output);
-    assert.match(first.stderr, /installer: pair mode \(mesh-web\) was not kept: it did not answer on 127\.0\.0\.1:\d+, neither does standalone mode \(server\.py alone\), and there is no earlier installation to go back to \(logs: journalctl --user -u /);
+    assert.match(first.stderr, /installer: pair mode \(mesh-web\) was not kept: it did not answer on 127\.0\.0\.1:\d+, .* has no Python server for standalone mode/);
     assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
   });
 
-  test('a first install with --pair disable stays standalone: no pair unit, session-mesh.service enabled and running', () => {
-    const {fx, first} = installedPair();
-    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
-    assert.ok(isRunning(fx, WEB));
-    assert.ok(systemctl(first.calls).includes(`systemctl --user enable ${PTY} ${WEB}`));
-    assert.doesNotMatch(first.calls, /session-mesh-(web|backend)\.service/);
-    const status = run(fx, installed(fx), ['--pair', 'status']);
-    assert.equal(status.status, 0, status.output);
-    assert.match(status.stdout, /runs in standalone mode/);
-    assert.match(status.stdout, new RegExp(`${FRONT}: not installed`));
-    assert.deepEqual(changes(status.calls), []);
+  test('a first install refuses --pair disable because no standalone server is bundled', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
+    assert.equal(first.status, 1, first.output);
+    assert.match(first.stderr, /has no Python server \(standalone mode\)/);
+    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT) && !present(fx, WEB));
   });
 
   test('--pair enable writes mesh-web\'s unit alone, with the ordering and the refusal status', () => {
@@ -151,7 +145,6 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.deepEqual(directive(front, 'EnvironmentFile'), ['-%h/.config/session-mesh/web.env'], 'optional file for MESH_WHISPER_* and MESH_NODE');
     assert.deepEqual(directive(front, 'Conflicts'), [WEB]);
     assert.deepEqual(directive(front, 'RestartPreventExitStatus'), ['75']);
-    assert.deepEqual(directive(unit(fx, WEB), 'RestartPreventExitStatus'), ['75']);
     assert.ok(Number(directive(front, 'TimeoutStopSec')[0]) > 10, 'mesh-web stops within 10 s: its unit must wait longer');
     // mesh-web wants only the PTY host; it is ordered after a backend an earlier pair left running.
     assert.deepEqual(directive(front, 'Wants'), [PTY]);
@@ -161,46 +154,36 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
       assert.deepEqual(directive(text, 'BindsTo'), []);
       assert.deepEqual(directive(text, 'RuntimeDirectory'), [], 'the PTY unit owns the runtime directory');
     }
-    assert.ok(present(fx, WEB), 'session-mesh.service stays, the unit --pair disable starts again');
+    assert.ok(!present(fx, WEB), 'the Python server unit is not installed');
   });
 
-  test('--pair enable stops server.py, then starts mesh-web; it is idempotent', () => {
+  test('--pair enable is idempotent when mesh-web already runs', () => {
     const {fx} = installedPair();
     const done = enable(fx);
-    assert.deepEqual(changes(done.calls), [`systemctl --user stop ${WEB}`, `systemctl --user stop ${FRONT}`,
-      `systemctl --user stop ${BACKEND}`, `systemctl --user start ${FRONT}`]);
-    assert.ok(systemctl(done.calls).includes(`systemctl --user disable ${WEB}`));
+    assert.ok(!present(fx, WEB));
     assert.ok(systemctl(done.calls).includes(`systemctl --user enable ${PTY} ${FRONT}`));
     assert.ok(!isRunning(fx, BACKEND) && isRunning(fx, FRONT) && !isRunning(fx, WEB) && isRunning(fx, PTY));
     assert.match(done.stdout, /pair mode: mesh-web .*no Python server/);
     assert.match(done.stdout, /journalctl --user -u session-mesh-web -f/);
-    const units = {front: unit(fx, FRONT), web: unit(fx, WEB)};
+    const units = {front: unit(fx, FRONT)};
     const again = enable(fx);
-    assert.deepEqual({front: unit(fx, FRONT), web: unit(fx, WEB)}, units);
+    assert.deepEqual({front: unit(fx, FRONT)}, units);
     assert.ok(!present(fx, BACKEND) && isRunning(fx, FRONT) && !isRunning(fx, WEB));
     assert.doesNotMatch(again.calls, new RegExp(`(start|restart) ${WEB}`));
     const status = run(fx, installed(fx), ['--pair', 'status']);
     assert.match(status.stdout, /runs in pair mode/);
     assert.match(status.stdout, new RegExp(`${FRONT}: active`));
-    assert.match(status.stdout, new RegExp(`${WEB}: inactive`));
+    assert.match(status.stdout, new RegExp(`${WEB}: not installed`));
   });
 
-  test('--pair disable stops mesh-web before the backend, starts server.py and removes the pair units; it is idempotent', () => {
+  test('--pair disable refuses when the release has no standalone Python server', () => {
     const {fx} = installedPair();
     enable(fx);
     const done = run(fx, installed(fx), ['--pair', 'disable']);
-    assert.equal(done.status, 0, done.output);
-    assert.deepEqual(changes(done.calls), [`systemctl --user stop ${FRONT}`, `systemctl --user stop ${BACKEND}`,
-      `systemctl --user restart ${WEB}`]);
-    assert.ok(systemctl(done.calls).includes(`systemctl --user enable ${PTY} ${WEB}`));
-    assert.ok(systemctl(done.calls).includes(`systemctl --user disable ${FRONT} ${BACKEND}`));
-    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT));
-    assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
-    assert.match(done.stdout, /standalone mode: server\.py/);
-    const again = run(fx, installed(fx), ['--pair', 'disable']);
-    assert.equal(again.status, 0, again.output);
-    assert.deepEqual(changes(again.calls), [`systemctl --user restart ${WEB}`]);
-    assert.ok(!present(fx, BACKEND) && !present(fx, FRONT) && isRunning(fx, WEB));
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /no Python server \(standalone mode\)/);
+    assert.deepEqual(changes(done.calls), []);
+    assert.ok(present(fx, FRONT) && isRunning(fx, FRONT));
   });
 
   test('a rerun and an upgrade keep the pair mode, with the units refreshed', () => {
@@ -230,11 +213,9 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(!present(fx, WEB) && !present(fx, FRONT));
     const first = run(fx, downloaded(fx, 'v1.0.0'));
     assert.equal(first.status, 0, first.output);
-    assert.match(first.output, /ok: no Python needed \(mesh-web\)/);
+    assert.match(first.output, /pair mode: mesh-web/);
     assert.ok(present(fx, FRONT) && isRunning(fx, FRONT) && !isRunning(fx, WEB));
-    // session-mesh.service keeps the server.py command an earlier release recognises as its own.
-    const share = path.join(fx.home, '.local/share/session-mesh/current');
-    assert.deepEqual(directive(unit(fx, WEB), 'ExecStart'), [`:"${share}/bin/mesh-python" "${share}/app/server.py"`]);
+    assert.ok(!present(fx, WEB));
     const disable = run(fx, installed(fx), ['--pair', 'disable']);
     assert.notEqual(disable.status, 0);
     assert.match(disable.output, /has no Python server/);
@@ -251,7 +232,7 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(!isRunning(fx, WEB) && !isRunning(fx, FRONT) && !present(fx, FRONT));
   });
 
-  test('an upgrade from a standalone release to a bundle without a Python moves to mesh-web; --rollback goes back', () => {
+  test('an upgrade to a bundle without a Python keeps mesh-web; rollback restores the prior pair release', () => {
     const {fx} = installedPair();
     publish(fx, 'v1.1.0', {noPython: true});
     setLatest(fx, 'v1.1.0');
@@ -259,7 +240,7 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.equal(upgrade.status, 0, upgrade.output);
     assert.equal(current(fx), 'releases/v1.1.0');
     assert.ok(isRunning(fx, FRONT) && !isRunning(fx, WEB));
-    assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
+    assert.match(upgrade.stdout, /pair mode: mesh-web/);
     const back = run(fx, installed(fx), ['--rollback']);
     assert.equal(back.status, 0, back.output);
     assert.equal(current(fx), 'releases/v1.0.0');
@@ -359,28 +340,24 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     }
   });
 
-  // A standalone install moves to the pair on its next run without --pair: the same port, the same
-  // configuration directory, and the token and cookie generation as they were (same file, same
-  // bytes), so browsers that are signed in stay signed in.
-  test('a rerun of a standalone install moves it to the pair, with its port, token and cookie generation', () => {
+  // The token and cookie generation survive a current pair install rerun unchanged.
+  test('a rerun keeps the pair, port, token and cookie generation', () => {
     const {fx} = installedPair({MESH_PORT: '7711'});
     const secrets = signedIn(fx);
     const rerun = run(fx, installed(fx));
     assert.equal(rerun.status, 0, rerun.output);
-    assert.match(rerun.stdout, /moved from standalone mode to pair mode/);
-    assert.ok(present(fx, FRONT) && !present(fx, BACKEND) && present(fx, WEB));
+    assert.match(rerun.stdout, /pair mode: mesh-web/);
+    assert.ok(present(fx, FRONT) && !present(fx, BACKEND) && !present(fx, WEB));
     assert.ok(isRunning(fx, FRONT) && !isRunning(fx, BACKEND) && !isRunning(fx, WEB));
-    for (const name of [WEB, FRONT]) assert.deepEqual(directive(unit(fx, name), 'Environment').filter((e) => e.includes('MESH_PORT')), ['"MESH_PORT=7711"'], name);
-    assert.ok(systemctl(rerun.calls).includes(`systemctl --user disable ${WEB}`));
-    assert.deepEqual(changes(rerun.calls), [`systemctl --user stop ${WEB}`, `systemctl --user stop ${FRONT}`,
-      `systemctl --user stop ${BACKEND}`, `systemctl --user start ${FRONT}`]);
+    assert.deepEqual(directive(unit(fx, FRONT), 'Environment').filter((e) => e.includes('MESH_PORT')), ['"MESH_PORT=7711"']);
+    assert.ok(!present(fx, WEB));
     assert.deepEqual(signedIn(fx, false), secrets, 'the token and the cookie generation are untouched');
     const again = run(fx, installed(fx));
     assert.equal(again.status, 0, again.output);
-    assert.doesNotMatch(again.stdout, /moved from standalone mode/);
+    assert.match(again.stdout, /pair mode: mesh-web/);
   });
 
-  test('an upgrade of a standalone install moves it to the pair', () => {
+  test('an upgrade keeps the pair install', () => {
     const {fx} = installedPair();
     const secrets = signedIn(fx);
     publish(fx, 'v1.1.0');
@@ -388,67 +365,61 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     const upgrade = run(fx, installed(fx), ['--upgrade']);
     assert.equal(upgrade.status, 0, upgrade.output);
     assert.equal(current(fx), 'releases/v1.1.0');
-    assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
+    assert.match(upgrade.stdout, /pair mode: mesh-web/);
     assert.ok(present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, FRONT) && !isRunning(fx, BACKEND) && !isRunning(fx, WEB));
     assert.deepEqual(signedIn(fx, false), secrets);
   });
 
-  test('--upgrade --pair disable upgrades a standalone install and keeps it standalone', () => {
+  test('--upgrade --pair disable is refused without downloading', () => {
     const {fx} = installedPair();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
     const upgrade = run(fx, installed(fx), ['--upgrade', '--pair', 'disable']);
-    assert.equal(upgrade.status, 0, upgrade.output);
-    assert.equal(current(fx), 'releases/v1.1.0');
-    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, WEB));
-    assert.doesNotMatch(upgrade.calls, /session-mesh-(web|backend)\.service/);
+    assert.equal(upgrade.status, 1, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.ok(present(fx, FRONT) && isRunning(fx, FRONT));
+    assert.doesNotMatch(upgrade.calls, /curl .*https:/);
   });
 
-  test('a migration whose pair does not answer keeps standalone mode, with a warning, and succeeds', () => {
+  test('a pair install whose mesh-web stops answering is refused without Python fallback', () => {
     const {fx} = installedPair();
     const secrets = signedIn(fx);
     const rerun = run(fx, installed(fx), [], {FAKE_FRONT_DOWN: '1'});
-    assert.equal(rerun.status, 0, rerun.output);
-    assert.match(rerun.stdout, /this install keeps standalone mode \(server\.py alone\) instead of moving to pair mode; once that is fixed, switch with: .*--pair enable/);
-    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, WEB));
+    assert.equal(rerun.status, 1, rerun.output);
+    assert.match(rerun.output, /no earlier release can be restored/);
+    assert.ok(present(fx, FRONT) && !present(fx, BACKEND) && !isRunning(fx, WEB));
     assert.deepEqual(signedIn(fx, false), secrets);
   });
 
   test('--upgrade --pair disable is refused in pair mode before anything is downloaded', () => {
     const {fx} = installedPair();
-    enable(fx);
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
     const refused = run(fx, installed(fx), ['--upgrade', '--pair', 'disable']);
     assert.equal(refused.status, 1, refused.output);
-    assert.match(refused.stderr, /this account runs in pair mode: switch first \(.*--pair disable\), then upgrade; nothing was changed/);
+    assert.match(refused.stderr, /no Python server \(standalone mode\)/);
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.deepEqual(changes(refused.calls), []);
     assert.doesNotMatch(refused.calls, /curl .*https:/);
   });
 
-  test('a --rollback of a standalone install stays standalone', () => {
+  test('a rollback in pair mode restores the previous pair release', () => {
     const {fx} = installedPair();
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
-    assert.equal(run(fx, installed(fx), ['--upgrade', '--pair', 'disable']).status, 0);
+    assert.equal(run(fx, installed(fx), ['--upgrade']).status, 0);
     const back = run(fx, installed(fx), ['--rollback']);
     assert.equal(back.status, 0, back.output);
     assert.equal(current(fx), 'releases/v1.0.0');
-    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, WEB));
-    assert.doesNotMatch(back.calls, /session-mesh-(web|backend)\.service/);
+    assert.ok(present(fx, FRONT) && !present(fx, BACKEND) && isRunning(fx, FRONT));
   });
 
-  test('a pair that does not answer goes back to standalone server.py', () => {
+  test('a pair health check failure leaves the existing pair unit unchanged', () => {
     const {fx} = installedPair();
     const done = run(fx, installed(fx), ['--pair', 'enable'], {FAKE_FRONT_DOWN: '1'});
     assert.equal(done.status, 1, done.output);
-    assert.match(done.stderr, /pair mode \(mesh-web\) was not kept.*standalone mode \(server\.py alone\) runs again/);
-    assert.deepEqual(changes(done.calls).slice(-3), [`systemctl --user stop ${FRONT}`, `systemctl --user stop ${BACKEND}`,
-      `systemctl --user restart ${WEB}`]);
-    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
-    assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
-    assert.ok(systemctl(done.calls).includes(`systemctl --user enable ${PTY} ${WEB}`));
+    assert.ok(present(fx, FRONT) && !present(fx, BACKEND));
+    assert.ok(!isRunning(fx, WEB) && isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
   });
 
   test('in pair mode, a rollback to a release without mesh-web is refused before current moves', () => {
@@ -483,7 +454,7 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
 
     const rollback = run(fx, installed(fx), ['--rollback']);
     assert.equal(rollback.status, 1, rollback.output);
-    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend.*--pair disable.*--rollback/);
+    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend.*current installer cannot run that release/);
     assert.equal(current(fx), 'releases/v1.1.0');
     assert.ok(isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
     assert.deepEqual(changes(rollback.calls), []);
@@ -526,15 +497,15 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(present(fx, PTY), 'the PTY host, and its sessions, stay');
   });
 
-  test('a drop-in of session-mesh.service that sets the environment refuses --pair enable before any change', () => {
+  test('a drop-in of the pair unit that sets the environment refuses a rerun before any change', () => {
     const {fx} = installedPair();
-    const dropins = path.join(fx.units, `${WEB}.d`);
+    const dropins = path.join(fx.units, `${FRONT}.d`);
     fs.mkdirSync(dropins);
     fs.writeFileSync(path.join(dropins, 'port.conf'), '[Service]\nEnvironment=MESH_CONF_DIR=/elsewhere\n');
     const done = run(fx, installed(fx), ['--pair', 'enable']);
     assert.equal(done.status, 1, done.output);
-    assert.match(done.stderr, /port\.conf, a drop-in of session-mesh\.service/);
-    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
+    assert.match(done.stderr, /session-mesh-web\.service is not the unit this installer writes/);
+    assert.ok(present(fx, FRONT) && !present(fx, BACKEND));
     assert.deepEqual(changes(done.calls), []);
   });
 
@@ -591,16 +562,17 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(isRunning(fx, FRONT));
   });
 
-  test('the switch waits for the store lock that server.py held, then starts the pair', async () => {
+  test('a held store lock prevents a first pair install from starting mesh-web', async () => {
     await lockWait(false);
   });
 
-  test('the switch waits for the store lock in MESH_CONF_DIR when it is set', async () => {
+  test('a held configured store lock prevents a first pair install from starting mesh-web', async () => {
     await lockWait(true);
   });
 
   async function lockWait(custom: boolean) {
-    const {fx} = installedPair();
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
     const conf = custom ? path.join(fx.root, 'conf') : path.join(fx.home, '.config/session-mesh');
     fs.mkdirSync(conf, {recursive: true, mode: 0o700});
     const lock = path.join(conf, 'session-requests.sqlite3.lock');
@@ -608,9 +580,11 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     const holder = spawn('flock', ['-x', lock, 'sh', '-c', 'echo held; sleep 2'], {stdio: ['ignore', 'pipe', 'inherit']});
     await new Promise<void>((resolve) => holder.stdout!.once('data', () => resolve()));
     const started = Date.now();
-    const done = enable(fx, custom ? {MESH_CONF_DIR: conf} : {});
-    assert.ok(Date.now() - started >= 1000, 'the installer waited for the lock');
-    assert.ok(isRunning(fx, FRONT) && !isRunning(fx, BACKEND), done.output);
+    const done = run(fx, downloaded(fx, 'v1.0.0'), [], custom ? {MESH_CONF_DIR: conf} : {});
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.output, /session-request store.*still held/);
+    assert.ok(Date.now() - started >= 1000, 'the installer checked the held lock');
+    assert.ok(!present(fx, FRONT) && !isRunning(fx, FRONT) && !isRunning(fx, BACKEND), done.output);
     await new Promise((resolve) => holder.once('exit', resolve));
   }
 

@@ -96,8 +96,8 @@ FRONT=''
 # not answer, when there is no earlier installation to go back to (no_go_back).
 PAIR_DEFAULT=0 PAIR_MIGRATE=0 PAIR_FELL_BACK=0 PAIR_NOT_KEPT=''
 no_go_back() {
-  [[ -z $PAIR_NOT_KEPT ]] || refuse "$PAIR_NOT_KEPT"
-  exit 1
+  if [[ -n $PAIR_NOT_KEPT ]]; then refuse "$PAIR_NOT_KEPT"; fi
+  refuse "the web server did not answer on 127.0.0.1:$PORT, and no earlier release can be restored"
 }
 # NO_PYTHON=1: this bundle has no Python server. Agent-form installs run mesh-web in pair mode;
 # a macOS daemon-form install can run mesh-web in its standalone web job. On Linux, the disabled

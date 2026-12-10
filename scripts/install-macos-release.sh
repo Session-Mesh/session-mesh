@@ -137,6 +137,9 @@ mac_release_actions() {
     refuse "--restart-pty is not available for boot-time daemons: restart the PTY host yourself (this ends every mesh session): sudo launchctl kickstart -k system/$PTY_LABEL"
   fi
   ((ROLLBACK == 0)) || mac_rollback
+  if ((UPGRADE && PAIR_NOW && NO_PYTHON)) && [[ $PAIR_ACTION == disable ]]; then
+    no_python_refusal "standalone mode runs server.py"
+  fi
   if ((UPGRADE)) && [[ -z $UPGRADE_FROM ]]; then
     mac_require_own_jobs
     pair_check_downgrade
