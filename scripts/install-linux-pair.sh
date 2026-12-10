@@ -268,7 +268,14 @@ pair_switch_failed() {
       pair_remove_units
       printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"
       systemctl --user daemon-reload
+      case $WEB_UNIT_ENABLEMENT in
+        enabled) systemctl --user enable "$UNIT" >/dev/null ;;
+        enabled-runtime) systemctl --user enable --runtime "$UNIT" >/dev/null ;;
+        disabled) systemctl --user disable "$UNIT" >/dev/null 2>&1 || true ;;
+        *) WEB_UNIT_ENABLEMENT=unknown ;;
+      esac
       if [[ $WEB_KIND == legacy || $WEB_KIND == ours || $WEB_KIND == bundle ]] \
+          && [[ $WEB_UNIT_ENABLEMENT == enabled || $WEB_UNIT_ENABLEMENT == disabled ]] \
           && [[ $WEB_ACTIVE == active && $WEB_SUB == running ]]; then
         systemctl --user start "$UNIT" || true
         if health; then

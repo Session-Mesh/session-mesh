@@ -310,7 +310,13 @@ board_warning() {
 step "systemd user service"
 mkdir -p "$UNIT_DIR"
 WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT" 2>/dev/null || true)
-WEB_UNIT_ENABLED_BEFORE=$(systemctl --user is-enabled "$UNIT" 2>/dev/null || true)
+if [[ -n $WEB_UNIT_BEFORE ]]; then
+  WEB_UNIT_ENABLEMENT=$(systemctl --user is-enabled "$UNIT" 2>/dev/null || true)
+  case $WEB_UNIT_ENABLEMENT in
+    enabled|disabled|enabled-runtime) ;;
+    *) refuse "cannot determine $UNIT's enablement state ($WEB_UNIT_ENABLEMENT); nothing was changed" ;;
+  esac
+fi
 # Keep only the prior standalone unit as rollback state. Current installs have no Python server
 # and must never write a new session-mesh.service that starts server.py.
 rm -f -- "$UNIT_DIR/$UNIT"
