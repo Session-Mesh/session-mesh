@@ -41,13 +41,14 @@ async function hook(payload: object | string, env: NodeJS.ProcessEnv = {}): Prom
     env: {PATH: process.env.PATH, MESH_PORT: String(port), MESH_SESSION_TOKEN: TOKEN, ...env}});
   const exit = new Promise<number | null>(resolve => child.on('close', resolve));
   const input = new Promise<void>((resolve, reject) => {
-    child.stdin.on('error', error => {
+    const finished = (error?: Error | null) => {
       // Rejected hooks may exit before reading stdin. EPIPE then describes the
       // test writer, not a hook failure; the exit code remains authoritative.
-      if ((error as NodeJS.ErrnoException).code === 'EPIPE') resolve();
+      if (!error || (error as NodeJS.ErrnoException).code === 'EPIPE') resolve();
       else reject(error);
-    });
-    child.stdin.end(typeof payload === 'string' ? payload : JSON.stringify(payload), resolve);
+    };
+    child.stdin.on('error', finished);
+    child.stdin.end(typeof payload === 'string' ? payload : JSON.stringify(payload), finished);
   });
   const [code] = await Promise.all([exit, input]);
   assert.equal(code, 0, 'a hook always exits successfully');
