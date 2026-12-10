@@ -102,8 +102,13 @@ mac_choose_form() {
     ((agents == 0)) || refuse "session-mesh is installed as launchd agents; moving to boot-time daemons ends every mesh session, so the installer does not do it: $0 --uninstall; launchctl bootout user/$EUID/$PTY_LABEL (or gui/$EUID/$PTY_LABEL); rm '$AGENT_DIR/$PTY_LABEL.plist'; then $0 --at-boot"
     FORM=daemon
   elif ((daemons && UNINSTALL == 0)); then
-    [[ -z $PAIR_ACTION ]] || refuse "pair mode is available for launchd agents only, not for the boot-time daemons installed in $DAEMON_DIR; nothing was changed"
-    refuse "session-mesh is installed as boot-time daemons ($DAEMON_DIR): rerun with --at-boot (it asks before using sudo), or use --uninstall"
+    if [[ $PAIR_ACTION == status ]]; then
+      FORM=daemon
+    elif [[ -n $PAIR_ACTION ]]; then
+      refuse "pair mode controls are available for launchd agents only; boot-time daemons use the web job; nothing was changed"
+    else
+      refuse "session-mesh is installed as boot-time daemons ($DAEMON_DIR): rerun with --at-boot (it asks before using sudo), or use --uninstall"
+    fi
   fi
   if [[ $FORM == daemon ]]; then JOB_DIR=$DAEMON_DIR; else JOB_DIR=$AGENT_DIR; fi
   PTY_PLIST=$JOB_DIR/$PTY_LABEL.plist

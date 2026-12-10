@@ -26,6 +26,22 @@ const atBoot = (fx: ReturnType<typeof fixture>, env: Record<string, string> = {}
   install(fx, ['--at-boot'], {FAKE_GUI: '0', ...env}, {answer});
 
 describe('install.sh on macOS: boot-time daemons (--at-boot)', () => {
+  test('daemon status describes its web job and pair switches are refused before changes', () => {
+    const fx = fixture();
+    fs.mkdirSync(path.dirname(daemonFile(fx, PTY)), {recursive: true});
+    fs.writeFileSync(daemonFile(fx, PTY), '');
+    const status = install(fx, ['--pair', 'status'], {FAKE_GUI: '0'});
+    assert.equal(status.status, 0, status.output);
+    assert.match(status.stdout, /runs as boot-time daemons with a web job/);
+    assert.doesNotMatch(status.stdout, /standalone mode \(server\.py alone\)|--pair enable|--pair disable/);
+    for (const action of ['enable', 'disable']) {
+      const refused = install(fx, ['--pair', action], {FAKE_GUI: '0'});
+      assert.equal(refused.status, 1, refused.output);
+      assert.match(refused.stderr, /pair mode controls are available for launchd agents only/);
+      assert.deepEqual(sudoCalls(refused.calls), []);
+    }
+  });
+
   test('a Python-free release stages mesh-web as the web daemon', () => {
     const fx = fixture();
     const release = path.join(fx.root, 'releases', 'v1.0.0');
