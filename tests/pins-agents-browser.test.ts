@@ -886,7 +886,7 @@ for (const outcome of ['refused', 'lost reply'] as const)
     await page.evaluate(() => syncPins()); // drain the initial background read before the controlled failure
     const shared = {agent: 'pi', id: UUID, label: 'Existing shared pin'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
-    let failNextGet = true;
+    let failGets = true;
     let mutationPosts = 0;
     let postSeen!: () => void;
     const mutationSeen = new Promise<void>(resolve => { postSeen = resolve; });
@@ -896,8 +896,7 @@ for (const outcome of ['refused', 'lost reply'] as const)
     const postGate = new Promise<void>(resolve => { releasePost = resolve; });
     await page.route('**/api/pins', async route => {
       const method = route.request().method();
-      if (method === 'GET' && failNextGet) {
-        failNextGet = false;
+      if (method === 'GET' && failGets) {
         await route.fulfill({status: 503, body: 'temporarily unavailable'});
       } else if (method === 'POST') {
         mutationPosts++;
@@ -915,6 +914,7 @@ for (const outcome of ['refused', 'lost reply'] as const)
       [{agent: 'pi', id: UUID, pendingDevicePin: true}], 'the chosen scope is retained as an unresolved intent');
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [], 'an unresolved intent must not claim device-only scope');
 
+    failGets = false;
     await page.evaluate(() => requestPins());
     await mutationSeen;
     await serverStateReady;
