@@ -272,5 +272,44 @@ describe('a terminal through a transport adapter', {skip}, () => {
         await context.close();
       }
     });
+
+    test(`${layout.name}: a complete omission ends a pane after scoped omission`, {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      try {
+        await page.addInitScript(() => {
+          globalThis.outputOnlyTest = true;
+          globalThis.listingOverride = {mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234,
+            pty_capabilities: [], cwd: '/tmp/zqtermsess', pid: 7}], external: [], home: '/tmp',
+          management: {state: 'observed', sessions: []}, transport_session_listing: {version: 1,
+            coverage: {kind: 'scoped', scope: 'project-a'}}};
+        });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        await page.evaluate(() => openSession('zqtermsess'));
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        await accept(page, 0, 'SCOPEDOPEN');
+        await page.waitForFunction(() => active?.conn?.terminal?.state === 'open');
+
+        await page.evaluate(() => {
+          globalThis.listingOverride = {mesh: [], external: [], management: {state: 'observed', sessions: []},
+            transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'project-a'}}};
+          return started.then(control => control.refresh());
+        });
+        assert.equal(await page.evaluate(() => active?.conn?.created), 1234, 'scope exit preserves the attached incarnation');
+        assert.equal(await page.evaluate(() => testTransport.terminals[0]!.state), 'open');
+
+        await page.evaluate(() => {
+          globalThis.listingOverride = {mesh: [], external: [], management: {state: 'observed', sessions: []},
+            transport_session_listing: {version: 1, coverage: {kind: 'complete'}}};
+          return started.then(control => control.refresh());
+        });
+        await page.waitForFunction(() => active?.conn == null);
+        assert.equal(await page.evaluate(() => testTransport.terminals[0]!.state), 'closed', 'complete omission detaches the old stream');
+        assert.equal(await page.evaluate(() => testTransport.terminals.length), 1, 'ended incarnation is not reopened');
+      } finally {
+        await context.close();
+      }
+    });
   }
 });
