@@ -2912,7 +2912,12 @@ class Pane {
     if (!d) return;
     const live = liveOf(d.id, d.agent);
     this.hist.live = live?.id || null;
-    $(".detail", this.el).innerHTML = histCardHtml(d, live);
+    const detail = $(".detail", this.el);
+    const account = $("[data-hist-account]", detail)?.value;
+    detail.innerHTML = histCardHtml(d, live);
+    const accountSelect = $("[data-hist-account]", detail);
+    if (accountSelect && account !== undefined && [...accountSelect.options].some(option => option.value === account))
+      accountSelect.value = account;
   }
 
   clear(persist = true) {
@@ -5073,7 +5078,9 @@ function samePin(a, b) { return a.agent === b.agent && a.id === b.id; }
 function pinnedSessions() {
   const device = devicePins();
   if (!persistsInBrowser()) return device;
-  const local = device.filter(p => !p.pendingUnshare);
+  // A device pin requested while the shared list is unknown is only an intent until
+  // a successful read establishes that it does not shadow a shared pin.
+  const local = device.filter(p => !p.pendingUnshare && !p.pendingDevicePin);
   // Keep the staged copy shared while its server state is unknown, unless this identity has a confirmed unpin.
   const pending = device.filter(p => p.pendingUnshare && !sharedPins.some(shared => samePin(p, shared)));
   const isConfirmedUnpin = p => p.confirmedUnshare === true;
@@ -5143,6 +5150,24 @@ async function requestPins(body, unshareAttempt) {
     if (changed) sharedPins = next;
     if (changed || becameKnown) {
       pinFeedback(Boolean(body));
+    }
+    // Resolve device-only intents staged during an outage after the shared list is
+    // known. If the server already has the pin, explicitly unshare it before showing
+    // the local copy as device-only.
+    for (const pin of storedDevicePins().filter(p => p.pendingDevicePin)) {
+      void queuePinAction(async () => {
+        const current = storedDevicePins().find(p => samePin(p, pin) && p.pendingDevicePin);
+        if (!current || !sharedPinsKnown) return;
+        if (sharedPins.some(p => samePin(p, current))) {
+          const {pendingDevicePin, ...devicePin} = current;
+          writeDevicePin(devicePin);
+          await unsharePin(devicePin, true);
+        } else {
+          const {pendingDevicePin, ...devicePin} = current;
+          writeDevicePin(devicePin);
+          pinFeedback();
+        }
+      });
     }
     return "applied";
   } catch (error) {
@@ -5227,7 +5252,7 @@ function addPin(agent, id, label, guessed = false, scope = "shared") {
   return queuePinAction(async () => {
     if (findPin(agent, id)) return;
     if (scope === "device" || !persistsInBrowser()) {
-      writeDevicePin(pin);
+      writeDevicePin(persistsInBrowser() && !sharedPinsKnown ? {...pin, pendingDevicePin: true} : pin);
       if (!persistsInBrowser() && guessed) pinsGuessed.add(`${agent}:${id}`);
       pinFeedback();
     } else await requestPinsAndReconcile(sharedPinBody(pin));

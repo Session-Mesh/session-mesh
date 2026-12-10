@@ -17,6 +17,7 @@ before(async () => {
 after(async () => { await browser?.close(); await mesh?.stop(); });
 
 const sid = '0a1b2c3d-1111-2222-3333-444455556666';
+declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): Promise<void> | void;
 const summary = (agent: string, id: string) => ({agent, id, cwd: '/tmp', branch: '', version: '', title: 'Fixture',
   name: '', recap: '', first: 'hello', last_user: 'hello', last_assistant: 'hi', started: 1000, updated: 2000,
   n_user: 1, n_assistant: 1, models: [], tin: 0, tout: 0, tcr: 0, tcw: 0, web: 0, bytes: 10, source: '',
@@ -55,6 +56,9 @@ for (const [locale, label] of [['en-US', 'Default account'], ['fr-FR', 'Compte p
       await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.card.hist [data-hact="resume"]')?.disabled);
       assert.deepEqual(resumes[0], {agent: 'claude', id: sid}, 'no choice is the default account');
       await select.selectOption('work');
+      await page.evaluate(() => addPin('codex', '01a162e0-89bf-75d2-93db-abc74e04973f', 'Other session', false, 'device'));
+      assert.equal(await page.locator('.card.hist select[data-hist-account]').inputValue(), 'work',
+        'a history redraw caused by pin feedback keeps the selected Resume account');
       await page.locator('.card.hist [data-hact="resume"]').click();
       await page.waitForTimeout(300);
       assert.deepEqual(resumes[1], {agent: 'claude', id: sid, account: 'work'});
