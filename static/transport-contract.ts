@@ -27,6 +27,10 @@
 // backoff, and stops on "unavailable" and "disposed". A send that throws leaves acknowledged input
 // uncertain, and the UI never resends it by itself. An adapter calls no event during openTerminal itself;
 // one that does is not lost: the UI delivers it, in order, once openTerminal has returned.
+// An adapter may declare capabilities.terminalMode = "output-only". This applies to every terminal in
+// that transport: the UI still opens channels, renders replay/history and live output, and reconnects,
+// but sends no input, paste, input-acknowledgment, lease, or resize frames. TerminalOpen carries
+// mode: "output-only" and rows/cols are display hints only; the adapter must not resize its PTY from them.
 //
 // What the browser loads from the page's origin under any adapter: the application's own code, which
 // does not change while the page lives and carries no session content. That is the page, the scripts,
@@ -134,7 +138,12 @@ export interface TransportCapabilities {
   readonly documents: DocumentMode;
   /** Whether the service worker and Web Push are offered. */
   readonly push: boolean;
+  /** Terminal input policy for every terminal opened through this transport. */
+  readonly terminalMode?: TerminalMode;
 }
+
+/** Whether terminal channels accept UI input or expose output only. */
+export type TerminalMode = "interactive" | "output-only";
 
 /** v1 input acknowledgment binds a client id; v2 binds a slot and generation (static/pane-actions.ts). */
 export type TerminalInputAck =
@@ -151,6 +160,8 @@ export interface TerminalOpen {
   /** The session incarnation the socket must bind to, or null for an unconditional attach. */
   readonly created: number | null;
   readonly inputAck: TerminalInputAck | null;
+  /** Present for an output-only transport; dimensions are hints and must not resize its PTY. */
+  readonly mode?: "output-only";
 }
 
 /**
@@ -291,6 +302,7 @@ export function transportErrorKind(error: unknown): TransportErrorKind {
 
 const METHODS = ["open", "request", "openTerminal", "onUnavailable", "dispose"] as const;
 const DOCUMENT_MODES: readonly string[] = ["same-origin", "unsupported", "request"];
+const TERMINAL_MODES: readonly string[] = ["interactive", "output-only"];
 
 /**
  * Checks a v1 transport: the version, the capabilities with the values listed above, and the methods.
@@ -307,11 +319,13 @@ export function checkTransport(value: unknown): MeshTransport {
   if (version !== MESH_TRANSPORT_VERSION) throw new TypeError(`transport-invalid:version=${String(version)}`);
   const capabilities = candidate.capabilities as Record<string, unknown> | null | undefined;
   if (typeof capabilities !== "object" || capabilities === null) throw new TypeError("transport-invalid:capabilities");
-  const documents = capabilities.documents, push = capabilities.push;
+  const documents = capabilities.documents, push = capabilities.push, terminalMode = capabilities.terminalMode;
   if (typeof documents !== "string" || !DOCUMENT_MODES.includes(documents)) {
     throw new TypeError("transport-invalid:capabilities.documents");
   }
   if (typeof push !== "boolean") throw new TypeError("transport-invalid:capabilities.push");
+  if (terminalMode !== undefined && (typeof terminalMode !== "string" || !TERMINAL_MODES.includes(terminalMode)))
+    throw new TypeError("transport-invalid:capabilities.terminalMode");
   const methods = new Map<string, (...args: unknown[]) => unknown>();
   for (const method of METHODS) {
     const read = candidate[method];
@@ -320,7 +334,8 @@ export function checkTransport(value: unknown): MeshTransport {
   }
   const call = (method: string) => (...args: unknown[]) => methods.get(method)!.apply(value, args);
   return Object.freeze({
-    version, capabilities: Object.freeze({documents: documents as TransportCapabilities["documents"], push}),
+    version, capabilities: Object.freeze({documents: documents as TransportCapabilities["documents"], push,
+      ...(terminalMode === undefined ? {} : {terminalMode: terminalMode as TerminalMode})}),
     open: call("open"), request: call("request"), openTerminal: call("openTerminal"),
     onUnavailable: call("onUnavailable"), dispose: call("dispose"),
   }) as MeshTransport;

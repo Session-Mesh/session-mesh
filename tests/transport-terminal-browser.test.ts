@@ -38,14 +38,17 @@ const routes = {
   '/api/dirs': () => json([]),
   '/api/history': () => json({sessions: [], full: true, gen: 't'}),
 };
-globalThis.testTransport = MeshTestTransport.createTestTransport({routes, documents: 'unsupported'});
+globalThis.testTransport = MeshTestTransport.createTestTransport({routes, documents: 'unsupported',
+  ...(globalThis.outputOnlyTest ? {terminalMode: 'output-only'} : {})});
 globalThis.started = MeshUI.start({transport: testTransport.transport, storagePrefix: 'adapter'});
 globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? String(error));
 `;
 
 declare const testTransport: ReturnType<typeof createTestTransport>;
 declare const startOutcome: Promise<string>;
+declare global { var outputOnlyTest: boolean | undefined; }
 declare const active: {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}};
+  refit(): void; sendSize(force?: boolean): void; takeSize(): boolean; redraw(): void;
   conn?: {terminal?: {state: string}}} | null;
 declare function openSession(id: string): void;
 
@@ -160,6 +163,67 @@ describe('a terminal through a transport adapter', {skip}, () => {
         for (const secret of ['zqtermsess', 'ZQBANNER', 'zqone', 'zqtwo']) assert.ok(!kept.includes(secret), `${secret} kept: ${kept}`);
         assert.deepEqual(sockets, [], 'no WebSocket in the page');
         assert.deepEqual(upgrades, [], 'no WebSocket reaches the page origin');
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`${layout.name}: output-only terminals render and never emit input or resize frames`, {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      try {
+        await page.addInitScript(() => { globalThis.outputOnlyTest = true; });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        await page.evaluate(() => openSession('zqtermsess'));
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        const spec = await page.evaluate(() => JSON.parse(JSON.stringify(testTransport.terminals[0]!.spec)));
+        assert.equal(spec.mode, 'output-only');
+        assert.equal(spec.inputAck, null);
+        await accept(page, 0, 'READONLYREPLAY');
+        await page.waitForFunction(() => active?.conn?.terminal?.state === 'open');
+        await shows(page, 'READONLYREPLAY');
+        await page.waitForFunction(() => !document.querySelector('.output-only-banner')?.hasAttribute('hidden'));
+        assert.match(await page.locator('.output-only-banner:visible').first().innerText(), /read-only terminal/i);
+        assert.equal(await page.locator('#keys').evaluate(element => (element as HTMLElement).hidden), true);
+        assert.equal(await page.locator('#line').evaluate(element => (element as HTMLElement).hidden), true);
+
+        // Live output still arrives after replay, including mouse-tracking modes.
+        await page.evaluate(() => testTransport.terminals[0]!.frame([...new TextEncoder().encode('\x1b[?1000h\x1b[?1004hLIVEOUTPUT')]));
+        await shows(page, 'LIVEOUTPUT');
+        await page.locator('.pane.active .xterm-helper-textarea').focus();
+        await page.keyboard.type('must-not-send');
+        await page.keyboard.press('Enter');
+        await page.evaluate(() => {
+          const transfer = new DataTransfer(); transfer.setData('text/plain', 'paste-must-not-send');
+          document.querySelector('.pane.active .term')!.dispatchEvent(new ClipboardEvent('paste',
+            {bubbles: true, cancelable: true, clipboardData: transfer}));
+        });
+        const screen = page.locator('.pane.active .xterm-screen');
+        const box = await screen.boundingBox();
+        assert.ok(box);
+        if (layout.name === 'phone') await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+        else await screen.click({position: {x: box.width / 2, y: box.height / 2}});
+        await page.evaluate(() => {
+          active!.refit(); active!.sendSize(true); active!.takeSize(); active!.redraw();
+        });
+        await page.setViewportSize({width: layout.name === 'phone' ? 360 : 1100, height: 760});
+        await page.waitForTimeout(100);
+        assert.deepEqual(await page.evaluate(() => testTransport.terminals[0]!.sent), [], 'keyboard, paste, pointer/touch and layout emitted no frames');
+
+        await page.evaluate(() => testTransport.terminals[0]!.close('closed'));
+        await page.waitForFunction(() => testTransport.terminals.length === 2, null, {timeout: READY_TIMEOUT_MS});
+        assert.equal(await page.evaluate(() => testTransport.terminals[1]!.spec.mode), 'output-only');
+        assert.equal(await page.evaluate(() => testTransport.terminals[1]!.spec.inputAck), null);
+        await accept(page, 1, 'READONLYRECONNECT');
+        await page.waitForFunction(() => active?.conn?.terminal?.state === 'open');
+        await shows(page, 'READONLYRECONNECT');
+        await page.keyboard.type('still-read-only');
+        await page.waitForTimeout(100);
+        assert.deepEqual(await page.evaluate(() => testTransport.terminals.map(terminal => terminal.sent)), [[], []]);
         assert.deepEqual(errors, []);
       } finally {
         await context.close();

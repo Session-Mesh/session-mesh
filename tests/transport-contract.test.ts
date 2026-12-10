@@ -45,6 +45,7 @@ describe('transport contract v1', () => {
     const capabilities = {};
     Object.defineProperty(capabilities, 'documents', {get: counted('documents', ['unsupported', 'same-origin']), enumerable: true});
     Object.defineProperty(capabilities, 'push', {get: counted('push', [false, true]), enumerable: true});
+    Object.defineProperty(capabilities, 'terminalMode', {get: counted('terminalMode', [undefined, 'output-only']), enumerable: true});
     const calls: unknown[] = [];
     const value: Record<string, unknown> = {version: 1};
     Object.defineProperty(value, 'capabilities', {get: counted('capabilities', [capabilities, {documents: 'same-origin', push: true}]), enumerable: true});
@@ -53,7 +54,7 @@ describe('transport contract v1', () => {
       Object.defineProperty(value, method, {get: counted(method, [original, () => 'replaced']), enumerable: true});
     }
     const checked = checkTransport(value);
-    assert.deepEqual(reads, {capabilities: 1, documents: 1, push: 1, open: 1, request: 1, openTerminal: 1, onUnavailable: 1, dispose: 1});
+    assert.deepEqual(reads, {capabilities: 1, documents: 1, push: 1, terminalMode: 1, open: 1, request: 1, openTerminal: 1, onUnavailable: 1, dispose: 1});
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false});
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false}, 'read again: unchanged');
     (value as {version: unknown}).version = 2;
@@ -76,12 +77,18 @@ describe('transport contract v1', () => {
       [adapter({capabilities: {documents: 'cross-origin', push: false}}), /^transport-invalid:capabilities\.documents$/],
       [adapter({capabilities: {documents: 'same-origin'}}), /^transport-invalid:capabilities\.push$/],
       [adapter({capabilities: {documents: 'same-origin', push: 'yes'}}), /^transport-invalid:capabilities\.push$/],
+      [adapter({capabilities: {documents: 'same-origin', push: false, terminalMode: 'input-only'}}), /^transport-invalid:capabilities\.terminalMode$/],
     ];
     for (const method of ['open', 'request', 'openTerminal', 'onUnavailable', 'dispose'])
       refused.push([adapter({[method]: undefined}), new RegExp(`^transport-invalid:${method}$`)]);
     for (const [value, message] of refused)
       assert.throws(() => checkTransport(value), (error: unknown) => error instanceof TypeError && message.test(error.message),
         `refused: ${message}`);
+  });
+
+  test('an output-only transport mode is retained in the checked capabilities', () => {
+    const checked = checkTransport(adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'output-only'}}));
+    assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false, terminalMode: 'output-only'});
   });
 
   test('TransportUnavailableError is an Error with its own name', () => {

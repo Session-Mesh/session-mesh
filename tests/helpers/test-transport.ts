@@ -55,6 +55,7 @@ export type Route = (request: RecordedRequest) => RouteAnswer;
 export interface TestTransportOptions {
   documents?: 'same-origin' | 'unsupported' | 'request';
   push?: boolean;
+  terminalMode?: 'interactive' | 'output-only';
   /** open() rejects: the UI must stay unavailable and send nothing. */
   openFails?: boolean;
   /** open() stays pending until the test calls releaseOpen(): nothing may happen before. */
@@ -139,7 +140,8 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   const routes = options.routes ?? {};
   let releaseOpen = () => {};
   const openGate = options.openHeld ? new Promise<void>(resolve => { releaseOpen = resolve; }) : null;
-  const capabilities = {documents: options.documents ?? 'unsupported', push: options.push ?? false};
+  const capabilities = {documents: options.documents ?? 'unsupported', push: options.push ?? false,
+    ...(options.terminalMode ? {terminalMode: options.terminalMode} : {})};
   const terminals: TestTerminal[] = [];
   const silencers: (() => void)[] = [];   // close a channel with its "disposed" event (dispose)
 
@@ -290,6 +292,7 @@ export function createTestTransport(options: TestTransportOptions = {}) {
       const value = {};
       Object.defineProperty(value, 'documents', {get: getter('documents', first.documents, 'same-origin'), enumerable: true});
       Object.defineProperty(value, 'push', {get: getter('push', first.push, true), enumerable: true});
+      if (first.terminalMode) Object.defineProperty(value, 'terminalMode', {get: getter('terminalMode', first.terminalMode, 'interactive'), enumerable: true});
       return value;
     };
     Object.defineProperty(transport, 'capabilities', {get: getter('capabilities', fields(capabilities), {documents: 'same-origin', push: true}), enumerable: true});
