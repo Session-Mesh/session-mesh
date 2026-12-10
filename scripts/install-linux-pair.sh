@@ -260,6 +260,25 @@ pair_switch_failed() {
   ((PAIR_TARGET != PAIR_NOW)) || return 0
   wanted=$(pair_mode_name "$PAIR_TARGET") before=$(pair_mode_name "$PAIR_NOW")
   if ((NO_PYTHON && PAIR_NOW == 0)); then
+    if [[ -n $WEB_UNIT_BEFORE ]]; then
+      # On failed migration, restart only the exact standalone job that was already running.
+      # This is transactional rollback, not a Python runtime path for successful installs.
+      systemctl --user stop "$FRONT_UNIT" || true
+      PAIR_TARGET=0 PAIR_DEFAULT=0 PAIR_MIGRATE=0
+      pair_remove_units
+      printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"
+      systemctl --user daemon-reload
+      if [[ $WEB_KIND == legacy || $WEB_KIND == ours || $WEB_KIND == bundle ]] \
+          && [[ $WEB_ACTIVE == active && $WEB_SUB == running ]]; then
+        systemctl --user start "$UNIT" || true
+        if health; then
+          PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT; the previously running standalone service was restored for rollback (logs: journalctl --user -u $UNIT)"
+          return 0
+        fi
+      fi
+      PAIR_NOT_KEPT="$wanted was not kept: it did not answer on 127.0.0.1:$PORT; the previous standalone unit was restored, but it was not running or could not be restarted (logs: journalctl --user -u $UNIT)"
+      return 0
+    fi
     # No Python server to go back to: the caller goes back to the installation this run replaced,
     # when there is one, else refuses with PAIR_NOT_KEPT (no_go_back).
     warn "$wanted did not answer on 127.0.0.1:$PORT, and ${RUN_ROOT:-this installation} has no Python server for $before (logs: journalctl --user -u $FRONT_UNIT)"
@@ -271,6 +290,8 @@ pair_switch_failed() {
   fi
   warn "the web server does not answer on 127.0.0.1:$PORT in $wanted: going back to $before"
   PAIR_TARGET=$PAIR_NOW
+  # A legacy standalone Python unit is still a valid rollback target. Restore the exact unit
+  # observed before migration; the Python-free installer never creates a new standalone unit.
   pair_enable_units
   if ! restart_web; then
     systemctl --user status "$UNIT" "$BACKEND_UNIT" "$FRONT_UNIT" --no-pager || true

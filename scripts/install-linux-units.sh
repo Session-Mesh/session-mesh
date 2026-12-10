@@ -88,11 +88,11 @@ unit_kind() {
 
 # The kinds of both units: WEB_KIND, PTY_KIND and their bundle directories WEB_BUNDLE, PTY_BUNDLE
 # (the PTY observation stays in load, active, ...).
-WEB_KIND='' WEB_BUNDLE='' PTY_BUNDLE='' WEB_DROPINS='' PTY_DROPINS=''
+WEB_KIND='' WEB_BUNDLE='' WEB_DROPINS='' WEB_ACTIVE='' WEB_SUB='' PTY_BUNDLE='' PTY_DROPINS=''
 observe_both_units() {
   observe_unit "$UNIT" web
   unit_kind web "$UNIT"
-  WEB_KIND=$KIND WEB_BUNDLE=$KIND_DIR WEB_DROPINS=$dropins
+  WEB_KIND=$KIND WEB_BUNDLE=$KIND_DIR WEB_DROPINS=$dropins WEB_ACTIVE=$active WEB_SUB=$sub
   observe_unit "$PTY_UNIT" PTY
   unit_kind pty "$PTY_UNIT"
   PTY_KIND=$KIND PTY_BUNDLE=$KIND_DIR PTY_DROPINS=$dropins
@@ -202,9 +202,41 @@ check_bundle_install() {
 }
 
 # --upgrade and --rollback act only on the installer's own units.
+front_unit_matches_release() {
+  local actual expected='' line switch_line='' count=0
+  observe_unit "$FRONT_UNIT" "$FRONT_UNIT"
+  [[ $load == loaded && $fragment == "$UNIT_DIR/$FRONT_UNIT" && -z $dropins \
+     && -f $UNIT_DIR/$FRONT_UNIT && ! -L $UNIT_DIR/$FRONT_UNIT && ! -e $UNIT_DIR/$FRONT_UNIT.d ]] || return 1
+  actual=$(cat "$UNIT_DIR/$FRONT_UNIT") || return 1
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line == 'Environment="MESH_OPAM_SWITCH='*'"' ]]; then
+      count=$((count + 1))
+      ((count == 1)) || return 1
+      switch_line=$line
+    fi
+  done <<< "$actual"
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line == '@ENV_OPAM_SWITCH@' ]]; then
+      [[ -z $switch_line ]] || expected+="$switch_line"$'\n'
+    else
+      line=${line//@FRONT@/$(systemd_quote "$CURRENT/bin/mesh-web")}
+      line=${line//@ROOT@/$(systemd_quote "$CURRENT/app")}
+      line=${line//@PORT@/$(systemd_quote "$PORT")}
+      expected+="$line"$'\n'
+    fi
+  done < "$HERE/systemd/$FRONT_UNIT.in"
+  expected=${expected%$'\n'}
+  [[ $actual == "$expected" ]]
+}
+
 require_own_units() {
   observe_both_units
-  [[ $WEB_KIND == ours ]] || refuse "$UNIT_DIR/$UNIT is not the unit a release install writes (its own file, no drop-in, running $CURRENT/app/server.py): the installer does not change it. Run the release installer without --upgrade to replace it, or adapt it by hand; nothing was changed"
+  if ((PAIR_NOW)); then
+    front_unit_matches_release \
+      || refuse "$UNIT_DIR/$FRONT_UNIT is not the native pair unit this release writes (its exact file, no drop-in, running $CURRENT/bin/mesh-web); the installer does not change it. Run the release installer without --upgrade to replace it, or adapt it by hand; nothing was changed"
+  else
+    [[ $WEB_KIND == ours ]] || refuse "$UNIT_DIR/$UNIT is not the unit a release install writes (its own file, no drop-in, running $CURRENT/app/server.py): the installer does not change it. Run the release installer without --upgrade to replace it, or adapt it by hand; nothing was changed"
+  fi
   [[ $PTY_KIND == ours ]] || refuse "$PTY_UNIT is not the unit a release install writes (its own file $UNIT_DIR/$PTY_UNIT, no drop-in, running $CURRENT/bin/mesh-ptyhost): the installer never replaces a PTY host it did not install. To move it to the release's host (this ends every mesh session): systemctl --user disable --now $PTY_UNIT; remove its unit file and drop-ins; systemctl --user daemon-reload; then run the release installer without --upgrade. Nothing was changed"
 }
 
@@ -347,7 +379,11 @@ linux_rollback() {
   target=$(rollback_target) || exit 1
   pair_check_release "$target"
   step "Rollback $(link_tag "$CURRENT") -> $target"
-  WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT")
+  if ((PAIR_NOW)); then
+    FRONT_UNIT_BEFORE=$(cat "$UNIT_DIR/$FRONT_UNIT")
+  else
+    WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT")
+  fi
   release_activate "$target"
   restart_web || roll_back_web "$target"
   echo "running $target on 127.0.0.1:$PORT"

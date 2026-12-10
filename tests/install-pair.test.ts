@@ -116,6 +116,23 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(!present(fx, BACKEND) && !present(fx, FRONT) && !present(fx, WEB));
   });
 
+  test('a failed source-to-pair migration restores the exact legacy standalone unit', () => {
+    const fx = fixture({curl: FRONT_DOWN_CURL});
+    publish(fx, 'v1.0.0');
+    fs.mkdirSync(fx.units, {recursive: true});
+    const prior = `[Unit]\nDescription=legacy source web server\n[Service]\nExecStart=:\"/usr/bin/python3\" \"/old/session-mesh/server.py\"\nEnvironment=\"MESH_PORT=7690\"\n`;
+    fs.writeFileSync(path.join(fx.units, WEB), prior);
+    running(fx, WEB);
+
+    const migrated = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_FRONT_DOWN: '1'});
+
+    assert.equal(migrated.status, 1, migrated.output);
+    assert.match(migrated.stderr, /previously running standalone service was restored for rollback/);
+    assert.equal(fs.readFileSync(path.join(fx.units, WEB), 'utf8'), prior);
+    assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT));
+    assert.ok(!present(fx, FRONT) && !present(fx, BACKEND));
+  });
+
   test('a first install whose pair and then standalone mode do not answer is refused: nothing to go back to, not kept', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0');
@@ -397,7 +414,7 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     setLatest(fx, 'v1.1.0');
     const refused = run(fx, installed(fx), ['--upgrade', '--pair', 'disable']);
     assert.equal(refused.status, 1, refused.output);
-    assert.match(refused.stderr, /no Python server \(standalone mode\)/);
+    assert.match(refused.stderr, /--upgrade --pair disable keeps a standalone install standalone/);
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.deepEqual(changes(refused.calls), []);
     assert.doesNotMatch(refused.calls, /curl .*https:/);
@@ -454,7 +471,7 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
 
     const rollback = run(fx, installed(fx), ['--rollback']);
     assert.equal(rollback.status, 1, rollback.output);
-    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend.*current installer cannot run that release/);
+    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend, which this installer removes; switch to standalone first/);
     assert.equal(current(fx), 'releases/v1.1.0');
     assert.ok(isRunning(fx, FRONT) && !isRunning(fx, BACKEND));
     assert.deepEqual(changes(rollback.calls), []);

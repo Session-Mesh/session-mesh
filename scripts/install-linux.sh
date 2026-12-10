@@ -328,6 +328,7 @@ if ((START_PTY)); then systemctl --user start "$PTY_UNIT"; fi
 if ! restart_web; then
   pair_switch_failed
   if ((PAIR_FELL_BACK == 0)); then
+    [[ -z $PAIR_NOT_KEPT ]] || no_go_back
     if can_go_back; then roll_back_web "${MESH_RELEASE_TAG:-${RUN_ROOT:-$HERE}}"; fi
     systemctl --user status "$UNIT" --no-pager || true
     no_go_back

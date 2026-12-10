@@ -21,8 +21,16 @@ mac_job_runs() { [[ -f $1 && ! -L $1 && $(plist_value "$1" "ProgramArguments.$2"
 mac_runs_web() { mac_job_runs "$1" 1 "$2/app/server.py" || mac_job_runs "$1" 1 "$2/app/static"; }
 
 mac_require_own_jobs() {
-  mac_runs_web "$SERVER_PLIST" "$CURRENT" \
-    || refuse "$SERVER_PLIST is not the job a release install writes (running $CURRENT/app/server.py): run the release installer without --upgrade to replace it; nothing was changed"
+  local pair_job=$FRONT_PLIST
+  if ((PAIR_NOW)); then
+    [[ $(plist_value "$pair_job" Label 2>/dev/null || true) == "$FRONT_LABEL" ]] \
+      && mac_job_runs "$pair_job" 0 "$CURRENT/bin/mesh-web" \
+      && mac_job_runs "$pair_job" 1 "$CURRENT/app/static" \
+      || refuse "$pair_job is not the native pair job this release writes (running $CURRENT/bin/mesh-web with $CURRENT/app/static); run the release installer without --upgrade to replace it; nothing was changed"
+  else
+    mac_runs_web "$SERVER_PLIST" "$CURRENT" \
+      || refuse "$SERVER_PLIST is not the job a release install writes (running $CURRENT/app/server.py): run the release installer without --upgrade to replace it; nothing was changed"
+  fi
   mac_job_runs "$PTY_PLIST" 0 "$CURRENT/bin/mesh-ptyhost" \
     || refuse "$PTY_PLIST does not run the release's PTY host ($CURRENT/bin/mesh-ptyhost): the installer never replaces a PTY host it did not install. To move to the release's host (this ends every mesh session): launchctl bootout $DOMAIN/$PTY_LABEL; rm '$PTY_PLIST'; then run the release installer without --upgrade. Nothing was changed"
 }
@@ -145,25 +153,21 @@ mac_activate() {
   if [[ -n $MESH_RELEASE_TAG ]]; then release_activate "$MESH_RELEASE_TAG"; else source_remove_current; fi
 }
 
-# Release install: the web job's plist before it is replaced, for mac_start_failed (the plist of
-# a git checkout's install when no release was installed yet).
-WEB_PLIST_BEFORE='' FRONT_PLIST_BEFORE='' SOURCE_WEB_PLIST_BACKUP=''
-SOURCE_WEB_WAS_LOADED=0 SOURCE_WEB_WAS_RUNNING=0
+# The web job's plist before it is replaced, for restoring a legacy standalone job if pair
+# startup fails. Release rollback also uses the saved plist when no release was installed yet.
+WEB_PLIST_BEFORE='' FRONT_PLIST_BEFORE='' WEB_WAS_LOADED=0
+SOURCE_WEB_PLIST_BACKUP='' SOURCE_WEB_WAS_LOADED=0
 mac_save_web_plist() {
   if [[ -z $MESH_RELEASE_TAG && -z $RUN_ROOT && $FORM == daemon && $NO_PYTHON == 1 ]] \
       && [[ -f $WEB_PLIST && ! -L $WEB_PLIST ]]; then
-    SOURCE_WEB_WAS_LOADED=0 SOURCE_WEB_WAS_RUNNING=0
-    if job_loaded system "$WEB_LABEL"; then
-      SOURCE_WEB_WAS_LOADED=1
-      [[ $(job_state system "$WEB_LABEL") != running ]] || SOURCE_WEB_WAS_RUNNING=1
-    fi
+    SOURCE_WEB_WAS_LOADED=0
+    if job_loaded system "$WEB_LABEL"; then SOURCE_WEB_WAS_LOADED=1; fi
     SOURCE_WEB_PLIST_BACKUP=$(mktemp "$LOG_DIR/.web-plist-before.XXXXXXXX") || return 1
     cat -- "$WEB_PLIST" > "$SOURCE_WEB_PLIST_BACKUP" || { rm -f -- "$SOURCE_WEB_PLIST_BACKUP"; SOURCE_WEB_PLIST_BACKUP=''; return 1; }
-    return 0
   fi
-  [[ -n $MESH_RELEASE_TAG ]] || return 0
   if [[ -f $WEB_PLIST && ! -L $WEB_PLIST ]]; then
     WEB_PLIST_BEFORE=$(cat -- "$WEB_PLIST") || WEB_PLIST_BEFORE=''
+    if launchctl_in "$DOMAIN" print "$DOMAIN/$WEB_LABEL" >/dev/null 2>&1; then WEB_WAS_LOADED=1; fi
   fi
   if [[ -f $FRONT_PLIST && ! -L $FRONT_PLIST ]]; then
     FRONT_PLIST_BEFORE=$(cat -- "$FRONT_PLIST") || FRONT_PLIST_BEFORE=''
@@ -198,6 +202,7 @@ mac_start_failed() {
     fi
     refuse "the source web server did not answer on 127.0.0.1:$PORT; the previous web daemon was restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
   fi
+  [[ -z $PAIR_NOT_KEPT ]] || no_go_back
   [[ -n $MESH_RELEASE_TAG ]] || no_go_back
   if [[ -n $OLD_TAG ]]; then
     [[ $OLD_TAG != "$MESH_RELEASE_TAG" ]] || no_go_back
