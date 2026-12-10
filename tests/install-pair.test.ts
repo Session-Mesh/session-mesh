@@ -19,7 +19,7 @@ const PTY = 'session-mesh-pty.service';
 // FAKE_FRONT_DOWN=1: the web port does not answer while the front unit runs; FAKE_WEB_DOWN=1: it never answers.
 const FRONT_DOWN_CURL = `[[ -n \${FAKE_WEB_DOWN:-} && $* == *127.0.0.1* ]] && exit 7\n[[ -n \${FAKE_FRONT_DOWN:-} && $* == *127.0.0.1* && -f $FAKE_STATE/${FRONT} ]] && exit 7\n${CURL}`;
 const systemdQuote = (value: string) => `$'${value.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
-const legacyBackendUnit = (root = '/x', python = '/x/bin/mesh-python', port = '7690', front = FRONT) => `[Unit]
+const legacyBackendUnit = (root = '/x', python = '/x/bin/mesh-python', port = '7690', front = FRONT, opam = '') => `[Unit]
 Description=session-mesh web backend (server.py behind mesh-web, pair mode)
 Wants=session-mesh-pty.service
 # Ordered after the standalone web server, which it conflicts with: a stop job runs before a start
@@ -36,7 +36,7 @@ ExecStart=:"${python}" "${root}/server.py"
 Environment="MESH_PORT=${port}"
 Environment="MESH_FRONT=1"
 Environment="MESH_FRONT_OWNS_STATE=1"
-Restart=on-failure
+${opam ? `Environment="MESH_OPAM_SWITCH=${opam}"\n` : ''}Restart=on-failure
 
 [Install]
 WantedBy=default.target
@@ -244,6 +244,34 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.equal(rerun.status, 0, rerun.output);
     assert.ok(!present(fx, BACKEND) && !isRunning(fx, BACKEND) && isRunning(fx, FRONT));
     assert.ok(systemctl(rerun.calls).includes(`systemctl --user disable ${BACKEND}`));
+  });
+
+  test('a run recognizes a legacy backend with already escaped systemd values', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    fs.writeFileSync(path.join(fx.units, BACKEND),
+      legacyBackendUnit('/x/mesh%%case&more', '/x/bin/mesh-python', '7690', FRONT, 'switch\\\\name'));
+    running(fx, BACKEND);
+    const rerun = run(fx, installed(fx));
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.ok(!present(fx, BACKEND) && !isRunning(fx, BACKEND));
+    assert.ok(isRunning(fx, FRONT));
+  });
+
+  test('a run refuses noncanonical legacy systemd escaping before removing a unit', () => {
+    for (const [root, opam] of [['/x/mesh%h', 'switch'], ['/x/app', 'switch%h'], ['/x/app', 'switch\\name']]) {
+      const {fx} = installedPair();
+      enable(fx);
+      const backend = path.join(fx.units, BACKEND);
+      const content = legacyBackendUnit(root, '/x/bin/mesh-python', '7690', FRONT, opam);
+      fs.writeFileSync(backend, content);
+      running(fx, BACKEND);
+      const rerun = run(fx, installed(fx));
+      assert.equal(rerun.status, 1, rerun.output);
+      assert.match(rerun.stderr, /not the legacy backend unit this installer writes/);
+      assert.equal(fs.readFileSync(backend, 'utf8'), content);
+      assert.ok(isRunning(fx, BACKEND));
+    }
   });
 
   // A standalone install moves to the pair on its next run without --pair: the same port, the same

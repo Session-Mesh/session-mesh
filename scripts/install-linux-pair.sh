@@ -74,6 +74,20 @@ pair_status() {
 
 # mesh-web's unit must be the installer's own: a regular file, no drop-in. The backend unit of an
 # earlier pair is removed whatever it holds.
+recorded_systemd_value_is_canonical() {
+  local value=$1 offset=0 char
+  while ((offset < ${#value})); do
+    char=${value:offset:1}
+    if [[ $char == '%' || $char == $'\\' ]]; then
+      ((offset + 1 < ${#value})) || return 1
+      [[ ${value:offset+1:1} == "$char" ]] || return 1
+      offset=$((offset + 2))
+    else
+      offset=$((offset + 1))
+    fi
+  done
+}
+
 check_pair_units() {
   local name expected expected_early actual exec port opam root python line count saved_root saved_python saved_port saved_opam
   for name in "$BACKEND_UNIT" "$FRONT_UNIT"; do
@@ -95,16 +109,22 @@ check_pair_units() {
         if [[ $line =~ ^Environment=\"MESH_OPAM_SWITCH=([^\"]+)\"$ ]]; then opam=${BASH_REMATCH[1]}; fi
       done < "$UNIT_DIR/$name"
       [[ $count == 1 ]] || refuse "$UNIT_DIR/$name is not the legacy backend unit this installer writes; it was left unchanged"
+      recorded_systemd_value_is_canonical "$root" && recorded_systemd_value_is_canonical "$python" &&
+        recorded_systemd_value_is_canonical "$opam" \
+        || refuse "$UNIT_DIR/$name is not the legacy backend unit this installer writes; it was left unchanged"
       saved_root=${APP_ROOT:-} saved_python=${PYTHON:-} saved_port=${PORT:-} saved_opam=${OPAM_SWITCH:-}
       APP_ROOT=$root PYTHON=$python PORT=$port OPAM_SWITCH=$opam
       expected=''
       while IFS= read -r line || [[ -n $line ]]; do
         if [[ $line == '@ENV_OPAM_SWITCH@' ]]; then
-          [[ -z $OPAM_SWITCH ]] || expected+="Environment=\"MESH_OPAM_SWITCH=$(systemd_quote "$OPAM_SWITCH")\""$'\n'
+          [[ -z $OPAM_SWITCH ]] || expected+="Environment=\"MESH_OPAM_SWITCH=$OPAM_SWITCH\""$'\n'
         else
-          line=${line//@ROOT@/$(systemd_quote "$APP_ROOT")}
-          line=${line//@PYTHON@/$(systemd_quote "$PYTHON")}
-          line=${line//@PORT@/$(systemd_quote "$PORT")}
+          # These values came from the installed definition and are already escaped for systemd.
+          # Split around each placeholder so Bash does not interpret an '&' in a recorded path
+          # as the matched placeholder (patsub_replacement on newer Bash versions).
+          if [[ $line == *'@ROOT@'* ]]; then line=${line%%@ROOT@*}$APP_ROOT${line#*@ROOT@}; fi
+          if [[ $line == *'@PYTHON@'* ]]; then line=${line%%@PYTHON@*}$PYTHON${line#*@PYTHON@}; fi
+          if [[ $line == *'@PORT@'* ]]; then line=${line%%@PORT@*}$PORT${line#*@PORT@}; fi
           expected+="$line"$'\n'
         fi
       done <<'LEGACY_BACKEND_TEMPLATE'
