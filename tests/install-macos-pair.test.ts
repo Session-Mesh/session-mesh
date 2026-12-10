@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
-import {FAKES, SOURCE, UID, WEB, defaultRuntime, fixture, install, loaded, plist, plistFile, readJob, stateFile, writeExecutable} from './install-macos-lib.ts';
+import {FAKES, LAUNCHCTL, SOURCE, UID, WEB, defaultRuntime, fixture, install, loaded, plist, plistFile, readJob, stateFile, writeExecutable} from './install-macos-lib.ts';
 import {CURL as RELEASE_CURL, current, downloaded, fixture as releaseFixture, installed as releaseInstaller, publish, run, setLatest}
   from './install-release-lib.ts';
 
@@ -204,6 +204,58 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.equal(fs.readFileSync(webPath, 'utf8'), prior);
     assert.ok(loaded(fx, `gui/${UID}`, WEB));
     assert.ok(!present(fx, FRONT) && !loaded(fx, `gui/${UID}`, FRONT));
+  });
+
+  test('a failed source switch restores current before reloading a release-owned standalone job', () => {
+    const fx = fixture();
+    writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
+    const first = install(fx);
+    assert.equal(first.status, 0, first.output);
+
+    const share = path.join(fx.home, '.local/share/session-mesh');
+    const release = path.join(share, 'releases/v1.0.0');
+    const current = path.join(share, 'current');
+    const python = path.join(release, 'bin/mesh-python');
+    const server = path.join(release, 'app/server.py');
+    fs.mkdirSync(path.dirname(python), {recursive: true});
+    fs.mkdirSync(path.dirname(server), {recursive: true});
+    writeExecutable(python, 'exit 97');
+    fs.writeFileSync(server, '# old release web server\n');
+    fs.symlinkSync('releases/v1.0.0', current);
+
+    const frontPath = plistFile(fx, FRONT);
+    const webPath = plistFile(fx, WEB);
+    const original = fs.readFileSync(frontPath, 'utf8')
+      .replaceAll(FRONT, WEB)
+      .replace(path.join(fx.switchBin, 'mesh-web'), python)
+      .replace(path.join(fx.checkout, 'static'), path.join(current, 'app/server.py'));
+    fs.writeFileSync(webPath, original);
+    fs.rmSync(frontPath);
+    fs.rmSync(stateFile(fx, GUI, FRONT), {force: true});
+    const webState = stateFile(fx, GUI, WEB);
+    fs.mkdirSync(path.dirname(webState), {recursive: true});
+    fs.writeFileSync(webState, 'running\n');
+
+    const currentGuard = `[[ $label != ${WEB} || -L "$HOME/.local/share/session-mesh/current" ]] || exit 6\n`;
+    const bootstrapLine = 'echo running > "$(state "$2/$label")" ;;';
+    assert.ok(LAUNCHCTL.includes(bootstrapLine));
+    const launchctl = LAUNCHCTL.replace(bootstrapLine, `${currentGuard}    ${bootstrapLine}`);
+    const curl = `[[ $* == *--unix-socket* ]] && exit 7
+if [[ $* == *127.0.0.1* ]]; then
+  [[ -L "$HOME/.local/share/session-mesh/current" && -f "$FAKE_WEB_STATE" ]] && exit 0 || exit 7
+fi
+exit 0`;
+    writeExecutable(path.join(fx.fakes, 'launchctl'), launchctl);
+    writeExecutable(path.join(fx.fakes, 'curl'), curl);
+
+    const failed = install(fx, ['--from-source'], {FAKE_BOOTSTRAP_FAIL: FRONT, FAKE_WEB_STATE: webState});
+    assert.equal(failed.status, 1, failed.output);
+    assert.match(failed.stderr, /previously loaded standalone job was restored for rollback/);
+    assert.equal(fs.readlinkSync(current), 'releases/v1.0.0');
+    assert.equal(fs.readFileSync(webPath, 'utf8'), original);
+    assert.ok(loaded(fx, GUI, WEB));
+    assert.ok(!fs.existsSync(frontPath) && !loaded(fx, GUI, FRONT));
+    assert.match(failed.calls, new RegExp(`launchctl bootstrap ${GUI.replace('/', '\\/')} .*${WEB}\\.plist`));
   });
 
   test('a legacy backend plist symlink is refused before the installer removes it', () => {
