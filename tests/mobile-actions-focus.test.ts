@@ -10,6 +10,14 @@ import {ProjectsUiFixture} from './helpers/projects-ui.ts';
 
 const root=path.resolve(import.meta.dirname,'..');
 const focusedId=(page:Page)=>page.evaluate(()=>document.activeElement?.id??'');
+const mobileActionsReachable=(page:Page)=>page.evaluate(()=>{
+  const button=document.querySelector<HTMLElement>('#btn-mobile-actions');
+  if(!button)return false;
+  const rect=button.getBoundingClientRect();
+  const target=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
+  return rect.width>0&&rect.height>0&&rect.left>=0&&rect.top>=0&&rect.right<=innerWidth&&rect.bottom<=innerHeight
+    &&!!target&&(target===button||button.contains(target));
+});
 const dialogClosed=(page:Page)=>page.evaluate(()=>new Promise<void>(resolve=>{
   const sheet=document.querySelector<HTMLDialogElement>('#mobile-actions-sheet')!;
   if(!sheet.open){setTimeout(resolve,0);return;}
@@ -26,6 +34,28 @@ test('mobile actions sheet: an action keeps the focus it moved, dismissal return
       await fixture.optIntoLegacy(page);
       try{
         assert.equal(page.viewportSize()!.width,390);
+        // Hold the drawer offscreen until the reachability assertion has run;
+        // a slow runner must not let the entrance finish first.
+        await page.locator('#side').evaluate(side=>{
+          side.style.transitionDuration='0s';
+          document.body.classList.remove('drawer');
+          side.style.transform='translateX(-105%)';
+          void side.offsetWidth;
+        });
+        await page.locator('#btn-menu').click();
+        await page.waitForTimeout(900);
+        assert.equal(await mobileActionsReachable(page),false,'Actions begins outside the viewport during the drawer entrance');
+        await page.locator('#side').evaluate(side=>{
+          void side.offsetWidth;
+          side.style.transitionDuration='800ms';
+          side.style.transform='';
+        });
+        await openMobileActions(page);
+        await page.keyboard.press('Escape');
+        await dialogClosed(page);
+        assert.equal(await mobileActionsReachable(page),true,'Actions is a visible hit target before activation');
+        await page.locator('#side').evaluate(side=>{side.style.transitionDuration='';});
+
         await openMobileActions(page);
         const closed=page.evaluate(()=>new Promise<void>(resolve=>{
           document.querySelector('#mobile-actions-sheet')!.addEventListener('close',()=>setTimeout(resolve,0),{once:true});

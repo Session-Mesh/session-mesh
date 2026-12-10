@@ -440,6 +440,10 @@ dialog input:focus { outline: none; border-color: var(--accent); }
 
 /* ---------------- phone */
 @media (max-width: 760px) {
+  /* An edge drag inside the active document must not navigate the enclosing tab. */
+  html:has(> body:not(.projecting, .exploring, .managing, .flowing) #panes .pane.active iframe:not([hidden])) {
+    overscroll-behavior-x: contain;
+  }
   .narrow-only { display: inline; }
   .wide-only { display: none; }
   #app { grid-template-columns: 1fr; }

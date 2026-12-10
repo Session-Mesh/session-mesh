@@ -1450,6 +1450,10 @@ Vertical scrolling, long presses and cancelled swipes do not open navigation. "A
 Sessions drawer and applies to the active session. In Projects, "Project navigation" opens its
 sidebar without leaving the view. Each workspace group hides its tab strip when
 it has only one tab, giving that space to the content; adding a second tab brings the strip back.
+On a narrow screen with a document open in the active pane, Mesh asks the browser to contain
+horizontal history edge gestures within the page; browser support can vary. The app's Sessions
+and Panes gestures still work.
+
 An input
 line ("Write to the agent… (⏎ sends)") replaces typing into the terminal, and a key bar provides
 Esc, Tab, Ctrl, arrows, "↵ line", ^C, "Copy", "Paste", ✎ (the multi-line composer), 📎 and ⏎.

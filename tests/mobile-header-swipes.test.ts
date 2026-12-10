@@ -161,8 +161,12 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     await p.evaluate(target => openWeb(target), documentPath);
     const frame = p.frameLocator('.pane.active iframe:not([hidden])');
     await frame.locator('#document-input').fill('document stays interactive');
+    assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorX), 'contain',
+      'an active document prevents horizontal edge gestures from navigating its enclosing tab');
     await touchSequence(p, leftSwipe);
     assert.equal(await drawer(p), false, 'iframe gestures are excluded');
+    assert.equal(await p.evaluate(() => (window as any).__mobileAcceptanceDocument === true), true,
+      'the enclosing tab remains on the original document after an iframe edge gesture');
     assert.equal(await frame.locator('#document-input').inputValue(), 'document stays interactive');
     await p.locator('#btn-mobile-panels').tap();
     await p.keyboard.press('Escape');
