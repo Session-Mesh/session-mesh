@@ -26,7 +26,7 @@ declare function setPinScope(agent: string, id: string, scope: string): Promise<
 declare function pinnedSessions(): {agent: string; id: string; label: string; guessed?: true; scope: string}[];
 declare const pinQueue: Promise<void>;
 declare function syncPins(): Promise<void>;
-declare function requestPins(body?: {op: string; agent: string; id: string}): Promise<'applied' | 'stale'>;
+declare function requestPins(body?: {op: string; agent?: string; id?: string; pin?: {agent: string; id: string; label: string}}): Promise<'applied' | 'stale'>;
 declare const pinsRequestGeneration: number;
 declare function histCardHtml(d: Record<string, unknown>, live: unknown): string;
 declare function menuEntries(id: string): {label: string}[];
@@ -371,6 +371,44 @@ describe('pins of every History agent', {skip}, () => {
       await page.evaluate(() => pinQueue);
       await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
     }
+  });
+
+  test('a confirmed cross-tab unpin stays removed through failed reads, until a newer pin succeeds', async () => {
+    const {page} = await board([]);
+    const other = await page.context().newPage();
+    await other.goto(lab.base);
+    await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    const pin = {agent: 'pi', id: 'e62aab9e-0863-47bb-b659-106fe5f74db2', label: 'confirmed removal'};
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
+    await Promise.all([page, other].map(current => current.evaluate(() => syncPins())));
+    await other.evaluate(row => {
+      writeDevicePin({...row, pendingUnshare: 'staged-copy', pendingUnshareKeep: true});
+      renderList(true);
+    }, pin);
+    await other.route('**/api/pins', route => route.request().method() === 'GET'
+      ? route.fulfill({status: 503}) : route.continue());
+
+    const initialGeneration = await other.evaluate(() => pinsRequestGeneration);
+    await page.evaluate(({agent, id}) => requestPins({op: 'unpin', agent, id}), pin);
+    await other.waitForFunction(previous => pinsRequestGeneration > previous, initialGeneration);
+    await other.evaluate(() => syncPins());
+    assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+      [{...pin, scope: 'device'}], 'the confirmed removal tombstone suppresses the failed refresh fallback');
+
+    await other.reload();
+    await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await other.evaluate(() => syncPins());
+    assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+      [{...pin, scope: 'device'}], 'the confirmed removal survives reload while refresh is unavailable');
+
+    const afterUnpinGeneration = await other.evaluate(() => pinsRequestGeneration);
+    await page.evaluate(row => requestPins({op: 'pin', pin: row}), {...pin, label: 'newer pin intent'});
+    await other.waitForFunction(previous => pinsRequestGeneration > previous, afterUnpinGeneration);
+    await other.evaluate(() => syncPins());
+    assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
+      [{...pin, scope: 'shared'}], 'a later confirmed pin clears the removal tombstone despite its failed refresh');
+    await other.unroute('**/api/pins');
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
   });
 
   test('a refused unpin invalidates other tabs without hiding the shared pin', async () => {

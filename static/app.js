@@ -5026,6 +5026,17 @@ function pinIdentity(s) {
 const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
 const pinsRevisionKey = () => `${meshContext.storagePrefix}.sharedPinsRevision`;
 let sharedPins = [], sharedPinsKnown = false, pinsRequestGeneration = 0, pinsRefreshQueued = false;
+function confirmUnpin(pin) {
+  const copy = storedDevicePins().find(p => p.pendingUnshare && samePin(p, pin));
+  if (copy && !copy.confirmedUnshare) writeDevicePin({...copy, confirmedUnshare: true});
+}
+function clearConfirmedUnpin(pin) {
+  const copy = storedDevicePins().find(p => p.confirmedUnshare === true && samePin(p, pin));
+  if (copy) {
+    const {confirmedUnshare, ...local} = copy;
+    writeDevicePin(local);
+  }
+}
 function notifyPinMutation(body, confirmed) {
   const pin = body.pin ?? body;
   try { localStorage.setItem(pinsRevisionKey(), JSON.stringify({token: crypto.getRandomValues(new Uint32Array(4)).join("-"),
@@ -5062,11 +5073,15 @@ function pinnedSessions() {
   const device = devicePins();
   if (!persistsInBrowser()) return device;
   const local = device.filter(p => !p.pendingUnshare);
-  // A staged copy still shows as shared until the server confirms the removal.
+  // Keep the staged copy shared while its server state is unknown, unless this identity has a confirmed unpin.
   const pending = device.filter(p => p.pendingUnshare && !sharedPins.some(shared => samePin(p, shared)));
-  const confirmedLocal = sharedPinsKnown ? pending.map(({pendingUnshare, ...p}) => ({...p, scope: "device"})) : [];
+  const isConfirmedUnpin = p => p.confirmedUnshare === true;
+  const confirmedLocal = pending.filter(p => isConfirmedUnpin(p) || sharedPinsKnown)
+    .filter(p => p.pendingUnshareKeep !== false)
+    .map(({pendingUnshare, pendingUnshareKeep, confirmedUnshare, ...p}) => ({...p, scope: "device"}));
   return [...sharedPins.filter(p => !local.some(d => samePin(p, d))), ...local, ...confirmedLocal,
-    ...(!sharedPinsKnown ? pending.map(({pendingUnshare, ...p}) => ({...p, scope: "shared"})) : [])];
+    ...pending.filter(p => !isConfirmedUnpin(p) && !sharedPinsKnown)
+      .map(({pendingUnshare, pendingUnshareKeep, confirmedUnshare, ...p}) => ({...p, scope: "shared"}))];
 }
 function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agent, id})); }
 function writeDevicePin(pin, remove = false) {
@@ -5096,7 +5111,7 @@ function queuePinAction(action, failureKey = "pins.storageUnavailable") {
 async function requestPins(body) {
   if (!persistsInBrowser()) throw new Error("unavailable");
   const generation = ++pinsRequestGeneration;
-  let confirmed = false;
+  let notified = false;
   try {
     const signal = AbortSignal.timeout(10000);
     const response = await requestLocal("/api/pins", body ? {method: "POST", headers: {"Content-Type": "application/json"},
@@ -5104,10 +5119,20 @@ async function requestPins(body) {
     if (!response.ok) throw new Error(response.status === 409 ? "limit" : "unavailable");
     const {pins} = await response.json();
     if (!Array.isArray(pins) || pins.length > 100 || !pins.every(validPin)) throw new Error("unavailable");
-    if (body) { confirmed = true; notifyPinMutation(body, true); }
     requireLocalMesh();
-    if (generation !== pinsRequestGeneration) return "stale";
+    if (generation !== pinsRequestGeneration) {
+      if (body) { notifyPinMutation(body, false); notified = true; }
+      return "stale";
+    }
+    if (body) {
+      const pin = body.pin ?? body;
+      if (body.op === "unpin") confirmUnpin(pin);
+      else if (body.op === "pin" || body.op === "rename") clearConfirmedUnpin(pin);
+      notifyPinMutation(body, true);
+      notified = true;
+    }
     const next = pins.map(p => ({...p, scope: "shared"}));
+    for (const pin of next) clearConfirmedUnpin(pin);
     const becameKnown = !sharedPinsKnown;
     sharedPinsKnown = true;
     const changed = JSON.stringify(sharedPins) !== JSON.stringify(next);
@@ -5117,7 +5142,7 @@ async function requestPins(body) {
     }
     return "applied";
   } catch (error) {
-    if (body && !confirmed) notifyPinMutation(body, false);
+    if (body && !notified) notifyPinMutation(body, false);
     throw error;
   }
 }
@@ -5143,7 +5168,7 @@ async function unsharePin(pin, keepOnDevice) {
     ? crypto.getRandomValues(new Uint32Array(4)).join("-") : null;
   // Both actions use the same idempotent native unpin. Reserve the latest
   // choice for the staged copy before a reply from another tab can settle it.
-  if (attempt) writeDevicePin({...staged, pendingUnshare: attempt});
+  if (attempt) writeDevicePin({...staged, pendingUnshare: attempt, pendingUnshareKeep: keepOnDevice});
   const isCurrent = copy => attempt ? copy?.pendingUnshare === attempt : !copy;
   try {
     await requestPinsAndReconcile({op: "unpin", agent: pin.agent, id: pin.id});
@@ -5154,7 +5179,7 @@ async function unsharePin(pin, keepOnDevice) {
   const copy = deviceCopy();
   if (!isCurrent(copy) || sharedPins.some(p => samePin(p, pin))) return false;
   if (attempt) {
-    const {pendingUnshare, ...local} = copy;
+    const {pendingUnshare, pendingUnshareKeep, confirmedUnshare, ...local} = copy;
     writeDevicePin(local, !keepOnDevice);
     pinFeedback();
   }
@@ -5214,8 +5239,12 @@ window.addEventListener("storage", e => {
     sharedPinsKnown = false;
     try {
       const mutation = JSON.parse(e.newValue || "");
-      if (mutation.confirmed === true && mutation.op === "unpin" && validPin({agent: mutation.agent, id: mutation.id})) {
-        sharedPins = sharedPins.filter(pin => !samePin(pin, mutation));
+      const pin = mutation.pin ?? mutation;
+      if (mutation.confirmed === true && validPin({agent: pin.agent, id: pin.id})) {
+        if (mutation.op === "unpin") {
+          confirmUnpin(pin);
+          sharedPins = sharedPins.filter(shared => !samePin(shared, pin));
+        } else if (mutation.op === "pin" || mutation.op === "rename") clearConfirmedUnpin(pin);
       }
     } catch {}
     pinFeedback(false);
