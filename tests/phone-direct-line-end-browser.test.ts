@@ -244,8 +244,10 @@ describe('phone direct writing: how it ends', {skip}, () => {
     assert.deepEqual(await frames(page), [], 'the first ⏎ only warns');
     await waitForFlash(page, 'check the terminal');
     await page.locator('#keys [data-k="enter"]').click();
+    await page.waitForFunction(() => window.__input.length >= 1);
     assert.deepEqual(await frames(page), ['\r'], 'the second goes');
     await page.locator('#keys [data-k="enter"]').click();
+    await page.waitForFunction(() => window.__input.length >= 2);
     assert.deepEqual(await frames(page), ['\r', '\r'], 'held once only');
   });
 
