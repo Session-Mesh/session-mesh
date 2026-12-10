@@ -4,13 +4,12 @@
 #   mesh-logout-all, mesh-open, mesh-profile, work-read, work-mcp, work-write, mesh-web, mesh-attach, mesh-event, mesh-rename) for linux-x86_64, linux-aarch64 and macos-arm64, named <program>-<os>-<arch>;
 # - session-mesh-<tag>.tar.gz, the `git archive` of the built commit;
 # - the bundle of each platform, mesh-<os>-<arch>.tar.gz (scripts/build-bundle.sh), for
-#   linux-x86_64, linux-arm64 and macos-arm64: session-mesh with its own Python and Node runtimes,
-#   its locked Python dependencies and its native programs, which runs without Python, Node, opam
-#   or a compiler on the machine;
+#   linux-x86_64, linux-arm64 and macos-arm64: session-mesh with its own Node runtime and native
+#   programs, which runs without an installed Python, Node, opam or compiler;
 # - install.sh of that commit, with the tag and the SHA-256 of every other file stamped into it;
 #   it installs the bundle of the machine's platform when the machine meets the bundle's floor
-#   (BUNDLE_*_FLOOR in install.sh), otherwise its native programs and the code archive with the
-#   machine's Python;
+#   (BUNDLE_*_FLOOR in install.sh), otherwise its native programs and the code archive (mesh-web
+#   for pair mode; the machine's Python is needed only for standalone mode);
 # - SHA256SUMS over all of them, the stamped install.sh included;
 # and a signed build provenance attestation of every file (the publish job; see the attest step).
 # The package job assembles the files (scripts/release-assets.sh bundle).
@@ -44,10 +43,8 @@
 # scripts/release-pins.sh, with the dune and mcp-kit pins of scripts/bootstrap.sh; the static Linux
 # build also runs in an Alpine image pinned by digest (ALPINE_IMAGE), but the Alpine packages it
 # installs are not pinned (see scripts/release-build-static.sh). The AlmaLinux packages of the manylinux
-# build, the libstdc++ and libgcc_s that the Linux bundles ship included, are not pinned either. The
-# bundles' Python dependencies
-# are locked with hashes (scripts/bundle/requirements.lock), and their Node and CPython versions are
-# fixed by scripts/build-bundle.sh, which checks the Node archive against the SHA-256 pinned in
+# build and the libstdc++ and libgcc_s that the Linux bundles ship are not pinned either. Their Node
+# version is fixed by scripts/build-bundle.sh, which checks the Node archive against the SHA-256 pinned in
 # scripts/bundle/node.sha256. The runner images themselves are not pinned.
 #
 # Caches: a build restores an opam cache only when its key matches exactly (no restore-keys
@@ -62,8 +59,8 @@
 # job runs scripts/release-smoke.sh on the programs it built before they are uploaded.
 #
 # Bundles. Linux: built in the manylinux_2_28 image of each architecture (AlmaLinux 8, glibc 2.28),
-# pinned by digest: the bundled CPython (python-build-standalone, glibc 2.17), Node 24 (glibc 2.28)
-# and the native programs built there need glibc 2.28 at most, which scripts/release-check-glibc.sh
+# pinned by digest: Node 24 (glibc 2.28) and the native programs built there need glibc 2.28 at
+# most, which scripts/release-check-glibc.sh
 # checks on every ELF file against BUNDLE_GLIBC_FLOOR of install.sh. macOS arm64: built on the
 # runner of the macOS programs, with the same deployment target for its native programs and the
 # same link checks (scripts/release-check-macos.sh), then every Mach-O file of the bundle is checked
@@ -448,8 +445,8 @@ jobs:
 
   # The macOS arm64 bundle, on the runner of the macOS programs: its native programs are built for
   # the same deployment target and pass the same link and deployment-target checks as the macos
-  # job's, then every Mach-O file of the bundle (its programs, Node, CPython and the Python
-  # extensions) is checked against BUNDLE_MACOS_FLOOR of install.sh, then the extracted bundle is
+  # job's, then every Mach-O file of the bundle (its programs and Node) is checked against
+  # BUNDLE_MACOS_FLOOR of install.sh, then the extracted bundle is
   # smoke-tested. The one optional build job: if it fails, the release is published without it.
   macos-bundle:
     name: macos-arm64 bundle
@@ -756,7 +753,7 @@ jobs:
             macos="The macOS bundle is part of this release."
           else
             bundles="mesh-linux-x86_64.tar.gz and mesh-linux-arm64.tar.gz (Linux with glibc $GLIBC_FLOOR or newer)"
-            macos="This release has no macOS bundle (its build did not pass): on a Mac, install.sh installs the native programs and code archive, which use the Mac's Python 3.10 or newer with aiohttp (MESH_PYTHON)."
+            macos="This release has no macOS bundle (its build did not pass): on a Mac, install.sh installs the native programs and code archive; pair mode uses mesh-web, and standalone mode needs the Mac's Python 3.10 or newer with aiohttp (MESH_PYTHON)."
           fi
           {
             echo "Install with install.sh, after checking it: see \"Prebuilt binaries\" in docs/operations.md."

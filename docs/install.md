@@ -24,11 +24,13 @@ restores and the other maintenance tasks are in [operations.md](operations.md), 
   `ExecStart=`, added in systemd 242). Run the installer as your own user in a login session: not
   with `sudo` or as root, and not in a container or WSL without systemd. It stops with
   "session-mesh needs a systemd user session" otherwise.
-- A release install needs no Python, Node or compiler: the release bundle brings them. Its Linux
+- A release install needs no Node or compiler: the release bundle brings them and contains no
+  Python server. Its Linux
   bundles need glibc 2.28 or later (RHEL 8, Debian 10, Ubuntu 18.10 or newer) on x86_64 or arm64;
   its macOS bundle needs macOS 13.5 or later on Apple silicon. On an older system, or
-  with musl, the release installer installs the release's native programs and code instead (mesh-web
-  runs the web server; your Python only for standalone mode, as for a source install, below); a Mac older than macOS 13.0 installs from a
+  with musl, the release installer installs the release's native programs and code instead (`mesh-web`
+  runs the default pair-mode web server; your Python is needed only for standalone mode, as for a
+  source install, below); a Mac older than macOS 13.0 installs from a
   clone, as does an Intel Mac.
 - For a source install, and for a release installed from its native programs: Python 3.10 or later
   with `aiohttp` (3.x), which the installer checks and standalone mode (`--pair disable`) runs; the
@@ -92,7 +94,7 @@ skip that line ([what you are trusting](operations.md#prebuilt-binaries)).
 Each release's `install.sh` carries that release's tag and the SHA-256 of every other file of the
 release except `SHA256SUMS`. It downloads the bundle of your platform for that tag only
 (`mesh-linux-x86_64.tar.gz`, `mesh-linux-arm64.tar.gz` or `mesh-macos-arm64.tar.gz`: the code, its
-own Python and Node runtimes with their locked dependencies, and the fifteen native programs
+  own Node runtime and the fifteen native programs
 `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`,
 `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-attach`,
 `mesh-event`, `mesh-rename` and `mesh-web`, the OCaml front server), checks it
@@ -107,15 +109,16 @@ installer installs those instead and runs the web server with your Python
 It writes systemd user units in `~/.config/systemd/user/`: `session-mesh-pty.service` (the PTY host
 that owns the sessions), and the web server, which the installer runs in pair mode (a standalone
 install is moved to it on its next rerun or upgrade):
-`session-mesh-web.service` (`mesh-web` on the port, no Python server), `session-mesh.service`
-(`server.py` alone) staying installed but disabled
+`session-mesh-web.service` (`mesh-web` on the port), with `session-mesh.service` (`server.py` alone)
+staying installed but disabled as a rollback option
 ([pair mode](operations.md#pair-mode-mesh-web-alone)). All run from `current/`.
 It enables and starts them, and links `mesh-open`, `mesh-attach`, `mesh-rename` and
 `mesh-logout-all` into `~/.local/bin` ([command-line tools](configuration.md#command-line-tools)).
 The installer preserves a user-provided `mesh-open` or `mesh-logout-all` in `~/.local/bin` and prints the path to the
 release executable.
-On macOS it writes two launchd jobs instead ([macOS](operations.md#macos)). The web server and the
-Python commands run with the bundle's Python. `mesh-open`, `mesh-attach`, `mesh-rename` and `mesh-logout-all` are native
+On macOS it writes two launchd jobs instead ([macOS](operations.md#macos)). The agent web job runs
+`mesh-web` in pair mode, while boot-time daemons run `server.py` in standalone mode; Python commands
+are not part of the bundle. `mesh-open`, `mesh-attach`, `mesh-rename` and `mesh-logout-all` are native
 programs of the release. Your configuration and data stay in
 `~/.config/session-mesh` and `~/.cache/session-mesh`, never inside a release directory.
 
@@ -213,7 +216,8 @@ release install and a source install is described in [Source installs](operation
 
 For a source install: when your distribution has no `aiohttp` package, or you prefer a venv, install
 the packages in it and give the installer the interpreter with `MESH_PYTHON` (an absolute path). A
-release install ignores `MESH_PYTHON` and runs the bundle's own Python. On Debian and Ubuntu,
+release install ignores `MESH_PYTHON` in pair mode because `mesh-web` is native; standalone mode
+uses the configured Python. On Debian and Ubuntu,
 `python3 -m venv` needs the `python3-venv` package.
 
 ```sh
