@@ -636,8 +636,8 @@ available for launchd agents only; boot-time daemons run `mesh-web` directly as 
 **Off by default.** The local session extension lets a program of your user on this machine (a
 test client, another terminal viewer) pair with the mesh once you approve it, then list the
 sessions you grant it and read their output ([contract](local-extension.md)). It is served by
-`mesh-web` only, so it needs pair mode. To turn it on, set `MESH_LOCAL_EXTENSION=1` in the
-front's environment and restart it:
+the native `mesh-web`; migrate an older Python standalone install first. To turn it on, set
+`MESH_LOCAL_EXTENSION=1` in the web service's environment and restart it:
 
 ```sh
 systemctl --user edit session-mesh-web    # add under [Service]: Environment=MESH_LOCAL_EXTENSION=1
@@ -1999,8 +1999,7 @@ of its bytes): a save made from a page that loaded an older revision is refused,
 save while the file holds bytes this server did not write (you edited it by hand: restart the web
 server to apply your edit). It must contain exactly these three fields. The web server does
 not start when the variable names a missing, malformed or symbolic-link file (the reason is in
-`journalctl --user -u session-mesh`). `python3 launchsettings.py`, run from the checkout with the
-same variable set, prints the settings as the server reads them.
+`journalctl --user -u session-mesh-web`).
 
 ## Extra options per agent
 
