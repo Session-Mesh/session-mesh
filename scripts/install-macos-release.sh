@@ -183,8 +183,12 @@ mac_start_failed() {
   if [[ -n $OLD_TAG ]]; then
     [[ $OLD_TAG != "$MESH_RELEASE_TAG" ]] || no_go_back
   else
-    [[ -n $WEB_PLIST_BEFORE ]] || no_go_back
-    before="the installation it replaced ($WEB_PLIST as it was)"
+    [[ -n $WEB_PLIST_BEFORE || -n $FRONT_PLIST_BEFORE ]] || no_go_back
+    if [[ -n $FRONT_PLIST_BEFORE ]]; then
+      before="the installation it replaced ($FRONT_PLIST as it was)"
+    else
+      before="the installation it replaced ($WEB_PLIST as it was)"
+    fi
   fi
   warn "the web server does not answer with $MESH_RELEASE_TAG: going back to $before"
   release_revert
@@ -199,7 +203,11 @@ mac_start_failed() {
     PORT=$(plist_env "$BACKEND_PLIST" MESH_PORT) && port_number "$PORT" \
       || refuse "$MESH_RELEASE_TAG did not answer, and the restored backend port could not be read$PTY_UNDONE (logs: $LOG_DIR/web.log)"
   fi
-  if [[ -z $OLD_TAG ]]; then
+  if [[ -z $OLD_TAG && -n $FRONT_PLIST_BEFORE ]]; then
+    { printf '%s\n' "$FRONT_PLIST_BEFORE" > "$FRONT_PLIST" && chmod 644 "$FRONT_PLIST"; } \
+      || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $FRONT_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+  fi
+  if [[ -z $OLD_TAG && -n $WEB_PLIST_BEFORE ]]; then
     mac_restore_web_plist || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $WEB_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
   fi
   mac_restart_web || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and neither does $before after going back$PTY_UNDONE (logs: $LOG_DIR/web.log)"
