@@ -111,7 +111,8 @@ mac_pair_status() {
 # the one this installer generates: command, environment, session and launchd settings included.
 mac_pair_check_backend() {
   local label python server extra runtime path lang port front owns opam opam_code=0 session
-  local expected actual saved_session saved_timeout bundle_root=''
+  local expected actual saved_session saved_timeout bundle_root='' source_root=''
+  local front_program='' front_static='' front_expected='' source_pair=0
   local -a env
   present "$BACKEND_PLIST" || return 0
   [[ -f $BACKEND_PLIST && ! -L $BACKEND_PLIST ]] \
@@ -127,9 +128,24 @@ mac_pair_check_backend() {
   # mac_job_bundle checks the old bundle layout before we accept its recorded paths; the complete
   # rendered plist is compared below, so arbitrary additional launchd behavior is still refused.
   bundle_root=$(mac_job_bundle "$BACKEND_PLIST" mesh-python) || bundle_root=''
-  [[ $label == "$BACKEND_LABEL" && -z $extra &&
-     ( ( $python == "$expected" && $server == "$APP_ROOT/server.py" ) ||
-       ( -n $bundle_root && $python == "$bundle_root/bin/mesh-python" && $server == "$bundle_root/app/server.py" ) ) ]] \
+  if [[ $python != "$expected" || $server != "$APP_ROOT/server.py" ]]; then
+    if [[ -z $bundle_root || $python != "$bundle_root/bin/mesh-python" || $server != "$bundle_root/app/server.py" ]]; then
+      # A source pair may have been installed from another checkout with its own Python.
+      # Its front's static path records the old checkout root; verify both complete plists
+      # before treating that pair as installer-owned.
+      [[ -f $FRONT_PLIST && ! -L $FRONT_PLIST ]] \
+        || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+      front_program=$(plist_value "$FRONT_PLIST" ProgramArguments.0 2>/dev/null || true)
+      front_static=$(plist_value "$FRONT_PLIST" ProgramArguments.1 2>/dev/null || true)
+      source_root=${front_static%/static}
+      [[ $python == /* && $front_program == /* && $source_root == /* && $source_root != "$APP_ROOT" &&
+         $front_static == "$source_root/static" && $server == "$source_root/server.py" &&
+         $(plist_value "$FRONT_PLIST" Label 2>/dev/null || true) == "$FRONT_LABEL" ]] \
+        || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+      source_pair=1
+    fi
+  fi
+  [[ $label == "$BACKEND_LABEL" && -z $extra ]] \
     || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
 
   runtime=$(plist_env "$BACKEND_PLIST" MESH_RUNTIME_DIR 2>/dev/null || true)
@@ -161,9 +177,25 @@ mac_pair_check_backend() {
       | sed -e ':a' -e 'N' -e '$!ba' -e 's/>[[:space:]]*</></g')
   fi
   actual=$(sed -e ':a' -e 'N' -e '$!ba' -e 's/>[[:space:]]*</></g' "$BACKEND_PLIST")
+  if ((source_pair)); then
+    EXIT_TIMEOUT=30
+    if ((opam_code == 0)); then
+      front_expected=$(render_plist "$FRONT_LABEL" "$LOG_DIR/front.log" "$front_program" "$front_static" -- \
+        "${env[@]}" "MESH_PORT=$port" "MESH_OPAM_SWITCH=$opam" \
+        | sed -e ':a' -e 'N' -e '$!ba' -e 's/>[[:space:]]*</></g')
+    else
+      front_expected=$(render_plist "$FRONT_LABEL" "$LOG_DIR/front.log" "$front_program" "$front_static" -- \
+        "${env[@]}" "MESH_PORT=$port" \
+        | sed -e ':a' -e 'N' -e '$!ba' -e 's/>[[:space:]]*</></g')
+    fi
+  fi
   SESSION_TYPE=$saved_session EXIT_TIMEOUT=$saved_timeout
   [[ $actual == "$expected" ]] \
     || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+  if ((source_pair)); then
+    [[ $(sed -e ':a' -e 'N' -e '$!ba' -e 's/>[[:space:]]*</></g' "$FRONT_PLIST") == "$front_expected" ]] \
+      || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+  fi
 }
 
 # Pair mode, before any change: the backend is ours to remove, and mesh-web is there.
