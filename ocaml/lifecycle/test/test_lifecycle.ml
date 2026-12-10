@@ -761,6 +761,21 @@ let test_units () =
   let created c = R.valid_entry (`Assoc [ ("name", `String "a"); ("cwd", `String "/"); ("created", c); ("agent", `Null) ]) in
   Alcotest.(check bool) "intlit beyond float" true (created (`Intlit ("1" ^ String.make 400 '0')) = None);
   Alcotest.(check bool) "intlit within float" true (created (`Intlit "100000000000000000000000") <> None);
+  let rename = O.parse (`Assoc [
+    ("op", `String "rename"); ("id", `String "a"); ("label", `String "stale");
+    ("expected_created", `Int 1);
+  ]) in
+  Alcotest.(check bool) "stale rename incarnation refused" true
+    (match rename with
+    | Ok parsed -> O.apply_op O.empty [ ("a", `Int 2) ] parsed = Error O.Session_changed
+    | Error _ -> false);
+  Alcotest.(check bool) "invalid expected incarnation refused" true
+    (match O.parse (`Assoc [
+      ("op", `String "rename"); ("id", `String "a"); ("label", `String "stale");
+      ("expected_created", `Bool true);
+    ]) with
+    | Ok parsed -> O.apply_op O.empty [ ("a", `Int 1) ] parsed = Error (O.Not_a_number "expected_created")
+    | _ -> false);
   (* A rename is saved, then the final view's pruning write fails (an absent entry's carry expired between the two
      reads of the clock): Python has recorded the rename event by then, so the event comes back with the failure. *)
   let module Failing_second = struct

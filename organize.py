@@ -244,6 +244,12 @@ def apply(op, sessions):
             name = str(op.get("id", ""))
             if name not in live:
                 raise ValueError("Mesh session not found")
+            if kind == "rename" and "expected_created" in op:
+                expected_created = op["expected_created"]
+                if not _number(expected_created):
+                    raise ValueError("“expected_created” must be a number")
+                if live[name] != expected_created:
+                    raise ValueError("Mesh session changed; refresh and try again")
             e = _entry(data, name, live[name])
             if kind == "rename":
                 label = clean(op.get("label"))

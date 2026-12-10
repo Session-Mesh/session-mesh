@@ -44,6 +44,7 @@ function page(inventory: (page: Page) => Loader): Page {
     reportDictationInventory: () => {}, restorePendingCachedTerminals: () => {},
     data: {mesh: [], external: []}, lastListing: null, inventoryLoaded: false,
     paneInventoryIssue: 0, activityRanking: {}, clockOffset: 0, lastOpen: null, pageStartedAt: 0,
+    renameReceipts: new Map(),
     restoringWorkspace: false,
     managing: false, panes: [], location: {href: '/'},
     localMeshEffectsAllowed: () => context.meshContext !== null && !context.meshStopped,

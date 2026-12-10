@@ -248,7 +248,7 @@ let carry d ~source:(sname, screated) ~target:(tname, tcreated) ~saved ~now =
 (* ---------------------------------------------------------------- ops *)
 
 type op =
-  | Rename of { id : string; label : string }
+  | Rename of { id : string; label : string; expected_created : json option }
   | Move of { id : string; folder : string option; shown : string list option; before : string option }
   | Folder_add of string
   | Folder_rename of { old_name : string; new_name : string }
@@ -258,7 +258,9 @@ type op =
 type error =
   | Not_an_object
   | Not_a_string of string
+  | Not_a_number of string
   | Session_not_found
+  | Session_changed
   | Unknown_folder of string
   | Empty_folder_name
   | Unknown_folder_or_empty
@@ -269,7 +271,9 @@ type error =
 let error_message = function
   | Not_an_object -> "JSON object expected"
   | Not_a_string key -> "\xe2\x80\x9c" ^ key ^ "\xe2\x80\x9d must be a string"
+  | Not_a_number key -> "\xe2\x80\x9c" ^ key ^ "\xe2\x80\x9d must be a number"
   | Session_not_found -> "Mesh session not found"
+  | Session_changed -> "Mesh session changed; refresh and try again"
   | Unknown_folder f -> "Unknown folder: " ^ f
   | Empty_folder_name -> "Empty folder name"
   | Unknown_folder_or_empty -> "Unknown folder or empty name"
@@ -293,9 +297,16 @@ let parse (raw : json) =
           let opt key = match Py.get raw key with `String s -> Some s | _ -> None in
           (* str(op.get("id", "")): an explicit null is the text None *)
           let id = match Py.get raw "id" with `String s -> s | _ when Py.mem raw "id" -> "None" | _ -> "" in
+          let expected_created =
+            match Py.get raw "expected_created" with
+            | _ when not (Py.mem raw "expected_created") -> Ok None
+            | value when Py.is_plain_number value -> Ok (Some value)
+            | _ -> Error (Not_a_number "expected_created")
+          in
           let op =
             match Py.get raw "op" with
-            | `String "rename" -> Ok (Rename { id; label = clean (text "label") })
+            | `String "rename" ->
+                Result.map (fun expected_created -> Rename { id; label = clean (text "label"); expected_created }) expected_created
             | `String "move" ->
                 let shown =
                   match Py.get raw "order" with
@@ -333,8 +344,12 @@ let apply_op d live { op } =
   in
   match op with
   | Error e -> Error e
-  | Ok (Rename { id; label }) -> (
-      match session id with
+  | Ok (Rename { id; label; expected_created }) -> (
+      match listed_of live id with
+      | None -> Error Session_not_found
+      | Some created when Option.fold ~none:false ~some:(fun expected -> not (Py.equal expected created)) expected_created ->
+          Error Session_changed
+      | Some _ -> match session id with
       | Error e -> Error e
       | Ok (d, e) ->
           let previous = Py.get e "label" in

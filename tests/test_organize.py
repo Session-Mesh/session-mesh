@@ -50,6 +50,23 @@ def test_rename_and_clear_label():
     assert organize.apply({"op": "rename", "id": "a", "label": ""}, s)["sessions"]["a"]["label"] is None
 
 
+def test_rename_rejects_a_reused_session_name(mesh_file, monkeypatch):
+    monkeypatch.setattr(organize.fsutil, "conversation_optional", lambda *args, **kwargs: None)
+    organize.apply({"op": "rename", "id": "a", "label": "old"}, live("a", created=1.0))
+    with pytest.raises(ValueError, match="session changed"):
+        organize.apply({"op": "rename", "id": "a", "label": "stale", "expected_created": 1.0},
+                       live("a", created=2.0))
+    saved = json.loads(mesh_file.read_text())
+    assert saved["sessions"]["a"]["label"] == "old"
+    assert saved["sessions"]["a"]["created"] == 1.0
+
+
+@pytest.mark.parametrize("value", [None, "1", True])
+def test_rename_rejects_invalid_expected_created(value):
+    with pytest.raises(ValueError, match="expected_created"):
+        organize.apply({"op": "rename", "id": "a", "label": "x", "expected_created": value}, live("a"))
+
+
 def test_label_is_capped():
     out = organize.apply({"op": "rename", "id": "a", "label": "x" * 500}, live("a"))
     assert len(out["sessions"]["a"]["label"]) == organize.MAX_LEN
@@ -116,8 +133,14 @@ async def test_api_organize_and_listing(client, auth_cookie, pty, monkeypatch):
     assert resp.status == 200
     resp = await client.post("/api/organize", json={"op": "move", "id": "s1", "folder": "proj"}, headers=auth_cookie)
     assert resp.status == 200
-    resp = await client.post("/api/organize", json={"op": "rename", "id": "s1", "label": "Mon shell"}, headers=auth_cookie)
+    created = (await (await client.get("/api/sessions", headers=auth_cookie)).json())["mesh"][0]["created"]
+    resp = await client.post("/api/organize", json={"op": "rename", "id": "s1", "label": "Mon shell",
+                                                      "expected_created": created}, headers=auth_cookie)
     assert resp.status == 200
+    stale = await client.post("/api/organize", json={"op": "rename", "id": "s1", "label": "Stale label",
+                                                       "expected_created": created + 1}, headers=auth_cookie)
+    assert stale.status == 400
+    assert "session changed" in await stale.text()
     data = await (await client.get("/api/sessions", headers=auth_cookie)).json()
     assert data["folders"] == ["proj"]
     (s1,) = [s for s in data["mesh"] if s["id"] == "s1"]
