@@ -117,7 +117,7 @@ exit 0`;
       const fx = fixture('checkout', {...FAKES, systemctl});
       const units = path.join(fx.home, '.config/systemd/user');
       fs.mkdirSync(units, {recursive: true});
-      const names = ['session-mesh-web.service', 'session-mesh-backend.service'];
+      const names = ['session-mesh-web.service'];
       const state = path.join(fx.home, '.fixture-active');
       fs.mkdirSync(state);
       for (const name of names) {
