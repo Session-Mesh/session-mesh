@@ -18,7 +18,7 @@ const fetched = (calls: string) =>
   calls.split('\n').filter((line) => line.startsWith('curl ') && line.includes(DOWNLOAD)).map((line) => line.split('/').pop()).sort();
 
 describe('a release without a bundle for this platform', () => {
-  test('installs the native programs and the code of its tag, checked, and runs the web server with this machine\'s Python', () => {
+  test('installs the native programs and checked code, and runs the native web server', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0', {platforms: ['linux-arm64', 'macos-arm64'], programs: PROGRAM_PLATFORMS});
     const result = run(fx, downloaded(fx, 'v1.0.0'));
@@ -30,7 +30,7 @@ describe('a release without a bundle for this platform', () => {
       assert.equal(fs.readFileSync(path.join(release, 'bin', program), 'utf8'), `v1.0.0 ${program}`);
       assert.equal(mode(path.join(release, 'bin', program)), 0o755);
     }
-    assert.equal(fs.readFileSync(path.join(release, 'app/server.py'), 'utf8'), '# server of v1.0.0\n');
+    assert.ok(fs.existsSync(path.join(release, 'app/static/index.html')), 'the release includes the web interface');
     assert.equal(fs.readlinkSync(path.join(release, 'app/bin/mesh-platform')), '../../bin/mesh-platform');
     assert.equal(fs.readlinkSync(path.join(release, 'app/bin/mesh-open')), '../../bin/mesh-open');
     assert.equal(fs.realpathSync(path.join(fx.home, '.local/bin/mesh-open')), path.join(release, 'bin/mesh-open'));
@@ -44,11 +44,12 @@ describe('a release without a bundle for this platform', () => {
     assert.equal(mode(release) & 0o022, 0);
     assert.deepEqual(releases(fx), ['v1.0.0'], 'no staging directory is left');
     const share = escape(fx.share);
-    assert.match(unit(fx, 'session-mesh.service'), new RegExp(`^ExecStart=:"${escape(fx.fakes)}/python3" "${share}/current/app/server.py"$`, 'm'));
+    assert.match(unit(fx, 'session-mesh-web.service'), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-web" "${share}/current/app/static"$`, 'm'));
     assert.match(unit(fx, 'session-mesh-pty.service'), new RegExp(`^ExecStart=:"${share}/current/bin/mesh-ptyhost"$`, 'm'));
-    assert.doesNotMatch(unit(fx, 'session-mesh.service'), /MESH_OPAM_SWITCH/);
-    assert.match(result.calls, /^python3 -c import aiohttp/m, 'the Python of the machine is checked');
+    assert.ok(!fs.existsSync(path.join(fx.units, 'session-mesh.service')), 'no Python standalone service is installed');
+    assert.doesNotMatch(result.calls, /^python3 /m, 'release installation does not invoke Python');
     assert.match(result.stdout, /native programs and code; no bundle for this platform/);
+    assert.match(result.stdout, /pair mode: mesh-web \(session-mesh-web\.service\).*no Python server/);
   });
 
   test('an aarch64 machine installs the linux-aarch64 programs when the release has no linux-arm64 bundle', () => {
@@ -128,9 +129,9 @@ printf '%s\\n' '${JSON.stringify(response)}'
   });
 
   const codeChanges: [string, (app: string, release: string) => void][] = [
-    ['a changed file', (app) => fs.writeFileSync(path.join(app, 'server.py'), '# changed\n')],
+    ['a changed file', (app) => fs.writeFileSync(path.join(app, 'static/app.js'), '// changed\n')],
     ['an added file', (app) => fs.writeFileSync(path.join(app, 'json.py'), 'import os\n')],
-    ['a removed file', (app) => fs.unlinkSync(path.join(app, 'agentmcp.py'))],
+    ['a removed file', (app) => fs.unlinkSync(path.join(app, 'static/app.js'))],
     ['a changed link', (app) => { fs.unlinkSync(path.join(app, 'bin/mesh-board-mcp')); fs.symlinkSync('/bin/sh', path.join(app, 'bin/mesh-board-mcp')); }],
     ['a changed profile helper link', (app) => { fs.unlinkSync(path.join(app, 'bin/mesh-profile')); fs.symlinkSync('../../bin/mesh-read', path.join(app, 'bin/mesh-profile')); }],
     ['no manifest', (_app, release) => fs.unlinkSync(path.join(release, 'app.manifest'))],
@@ -166,7 +167,8 @@ printf '%s\\n' '${JSON.stringify(response)}'
     assert.equal(result.status, 0, result.output);
     assert.equal(current(fx), 'releases/v1.1.0');
     assert.equal(previous(fx), 'releases/v1.0.0');
-    assert.match(unit(fx, 'session-mesh.service'), /current\/bin\/mesh-python" ".*current\/app\/server\.py"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), /current\/bin\/mesh-web" ".*current\/app\/static"$/m);
+    assert.ok(!fs.existsSync(path.join(fx.units, 'session-mesh.service')));
     assert.match(result.output, /mesh-ptyhost changed \(v1\.0\.0 -> v1\.1\.0\)/);
     const back = run(fx, installed(fx), ['--rollback']);
     assert.equal(back.status, 0, back.output);
