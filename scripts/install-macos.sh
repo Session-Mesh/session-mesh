@@ -89,8 +89,14 @@ mac_choose_form() {
     present "$AGENT_DIR/$label.plist" && agents=1
     present "$DAEMON_DIR/$label.plist" && daemons=1
   done
+  if ((UNINSTALL)); then
+    for label in "$BACKEND_LABEL" "$FRONT_LABEL"; do
+      present "$DAEMON_DIR/$label.plist" \
+        && refuse "unsupported pair daemon $DAEMON_DIR/$label.plist needs manual removal before --uninstall; nothing was changed"
+    done
+  fi
   ((agents == 0 || daemons == 0 || UNINSTALL)) \
-    || refuse "session-mesh has both launchd agents ($AGENT_DIR) and boot-time daemons ($DAEMON_DIR); keep one form: $0 --uninstall, then remove the PTY job of the form you drop (this ends its mesh sessions), then rerun"
+    || refuse "session-mesh has both launchd agents ($AGENT_DIR) and boot-time daemons ($DAEMON_DIR); keep one form: $0 --uninstall (unsupported pair daemons need manual removal first), then remove the PTY job of the form you drop (this ends its mesh sessions), then rerun"
   FORM=agent
   if ((AT_BOOT)); then
     ((agents == 0)) || refuse "session-mesh is installed as launchd agents; moving to boot-time daemons ends every mesh session, so the installer does not do it: $0 --uninstall; launchctl bootout user/$EUID/$PTY_LABEL (or gui/$EUID/$PTY_LABEL); rm '$AGENT_DIR/$PTY_LABEL.plist'; then $0 --at-boot"
