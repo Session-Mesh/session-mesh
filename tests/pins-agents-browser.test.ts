@@ -29,6 +29,9 @@ declare const pinsSyncTimer: number;
 declare function syncPins(): Promise<void>;
 declare function requestPins(body?: {op: string; agent?: string; id?: string; pin?: {agent: string; id: string; label: string}}): Promise<'applied' | 'stale'>;
 declare const pinsRequestGeneration: number;
+declare let sharedPinsKnown: boolean;
+declare let sharedPins: {agent: string; id: string; label: string; scope: string}[];
+declare function storedDevicePins(): {agent: string; id: string; pendingDevicePin?: boolean}[];
 declare function histCardHtml(d: Record<string, unknown>, live: unknown): string;
 declare function menuEntries(id: string): {label: string}[];
 declare const restoringWorkspace: boolean;
@@ -871,4 +874,30 @@ describe('pins of every History agent', {skip}, () => {
     await second.locator('.pinned-sessions').waitFor({state: 'detached', timeout: 10000});
     assert.equal(await first.evaluate(() => pinnedSessions()[0]?.scope), 'device');
   });
+});
+
+test('a device-only pin made while shared pins are unavailable is staged until it can safely replace a shared pin', {skip}, async () => {
+  const {page} = await board([]);
+  const shared = {agent: 'pi', id: UUID, label: 'Existing shared pin'};
+  await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: shared}});
+  let failNextGet = true;
+  await page.route('**/api/pins', async route => {
+    if (route.request().method() === 'GET' && failNextGet) {
+      failNextGet = false;
+      await route.fulfill({status: 503, body: 'temporarily unavailable'});
+    } else await route.continue();
+  });
+  await page.evaluate(() => { sharedPins = []; sharedPinsKnown = false; });
+  await page.evaluate(async () => { try { await requestPins(); } catch {} });
+  await page.evaluate(id => addPin('pi', id, 'Device choice', false, 'device'), UUID);
+  assert.deepEqual(await page.evaluate(() => storedDevicePins().map(({agent, id, pendingDevicePin}) => ({agent, id, pendingDevicePin}))),
+    [{agent: 'pi', id: UUID, pendingDevicePin: true}], 'the chosen scope is retained as an unresolved intent');
+  assert.deepEqual(await page.evaluate(() => pinnedSessions()), [], 'an unresolved intent must not claim device-only scope');
+
+  await page.unroute('**/api/pins');
+  await page.evaluate(() => requestPins());
+  await page.waitForFunction(() => pinnedSessions().some(pin => pin.agent === 'pi' && pin.id === '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22'
+    && pin.scope === 'device'), undefined, {timeout: READY_TIMEOUT_MS});
+  const response = await page.request.get(`${lab.base}/api/pins`);
+  assert.deepEqual((await response.json()).pins, [], 'the existing shared pin is explicitly removed before the local pin appears');
 });
