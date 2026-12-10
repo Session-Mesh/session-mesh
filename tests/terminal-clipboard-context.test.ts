@@ -23,7 +23,7 @@ function fixture(bound = true, acknowledged?: 1 | 2) {
   vm.runInContext(fs.readFileSync('static/vendor/xterm.min.js', 'utf8'), xterm);
   const term = new module.exports.Terminal();
   term._core.textarea = {value: '', addEventListener() {}};
-  const context = vm.createContext({navigator: {clipboard: {readText() {
+  const context = vm.createContext({outputOnlyTerminal: () => false, navigator: {clipboard: {readText() {
     state.reads++; return new Promise<string>((done, fail) => {resolves.push(done); reject = fail;});
   }}}, localMeshEffectsAllowed: () => state.effects, t: (key: string) => key,
   flash: (text: string) => state.messages.push(text), enc: new TextEncoder(), ctrlArmed: false,

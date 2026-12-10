@@ -201,6 +201,7 @@ channel. Read it next to the contract when writing an adapter.
 | File | Kind | What it checks |
 |---|---|---|
 | `tests/transport-contract.test.ts` | Node | `checkTransport`, the error classes, destinations and response headers |
+| `tests/transport-session-listing.test.ts` | Node | Complete, scoped and revoked session-listing identities |
 | `tests/transport-ratchet.test.ts` | Node | No request or socket in `static/` outside the adapter and its allow-list |
 | `tests/transport-terminal.test.ts` | Node (`node:vm`) | Terminal frames, acknowledgments, reconnection, close reasons, disposal, the local adapter |
 | `tests/transport-documents.test.ts` | Node | The `"request"` mode's frame, views, bound and refusals |
