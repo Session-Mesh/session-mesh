@@ -5089,10 +5089,12 @@ function pinnedSessions() {
   const isConfirmedUnpin = p => p.confirmedUnshare === true;
   const confirmedLocal = pending.filter(p => isConfirmedUnpin(p) || sharedPinsKnown)
     .filter(p => p.pendingUnshareKeep !== false)
-    .map(({pendingUnshare, pendingUnshareKeep, confirmedUnshare, ...p}) => ({...p, scope: "device"}));
+    .map(({pendingUnshare, pendingUnshareKeep, confirmedUnshare, pendingDevicePin, pendingDeviceAttempt,
+      pendingDeviceAttemptFailed, ...p}) => ({...p, scope: "device"}));
   return [...sharedPins.filter(p => !local.some(d => samePin(p, d))), ...local, ...confirmedLocal,
     ...pending.filter(p => !isConfirmedUnpin(p) && !sharedPinsKnown)
-      .map(({pendingUnshare, pendingUnshareKeep, confirmedUnshare, ...p}) => ({...p, scope: "shared"}))];
+      .map(({pendingUnshare, pendingUnshareKeep, confirmedUnshare, pendingDevicePin, pendingDeviceAttempt,
+        pendingDeviceAttemptFailed, ...p}) => ({...p, scope: "shared"}))];
 }
 function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agent, id})); }
 function writeDevicePin(pin, remove = false) {
@@ -5144,6 +5146,9 @@ function resolvePendingDevicePins() {
         const attempted = {...current, pendingDeviceAttempt: true};
         writeDevicePin(attempted);
         await unsharePin(attempted, true);
+      } else if (current.pendingUnshareKeep === false) {
+        writeDevicePin(current, true);
+        pinFeedback();
       } else {
         const {pendingDevicePin, pendingDeviceAttempt, pendingDeviceAttemptFailed, pendingUnshare, pendingUnshareKeep,
           confirmedUnshare, ...devicePin} = current;
