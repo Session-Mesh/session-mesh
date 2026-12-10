@@ -2769,14 +2769,14 @@ has none for this machine but publishes its native programs, it installs those i
 archive `session-mesh-<tag>.tar.gz` and the fifteen programs `<program>-<platform>`
 (`linux-x86_64`, `linux-aarch64` or `macos-arm64`), each checked against the stamp (and its
 attestation) before anything is unpacked, then laid out as `releases/<tag>/app` (the code) and
-`releases/<tag>/bin` (the programs). The Python server then uses this machine's Python
-(`MESH_PYTHON`, else `python3` on `PATH`, checked as for a source install) on
+`releases/<tag>/bin` (the programs). In standalone mode the Python server uses this machine's
+Python (`MESH_PYTHON`, else `python3` on `PATH`, checked as for a source install) on
 `current/app/server.py`. The PTY unit runs `current/bin/mesh-ptyhost`.
 The `~/.local/bin` links for `mesh-open` and `mesh-logout-all` point to the executables in
 `current/bin`. The release's `app/bin/work-read` and `app/bin/work-write` link to the programs
-in its `bin/`, where the web server looks for them (`/api/work/v1`). On Linux the default pair runs
-`mesh-web` on the port and this Python server as its backend; standalone mode runs the Python
-server on the port. Upgrades and rollbacks can
+in its `bin/`, where the web server looks for them (`/api/work/v1`). The default pair runs
+`mesh-web` alone on the port, including for releases of native programs; standalone mode runs
+the Python server on the port. Upgrades and rollbacks can
 move between a release with a bundle and a release of native programs.
 
 #### Where the native programs are found

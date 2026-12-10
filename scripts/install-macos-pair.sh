@@ -92,7 +92,7 @@ mac_pair_status() {
 # the one this installer generates: command, environment, session and launchd settings included.
 mac_pair_check_backend() {
   local label python server extra runtime path lang port front owns opam opam_code=0 session
-  local expected actual saved_session saved_timeout
+  local expected actual saved_session saved_timeout bundle_root=''
   local -a env
   present "$BACKEND_PLIST" || return 0
   [[ -f $BACKEND_PLIST && ! -L $BACKEND_PLIST ]] \
@@ -103,7 +103,14 @@ mac_pair_check_backend() {
   extra=$(plist_value "$BACKEND_PLIST" ProgramArguments.2 2>/dev/null || true)
   if [[ -n $RUN_ROOT ]]; then expected=$RUN_ROOT/bin/mesh-python
   else expected=${MESH_PYTHON:-$(command -v python3 || true)}; fi
-  [[ $label == "$BACKEND_LABEL" && $python == "$expected" && $server == "$APP_ROOT/server.py" && -z $extra ]] \
+  # A previous bundle keeps its own absolute root in the plist. Do not compare it with the
+  # incoming bundle's root: --switch-from-bundle would otherwise refuse an installer-owned job.
+  # mac_job_bundle checks the old bundle layout before we accept its recorded paths; the complete
+  # rendered plist is compared below, so arbitrary additional launchd behavior is still refused.
+  bundle_root=$(mac_job_bundle "$BACKEND_PLIST" mesh-python) || bundle_root=''
+  [[ $label == "$BACKEND_LABEL" && -z $extra &&
+     ( ( $python == "$expected" && $server == "$APP_ROOT/server.py" ) ||
+       ( -n $bundle_root && $python == "$bundle_root/bin/mesh-python" && $server == "$bundle_root/app/server.py" ) ) ]] \
     || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
 
   runtime=$(plist_env "$BACKEND_PLIST" MESH_RUNTIME_DIR 2>/dev/null || true)
