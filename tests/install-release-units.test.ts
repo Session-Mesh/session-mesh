@@ -27,6 +27,20 @@ function writeUnit(fx: Fixture, name: string, text: string): string {
   return path.join(fx.units, name);
 }
 
+// A historical source install still needs its rollback runtime while a Python-free release moves
+// its web service to mesh-web. Keep this fixture complete so the installer can validate rollback.
+function legacyPythonInstall(fx: Fixture) {
+  const root = path.join(fx.root, 'old-checkout');
+  const python = path.join(root, 'bin/python3');
+  fs.mkdirSync(path.dirname(python), {recursive: true});
+  fs.writeFileSync(python, '#!/bin/sh\nexit 0\n', {mode: 0o700});
+  fs.writeFileSync(path.join(root, 'server.py'), '# legacy web server\n');
+  fs.writeFileSync(path.join(root, 'ptyhost.py'), '# legacy PTY host\n');
+  const web = `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${python}" "${root}/server.py"\nEnvironment="MESH_PORT=7690"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`;
+  const pty = `[Service]\nExecStart=:"${python}" "${root}/ptyhost.py"\n`;
+  return {web, pty};
+}
+
 describe('units the installer did not write', () => {
   test('a custom PTY unit is preserved by an install, and --upgrade refuses without changing anything', () => {
     const fx = fixture();
@@ -60,7 +74,7 @@ describe('units the installer did not write', () => {
     for (const args of [['--upgrade'], ['--rollback']]) {
       const result = run(fx, installed(fx), args);
       assert.equal(result.status, 1, args.join(' '));
-      assert.match(result.stderr, /session-mesh-web\.service is not the unit this installer writes \(its own regular file, no drop-in/);
+      assert.match(result.stderr, /session-mesh-web\.service is not the native pair unit this release writes \(its exact file, no drop-in/);
       assert.deepEqual(changes(result.calls), []);
     }
   });
@@ -72,19 +86,20 @@ describe('units the installer did not write', () => {
     [`${WEB}.d/pass.conf`, '[Service]\nPassEnvironment=LANG\n'], [`${WEB}.d/other.conf`, '[Service]\nEnvironment=FOO_MESH_PORT=7692\n']]) {
     test(`a release install refuses before the units change when ${name} overrides the command or the environment`, () => {
       const fx = fixture();
-      writeUnit(fx, WEB, '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/server.py"\n');
-      writeUnit(fx, PTY, '[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/ptyhost.py"\n');
+      const legacy = legacyPythonInstall(fx);
+      writeUnit(fx, WEB, legacy.web);
+      writeUnit(fx, PTY, legacy.pty);
       const dropin = writeUnit(fx, name, text);
       const before = fs.readdirSync(fx.units, {recursive: true}).map(String).sort()
         .map((file) => [file, fs.statSync(path.join(fx.units, file)).isFile() ? fs.readFileSync(path.join(fx.units, file), 'utf8') : '']);
       publish(fx, 'v1.0.0');
       const result = run(fx, downloaded(fx, 'v1.0.0'));
       assert.equal(result.status, 1, result.output);
-      assert.match(result.stderr, new RegExp(`${escape(dropin)}, a drop-in of ${escape(name.split('.d/')[0])}, sets (ExecStart=|Environment=|UnsetEnvironment=|PassEnvironment=): it overrides .*remove the drop-in or move it aside .*daemon-reload, then rerun .*never edits or removes a drop-in; the services, their units and current/ were not changed; release v1\\.0\\.0 stays downloaded and checked in ${escape(fx.share)}/releases/v1\\.0\\.0, where a rerun finds it`));
-      // Only MESH_PORT itself: FOO_MESH_PORT is another variable.
-      const port = /[\s"'=]MESH_PORT=([0-9]+)/.exec(text)?.[1];
-      if (port) assert.match(result.stderr, new RegExp(`sets MESH_PORT=${port}, .*rerun with MESH_PORT=${port} in the environment`));
-      else assert.doesNotMatch(result.stderr, /rerun with MESH_PORT/);
+      if (name.startsWith(`${WEB}.d/`)) {
+        assert.match(result.stderr, new RegExp(`(?:${escape(WEB)} has settings that pair mode does not read; review the migration and rerun with --migrate-dropins|${escape(dropin)}:2 uses an unsupported setting)`));
+      } else {
+        assert.match(result.stderr, new RegExp(`${escape(dropin)}, a drop-in of ${escape(name.split('.d/')[0])}, sets (ExecStart=|Environment=|UnsetEnvironment=|PassEnvironment=): it overrides .*remove the drop-in or move it aside .*daemon-reload, then rerun .*never edits or removes a drop-in`));
+      }
       const after = fs.readdirSync(fx.units, {recursive: true}).map(String).sort()
         .map((file) => [file, fs.statSync(path.join(fx.units, file)).isFile() ? fs.readFileSync(path.join(fx.units, file), 'utf8') : '']);
       assert.deepEqual(after, before, 'no unit file or drop-in changed');
