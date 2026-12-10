@@ -9,7 +9,7 @@
 # - install.sh of that commit, with the tag and the SHA-256 of every other file stamped into it;
 #   it installs the bundle of the machine's platform when the machine meets the bundle's floor
 #   (BUNDLE_*_FLOOR in install.sh), otherwise its native programs and the code archive (mesh-web
-#   for pair mode; the machine's Python is needed only for standalone mode);
+#   runs alone in pair mode; standalone mode is unavailable);
 # - SHA256SUMS over all of them, the stamped install.sh included;
 # and a signed build provenance attestation of every file (the publish job; see the attest step).
 # The package job assembles the files (scripts/release-assets.sh bundle).
@@ -753,7 +753,7 @@ jobs:
             macos="The macOS bundle is part of this release."
           else
             bundles="mesh-linux-x86_64.tar.gz and mesh-linux-arm64.tar.gz (Linux with glibc $GLIBC_FLOOR or newer)"
-            macos="This release has no macOS bundle (its build did not pass): on a Mac, install.sh installs the native programs and code archive; pair mode uses mesh-web, and standalone mode needs the Mac's Python 3.10 or newer with aiohttp (MESH_PYTHON)."
+            macos="This release has no macOS bundle (its build did not pass): on a Mac, install.sh installs the native programs and code archive; mesh-web runs alone in pair mode and standalone mode is unavailable."
           fi
           {
             echo "Install with install.sh, after checking it: see \"Prebuilt binaries\" in docs/operations.md."
