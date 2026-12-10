@@ -119,11 +119,25 @@ export class ProjectsUiFixture {
       return size && active.term.rows === size.rows && active.term.cols === size.cols;
     })()`);
     await page.evaluate(`(() => {
+      window.sessionScrollStable = 0;
       active.noteUserScroll(false);
       active.term.scrollToLine(20);
-      window.sessionViewport=active.term.buffer.active.viewportY;
     })()`);
-    assert.ok(await page.evaluate('window.sessionViewport') > 0, 'nontrivial terminal viewport captured');
+    // xterm updates the logical row synchronously but applies scrollTop and
+    // handles its native scroll event on a later frame. Capture the baseline
+    // only after that DOM and buffer state agree.
+    await page.waitForFunction(`(() => {
+      const viewport = active.termEl.querySelector('.xterm-viewport');
+      if (!viewport) return false;
+      const lineHeight = viewport.scrollHeight / (active.term.buffer.active.baseY + active.term.rows);
+      const aligned = Math.abs(viewport.scrollTop / lineHeight - active.term.buffer.active.viewportY) < 1;
+      const previous = window.sessionScrollStable;
+      window.sessionScrollStable = aligned ? (previous ?? 0) + 1 : 0;
+      return window.sessionScrollStable >= 2 && active.term.buffer.active.viewportY < active.term.buffer.active.baseY;
+    })()`);
+    await page.evaluate('window.sessionViewport=active.term.buffer.active.viewportY');
+    assert.equal(await page.evaluate('window.sessionViewport'), 20, 'explicit history scroll is applied before Projects navigation');
+    assert.equal(await page.evaluate('active.conn.followOutput'), false, 'history scroll disables live following');
     assert.equal(await page.evaluate('!!sessionEvidence.target && paneTargets.valid(sessionEvidence.target)'),true,'exact action target captured from observed fixture inventory');
     assert.deepEqual(projectRequests,[], 'Sessions boot does not load Projects module or artifact');
     return {page,input,sockets:()=>sockets,inventories:()=>inventories,output:(value:string)=>output(value)};
