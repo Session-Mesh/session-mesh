@@ -617,3 +617,33 @@ describe('install.sh: rerunning keeps the installed port', () => {
     }
   });
 });
+
+describe('install.sh: Python-free Linux migration with legacy drop-ins', () => {
+  test('refuses before removing or restarting a legacy standalone service with drop-ins', () => {
+    const systemctl = `if [[ $* == "--user show "* ]]; then
+  name=$3; file="$HOME/.config/systemd/user/$name"
+  if [[ $name == session-mesh.service && -f $file ]]; then
+    printf '%s\\n' LoadState=loaded ActiveState=active SubState=running "FragmentPath=$file" "DropInPaths=$file.d/override.conf" NeedDaemonReload=no
+  else
+    printf '%s\\n' LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no
+  fi
+  exit 0
+fi
+exit 0`;
+    const fx = fixture('checkout', {...FAKES, systemctl});
+    const units = path.join(fx.home, '.config/systemd/user');
+    const service = path.join(units, 'session-mesh.service');
+    const dropin = path.join(units, 'session-mesh.service.d/override.conf');
+    fs.mkdirSync(path.dirname(dropin), {recursive: true});
+    fs.writeFileSync(service, '[Service]\nExecStart=:\"/usr/bin/python3\" \"/old/checkout/server.py\"\n');
+    fs.writeFileSync(dropin, '[Service]\nUMask=0077\n');
+    const before = fs.readFileSync(service, 'utf8');
+    const run = install(fx, ['--pair', 'enable']);
+    assert.equal(run.status, 1, run.stdout + run.stderr);
+    assert.match(run.stderr, /cannot preserve their settings.*Nothing was changed/);
+    assert.ok(fs.existsSync(service));
+    assert.equal(fs.readFileSync(service, 'utf8'), before);
+    assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nUMask=0077\n');
+    assert.doesNotMatch(run.calls, /^systemctl --user (?:enable|disable|start|stop|restart|daemon-reload)\\b/m);
+  });
+});

@@ -171,6 +171,20 @@ check_overriding_dropins() {
   done
 }
 
+# A Python-free pair migration removes the standalone unit. Drop-ins can carry settings the
+# installer does not copy (including non-overriding settings such as UMask=), so never remove a
+# legacy standalone service while those overlays are present. This guard runs during preflight,
+# before source_remove_current, unit writes, daemon-reload or restart.
+check_legacy_standalone_dropins() {
+  local file exec
+  ((NO_PYTHON && PAIR_TARGET)) || return 0
+  [[ $WEB_KIND == user && -n $WEB_DROPINS && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] || return 0
+  exec=$(single_exec "$UNIT_DIR/$UNIT") || return 0
+  [[ $exec =~ ^:\"[^\"]+\"\ \"[^\"]+/server\.py\"$ ]] || return 0
+  file=${WEB_DROPINS%% *}
+  refuse "$UNIT_DIR/$UNIT has systemd drop-ins ($file) while running the legacy Python server; this Python-free migration cannot preserve their settings. Nothing was changed: the service was not restarted, and its unit and checkout were left intact. Move or copy the required settings into the new service configuration, remove the drop-ins and run systemctl --user daemon-reload, then rerun the installer"
+}
+
 # An account whose units run another extracted bundle in place is left as it is: refused before
 # any change, unless --switch-from-bundle, which says what moves and what stays. Nothing of that
 # bundle is ever deleted: a running PTY host may still execute it.
