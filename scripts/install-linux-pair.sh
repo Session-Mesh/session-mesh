@@ -175,7 +175,7 @@ pair_switch_failed() {
   dropin_restore
   # session-mesh.service as the mode going back needs it (web.env in standalone mode only).
   render_web_unit
-  systemctl --user daemon-reload
+  systemctl --user daemon-reload || warn "systemctl --user daemon-reload failed while going back to $before"
   pair_enable_units
   if ! restart_web; then
     systemctl --user status "$UNIT" "$BACKEND_UNIT" "$FRONT_UNIT" --no-pager || true
