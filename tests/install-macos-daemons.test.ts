@@ -144,6 +144,21 @@ describe('install.sh on macOS: boot-time daemons (--at-boot)', () => {
     assert.ok(fs.existsSync(daemonFile(fx, WEB)));
   });
 
+  for (const pairLabel of ['io.session-mesh.front', 'io.session-mesh.backend']) {
+    test(`--uninstall refuses an unsupported ${pairLabel} daemon before changing an agent`, () => {
+      const fx = fixture();
+      assert.equal(install(fx, [], {FAKE_GUI: '0'}).status, 0);
+      fs.writeFileSync(daemonFile(fx, pairLabel), 'unsupported daemon');
+      const run = install(fx, ['--uninstall'], {FAKE_GUI: '0'});
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /unsupported pair daemon .* needs manual removal before --uninstall; nothing was changed/);
+      assert.ok(fs.existsSync(daemonFile(fx, pairLabel)));
+      assert.ok(fs.existsSync(plistFile(fx, WEB)) && loaded(fx, `user/${UID}`, WEB));
+      assert.doesNotMatch(run.calls, changes);
+      assert.deepEqual(sudoCalls(run.calls), []);
+    });
+  }
+
   test('a web daemon plist that is a symbolic link is refused before sudo', terminal, () => {
     const fx = fixture();
     assert.equal(atBoot(fx).status, 0);
