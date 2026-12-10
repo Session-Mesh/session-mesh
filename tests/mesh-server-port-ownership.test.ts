@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import test from 'node:test';
-import {lostPort} from './helpers/harness-backend.ts';
 import {OWNER_CHECK} from './helpers/listener-owner.ts';
 import {listenerReady, removeScratch, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
 
@@ -49,7 +48,7 @@ test('an unrelated listener is not mistaken for the spawned server', {skip: !OWN
     const result = await runServer(where);
     try {
       assert.equal(result.result.listened, false, result.result.output);
-      assert.ok(lostPort(result.result.output), result.result.output);
+      assert.match(result.result.output, /Address already in use|EADDRINUSE/, result.result.output);
     }
     finally { await stopServer(result.child); }
   } finally {
