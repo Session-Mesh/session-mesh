@@ -166,14 +166,16 @@ exit 0`;
     assert.ok(!fs.existsSync(path.join(units, 'session-mesh-backend.service')));
   });
 
-  test('a compatible mesh-web path still installs the automatic pair', () => {
+  test('a compatible mesh-web path installs the web-only automatic pair', () => {
     const fx = fixture();
     writeExecutable(path.join(fx.fakes, 'mesh-web'), 'exit 97');
     const run = install(fx);
     assert.equal(run.status, 0, run.stderr + run.stdout);
     const units = path.join(fx.home, '.config/systemd/user');
     assert.ok(fs.existsSync(path.join(units, 'session-mesh-web.service')));
-    assert.ok(fs.existsSync(path.join(units, 'session-mesh-backend.service')));
+    assert.match(unit(fx, 'session-mesh-web.service'),
+      new RegExp(`^ExecStart=:"${re(path.join(fx.fakes, 'mesh-web'))}" "${re(path.join(fx.checkout, 'static'))}"$`, 'm'));
+    assert.ok(!fs.existsSync(path.join(units, 'session-mesh-backend.service')));
   });
 
   test('no option, no tailscale: installs on loopback with the native PTY host found on PATH', () => {
