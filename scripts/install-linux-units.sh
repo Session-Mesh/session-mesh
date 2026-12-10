@@ -236,7 +236,7 @@ require_own_units() {
     [[ $load == loaded && $fragment == "$UNIT_DIR/$UNIT" && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] \
       || refuse "$UNIT_DIR/$UNIT is not the installed release unit; its drop-ins were left untouched"
     exec=$(single_exec "$UNIT_DIR/$UNIT") || refuse "$UNIT_DIR/$UNIT is not the installed release unit; its drop-ins were left untouched"
-    [[ $exec == ":\"$CURRENT/app/server.py\"" ]] \
+    [[ $exec == *" \"$CURRENT/app/server.py\"" ]] \
       || refuse "$UNIT_DIR/$UNIT does not run this account's current release; its drop-ins were left untouched"
   else
     [[ $WEB_KIND == ours ]] || refuse "$UNIT_DIR/$UNIT is not the unit a release install writes (its own file, no drop-in, running $CURRENT/app/server.py): the installer does not change it. Run the release installer without --upgrade to replace it, or adapt it by hand; nothing was changed"

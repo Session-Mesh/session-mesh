@@ -273,6 +273,9 @@ pair_switch_failed() {
         printf '%s\n' "$WEB_UNIT_BEFORE" > "$UNIT_DIR/$UNIT"
       fi
       restore_legacy_web_dropins
+      # An upgraded standalone unit may run current/app/server.py. Point current back
+      # at the old release before attempting to restart that rollback target.
+      [[ -z $MESH_RELEASE_TAG || -z $OLD_TAG ]] || release_revert
       systemctl --user daemon-reload
       case $WEB_UNIT_ENABLEMENT in
         enabled) systemctl --user enable "$UNIT" >/dev/null ;;
