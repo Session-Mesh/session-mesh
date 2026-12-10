@@ -88,13 +88,13 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     await p.evaluate(() => new Promise<void>(resolve => active.term.write(Array.from({length: 150}, (_, i) => 'selectable row ' + i + '\r\n').join(''), resolve)));
     const before = await p.evaluate(() => active.term.buffer.active.viewportY);
     await touchSequence(p, [[{x:20,y:230}],[{x:20,y:280}],[{x:20,y:380}]]);
-    await p.waitForTimeout(100);
+    await p.waitForFunction(y => active.term.buffer.active.viewportY < y, before, {timeout: 2000});
     assert.ok(await p.evaluate(() => active.term.buffer.active.viewportY) < before, 'vertical edge touch scrolls terminal');
     assert.equal(await drawer(p), false);
     await p.evaluate(() => active.stopGlide());
     const edgeBefore = await p.evaluate(() => active.term.buffer.active.viewportY);
     await touchSequence(p, [[{x:20,y:230}],[{x:45,y:230}],[{x:65,y:230}],[{x:66,y:260}],[{x:67,y:330}]]);
-    await p.waitForTimeout(100);
+    await p.waitForFunction(y => active.term.buffer.active.viewportY < y, edgeBefore, {timeout: 2000});
     assert.ok(await p.evaluate(() => active.term.buffer.active.viewportY) < edgeBefore,
       'vertical movement after an edge-origin horizontal move scrolls the terminal');
     assert.equal(await drawer(p), false, 'vertical turn rejects the edge navigation gesture');
