@@ -240,6 +240,7 @@ esac
     for (const side of sides) {
       await side.stopServer().catch(() => undefined);
       await side.stopHost().catch(() => undefined);
+      await side.endSessions();
       removeScratch(side.where.scratch);
     }
   }
