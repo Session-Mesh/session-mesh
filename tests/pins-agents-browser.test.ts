@@ -20,7 +20,9 @@ const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not
 declare function refresh(): Promise<void>;
 declare function renderList(force?: boolean): void;
 declare const data: {mesh: unknown[]};
-declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): void;
+declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): Promise<void> | void;
+declare function removePin(agent: string, id: string, scope: string): Promise<void> | void;
+declare function setPinScope(agent: string, id: string, scope: string): Promise<void> | void;
 declare function pinnedSessions(): {agent: string; id: string; label: string; guessed?: true; scope: string}[];
 declare const pinQueue: Promise<void>;
 declare function syncPins(): Promise<void>;
@@ -352,6 +354,93 @@ describe('pins of every History agent', {skip}, () => {
     await demote.click();
     await page.locator('[data-pin-scope="shared"]').waitFor();
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}]);
+  });
+
+  test('a delayed promotion does not delete a replacement device pin from another tab', async () => {
+    const {page} = await board([]);
+    const tab = await page.context().newPage();
+    await tab.goto(lab.base);
+    await tab.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    const pin = {agent: 'pi', id: 'cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa', label: 'same incarnation data', guessed: true};
+    await page.evaluate(row => addPin(row.agent, row.id, row.label, row.guessed, 'device'), pin);
+    await page.evaluate(() => syncPins());
+    await tab.evaluate(() => syncPins());
+
+    const received = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    await page.route('**/api/pins', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const response = await route.fetch(); // commit the promotion, but delay its reply
+      received.resolve();
+      await release.promise;
+      await route.fulfill({response});
+    });
+    try {
+      await page.evaluate(([agent, id]) => { void setPinScope(agent!, id!, 'shared'); }, ['pi', pin.id]);
+      await received.promise;
+      await tab.evaluate(async ([agent, id]) => {
+        await removePin(agent!, id!, 'device');
+        await addPin(agent!, id!, 'same incarnation data', true, 'device');
+      }, ['pi', pin.id]);
+      release.resolve();
+      await page.evaluate(() => pinQueue);
+    } finally { release.resolve(); }
+
+    assert.deepEqual(await tab.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}]);
+    assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [pin]);
+    await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
+  });
+
+  test('timed out shared pin reads and writes release queued device pin actions', async () => {
+    const {page} = await board([]);
+    await page.evaluate(() => syncPins()); // let the startup refresh finish before installing the stalled transport
+    const ids = {shared: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff', first: CODEX_ID, second: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'};
+    const result = await page.evaluate(async ids => {
+      const originalFetch = window.fetch;
+      const originalTimeout = AbortSignal.timeout;
+      const methods: string[] = [];
+      const within = <T>(promise: Promise<T>, ms: number) => Promise.race([promise,
+        new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('pin action timed out')), ms))]);
+      Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true,
+        value: (ms: number) => originalTimeout.call(AbortSignal, Math.min(ms, 40))});
+      window.fetch = async (input, init) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
+        if (url.pathname !== '/api/pins') return originalFetch(input, init);
+        const method = init?.method ?? 'GET';
+        methods.push(`${method}:${Boolean(init?.signal)}`);
+        if (method === 'POST') {
+          const signal = init?.signal;
+          return new Response(new ReadableStream({start(controller) {
+            signal?.addEventListener('abort', () => controller.error(signal.reason), {once: true});
+          }})); // headers arrive, but JSON parsing waits for the timeout to abort the body
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) return;
+          if (signal.aborted) reject(signal.reason);
+          else signal.addEventListener('abort', () => reject(signal.reason), {once: true});
+        }); // the GET never sends headers
+      };
+      try {
+        const post = addPin('pi', ids.shared, 'stalled shared', false, 'shared');
+        const afterPost = addPin('codex', ids.first, 'after POST timeout', false, 'device');
+        await within(afterPost, 1500);
+        await within(post, 1500);
+        const refresh = syncPins();
+        const afterGet = addPin('claude', ids.second, 'after GET timeout', false, 'device');
+        await within(afterGet, 1500);
+        await within(refresh!, 1500);
+        return {methods, pins: pinnedSessions().map(({agent, id, scope}) => ({agent, id, scope}))};
+      } finally {
+        window.fetch = originalFetch;
+        Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true, value: originalTimeout});
+      }
+    }, ids);
+    assert.deepEqual(result.methods, ['POST:true', 'GET:true']);
+    assert.deepEqual(result.pins, [
+      {agent: 'claude', id: ids.second, scope: 'device'},
+      {agent: 'codex', id: ids.first, scope: 'device'},
+    ]);
   });
 
   for (const action of ['retry', 'unpin']) {
