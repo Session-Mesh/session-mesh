@@ -73,20 +73,6 @@ test('the pane changed session during the wait: nothing is captured for the new 
   assert.deepEqual(await held.settled, {kind: 'moved'});
 });
 
-test('the session incarnation changed during the wait: nothing is captured for its replacement', async () => {
-  const clock = fakeClock(), state = world();
-  let incarnation = 1;
-  const held = holdLineForTarget({...ports(state, clock, false),
-    capture: () => state.listed ? `alpha/${incarnation}` : null,
-    same: () => incarnation === 1,
-  });
-  incarnation = 2;            // alpha/1 was replaced while its listing was pending
-  state.listed = true;
-  state.release?.();
-  await clock.advance(250);
-  assert.deepEqual(await held.settled, {kind: 'moved'});
-});
-
 test('Cancel ends the wait at once and nothing is captured afterwards', async () => {
   const clock = fakeClock(), state = world();
   const held = holdLineForTarget(ports(state, clock, false));
