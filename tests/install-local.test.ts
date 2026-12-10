@@ -164,7 +164,14 @@ exit 0`;
     const fx = fixture();
     const units = path.join(fx.home, '.config/systemd/user');
     fs.mkdirSync(units, {recursive: true});
-    fs.writeFileSync(path.join(units, 'session-mesh.service'), '[Service]\nEnvironment="MESH_PORT=7711"\n');
+    const python = path.join(fx.root, 'python');
+    const server = path.join(fx.checkout, 'server.py');
+    writeExecutable(python, 'exit 0');
+    fs.writeFileSync(server, '# legacy server fixture\n');
+    fs.writeFileSync(path.join(units, 'session-mesh.service'),
+      `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n` +
+      `[Service]\nExecStart=:"${python}" "${server}"\nEnvironment="MESH_PORT=7711"\nRestart=on-failure\n` +
+      `[Install]\nWantedBy=default.target\n`);
     const badDir = path.join(fx.root, 'front"path');
     fs.mkdirSync(badDir);
     const front = path.join(badDir, 'mesh-web');
