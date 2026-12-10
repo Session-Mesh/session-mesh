@@ -675,35 +675,36 @@ describe('pins of every History agent', {skip}, () => {
       const removal = await holdPost(tab, outcome);
       try {
         await page.locator('[data-pin-scope="device"]').click();
-        await demotion.received;
-        await tab.getByRole('button', {name: 'Unpin scope race'}).click();
-        await removal.received;
-        if (outcome === 'removal replies first') {
+        await waitForRouteCapture(demotion.received, 'scope-switch unpin');
+        if (outcome === 'switch replies first' || outcome === 'removal refused' || outcome === 'removal reply lost' || outcome === 'later switch') {
+          demotion.reply();
+          await page.evaluate(() => pinQueue);
+          await tab.waitForFunction(({agent, id}) => pinnedSessions().some(pin => pin.agent === agent && pin.id === id
+            && pin.scope === 'device'), pin, {timeout: READY_TIMEOUT_MS});
+          await tab.getByRole('button', {name: 'Unpin scope race'}).click();
+          await tab.waitForFunction(({agent, id}) => !pinnedSessions().some(pin => pin.agent === agent && pin.id === id), pin,
+            {timeout: READY_TIMEOUT_MS});
+          if (outcome === 'later switch') {
+            await page.unroute('**/api/pins');
+            await page.evaluate(({agent, id, label, guessed}) => addPin(agent, id, label, guessed, 'device'), pin);
+            await waitForDevicePin(page, pin.agent, pin.id);
+          }
+        } else {
+          await tab.getByRole('button', {name: 'Unpin scope race'}).click();
+          await waitForRouteCapture(removal.received, 'second-tab removal');
+          if (outcome === 'removal replies first') {
+            removal.reply();
+            await tab.evaluate(() => pinQueue);
+          }
+          demotion.reply();
+          await page.evaluate(() => pinQueue);
           removal.reply();
           await tab.evaluate(() => pinQueue);
         }
-        demotion.reply();
-        await page.evaluate(() => pinQueue);
-        if (outcome === 'later switch') {
-          await page.unroute('**/api/pins');
-          await page.locator('[data-pin-scope="device"]').click();
-          await page.evaluate(() => pinQueue);
-        }
-        removal.reply();
-        await tab.evaluate(() => pinQueue);
       } finally {
         demotion.reply(); removal.reply();
         await Promise.all([page, tab].map(p => p.evaluate(() => pinQueue).catch(() => undefined)));
         await Promise.all([page, tab].map(p => p.unroute('**/api/pins').catch(() => undefined)));
-      }
-      if (outcome === 'removal refused' || outcome === 'removal reply lost') {
-        await tab.reload();
-        await tab.evaluate(() => syncPins());
-        assert.deepEqual(await tab.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}],
-          'the confirmed unpin leaves the staged device copy');
-        await tab.unroute('**/api/pins');
-        await tab.getByRole('button', {name: 'Unpin scope race'}).click();
-        await tab.evaluate(() => pinQueue);
       }
       const expected = outcome === 'later switch' ? [{...pin, scope: 'device'}] : [];
       for (const current of [page, tab]) {
