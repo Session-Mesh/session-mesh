@@ -110,6 +110,26 @@ describe('install.sh --pair (Linux): mesh-web in front of server.py', () => {
     assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND));
   });
 
+  for (const managerVariable of ['MESH_RUNTIME_DIR', 'XDG_RUNTIME_DIR']) {
+    test(`first install decodes quoted ${managerVariable} from the manager environment`, () => {
+      const fx = fixture({curl: FRONT_DOWN_CURL});
+      publish(fx, 'v1.0.0');
+      const managerRuntime = path.join(fx.root, 'manager runtime');
+      const socket = path.join(managerRuntime, 'session-mesh', 'web-7690.sock');
+      const managerValue = managerVariable === 'MESH_RUNTIME_DIR'
+        ? {FAKE_MANAGER_RUNTIME: managerRuntime} : {FAKE_MANAGER_XDG: managerRuntime};
+      const first = run(fx, downloaded(fx, 'v1.0.0'), [], {
+        MESH_RUNTIME_DIR: path.join(fx.root, 'shell-runtime'),
+        FAKE_MANAGER_QUOTED: managerVariable,
+        FAKE_EXPECT_SOCKET: socket,
+        ...managerValue,
+      });
+      assert.equal(first.status, 0, first.output);
+      assert.ok(first.calls.includes(`--unix-socket ${socket} http://localhost/`), first.calls);
+      assert.ok(isRunning(fx, FRONT) && isRunning(fx, BACKEND));
+    });
+  }
+
   test('a first install whose backend never answers falls back without starting the front', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0');
