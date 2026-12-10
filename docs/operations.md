@@ -586,28 +586,23 @@ or a clone without it.
 
 | Mode | Linux units | macOS agents |
 |---|---|---|
-| standalone | `session-mesh` (`server.py` on the port) | `io.session-mesh.web` |
-| pair | `session-mesh-web` (`mesh-web` on the port) | `io.session-mesh.front` |
+| current native pair | `session-mesh-web` (`mesh-web` on the port) | `io.session-mesh.front` |
+| older standalone install, until migration | `session-mesh` (`server.py` on the port) | `io.session-mesh.web` |
 
-The two modes never run together: both would open the session-request store, and the second would
-be refused on its lock. A switch therefore:
+The two servers never run together: both would open the session-request store, and the second
+would be refused on its lock. A migration from an older standalone install therefore:
 
-1. stops the mode it leaves (`mesh-web`, then a backend left by an earlier installer; or `server.py`);
+1. stops the older `server.py` service (or, when updating an earlier pair, `mesh-web` and its backend);
 2. waits up to 15 s until no process holds `session-requests.sqlite3.lock` in `MESH_CONF_DIR` when it
    is set, else in `~/.config/session-mesh`,
-   and starts nothing while it is held (the check takes the lock with `flock(1)`, else `perl`, else
-   a Python);
-3. starts the other mode and checks that the port answers;
-4. if the port does not answer, starts the mode it left again and says so.
+   and starts nothing while it is held (the check takes the lock with `flock(1)` or `perl`);
+3. starts `mesh-web` and checks that the port answers;
+4. if the port does not answer, restores the exact earlier standalone service when it can run.
 
-`--pair disable` also removes the pair's units. In pair mode, `session-mesh.service` stays installed
-but disabled. `session-mesh-web.service` declares `Conflicts=session-mesh.service`, ordered after it, so
-starting one mode by hand with `systemctl --user start` stops the other first. A rerun and
-`--upgrade` rewrite and restart the pair's units (moving a standalone install to them, as above);
-`--rollback` rewrites and restarts the units of the mode it finds. In pair mode, an upgrade or
-rollback to a release without `mesh-web`, and `--upgrade --to` an older release (whose installer may
-not know the pair's units), are refused before `current` moves; disable the pair first.
-`--uninstall` removes the units of both modes.
+Current installers refuse `--pair disable` because they have no Python server. A successful
+migration removes the old standalone unit. A rerun and `--upgrade` rewrite and restart the native
+web unit; `--rollback` keeps the installed mode and refuses a target without the required native
+server or one that still needs a legacy pair backend. `--uninstall` removes the web units.
 
 **Stopping `mesh-web`.** On SIGTERM or SIGINT, `mesh-web` cancels the session actions it is
 running and waits for them up to 10 s. A cancelled action is reported `execution_unknown` at the
@@ -617,20 +612,17 @@ stop does not cut it short: the dictation worker is still stopped, killed if it 
 within 3 s, and its private socket directory removed. Before a planned switch, let running actions
 finish: requests keep being polled and executed while `mesh-web` runs.
 
-**Restarts.** `mesh-web` and `server.py` exit with status 75 (`EX_TEMPFAIL`) when another process
-holds the session-request store's lock, and with status 1 or 2 on any other failure. On Linux,
-`RestartPreventExitStatus=75` on `session-mesh-web` and on `session-mesh` keeps systemd from
-restarting into the same refusal, while every other failure is still restarted. After such a
-refusal, read `journalctl --user -u session-mesh-web` (or `-u session-mesh`), stop the other owner,
-then rerun `--pair enable` or `--pair disable`. `mesh-web` serves sign-in, logout and dictation itself. A route it does not answer itself would be
-forwarded to `server.py` on `<runtime dir>/session-mesh/web-<port>.sock` and, with no backend there,
-answers 502.
+**Restarts.** `mesh-web` exits with status 75 (`EX_TEMPFAIL`) when another process holds the
+session-request store's lock, and with status 1 or 2 on other failures. On Linux,
+`RestartPreventExitStatus=75` on `session-mesh-web` prevents a restart loop after a lock refusal.
+Read `journalctl --user -u session-mesh-web`, stop the other owner, then restart the native web
+service. `mesh-web` serves sign-in, logout and dictation itself.
 
 **macOS.** launchd has no ordering between jobs and no equivalent of `Conflicts=` or
 `RestartPreventExitStatus=`. The installer orders the switch itself and removes the web agent's
 plist in pair mode, which launchd would otherwise load beside `mesh-web` at the next login. A
-`mesh-web` refused on the store is retried after `ThrottleInterval` (30 s). Pair mode is
-available for launchd agents only, not for boot-time daemons (`--at-boot`).
+`mesh-web` refused on the store is retried after `ThrottleInterval` (30 s). Pair controls are
+available for launchd agents only; boot-time daemons run `mesh-web` directly as the web job.
 
 ## The local session extension
 
@@ -1397,7 +1389,7 @@ history of the browser that opened it), replace it: delete
 
 ```sh
 rm ~/.config/session-mesh/token
-systemctl --user restart session-mesh
+systemctl --user restart session-mesh-web
 cat ~/.config/session-mesh/token
 ```
 
@@ -1421,10 +1413,8 @@ question) type the choice into the terminal. They rely on an undocumented value 
 state; if a permission prompt ever reported the same value, a tap could approve a command. To turn
 them on, set `MESH_ANSWER_BUTTONS=1` in the web server's environment and restart it:
 
-```sh
-systemctl --user edit session-mesh        # add under [Service]: Environment=MESH_ANSWER_BUTTONS=1
-systemctl --user restart session-mesh
-```
+On Linux, add `MESH_ANSWER_BUTTONS=1` to `~/.config/session-mesh/web.env` and restart
+`session-mesh-web.service`. The installer's native web unit reads that file when it exists.
 
 Only the value `1` turns them on, and nothing in the page or the API can change it. Even then, the
 buttons only reach devices that ticked "details" in the sidebar footer. When they are off, no
@@ -1443,7 +1433,7 @@ own environment. Put them, one `KEY=value` per line and without quotes, in
 `~/.config/session-mesh/web.env`, which the installer's `session-mesh-web.service` reads when it
 exists (`EnvironmentFile=-`). Do not use a drop-in of the pair's units: the installer refuses them
 (`systemctl --user edit` creates one). The file may also hold a `MESH_NODE` override; it must not
-set `MESH_PORT`, which would split `mesh-web` from `server.py`. A unit written by an earlier
+set `MESH_PORT`, which belongs in the installer's web unit. A unit written by an earlier
 installer has no such line: `install.sh --upgrade` or `install.sh --pair enable` rewrites it. The unit reads this path whatever `MESH_CONF_DIR` is.
 
 ```sh
@@ -1456,30 +1446,26 @@ chmod 600 ~/.config/session-mesh/web.env
 systemctl --user restart session-mesh-web.service
 ```
 
-For standalone Python on Linux, use `systemctl --user edit session-mesh.service` with
-`Environment="MESH_WHISPER_URL=..."` lines, then `systemctl --user daemon-reload` and restart the
-unit. On macOS, set the variables in the standalone web job's `EnvironmentVariables`. After editing
-the plist, reload the job in its existing launchd domain and label:
+On macOS, set the variables in the native web job's `EnvironmentVariables`. For launchd agents,
+that job is `io.session-mesh.front`; for boot-time daemons it is `io.session-mesh.web`. After
+editing the plist, reload the job in its existing launchd domain and label. For an agent:
 
 ```sh
-launchctl bootout <domain>/io.session-mesh.web
-launchctl bootstrap <domain> ~/Library/LaunchAgents/io.session-mesh.web.plist
+launchctl bootout <domain>/io.session-mesh.front
+launchctl bootstrap <domain> ~/Library/LaunchAgents/io.session-mesh.front.plist
 ```
 
 Use the same domain where the job is currently loaded, such as `gui/$(id -u)` or `user/$(id -u)`.
 For a system job, use `sudo launchctl bootout system/io.session-mesh.web` and bootstrap
-`/Library/LaunchDaemons/io.session-mesh.web.plist`. Rerunning the installer rewrites the standalone
+`/Library/LaunchDaemons/io.session-mesh.web.plist`. Rerunning the installer rewrites the
 web plist and removes manual environment settings, just as it rebuilds the pair plists. Reapply the
 settings after an installer run. Replace the illustrative URL with your service.
 
 Source installs: rebuild `mesh-web` with the same `MESH_OPAM_SWITCH` used to install the pair,
-whenever `server.py` or the OCaml frontend changes. For example,
+whenever the OCaml web server changes. For example,
 `MESH_OPAM_SWITCH=<installed-switch> bash scripts/bootstrap.sh --install-only`, then restart the
 web job (`systemctl --user restart session-mesh-web.service` on Linux or reload
-`io.session-mesh.web` in its existing launchd domain on macOS). A `mesh-web` built before dictation
-became native still forwards the six `/api/transcribe*` routes to a `server.py` that no longer runs
-a worker, and dictation then reports `not_configured`; `server.py` logs one line when
-`MESH_WHISPER_URL` is set in its own environment behind `mesh-web`.
+`io.session-mesh.front` in its existing launchd domain on macOS).
 
 Restarting the web service leaves terminal sessions running and ends in-flight recognition.
 Source installs need Node 22.13 or later in the 22.x line, or Node 24 or later, on the web
