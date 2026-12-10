@@ -847,6 +847,38 @@ exit 0`;
     assert.doesNotMatch(run.calls, changes);
   });
 
+  test('a failed source switch restores the release symlink before restarting its standalone unit', () => {
+    const curl = `[[ $* == *--unix-socket* ]] && exit 7
+if [[ $* == *127.0.0.1* ]]; then
+  [[ -L $HOME/.local/share/session-mesh/current ]] && exit 0 || exit 7
+fi
+exit 0`;
+    const fx = fixture('checkout', {...FAKES, curl});
+    const units = path.join(fx.home, '.config/systemd/user');
+    const service = path.join(units, 'session-mesh.service');
+    const share = path.join(fx.home, '.local/share/session-mesh');
+    const release = path.join(share, 'releases/v1.0.0');
+    const current = path.join(share, 'current');
+    const python = path.join(release, 'bin/mesh-python');
+    fs.mkdirSync(path.join(release, 'app'), {recursive: true});
+    fs.mkdirSync(path.dirname(python), {recursive: true});
+    fs.mkdirSync(units, {recursive: true});
+    fs.writeFileSync(python, '#!/bin/sh\nexit 0\n', {mode: 0o700});
+    fs.writeFileSync(path.join(release, 'app/server.py'), '# old web server\n');
+    fs.symlinkSync('releases/v1.0.0', current);
+    const original = `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${python}" "${current}/app/server.py"\nEnvironment="MESH_PORT=7690"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`;
+    fs.writeFileSync(service, original);
+    fs.mkdirSync(path.join(fx.home, '.fixture-enabled'), {recursive: true});
+    fs.writeFileSync(path.join(fx.home, '.fixture-enabled/session-mesh.service'), 'enabled\n');
+    const failed = install(fx, ['--from-source']);
+    assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+    assert.match(failed.stderr, /previously running standalone service was restored for rollback/);
+    assert.equal(fs.readlinkSync(current), 'releases/v1.0.0');
+    assert.equal(fs.readFileSync(service, 'utf8'), original);
+    assert.ok(!fs.existsSync(path.join(units, 'session-mesh-web.service')));
+    assert.match(failed.calls, /systemctl --user start session-mesh.service/);
+  });
+
   test('a failed unit backup leaves an existing web.env and config directories intact', () => {
     const {fx, service, dropin, webEnv} = legacyDropinFixture();
     fs.mkdirSync(path.dirname(webEnv), {recursive: true});
