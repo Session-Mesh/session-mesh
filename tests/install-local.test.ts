@@ -644,7 +644,7 @@ describe('install.sh: rerunning keeps the installed port', () => {
 });
 
 describe('install.sh: Python-free Linux migration with legacy drop-ins', () => {
-  function legacyDropinFixture(): {fx: Fixture; service: string; dropin: string; webEnv: string; state: string; server: string} {
+  function legacyDropinFixture(): {fx: Fixture; service: string; dropin: string; webEnv: string; state: string; python: string; server: string} {
     const systemctl = `if [[ $* == "--user show "* ]]; then
   name=$3; file="$HOME/.config/systemd/user/$name"
   if [[ -f $file ]]; then
@@ -677,7 +677,7 @@ exit 0`;
     fs.writeFileSync(service, `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${python}" "${server}"\nEnvironment="MESH_PORT=7711"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`);
     fs.writeFileSync(dropin, '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
     fs.writeFileSync(state, 'standalone\n');
-    return {fx, service, dropin, webEnv, state, server};
+    return {fx, service, dropin, webEnv, state, python, server};
   }
 
   test('a loaded legacy standalone unit migrates its custom port to the native pair', () => {
@@ -745,6 +745,54 @@ exit 0`;
     assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
     assert.ok(!fs.existsSync(webEnv));
     assert.doesNotMatch(run.calls, changes);
+  });
+
+  test('refuses drop-ins on an unrecognized standalone command before removing its unit', () => {
+    const {fx, service, dropin, webEnv} = legacyDropinFixture();
+    fs.writeFileSync(service, fs.readFileSync(service, 'utf8').replace(/ExecStart=.*\n/, 'ExecStart=:/usr/bin/node "/custom/server.js"\n'));
+    fs.writeFileSync(dropin, '[Service]\nRestartSec=42\n');
+    const before = fs.readFileSync(service, 'utf8');
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /base unit is not a known standalone unit.*nothing was changed/);
+    assert.equal(fs.readFileSync(service, 'utf8'), before);
+    assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nRestartSec=42\n');
+    assert.ok(!fs.existsSync(webEnv));
+    assert.doesNotMatch(run.calls, changes);
+  });
+
+  test('refuses an unrecognized standalone unit without drop-ins before removing it', () => {
+    const {fx, service, dropin} = legacyDropinFixture();
+    fs.writeFileSync(service, fs.readFileSync(service, 'utf8').replace(/ExecStart=.*\n/, 'ExecStart=:/usr/bin/node "/custom/server.js"\n'));
+    fs.rmSync(dropin);
+    const before = fs.readFileSync(service, 'utf8');
+    const run = install(fx, ['--migrate-dropins']);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /not a known standalone unit written by this installer.*nothing was changed/);
+    assert.equal(fs.readFileSync(service, 'utf8'), before);
+    assert.ok(!fs.existsSync(dropin));
+    assert.doesNotMatch(run.calls, changes);
+  });
+
+  test('accepts systemd-quoted percent paths and an opam switch with spaces', () => {
+    const {fx, service, dropin, webEnv, python, server} = legacyDropinFixture();
+    const quotedPython = path.join(fx.root, 'python%runtime');
+    const quotedServerDir = path.join(fx.root, 'old%checkout');
+    const quotedServer = path.join(quotedServerDir, 'server.py');
+    const switchName = '/opt/my switch';
+    const systemdQuote = (value: string) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%');
+    fs.renameSync(python, quotedPython);
+    fs.mkdirSync(quotedServerDir);
+    fs.renameSync(server, quotedServer);
+    const base = fs.readFileSync(service, 'utf8')
+      .replace(`:"${python}" "${server}"`, `:"${systemdQuote(quotedPython)}" "${systemdQuote(quotedServer)}"`)
+      .replace('Environment="MESH_PORT=7711"\n', `Environment="MESH_PORT=7711"\nEnvironment="MESH_OPAM_SWITCH=${systemdQuote(switchName)}"\n`);
+    fs.writeFileSync(service, base);
+    const run = install(fx, ['--migrate-dropins'], {MESH_OPAM_SWITCH: switchName});
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_OPAM_SWITCH=\/opt\/my switch"$/m);
+    assert.match(fs.readFileSync(webEnv, 'utf8'), /^MESH_CONF_DIR=\/var\/lib\/session-mesh$/m);
+    assert.ok(!fs.existsSync(dropin));
   });
 
   test('refuses migration before mutation when the legacy rollback script is missing', () => {
