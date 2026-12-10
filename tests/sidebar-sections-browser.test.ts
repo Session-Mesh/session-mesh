@@ -94,6 +94,7 @@ describe('sidebar sections', {skip}, () => {
       await tab.getByRole('button', {name: ui('history.card.resumeHere')}).waitFor();
       assert.deepEqual(calls, ['detail']);
       await tab.getByRole('button', {name: ui('pin.unpin'), exact: true}).click();
+      await tab.waitForFunction(() => pinnedSessions().length === 0);
       assert.equal(await tab.locator('.pinned-sessions').count(), 0);
       await tab.getByRole('button', {name: ui('pin.pinDevice')}).click();
       assert.equal(await tab.locator('.pinned-sessions .name').innerText(), 'cleanup');
