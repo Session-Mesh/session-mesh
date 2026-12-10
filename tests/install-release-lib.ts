@@ -112,10 +112,18 @@ case $url in
   *) exit 97 ;;
 esac`;
 const SYSTEMCTL = `units=$HOME/.config/systemd/user
+manager_value() {
+  local name=$1 value=$2
+  if [[ \${FAKE_MANAGER_QUOTED:-} == "$name" ]]; then
+    printf "%s=\\$'%s'\\n" "$name" "$value"
+  else
+    printf '%s=%s\\n' "$name" "$value"
+  fi
+}
 case "$1 $2" in
   "--user show-environment")
-    [[ -z \${FAKE_MANAGER_RUNTIME:-} ]] || printf 'MESH_RUNTIME_DIR=%s\\n' "$FAKE_MANAGER_RUNTIME"
-    [[ -z \${FAKE_MANAGER_XDG:-} ]] || printf 'XDG_RUNTIME_DIR=%s\\n' "$FAKE_MANAGER_XDG" ;;
+    [[ -z \${FAKE_MANAGER_RUNTIME:-} ]] || manager_value MESH_RUNTIME_DIR "$FAKE_MANAGER_RUNTIME"
+    [[ -z \${FAKE_MANAGER_XDG:-} ]] || manager_value XDG_RUNTIME_DIR "$FAKE_MANAGER_XDG" ;;
   "--user show")
     if [[ $* == *"-p MainPID"* ]]; then echo "MainPID=\${FAKE_PTY_PID:-0}"; exit 0; fi
     unit=$3 file=$units/$3 drop=
