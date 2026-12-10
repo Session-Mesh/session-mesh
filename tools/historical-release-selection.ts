@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-export type ReleaseAsset = {name: string; digest: string | null; size: number};
+export type ReleaseAsset = {name: string; digest: string | null; size?: number};
 export type Release = {tag_name: string; draft: boolean; prerelease: boolean; assets: ReleaseAsset[]};
 export type SelectedRelease = {tag: string; archive: ReleaseAsset; host: ReleaseAsset; platform: ReleaseAsset; history: ReleaseAsset};
 
@@ -9,7 +9,8 @@ function asset(release: Release, name: string): ReleaseAsset {
   const matches = release.assets.filter(item => item.name === name);
   if (matches.length !== 1) throw new Error(`release ${release.tag_name}: missing or duplicate ${name}`);
   const item = matches[0]!;
-  if (!/^sha256:[0-9a-f]{64}$/.test(item.digest ?? '') || !Number.isSafeInteger(item.size) || item.size <= 0 || item.size > 200_000_000)
+  if (!/^sha256:[0-9a-f]{64}$/.test(item.digest ?? '') ||
+      (item.size !== undefined && (!Number.isSafeInteger(item.size) || item.size <= 0 || item.size > 200_000_000)))
     throw new Error(`release ${release.tag_name}: invalid digest or size for ${name}`);
   return item;
 }

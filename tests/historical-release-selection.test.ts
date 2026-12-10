@@ -2,83 +2,94 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {spawnSync} from 'node:child_process';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {selectHistoricalReleases, type Release} from '../tools/historical-release-selection.ts';
-import {releasePage, verifyAsset} from '../tools/fetch-historical-releases.ts';
+import {latestPublishedRelease, parseReleaseChecksums, releaseChecksums, releaseTags, verifyAsset} from '../tools/fetch-historical-releases.ts';
 import {candidateHistoryFor, historicalArtifacts} from './helpers/historical-artifacts.ts';
 
 const digest = `sha256:${'a'.repeat(64)}`;
 
-test('release API sends credentials only on stdin to the fixed API without redirects', () => {
-  const secret = 'fixture_token_123';
-  const previous = process.env.MESH_GITHUB_API_TOKEN;
-  process.env.MESH_GITHUB_API_TOKEN = secret;
-  try {
-    const invoke = (reply: string) => (args: string[], input: string, env: NodeJS.ProcessEnv) => {
-      assert.equal(args[0], '--disable');
-      assert.ok(args.includes('--fail'), 'HTTP error bodies do not contaminate retry output');
-      assert.ok(args.includes('--proto') && args.includes('=https'));
-      assert.ok(!args.includes('--location') && !args.includes('--location-trusted'));
-      assert.equal(args.at(-1), 'https://api.github.com/repos/Session-Mesh/session-mesh/releases?per_page=100&page=1');
-      assert.ok(!args.join(' ').includes(secret));
-      assert.equal(input, `Authorization: Bearer ${secret}\n`);
-      assert.equal(env.MESH_GITHUB_API_TOKEN, undefined);
-      return reply;
-    };
-    assert.deepEqual(releasePage(1, secret, invoke('[]\n200')), []);
-    assert.deepEqual(releasePage(1, '', (args, input, env) => {
-      assert.equal(input, '');
-      assert.ok(!args.includes('@-'));
-      assert.equal(env.MESH_GITHUB_API_TOKEN, undefined);
-      return '[]\n200';
-    }), []);
-    assert.throws(() => releasePage(1, secret, invoke('[]\n302')), /returned 302/);
-    assert.throws(() => releasePage(1, secret, invoke(`${secret}\n200`)), error =>
-      error instanceof Error && !error.message.includes(secret));
-    assert.throws(() => releasePage(1, secret, () => { throw new Error(secret); }), error =>
-      error instanceof Error && !error.message.includes(secret));
-    assert.throws(() => releasePage(1, secret, () => { throw {status:22, stdout:`${secret}\n403`, stderr:secret}; }), error =>
-      error instanceof Error && error.message === 'GitHub release API returned 403');
-    assert.throws(() => releasePage(1, secret, () => { throw {status:1, stdout:`${secret}\n403`, stderr:secret}; }), error =>
-      error instanceof Error && error.message === 'GitHub release API request failed');
-    assert.throws(() => releasePage(1, `${secret}\r\ninjected`, () => ''), /invalid GitHub API token/);
-  } finally {
-    if (previous === undefined) delete process.env.MESH_GITHUB_API_TOKEN;
-    else process.env.MESH_GITHUB_API_TOKEN = previous;
-  }
+test('selects stable and numbered nightly tags without REST release metadata', () => {
+  const refs = [
+    `0000000000000000000000000000000000000001\trefs/tags/v0.9.9`,
+    `0000000000000000000000000000000000000002\trefs/tags/v0.10.0`,
+    `0000000000000000000000000000000000000003\trefs/tags/v0.11.0-nightly.20261210`,
+    `0000000000000000000000000000000000000004\trefs/tags/v0.11.0-nightly.20261210.2`,
+    `0000000000000000000000000000000000000005\trefs/tags/v0.11.0-nightly.20261209`,
+  ].join('\n');
+  assert.deepEqual(releaseTags(refs), {stable: ['v0.10.0', 'v0.9.9'], nightly: ['v0.11.0-nightly.20261210.2', 'v0.11.0-nightly.20261210', 'v0.11.0-nightly.20261209']});
+  const parsed = parseReleaseChecksums('v0.10.0', `${'a'.repeat(64)}  mesh-ptyhost-linux-x86_64\n`);
+  assert.equal(parsed.assets[0]?.digest, digest);
+  assert.throws(() => parseReleaseChecksums('v0.10.0', `${'a'.repeat(64)}  mesh-ptyhost-linux-x86_64\ninvalid`), /invalid release checksums/);
+  assert.throws(() => parseReleaseChecksums('v0.10.0', `${'a'.repeat(64)}  mesh-ptyhost-linux-x86_64\n${'b'.repeat(64)}  mesh-ptyhost-linux-x86_64`), /invalid release checksums/);
 });
 
-test('release API subprocess keeps the token out of argv and diagnostics on redirects', () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'mesh-api-credential-'));
-  const secret = 'fixture_token_123';
-  try {
-    const curl = path.join(dir, 'curl');
-    writeFileSync(curl, '#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE_ARGS"\ncat > "$CAPTURE_STDIN"\nif [ "$MODE" = fail ]; then cat "$CAPTURE_STDIN" >&2; exit 22; fi\nprintf "[]\\n302"\n');
-    chmodSync(curl, 0o700);
-    const argsFile = path.join(dir, 'args'), stdinFile = path.join(dir, 'stdin');
-    const script = `import {releasePage} from './tools/fetch-historical-releases.ts';\n` +
-      `try { releasePage(1, process.env.MESH_GITHUB_API_TOKEN); } catch (e) { console.log(e.message); }`;
-    const result = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script], {
-      encoding: 'utf8', env: {...process.env, PATH: `${dir}:${process.env.PATH}`, CAPTURE_ARGS: argsFile,
-        CAPTURE_STDIN: stdinFile, MESH_GITHUB_API_TOKEN: secret, MODE: 'ok'},
-    });
-    assert.equal(result.status, 0);
-    assert.match(result.stdout, /returned 302/);
-    assert.ok(!`${result.stdout}${result.stderr}${readFileSync(argsFile, 'utf8')}`.includes(secret));
-    assert.equal(readFileSync(stdinFile, 'utf8'), `Authorization: Bearer ${secret}\n`);
-    assert.doesNotMatch(readFileSync(argsFile, 'utf8'), /--location/);
-    const failed = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script], {
-      encoding: 'utf8', env: {...process.env, PATH: `${dir}:${process.env.PATH}`, CAPTURE_ARGS: argsFile,
-        CAPTURE_STDIN: stdinFile, MESH_GITHUB_API_TOKEN: secret, MODE: 'fail'},
-    });
-    assert.equal(failed.status, 0);
-    assert.match(failed.stdout, /request failed/);
-    assert.ok(!`${failed.stdout}${failed.stderr}`.includes(secret));
-  } finally { rmSync(dir, {recursive: true, force: true}); }
+test('keeps retrying checksum 404s through asset upload even after the release page is public', () => {
+  let calls = 0, pageCalls = 0;
+  let waits = 0;
+  const sums = `${'a'.repeat(64)}  mesh-ptyhost-linux-x86_64\n`;
+  const result = releaseChecksums('v0.10.0', url => {
+    if (url.includes('/releases/tag/')) { pageCalls++; return {status: 200, body: 'published'}; }
+    calls++;
+    assert.match(url, /releases\/download\/v0\.10\.0\/SHA256SUMS$/);
+    return calls < 8 ? {status: 404, body: ''} : {status: 200, body: sums};
+  }, () => { waits++; });
+  assert.equal(result.tag_name, 'v0.10.0');
+  assert.equal(calls, 8);
+  assert.equal(pageCalls, 0);
+  assert.equal(waits, 7);
+});
+
+test('fails closed after the retry window when a published release lacks checksums', () => {
+  let waits = 0;
+  let checksumCalls = 0;
+  let pageCalls = 0;
+  assert.throws(() => releaseChecksums('v0.10.0', url => {
+    if (url.includes('/releases/tag/')) { pageCalls++; return {status: 200, body: 'published'}; }
+    checksumCalls++;
+    return {status: 404, body: ''};
+  }, () => { waits++; }), /published without SHA256SUMS/);
+  assert.equal(checksumCalls, 19);
+  assert.equal(pageCalls, 1);
+  assert.equal(waits, 18);
+
+  let malformedCalls = 0, malformedWaits = 0;
+  assert.throws(() => releaseChecksums('v0.10.0', () => {
+    malformedCalls++;
+    return {status: 200, body: 'invalid checksum file'};
+  }, () => { malformedWaits++; }), /invalid release checksums/);
+  assert.equal(malformedCalls, 1);
+  assert.equal(malformedWaits, 0);
+});
+
+test('shares the retry budget across multiple unpublished tags before finding an older release', () => {
+  let latestTagRequests = 0, olderTagRequests = 0, pageCalls = 0, waits = 0;
+  const sums = `${'a'.repeat(64)}  mesh-ptyhost-linux-x86_64\n`;
+  const selected = latestPublishedRelease(['v0.10.0', 'v0.9.9', 'v0.9.8', 'v0.9.7'], url => {
+    if (url.includes('/releases/tag/')) { pageCalls++; return {status: 404, body: ''}; }
+    if (url.includes('/v0.10.0/')) { latestTagRequests++; return {status: 404, body: ''}; }
+    if (url.includes('/v0.9.7/')) return {status: 200, body: sums};
+    olderTagRequests++;
+    return {status: 404, body: ''};
+  }, () => { waits++; });
+  assert.equal(selected.tag_name, 'v0.9.7');
+  assert.equal(latestTagRequests, 19);
+  assert.equal(olderTagRequests, 2);
+  assert.equal(pageCalls, 3);
+  assert.equal(waits, 18);
+});
+
+test('does not fall back when the newest published release has malformed checksums', () => {
+  let olderRequests = 0;
+  assert.throws(() => latestPublishedRelease(['v0.10.0', 'v0.9.9'], url => {
+    if (url.includes('/v0.10.0/')) return {status: 200, body: 'invalid'};
+    olderRequests++;
+    return {status: 200, body: `${'a'.repeat(64)}  mesh-ptyhost-linux-x86_64\n`};
+  }, () => {}), /invalid release checksums/);
+  assert.equal(olderRequests, 0);
 });
 function release(tag_name: string, prerelease = false): Release {
   return {tag_name, prerelease, draft: false, assets: [

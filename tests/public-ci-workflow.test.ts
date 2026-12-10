@@ -362,36 +362,22 @@ describe('the extra queue runners', () => {
 });
 
 describe('the public CI as committed', () => {
-  test('historical API token is limited to trusted main runs and its exact download step', () => {
+  test('historical release download receives no token or secret', () => {
     const text = fs.readFileSync(path.join(WORKFLOWS, HISTORICAL_WORKFLOW), 'utf8');
     assert.deepEqual(checkWorkflow(text, 'historical'), []);
-    const token = "${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.token || '' }}";
+    assert.doesNotMatch(text, /github\.token|GITHUB_TOKEN|MESH_GITHUB_API_TOKEN|secrets\s*[.[]/);
     const cases = [
-      text.replace(token, '${{ github.token }}'),
-      text.replace("github.ref == 'refs/heads/main' && ", ''),
-      text.replace("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'", "github.event_name == 'pull_request'"),
-      text.replace('contents: read', 'contents: write'),
-      text.replace('persist-credentials: false', 'persist-credentials: true'),
-      text.replace('persist-credentials: false', 'persist-credentials: false\n          ref: other'),
-      text.replace('persist-credentials: false', 'persist-credentials: false\n          repository: other/repo'),
-      text.replace('persist-credentials: false', 'persist-credentials: false\n          path: other'),
-      text.replace('        env:\n          MESH_GITHUB_API_TOKEN:', '        shell: bash --noprofile -c\n        env:\n          MESH_GITHUB_API_TOKEN:'),
-      text.replace('        env:\n          MESH_GITHUB_API_TOKEN:', '        working-directory: other\n        env:\n          MESH_GITHUB_API_TOKEN:'),
-      text.replace('jobs:\n', 'defaults:\n  run:\n    shell: bash\njobs:\n'),
-      text.replace('    timeout-minutes: 45', '    defaults:\n      run:\n        working-directory: other\n    timeout-minutes: 45'),
-      text.replace('jobs:\n', 'env:\n  NODE_OPTIONS: --require=other\njobs:\n'),
-      text.replace('    timeout-minutes: 45', '    env:\n      PATH: /tmp/other\n    timeout-minutes: 45'),
-      text.replace('run: node --experimental-strip-types tools/fetch-historical-releases.ts', 'run: node --experimental-strip-types tools/other.ts'),
-      text.replace('          MESH_GITHUB_API_TOKEN:', '          OTHER_TOKEN:'),
       text.replace('        run: node --experimental-strip-types tools/fetch-historical-releases.ts',
-        '          EXTRA: ${{ github.token }}\n        run: node --experimental-strip-types tools/fetch-historical-releases.ts'),
-      text.replace('    timeout-minutes: 45', '    permissions: {contents: write}\n    timeout-minutes: 45'),
+        '        env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: node --experimental-strip-types tools/fetch-historical-releases.ts'),
+      text.replace('        run: node --experimental-strip-types tools/fetch-historical-releases.ts',
+        '        env:\n          MESH_GITHUB_API_TOKEN: ${{ github.token }}\n        run: node --experimental-strip-types tools/fetch-historical-releases.ts'),
+      text.replace('        run: node --experimental-strip-types tools/fetch-historical-releases.ts',
+        '        env:\n          EXTRA: ${{ secrets.DEPLOY_KEY }}\n        run: node --experimental-strip-types tools/fetch-historical-releases.ts'),
     ];
     for (const [index, altered] of cases.entries()) {
       assert.notEqual(altered, text, `mutation ${index} must change the workflow`);
       assert.notDeepEqual(checkWorkflow(altered, 'historical'), [], `unsafe mutation ${index} was accepted`);
     }
-    assert.ok(checkWorkflow(text, 'public').some(problem => problem.includes('explicit token')));
   });
   test('only the public workflows exist (no private workflow left)', () => {
     assert.deepEqual(workflowFiles(), [REGISTER_WORKFLOW, BACKPORT_WORKFLOW, POLICY_WORKFLOW, HISTORICAL_WORKFLOW, TRIAGE_WORKFLOW, NIGHTLY_WORKFLOW, DESCRIPTION_WORKFLOW, MACOS_WORKFLOW, PUBLIC_WORKFLOW, RELEASE_WORKFLOW, PREVIEW_CLEANUP_WORKFLOW, PREVIEW_WORKFLOW, SITE_WORKFLOW]);
