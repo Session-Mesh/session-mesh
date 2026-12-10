@@ -7273,6 +7273,7 @@ async function fetchHistory() {
     }
     if (!r.ok) throw new Error(serverText(await r.text()) || r.statusText);
     const j = await r.json();
+    const previousStatus = {error: hist.error, indexing: hist.indexing, skipped: hist.skipped, degraded: hist.degraded};
     hist.error = null;
     hist.indexing = j.indexing;
     hist.skipped = Number.isInteger(j.skipped) ? j.skipped : 0;
@@ -7283,7 +7284,8 @@ async function fetchHistory() {
     if (!j.names_unchanged) hist.names = MeshHistoryState.bindings(j.mesh_names);
     hist.namesGen = typeof j.names_gen === "string" ? j.names_gen : null;
     if (j.unchanged) {
-      if (j.names_unchanged) return false;
+      if (j.names_unchanged) return previousStatus.error !== hist.error || previousStatus.indexing !== hist.indexing
+        || previousStatus.skipped !== hist.skipped || previousStatus.degraded !== hist.degraded;
       hist.list = [...hist.by.values()].map(d => MeshHistoryState.decorate(d, hist.names))
         .sort((a, b) => (b.updated || 0) - (a.updated || 0));
       return true;
