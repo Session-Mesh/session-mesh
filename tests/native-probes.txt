@@ -20,6 +20,7 @@ MESH_FRONT_FORWARD_WEB web/lifecycle/test/front_forward_web.exe
 MESH_IDLE_WATCH_PROBE idle_watch/test/idle_watch_probe.exe
 MESH_FRONT_WAKE_WEB web/test/front_wake_web.exe
 MESH_BOARD_MCP_CMD bin/mesh_board_mcp_main.exe
+MESH_MESH_PROFILE_CMD bin/mesh_profile_main.exe
 MESH_FRONT_PI_CLOSING_WEB web/test/front_pi_closing_web.exe
 MESH_EVENT_CMD bin/mesh_event_main.exe
 MESH_RENAME_CMD bin/mesh_rename_main.exe
