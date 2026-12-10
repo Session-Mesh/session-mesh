@@ -151,9 +151,24 @@ export class ProjectsUiFixture {
   }
   /** Wait until xterm has applied the dimensions measured from its current layout. */
   async waitForTermFit(page:Page) {
+    await page.evaluate('window.termFitStable = null');
     await page.waitForFunction(`(() => {
       const size = active.fitSize();
-      return size && active.term.rows === size.rows && active.term.cols === size.cols;
+      if (!size || active.term.rows !== size.rows || active.term.cols !== size.cols) {
+        window.termFitStable = null;
+        return false;
+      }
+      const element = active.termEl.querySelector('.xterm-viewport');
+      if (!element) return false;
+      const lineHeight = element.scrollHeight / (active.term.buffer.active.baseY + active.term.rows);
+      const viewport = active.term.buffer.active.viewportY;
+      if (!Number.isFinite(lineHeight) || lineHeight <= 0 || Math.abs(element.scrollTop / lineHeight - viewport) >= 1) {
+        window.termFitStable = null;
+        return false;
+      }
+      const previous = window.termFitStable;
+      window.termFitStable = {rows: size.rows, cols: size.cols, viewport};
+      return previous?.rows === size.rows && previous?.cols === size.cols && previous?.viewport === viewport;
     })()`);
   }
   async readableText(page:Page, selector:string) {
