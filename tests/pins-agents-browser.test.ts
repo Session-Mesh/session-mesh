@@ -193,6 +193,7 @@ describe('pins of every History agent', {skip}, () => {
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
     let release!: () => void;
     let reading: Promise<unknown> | undefined;
+    let snapshotCaptured = false;
     try {
       await page.evaluate(() => requestPins());
       await page.evaluate(() => renderList(true));
@@ -212,6 +213,7 @@ describe('pins of every History agent', {skip}, () => {
         try {
           const response = await route.fetch();
           captured(); // this GET has the pre-unpin server snapshot
+          snapshotCaptured = true;
           await held;
           await route.fulfill({response});
         } catch (error) {
@@ -225,8 +227,11 @@ describe('pins of every History agent', {skip}, () => {
       await page.evaluate(() => pinQueue);
       assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)), []);
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')), []);
+      release();
+      await reading;
     } finally {
       release?.();
+      if (!snapshotCaptured) await page.close().catch(() => undefined);
       await reading?.catch(() => undefined);
       await page.unroute('**/api/pins').catch(() => undefined);
       await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
