@@ -101,7 +101,7 @@ function shownName(session: Record<string, unknown>): string {
   const source = fs.readFileSync(path.join(REPO, 'static', 'app.js'), 'utf8');
   const body = /\nfunction label\(s\) \{\n[\s\S]*?\n\}\n/.exec(source);
   assert.ok(body, 'label(s) found in static/app.js');
-  const context = {short: (folder: string) => folder, session, out: ''};
+  const context = {short: (folder: string) => folder, session, renameReceipts: new Map(), meshContext: null, out: ''};
   vm.runInNewContext(`${body[0]}\nout = label(session);`, context);
   return context.out;
 }
