@@ -7278,22 +7278,23 @@ async function fetchHistory() {
     hist.skipped = Number.isInteger(j.skipped) ? j.skipped : 0;
     hist.degraded = j.degraded === true;
     // the server could not list the index: keep the generation and the list as they are (no gen, no sessions)
-    if (j.listing_failed === true) return;
+    if (j.listing_failed === true) return true;
     hist.gen = j.gen;
     if (!j.names_unchanged) hist.names = MeshHistoryState.bindings(j.mesh_names);
     hist.namesGen = typeof j.names_gen === "string" ? j.names_gen : null;
     if (j.unchanged) {
-      if (j.names_unchanged) return;
+      if (j.names_unchanged) return false;
       hist.list = [...hist.by.values()].map(d => MeshHistoryState.decorate(d, hist.names))
         .sort((a, b) => (b.updated || 0) - (a.updated || 0));
-      return;
+      return true;
     }
     if (j.full) hist.by = new Map();
     for (const k of j.gone) hist.by.delete(`h:${k}`);
     for (const d of j.sessions) hist.by.set(hkey(d), d);
     hist.list = [...hist.by.values()].map(d => MeshHistoryState.decorate(d, hist.names))
       .sort((a, b) => (b.updated || 0) - (a.updated || 0));
-  } catch (e) { hist.error = e.message; }
+    return true;
+  } catch (e) { hist.error = e.message; return true; }
 }
 
 // while the history is on screen: a fetch in the background, never awaited by
@@ -7301,8 +7302,8 @@ async function fetchHistory() {
 function pollHistory() {
   if (!localMeshEffectsAllowed()) return;
   if ((tab === "hist" || exploring) && !histLoading && Date.now() - histLoadedAt > HIST_POLL)
-    loadHistory().then(() => {
-      renderLists();
+    loadHistory().then(changed => {
+      if (changed !== false) renderLists();
       // a query left in a box is searched again once its hits are older than FT_TTL
       if (tab === "hist") fullText($("#filter").value);
       if (exploring) fullText($("#ex-q").value, "explorer");
