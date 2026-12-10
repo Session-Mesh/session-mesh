@@ -12,5 +12,17 @@ export async function openMobileActions(page: Page, touch = false): Promise<void
   if (!await page.locator('body').evaluate(body => body.classList.contains('drawer'))) {
     await press('#btn-menu');
   }
+  // The drawer slides in from beyond the viewport. Wait for a real hit target
+  // before clicking or tapping its Actions control.
+  await page.waitForFunction(() => {
+    const button = document.querySelector<HTMLElement>('#btn-mobile-actions');
+    if (!button) return false;
+    const style = getComputedStyle(button);
+    const rect = button.getBoundingClientRect();
+    if (style.display === 'none' || style.visibility !== 'visible' || rect.width === 0 || rect.height === 0
+      || rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight) return false;
+    const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return !!target && (target === button || button.contains(target));
+  }, null, {timeout: 5_000});
   await press('#btn-mobile-actions');
 }
