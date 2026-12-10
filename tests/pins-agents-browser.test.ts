@@ -102,6 +102,20 @@ async function menuLabels(page: Page, id: string): Promise<string[]> {
   return page.evaluate(sessionId => menuEntries(sessionId).map(entry => entry.label), id);
 }
 
+async function waitForRouteCapture<T>(capture: Promise<T>, description: string): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      capture,
+      new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${description}`)), READY_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 describe('pins of every History agent', {skip}, () => {
   for (const [type, id] of Object.entries(IDS)) {
     test(`a ${type} session with a conversation id is pinnable, and a closed pin opens its History card`, async () => {
@@ -190,18 +204,23 @@ describe('pins of every History agent', {skip}, () => {
           value: (ms: number) => originalTimeout.call(AbortSignal, Math.max(ms, 60000))});
       });
 
-      let captured!: () => void;
-      const snapshot = new Promise<void>(resolve => { captured = resolve; });
+      let captured!: () => void, rejectCapture!: (error: unknown) => void;
+      const snapshot = new Promise<void>((resolve, reject) => { captured = resolve; rejectCapture = reject; });
       const held = new Promise<void>(resolve => { release = resolve; });
       await page.route('**/api/pins', async route => {
         if (route.request().method() !== 'GET') return route.continue();
-        const response = await route.fetch();
-        captured(); // this GET has the pre-unpin server snapshot
-        await held;
-        await route.fulfill({response});
+        try {
+          const response = await route.fetch();
+          captured(); // this GET has the pre-unpin server snapshot
+          await held;
+          await route.fulfill({response});
+        } catch (error) {
+          rejectCapture(error);
+          throw error;
+        }
       });
       reading = page.evaluate(() => requestPins());
-      await snapshot;
+      await waitForRouteCapture(snapshot, 'the held pins snapshot');
       await page.evaluate(([agent, id]) => removePin(agent!, id!, 'shared'), [pin.agent, pin.id]);
       await page.evaluate(() => pinQueue);
       assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)), []);
@@ -209,6 +228,7 @@ describe('pins of every History agent', {skip}, () => {
     } finally {
       release?.();
       await reading?.catch(() => undefined);
+      await page.unroute('**/api/pins').catch(() => undefined);
       await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
     }
     assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)), []);
