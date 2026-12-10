@@ -6846,9 +6846,17 @@ function consumeOpens() {
 
 // The panes after a listing: an adopted session followed, an ended terminal attached again, headers redrawn.
 function syncPanesWithListing(observedInventory) {
+  const reconciliation = observedInventory ? data.session_listing_reconciliation : null;
+  const identities = (values) => new Set((values ?? []).map(({name, created}) => JSON.stringify([name, created])));
+  const revoked = identities(reconciliation?.revoked);
+  const ended = identities(reconciliation?.ended);
+  const leftScope = identities(reconciliation?.leftScope);
   for (const p of panes) {
     // Retained input of a session or incarnation that is gone settles from the listing.
     if (observedInventory && p.inputAcks?.size) p.scheduleRetainedInputResolution();
+    const connectionIdentity = p.conn && JSON.stringify([p.conn.name, p.conn.created]);
+    if (connectionIdentity && revoked.has(connectionIdentity)) { p.clear(); continue; }
+    if (connectionIdentity && ended.has(connectionIdentity)) { p.clear(); continue; }
     if (p.back && data.moved?.[p.back]) p.back = data.moved[p.back];   // adopted: back to its new id
     if (!p.id || isAdjacentPane(p.id)) { p.header(); continue; }
     const moved = data.moved?.[p.id];
@@ -6863,6 +6871,7 @@ function syncPanesWithListing(observedInventory) {
       continue;
     }
     const s = find(p.id);
+    if (!s && connectionIdentity && leftScope.has(connectionIdentity)) continue;
     if (!s && observedInventory && p.conn?.cacheRestore) {
       p.cancelCachedRestore(p.conn); p.header(); continue;
     }
