@@ -33,13 +33,13 @@ const launch = (fx: Fixture, bundle: string, args: string[] = [], env: Record<st
 // The services of a bundle unpacked by hand under ~/.local/libexec/session-mesh, running.
 function libexecInstall(fx: Fixture): {bundle: string; web: string; pty: string} {
   const bundle = bundleTree(path.join(fx.home, '.local/libexec/session-mesh/releases/7907944c-linux-x86_64'), 'libexec');
-  const web = `[Service]\nExecStart=:"${bundle}/bin/mesh-python" "${bundle}/app/server.py"\nEnvironment="MESH_PORT=7690"\n`;
+  const web = `[Service]\nExecStart=:"${bundle}/bin/mesh-web" "${bundle}/app/static"\nEnvironment="MESH_PORT=7690"\n`;
   const pty = `[Service]\nExecStart=:"${bundle}/bin/mesh-ptyhost"\n`;
   fs.mkdirSync(fx.units, {recursive: true});
-  fs.writeFileSync(path.join(fx.units, WEB), web);
+  fs.writeFileSync(path.join(fx.units, FRONT), web);
   fs.writeFileSync(path.join(fx.units, PTY), pty);
   running(fx, PTY);
-  running(fx, WEB);
+  running(fx, FRONT);
   return {bundle, web, pty};
 }
 
@@ -63,7 +63,7 @@ describe('./mesh install: an extracted bundle installed in place', () => {
     assert.match(unit(fx, PTY), new RegExp(`^ExecStart=:"${root}/bin/mesh-ptyhost"$`, 'm'));
     assert.doesNotMatch(unit(fx, FRONT), /MESH_OPAM_SWITCH/);
     assert.equal(fs.readlinkSync(path.join(fx.home, '.local/bin/mesh-attach')), `${bundle}/bin/mesh-attach`);
-    assert.match(result.stdout, /mesh-web is native/);
+    assert.match(result.stdout, /no Python needed \(mesh-web\)/);
     assert.doesNotMatch(result.calls, /^python3 /m, 'no Python of the machine is used');
     assert.ok(!fs.existsSync(fx.share), 'no release layout is created');
     const again = launch(fx, bundle);
@@ -122,7 +122,7 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const result = run(fx, downloaded(fx, 'v1.0.0'));
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, new RegExp(`services run the bundle in ${escape(before.bundle)}; they were left as they are.*rerun with --switch-from-bundle`));
-    assert.equal(unit(fx, WEB), before.web);
+    assert.equal(unit(fx, FRONT), before.web);
     assert.equal(unit(fx, PTY), before.pty);
     assert.deepEqual(changes(result.calls), []);
     assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
@@ -155,7 +155,7 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const result = run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle'], {FAKE_BAD_TAG: 'v1.0.0'});
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, /v1\.0\.0 was not kept: .*runs again/);
-    assert.equal(unit(fx, WEB), before.web);
+    assert.equal(unit(fx, FRONT), before.web);
     assert.equal(unit(fx, PTY), before.pty);
     assert.ok(!changes(result.calls).some((line) => line.includes(PTY)));
     assert.ok(fs.existsSync(path.join(before.bundle, 'libexec/mesh-ptyhost')));
@@ -168,7 +168,7 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const refused = launch(fx, bundle);
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /services run the bundle in .*libexec.*--switch-from-bundle/);
-    assert.equal(unit(fx, WEB), before.web);
+    assert.equal(unit(fx, FRONT), before.web);
     const moved = launch(fx, bundle, ['--switch-from-bundle', '--pair', 'enable']);
     assert.equal(moved.status, 0, moved.output);
     assert.match(unit(fx, FRONT), new RegExp(`"${escape(bundle)}/app/static"`));
@@ -183,8 +183,8 @@ describe('an account whose services run another extracted bundle (~/.local/libex
     const bundle = extracted(fx, 'mesh-linux-x86_64');
     const result = launch(fx, bundle, ['--switch-from-bundle', '--pair', 'enable'], {FAKE_BAD_ROOT: bundle});
     assert.equal(result.status, 1, result.output);
-    assert.match(result.stderr, new RegExp(`${escape(bundle)} was not kept: its web server did not answer .* runs again`));
-    assert.equal(unit(fx, WEB), before.web);
+    assert.match(result.stderr, new RegExp(`${escape(bundle)} did not answer .* neither does the installation it replaced \\(session-mesh-web\\.service as it was\\) after going back`));
+    assert.equal(unit(fx, FRONT), before.web);
     assert.equal(unit(fx, PTY), before.pty);
     assert.deepEqual(changes(result.calls), [
       `systemctl --user disable ${WEB}`,
@@ -192,9 +192,11 @@ describe('an account whose services run another extracted bundle (~/.local/libex
       `systemctl --user stop ${FRONT}`,
       'systemctl --user stop session-mesh-backend.service',
       `systemctl --user start ${FRONT}`,
+      `systemctl --user disable ${WEB}`,
+      `systemctl --user stop ${WEB}`,
       `systemctl --user stop ${FRONT}`,
-      `systemctl --user disable ${FRONT} session-mesh-backend.service`,
-      `systemctl --user restart ${WEB}`,
+      'systemctl --user stop session-mesh-backend.service',
+      `systemctl --user start ${FRONT}`,
     ]);
   });
 
@@ -203,16 +205,16 @@ describe('an account whose services run another extracted bundle (~/.local/libex
   test('a drop-in that sets the web unit\'s ExecStart= stops --switch-from-bundle before any change, and is left as it is', () => {
     const fx = fixture();
     const before = libexecInstall(fx);
-    const text = `[Service]\nExecStart=\nExecStart=:"${before.bundle}/bin/mesh-python" "${before.bundle}/app/server.py"\n`;
-    fs.mkdirSync(path.join(fx.units, `${WEB}.d`));
-    const dropin = path.join(fx.units, `${WEB}.d/override.conf`);
+    const text = `[Service]\nExecStart=\nExecStart=:"${before.bundle}/bin/mesh-web" "${before.bundle}/app/static"\n`;
+    fs.mkdirSync(path.join(fx.units, `${FRONT}.d`));
+    const dropin = path.join(fx.units, `${FRONT}.d/override.conf`);
     fs.writeFileSync(dropin, text);
     publish(fx, 'v1.0.0');
     const bundle = extracted(fx, 'mesh-linux-x86_64');
     for (const result of [run(fx, downloaded(fx, 'v1.0.0'), ['--switch-from-bundle']), launch(fx, bundle, ['--switch-from-bundle'])]) {
       assert.equal(result.status, 1, result.output);
-      assert.match(result.stderr, new RegExp(`${escape(dropin)}, a drop-in of session-mesh\\.service, sets ExecStart=: it overrides the command and environment .*remove the drop-in or move it aside`));
-      assert.equal(unit(fx, WEB), before.web);
+      assert.match(result.stderr, /session-mesh-web\.service is not the unit this installer writes .* Nothing was changed/);
+      assert.equal(unit(fx, FRONT), before.web);
       assert.equal(unit(fx, PTY), before.pty);
       assert.equal(fs.readFileSync(dropin, 'utf8'), text);
       assert.deepEqual(changes(result.calls), []);
@@ -277,17 +279,18 @@ describe('macOS: jobs that run another extracted bundle', () => {
 });
 
 // The web server and the PTY host start through the bundle's wrappers, and the PTY host passes its
-// PATH to every session: the bundle's Node and Python must not shadow the user's own there.
+// PATH to every session: bundled tools must not shadow the user's own there.
 describe('the bundle wrappers and PATH', () => {
-  test('a child of the PTY host or of the bundled Python sees the bundle\'s bin/ on PATH, not its runtimes', () => {
+  test('a child of the PTY host or web server sees the bundle\'s bin/ on PATH, not its runtimes', () => {
     const fx = fixture();
     const bundle = extracted(fx, 'mesh-linux-x86_64');
     fs.writeFileSync(path.join(bundle, 'libexec/mesh-ptyhost'), '#!/bin/bash\nexec /usr/bin/printenv PATH\n', {mode: 0o755});
     const env = {HOME: fx.home, PATH: '/usr/bin:/bin'};
     const host = spawnSync(path.join(bundle, 'bin/mesh-ptyhost'), [], {env, encoding: 'utf8', timeout: 10000});
-    const python = spawnSync(path.join(bundle, 'bin/mesh-python'), ['-c', 'import subprocess; subprocess.run(["/usr/bin/printenv", "PATH"])'],
+    fs.writeFileSync(path.join(bundle, 'libexec/mesh-web'), '#!/bin/bash\nexec /usr/bin/printenv PATH\n', {mode: 0o755});
+    const web = spawnSync(path.join(bundle, 'bin/mesh-web'), [path.join(bundle, 'app/static')],
       {env, encoding: 'utf8', timeout: 10000});
-    for (const result of [host, python]) {
+    for (const result of [host, web]) {
       assert.equal(result.status, 0, `${result.error ?? ''}${result.stderr}`);
       assert.deepEqual(result.stdout.trim().split(':'), [path.join(bundle, 'bin'), '/usr/bin', '/bin']);
     }

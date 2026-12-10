@@ -4,8 +4,7 @@
 // Shared fixture of the release-install tests (tests/install-release*.test.ts, tests/install-bundle.test.ts).
 // Releases are built here as the release workflow builds them: one bundle archive per platform
 // (mesh-<os>-<arch>.tar.gz, laid out as scripts/build-bundle.sh lays it out, with the repository's
-// own launcher, env.sh and wrappers, stand-ins for the native programs and a Python runtime that
-// runs the test interpreter), install.sh with the tag and the SHA-256 of every other asset stamped
+// own launcher and env.sh, stand-ins for the native programs), install.sh with the tag and the SHA-256 of every other asset stamped
 // into its stamp block by the release workflow's stamper, and SHA256SUMS over everything. A fake
 // curl serves the published releases and
 // GitHub's /releases/latest from a directory; a fake gh (when a test installs it) passes or fails
@@ -33,38 +32,8 @@ export const NATIVE: Record<string, string> = {'mesh-ptyhost': 'libexec/mesh-pty
   'work-write': 'bin/work-write', 'mesh-web': 'libexec/mesh-web', 'mesh-attach': 'bin/mesh-attach', 'mesh-event': 'bin/mesh-event',
   'mesh-rename': 'bin/mesh-rename'};
 export const PLATFORMS = ['linux-x86_64', 'linux-arm64', 'macos-arm64'];
-// The Python commands of the code (app/bin); a bundle and a release hold the native programs of
-// the same names in bin/.
 export const HELPERS = ['mesh-event', 'mesh-attach', 'mesh-rename'];
-// The wrapper older bundles held in bin/ for each Python command of app/bin.
-export const PYTHON_HELPER_WRAPPER = `#!/usr/bin/env bash
-set -euo pipefail
-entry=$0
-while [[ -L $entry ]]; do
-  parent=$(cd -P "$(dirname "$entry")" && pwd)
-  link=$(readlink "$entry")
-  case $link in /*) entry=$link ;; *) entry=$parent/$link ;; esac
-done
-MESH_BUNDLE_ROOT=$(cd "$(dirname "$entry")/.." && pwd)
-source "$MESH_BUNDLE_ROOT/env.sh"
-exec "$MESH_PYTHON" "$MESH_BUNDLE_ROOT/app/bin/$(basename "$0")" "$@"
-`;
 export const bundleAsset = (platform: string) => `mesh-${platform}.tar.gz`;
-// The interpreter the fake bundled Python runs (the test suite's own): MESH_PYTHON, else python3
-// from PATH, as an absolute path. A bare name would find the fake runtime/python/bin/python3
-// itself whenever that directory is on PATH, and call itself forever.
-function testPython(): string {
-  const configured = process.env.MESH_PYTHON;
-  if (configured) {
-    if (!path.isAbsolute(configured)) throw new Error(`MESH_PYTHON must be an absolute path, not ${configured}`);
-    return configured;
-  }
-  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
-    const candidate = path.join(dir, 'python3');
-    if (path.isAbsolute(dir) && fs.existsSync(candidate)) return fs.realpathSync(candidate);
-  }
-  throw new Error('no python3 on PATH: set MESH_PYTHON to the absolute path of the test interpreter');
-}
 export const DOWNLOAD = 'https://github.com/Session-Mesh/session-mesh/releases/download';
 export const LATEST = 'https://api.github.com/repos/Session-Mesh/session-mesh/releases/latest';
 // shasum: what install.sh uses where sha256sum is missing (macOS).
@@ -99,7 +68,7 @@ export const CURL = `if [[ $* == *--unix-socket* ]]; then
 fi
 if [[ $* == *127.0.0.1* ]]; then
   # FAKE_BAD_ROOT: the web server of a unit that runs from that directory does not answer.
-  [[ -n \${FAKE_BAD_ROOT:-} ]] && grep -qF "$FAKE_BAD_ROOT/" "$HOME/.config/systemd/user/session-mesh.service" 2>/dev/null && exit 7
+  [[ -n \${FAKE_BAD_ROOT:-} ]] && grep -qF "$FAKE_BAD_ROOT/" "$HOME"/.config/systemd/user/session-mesh*.service 2>/dev/null && exit 7
   current=$(readlink "$FAKE_SHARE/current" 2>/dev/null || true)
   [[ -n \${FAKE_BAD_TAG:-} && $current == "releases/$FAKE_BAD_TAG" ]] && exit 7
   exit 0
@@ -164,8 +133,6 @@ const FAKES: Record<string, string> = {
   curl: CURL,
   systemctl: SYSTEMCTL,
   loginctl: 'printf "Linger=yes\\n"',
-  python3: `[[ $1 == -c && $2 == "import sys;"* ]] && { echo 3.12; exit 0; }
-[[ $1 == -c && ( $2 == "import aiohttp" || $2 == "import cryptography" ) ]] || exit 97`,
   uname: 'case $* in -s) echo Linux ;; -m) echo "${FAKE_ARCH:-x86_64}" ;; esac',
   // FAKE_GLIBC: the glibc version getconf reports (default 2.39); "none" fails, as on musl.
   getconf: '[[ $* == GNU_LIBC_VERSION ]] || exit 97\n[[ ${FAKE_GLIBC:-} == none ]] && { echo "getconf: Unrecognized variable" >&2; exit 1; }\necho "glibc ${FAKE_GLIBC:-2.39}"',
@@ -193,17 +160,8 @@ export function fixture(extraFakes: Record<string, string> = {}): Fixture {
 // manifestWrong: a native program whose bundle.json hash is not its own.
 // programs: the platforms whose native programs <program>-<platform> the release also publishes,
 // with its code archive session-mesh-<tag>.tar.gz (none by default).
-// noPython: a bundle as scripts/build-bundle.sh builds it now, without bin/mesh-python and
-// runtime/python (pair mode only); without it, a bundle of the releases that still held a CPython.
 export type ReleaseOptions = {program?: (program: string) => string | Buffer; tamper?: string; installerSums?: string; listedWrong?: string;
   platforms?: string[]; manifestWrong?: string; programs?: string[]; noPython?: boolean};
-// bin/mesh-python of the bundles that held a CPython.
-const MESH_PYTHON_WRAPPER = `#!/usr/bin/env bash
-set -euo pipefail
-MESH_BUNDLE_ROOT=$(cd "$(dirname "$0")/.." && pwd)
-source "$MESH_BUNDLE_ROOT/env.sh"
-exec "$MESH_BUNDLE_ROOT/runtime/python/bin/python3" "$@"
-`;
 // The platforms of the native programs, as the release workflow names them.
 export const PROGRAM_PLATFORMS = ['linux-x86_64', 'linux-aarch64', 'macos-arm64'];
 
@@ -219,32 +177,22 @@ function withoutHostDaemons(script: string): void {
   fs.writeFileSync(script, text.replace(PRODUCT_DAEMON_DIR, `DAEMON_DIR=${NO_DAEMON_DIR}`));
 }
 
-// The directory of an extracted bundle, as scripts/build-bundle.sh lays it out: the repository's
-// launcher, env.sh and wrappers; app/ with the installer, its scripts, the unit templates, the
-// helper stand-ins, agentmcp.py and a stand-in server.py; the native programs (`program`, by
-// default "<label> <program>"); unless `noPython`, a Python runtime that answers the installer's
-// dependency check and otherwise runs the test interpreter; bundle.json with the hashes of the
-// native programs.
+// The directory of an extracted bundle, as scripts/build-bundle.sh lays it out: the launcher,
+// env.sh and wrappers; app/ with the installer, scripts, unit templates, helper stand-ins and
+// static files; native program stand-ins and bundle.json with their hashes.
 export function bundleTree(dir: string, label: string, opts: ReleaseOptions = {}): string {
   const app = path.join(dir, 'app');
-  const subs = ['app/scripts', 'app/bin', 'bin', 'libexec', ...(!opts.noPython ? ['runtime/python/bin'] : [])];
+  const subs = ['app/scripts', 'app/bin', 'bin', 'libexec'];
   for (const sub of subs) fs.mkdirSync(path.join(dir, sub), {recursive: true});
   fs.copyFileSync(path.join(SOURCE, 'install.sh'), path.join(app, 'install.sh'));
   for (const file of INSTALL_SCRIPTS) fs.copyFileSync(path.join(SOURCE, 'scripts', file), path.join(app, 'scripts', file));
   withoutHostDaemons(path.join(app, 'scripts', 'install-macos.sh'));
   fs.cpSync(path.join(SOURCE, 'systemd'), path.join(app, 'systemd'), {recursive: true});
-  for (const module of ['agentmcp.py', 'resumeargs.py', 'fsutil.py', 'agentcap.py', 'agentwake.py', 'agentmail.py', 'meshpaths.py', 'respawn.py', 'organize.py', 'agent-hooks.json']) fs.copyFileSync(path.join(SOURCE, module), path.join(app, module));
+  fs.cpSync(path.join(SOURCE, 'static'), path.join(app, 'static'), {recursive: true});
   for (const cmd of HELPERS) fs.writeFileSync(path.join(app, 'bin', cmd), '', {mode: 0o755});
-  fs.writeFileSync(path.join(app, 'server.py'), `# server of ${label}\n`);
   fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/mesh'), path.join(dir, 'mesh'));
   fs.copyFileSync(path.join(SOURCE, 'scripts/bundle/env.sh'), path.join(dir, 'env.sh'));
   for (const name of ['mesh-ptyhost', 'mesh-web']) fs.copyFileSync(path.join(SOURCE, 'scripts/bundle', name), path.join(dir, 'bin', name));
-  if (!opts.noPython) {
-    fs.writeFileSync(path.join(dir, 'bin/mesh-python'), MESH_PYTHON_WRAPPER);
-    fs.appendFileSync(path.join(dir, 'env.sh'), 'export MESH_PYTHON="$MESH_BUNDLE_ROOT/bin/mesh-python"\n');
-    fs.writeFileSync(path.join(dir, 'runtime/python/bin/python3'),
-      `#!/bin/bash\n[[ $* == "-c import aiohttp, cryptography" ]] && exit 0\nexec '${testPython()}' "$@"\n`);
-  }
   const native: Record<string, string> = {};
   for (const program of PROGRAMS) {
     const data = Buffer.from(opts.program ? opts.program(program) : `${label} ${program}`);
@@ -252,7 +200,7 @@ export function bundleTree(dir: string, label: string, opts: ReleaseOptions = {}
     native[NATIVE[program]] = opts.manifestWrong === program ? sha('other') : sha(data);
   }
   fs.writeFileSync(path.join(dir, 'bundle.json'), JSON.stringify({kind: 'mesh-binary-bundle', version: 1, native}, null, 2) + '\n');
-  for (const sub of ['.', 'bin', 'libexec', ...(!opts.noPython ? ['runtime/python/bin'] : [])]) {
+  for (const sub of ['.', 'bin', 'libexec']) {
     for (const entry of fs.readdirSync(path.join(dir, sub), {withFileTypes: true})) if (entry.isFile()) fs.chmodSync(path.join(dir, sub, entry.name), 0o755);
   }
   fs.chmodSync(path.join(dir, 'env.sh'), 0o644);
@@ -353,27 +301,23 @@ export function linkedHome(fx: Fixture): Fixture {
 }
 
 // v1.0.0 installed from its downloaded install.sh, the PTY host then running.
-// In standalone mode (--pair disable): the tests of the pair mode are in install-pair.test.ts.
+// Install explicitly in pair mode so upgrades and rollbacks exercise the native web service.
 export function installedV1(fx = fixture(), opts: ReleaseOptions = {}) {
   publish(fx, 'v1.0.0', opts);
-  const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'disable']);
+  const first = run(fx, downloaded(fx, 'v1.0.0'), ['--pair', 'enable']);
   assert.equal(first.status, 0, first.output);
   running(fx, 'session-mesh-pty.service');
   return fx;
 }
 
-// Turns the installed v1.0.0 into a 0.1.x layout, where mesh-logout-all was a Python command:
-// bin/mesh-logout-all the bundle's wrapper of app/bin/mesh-logout-all, absent from bundle.json, and
-// ~/.local/bin/mesh-logout-all naming the script directly. Returns that link.
-export function withPythonLogoutAll(fx: Fixture): string {
-  const old = path.join(fx.share, 'releases/v1.0.0');
-  fs.rmSync(path.join(old, 'bin/mesh-logout-all'));
-  fs.writeFileSync(path.join(old, 'bin/mesh-logout-all'), PYTHON_HELPER_WRAPPER, {mode: 0o755});
-  const manifest = JSON.parse(fs.readFileSync(path.join(old, 'bundle.json'), 'utf8'));
-  delete manifest.native['bin/mesh-logout-all'];
-  fs.writeFileSync(path.join(old, 'bundle.json'), JSON.stringify(manifest, null, 2) + '\n');
+// Models a previous release whose command link still points into app/bin. Upgrading must keep the
+// user-visible mesh-logout-all command working by relinking it to the native program.
+export function withLegacyLogoutAllCommand(fx: Fixture): string {
+  const legacy = path.join(fx.share, 'current/app/bin/mesh-logout-all');
+  fs.writeFileSync(legacy, '#!/bin/sh\nexit 0\n', {mode: 0o755});
   const link = path.join(fx.home, '.local/bin/mesh-logout-all');
   fs.rmSync(link);
-  fs.symlinkSync(`${fx.share}/current/app/bin/mesh-logout-all`, link);
+  fs.symlinkSync(legacy, link);
   return link;
 }
+
