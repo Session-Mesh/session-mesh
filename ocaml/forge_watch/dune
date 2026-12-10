@@ -16,7 +16,7 @@
 (test
  (name test_watch_store)
  (modules test_watch_store)
- (libraries mesh_watch_store mesh_watch_dispatch alcotest mesh_agent_mail unix))
+ (libraries mesh_watch_store mesh_watch_dispatch alcotest mesh_agent_mail digestif yojson sqlite3 unix))
 
 (library
  (name mesh_watch_dispatch)

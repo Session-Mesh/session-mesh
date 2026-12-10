@@ -96,6 +96,8 @@ Start or restart the web server to load new grants. Restart the agent's MCP
 server to discover newly enabled tools. The agent calls `watch.register`
 with the exact request URL. Existing comments form a baseline. Mesh polls
 each active watch and adds a notice for each later comment or status event.
+Upstream polls run in rotating batches of at most 16. Each poll has a 45-second
+bound, limiting how long a slow request can delay later batches.
 Use `watch.inbox` to read approved notices and `watch.ack` to dismiss them.
 Retrying a registration returns the existing watch even if the forge is
 temporarily unavailable.

@@ -843,6 +843,9 @@ to that incarnation. The connector uses bounded HTTPS GET calls to the approved
 forge API paths. Mesh never forwards a session token to the forge. Connector
 notices and receipts are stored separately from peer mail. Notice reads and
 wakes require a current operator grant that permits notices. Wakes use a fixed
-inbox prompt through the existing incarnation-aware transports. An uncertain
-wake stays reserved rather than being repeated. A receipt survives acceptance
-and acknowledgement to prevent duplicate notices.
+inbox prompt through the existing incarnation-aware transports. An unresolved
+wake reservation expires after two minutes so a crashed worker cannot leave
+notices unwakeable indefinitely. A retry reuses the same batch identifier; a
+transport that accepted a wake before its reply was lost can still show a
+duplicate prompt if that transport does not deduplicate it. A receipt survives
+acceptance and acknowledgement to prevent duplicate notices.

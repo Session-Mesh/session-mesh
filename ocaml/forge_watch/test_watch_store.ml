@@ -179,14 +179,17 @@ let notice () =
             "unapproved notice stays private" [] (list owner);
           Alcotest.(check bool)
             "no wake before consent" true
-            (ok (claim_notice_wake store watch) = None);
+            (ok (claim_notice_wake store watch ~now:100.) = None);
           ok (decide_notices store watch ~allow:true);
           Alcotest.(check (list string))
             "exactly one notice" [ d.id ] (list owner);
           Alcotest.(check bool)
             "approved notice can only be reserved once" true
-            (ok (claim_notice_wake store watch) = Some (d.id, [ d.id ])
-            && ok (claim_notice_wake store watch) = None);
+            (match ok (claim_notice_wake store watch ~now:100.) with
+            | Some (batch, [ id ], _token) ->
+                batch = d.id && id = d.id
+                && ok (claim_notice_wake store watch ~now:100.) = None
+            | _ -> false);
           Alcotest.(check (list string))
             "new incarnation cannot read notice" [] (list reused);
           Alcotest.(check bool)
@@ -200,6 +203,118 @@ let notice () =
             (ok (accept_notice store watch d));
           Alcotest.(check (list string))
             "acknowledged message remains hidden" [] (list owner)))
+
+let recover_wake_lease () =
+  with_path (fun path ->
+      let owner = recipient 1. in
+      let store = ok (open_store path) in
+      let watch =
+        ok (register store ~recipient:owner ~binding:"repo/pr:17" ~baseline:[])
+      in
+      ok (decide_notices store watch ~allow:true);
+      ok (observe store watch [ occurrence "new" ]);
+      let delivery = List.hd (ok (pending store watch)) in
+      ignore (ok (claim store watch delivery));
+      ignore (ok (accept_notice store watch delivery));
+      let initial =
+        match ok (claim_notice_wake store watch ~now:100.) with
+        | Some (batch, [ id ], token) when batch = delivery.id && id = delivery.id ->
+            token
+        | _ -> Alcotest.fail "expected initial wake claim"
+      in
+      close store;
+      let store = ok (open_store path) in
+      Fun.protect
+        ~finally:(fun () -> close store)
+        (fun () ->
+          let expires = 100. +. wake_claim_lease_seconds in
+          Alcotest.(check bool)
+            "ambiguous claim remains held before its lease expires" true
+            (ok (claim_notice_wake store watch ~now:(expires -. 0.001)) = None);
+          let batch, ids, replacement =
+            match ok (claim_notice_wake store watch ~now:expires) with
+            | Some claim -> claim
+            | None -> Alcotest.fail "expired wake claim was not recovered"
+          in
+          Alcotest.(check string) "same stable batch" delivery.id batch;
+          Alcotest.(check (list string)) "same notice ids" [ delivery.id ] ids;
+          Alcotest.(check bool) "new fencing token" true (replacement <> initial);
+          ok (defer_notice_wake store watch ~token:initial ids);
+          Alcotest.(check bool)
+            "late refusal cannot clear the replacement lease" true
+            (ok (claim_notice_wake store watch ~now:expires) = None);
+          ok (defer_notice_wake store watch ~token:replacement ids);
+          Alcotest.(check bool)
+            "current definite refusal releases the claim" true
+            (match ok (claim_notice_wake store watch ~now:expires) with
+            | Some (same, same_ids, _) -> same = batch && same_ids = ids
+            | None -> false)))
+
+let migrate_v1_wake_claim () =
+  with_path (fun path ->
+      let fd =
+        Unix.openfile path [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600
+      in
+      Unix.close fd;
+      let owner = recipient 1. in
+      let recipient_key =
+        Digestif.SHA256
+          .(Yojson.Safe.to_string
+              (`List
+                [
+                  `String (Mesh_mail_ids.Name.to_string owner.name);
+                  `Float (Mesh_mail_ids.Stamp.to_float owner.created);
+                  `String owner.agent;
+                ])
+           |> digest_string |> to_hex)
+      in
+      let watch_id =
+        Digestif.SHA256
+          .(Yojson.Safe.to_string
+              (`List [ `String recipient_key; `String "repo/pr:17" ])
+           |> digest_string |> to_hex)
+      in
+      let notice = String.make 64 'a' in
+      let db = Sqlite3.db_open path in
+      let setup =
+        "CREATE TABLE watches (id TEXT PRIMARY KEY, active INTEGER NOT NULL, \
+         recipient TEXT NOT NULL, recipient_key TEXT NOT NULL, binding TEXT NOT \
+         NULL, notice_consent INTEGER NOT NULL DEFAULT 0); \
+         CREATE TABLE events (watch TEXT NOT NULL REFERENCES watches(id), key \
+         TEXT NOT NULL, message TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY \
+         KEY (watch,key)); CREATE TABLE notices (id TEXT PRIMARY KEY, watch \
+         TEXT NOT NULL, key TEXT NOT NULL, acknowledged INTEGER NOT NULL \
+         DEFAULT 0, wake_claimed INTEGER NOT NULL DEFAULT 0, FOREIGN KEY \
+         (watch,key) REFERENCES events(watch,key)); \
+         INSERT INTO watches VALUES ('"
+        ^ watch_id ^ "',1,'"
+        ^ Yojson.Safe.to_string (Mesh_mail_ids.Identity.to_json owner)
+        ^ "','"
+        ^ recipient_key
+        ^ "','repo/pr:17',1); INSERT INTO events VALUES ('"
+        ^ watch_id ^ "','legacy-event','notice',2); INSERT INTO notices VALUES ('"
+        ^ notice ^ "','"
+        ^ watch_id
+        ^ "','legacy-event',0,1); \
+         PRAGMA user_version=1"
+      in
+      let rc = Sqlite3.exec db setup in
+      Alcotest.(check bool) "legacy fixture created" true (Sqlite3.Rc.is_success rc);
+      Alcotest.(check bool) "legacy db closed" true (Sqlite3.db_close db);
+      let store = ok (open_store path) in
+      let watch =
+        match ok (find store ~recipient:owner ~binding:"repo/pr:17") with
+        | Some watch -> watch
+        | None -> Alcotest.fail "migrated watch was not found"
+      in
+      Fun.protect
+        ~finally:(fun () -> close store)
+        (fun () ->
+          Alcotest.(check bool)
+            "pre-lease claimed notice recovers after migration" true
+            (match ok (claim_notice_wake store watch ~now:100.) with
+            | Some (id, [ same ], _) -> id = notice && same = notice
+            | _ -> false)))
 
 let recover_claim () =
   with_path (fun path ->
@@ -237,5 +352,9 @@ let () =
             notice;
           Alcotest.test_case "recover crash between claim and acceptance" `Quick
             recover_claim;
+          Alcotest.test_case "wake reservation lease recovers after crash" `Quick
+            recover_wake_lease;
+          Alcotest.test_case "migrate a legacy permanent wake claim" `Quick
+            migrate_v1_wake_claim;
         ] );
     ]

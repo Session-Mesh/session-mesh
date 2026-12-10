@@ -20,6 +20,28 @@ type entry = {
   poll : token:string -> http -> (Store.occurrence list, unit) result;
 }
 
+let poll_batch_size = 16
+
+let poll_batches ~cursor items =
+  let length = List.length items in
+  if length = 0 then (0, [])
+  else
+    let offset = cursor mod length in
+    let rec take n acc = function
+      | rest when n <= 0 -> (List.rev acc, rest)
+      | [] -> (List.rev acc, [])
+      | item :: rest -> take (n - 1) (item :: acc) rest
+    in
+    let before, after = take offset [] items in
+    let ordered = after @ before in
+    let rec chunks acc = function
+      | [] -> List.rev acc
+      | rest ->
+          let batch, remaining = take poll_batch_size [] rest in
+          chunks (batch :: acc) remaining
+    in
+    ((offset + poll_batch_size) mod length, chunks [] ordered)
+
 let private_read ~max_size path =
   if Filename.is_relative path then Error ()
   else
@@ -515,14 +537,15 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
               else
                 match
                   identity.blocking (fun () ->
-                      Store.claim_notice_wake store sub.watch)
+                      Store.claim_notice_wake store sub.watch
+                        ~now:(Unix.gettimeofday ()))
                 with
                 | Ok batch -> batch
                 | Error _ -> None)
-            ~defer:(fun ids ->
+            ~defer:(fun ids token ->
               ignore
                 (identity.blocking (fun () ->
-                     Store.defer_notice_wake store sub.watch ids)))
+                     Store.defer_notice_wake store sub.watch ~token ids)))
         with
         | Eio.Cancel.Cancelled _ as error -> raise error
         | _ -> ())
@@ -535,9 +558,13 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         && Option.is_some (current entry))
       entries
   in
+  let poll_cursor = ref 0 in
   let poll_once () =
     match load_subscriptions () with
-    | Ok active -> List.iter poll active
+    | Ok active ->
+        let next_cursor, batches = poll_batches ~cursor:!poll_cursor active in
+        poll_cursor := next_cursor;
+        List.iter (Eio.Fiber.List.iter poll) batches
     | Error _ -> ()
   in
   Ok
