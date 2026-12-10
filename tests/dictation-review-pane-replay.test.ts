@@ -10,7 +10,7 @@ import {createDictationChannel} from '../static/dictation-channel.ts';
 const source = readFileSync('static/app.js', 'utf8');
 function fixture() {
   const scheduled: (() => void)[] = [], frames: number[][] = [], results: any[] = [];
-  const context = vm.createContext({MeshPaneActions: {createPasteDelivery}, enc: new TextEncoder(),
+  const context = vm.createContext({outputOnlyTerminal: () => false, MeshPaneActions: {createPasteDelivery}, enc: new TextEncoder(),
     paneTargets: {valid: () => true}, composeOwner: null, localTerminalSocketReady: () => true,
     localMeshEffectsAllowed: () => true, WebSocket: {OPEN: 1}, setTimeout: (fn: () => void) => scheduled.push(fn)});
   vm.runInContext(source.slice(source.indexOf('const paneInput = '), source.indexOf('const paneMenuHolds = ')), context);
@@ -178,7 +178,7 @@ test('cancelling a completed upload awaiting replay releases its captured target
 for (const newer of [false, true]) test(`discarding compose recovery ${newer ? 'preserves newer edits' : 'clears only its identical retained text'}`, () => {
   const buttons: any[] = [], draft = {text: newer ? 'newer draft' : 'failed draft', edit(text: string) {this.text = text;}};
   const record = {target: {name: 'A', created: 1, displayName: 'A'}, text: 'failed draft', result: {kind: 'refused', frames: 0, wireBytes: 0, reason: 'guard'}};
-  const context = vm.createContext({document: {createElement(tag: string) {
+  const context = vm.createContext({outputOnlyTerminal: () => false, document: {createElement(tag: string) {
     const node: any = {style: {}, append() {}, addEventListener(type: string, callback: () => void) {this[type] = callback;}};
     if (tag === 'button') buttons.push(node); return node;
   }}, t: (key: string) => key, composeRecovery: [record], dictation: {peekSession: () => draft}, composeStatus: {append() {}}, renderComposeStatus() {}});
@@ -194,7 +194,7 @@ test('a pane header updates dictation presentation for only that pane, not every
   const queries = [0, 0, 0], panes = queries.map((_count, index) => ({id: String(index), conn: null, el: {querySelector() {
     queries[index]++; return {dataset: {}};
   }}}));
-  const context = vm.createContext({panes, find: () => ({kind: 'mesh'}), inlineDictation: null, dictation: null});
+  const context = vm.createContext({outputOnlyTerminal: () => false, panes, find: () => ({kind: 'mesh'}), inlineDictation: null, dictation: null});
   vm.runInContext(source.slice(source.indexOf('function renderInlineDictation('), source.indexOf('function renderComposeStatus(')), context);
   context.renderDictationBadges(panes[1]);
   assert.deepEqual(queries, [0, 3, 0]);
@@ -296,7 +296,7 @@ test('old closed callback cannot cancel a replacement queue after awaited invent
 for (const prefix of [null, 'reset']) test(`obsolete replay callback cannot flush a current socket (${prefix ?? 'alternate screen'})`, () => {
   const callbacks: (() => void)[] = [];
   let flushes = 0;
-  const context = vm.createContext({MeshPaneActions: {replayPrefix: () => prefix}, prefixedBytes: () => new Uint8Array(), renderInlineDictation() {}});
+  const context = vm.createContext({outputOnlyTerminal: () => false, MeshPaneActions: {replayPrefix: () => prefix}, prefixedBytes: () => new Uint8Array(), renderInlineDictation() {}});
   vm.runInContext(`class Pane {${source.slice(source.indexOf('  writeReplay(c, bytes, stillCurrent) {'), source.indexOf('  // A real size change and back:'))}}; globalThis.pane = new Pane();`, context);
   const pane = context.pane, c = {terminal: {replayMode() {}}};
   pane.output = (_bytes: unknown, done: () => void) => callbacks.push(done);
@@ -313,7 +313,7 @@ test('detaching another column showing the same session does not cancel the held
   const session = {}, original = {conn: {name: 'A', created: 1}}, other = {conn: {name: 'A', created: 1}};
   const contexts = new WeakMap([[session, {pane: original, connection: original.conn}]]);
   let cancelled = 0, detached = 0;
-  const context = vm.createContext({inlineContexts: contexts, inlineDictation: {peekSession: () => session, detach: () => detached++},
+  const context = vm.createContext({outputOnlyTerminal: () => false, inlineContexts: contexts, inlineDictation: {peekSession: () => session, detach: () => detached++},
     inlineDictationView: {cancel: () => cancelled++}});
   vm.runInContext(source.slice(source.indexOf('function cancelInlineCapture('), source.indexOf('function startInlineDictation(')), context);
   context.cancelInlineCapture(other);
@@ -325,7 +325,7 @@ test('detaching another column showing the same session does not cancel the held
 test('encoder constructor/open failures remove the private DOM host and dispose acquired terminals', () => {
   for (const phase of ['constructor', 'open']) {
     let removed = 0, disposed = 0;
-    const context = vm.createContext({document: {body: {append() {}},
+    const context = vm.createContext({outputOnlyTerminal: () => false, document: {body: {append() {}},
       createElement: () => ({setAttribute() {}, remove() {removed++;}})}, Terminal: class {
         constructor() {if (phase === 'constructor') throw Error('construction failed');}
         open() {throw Error('open failed');} dispose() {disposed++;}
@@ -338,7 +338,7 @@ test('encoder constructor/open failures remove the private DOM host and dispose 
 
 for (const phase of ['append', 'dispose']) test(`encoder ${phase} failure still removes its host exactly once`, () => {
   let removed = 0, disposed = 0;
-  const context = vm.createContext({document: {body: {append() {if (phase === 'append') throw Error('append failed');}},
+  const context = vm.createContext({outputOnlyTerminal: () => false, document: {body: {append() {if (phase === 'append') throw Error('append failed');}},
     createElement: () => ({setAttribute() {}, remove() {removed++;}})}, Terminal: class {
       open() {} dispose() {disposed++; throw Error('dispose failed');}
     }});
@@ -365,7 +365,7 @@ function channelSetupFixture(touch: boolean, failure: string) {
     return {valid: true, value: true};
   }};
   const pane = {conn: {terminal}, inputLease: lease}, session = {name: 'A', created: 1};
-  const context = vm.createContext({touch, lineRevision: 0, inlineContextReason: () => '',
+  const context = vm.createContext({outputOnlyTerminal: () => false, touch, lineRevision: 0, inlineContextReason: () => '',
     inlineContexts: new WeakMap([[session, {pane, connection: pane.conn, lease}]]),
     composeOwner: {target: {name: 'A', created: 1, pane}},
     paneTargets: {capture: () => ({}), release() {counts.target++; if (failure === 'release') throw Error('target release failed');}},
@@ -429,7 +429,7 @@ test('inline header marks recording only after permission and recorder startup',
   const attributes = new Map<string,string>(), button = {setAttribute(key: string,value: string) {attributes.set(key,value);}};
   const status = {id: 'native-status', dataset: {}}, session = {state: 'requesting'};
   const pane = {id: 'A',conn: {name: 'A',created: 1},el: {querySelector(selector: string) {return selector.includes('dictate') ? button : status;}}};
-  const context = vm.createContext({panes: [pane],touch: false,t: (key: string) => key,
+  const context = vm.createContext({outputOnlyTerminal: () => false, panes: [pane],touch: false,t: (key: string) => key,
     find: () => ({kind: 'mesh'}),inlineContext: () => ({}),inlineContextReason: () => '',inlineContexts: new WeakMap(),
     inlineStateLabel: () => '',inlineReasonText: () => '',inlineDictation: {
       holds: () => [session],session: () => session,reason: () => '',disabledReason: () => null}});

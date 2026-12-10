@@ -62,7 +62,7 @@ for (const synchronous of [true, false]) test(`positive ${synchronous ? 'synchro
 test('two reserved pastes keep their FIFO and original lease after pane.inputLease is replaced', () => {
   const callbacks: (() => void)[] = [], original: string[] = [], replacement: string[] = [];
   const controls: boolean[] = [], outcomes: string[] = [];
-  const context = vm.createContext({MeshPaneActions: {createPasteDelivery},
+  const context = vm.createContext({outputOnlyTerminal: () => false, MeshPaneActions: {createPasteDelivery},
     paneTargets: {valid: () => true}, localTerminalSocketReady: () => true,
     localMeshEffectsAllowed: () => true, enc: new TextEncoder(), composeOwner: null,
     setTimeout: (fn: () => void) => {callbacks.push(fn);}, cdlg: {open: false}});
@@ -114,7 +114,7 @@ test('all captured paste destinations reject an unverified transport, including 
   const pane = {conn: connection, inputLease: {write: (bytes: Uint8Array) => {wire.push(bytes); return true;}},
     deferReplayPaste: (_binding: unknown, _text: string, resume: () => void) => ({start: resume, settle() {}}),
     term: {paste: (text: string) => context.paneInput.onData(pane, text, () => {})}};
-  const context = vm.createContext({MeshPaneActions: {createPasteDelivery}, paneTargets: {valid: () => true},
+  const context = vm.createContext({outputOnlyTerminal: () => false, MeshPaneActions: {createPasteDelivery}, paneTargets: {valid: () => true},
     localTerminalSocketReady: () => true, enc: new TextEncoder(), composeOwner: null,
     setTimeout: (fn: () => void) => {callbacks.push(fn);}, cdlg: {open: false}});
   vm.runInContext(app.slice(app.indexOf('const paneInput = '), app.indexOf('const paneMenuHolds = '))
@@ -134,7 +134,7 @@ test('all captured paste destinations reject an unverified transport, including 
 test('limited phone line and composer/picker refusals preserve their draft and explain why', async () => {
   const line = {value: 'KEPT-DRAFT'}, notices: string[] = [];
   const pane = {conn: {terminal: {limited: true}}};
-  const context = vm.createContext({line, active: pane, linePending: null, lineRecovery: null,
+  const context = vm.createContext({outputOnlyTerminal: () => false, line, active: pane, linePending: null, lineRecovery: null,
     flash: (key: string) => {notices.push(key);}, t: (key: string) => key,
     localActionUnavailable: () => false});
   for (const [start, end] of [['async function sendLine()', 'function directBackspace()'],
@@ -150,7 +150,7 @@ test('limited phone line and composer/picker refusals preserve their draft and e
 
 test('unverified live keyboard I/O is immediate only; queued input is cancelled rather than flushed later', () => {
   const notices: string[] = [], sent: number[][] = [];
-  const context = vm.createContext({localMeshEffectsAllowed: () => true, enc: new TextEncoder(),
+  const context = vm.createContext({outputOnlyTerminal: () => false, localMeshEffectsAllowed: () => true, enc: new TextEncoder(),
     completesInput: () => false, flash: (key: string) => {notices.push(key);}, t: (key: string) => key});
   const methods = app.slice(app.indexOf('  sendRaw(bytes,'), app.indexOf('  inputLeaseFor(name)'));
   const flush = app.slice(app.indexOf('  flushReplayInput(c)'), app.indexOf('  deferReplayPaste('));
@@ -176,7 +176,7 @@ test('limited output is admitted to the parser without granting automatic protoc
   const terminal = {isOpen: () => true, isBound: () => false, queueInput() {throw Error('unverified automatic D');}};
   const connection = {name: 'alpha', created: 1, terminal};
   const binding = {connection, terminal, view: 1};
-  const context = vm.createContext({localMeshEffectsAllowed: () => true, ctrlArmed: false,
+  const context = vm.createContext({outputOnlyTerminal: () => false, localMeshEffectsAllowed: () => true, ctrlArmed: false,
     paneInput: {onData: (_pane: unknown, _data: string, ordinary: () => void) => ordinary()},
     MeshPaneActions: {createTerminalInputOrigin: (_core: unknown, _parser: unknown, admission: typeof admit) => {
       admit = admission; return {consume: () => human, target: () => binding};
@@ -201,7 +201,7 @@ test('limited output is admitted to the parser without granting automatic protoc
 
 for (const outcome of ['release', 'initial', 'reclaimed', 'changed']) test(`size ownership ${outcome} during replay is settled after refitting`, () => {
   const writes: unknown[] = [];
-  const context = vm.createContext({localMeshEffectsAllowed: () => true, MeshPaneActions: {sendsSize}});
+  const context = vm.createContext({outputOnlyTerminal: () => false, localMeshEffectsAllowed: () => true, MeshPaneActions: {sendsSize}});
   const sizing = app.slice(app.indexOf('  sendSize(force'), app.indexOf('  // The size the pane\'s area fits'));
   const replay = app.slice(app.indexOf('  ownSize()'), app.indexOf('  // A socket\'s first frame'));
   vm.runInContext(`class Pane {${sizing}\n${replay}};globalThis.pane = new Pane();`, context);
@@ -226,7 +226,7 @@ for (const outcome of ['release', 'initial', 'reclaimed', 'changed']) test(`size
 
 test("acknowledged keys wait for replay, keep FIFO, and never migrate to a replacement socket", () => {
   const events: number[] = [], pending: number[] = [];
-  const context = vm.createContext({localMeshEffectsAllowed: () => true,
+  const context = vm.createContext({outputOnlyTerminal: () => false, localMeshEffectsAllowed: () => true,
     MeshPaneActions: {terminalReportsOnly: () => false}, flash() {}, t: (s: string) => s});
   const flush = app.slice(app.indexOf("  flushReplayInput(c)"), app.indexOf("  deferReplayPaste("));
   const send = app.slice(app.indexOf("  sendRaw(bytes, complete"), app.indexOf("  renderRetainedInput()"));
@@ -257,7 +257,7 @@ test("acknowledged keys wait for replay, keep FIFO, and never migrate to a repla
 
 test("an acknowledged paste cannot consume capacity reserved for a later key", () => {
   const sent: number[] = [];
-  const context = vm.createContext({localMeshEffectsAllowed: () => true,
+  const context = vm.createContext({outputOnlyTerminal: () => false, localMeshEffectsAllowed: () => true,
     MeshPaneActions: {terminalReportsOnly: () => false}, flash() {}, t: (s: string) => s});
   const flush = app.slice(app.indexOf("  flushReplayInput(c)"), app.indexOf("  deferReplayPaste("));
   const send = app.slice(app.indexOf("  sendRaw(bytes, complete"), app.indexOf("  renderRetainedInput()"));
@@ -277,7 +277,7 @@ test("an acknowledged paste cannot consume capacity reserved for a later key", (
 });
 
 test("a v2 paste is refused until the actor capability is confirmed", () => {
-  const context = vm.createContext({enc: new TextEncoder()});
+  const context = vm.createContext({outputOnlyTerminal: () => false, enc: new TextEncoder()});
   const defer = app.slice(app.indexOf("  deferReplayPaste("), app.indexOf("  send(str,"));
   vm.runInContext(`class Pane {${defer}}; globalThis.pane = new Pane();`, context);
   const pane = context.pane;
@@ -290,7 +290,7 @@ test("a v2 paste is refused until the actor capability is confirmed", () => {
 
 test("input during terminal initialization is retained only for the exact acknowledged actor", () => {
   const retained: number[] = [];
-  const context = vm.createContext({localMeshEffectsAllowed: () => true, WebSocket: {CONNECTING: 0, CLOSING: 2, CLOSED: 3},
+  const context = vm.createContext({outputOnlyTerminal: () => false, localMeshEffectsAllowed: () => true, WebSocket: {CONNECTING: 0, CLOSING: 2, CLOSED: 3},
     MeshPaneActions: {terminalReportsOnly: () => false}, flash() {}, t: (s: string) => s});
   const send = app.slice(app.indexOf("  sendRaw(bytes, complete"), app.indexOf("  renderRetainedInput()"));
   vm.runInContext(`class Pane {${send}}; globalThis.pane = new Pane();`, context);
