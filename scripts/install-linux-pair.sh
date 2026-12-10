@@ -275,7 +275,7 @@ pair_switch_failed() {
         *) WEB_UNIT_ENABLEMENT=unknown ;;
       esac
       if [[ $WEB_KIND == legacy || $WEB_KIND == ours || $WEB_KIND == bundle ]] \
-          && [[ $WEB_UNIT_ENABLEMENT == enabled || $WEB_UNIT_ENABLEMENT == disabled ]] \
+          && [[ $WEB_UNIT_ENABLEMENT == enabled || $WEB_UNIT_ENABLEMENT == disabled || $WEB_UNIT_ENABLEMENT == enabled-runtime ]] \
           && [[ $WEB_ACTIVE == active && $WEB_SUB == running ]]; then
         systemctl --user start "$UNIT" || true
         if health; then
