@@ -6638,34 +6638,31 @@ function validateInventorySnapshot(next) {
   if (!next || typeof next !== "object" || !Array.isArray(next.mesh) || !Array.isArray(next.external)) return null;
   const metadata = MeshPaneActions.transport.parseTransportSessionListing(next.transport_session_listing);
   if (metadata === null) return null;
-  let identities = null;
+  const identities = [], sessions = [];
+  for (const session of next.mesh) {
+    if (session?.kind !== "mesh") continue;
+    if (typeof session.id !== "string" || !session.id || typeof session.name !== "string" || !session.name
+        || (metadata !== undefined && (typeof session.created !== "number" || !Number.isFinite(session.created)))
+        || (metadata === undefined && session.created != null && (typeof session.created !== "number" || !Number.isFinite(session.created)))) return null;
+    identities.push({id: session.id, name: session.name, created: session.created ?? null});
+    if (typeof session.created === "number" && Number.isFinite(session.created))
+      sessions.push({name: session.name, created: session.created});
+  }
+  const previous = data.mesh.filter(session => session?.kind === "mesh" && typeof session.name === "string"
+    && typeof session.created === "number" && Number.isFinite(session.created));
+  // Metadata-free adapters follow the legacy contract: each unmerged response covers the complete
+  // catalogue even if it does not expose the local management observation field.
+  const reconciliation = MeshPaneActions.transport.reconcileSessionListing(previous.map(({name, created}) => ({name, created})),
+    {...(metadata ?? {coverage: {kind: "complete"}}), sessions});
   if (metadata !== undefined) {
-    const sessions = [];
-    for (const session of next.mesh) {
-      if (session?.kind !== "mesh") continue;
-      if (typeof session.id !== "string" || !session.id || typeof session.name !== "string" || !session.name
-          || typeof session.created !== "number" || !Number.isFinite(session.created)) return null;
-      sessions.push({id: session.id, name: session.name, created: session.created});
-    }
-    const previous = data.mesh.filter(session => session?.kind === "mesh" && typeof session.name === "string"
-      && typeof session.created === "number" && Number.isFinite(session.created));
-    const reconciliation = MeshPaneActions.transport.reconcileSessionListing(previous.map(({name, created}) => ({name, created})),
-      {...metadata, sessions: sessions.map(({name, created}) => ({name, created}))});
     const visible = new Set(reconciliation.visible.map(({name, created}) => JSON.stringify([name, created])));
     const mesh = next.mesh.filter(session => session?.kind !== "mesh"
       || visible.has(JSON.stringify([session.name, session.created])));
     next = {...next, mesh, session_listing_reconciliation: reconciliation};
-    identities = mesh.filter(session => session?.kind === "mesh")
-      .map(({id, name, created}) => ({id, name, created}));
-  } else if (next.management?.state === "observed") {
-    identities = [];
-    for (const session of next.mesh) {
-      if (!session || session.kind !== "mesh" || typeof session.id !== "string" || !session.id
-          || typeof session.name !== "string" || !session.name
-          || (session.created != null && (typeof session.created !== "number" || !Number.isFinite(session.created)))) return null;
-      identities.push({ id: session.id, name: session.name, created: session.created ?? null });
-    }
+    return {next, identities: mesh.filter(session => session?.kind === "mesh")
+      .map(({id, name, created}) => ({id, name, created}))};
   }
+  next = {...next, session_listing_reconciliation: reconciliation};
   return { next, identities };
 }
 
