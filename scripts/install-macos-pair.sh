@@ -79,7 +79,9 @@ mac_legacy_web_job_owned() {
   python=$(plist_value "$WEB_PLIST" ProgramArguments.0 2>/dev/null) || return 1
   server=$(plist_value "$WEB_PLIST" ProgramArguments.1 2>/dev/null) || return 1
   extra=$(plist_value "$WEB_PLIST" ProgramArguments.2 2>/dev/null) || extra_code=$?
-  [[ $extra_code == 1 && -z $extra && $python == /* && $server == "$HERE/server.py" ]]
+  # A loaded job may come from the checkout this installer is replacing. Rollback must recognize
+  # its original absolute server.py path, not require the incoming checkout's path.
+  [[ $extra_code == 1 && -z $extra && $python == /* && $server == /*/server.py ]]
 }
 
 # --pair status: the mode and each job's state; nothing is changed.
