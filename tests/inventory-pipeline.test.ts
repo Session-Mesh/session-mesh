@@ -243,6 +243,26 @@ describe('inventory pipeline', () => {
     context.inventoryPoller.stop();
   });
 
+  test('a legacy listing without management metadata is complete and closes an omitted pane', async () => {
+    const context = page(page => page.loadLocalInventory);
+    context.meshContext = Object.freeze({...context.meshContext, transport: {}});
+    let value: Record<string, unknown> = {...snapshot(40), management: undefined};
+    context.requestLocal = async () => ({status: 200, ok: true, json: async () => value});
+    await context.startInventory(context.meshContext);
+    const oldTarget = capture(context, 40);
+    assert.ok(oldTarget && context.paneTargets.valid(oldTarget));
+    let cleared = 0;
+    context.panes = [{id: 'arbitrary-pane-id', conn: {name: 'shell', created: 40}, clear: () => {cleared++;}, header: () => {}}];
+    value = {mesh: [], external: []};
+    await context.refresh();
+    assert.deepEqual(JSON.parse(JSON.stringify(context.lastListing.session_listing_reconciliation)), {
+      visible: [], ended: [{name: 'shell', created: 40}], leftScope: [], revoked: [],
+    });
+    assert.equal(context.paneTargets.valid(oldTarget), false, 'the complete legacy inventory retires its old identity');
+    assert.equal(cleared, 1, 'an omitted legacy incarnation closes its open pane');
+    context.inventoryPoller.stop();
+  });
+
   test('requests to open a pane wait until the saved panes are restored', async () => {
     const started = Date.now() / 1000;   // the server's clock is the page's here
     const opens = [{seq: 1, at: started - 5}, {seq: 2, at: started + 5}];   // made before and after the page started
