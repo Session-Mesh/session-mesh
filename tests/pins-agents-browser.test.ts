@@ -778,6 +778,33 @@ describe('pins of every History agent', {skip}, () => {
     await page.waitForFunction(() => pinnedSessions().every(p => p.scope === 'device'));
   });
 
+  test('a pin added while a rename is in flight receives the rename label', async () => {
+    const {page} = await board([{id: 'renamed-during-pin', type: 'codex', session_id: CODEX_ID, identity_source: 'codex_hook'}]);
+    let captured!: () => void, release!: () => void;
+    const requestReceived = new Promise<void>(resolve => { captured = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/organize', async route => {
+      captured();
+      await held;
+      await route.fulfill({json: {sessions: {'renamed-during-pin': {label: 'renamed while pinning'}}}});
+    });
+    try {
+      await page.locator('#list .loose .item[data-id="renamed-during-pin"] .name').dblclick();
+      await page.locator('#list input.rename').fill('renamed while pinning');
+      await page.locator('#list input.rename').press('Enter');
+      await requestReceived;
+      await page.evaluate(id => addPin('codex', id, 'old title', false, 'shared'), CODEX_ID);
+      await page.evaluate(() => pinQueue);
+      release();
+      await page.waitForFunction(() => pinnedSessions().some(p => p.scope === 'shared' && p.label === 'renamed while pinning'));
+      assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins,
+        [{agent: 'codex', id: CODEX_ID, label: 'renamed while pinning'}]);
+    } finally {
+      release();
+      await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: 'codex', id: CODEX_ID}});
+    }
+  });
+
   test('shared pins sync between two browser profiles while device-only pins stay local', async () => {
     const specs = [
       {id: 'shared', type: 'claude', session_id: UUID, identity_source: 'claude_hook'},

@@ -5779,7 +5779,6 @@ async function saveSessionLabel(id, created, value, session) {
   const current = find(id);
   if (current?.kind !== "mesh" || !rowAuthoritative(current) ||
       (Number.isFinite(created) && current.created !== created)) return false;
-  const savedPin = findPin(session?.agent?.type, session?.agent?.session_id);
   const generation = ++renameSerial;
   const context = meshContext, epoch = meshPageEpoch;
   const state = renameStates.get(id) || { confirmed: 0, inFlight: 0 };
@@ -5809,7 +5808,7 @@ async function saveSessionLabel(id, created, value, session) {
     const agent = session.agent?.type, sid = session.agent?.session_id;
     void queuePinAction(async () => {
       const pin = findPin(agent, sid);
-      if (!pin || pin.scope !== savedPin?.scope) return;
+      if (!pin) return;
       const renamed = {...pin, label: String(savedLabel || session.name || sid).slice(0, 256)};
       if (pin.scope === "device") { writeDevicePin(renamed); pinFeedback(); }
       else await requestPinsAndReconcile(sharedPinBody(renamed, "rename"));
