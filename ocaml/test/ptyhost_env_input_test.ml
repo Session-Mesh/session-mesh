@@ -234,10 +234,23 @@ let invalid_env_is_refused_whole () =
 
 let fd_count pid = Array.length (Sys.readdir (Printf.sprintf "/proc/%d/fd" pid))
 
+let settled_fd_count pid =
+  let count = ref (fd_count pid) in
+  let unchanged_since = ref (Unix.gettimeofday ()) in
+  ignore
+    (wait_until "descriptors stable" 2. (fun () ->
+         let current = fd_count pid in
+         if current <> !count then (
+           count := current;
+           unchanged_since := Unix.gettimeofday ());
+         Unix.gettimeofday () -. !unchanged_since >= 0.1));
+  !count
+
 let refused_env_leaks_no_descriptor () =
   if not (Sys.file_exists "/proc/self/fd") then Alcotest.skip ();
   with_host env_program (fun fixture started _ ->
-      let before = fd_count started.pid in
+      (* The startup probe has answered, but its socket closes asynchronously. *)
+      let before = settled_fd_count started.pid in
       for _ = 1 to 5 do
         let reply =
           request fixture.socket_path
@@ -249,11 +262,9 @@ let refused_env_leaks_no_descriptor () =
         if member "error" reply = `Null then Alcotest.fail "refused"
       done;
       (* The host closes each request's socket after replying, asynchronously. *)
-      (try
-         ignore
-           (wait_until "descriptors back" 2. (fun () ->
-                fd_count started.pid = before))
-       with Failure _ -> ());
+      ignore
+        (wait_until "descriptors back" 2. (fun () ->
+             fd_count started.pid = before));
       Alcotest.(check int) "descriptor count" before (fd_count started.pid))
 
 let meta_comes_back_in_list () =
