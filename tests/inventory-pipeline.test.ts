@@ -46,7 +46,7 @@ function page(inventory: (page: Page) => Loader): Page {
     paneInventoryIssue: 0, activityRanking: {}, clockOffset: 0, lastOpen: null, pageStartedAt: 0,
     renameReceipts: new Map(),
     restoringWorkspace: false,
-    managing: false, panes: [], location: {href: '/'},
+    managing: false, panes: [], active: null, location: {href: '/'},
     localMeshEffectsAllowed: () => context.meshContext !== null && !context.meshStopped,
     sessionRequestGate: {consider: () => calls.push('session-actions')},
     agentMailConsentGate: {consider: () => calls.push('agent-mail')},
@@ -248,12 +248,30 @@ describe('inventory pipeline', () => {
     context.inventoryPoller.stop();
   });
 
+  test('a legacy row without an incarnation cannot replace an ended pane', async () => {
+    const context = page(page => page.loadLocalInventory);
+    context.meshContext = Object.freeze({...context.meshContext, transport: {}});
+    let value: Record<string, unknown> = {...snapshot(40), management: undefined};
+    context.requestLocal = async () => ({status: 200, ok: true, json: async () => value});
+    await context.startInventory(context.meshContext);
+    let cleared = 0;
+    context.panes = [{id: 't1', conn: {name: 'shell', created: 40}, clear: () => {cleared++;}, header: () => {}}];
+    value = {...snapshot(40), management: undefined,
+      mesh: [{...snapshot(40).mesh[0], created: null}]};
+    await context.refresh();
+    assert.deepEqual(JSON.parse(JSON.stringify(context.lastListing.session_listing_reconciliation.ended)),
+      [{name: 'shell', created: 40}]);
+    assert.equal(cleared, 1, 'a row with no incarnation cannot keep the ended connection attached');
+    context.inventoryPoller.stop();
+  });
+
   test('a metadata-free local pending skeleton does not retire identities', async () => {
     const context = page(page => page.loadLocalInventory);
     let value = {...snapshot(45), management: {state: 'pending'}};
     context.requestLocal = async () => ({status: 200, ok: true, json: async () => value});
     let cleared = 0;
-    context.panes = [{id: 't1', conn: {name: 'shell', created: 44}, clear: () => {cleared++;}, header: () => {}}];
+    context.panes = [{id: 't1', conn: {name: 'shell', created: 44}, clear: () => {cleared++;},
+      attach: () => {}, header: () => {}}];
     await context.startInventory(context.meshContext);
     assert.equal(context.inventoryLoaded, true, 'the skeleton remains available for presentation');
     assert.equal(context.paneTargets.identity('t1'), null, 'pending rows grant no pane identity');
