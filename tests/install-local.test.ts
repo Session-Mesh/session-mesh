@@ -850,10 +850,15 @@ exit 0`;
   test('a failed source switch restores the release symlink before restarting its standalone unit', () => {
     const curl = `[[ $* == *--unix-socket* ]] && exit 7
 if [[ $* == *127.0.0.1* ]]; then
-  [[ -L $HOME/.local/share/session-mesh/current ]] && exit 0 || exit 7
+  [[ -L $HOME/.local/share/session-mesh/current && -f $HOME/.fixture-old-started ]] && exit 0 || exit 7
 fi
 exit 0`;
-    const fx = fixture('checkout', {...FAKES, curl});
+    const systemctl = `if [[ $1 == --user && $2 == start && $3 == session-mesh.service ]]; then
+  [[ -L $HOME/.local/share/session-mesh/current ]] || { echo 'old service started before current was restored' >&2; exit 1; }
+  : > "$HOME/.fixture-old-started"
+fi
+${FAKES.systemctl}`;
+    const fx = fixture('checkout', {...FAKES, curl, systemctl});
     const units = path.join(fx.home, '.config/systemd/user');
     const service = path.join(units, 'session-mesh.service');
     const share = path.join(fx.home, '.local/share/session-mesh');
@@ -876,6 +881,7 @@ exit 0`;
     assert.equal(fs.readlinkSync(current), 'releases/v1.0.0');
     assert.equal(fs.readFileSync(service, 'utf8'), original);
     assert.ok(!fs.existsSync(path.join(units, 'session-mesh-web.service')));
+    assert.ok(fs.existsSync(path.join(fx.home, '.fixture-old-started')), 'the old service started after current was restored');
     assert.match(failed.calls, /systemctl --user start session-mesh.service/);
   });
 
