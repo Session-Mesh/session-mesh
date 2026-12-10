@@ -44,12 +44,12 @@ function pair(fx: Fx, action: string, env: Record<string, string> = {}) {
   return install(fx, ['--pair', action], env);
 }
 
-function legacyBackendPlist(fx: Fx, server: string, python = path.join(fx.fakes, 'python3'), extraEnv = ''): void {
-  const front = plist(fx, FRONT);
+function legacyBackendPlist(fx: Pick<Fx, 'home' | 'fakes'>, server: string, python = path.join(fx.fakes, 'python3'), extraEnv = ''): void {
+  const front = readJob(path.join(fx.home, 'Library/LaunchAgents', `${FRONT}.plist`));
   const env = front.EnvironmentVariables;
   const port = env.MESH_PORT;
   const log = path.join(fx.home, 'Library/Logs/session-mesh/backend.log');
-  fs.writeFileSync(plistFile(fx, BACKEND), `<?xml version="1.0" encoding="UTF-8"?>
+  fs.writeFileSync(path.join(fx.home, 'Library/LaunchAgents', `${BACKEND}.plist`), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${BACKEND}</string>
@@ -73,9 +73,63 @@ ${extraEnv}
 </dict></plist>
 `);
 }
+function historicalSourcePair(fx: Fx): {front: string; backend: string} {
+  const oldRoot = path.join(fx.root, 'previous-checkout');
+  const oldPython = path.join(fx.root, 'previous-venv/bin/python');
+  fs.mkdirSync(path.join(oldRoot, 'static'), {recursive: true});
+  fs.writeFileSync(path.join(oldRoot, 'server.py'), '');
+  fs.mkdirSync(path.dirname(oldPython), {recursive: true});
+  writeExecutable(oldPython, 'exit 97');
+  const frontPath = plistFile(fx, FRONT);
+  const front = fs.readFileSync(frontPath, 'utf8')
+    .replace(`${fx.checkout}/static`, `${oldRoot}/static`);
+  fs.writeFileSync(frontPath, front);
+  const opam = plist(fx, FRONT).EnvironmentVariables.MESH_OPAM_SWITCH;
+  const opamEntry = opam ? `<key>MESH_OPAM_SWITCH</key><string>${opam}</string>` : '';
+  legacyBackendPlist(fx, path.join(oldRoot, 'server.py'), oldPython, opamEntry);
+  return {front, backend: fs.readFileSync(plistFile(fx, BACKEND), 'utf8')};
+}
+function addExtraJobKey(file: string): void {
+  const before = fs.readFileSync(file, 'utf8');
+  const after = before.replace(/\n<\/dict>\s*<\/plist>/, '\n<key>StartInterval</key><integer>1</integer>\n</dict></plist>');
+  assert.notEqual(after, before);
+  fs.writeFileSync(file, after);
+}
 const present = (fx: Fx, label: string) => fs.existsSync(plistFile(fx, label));
 
 describe('install.sh --pair (macOS): mesh-web alone', () => {
+  test('a complete old source pair from another checkout and venv migrates without Python', () => {
+    const fx = installed();
+    historicalSourcePair(fx);
+    const done = install(fx);
+    assert.equal(done.status, 0, done.output);
+    assert.ok(!present(fx, BACKEND) && loaded(fx, GUI, FRONT));
+    assert.equal(plist(fx, FRONT).ProgramArguments[1], path.join(fx.checkout, 'static'));
+    assert.match(done.stdout, /removed io\.session-mesh\.backend/);
+  });
+
+  for (const [label, change] of [
+    ['extra backend key', (fx: Fx) => addExtraJobKey(plistFile(fx, BACKEND))],
+    ['extra front key', (fx: Fx) => addExtraJobKey(plistFile(fx, FRONT))],
+    ['symlinked front', (fx: Fx) => {
+      const frontPath = plistFile(fx, FRONT);
+      const target = `${frontPath}.target`;
+      fs.renameSync(frontPath, target);
+      fs.symlinkSync(target, frontPath);
+    }],
+  ] as const) {
+    test(`a historical source pair with ${label} is refused before jobs change`, () => {
+      const fx = installed();
+      historicalSourcePair(fx);
+      change(fx);
+      const done = install(fx);
+      assert.equal(done.status, 1, done.output);
+      assert.match(done.stderr, /not the legacy backend job this installer writes/);
+      assert.deepEqual(jobs(done.calls), []);
+      assert.ok(present(fx, BACKEND) && loaded(fx, GUI, FRONT));
+    });
+  }
+
   test('a port with leading zeroes is refused before starting a pair', () => {
     const fx = fixture({fakes: {...FAKES, curl: CURL}});
     writeExecutable(path.join(fx.switchBin, 'mesh-web'), 'exit 97');
@@ -647,6 +701,40 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.equal(fs.readFileSync(front).toString('hex'), before.toString('hex'));
     assert.ok(failed.calls.includes('127.0.0.1:7690'), 'rollback probes the restored source front port');
     assert.ok(loaded(fx, GUI, FRONT));
+    assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
+  });
+
+  test('a failed first release install restores an old source pair from another checkout and venv', () => {
+    const fx = releaseFixture({...FAKES, curl: RELEASE_FRONT_DOWN_CURL, 'mesh-ptyhost': 'exit 97'});
+    writeExecutable(path.join(fx.fakes, 'mesh-web'), 'exit 97');
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    const source = run(fx, path.join(SOURCE, 'install.sh'), ['--pair', 'enable', '--ptyhost', path.join(fx.fakes, 'mesh-ptyhost')]);
+    assert.equal(source.status, 0, source.output);
+    const frontPath = path.join(fx.home, 'Library/LaunchAgents', `${FRONT}.plist`);
+    const backendPath = path.join(fx.home, 'Library/LaunchAgents', `${BACKEND}.plist`);
+    const oldRoot = path.join(fx.root, 'previous-checkout');
+    const oldPython = path.join(fx.root, 'previous-venv/bin/python');
+    fs.mkdirSync(path.join(oldRoot, 'static'), {recursive: true});
+    fs.writeFileSync(path.join(oldRoot, 'server.py'), '');
+    fs.mkdirSync(path.dirname(oldPython), {recursive: true});
+    writeExecutable(oldPython, 'exit 97');
+    fs.writeFileSync(frontPath, fs.readFileSync(frontPath, 'utf8')
+      .replace(`${SOURCE}/static`, `${oldRoot}/static`));
+    const opam = readJob(frontPath).EnvironmentVariables.MESH_OPAM_SWITCH;
+    legacyBackendPlist(fx, path.join(oldRoot, 'server.py'), oldPython,
+      opam ? `<key>MESH_OPAM_SWITCH</key><string>${opam}</string>` : '');
+    const frontBefore = fs.readFileSync(frontPath);
+    const backendBefore = fs.readFileSync(backendPath);
+    const backendLoaded = path.join(fx.state, `${GUI}/${BACKEND}`.replaceAll('/', '_'));
+    fs.writeFileSync(backendLoaded, '');
+
+    publish(fx, 'v1.0.0');
+    const failed = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_TAG: 'v1.0.0'});
+    assert.equal(failed.status, 1, failed.output);
+    assert.match(failed.stderr, /the installation it replaced .*front\.plist as it was/);
+    assert.equal(fs.readFileSync(frontPath).toString('hex'), frontBefore.toString('hex'));
+    assert.equal(fs.readFileSync(backendPath).toString('hex'), backendBefore.toString('hex'));
+    assert.ok(loaded(fx, GUI, FRONT) && loaded(fx, GUI, BACKEND));
     assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
   });
 
