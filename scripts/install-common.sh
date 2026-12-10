@@ -99,10 +99,8 @@ no_go_back() {
   if [[ -n $PAIR_NOT_KEPT ]]; then refuse "$PAIR_NOT_KEPT"; fi
   refuse "the web server did not answer on 127.0.0.1:$PORT, and no earlier release can be restored"
 }
-# NO_PYTHON=1: this bundle has no Python server. Agent-form installs run mesh-web in pair mode;
-# a macOS daemon-form install can run mesh-web in its standalone web job. On Linux, the disabled
-# standalone service retains its installer-owned server.py command for mode and rollback checks.
-NO_PYTHON=0
+# The current source and bundle installs use native mesh-web and have no Python server.
+NO_PYTHON=1
 no_python_refusal() {
   refuse "$1: ${RUN_ROOT:-this installation} has no Python server (standalone mode), only mesh-web (pair mode). Run pair mode (${INSTALL_COMMAND_HINT:-./install.sh} --pair enable), or go back to a release that has one (--rollback); nothing was changed"
 }
@@ -170,23 +168,17 @@ pair_check_release() {
 # 0 once no process holds the lock of the session-request store in configuration directory $1
 # (MESH_CONF_DIR when the installer's environment sets it, as a service manager environment that
 # sets it gives it to the services; else the default, ~/.config/session-mesh).
-# server.py and mesh-web take a non-blocking flock on it while they own the store; the probe takes
+# mesh-web takes a non-blocking flock on it while it owns the store; the probe takes
 # and drops the same flock: with flock(1) (util-linux) when it is there, else with perl (macOS has
 # it, not flock(1)), else with a Python. A lock file that does not exist is free, and the probe never
 # creates it. Waits up to 15 s (a stopping mesh-web may take 10 s).
 lock_probe() {
-  local python=${PYTHON:-}
   if [[ ! -L $1 ]] && command -v flock >/dev/null; then
     flock -n -x "$1" true 2>/dev/null
   elif command -v perl >/dev/null; then
     perl -e 'use Fcntl qw(:flock O_RDONLY O_NOFOLLOW); sysopen(my $f, $ARGV[0], O_RDONLY | O_NOFOLLOW) or exit 1; flock($f, LOCK_EX | LOCK_NB) or exit 1' "$1" 2>/dev/null
   else
-    if [[ -z $python ]]; then
-      if [[ -x $CURRENT/bin/mesh-python ]]; then python=$CURRENT/bin/mesh-python; else python=$(command -v python3 || true); fi
-    fi
-    [[ -n $python ]] && "$python" -c 'import fcntl, os, sys
-fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$1" 2>/dev/null
+    return 1
   fi
 }
 store_lock_free() {

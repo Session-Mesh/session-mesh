@@ -200,8 +200,8 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
 
   test('a first install without a usable mesh-web is refused without Python fallback', () => {
     const missing = fixture({fakes: {...FAKES, curl: CURL}});
-    fs.rmSync(path.join(missing.switchBin, 'mesh-web'));
-    fs.rmSync(path.join(missing.fakes, 'mesh-web'));
+    fs.rmSync(path.join(missing.switchBin, 'mesh-web'), {force: true});
+    fs.rmSync(path.join(missing.fakes, 'mesh-web'), {force: true});
     const first = install(missing, [], {PATH: missing.fakes});
     assert.equal(first.status, 1, first.output);
     assert.match(first.stderr, /pair mode needs mesh-web.*nothing was changed/);
@@ -338,8 +338,8 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
 
   test('a first install without mesh-web is refused before any change', () => {
     const fx = fixture({fakes: {...FAKES, curl: CURL}});
-    fs.rmSync(path.join(fx.switchBin, 'mesh-web'));
-    fs.rmSync(path.join(fx.fakes, 'mesh-web'));
+    fs.rmSync(path.join(fx.switchBin, 'mesh-web'), {force: true});
+    fs.rmSync(path.join(fx.fakes, 'mesh-web'), {force: true});
     const done = install(fx, [], {PATH: fx.fakes});
     assert.equal(done.status, 1, done.output);
     assert.match(done.stderr, /pair mode needs mesh-web.*nothing was changed/);

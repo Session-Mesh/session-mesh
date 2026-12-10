@@ -6,8 +6,8 @@
 # defined the shared functions (scripts/install-common.sh) and the release ones
 # (scripts/install-release.sh); never run on its own. HERE holds the code the units are
 # rendered from; APP_ROOT is the directory they run it from (current/app for a release install);
-# RUN_ROOT, for a release or bundle install, is the bundle whose Python, wrappers and native
-# programs they run (current/ for a release install).
+# RUN_ROOT, for a release or bundle install, is the bundle whose wrappers and native programs they
+# run (current/ for a release install).
 
 UNIT="session-mesh.service"
 PTY_UNIT="session-mesh-pty.service"
@@ -235,56 +235,12 @@ if ((CREATE_PTY || REWRITE_PTY)); then
   [[ -n $MESH_RELEASE_TAG ]] || find_native_host
 fi
 
-dependency_help() {
-  printf '%s\n' "Install the missing packages, for example:" \
-    "  Debian, Ubuntu: sudo apt install python3 python3-aiohttp curl   (optional: python3-cryptography)" \
-    "  Fedora:         sudo dnf install python3 python3-aiohttp curl   (optional: python3-cryptography)" \
-    "  Arch:           sudo pacman -S python python-aiohttp curl       (optional: python-cryptography)" \
-    "  Or a venv:      python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" \
-    "                  then run: MESH_PYTHON=\"\$PWD/.venv/bin/python\" ./install.sh"
-}
-
-# A release or bundle install runs the bundle's own programs: nothing is asked of this machine's
-# Python. A bundle without bin/mesh-python has no Python server (NO_PYTHON): mesh-web alone (pair
-# mode). The units name the interpreter through RUN_ROOT (current/ for a release).
-check_bundle_python() {
-  PYTHON=$RUN_ROOT/bin/mesh-python
-  systemd_safe_path "$PYTHON" || unsupported_path interpreter
-  command -v curl >/dev/null || refuse "missing: curl (the installer checks the web server with it)"
-  if [[ ! -e $BUNDLE_DIR/bin/mesh-python ]]; then
-    NO_PYTHON=1
-    echo "ok: no Python needed (mesh-web)"
-    return 0
-  fi
-  "$BUNDLE_DIR/bin/mesh-python" -c 'import aiohttp, cryptography' \
-    || refuse "the bundled Python of $BUNDLE_DIR cannot import its dependencies: extract the bundle again"
-  echo "ok: bundled Python ($PYTHON)"
-}
-
-check_python() {
-  local python_version missing=()
+check_web_dependencies() {
   step "Dependencies"
-  if [[ -n $RUN_ROOT ]]; then check_bundle_python; return 0; fi
-  # The interpreter checked here is the one the units run.
-  PYTHON=${MESH_PYTHON:-$(command -v python3 || true)}
-  if [[ -z $PYTHON ]]; then missing+=(python3)
-  elif [[ $PYTHON != /* || $PYTHON =~ [[:cntrl:]] || ! -f $PYTHON || ! -x $PYTHON ]]; then
-    refuse "the interpreter must be an absolute path to an executable file (MESH_PYTHON or python3 on PATH)"
-  elif ! systemd_safe_path "$PYTHON"; then unsupported_path interpreter
-  # A version that cannot be read falls through to the aiohttp check, which then fails.
-  elif python_version=$("$PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null) \
-       && [[ $python_version =~ ^([0-9]{1,3})\.([0-9]{1,3})$ ]] \
-       && ((10#${BASH_REMATCH[1]} < 3 || (10#${BASH_REMATCH[1]} == 3 && 10#${BASH_REMATCH[2]} < 10))); then
-    refuse "session-mesh needs Python 3.10 or newer; $PYTHON is Python $python_version (set MESH_PYTHON to a newer interpreter)"
-  elif ! "$PYTHON" -c 'import aiohttp'; then missing+=(aiohttp)
-  fi
-  command -v curl >/dev/null || missing+=(curl)
-  if ((${#missing[@]})); then echo "missing: ${missing[*]}"; dependency_help; exit 1; fi
-  "$PYTHON" -c 'import cryptography' 2>/dev/null \
-    || echo "optional: the Python cryptography package enables push notifications"
-  echo "ok: $PYTHON"
+  command -v curl >/dev/null || refuse "missing: curl (the installer checks the web server with it)"
+  echo "ok: curl (mesh-web is native)"
 }
-check_python
+check_web_dependencies
 
 if ((TAILSCALE)); then
   step "Tailscale publication check (before any change)"
@@ -354,9 +310,9 @@ step "systemd user service"
 mkdir -p "$UNIT_DIR"
 WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT" 2>/dev/null || true)
 WEB_UNIT_ENABLED_BEFORE=$(systemctl --user is-enabled "$UNIT" 2>/dev/null || true)
-# units are rendered from templates so the code can live anywhere
-rm -f "$UNIT_DIR/$UNIT"
-render_unit "$HERE/systemd/$UNIT.in" > "$UNIT_DIR/$UNIT"
+# Keep only the prior standalone unit as rollback state. Current installs have no Python server
+# and must never write a new session-mesh.service that starts server.py.
+rm -f -- "$UNIT_DIR/$UNIT"
 pair_write_units
 if ((REWRITE_PTY)); then PTY_UNIT_BEFORE=$(cat "$UNIT_DIR/$PTY_UNIT" 2>/dev/null || true); fi
 if ((CREATE_PTY || REWRITE_PTY)); then
