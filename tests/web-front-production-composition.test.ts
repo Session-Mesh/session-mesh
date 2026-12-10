@@ -326,6 +326,7 @@ test('the production composition owns the store, its routes and the approved req
   } finally {
     await side.stopServer().catch(() => undefined);
     await side.stopHost();
+    await side.endSessions();
     removeScratch(where.scratch);
     fs.rmSync(bin, {recursive: true, force: true});
   }
