@@ -36,13 +36,14 @@ async function actions(p: Page) {
   await p.locator('#mobile-actions-sheet').waitFor({state: 'visible'});
 }
 type Point = {x: number; y: number; id?: number};
-async function touchSequence(p: Page, points: Point[][], options: {cancel?: boolean; delay?: number; beforeEnd?: () => Promise<void>} = {}) {
+async function touchSequence(p: Page, points: Point[][], options: {cancel?: boolean; delay?: number; stepDelay?: number; beforeEnd?: () => Promise<void>} = {}) {
   const cdp = await p.context().newCDPSession(p);
   try {
     await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: points[0]});
     if (options.delay) await p.waitForTimeout(options.delay);
     for (const touchPoints of points.slice(1)) {
       await cdp.send('Input.dispatchTouchEvent', {type: touchPoints.length > 1 ? 'touchStart' : 'touchMove', touchPoints});
+      if (options.stepDelay) await p.waitForTimeout(options.stepDelay);
     }
     await options.beforeEnd?.();
     await cdp.send('Input.dispatchTouchEvent', {type: options.cancel ? 'touchCancel' : 'touchEnd', touchPoints: []});
@@ -65,6 +66,24 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     assert.ok(await focusedVisible(p));
     assert.equal(await p.evaluate(() => active.id), 'swipe-a');
     assert.deepEqual(await p.evaluate(() => (window as any).__sent), []);
+    await p.evaluate(() => new Promise<void>(resolve => active.term.write(Array.from({length: 150}, (_, i) => 'selectable row ' + i + '\r\n').join(''), resolve)));
+    const viewport = p.locator('.pane.active .xterm-viewport');
+    await p.evaluate(() => active.term.scrollToBottom());
+    await p.waitForFunction(() => {
+      const el = active.termEl.querySelector('.xterm-viewport');
+      return el.scrollHeight > el.clientHeight && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+    });
+    const scrollBefore = await viewport.evaluate(el => el.scrollTop);
+    let scrollAtRelease = 0;
+    await touchSequence(p, [[{x:20,y:300}],[{x:32,y:312}],[{x:105,y:300}]], {stepDelay: 30, beforeEnd: async () => {
+      assert.equal(await drawer(p), false, 'edge navigation commits on release');
+      scrollAtRelease = await viewport.evaluate(el => el.scrollTop);
+    }});
+    assert.ok(scrollAtRelease < scrollBefore, JSON.stringify({scrollBefore, scrollAtRelease}));
+    assert.equal(await drawer(p), true, 'small vertical movement does not cancel edge navigation');
+    await p.waitForTimeout(250);
+    assert.equal(await viewport.evaluate(el => el.scrollTop), scrollAtRelease,
+      'opening Sessions does not continue terminal scroll momentum');
   },
   'AC-2': async p => {
     const invalid: [Point[][], {cancel?: boolean; delay?: number}][] = [
