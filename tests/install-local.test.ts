@@ -828,6 +828,25 @@ exit 0`;
     assert.doesNotMatch(run.calls, changes);
   });
 
+  test('refuses a release-owned standalone unit before mutation when its rollback script is missing', () => {
+    const fx = fixture();
+    const units = path.join(fx.home, '.config/systemd/user');
+    const service = path.join(units, 'session-mesh.service');
+    const current = path.join(fx.home, '.local/share/session-mesh/current');
+    const server = path.join(current, 'app/server.py');
+    const python = path.join(fx.root, 'python');
+    fs.mkdirSync(units, {recursive: true});
+    fs.mkdirSync(path.dirname(server), {recursive: true});
+    fs.writeFileSync(python, '#!/bin/sh\nexit 0\n', {mode: 0o700});
+    const original = `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:\"${python}\" \"${server}\"\nEnvironment=\"MESH_PORT=7690\"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`;
+    fs.writeFileSync(service, original);
+    const run = install(fx, ['--from-source']);
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /interpreter or server\.py is missing.*nothing was changed/);
+    assert.equal(fs.readFileSync(service, 'utf8'), original);
+    assert.doesNotMatch(run.calls, changes);
+  });
+
   test('a failed unit backup leaves an existing web.env and config directories intact', () => {
     const {fx, service, dropin, webEnv} = legacyDropinFixture();
     fs.mkdirSync(path.dirname(webEnv), {recursive: true});

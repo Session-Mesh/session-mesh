@@ -34,7 +34,7 @@ dropin_systemd_unquote() {
 
 legacy_python_web_unit() {
   local exec python server encoded_python encoded_server line mesh_port='' normalized='' expected expected_old switch_line=''
-  [[ ( $WEB_KIND == user || $WEB_KIND == legacy ) && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] || return 1
+  [[ ( $WEB_KIND == user || $WEB_KIND == legacy || $WEB_KIND == ours ) && -f $UNIT_DIR/$UNIT && ! -L $UNIT_DIR/$UNIT ]] || return 1
   if ! exec=$(single_exec "$UNIT_DIR/$UNIT"); then
     while IFS= read -r line || [[ -n $line ]]; do
       [[ $line =~ ^[[:space:]]*ExecStart[[:space:]]*=.*server\.py ]] \
