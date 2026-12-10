@@ -435,7 +435,7 @@ release](#moving-a-source-install-to-a-release)).
 
 ## Source installs
 
-A source install runs a git checkout in place: the web unit runs `<checkout>/server.py`, and the
+A source install runs a git checkout in place: its native `mesh-web` serves the web interface, and the
 native programs come from `--ptyhost`, from `PATH` or from your opam switch
 ([Native PTY host](install.md#native-pty-host)). It is the developer path; `--upgrade`, `--rollback`,
 `--restart-pty` and `--assets-dir` belong to release installs and are refused there.
@@ -542,41 +542,28 @@ release's web server, never the PTY host.
 In *pair mode*, `mesh-web`, the OCaml web server, listens on the web port and answers every route
 itself: no Python server runs. It is the only owner of the session-request store and of the state
 the session list serves ([ocaml/README.md](../ocaml/README.md#mesh-web-front-server)). The installed
-services are `mesh-web` and the native PTY host. In *standalone mode*, `server.py` alone is the web
-server; it stays available, as a rollback, until `server.py` is removed.
+services are `mesh-web` and the native PTY host. Standalone mode belongs to older installations
+that still have `server.py`; current installers cannot create it.
 
 Earlier installers also ran `server.py` behind `mesh-web` in pair mode
 (`session-mesh-backend.service`, `io.session-mesh.backend`). Every run of the installer that leaves
 the pair installed (a rerun, `--upgrade`, `--pair enable`) stops, disables and removes that backend
 and says `removed session-mesh-backend.service` (`io.session-mesh.backend` on macOS). A rollback to a
-release that still needs that backend is refused while pair mode is active; run `--pair disable`
-first, then rerun `--rollback`.
+release that still needs that backend is refused while pair mode is active.
 
 Every run of the installer without `--pair` that installs (a first install, a rerun, and
 `--upgrade`, whose second stage is the new release's installer) runs pair mode. A standalone
 install is migrated: the pair's units take the port, the configuration directory and the data of
 `session-mesh.service` (on macOS, of `io.session-mesh.web`), so the master token and the
 cookie generation stay as they are and browsers that are signed in stay signed in. The installer
-says `moved from standalone mode to pair mode` when it does so. It installs or keeps standalone
-mode instead, with a warning that names the reason, when pair mode cannot run there: no
-`mesh-web`, a drop-in of `session-mesh.service` that sets the web server's command or
-environment (on a source install; a release install refuses such a drop-in before any change, as
-it always did), boot-time daemons on macOS (`--at-boot`), or a pair that does not answer (the
-standalone server is then started again; when it does not answer either, the installer goes back to
-the installation it replaced, and with none to go back to, a first install or a source rerun, the
-run is refused and the pair is not kept). `--rollback` and
-`--uninstall` keep the mode they find: after an upgrade that moved the install to the pair, a
-rollback to a release without `mesh-web`, or to a release that still requires the legacy backend,
-is refused until `--pair disable` has been run.
+says `moved from standalone mode to pair mode` when it does so. If the native server cannot start,
+the installer restores a previously running standalone service when it has one; a first install
+without one is refused. A source install with a conflicting drop-in is refused before migration.
+macOS boot-time daemons run `mesh-web` directly as the web job. `--rollback` keeps the installed
+mode and refuses a target that cannot run it.
 
-`--pair disable` runs `server.py` alone for that run only. It may be combined with the options
-of an install, and with `--upgrade` on a standalone install (`install.sh --upgrade --pair disable`
-upgrades and keeps `server.py` alone; in pair mode, switch with `--pair disable` first, then
-upgrade), not with `--rollback` or `--restart-pty`. From a release older than this one, the
-installed installer runs the first stage of `--upgrade` and refuses `--pair` with it: upgrade first
-(which moves the install to pair mode), then run `--pair disable`. The next run without `--pair`, an
-upgrade included, moves the install to pair mode again. Standalone mode, and with it
-`--pair disable`, goes away with `server.py`.
+`--pair disable` is refused by current installers because they contain no Python server. An older
+installer can still manage its own standalone service while that checkout or release is retained.
 
 `mesh-web` creates the master token (`token`, 0600, in a 0700 configuration directory) and
 `cookie-generation` when they do not exist, as `server.py` does, so neither needs to have been
@@ -586,14 +573,11 @@ created by `server.py` first.
 ~/.local/share/session-mesh/current/install.sh --pair enable    # release install
 ./install.sh --pair enable                                      # clone, or ./mesh pair enable in a bundle
 ~/.local/share/session-mesh/current/install.sh --pair status    # the mode, and each unit's state
-~/.local/share/session-mesh/current/install.sh --pair disable   # back to server.py alone
 ```
 
-**Going back to a Python server.** During the transition the previous arrangement stays one command
-away: `install.sh --pair disable` runs `server.py` alone (standalone mode, above), and
-`install.sh --rollback` goes back to the previous release in the mode it finds. If the previous
-release needs the legacy backend, switch to standalone mode with `--pair disable` before rolling
-back; otherwise the rollback is refused before changing `current`.
+**Going back to an older release.** `install.sh --rollback` checks whether the target supports the
+installed pair mode before changing `current`. It refuses targets that require the legacy Python
+backend; the current installer cannot switch to standalone mode to make that rollback possible.
 
 `--pair enable` needs `mesh-web`: a bundle's `bin/mesh-web` (which runs `libexec/mesh-web`), a
 release's `bin/mesh-web`, or for a clone `mesh-web` in the opam switch or on `PATH`. Without it, the
@@ -1116,17 +1100,12 @@ Prerequisites on macOS:
   (macOS 12) and `readlink -f` (macOS 12.3), and refuses an older system. A release needs macOS
   13.0 or later (its native programs are built for macOS 13), and its bundle macOS 13.5 or later
   (the bundled Node 24); on macOS 13.0 to 13.4 the release installer installs the native programs
-  and the code, run with your Python.
-- Python 3.10 or later with `aiohttp` 3.x for the web server, for example from a virtual
-  environment: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`, then pass
-  `MESH_PYTHON="$PWD/.venv/bin/python"` to the installer ([Python from a virtual
-  environment](install.md#python-from-a-virtual-environment)). The `/usr/bin/python3` of the
-  Command Line Tools is often older than 3.10 and has no `aiohttp`; the installer refuses it for the
-  server and prints the Homebrew and venv commands. The commands it links into `~/.local/bin`
-  (`mesh-open`, `mesh-attach`, `mesh-rename` and `mesh-logout-all`) are native programs, which the
-  bootstrap installs in the opam switch.
+  and the code, with `mesh-web` serving the web interface.
+- The web server and the commands linked into `~/.local/bin` (`mesh-open`, `mesh-attach`,
+  `mesh-rename` and `mesh-logout-all`) are native programs. The bootstrap installs them in the
+  opam switch; no Python runtime is required.
 - Xcode Command Line Tools (`xcode-select --install`) for the C compiler the OCaml build needs,
-  and [opam](https://opam.ocaml.org/), for example from Homebrew (`brew install python opam`). If
+  and [opam](https://opam.ocaml.org/), for example from Homebrew (`brew install opam`). If
   opam asks for system packages, install Homebrew `gmp` and `pkg-config`.
 - An opam switch with OCaml 5.3, created before the bootstrap:
   `opam switch create session-mesh ocaml-base-compiler.5.3.0`. The bootstrap needs network access
@@ -1134,13 +1113,13 @@ Prerequisites on macOS:
 
 ### Installing on macOS
 
-No release publishes a macOS bundle yet, so a release's `install.sh` refuses on a Mac and names
-the platforms it has. Build the native host into the switch, then run the installer of a clone
-with the same switch:
+A release publishes a macOS bundle for Apple silicon; an Intel Mac uses a source install. To build
+from a clone instead, install the native programs into an opam switch and run the installer with
+that switch:
 
 ```sh
 MESH_OPAM_SWITCH=session-mesh bash scripts/bootstrap.sh --install-only
-MESH_OPAM_SWITCH=session-mesh MESH_PYTHON="$PWD/.venv/bin/python" ./install.sh --from-source
+MESH_OPAM_SWITCH=session-mesh ./install.sh --from-source
 ```
 
 A source install takes the native host from `--ptyhost`, else `mesh-ptyhost` on `PATH`, else the
@@ -1149,7 +1128,7 @@ switch's `bin` directory. The installer writes two launchd jobs and loads them w
 | Job | Runs | Log |
 |---|---|---|
 | `io.session-mesh.pty` | the native PTY host, which owns the sessions | `~/Library/Logs/session-mesh/pty.log` |
-| `io.session-mesh.web` | the web server on `127.0.0.1:MESH_PORT` (default 7690) | `~/Library/Logs/session-mesh/web.log` |
+| `io.session-mesh.front` | `mesh-web` on `127.0.0.1:MESH_PORT` (default 7690) | `~/Library/Logs/session-mesh/front.log` |
 
 Without options they are **agents** in `~/Library/LaunchAgents/`, installed without `sudo`. Where
 they are loaded decides how long they live:
@@ -1229,7 +1208,7 @@ Agents in `user/<uid>` stop at a restart. To have the mesh start at boot with no
 `loginctl enable-linger` does on Linux, install the two jobs once as **boot-time daemons**:
 
 ```sh
-MESH_OPAM_SWITCH=session-mesh MESH_PYTHON="$PWD/.venv/bin/python" ./install.sh --at-boot
+MESH_OPAM_SWITCH=session-mesh ./install.sh --at-boot
 ```
 
 The installer prepares and checks everything first, then lists every command it will run with
@@ -2571,9 +2550,8 @@ mesh.
   the native programs, and installs only files whose SHA-256 (and, with `gh` logged in,
   attestation) matches, and a bundle only when its native programs match its manifest
   ([Installing a release](#installing-a-release)).
-- A source install, or a release installed from its native programs, runs mesh-web; the installer
-  still checks for Python 3.10 or newer with the dependencies of `requirements.txt`, which
-  standalone mode runs. An install from a bundle asks nothing of the machine's Python.
+- Source installs and releases installed from native programs or bundles run `mesh-web`. The
+  installer does not require Python; standalone mode belongs to older installations only.
 - Services that run another extracted bundle are left as they are unless `--switch-from-bundle`
   ([Moving from an extracted bundle](#moving-from-an-extracted-bundle)).
 - On Linux, a release install, a bundle install or a switch refuses while a drop-in of either unit
@@ -2603,8 +2581,7 @@ native programs of each platform with the code of the tagged commit. Releases ar
 [releases page](https://github.com/Session-Mesh/session-mesh/releases) of the repository. Check
 `install.sh` as shown below before you run it; once running, it installs the bundle of your
 platform when your system meets the bundle's floor (table below), otherwise the release's native
-programs and the code, using `mesh-web` in pair mode and your Python (`MESH_PYTHON`, else `python3`
-on `PATH`, 3.10 or later with `aiohttp`) only in standalone mode; it says why. It checks every file it downloads against the checksum stamped into
+programs and the code, using native `mesh-web` as the web server; it says why. It checks every file it downloads against the checksum stamped into
 it. On Linux it reads the glibc version with `getconf GNU_LIBC_VERSION`; where that fails (musl, as
 on Alpine) it installs the native programs, which are static. A Mac older than macOS 13.0 is
 refused, with the floors named: install from a clone there.
@@ -2759,10 +2736,9 @@ rename that directory to `releases/<tag>`.
   nothing; use a source install.
 
 In pair mode, Linux uses `mesh-web` alone in `session-mesh-web.service`; macOS launchd agents also
-run `mesh-web` alone. In standalone mode, Linux `session-mesh.service` and the macOS web launchd
-agent run `server.py` directly only for legacy releases that include it. macOS boot-time daemons
-also use that legacy server and do not support pair mode. Bundles have no Python server, so `--pair disable` is refused, and
-`--rollback` to a release that has one is the way back to standalone mode.
+run `mesh-web` alone. macOS boot-time daemons run `mesh-web` directly as the web job. Current
+installs have no Python server, so `--pair disable` is refused. A rollback to a release that needs
+the legacy pair backend is also refused while pair mode is active.
 The `current/bin/mesh-ptyhost` wrapper executes `current/libexec/mesh-ptyhost`.
 The links in `~/.local/bin` for `mesh-open`, `mesh-logout-all`, `mesh-attach` and `mesh-rename`
 point to native executables. The PTY wrapper sources the bundle's `env.sh`, which sets
@@ -2774,8 +2750,7 @@ archive `session-mesh-<tag>.tar.gz` and the fifteen programs `<program>-<platfor
 (`linux-x86_64`, `linux-aarch64` or `macos-arm64`), each checked against the stamp (and its
 attestation) before anything is unpacked, then laid out as `releases/<tag>/app` (the code) and
 `releases/<tag>/bin` (the programs). The default pair runs `current/bin/mesh-web` alone;
-standalone mode (`--pair disable`) runs `current/app/server.py` with this machine's Python
-(`MESH_PYTHON`, else `python3` on `PATH`, checked as for a source install). The PTY unit runs
+the PTY unit runs
 `current/bin/mesh-ptyhost`.
 The `~/.local/bin` links for `mesh-open` and `mesh-logout-all` point to the executables in
 `current/bin`. The release's `app/bin/work-read` and `app/bin/work-write` link to the programs
