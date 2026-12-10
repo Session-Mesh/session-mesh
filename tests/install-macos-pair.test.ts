@@ -497,7 +497,8 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
   });
 
   test('a failed release upgrade restores an earlier pair backend before restarting mesh-web', () => {
-    const fx = releaseFixture({...FAKES, curl: RELEASE_FRONT_DOWN_CURL});
+    const fx = releaseFixture({...FAKES, curl: RELEASE_FRONT_DOWN_CURL, 'mesh-ptyhost': 'exit 97'});
+    writeExecutable(path.join(fx.fakes, 'mesh-ptyhost'), 'exit 97');
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
     fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
     publish(fx, 'v1.0.0');
@@ -513,6 +514,26 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.equal(current(fx), 'releases/v1.0.0');
     assert.ok(present(fx, BACKEND), 'the earlier backend plist is restored after reverting the release');
     assert.deepEqual(jobs(failed.calls).slice(-2), [`launchctl bootstrap ${GUI} ${BACKEND}`, `launchctl bootstrap ${GUI} ${FRONT}`]);
+  });
+
+  test('a failed first release upgrade restores the source pair front plist byte for byte', () => {
+    const fx = releaseFixture({...FAKES, curl: RELEASE_FRONT_DOWN_CURL, 'mesh-ptyhost': 'exit 97'});
+    writeExecutable(path.join(fx.fakes, 'mesh-web'), 'exit 97');
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    const source = run(fx, path.join(SOURCE, 'install.sh'), ['--pair', 'enable', '--ptyhost', path.join(fx.fakes, 'mesh-ptyhost')]);
+    assert.equal(source.status, 0, source.output);
+    const front = path.join(fx.home, 'Library/LaunchAgents', `${FRONT}.plist`);
+    const before = fs.readFileSync(front);
+    assert.ok(loaded(fx, GUI, FRONT));
+
+    publish(fx, 'v1.0.0');
+    const failed = run(fx, downloaded(fx, 'v1.0.0'), [], {FAKE_BAD_TAG: 'v1.0.0'});
+    assert.equal(failed.status, 1, failed.output);
+    assert.match(failed.stderr, /the installation it replaced .*front\.plist as it was/);
+    assert.match(failed.stderr, /runs again/);
+    assert.equal(fs.readFileSync(front).toString('hex'), before.toString('hex'));
+    assert.ok(loaded(fx, GUI, FRONT));
+    assert.ok(!fs.existsSync(path.join(fx.share, 'current')));
   });
 
   test('a run in pair mode unloads and removes the backend agent an earlier pair left', () => {
