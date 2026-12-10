@@ -24,7 +24,7 @@ test('Chrome issue reader: explicit source reads, labels, safe bodies, paging, s
         const {page,sockets,input}=await fixture.sessionPage(width===390);
         const requests:Record<string,unknown>[]=[];let staleReply=false;
         try{
-          await page.setViewportSize({width,height:1000});await page.waitForTimeout(100);await page.evaluate('window.sessionViewport=active.term.buffer.active.viewportY');
+          await page.setViewportSize({width,height:1000});await fixture.waitForTermFit(page);await page.evaluate('window.sessionViewport=active.term.buffer.active.viewportY');
           await fixture.enter(page,width===390);
           for(const file of ['marked.min.js','purify.min.js'])await page.route(`**/viewlib/${file}`,route=>route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(root,'static/vendor',file))}));
           await page.route('**/__issues-test.js',route=>route.fulfill({contentType:'text/javascript',body:result.outputFiles[0]!.text}));

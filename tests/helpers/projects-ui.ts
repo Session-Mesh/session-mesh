@@ -114,10 +114,7 @@ export class ProjectsUiFixture {
       document.querySelector('#line-text').dispatchEvent(new Event('input',{bubbles:true}));
     })()`);
     // The draft changes the input height; its ResizeObserver refit must precede the scroll baseline.
-    await page.waitForFunction(`(() => {
-      const size = active.fitSize();
-      return size && active.term.rows === size.rows && active.term.cols === size.cols;
-    })()`);
+    await this.waitForTermFit(page);
     await page.evaluate(`(() => {
       window.sessionScrollStable = 0;
       active.noteUserScroll(false);
@@ -152,6 +149,13 @@ export class ProjectsUiFixture {
     else await page.locator('#btn-projects').click();
     await page.locator('#projects').waitFor({state:'visible'});
   }
+  /** Wait until xterm has applied the dimensions measured from its current layout. */
+  async waitForTermFit(page:Page) {
+    await page.waitForFunction(`(() => {
+      const size = active.fitSize();
+      return size && active.term.rows === size.rows && active.term.cols === size.cols;
+    })()`);
+  }
   async readableText(page:Page, selector:string) {
     const geometries=await page.locator(selector).evaluateAll(elements=>elements.map(element=>{
       const range=document.createRange();range.selectNodeContents(element);
@@ -174,6 +178,7 @@ export class ProjectsUiFixture {
       && active.conn.terminal.isOpen()`),true);
     assert.equal(await page.locator('#line-text').inputValue(),'pending draft');
     if(sameViewport) {
+      await this.waitForTermFit(page);
       const viewport = await page.evaluate(`(() => {
         const element = active.termEl.querySelector('.xterm-viewport');
         return {actual: active.term.buffer.active.viewportY, expected: window.sessionViewport,
