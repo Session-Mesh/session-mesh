@@ -344,13 +344,52 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
   test('the program sees the automatic redraw as two real size changes', scenario(async () => {
     const {page, name} = await terminal();
     await watchWinch(page);
-    const [rows, cols] = await size(page);
+    // Let the first attach's redraw reach the program before taking the baseline. Its output is
+    // replayed after reload, so count those lines and assert only the next attach's signals.
+    await page.waitForTimeout(600);
+    const previous = await winches(page, 0);
+    let release!: () => void;
+    let intercepted!: () => void;
+    const released = new Promise<void>(resolve => { release = resolve; });
+    const socketIntercepted = new Promise<void>(resolve => { intercepted = resolve; });
+    // Hold the new socket until the reloaded pane has finished fitting. A reload can briefly fit
+    // the terminal at a different height; the automatic redraw must use the settled geometry.
+    await page.context().routeWebSocket(new RegExp(`/ws/${name}\\?`), ws => {
+      intercepted();
+      void released.then(() => {
+        const upstream = ws.connectToServer();
+        upstream.onMessage(message => ws.send(message));
+        ws.onMessage(message => upstream.send(message));
+      });
+    });
     await page.reload();
     await page.waitForFunction(name => data?.mesh?.some((s: {id: string}) => s.id === name), name, {timeout: 10000});
     await page.click(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`);
-    assert.deepEqual(await winches(page, 2), [`W:${rows - 1} ${cols}`, `W:${rows} ${cols}`]);
+    let rows: number, cols: number;
+    try {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([socketIntercepted, new Promise<never>((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error('the reloaded terminal socket did not open')), 10000);
+        })]);
+      } finally { if (timeout) clearTimeout(timeout); }
+      await page.waitForFunction(() => active?.term?.rows > 0, undefined, {timeout: 10000});
+      [rows, cols] = await size(page);
+      let stable = 0;
+      for (let i = 0; i < 40 && stable < 300; i++) {
+        await page.waitForTimeout(50);
+        const current = await size(page);
+        if (current[0] === rows && current[1] === cols) stable += 50;
+        else { [rows, cols] = current; stable = 0; }
+      }
+      assert.ok(stable >= 300, 'the reloaded terminal geometry did not settle');
+    } finally { release(); }
+    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1,
+      undefined, {timeout: 10000});
+    const observed = await winches(page, previous.length + 2);
+    assert.deepEqual(observed.slice(previous.length), [`W:${rows - 1} ${cols}`, `W:${rows} ${cols}`]);
     await page.waitForTimeout(600);
-    assert.equal((await winches(page, 3, 0.1)).length, 2);   // once, not in a loop
+    assert.equal((await winches(page, 0)).length, previous.length + 2);   // once, not in a loop
   }));
 
   test('the redraw button still works after the automatic one', scenario(async () => {
