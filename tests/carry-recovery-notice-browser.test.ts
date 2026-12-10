@@ -17,7 +17,6 @@ test('the owner sees the translated recovery warning on desktop and phone', {ski
       const context = await browser.newContext({locale: 'fr', viewport: {width, height: 850}, serviceWorkers: 'block'});
       try {
         const page = await context.newPage();
-        page.on('dialog', dialog => { void dialog.accept(); });
         await context.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: 'a'.repeat(32)}}));
         await context.route('**/api/session-actions/*/decision', route => route.fulfill({json: {request: {
           state: 'completed', result: {notice: 'An older target copy was retained for recovery. It may receive late writes; review it before cleanup.'}
@@ -28,6 +27,8 @@ test('the owner sees the translated recovery warning on desktop and phone', {ski
         await page.waitForFunction(() => MeshI18n.serverMessage('An older target copy was retained for recovery. It may receive late writes; review it before cleanup.').startsWith('Une ancienne'));
         await page.evaluate(id => sessionRequestGate.consider([{id, action: 'switch_account', state: 'pending',
           source: {id: 'example'}, account: 'work', from_account: 'default', preset: 'codex', model: null}]), `mock-${width}`);
+        await page.locator('#dlg-session-request[open]').waitFor();
+        await page.locator('#dlg-session-request button[value="yes"]').click();
         const flash = page.locator('#flash');
         await flash.waitFor({state: 'visible'});
         assert.match(await flash.innerText(), /ancienne copie.*conservée/i);
