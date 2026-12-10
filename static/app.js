@@ -8221,6 +8221,11 @@ function setProjects(on) {
   if (on && flowing) setFlow(false);
   if (on && !projecting && document.activeElement instanceof HTMLElement && document.activeElement.closest("#panes,#keys,#line")) projectsReturnFocus = document.activeElement;
   const leavingProjects = projecting && !on;
+  if (on && !projecting) {
+    // Projects hides the terminal panes; keep each reader's history position
+    // across the refit when Sessions becomes visible again.
+    for (const pane of panes) pane.preserveReaderViewport();
+  }
   projecting = on;
   if (on) active?.clearSessionInfo();
   store.set("primaryView", on ? "projects" : "sessions");
@@ -8247,7 +8252,10 @@ function setProjects(on) {
       sessionMarker?.refresh();
       tickSessionMarker();
     }
-    for (const pane of panes) pane.refit();
+    for (const pane of panes) {
+      pane.refit();
+      if (leavingProjects) pane.restoreReaderViewport();
+    }
     if (projectsReturnFocus instanceof HTMLElement && projectsReturnFocus.isConnected && !projectsReturnFocus.closest("#projects,#side")) projectsReturnFocus.focus({ preventScroll: true });
     else active?.focus();
   }
