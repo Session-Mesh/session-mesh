@@ -85,7 +85,7 @@ legacy_python_web_unit() {
     || dropin_refuse "$UNIT has a custom base-unit shape; adapt it to a known installer unit before migrating"
   # unit_kind labels any unit with drop-ins as user. This validated command is the exact
   # standalone rollback target, so retain its kind for failed-start recovery.
-  WEB_KIND=legacy
+  [[ $WEB_KIND == ours ]] || WEB_KIND=legacy
 }
 
 dropin_refuse() { refuse "$1; nothing was changed"; }
@@ -152,7 +152,12 @@ dropin_check_existing_env() {
 plan_legacy_web_dropins() {
   local file raw section='' line number
   DROPIN_PLAN_READY=0 DROPIN_ENV_NAMES=() DROPIN_ENV_VALUES=() DROPIN_SRC=()
-  ((NO_PYTHON && PAIR_TARGET)) || return 0
+  ((NO_PYTHON)) || return 0
+  # The first stage of a standalone --upgrade still reports the current mode. Its second
+  # stage selects the native pair, so validate the rollback target before downloading it.
+  if (( ! PAIR_TARGET )); then
+    ((UPGRADE && ! PAIR_NOW)) && [[ -z $UPGRADE_FROM$PAIR_ACTION ]] || return 0
+  fi
   legacy_python_web_unit || return 0
   dropin_sources
   ((${#DROPIN_SRC[@]})) || return 0

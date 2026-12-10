@@ -86,7 +86,83 @@ function enable(fx: ReturnType<typeof fixture>, env: Record<string, string> = {}
   return done;
 }
 
+function legacyStandaloneUpgrade() {
+  const fx = fixture({curl: FRONT_DOWN_CURL});
+  publish(fx, 'v1.0.0');
+  const first = run(fx, downloaded(fx, 'v1.0.0'));
+  assert.equal(first.status, 0, first.output);
+  const old = path.join(fx.share, 'releases/v1.0.0');
+  const python = path.join(old, 'bin/mesh-python');
+  fs.writeFileSync(python, '#!/bin/sh\nexit 0\n', {mode: 0o700});
+  fs.writeFileSync(path.join(old, 'app/server.py'), '# old web server\n');
+  fs.rmSync(path.join(fx.units, FRONT));
+  fs.rmSync(path.join(fx.state, FRONT));
+  const service = path.join(fx.units, WEB);
+  fs.writeFileSync(service, `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:"${python}" "${path.join(fx.share, 'current/app/server.py')}"\nEnvironment="MESH_PORT=7711"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`);
+  running(fx, WEB);
+  enableUnit(fx, WEB);
+  const dropin = path.join(fx.units, `${WEB}.d/override.conf`);
+  fs.mkdirSync(path.dirname(dropin), {recursive: true});
+  fs.writeFileSync(dropin, '[Service]\nEnvironment=MESH_CONF_DIR=/var/lib/session-mesh\nUMask=0077\n');
+  publish(fx, 'v1.1.0', {noPython: true});
+  setLatest(fx, 'v1.1.0');
+  return {fx, service, dropin, server: path.join(old, 'app/server.py')};
+}
+
 describe('install.sh --pair (Linux): mesh-web alone', () => {
+  test('--upgrade --migrate-dropins validates the old standalone unit before download, then migrates in the second stage', () => {
+    const {fx, service, dropin} = legacyStandaloneUpgrade();
+    const upgrade = run(fx, installed(fx), ['--upgrade', '--migrate-dropins']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.ok(!fs.existsSync(service));
+    assert.ok(!fs.existsSync(dropin));
+    assert.match(fs.readFileSync(path.join(fx.home, '.config/session-mesh/web.env'), 'utf8'), /^MESH_CONF_DIR=\/var\/lib\/session-mesh$/m);
+    assert.match(unit(fx, FRONT), /^Environment="MESH_PORT=7711"$/m);
+    assert.match(upgrade.stdout, /moved from standalone mode to pair mode/);
+    assert.match(upgrade.calls, /curl .*releases\/latest/);
+  });
+
+  test('--upgrade --migrate-dropins refuses an unsupported drop-in before download or service changes', () => {
+    const {fx, service, dropin} = legacyStandaloneUpgrade();
+    fs.writeFileSync(dropin, '[Service]\nRestartSec=42\n');
+    const before = fs.readFileSync(service);
+    const refused = run(fx, installed(fx), ['--upgrade', '--migrate-dropins']);
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.stderr, /unsupported setting.*nothing was changed/);
+    assert.deepEqual(fs.readFileSync(service), before);
+    assert.equal(fs.readFileSync(dropin, 'utf8'), '[Service]\nRestartSec=42\n');
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.doesNotMatch(refused.calls, /curl .*releases\/latest|systemctl --user (?:stop|start|disable|enable|daemon-reload)/);
+  });
+
+  test('--upgrade --migrate-dropins refuses a missing old Python runtime before download', () => {
+    const {fx, service, dropin, server} = legacyStandaloneUpgrade();
+    fs.rmSync(dropin);
+    fs.rmSync(server);
+    const before = fs.readFileSync(service);
+    const refused = run(fx, installed(fx), ['--upgrade', '--migrate-dropins']);
+    assert.equal(refused.status, 1, refused.output);
+    assert.match(refused.stderr, /interpreter or server\.py is missing.*nothing was changed/);
+    assert.deepEqual(fs.readFileSync(service), before);
+    assert.ok(!fs.existsSync(dropin));
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.doesNotMatch(refused.calls, /curl .*releases\/latest|systemctl --user (?:stop|start|disable|enable|daemon-reload)/);
+  });
+
+  test('a failed two-stage upgrade restores the old release before restarting its standalone service', () => {
+    const {fx, service, dropin} = legacyStandaloneUpgrade();
+    const before = fs.readFileSync(service);
+    const oldDropin = fs.readFileSync(dropin);
+    const failed = run(fx, installed(fx), ['--upgrade', '--migrate-dropins'], {FAKE_BAD_TAG: 'v1.1.0'});
+    assert.equal(failed.status, 1, failed.output);
+    assert.match(failed.stderr, /previously running standalone service was restored for rollback/);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.deepEqual(fs.readFileSync(service), before);
+    assert.deepEqual(fs.readFileSync(dropin), oldDropin);
+    assert.ok(isRunning(fx, WEB));
+    assert.ok(!present(fx, FRONT));
+  });
   test('a port with leading zeroes is refused before starting a pair', () => {
     const fx = fixture({curl: FRONT_DOWN_CURL});
     publish(fx, 'v1.0.0');
@@ -126,7 +202,12 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
       const fx = fixture({curl: FRONT_DOWN_CURL});
       publish(fx, 'v1.0.0');
       fs.mkdirSync(fx.units, {recursive: true});
-      const prior = `[Unit]\nDescription=legacy source web server\n[Service]\nExecStart=:\"/usr/bin/python3\" \"/old/session-mesh/server.py\"\nEnvironment=\"MESH_PORT=7690\"\n`;
+      const old = path.join(fx.root, 'old-source');
+      fs.mkdirSync(old);
+      const python = path.join(old, 'python');
+      fs.writeFileSync(python, '#!/bin/sh\nexit 0\n', {mode: 0o700});
+      fs.writeFileSync(path.join(old, 'server.py'), '# old web server\n');
+      const prior = `[Unit]\nDescription=session-mesh web terminal\nWants=session-mesh-pty.service\nAfter=network.target session-mesh-pty.service\n\n[Service]\nExecStart=:\"${python}\" \"${old}/server.py\"\nEnvironment=\"MESH_PORT=7690\"\nRestart=on-failure\nRestartPreventExitStatus=75\n\n[Install]\nWantedBy=default.target\n`;
       fs.writeFileSync(path.join(fx.units, WEB), prior);
       running(fx, WEB);
       if (priorState !== 'disabled') enableUnit(fx, WEB, priorState);
