@@ -3,10 +3,10 @@
 
 // Agent mail across a restoration (POST /api/restore), on a real mesh-web and a real PTY host (restore-exact-lib.ts):
 // the mail of the offered incarnation (its messages, wakes, consent requests and permanent permissions) moves to the
-// restored one, and only that incarnation's; a transfer that fails keeps the mail for the old identity and the offer;
-// an exact restore whose transfer failed completes on its retry. The store's own rules (pruning, the hold, the merge
-// of permissions) are the vectors of ocaml/agent_mail/test; the route's reactions to a stubbed transfer are the
-// vectors of ocaml/g7b/test (restore.json).
+// restored one, while unrelated identities and another incarnation with the same name are not remapped; a transfer
+// that fails keeps the mail for the old identity and the offer; an exact restore whose transfer failed completes on
+// its retry. The store's own rules (pruning, the hold, the merge of permissions) are the vectors of
+// ocaml/agent_mail/test; the route's reactions to a stubbed transfer are the vectors of ocaml/g7b/test (restore.json).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,18 +31,22 @@ function message(n: number, source: Identity, target: Identity) {
  *  identity and for another incarnation of the same name. */
 function seedMail(confDir: string): void {
   fs.writeFileSync(path.join(confDir, 'agent-mail.json'), JSON.stringify({version: 4, next_seq: 4,
-    messages: [message(1, BOB, OLD), message(2, BOB, CAROL), message(3, BOB, OTHER)],
+    // Keep every message addressed to the offered incarnation so restore transfers it. The two
+    // unrelated identities are senders: unlike stale unrelated recipients, they are not subject
+    // to the startup listing's pruning rule, so this fixture tests transfer mapping deterministically.
+    messages: [message(1, BOB, OLD), message(2, CAROL, OLD), message(3, OTHER, OLD)],
     wakes: [{notification_id: id32('c'), target: OLD, from_seq: 1, through_seq: 1, count: 1, seqs: [1], state: 'pending'}],
     consent_requests: [{id: id32('d'), message_id: message(1, BOB, OLD).id, source: BOB, target: OLD, created: 5, state: 'granted'}],
     always_policies: [{id: id32('e'), source: OLD, target: BOB, created: 6}]}), {mode: 0o600});
 }
 
-type Stored = {messages: {id: string; target: Identity}[]; wakes: {target: Identity}[];
+type Stored = {messages: {id: string; source: Identity; target: Identity}[]; wakes: {target: Identity}[];
   consent_requests: {target: Identity}[]; always_policies: {source: Identity}[]};
 function stored(lab: Lab): Stored {
   return JSON.parse(fs.readFileSync(path.join(lab.mesh.confDir, 'agent-mail.json'), 'utf8')) as Stored;
 }
 const targetOf = (lab: Lab, n: number) => stored(lab).messages.find(m => m.id === String(n).repeat(32))!.target;
+const sourceOf = (lab: Lab, n: number) => stored(lab).messages.find(m => m.id === String(n).repeat(32))!.source;
 
 /** The identity of the live session `name`, as the PTY host lists it. */
 async function liveIdentity(lab: Lab, name: string): Promise<Identity> {
@@ -84,8 +88,10 @@ describe('the restored session receives the mail of its old incarnation', () => 
         else assert.deepEqual([result.ok, result.guarded, result.created], [true, true, fresh.created], answer.text);
         const state = stored(lab);
         assert.deepEqual(targetOf(lab, 1), fresh);
-        assert.deepEqual(targetOf(lab, 2), CAROL, 'another identity keeps its mail');
-        assert.deepEqual(targetOf(lab, 3), OTHER, 'another incarnation of the name keeps its mail');
+        assert.deepEqual(targetOf(lab, 2), fresh);
+        assert.deepEqual(sourceOf(lab, 2), CAROL, 'the unrelated identity is not remapped');
+        assert.deepEqual(targetOf(lab, 3), fresh);
+        assert.deepEqual(sourceOf(lab, 3), OTHER, 'another incarnation of the name is not remapped');
         assert.deepEqual(state.wakes.map(w => w.target), [fresh]);
         assert.deepEqual(state.consent_requests.map(r => r.target), [fresh]);
         assert.deepEqual(state.always_policies.map(p => p.source), [fresh]);
