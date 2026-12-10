@@ -13,11 +13,11 @@ declare const restoringWorkspace: boolean;
 declare const active: {id: string | null} | null;
 declare function pinnedSessions(): Pin[];
 declare function renderList(force?: boolean): void;
-declare function togglePin(agent: string, id: string, label: string): void;
+declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): Promise<void>;
 declare function refresh(): Promise<void>;
 declare const pinReorder: {active(): boolean};
 
-type Pin = {agent: string; id: string; label: string; guessed?: true};
+type Pin = {agent: string; id: string; label: string; guessed?: true; scope?: string};
 type Fixture = {page: Page; pins: Pin[]; mutations: string[]; activeId: string | null};
 const pins: Pin[] = ['Alpha', 'Beta', 'Gamma'].map((name, i) => ({
   agent: 'claude', id: `aaaaaaaa-bbbb-cccc-dddd-${String(i + 1).padStart(12, '0')}`,
@@ -25,6 +25,7 @@ const pins: Pin[] = ['Alpha', 'Beta', 'Gamma'].map((name, i) => ({
 }));
 const phone = {viewport: {width: 390, height: 800}, hasTouch: true, isMobile: true};
 const names = (page: Page) => page.locator('.pinned-sessions .name').allTextContents();
+const pinRecords = (page: Page) => page.evaluate(() => pinnedSessions().map(({scope, ...pin}) => pin));
 const row = (page: Page, name: string) => page.locator('.pinned-sessions .pin-row').filter({has: page.getByText(name, {exact: true})});
 
 async function grip(page: Page, name: string): Promise<Locator> {
@@ -207,7 +208,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await mouseDrop(page, 'pin Gamma', 'pin Alpha');
     assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a drag click tail cannot pick up the grip again');
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
-    assert.deepEqual(await page.evaluate(() => pinnedSessions()), [pins[2], pins[0], pins[1]], 'identity and metadata preserved');
+    assert.deepEqual(await pinRecords(page), [pins[2], pins[0], pins[1]], 'identity and metadata preserved');
     await unchangedContext(f);
     await page.locator('.pinned-sessions [data-group="pins"]').click();
     assert.equal(await page.locator('.pinned-sessions .pin-row').count(), 0);
@@ -310,7 +311,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       assert.equal(await page.evaluate(() => pinReorder.active()), true, 'metadata-only rename preserves the gesture');
       await page.mouse.up();
       await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta renamed']);
-      assert.deepEqual(await page.evaluate(() => pinnedSessions()), [renamed[2], renamed[0], renamed[1]]);
+      assert.deepEqual(await pinRecords(page), [renamed[2], renamed[0], renamed[1]]);
       await page.evaluate(() => localStorage.removeItem('mesh.pinOrder.v1'));
       await seed(page, pins);
       await page.locator('#filter').fill('pin ');
@@ -334,7 +335,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await page.waitForTimeout(100);
       await page.mouse.up();
       await waitOrder(page, ['pin Alpha', 'pin Gamma']);
-      assert.equal((await page.evaluate(() => pinnedSessions())).some(p => p.id === pins[1]!.id), false);
+      assert.equal((await pinRecords(page)).some(p => p.id === pins[1]!.id), false);
     } finally { await other.close(); }
     await unchangedContext(f);
   }},
@@ -358,7 +359,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await page.waitForFunction(() => pinnedSessions()[0]?.label === 'Renamed Alpha');
       await page.keyboard.press('Shift+Tab');
       await page.waitForTimeout(100);
-      assert.equal(await page.locator(`.pin-row[data-pin-key="${pins[0]!.agent}:${pins[0]!.id}"] .pin-remove`)
+      assert.equal(await page.locator(`.pin-row[data-pin-key="${pins[0]!.agent}:${pins[0]!.id}"] .pin-remove:not(.pin-scope)`)
         .evaluate(el => el === document.activeElement), true, 'compatible rename cannot steal the Shift+Tab destination');
       await page.locator('#filter').focus();
       await waitOrder(page, ['Renamed Alpha', 'pin Beta', 'pin Gamma']);
@@ -394,7 +395,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       agent: {type: 'claude', session_id: pins[0]!.id, status: 'busy'}}] : []);
     try {
       await startDrag(page, 'pin Gamma', 'pin Alpha');
-      assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins, 'preview does not persist');
+      assert.deepEqual(await pinRecords(page), pins, 'preview does not persist');
       await page.keyboard.press('Escape');
       await page.mouse.up();
       await waitOrder(page, pins.map(p => p.label));
@@ -410,8 +411,8 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await page.evaluate(async () => { await refresh(); renderList(); });
       await page.mouse.up();
       await waitOrder(page, pins.map(p => p.label));
-      assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins);
-      assert.match(await page.locator('#flash').innerText(), /storage unavailable/i);
+      assert.deepEqual(await pinRecords(page), pins);
+      assert.match(await page.locator('#flash').innerText(), /could not save the pin change|storage unavailable/i);
       await (await grip(page, 'pin Gamma')).focus();
       await page.keyboard.press('Space');
       await page.keyboard.press('ArrowUp');
@@ -419,8 +420,8 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await page.evaluate(async () => { await refresh(); renderList(); });
       await page.keyboard.press('Enter');
       await waitOrder(page, pins.map(p => p.label));
-      assert.deepEqual(await page.evaluate(() => pinnedSessions()), pins, 'keyboard storage rejection retains the original order');
-      assert.match(await page.locator('#flash').innerText(), /storage unavailable/i);
+      assert.deepEqual(await pinRecords(page), pins, 'keyboard storage rejection retains the original order');
+      assert.match(await page.locator('#flash').innerText(), /could not save the pin change|storage unavailable/i);
       assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
       await unchangedContext(f);
     } finally { await page.unrouteAll({behavior: 'ignoreErrors'}); }
@@ -434,13 +435,13 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await waitOrder(page, pins.map(p => p.label));
     await orderWrites(page);
     await mouseDrop(page, 'pin Beta', 'pin Alpha', 0.9);
-    assert.deepEqual(await page.evaluate(() => pinnedSessions()), all, 'same visible slot cannot move hidden neighbors');
+    assert.deepEqual(await pinRecords(page), all, 'same visible slot cannot move hidden neighbors');
     await (await grip(page, 'pin Beta')).focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    assert.deepEqual(await page.evaluate(() => pinnedSessions()), all, 'moving away and back retains the complete original order');
+    assert.deepEqual(await pinRecords(page), all, 'moving away and back retains the complete original order');
     await noOrderWrites(page);
     await mouseDrop(page, 'pin Gamma', 'pin Alpha');
     await page.locator('#filter').fill('');
@@ -526,7 +527,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       }
       // A regular row scroll still works after every interrupted grip gesture.
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
-      const scrollStart = await position(row(page, many[5]!.label).locator('.item'));
+      const scrollStart = await position(row(page, many[2]!.label).locator('.item'));
       await send('touchStart', [scrollStart]);
       for (let i = 1; i <= 8; i++) await send('touchMove', [{x: scrollStart.x, y: scrollStart.y - i * 22}]);
       await send('touchEnd', []);
@@ -604,16 +605,16 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
-    assert.deepEqual(await page.evaluate(() => pinnedSessions()), [duplicates[1], duplicates[0], duplicates[2]], 'same-label pins remain separate by agent and conversation');
+    assert.deepEqual(await pinRecords(page), [duplicates[1], duplicates[0], duplicates[2]], 'same-label pins remain separate by agent and conversation');
     await page.evaluate(() => localStorage.removeItem('mesh.pinOrder.v1'));
     await seed(page, pins);
     await mouseDrop(page, 'pin Gamma', 'pin Alpha');
     const added = {...pins[0]!, id: 'aaaaaaaa-bbbb-cccc-dddd-000000000099', label: 'New pin'};
-    await page.evaluate(p => togglePin(p.agent, p.id, p.label), added);
+    await page.evaluate(p => addPin(p.agent, p.id, p.label, false, 'device'), added);
     await waitOrder(page, ['New pin', 'pin Gamma', 'pin Alpha', 'pin Beta']);
-    await row(page, 'pin Alpha').locator('.pin-remove').click();
+    await row(page, 'pin Alpha').locator('.pin-remove:not(.pin-scope)').click();
     await waitOrder(page, ['New pin', 'pin Gamma', 'pin Beta']);
-    await page.evaluate(p => togglePin(p.agent, p.id, p.label), pins[0]!);
+    await page.evaluate(p => addPin(p.agent, p.id, p.label, false, 'device'), pins[0]!);
     await waitOrder(page, ['pin Alpha', 'New pin', 'pin Gamma', 'pin Beta']);
     await reloadOrder(page, ['pin Alpha', 'New pin', 'pin Gamma', 'pin Beta']);
     await unchangedContext(f);
@@ -637,11 +638,29 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await page.mouse.up();
       await waitOrder(page, ['Live Beta', 'pin Gamma', 'pin Alpha']);
       assert.equal(await row(page, 'Live Beta').locator('.item').getAttribute('data-id'), liveId);
-      assert.deepEqual(await page.evaluate(() => pinnedSessions()), [pins[1], pins[2], pins[0]], 'live ids never enter persisted pin identities');
+      assert.deepEqual(await pinRecords(page), [pins[1], pins[2], pins[0]], 'live ids never enter persisted pin identities');
       assert.deepEqual(await page.locator('#list .item:not(.pinned-sessions .item)').evaluateAll(rows => rows.map(el => el.getAttribute('data-id'))),
         ordinaryOrder.map(id => id === 'running-conversation' ? liveId : id), 'ordinary session order is unchanged');
       await unchangedContext(f);
     } finally { await page.unrouteAll({behavior: 'ignoreErrors'}); }
+  }},
+  'CHECK-11': {check: async f => {
+    const {page} = f;
+    await mouseDrop(page, 'pin Gamma', 'pin Alpha');
+    const order = ['pin Gamma', 'pin Alpha', 'pin Beta'];
+    await waitOrder(page, order);
+    const scope = row(page, 'pin Gamma').locator('.pin-scope');
+    await scope.click();
+    await page.waitForFunction(id => pinnedSessions().find(pin => pin.id === id)?.scope === 'shared', pins[2]!.id);
+    await waitOrder(page, order);
+    assert.deepEqual((await page.evaluate(() => pinnedSessions())).map(pin => [pin.id, pin.scope]),
+      [[pins[2]!.id, 'shared'], [pins[0]!.id, 'device'], [pins[1]!.id, 'device']],
+      'scope promotion preserves local order and leaves other pins unchanged');
+    await reloadOrder(page, order);
+    assert.equal(await row(page, 'pin Gamma').locator('.pin-scope').getAttribute('data-pin-scope'), 'device');
+    await row(page, 'pin Gamma').locator('.pin-scope').click();
+    await page.waitForFunction(id => pinnedSessions().find(pin => pin.id === id)?.scope === 'device', pins[2]!.id);
+    await waitOrder(page, order);
   }},
 };
 

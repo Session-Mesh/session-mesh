@@ -5103,6 +5103,13 @@ function savePinOrder(order) {
   catch { flash(t("pins.storageUnavailable")); return false; }
   return true;
 }
+function forgetPinOrder(agent, id) {
+  const order = store.get("pinOrder.v1", []), key = Progress.pinKey({agent, id});
+  if (!Array.isArray(order) || !order.includes(key)) return;
+  // Membership changes remain valid if preference storage is unavailable.
+  try { localStorage.setItem(`${meshContext.storagePrefix}.pinOrder.v1`, JSON.stringify(order.filter(saved => saved !== key))); }
+  catch {}
+}
 function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agent, id})); }
 function writeDevicePin(pin, remove = false) {
   const others = storedDevicePins().filter(p => !samePin(p, pin));
@@ -5330,11 +5337,15 @@ function addPin(agent, id, label, guessed = false, scope = "shared") {
   return queuePinAction(async () => {
     if (findPin(agent, id)) return;
     if (scope === "device" || !persistsInBrowser()) {
+      forgetPinOrder(agent, id);
       writeDevicePin(persistsInBrowser() ? {...pin, pendingDevicePin: true} : pin);
       if (!persistsInBrowser() && guessed) pinsGuessed.add(`${agent}:${id}`);
       pinFeedback();
       if (persistsInBrowser()) await requestPins();
-    } else await requestPinsAndReconcile(sharedPinBody(pin));
+    } else {
+      await requestPinsAndReconcile(sharedPinBody(pin));
+      if (findPin(agent, id)) forgetPinOrder(agent, id);
+    }
     flash(t(scope === "device" ? "pins.pinned" : "pins.pinnedShared"));
   });
 }
@@ -5343,9 +5354,11 @@ function removePin(agent, id, scope) {
     if (findPin(agent, id)?.scope !== scope) return;
     if (scope === "device") {
       writeDevicePin({agent, id}, true);
+      forgetPinOrder(agent, id);
       if (!persistsInBrowser()) pinsGuessed.delete(`${agent}:${id}`);
       pinFeedback();
     } else if (!await unsharePin({agent, id}, false)) return;
+    else forgetPinOrder(agent, id);
     flash(t("pins.unpinned"));
   });
 }
