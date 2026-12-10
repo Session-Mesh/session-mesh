@@ -161,7 +161,7 @@ describe('pins of every History agent', {skip}, () => {
   test('a pin stored as {agent, id} by another transport adapter is kept, shown with its id', async () => {
     const {page} = await board([]);
     await page.evaluate(uuid => localStorage.setItem('mesh.pinnedSessions', JSON.stringify([{agent: 'claude', id: uuid}])), UUID);
-    assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: UUID, label: UUID}]);
+    assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: UUID, label: UUID, scope: 'device'}]);
   });
 
   test('the French interface says it in French', async () => {
