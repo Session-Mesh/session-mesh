@@ -5108,6 +5108,38 @@ function pinFeedback(force = true) {
   for (const pane of panes) if (pane.hist?.d) pane.renderHist();
 }
 let pinQueue = Promise.resolve(), pendingPinsRefresh = null, pinsSyncTimer = null;
+const pinsMutationsInFlight = new Map();
+const pinMutationKey = pin => `${pin.agent}\0${pin.id}`;
+function mutationInFlight(pin) { return (pinsMutationsInFlight.get(pinMutationKey(pin)) || 0) > 0; }
+function resolvePendingDevicePins() {
+  for (const pin of storedDevicePins().filter(p => p.pendingDevicePin)) {
+    if (mutationInFlight(pin)) continue;
+    const shared = sharedPins.some(p => samePin(p, pin));
+    if (shared && pin.pendingDeviceAttempt) {
+      // The requested unpin failed or its reply was lost. Keep the server copy and
+      // discard this local intent; the owner can explicitly choose device-only again.
+      writeDevicePin(pin, true);
+      pinFeedback();
+      flash(t("pins.storageUnavailable"));
+      continue;
+    }
+    void queuePinAction(async () => {
+      const current = storedDevicePins().find(p => samePin(p, pin) && p.pendingDevicePin);
+      if (!current || !sharedPinsKnown || mutationInFlight(current)) return;
+      if (sharedPins.some(p => samePin(p, current))) {
+        if (current.pendingDeviceAttempt) return;
+        const attempted = {...current, pendingDeviceAttempt: true};
+        writeDevicePin(attempted);
+        await unsharePin(attempted, true);
+      } else {
+        const {pendingDevicePin, pendingDeviceAttempt, pendingUnshare, pendingUnshareKeep,
+          confirmedUnshare, ...devicePin} = current;
+        writeDevicePin(devicePin);
+        pinFeedback();
+      }
+    });
+  }
+}
 function queuePinAction(action, failureKey = "pins.storageUnavailable") {
   pinQueue = pinQueue.then(async () => {
     if (localMeshEffectsAllowed()) await action();
@@ -5119,6 +5151,10 @@ function queuePinAction(action, failureKey = "pins.storageUnavailable") {
 async function requestPins(body, unshareAttempt) {
   if (!persistsInBrowser()) throw new Error("unavailable");
   const generation = ++pinsRequestGeneration;
+  const mutationPin = body ? body.pin ?? body : null;
+  const mutationKey = mutationPin ? pinMutationKey(mutationPin) : null;
+  if (mutationKey) pinsMutationsInFlight.set(mutationKey, (pinsMutationsInFlight.get(mutationKey) || 0) + 1);
+  let failed = false;
   let notified = false;
   try {
     const signal = AbortSignal.timeout(10000);
@@ -5151,28 +5187,22 @@ async function requestPins(body, unshareAttempt) {
     if (changed || becameKnown) {
       pinFeedback(Boolean(body));
     }
-    // Resolve device-only intents staged during an outage after the shared list is
-    // known. If the server already has the pin, explicitly unshare it before showing
-    // the local copy as device-only.
-    for (const pin of storedDevicePins().filter(p => p.pendingDevicePin)) {
-      void queuePinAction(async () => {
-        const current = storedDevicePins().find(p => samePin(p, pin) && p.pendingDevicePin);
-        if (!current || !sharedPinsKnown) return;
-        if (sharedPins.some(p => samePin(p, current))) {
-          const {pendingDevicePin, ...devicePin} = current;
-          writeDevicePin(devicePin);
-          await unsharePin(devicePin, true);
-        } else {
-          const {pendingDevicePin, ...devicePin} = current;
-          writeDevicePin(devicePin);
-          pinFeedback();
-        }
-      });
-    }
+    resolvePendingDevicePins();
     return "applied";
   } catch (error) {
+    failed = true;
     if (body && !notified) notifyPinMutation(body, false);
     throw error;
+  } finally {
+    if (mutationKey) {
+      const count = pinsMutationsInFlight.get(mutationKey) || 0;
+      if (count <= 1) pinsMutationsInFlight.delete(mutationKey);
+      else pinsMutationsInFlight.set(mutationKey, count - 1);
+      if (failed && storedDevicePins().some(p => p.pendingDevicePin && pinMutationKey(p) === mutationKey)) {
+        if (pendingPinsRefresh) pinsRefreshQueued = true;
+        else queueMicrotask(() => { void syncPins(); });
+      }
+    }
   }
 }
 async function requestPinsAndReconcile(body, unshareAttempt) {
@@ -5218,7 +5248,7 @@ async function unsharePin(pin, keepOnDevice) {
   const copy = deviceCopy();
   if (!isCurrent(copy) || sharedPins.some(p => samePin(p, pin))) return false;
   if (attempt) {
-    const {pendingUnshare, pendingUnshareKeep, confirmedUnshare, ...local} = copy;
+    const {pendingUnshare, pendingUnshareKeep, confirmedUnshare, pendingDevicePin, pendingDeviceAttempt, ...local} = copy;
     writeDevicePin(local, !keepOnDevice);
     pinFeedback();
   }
