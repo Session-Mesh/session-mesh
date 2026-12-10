@@ -210,7 +210,6 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       const viewport = await page.evaluate(`(() => {
         const element = active.termEl.querySelector('.xterm-viewport');
         return {actual: active.term.buffer.active.viewportY, expected: window.sessionViewport,
-          followOutput: active.conn.followOutput,
           rows: active.term.rows, base: active.term.buffer.active.baseY, fit: active.fitSize(), touch,
           scrollTop: element?.scrollTop, height: element?.clientHeight, scrollHeight: element?.scrollHeight,
           followOutput: active.conn.followOutput, fonts: document.fonts.status};
