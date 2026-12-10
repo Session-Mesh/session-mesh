@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
-import {FAKES, PTY, SUPPORT, UID, WEB, changes, defaultRuntime, escape, fixture, install, loaded, plist, staleSocket,
+import {FAKES, PTY, SUPPORT, UID, changes, defaultRuntime, escape, fixture, install, loaded, plist, staleSocket,
   stateFile} from './install-macos-lib.ts';
+
+const FRONT = 'io.session-mesh.front';
 
 describe('install.sh on macOS: the runtime directory and its socket', () => {
   test('a stale socket is looked for in the directory of the installed PTY agent, removed, and the agent loaded', () => {
@@ -24,7 +26,7 @@ describe('install.sh on macOS: the runtime directory and its socket', () => {
     assert.match(run.output, new RegExp(`removed the stale PTY socket ${escape(socket)}`));
     assert.ok(!fs.existsSync(socket));
     assert.ok(loaded(fx, `gui/${UID}`, PTY));
-    assert.equal(plist(fx, WEB).EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
+    assert.equal(plist(fx, FRONT).EnvironmentVariables.MESH_RUNTIME_DIR, runtime);
   });
 
   test('the default directory, with its space, round-trips through the plists and the stale-socket check', () => {
@@ -87,7 +89,7 @@ describe('install.sh on macOS: the runtime directory and its socket', () => {
     const run = install(fx, [], {XDG_RUNTIME_DIR: xdg});
     assert.equal(run.status, 0, run.stderr);
     assert.equal(plist(fx, PTY).EnvironmentVariables.MESH_RUNTIME_DIR, xdg);
-    assert.equal(plist(fx, WEB).EnvironmentVariables.MESH_RUNTIME_DIR, xdg);
+    assert.equal(plist(fx, FRONT).EnvironmentVariables.MESH_RUNTIME_DIR, xdg);
     assert.ok(!fs.existsSync(path.join(fx.home, SUPPORT, 'session-mesh')));
   });
 
@@ -114,7 +116,7 @@ describe('install.sh on macOS: the runtime directory and its socket', () => {
     fs.mkdirSync(xdg, {mode: 0o700});
     const run = install(fx, [], {XDG_RUNTIME_DIR: xdg});
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(plist(fx, WEB).EnvironmentVariables.MESH_RUNTIME_DIR, defaultRuntime(fx));
+    assert.equal(plist(fx, FRONT).EnvironmentVariables.MESH_RUNTIME_DIR, defaultRuntime(fx));
   });
 
   test('another MESH_RUNTIME_DIR than the installed PTY agent\'s is refused', () => {
