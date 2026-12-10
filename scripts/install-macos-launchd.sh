@@ -173,8 +173,14 @@ mac_stage_plists() {
     stage_plist "$PTY_LABEL" "$LOG_DIR/pty.log" "$PTY_BINARY" -- "${JOB_ENV[@]}"
     PTY_STAGED=$STAGED
   fi
-  stage_plist "$WEB_LABEL" "$LOG_DIR/web.log" "$PYTHON" "$APP_ROOT/server.py" -- "${JOB_ENV[@]}" \
-    "MESH_PORT=$PORT" ${OPAM_SWITCH:+"MESH_OPAM_SWITCH=$OPAM_SWITCH"}
+  if ((NO_PYTHON)) && [[ $FORM == daemon ]]; then
+    find_front
+    stage_plist "$WEB_LABEL" "$LOG_DIR/web.log" "$FRONT" "$APP_ROOT/static" -- "${JOB_ENV[@]}" \
+      "MESH_PORT=$PORT" ${OPAM_SWITCH:+"MESH_OPAM_SWITCH=$OPAM_SWITCH"}
+  else
+    stage_plist "$WEB_LABEL" "$LOG_DIR/web.log" "$PYTHON" "$APP_ROOT/server.py" -- "${JOB_ENV[@]}" \
+      "MESH_PORT=$PORT" ${OPAM_SWITCH:+"MESH_OPAM_SWITCH=$OPAM_SWITCH"}
+  fi
   WEB_STAGED=$STAGED
   mac_pair_stage
 }

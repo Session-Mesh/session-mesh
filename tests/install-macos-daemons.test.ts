@@ -5,10 +5,11 @@
 // the one sudo confirmation, reruns and --uninstall. Every privileged command goes through the fake
 // sudo of tests/install-macos-lib.ts, which accepts only absolute paths.
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
-import {FAKES, LAUNCHCTL, PTY, SUPPORT, UID, WEB, changes, daemonFile, defaultRuntime, escape, fixture, hasScript, install, loaded,
+import {FAKES, LAUNCHCTL, PTY, SOURCE, SUPPORT, UID, WEB, changes, daemonFile, defaultRuntime, escape, fixture, hasScript, install, loaded,
   plistFile, readJob, stateFile, sudoCalls, writeExecutable} from './install-macos-lib.ts';
 
 const terminal = {skip: !hasScript && 'util-linux script absent'};
@@ -25,6 +26,38 @@ const atBoot = (fx: ReturnType<typeof fixture>, env: Record<string, string> = {}
   install(fx, ['--at-boot'], {FAKE_GUI: '0', ...env}, {answer});
 
 describe('install.sh on macOS: boot-time daemons (--at-boot)', () => {
+  test('a Python-free release stages mesh-web as the web daemon', () => {
+    const fx = fixture();
+    const release = path.join(fx.root, 'releases', 'v1.0.0');
+    fs.mkdirSync(path.join(release, 'bin'), {recursive: true});
+    fs.mkdirSync(path.join(release, 'app', 'static'), {recursive: true});
+    fs.writeFileSync(path.join(release, 'bin', 'mesh-web'), '', {mode: 0o755});
+    const fakePlutil = path.join(fx.fakes, 'plutil');
+    fs.writeFileSync(fakePlutil, '#!/bin/sh\nexit 0\n', {mode: 0o755});
+    const script = `
+      source '${SOURCE}/scripts/install-common.sh'
+      source '${SOURCE}/scripts/install-macos-launchd.sh'
+      source '${SOURCE}/scripts/install-macos-release.sh'
+      source '${SOURCE}/scripts/install-macos-pair.sh'
+      HERE='${SOURCE}' APP_ROOT='${release}/app' RELEASES='${path.join(fx.root, 'releases')}'
+      CURRENT='${path.join(fx.root, 'current')}' MESH_RELEASE_TAG=v1.0.0
+      FORM=daemon NO_PYTHON=1 PAIR_TARGET=0 PAIR_NOW=0 UNINSTALL=0 ROLLBACK=0 UPGRADE=0
+      RUN_ROOT='' BUNDLE_DIR='' PTY_ACTION=skip PTY_REWRITE=0
+      WEB_LABEL=io.session-mesh.web PTY_LABEL=io.session-mesh.pty
+      LOG_DIR='${path.join(fx.root, 'logs')}' RUNTIME_DIR='${path.join(fx.root, 'runtime')}'
+      AGENT_PATH=/usr/bin LANG=C PW_HOME='${fx.home}' ACCOUNT=fixture GROUP=staff
+      check_standalone_python
+      mac_stage_plists
+      cat "$WEB_STAGED"
+    `;
+    fs.symlinkSync(release, path.join(fx.root, 'current'));
+    const result = spawnSync('/bin/bash', ['-c', script], {encoding: 'utf8', env: {PATH: fx.fakes, TMPDIR: fx.root}});
+    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    assert.match(result.stdout, new RegExp(`<string>${escape(path.join(fx.root, 'current', 'bin', 'mesh-web'))}</string>`));
+    assert.match(result.stdout, new RegExp(`<string>${escape(path.join(release, 'app', 'static'))}</string>`));
+    assert.doesNotMatch(result.stdout, /server\.py/);
+  });
+
   test('without a terminal --at-boot never runs sudo and changes nothing', () => {
     const fx = fixture();
     const run = install(fx, ['--at-boot'], {FAKE_GUI: '0'});

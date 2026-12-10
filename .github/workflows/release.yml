@@ -756,12 +756,12 @@ jobs:
             macos="The macOS bundle is part of this release."
           else
             bundles="mesh-linux-x86_64.tar.gz and mesh-linux-arm64.tar.gz (Linux with glibc $GLIBC_FLOOR or newer)"
-            macos="This release has no macOS bundle (its build did not pass): on a Mac, install.sh installs the macOS native programs and the code archive, run with the Mac's Python 3.10 or newer with aiohttp (MESH_PYTHON)."
+            macos="This release has no macOS bundle (its build did not pass): on a Mac, install.sh installs the native programs and code archive, which use the Mac's Python 3.10 or newer with aiohttp (MESH_PYTHON)."
           fi
           {
             echo "Install with install.sh, after checking it: see \"Prebuilt binaries\" in docs/operations.md."
             echo "Files: install.sh (this release's installer, which checks every file it downloads); the bundles $bundles,"
-            echo "session-mesh with its own Python and Node runtimes and native programs; the native programs mesh-ptyhost,"
+            echo "session-mesh bundles with their platform runtimes and native programs; Python-free macOS bundles run mesh-web directly. Native programs: mesh-ptyhost,"
             echo "mesh-board-mcp, mesh-read, mesh-platform, mesh-history, mesh-logout-all, mesh-open, mesh-profile, work-read, work-mcp, work-write, mesh-web, mesh-attach, mesh-event and mesh-rename for linux-x86_64, linux-aarch64 (static executables) and"
             echo "macos-arm64 (macOS $MACOS_PROGRAMS_FLOOR or newer), with the code archive session-mesh-$RELEASE_TAG.tar.gz; and SHA256SUMS."
             echo "install.sh installs the bundle of your platform when your system meets its floor, otherwise the native"
