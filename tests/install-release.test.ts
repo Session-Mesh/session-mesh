@@ -19,6 +19,14 @@ import {bundleAsset, current, downloaded, DOWNLOAD, escape, fixture, GH, install
 const WEB_RESTART = 'systemctl --user restart session-mesh-web.service';
 const PTY_RESTART = 'systemctl --user restart session-mesh-pty.service';
 
+function assertNativePair(fx: ReturnType<typeof fixture>): void {
+  const share = path.join(fx.share, 'current');
+  assert.match(unit(fx, 'session-mesh-web.service'), new RegExp(`^ExecStart=:\"${escape(share)}/bin/mesh-web\"`, 'm'));
+  assert.ok(fs.existsSync(path.join(fx.units, 'session-mesh-pty.service')));
+  assert.ok(!fs.existsSync(path.join(fx.units, 'session-mesh-backend.service')));
+  assert.ok(!fs.existsSync(path.join(fx.units, 'session-mesh.service')));
+}
+
 describe('a first release install', () => {
   test('installs the bundle of its tag and platform, verified, and runs everything from current/ with native mesh-web', () => {
     const fx = fixture();
@@ -143,6 +151,7 @@ describe('a first release install', () => {
 describe('install.sh --upgrade', () => {
   test('installs the latest release beside, swaps current, restarts the web server only and reports the PTY host', () => {
     const fx = installedV1();
+    assertNativePair(fx);
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
     const result = run(fx, installed(fx), ['--upgrade']);
@@ -230,7 +239,7 @@ describe('install.sh --upgrade', () => {
     assert.deepEqual(systemctl(result.calls), []);
   });
 
-  test('a downgrade is refused unless --to names it', () => {
+  test('an older release cannot be selected as an upgrade target while the installation runs in pair mode', () => {
     const fx = installedV1();
     publish(fx, 'v0.9.0');
     setLatest(fx, 'v0.9.0');
@@ -239,13 +248,15 @@ describe('install.sh --upgrade', () => {
     assert.match(refused.stderr, /latest published release v0\.9\.0 is older than the installed v1\.0\.0: nothing was changed \(to go back, name it: --upgrade --to v0\.9\.0\)/);
     assert.equal(current(fx), 'releases/v1.0.0');
     const named = run(fx, installed(fx), ['--upgrade', '--to', 'v0.9.0']);
-    assert.equal(named.status, 0, named.output);
-    assert.equal(current(fx), 'releases/v0.9.0');
-    // The second stage run by hand, with the SHA256SUMS the first stage would have put next to it.
-    fs.copyFileSync(path.join(fx.served, 'v0.9.0/SHA256SUMS'), path.join(fx.share, 'releases/v0.9.0/SHA256SUMS'));
-    const direct = run(fx, path.join(fx.share, 'releases/v0.9.0/install.sh'), ['--upgrade', '--from', 'v1.0.0']);
-    assert.equal(direct.status, 1, 'the second stage checks the rule again');
+    assert.equal(named.status, 1, named.output);
+    assert.match(named.stderr, /this account runs in pair mode, and v0\.9\.0 is older than the installed v1\.0\.0: go back to standalone first/);
+    assert.equal(current(fx), 'releases/v1.0.0');
+    assert.deepEqual(releases(fx), ['v1.0.0']);
+    assert.doesNotMatch(named.calls, /curl .*https:/, 'the older release is refused before downloading it');
+    const direct = run(fx, downloaded(fx, 'v0.9.0'), ['--upgrade', '--from', 'v1.0.0']);
+    assert.equal(direct.status, 1, 'a direct second-stage invocation also refuses a downgrade');
     assert.match(direct.stderr, /v0\.9\.0 is older than the installed v1\.0\.0: a downgrade needs --upgrade --to v0\.9\.0/);
+    assert.equal(current(fx), 'releases/v1.0.0');
   });
 
   test('a web server that does not answer on the new release is rolled back to the previous one', () => {
@@ -261,15 +272,17 @@ describe('install.sh --upgrade', () => {
     assert.equal(unit(fx, 'session-mesh-web.service'), before);
     assert.equal(systemctl(result.calls).filter((line) => line === WEB_RESTART).length, 2);
     assert.ok(!systemctl(result.calls).includes(PTY_RESTART));
-    // the upgrade tried the pair first (a standalone install moves to it), then left no unit of it
+    // The failed upgrade restores the pair unit from the previous release.
     assert.ok(systemctl(result.calls).includes('systemctl --user start session-mesh-web.service'));
-    assert.ok(!['session-mesh-web.service', 'session-mesh-backend.service'].some((name) => fs.existsSync(path.join(fx.units, name))));
+    assert.equal(unit(fx, 'session-mesh-web.service'), before);
+    assert.ok(!fs.existsSync(path.join(fx.units, 'session-mesh-backend.service')));
   });
 });
 
 describe('install.sh --rollback and the pruning', () => {
   test('--rollback swaps back to the previous release and restarts the web server only', () => {
     const fx = installedV1();
+    assertNativePair(fx);
     publish(fx, 'v1.1.0');
     setLatest(fx, 'v1.1.0');
     assert.equal(run(fx, installed(fx), ['--upgrade']).status, 0);
