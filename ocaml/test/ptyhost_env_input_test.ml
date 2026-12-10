@@ -597,12 +597,26 @@ let slow_exit_keeps_the_host_live_and_leaves_no_zombie () =
           | None -> Alcotest.fail "no exit frame within 6 s"
           | Some at ->
               let after = at -. eof_at in
-              if after < 1.8 || after > 3.0 then
-                Alcotest.failf "exit published %.2f s after end of file" after);
-          Alcotest.(check string)
-            "exit code unknown" {|{"code":null}|}
-            (Yojson.Basic.to_string
-               (Yojson.Basic.from_string (Option.get stream.exit)));
+              let exit_frame =
+                Yojson.Basic.from_string (Option.get stream.exit)
+              in
+              (* Linux reports PTY EOF after the descriptors close, then the
+                 host publishes an unknown exit after its two-second grace.
+                 macOS keeps the master readable until the child exits, so
+                 the host publishes its actual status at four seconds. *)
+              let expected =
+                match Mesh_platform.platform with
+                | Mesh_platform.Macos ->
+                    exit_frame = `Assoc [ ("code", `Int 0) ]
+                    && after >= 3.5 && after <= 4.8
+                | Mesh_platform.Linux | Mesh_platform.Other _ ->
+                    exit_frame = `Assoc [ ("code", `Null) ]
+                    && after >= 1.8 && after <= 3.0
+              in
+              if not expected
+              then
+                Alcotest.failf "exit published %.2f s with frame %s" after
+                  (Yojson.Basic.to_string exit_frame));
           expect "name freed" (gone fixture "slow");
           (* [kill pid 0] succeeds on a zombie: not alive means reaped. *)
           ignore (wait_until "process reaped" 8. (fun () -> not (alive pid)))))

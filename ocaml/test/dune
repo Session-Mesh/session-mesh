@@ -177,7 +177,7 @@
 (test
  (name ptyhost_env_input_test)
  (modules ptyhost_env_input_test)
- (libraries ptyhost_blackbox test_scratch alcotest unix yojson)
+ (libraries ptyhost_blackbox test_scratch mesh_platform alcotest unix yojson)
  (action
   (run %{test} %{exe:../bin/mesh_ptyhost_main.exe})))
 
