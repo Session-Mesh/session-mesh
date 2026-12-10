@@ -8,36 +8,87 @@ import {pathToFileURL} from 'node:url';
 import {selectHistoricalReleases, type Release, type ReleaseAsset, type SelectedRelease} from './historical-release-selection.ts';
 
 const repository = 'Session-Mesh/session-mesh';
-const curl = ['--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--retry', '3'];
+const curl = ['--fail', '--silent', '--show-error', '--location', '--proto', '=https', '--proto-redir', '=https', '--retry', '3'];
+const maxAssetSize = 200_000_000;
+const releaseChecksumAttempts = 19;
+const releaseChecksumDelaySeconds = 20;
+const maxOlderReleaseProbes = 10;
 
-/** The API request never follows redirects; credentials travel on stdin, not argv. */
-export function releasePage(page: number, token: string | undefined, run = (args: string[], input: string, env: NodeJS.ProcessEnv) =>
-  execFileSync('curl', args, {encoding: 'utf8', input, env, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 32_000_100})): unknown {
-  if (!Number.isInteger(page) || page < 1 || page > 10) throw new Error('invalid release page number');
-  if (token && !/^[\x21-\x7e]+$/.test(token)) throw new Error('invalid GitHub API token');
-  const {MESH_GITHUB_API_TOKEN: _secret, ...env} = process.env;
-  const args = ['--disable', '--fail', '--silent', '--show-error', '--proto', '=https', '--retry', '3',
-    '--max-time', '60', '--max-filesize', '32000000', '--header', 'Accept: application/vnd.github+json',
-    '--header', 'User-Agent: session-mesh-migration-test', ...(token ? ['--header', '@-'] : []),
-    '--write-out', '\n%{http_code}', `https://api.github.com/repos/${repository}/releases?per_page=100&page=${page}`];
-  let response: string;
-  try { response = run(args, token ? `Authorization: Bearer ${token}\n` : '', env); }
-  catch (error) {
-    // curl --fail still writes its final status, but never include the response body or stderr.
-    const failure = error as {status?: unknown; stdout?: unknown};
-    const match = failure.status === 22 && typeof failure.stdout === 'string'
-      ? /(?:^|\n)([45]\d{2})$/.exec(failure.stdout) : null;
-    throw new Error(match ? `GitHub release API returned ${match[1]}` : 'GitHub release API request failed');
+/** Git's public tag listing avoids the shared unauthenticated REST API quota. */
+export function releaseTags(raw: string): {stable: string[]; nightly: string[]} {
+  const tags = new Set<string>();
+  for (const line of raw.split(/\r?\n/)) {
+    const match = /^[0-9a-f]{40,64}\s+refs\/tags\/(v\S+)$/.exec(line);
+    if (match) tags.add(match[1]!);
   }
-  const split = response.lastIndexOf('\n');
-  const status = response.slice(split + 1);
-  if (split < 0 || !/^\d{3}$/.test(status) || status !== '200')
-    throw new Error(`GitHub release API returned ${/^\d{3}$/.test(status) ? status : 'an invalid response'}`);
-  try { return JSON.parse(response.slice(0, split)); }
-  catch { throw new Error('GitHub release API returned invalid JSON'); }
+  const stable = [...tags].filter(tag => /^v\d+\.\d+\.\d+$/.test(tag) && tag.slice(1).split('.').every(part => Number.isSafeInteger(Number(part)))).sort((a, b) => {
+    const av = a.slice(1).split('.').map(Number), bv = b.slice(1).split('.').map(Number);
+    return (bv[0]! - av[0]!) || (bv[1]! - av[1]!) || (bv[2]! - av[2]!);
+  });
+  const nightly = [...tags].filter(tag => /^v\d+\.\d+\.\d+-nightly\.\d{8}(?:\.[2-9]|\.[1-9]\d)?$/.test(tag) &&
+    tag.match(/^v(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})(?:\.(\d+))?$/)!.slice(1).filter(Boolean).every(part => Number.isSafeInteger(Number(part)))).sort((a, b) => {
+    const av = a.match(/^v(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})(?:\.(\d+))?$/)!;
+    const bv = b.match(/^v(\d+)\.(\d+)\.(\d+)-nightly\.(\d{8})(?:\.(\d+))?$/)!;
+    return (bv[4]! > av[4]! ? 1 : bv[4]! < av[4]! ? -1 : 0) || (Number(bv[5] ?? 1) - Number(av[5] ?? 1)) ||
+      (Number(bv[1]) - Number(av[1])) || (Number(bv[2]) - Number(av[2])) || (Number(bv[3]) - Number(av[3]));
+  });
+  if (!stable[0] || !nightly[0]) throw new Error('both a stable release and a nightly are required');
+  return {stable, nightly};
+}
+
+export function parseReleaseChecksums(tag: string, raw: string): Release {
+  if (!/^v\d+\.\d+\.\d+(?:-nightly\.\d{8}(?:\.[2-9]|\.[1-9]\d)?)?$/.test(tag)) throw new Error('invalid release tag');
+  const assets: ReleaseAsset[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line) continue;
+    const match = /^([0-9a-f]{64})  ([A-Za-z0-9._-]+)$/.exec(line);
+    if (!match || assets.some(item => item.name === match[2])) throw new Error('invalid release checksums');
+    assets.push({name: match[2]!, digest: `sha256:${match[1]}`});
+  }
+  return {tag_name: tag, draft: false, prerelease: tag.includes('-nightly.'), assets};
+}
+
+type TextResponse = {status: number; body: string};
+type TextRequest = (url: string, timeoutSeconds?: number) => TextResponse;
+const releaseText: TextRequest = (url, timeoutSeconds = 10) => {
+  const raw = execFileSync('curl', [...curl.filter(flag => flag !== '--fail'), '--max-time', String(timeoutSeconds), '--max-filesize', '32000000',
+    '--write-out', '\n%{http_code}', url], {encoding: 'utf8', maxBuffer: 32_000_100});
+  const split = raw.lastIndexOf('\n');
+  const status = Number(raw.slice(split + 1));
+  if (split < 0 || !Number.isInteger(status) || status < 100 || status > 599) throw new Error('invalid GitHub response');
+  return {status, body: raw.slice(0, split)};
+};
+
+/** Wait for assets to finish uploading; a still-unpublished tag can safely fall back to an older release. */
+export function releaseChecksums(tag: string, request = releaseText, wait: () => void = () => {
+  execFileSync('sleep', [String(releaseChecksumDelaySeconds)]);
+}, attempts = releaseChecksumAttempts): Release | null {
+  const checksumsUrl = `https://github.com/${repository}/releases/download/${tag}/SHA256SUMS`;
+  const releaseUrl = `https://github.com/${repository}/releases/tag/${tag}`;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const checksums = request(checksumsUrl, 5);
+    if (checksums.status === 200) return parseReleaseChecksums(tag, checksums.body);
+    if (checksums.status !== 404) throw new Error(`release ${tag}: checksum request returned HTTP ${checksums.status}`);
+    if (attempt < attempts) wait();
+  }
+  const page = request(releaseUrl, 5);
+  if (page.status === 404) return null;
+  if (page.status === 200) throw new Error(`release ${tag} is published without SHA256SUMS`);
+  throw new Error(`release ${tag}: release page returned HTTP ${page.status}`);
+}
+
+export function latestPublishedRelease(tags: readonly string[], request = releaseText, wait?: () => void): Release {
+  for (const [index, tag] of tags.slice(0, maxOlderReleaseProbes + 1).entries()) {
+    // Spend the class's retry budget only on its newest tag. Older tags are checked once each,
+    // without another wait loop, so orphan tags cannot multiply the ten-minute delay.
+    const release = releaseChecksums(tag, request, wait, index === 0 ? releaseChecksumAttempts : 1);
+    if (release) return release;
+  }
+  throw new Error('no published release with checksums was found');
 }
 export function verifyAsset(file: string, asset: ReleaseAsset): void {
-  if (statSync(file).size !== asset.size) throw new Error(`wrong size for ${asset.name}`);
+  const size = statSync(file).size;
+  if (size <= 0 || size > maxAssetSize || (asset.size !== undefined && size !== asset.size)) throw new Error(`wrong size for ${asset.name}`);
   const digest = createHash('sha256').update(readFileSync(file)).digest('hex');
   if (`sha256:${digest}` !== asset.digest) throw new Error(`wrong digest for ${asset.name}`);
 }
@@ -46,23 +97,17 @@ export function fetchHistoricalReleases(target: string): void {
   if (!path.isAbsolute(target)) throw new Error('artifact directory must be absolute');
   // A fresh directory prevents an old or partial download from being reused.
   mkdirSync(target, {mode: 0o700});
-  const releases: Release[] = [];
-  let complete = false;
-  for (let page = 1; page <= 10; page++) {
-    const rows = releasePage(page, process.env.MESH_GITHUB_API_TOKEN);
-    if (!Array.isArray(rows) || rows.length > 100) throw new Error('invalid release page');
-    releases.push(...rows as Release[]);
-    if (rows.length < 100) { complete = true; break; }
-  }
-  if (!complete) throw new Error('release listing exceeds page limit');
+  const refs = execFileSync('git', ['ls-remote', '--tags', '--refs', `https://github.com/${repository}.git`],
+    {encoding: 'utf8', maxBuffer: 32_000_000, env: {...process.env, GIT_TERMINAL_PROMPT: '0'}});
+  const tags = releaseTags(refs);
+  const releases = [latestPublishedRelease(tags.stable), latestPublishedRelease(tags.nightly)];
   const chosen = selectHistoricalReleases(releases);
   const fetchOne = (role: 'stable' | 'nightly', release: SelectedRelease) => {
     const dir = path.join(target, role); mkdirSync(dir, {mode: 0o700});
     for (const item of [release.archive, release.host, release.platform, release.history]) {
       const file = path.join(dir, item.name);
-      const {MESH_GITHUB_API_TOKEN: _secret, ...env} = process.env;
-      execFileSync('curl', [...curl, '--max-time', '180', '--max-filesize', String(item.size), '--output', file,
-        `https://github.com/${repository}/releases/download/${release.tag}/${item.name}`], {stdio: 'pipe', env});
+      execFileSync('curl', [...curl, '--max-time', '180', '--max-filesize', String(item.size ?? maxAssetSize), '--output', file,
+        `https://github.com/${repository}/releases/download/${release.tag}/${item.name}`], {stdio: 'pipe'});
       verifyAsset(file, item);
     }
     chmodSync(path.join(dir, release.host.name), 0o700);
