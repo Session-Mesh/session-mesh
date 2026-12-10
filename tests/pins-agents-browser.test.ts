@@ -26,6 +26,7 @@ declare function setPinScope(agent: string, id: string, scope: string): Promise<
 declare function pinnedSessions(): {agent: string; id: string; label: string; guessed?: true; scope: string}[];
 declare const pinQueue: Promise<void>;
 declare const pinsSyncTimer: number;
+declare let pendingPinsRefresh: Promise<void> | null;
 declare function syncPins(): Promise<void>;
 declare function requestPins(body?: {op: string; agent?: string; id?: string; pin?: {agent: string; id: string; label: string}}): Promise<'applied' | 'stale'>;
 declare function requestPinsAndReconcile(body: {op: string; pin: {agent: string; id: string; label: string}}): Promise<'applied' | 'stale'>;
@@ -1075,7 +1076,11 @@ test('a valid shared snapshot survives local confirmed-unpin cleanup failure', {
 
 test('stale pin reconciliation is bounded, releases the queue, and recovers on a later read', {skip}, async () => {
   const {page} = await board([]);
+  // Isolate the route-controlled reads from a periodic refresh already in flight.
+  await page.evaluate(() => { clearInterval(pinsSyncTimer); return pendingPinsRefresh ?? pinQueue; });
+  await page.evaluate(() => pendingPinsRefresh ?? pinQueue);
   await page.evaluate(() => syncPins());
+  await page.evaluate(() => pendingPinsRefresh ?? pinQueue);
   const pin = {agent: 'pi', id: '8d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22', label: 'Bounded reconcile'};
   let posts = 0, gets = 0;
   const routeHandlers: Promise<void>[] = [];
@@ -1099,6 +1104,7 @@ test('stale pin reconciliation is bounded, releases the queue, and recovers on a
   await page.unroute('**/api/pins');
   await Promise.all(routeHandlers);
   await page.evaluate(() => syncPins());
+  await page.evaluate(() => pendingPinsRefresh ?? pinQueue);
   assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
     [{...pin, scope: 'shared'}], 'a normal later read recovers the server-accepted pin');
   await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
