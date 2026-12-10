@@ -138,7 +138,8 @@ mac_pair_check_backend() {
       front_program=$(plist_value "$FRONT_PLIST" ProgramArguments.0 2>/dev/null || true)
       front_static=$(plist_value "$FRONT_PLIST" ProgramArguments.1 2>/dev/null || true)
       source_root=${front_static%/static}
-      [[ $python == /* && $front_program == /* && $source_root == /* && $source_root != "$APP_ROOT" &&
+      [[ $python == /* && $front_program == /* && -x $front_program &&
+         $source_root == /* && $source_root != "$APP_ROOT" && -f $server &&
          $front_static == "$source_root/static" && $server == "$source_root/server.py" &&
          $(plist_value "$FRONT_PLIST" Label 2>/dev/null || true) == "$FRONT_LABEL" ]] \
         || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
@@ -147,6 +148,8 @@ mac_pair_check_backend() {
   fi
   [[ $label == "$BACKEND_LABEL" && -z $extra ]] \
     || refuse "$BACKEND_PLIST is not the legacy backend job this installer writes; it was left unchanged"
+  [[ -f $server && -x $python ]] \
+    || refuse "$BACKEND_PLIST records a legacy backend whose server.py or Python runtime is unavailable; it cannot be restored if migration fails. Nothing was changed"
 
   runtime=$(plist_env "$BACKEND_PLIST" MESH_RUNTIME_DIR 2>/dev/null || true)
   path=$(plist_env "$BACKEND_PLIST" PATH 2>/dev/null || true)
