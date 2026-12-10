@@ -331,4 +331,3 @@ export function withLegacyLogoutAllCommand(fx: Fixture): string {
   fs.symlinkSync(legacy, link);
   return link;
 }
-
