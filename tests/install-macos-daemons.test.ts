@@ -257,6 +257,22 @@ describe('install.sh on macOS: rerunning --at-boot', () => {
     assert.doesNotMatch(run.calls, /python3 .*install|python .*install/);
   });
 
+  test('a failed source migration reloads a previously loaded but stopped web daemon', terminal, () => {
+    const fx = fixture({fakes: {...FAKES, curl: 'grep -q "mesh-web" "$FAKE_WEB_PLIST" && exit 7; exit 0'}});
+    assert.equal(atBoot(fx).status, 0);
+    const web = daemonFile(fx, WEB);
+    const oldPlist = fs.readFileSync(web, 'utf8')
+      .replace(`${fx.switchBin}/mesh-web`, '/usr/bin/python3')
+      .replace(`${fx.checkout}/static`, `${fx.checkout}/server.py`);
+    fs.writeFileSync(web, oldPlist);
+    fs.writeFileSync(stateFile(fx, 'system', WEB), 'not running\n');
+    const run = atBoot(fx, {FAKE_WEB_PLIST: web});
+    assert.equal(run.status, 1, run.output);
+    assert.equal(fs.readFileSync(web, 'utf8'), oldPlist);
+    assert.ok(loaded(fx, 'system', WEB), 'previous web daemon remains loaded');
+    assert.ok(loaded(fx, 'system', PTY), 'the PTY daemon stays loaded');
+  });
+
   test('a new LANG rewrites the running PTY daemon\'s plist with sudo, never unloads it, and says how to apply it',
     terminal, () => {
       const fx = fixture();
