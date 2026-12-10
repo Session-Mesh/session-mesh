@@ -166,7 +166,7 @@ describe('scripts/bootstrap.sh modes', () => {
   });
 
   test('the dependency phase pins both forge clients and their libraries before installing', () => {
-    const run = bootstrap(['--deps-only'], withoutPytest);
+    const run = bootstrap(['--deps-only']);
     assert.equal(run.status, 0, run.output);
     const installsDeps = run.calls.findIndex((call) => call.includes('--deps-only --with-test'));
     assert.ok(installsDeps >= 0);
