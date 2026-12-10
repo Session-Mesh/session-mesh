@@ -65,6 +65,19 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.match(first.stdout, /pair mode: mesh-web .*no Python server/);
   });
 
+  test('a legacy backend plist symlink is refused before the installer removes it', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const backend = plistFile(fx, BACKEND);
+    fs.symlinkSync(plistFile(fx, FRONT), backend);
+    const done = install(fx);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /io\.session-mesh\.backend\.plist is not a regular file/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.equal(fs.lstatSync(backend).isSymbolicLink(), true);
+    assert.ok(loaded(fx, GUI, FRONT));
+  });
+
   test('a first install without mesh-web, or whose pair does not answer, runs standalone with a warning', () => {
     const missing = fixture({fakes: {...FAKES, curl: CURL}});
     const first = install(missing, [], {PATH: missing.fakes});
@@ -287,6 +300,32 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.deepEqual(jobs(back.calls).slice(-1), [`launchctl bootstrap ${GUI} ${FRONT}`]);
     const loadedJob = (label: string) => fs.existsSync(path.join(fx.state, `${GUI}/${label}`.replaceAll('/', '_')));
     assert.ok(loadedJob(FRONT) && !loadedJob(BACKEND) && !loadedJob(WEB));
+  });
+
+  test('an old two-unit pair release cannot be rolled back to until pair mode is disabled', () => {
+    const fx = releaseFixture({...FAKES, curl: RELEASE_CURL});
+    writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
+    fs.mkdirSync(path.join(fx.home, 'Library/Application Support'), {recursive: true, mode: 0o700});
+    publish(fx, 'v1.0.0');
+    assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
+    assert.equal(run(fx, releaseInstaller(fx), ['--pair', 'enable']).status, 0);
+    fs.copyFileSync(plistFile(fx, FRONT), plistFile(fx, BACKEND));
+    const legacyTemplate = path.join(fx.share, 'releases/v1.0.0/app/systemd/session-mesh-backend.service.in');
+    fs.mkdirSync(path.dirname(legacyTemplate), {recursive: true});
+    fs.writeFileSync(legacyTemplate, 'legacy pair backend template\n');
+    publish(fx, 'v1.1.0');
+    setLatest(fx, 'v1.1.0');
+    const upgrade = run(fx, releaseInstaller(fx), ['--upgrade']);
+    assert.equal(upgrade.status, 0, upgrade.output);
+    assert.ok(!present(fx, BACKEND));
+    assert.equal(current(fx), 'releases/v1.1.0');
+
+    const rollback = run(fx, releaseInstaller(fx), ['--rollback']);
+    assert.equal(rollback.status, 1, rollback.output);
+    assert.match(rollback.stderr, /release v1\.0\.0 uses the legacy pair backend.*--pair disable.*--rollback/);
+    assert.equal(current(fx), 'releases/v1.1.0');
+    assert.ok(loaded(fx, GUI, FRONT) && !loaded(fx, GUI, BACKEND));
+    assert.deepEqual(jobs(rollback.calls), []);
   });
 
   test('a failed release upgrade restores an earlier pair backend before restarting mesh-web', () => {

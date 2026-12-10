@@ -91,8 +91,10 @@ mac_pair_status() {
 # Pair mode, before any change: mesh-web's plist is a regular file and mesh-web is there.
 mac_pair_checks() {
   ((PAIR_TARGET)) || return 0
-  ! present "$FRONT_PLIST" || [[ -f $FRONT_PLIST && ! -L $FRONT_PLIST ]] \
-    || refuse "$FRONT_PLIST is not a regular file (a symbolic link is refused); nothing was changed"
+  for plist in "$BACKEND_PLIST" "$FRONT_PLIST"; do
+    ! present "$plist" || [[ -f $plist && ! -L $plist ]] \
+      || refuse "$plist is not a regular file (a symbolic link is refused); nothing was changed"
+  done
   find_front
 }
 

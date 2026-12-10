@@ -54,10 +54,12 @@ layouts differ, on text the kernel never writes: `Proc` splits on ASCII white sp
 where Python's `str.split` and `int` accept any Unicode white space and decimal digit, and it has no 4300-digit limit
 (CPython's `int_max_str_digits`).
 
-`mesh-web` runs it with its default composition (`Front_composition.mesh_web`), with `server.py` behind it under
-`MESH_FRONT_OWNS_STATE=1`, which then runs no round of its own; a front without that composition does not run it,
-since its round would write the files `server.py`'s own round writes. The test server `web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it
-with both routes native and no `server.py`; `tests/web-front-listing.test.ts` checks mesh-web against `server.py`'s
+`mesh-web` runs it with its installed composition (`Front_composition.mesh_web`), where
+mesh-web owns the listing round and its files; current pair installs do not run `server.py` behind
+it. The older `MESH_FRONT_OWNS_STATE=1` composition remains available to compatibility adapters,
+where `server.py` skips its own round to avoid writing the same files. The test server
+`web/test/front_listing_web.exe` (`Front_main.run ~native_listing:true`) runs it with both routes
+native and no `server.py`; `tests/web-front-listing.test.ts` checks mesh-web against `server.py`'s
 recorded answers byte for byte, in its own PID namespace. The same test server answers
 `GET /api/portfolio/diff/{selector}` (`web/portfolio_diff_route.ml`) on the store the round mints its selectors
 with, and `tests/web-front-portfolio-diff.test.ts` checks mesh-web against `server.py`'s recorded answers, run
@@ -258,11 +260,12 @@ By hand: `WL_HOME=/tmp/demo MESH_SESSION=demo ./_build/default/work_mcp/bin/work
 migrates eligible standalone installs on a rerun or upgrade. `--pair disable` opts out for that run.
 See [Pair mode](../docs/operations.md#pair-mode-mesh-web-alone) for the documented fallbacks.
 In pair mode the installer starts `mesh-web` alone. Run it as `mesh-web STATIC_DIR` with the same `MESH_PORT`, `MESH_HOST`,
-`MESH_CONF_DIR` and runtime directory as `server.py`. A route it does not answer itself is forwarded
-to a `server.py` started with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1` (`mesh-web` owns the
-request store and the listing's state; without the second, `server.py` owns them, for a front that
-forwards them), which then listens on `<runtime dir>/session-mesh/web-<port>.sock` (mode 0600)
-instead of the TCP port; with none there, such a route answers 502.
+`MESH_CONF_DIR` and runtime directory as `server.py`. For explicit use of the older forwarding
+composition, `mesh-web` can forward unowned routes to a `server.py` started with `MESH_FRONT=1`
+and `MESH_FRONT_OWNS_STATE=1`; that process listens on
+`<runtime dir>/session-mesh/web-<port>.sock` (mode 0600) and skips the state owned by the front.
+Without an upstream, an unowned compatibility route answers 502. The current installed pair's
+supported route set is served by `mesh-web` itself.
 Pass `MESH_WHISPER_*` and any `MESH_NODE` override to `mesh-web` when configuring dictation.
 
 For each request, `mesh-web`:
@@ -859,11 +862,12 @@ in the other, but never while the other has it open: both take the same non-bloc
 `session-requests.sqlite3.lock` before touching the database and hold it until they close the store or exit (a crash
 leaves no stale lock), and a second opener (mesh-web or `server.py`) exits with status 75 (EX_TEMPFAIL) and `refusing to start: another process
 owns the session-request store` before the barrier could cancel the owner's execution
-(`tests/session-request-store-owner.test.ts`). On NFS, Linux emulates `flock` with `fcntl` byte-range locks, so the
-two sides still exclude each other there. A standalone `server.py` (without `MESH_FRONT_OWNS_STATE`) opens the store at every start (`make_app`), so production
-mesh-web cannot bind any session-action route while such a `server.py` runs behind it on the same configuration directory:
-whichever starts second is refused (status 75, which the pair's units do not restart: `RestartPreventExitStatus=75`). Behind mesh-web with `MESH_FRONT_OWNS_STATE=1` (the pair), `server.py` opens no store and the two run together. The eight routes of the table below therefore
-move together, in the change that removes `server.py`'s opening of the store; there is no switch to share it. Its
+(`tests/session-request-store-owner.test.ts`). On NFS, Linux emulates `flock` with `fcntl` byte-range locks. The
+current installed pair runs only `mesh-web`, which owns this store. The older forwarding composition can still run an
+explicitly configured `server.py` with `MESH_FRONT_OWNS_STATE=1`; it then skips opening the store. A standalone
+`server.py` opens it at every start (`make_app`), so it cannot share the same configuration directory with another
+store owner. The route and restart behavior below is checked against the state machine `Session_requests` of
+`server_state/` (`dune runtest front_lifecycle`), itself checked against Python. It uses
 operations are checked call by call against the state machine `Session_requests` of
 `server_state/` (`dune runtest front_lifecycle`), itself checked against the Python. It uses the `sqlite3` binding
 (now a runtime dependency; `caqti-driver-sqlite3` already brings it) for the store's user function
@@ -895,8 +899,8 @@ These routes, the store and the start are wired by one function, the production 
 ~native_store_owner`), which `front_all_web.exe` and `mesh-web` call (`Front_composition.run` with
 `own_session_actions`, `Front_composition.mesh_web`'s default: with it `mesh-web` also answers the native listing,
 `POST /api/event`, the configuration writes, the agent mail wakes, the push routes and notifier,
-`POST /api/organize` and the five History routes; `server.py` behind it, `MESH_FRONT=1` with `MESH_FRONT_OWNS_STATE=1`, then
-opens no request store and runs none of the approved requests, the idle watcher, the snapshot loop, the agent wakes,
+`POST /api/organize` and the five History routes. In the older forwarding composition, an explicitly configured
+`server.py` with `MESH_FRONT=1` and `MESH_FRONT_OWNS_STATE=1` opens no request store and runs none of the approved requests, the idle watcher, the snapshot loop, the agent wakes,
 the push notifier or the History index, raises no cookie generation, and binds only the six dictation routes `mesh-web`
 forwards (`FRONT_FORWARDED_ROUTES`,
 see "mesh-web (front server)"); a `server.py` on its own, or without `MESH_FRONT_OWNS_STATE`, still owns all of them). `mesh-web` also runs the sweeper of the Vibe hooks directories (`web/vibe_sweeper.ml`, `Front_main.run ~native_vibe_sweeper`, port of `server.start_vibe_hooks_sweeper`, `agentmcp.purge_vibe_hooks`): at start, then every 60 s, it deletes the entries of `<conf dir>/mesh-vibe-hooks` that no session of the PTY host names as its `vibe_hooks` and that are 300 s old or more, never entering a link, and deletes nothing while the host gives no usable list. It refuses a hooks root that is a link or belongs to another user, and logs each distinct refusal or undeletable entry once (names escaped); a root that is not a directory is ignored silently. Only the `chmod` of each directory is pinned to the directory seen (device and inode of a descriptor): `readdir`, `lstat` and `unlink` resolve the path again at each call, so a writer of the same user racing the walk can redirect it (no privilege gained, agents already run with the user's rights; `agentmcp.remove_vibe_hooks_dir` has the same window), and only a descriptor-relative walk (`openat`, `fdopendir`, `unlinkat`) would close it (possible follow-up). `server.py` behind it still runs its own sweeper until it is removed: it follows a linked root and has no owner check, so the refusal of a linked or foreign-owned root differs from it and takes effect once that sweeper is gone; the selection rule is the same. In this order, each step a `let` of its own (`dune runtest web/lifecycle` pins it): the store opened (its

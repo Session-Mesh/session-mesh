@@ -76,7 +76,7 @@ pair_status() {
 # earlier pair is removed whatever it holds.
 check_pair_units() {
   local name
-  for name in "$FRONT_UNIT"; do
+  for name in "$BACKEND_UNIT" "$FRONT_UNIT"; do
     [[ -e $UNIT_DIR/$name || -L $UNIT_DIR/$name ]] || continue
     observe_unit "$name" "$name"
     [[ -f $UNIT_DIR/$name && ! -L $UNIT_DIR/$name && $fragment == "$UNIT_DIR/$name" && -z $dropins && ! -e $UNIT_DIR/$name.d ]] \

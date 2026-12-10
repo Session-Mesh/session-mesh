@@ -123,7 +123,7 @@ When it finishes, it prints:
 ```text
   URL      : http://127.0.0.1:7690
   token    : cat ~/.config/session-mesh/token
-  logs     : journalctl --user -u session-mesh-web -u session-mesh-backend -f
+  logs     : journalctl --user -u session-mesh-web -f
   uninstall: ~/.local/share/session-mesh/current/install.sh --uninstall
   release  : v0.2.0 (upgrade: .../current/install.sh --upgrade; back: .../current/install.sh --rollback)
 ```
@@ -277,8 +277,8 @@ that root as well: the installer records `MESH_OPAM_SWITCH` in it, not `OPAMROOT
 `OPAMROOT` the server looks for `mesh-board-mcp` under `~/.opam`, so agents start without the board.
 Run `install.sh` with the same `OPAMROOT` exported. On Linux, also set it in the user service
 manager with `systemctl --user set-environment OPAMROOT=/path/to/that/root` and restart the active
-web service: both `session-mesh-web.service` and `session-mesh-backend.service` in pair mode, or
-`session-mesh.service` in standalone mode. This manager setting also reaches other user services
+web service: `session-mesh-web.service` in pair mode, or `session-mesh.service` in standalone mode.
+This manager setting also reaches other user services
 and lasts until the user manager exits; arrange to set it again for a new login. The pair frontend
 needs the root as well when it finds `work-read` or `work-write` in the opam switch. A drop-in on
 the disabled standalone unit does not configure the pair, and overriding drop-ins can make later
