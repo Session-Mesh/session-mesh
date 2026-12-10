@@ -43,6 +43,19 @@ function installed(opts: {meshWeb?: boolean} = {}): Fx {
 function pair(fx: Fx, action: string, env: Record<string, string> = {}) {
   return install(fx, ['--pair', action], env);
 }
+
+function legacyBackendPlist(fx: Fx, server: string): void {
+  const port = plist(fx, FRONT).EnvironmentVariables.MESH_PORT;
+  fs.writeFileSync(plistFile(fx, BACKEND), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>${BACKEND}</string>
+<key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>${server}</string></array>
+<key>EnvironmentVariables</key><dict><key>MESH_PORT</key><string>${port}</string></dict>
+<key>LimitLoadToSessionType</key><string>Aqua</string>
+</dict></plist>
+`);
+}
 const present = (fx: Fx, label: string) => fs.existsSync(plistFile(fx, label));
 
 describe('install.sh --pair (macOS): mesh-web alone', () => {
@@ -75,6 +88,20 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     assert.match(done.stderr, /io\.session-mesh\.backend\.plist is not a regular file/);
     assert.deepEqual(jobs(done.calls), []);
     assert.equal(fs.lstatSync(backend).isSymbolicLink(), true);
+    assert.ok(loaded(fx, GUI, FRONT));
+  });
+
+  test('a regular custom backend plist is refused before the installer removes it', () => {
+    const fx = installed();
+    assert.equal(pair(fx, 'enable').status, 0);
+    const backend = plistFile(fx, BACKEND);
+    legacyBackendPlist(fx, path.join(fx.root, 'custom-backend.py'));
+    const before = fs.readFileSync(backend, 'utf8');
+    const done = install(fx);
+    assert.equal(done.status, 1, done.output);
+    assert.match(done.stderr, /io\.session-mesh\.backend\.plist is not the legacy backend job this installer writes/);
+    assert.deepEqual(jobs(done.calls), []);
+    assert.equal(fs.readFileSync(backend, 'utf8'), before);
     assert.ok(loaded(fx, GUI, FRONT));
   });
 
@@ -309,7 +336,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     publish(fx, 'v1.0.0');
     assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
     assert.equal(run(fx, releaseInstaller(fx), ['--pair', 'enable']).status, 0);
-    fs.copyFileSync(plistFile(fx, FRONT), plistFile(fx, BACKEND));
+    legacyBackendPlist(fx, path.join(fx.share, 'current/app/server.py'));
     const legacyTemplate = path.join(fx.share, 'releases/v1.0.0/app/systemd/session-mesh-backend.service.in');
     fs.mkdirSync(path.dirname(legacyTemplate), {recursive: true});
     fs.writeFileSync(legacyTemplate, 'legacy pair backend template\n');
@@ -335,7 +362,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     publish(fx, 'v1.0.0');
     assert.equal(run(fx, downloaded(fx, 'v1.0.0')).status, 0);
     assert.equal(run(fx, releaseInstaller(fx), ['--pair', 'enable']).status, 0);
-    fs.copyFileSync(plistFile(fx, FRONT), plistFile(fx, BACKEND));
+    legacyBackendPlist(fx, path.join(fx.share, 'current/app/server.py'));
     const loadedFile = path.join(fx.state, `${GUI}/${BACKEND}`.replaceAll('/', '_'));
     fs.writeFileSync(loadedFile, '');
     publish(fx, 'v1.1.0');
@@ -351,7 +378,7 @@ describe('install.sh --pair (macOS): mesh-web alone', () => {
     const fx = installed();
     assert.equal(pair(fx, 'enable').status, 0);
     // io.session-mesh.backend as an earlier installer wrote it, loaded behind mesh-web
-    fs.copyFileSync(plistFile(fx, FRONT), plistFile(fx, BACKEND));
+    legacyBackendPlist(fx, path.join(fx.checkout, 'server.py'));
     const loadedFile = path.join(fx.state, `${GUI}/${BACKEND}`.replaceAll('/', '_'));
     fs.writeFileSync(loadedFile, '');
     const rerun = install(fx);
