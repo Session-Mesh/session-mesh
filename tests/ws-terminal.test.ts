@@ -495,6 +495,6 @@ test('mesh-web without the store\'s owner answers every scenario as recorded', {
     const child = spawn(MESH_WEB, [path.join(REPO, 'static')], {env: {...where.env, MESH_PORT: String(port)},
       stdio: ['ignore', 'pipe', 'pipe']});
     await waitFor(child, 'mesh-web on');
-    return {child, port};
+    return {child, port, stop: () => stopServer(child)};
   });
 });
