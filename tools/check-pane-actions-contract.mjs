@@ -244,8 +244,12 @@ try {
   assert.ok(changed);
   assert.equal(sameModCodeRevision(canonicalMod, canonicalMod), true);
   assert.equal(sameModCodeRevision(canonicalMod, changed), false);
-  const createSessionRequestGate = context.MeshPaneActions.createSessionRequestGate;
-  assert.equal(typeof createSessionRequestGate, "function", "session actions require a typed owner gate");
+  assert.equal(typeof context.MeshPaneActions.createSessionRequestGate, "function", "session actions require a typed owner gate");
+  const createSessionRequestGate = (ports) => {
+    const { confirm, ...rest } = ports;
+    return context.MeshPaneActions.createSessionRequestGate({
+      canAsk: () => true, choose: async (ask) => (confirm(ask.description) ? "yes" : "no"), ...rest });
+  };
   const decisions = [];
   const sessionGate = createSessionRequestGate({
     notify: () => {},

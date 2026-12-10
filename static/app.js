@@ -6964,8 +6964,20 @@ function sessionRequestTabNonce() {
   }
 }
 let sessionRequestTab = null;
+// An in-page dialog: a background tab or a minimised window cannot show window.confirm(), which answers
+// "no" at once. Closing this one without an answer defers the request; only "No" refuses it.
+const sessionRequestDialog = $("#dlg-session-request");
+const sessionRequestDescription = $("#session-request-description");
+const sessionRequestPrompt = MeshPaneActions.createConsentPrompt(["no", "yes"], sessionRequestDialog, {
+  blocked: () => document.querySelector("dialog:modal") !== null,
+  describe: (ask) => { sessionRequestDescription.textContent = ask.description; },
+});
 const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
-  confirm: (message) => confirm(message),
+  // Only a page the owner can see claims a request; the others leave it pending for that page.
+  canAsk: () => document.visibilityState === "visible" && document.hasFocus()
+    && document.querySelector("dialog:modal") === null,
+  choose: sessionRequestPrompt.choose,
+  withdraw: sessionRequestPrompt.withdraw,
   notify: (message) => flash(message),
   claim: async (id, claimNonce) => {
     try {
@@ -7016,6 +7028,11 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
     } catch { return "retry"; }
   },
 });
+for (const [target, type] of [[document, "visibilitychange"], [window, "focus"]]) {
+  target.addEventListener(type, () => {
+    if (localMeshEffectsAllowed()) void sessionRequestGate.reconsider();
+  });
+}
 let accountSwitchPane = null;
 const accountSwitchPicker = MeshPaneActions.createAccountSwitchPicker($("#dlg-account-switch"), {
   source: () => {

@@ -582,7 +582,8 @@ describe("the owner's switch dialog", () => {
     const shown: string[] = [];
     const gate = createSessionRequestGate({
       claim: async () => ({kind: 'claimed', claimNonce: 'n'.repeat(32)}),
-      confirm: message => { shown.push(message); return false; },
+      canAsk: () => true,
+      choose: async ask => { shown.push(ask.description); return 'no'; },
       decide: async () => 'settled',
       notify: () => {},
     });
