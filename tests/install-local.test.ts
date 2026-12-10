@@ -15,8 +15,11 @@ import {linkSystemTools} from './helpers/system-tool.ts';
 
 const SOURCE = process.env.MESH_INSTALL_SOURCE || path.resolve(import.meta.dirname, '..');
 const REAL_TOOLS = ['dirname', 'readlink', 'mkdir', 'rm', 'seq', 'sleep', 'grep', 'cat', 'ln', 'mktemp'];
+// The fake manager reports unit files as loaded and active; enablement is explicit per fixture.
 const FAKES: Record<string, string> = {
-  systemctl: `if [[ $* == "--user show "* ]]; then
+  systemctl: `if [[ $* == "--user is-enabled "* ]]; then
+  [[ -f "$HOME/.fixture-enabled/$3" ]] || exit 1; echo enabled; exit 0; fi
+if [[ $* == "--user show "* ]]; then
   name=$3; file="$HOME/.config/systemd/user/$3"
   if [[ -f $file ]]; then
     printf '%s\\n' LoadState=loaded ActiveState=active SubState=running "FragmentPath=$file" DropInPaths= NeedDaemonReload=no
@@ -641,6 +644,27 @@ describe('install.sh: rerunning keeps the installed port', () => {
 });
 
 describe('install.sh: Python-free Linux migration with legacy drop-ins', () => {
+  test('a loaded legacy standalone unit migrates its custom port to the native pair', () => {
+    const fx = fixture();
+    const units = path.join(fx.home, '.config/systemd/user');
+    const service = path.join(units, 'session-mesh.service');
+    const enabled = path.join(fx.home, '.fixture-enabled');
+    fs.mkdirSync(units, {recursive: true});
+    fs.mkdirSync(enabled, {recursive: true});
+    fs.writeFileSync(service, '[Unit]\nDescription=legacy session-mesh web server\nAfter=network.target\n\n[Service]\nExecStart=:"/usr/bin/python3" "/old/checkout/server.py"\nEnvironment="MESH_PORT=7711"\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n');
+    fs.writeFileSync(path.join(enabled, 'session-mesh.service'), 'enabled\\n');
+
+    const run = install(fx);
+    assert.equal(run.status, 0, run.stderr + run.stdout);
+    assert.match(run.stdout, /moved from standalone mode to pair mode/);
+    assert.match(run.stdout, /Keeping the installed port 7711/);
+    assert.match(unit(fx, 'session-mesh-web.service'), /^Environment="MESH_PORT=7711"$/m);
+    assert.match(unit(fx, 'session-mesh-web.service'), new RegExp(`^ExecStart=:"${re(path.join(fx.fakes, 'mesh-web'))}"`, 'm'));
+    assert.ok(!fs.existsSync(service), 'the standalone Python unit was removed');
+    assert.ok(run.calls.includes('curl --noproxy * -fs -o /dev/null http://127.0.0.1:7711/login'));
+    assert.doesNotMatch(run.calls, /^python3 /m);
+  });
+
   test('refuses before removing or restarting a legacy standalone service with drop-ins', () => {
     const systemctl = `if [[ $* == "--user show "* ]]; then
   name=$3; file="$HOME/.config/systemd/user/$name"
