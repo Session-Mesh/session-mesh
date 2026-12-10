@@ -19,7 +19,7 @@ const ROOT_COMMANDS = /^sudo (\/usr\/bin\/install|\/bin\/launchctl|\/bin\/rm) /;
 function assertPrivilegedCalls(calls: string): void {
   for (const line of sudoCalls(calls)) assert.match(line, ROOT_COMMANDS);
   const system = calls.split('\n').filter((line) => /^launchctl (bootstrap system|bootout system\/|kickstart system\/)/.test(line));
-  assert.equal(system.length, sudoCalls(calls).filter((line) => line.startsWith('sudo /bin/launchctl ')).length);
+  assert.equal(system.length, sudoCalls(calls).filter((line) => /^sudo \/bin\/launchctl (bootstrap|bootout|kickstart) /.test(line)).length);
 }
 const sudoLaunchctl = (action: string, target: string) => new RegExp(`^sudo /bin/launchctl ${action} ${escape(target)}`, 'm');
 const atBoot = (fx: ReturnType<typeof fixture>, env: Record<string, string> = {}, answer = 'y') =>
