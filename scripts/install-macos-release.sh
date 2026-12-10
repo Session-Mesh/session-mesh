@@ -203,9 +203,11 @@ mac_start_failed() {
     PORT=$(plist_env "$BACKEND_PLIST" MESH_PORT) && port_number "$PORT" \
       || refuse "$MESH_RELEASE_TAG did not answer, and the restored backend port could not be read$PTY_UNDONE (logs: $LOG_DIR/web.log)"
   fi
-  if [[ -z $OLD_TAG && -n $FRONT_PLIST_BEFORE ]]; then
+  if [[ -n $FRONT_PLIST_BEFORE && -z $BACKEND_PLIST_TEXT ]]; then
     { printf '%s\n' "$FRONT_PLIST_BEFORE" > "$FRONT_PLIST" && chmod 644 "$FRONT_PLIST"; } \
       || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $FRONT_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
+    PORT=$(plist_env "$FRONT_PLIST" MESH_PORT) && port_number "$PORT" \
+      || refuse "$MESH_RELEASE_TAG did not answer, and the restored front port could not be read$PTY_UNDONE (logs: $LOG_DIR/web.log)"
   fi
   if [[ -z $OLD_TAG && -n $WEB_PLIST_BEFORE ]]; then
     mac_restore_web_plist || refuse "$MESH_RELEASE_TAG did not answer on 127.0.0.1:$PORT, and $WEB_PLIST could not be restored$PTY_UNDONE (logs: $LOG_DIR/web.log)"
