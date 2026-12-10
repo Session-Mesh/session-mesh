@@ -5,6 +5,12 @@
  (libraries mesh_web_front mesh_server_auth alcotest eio unix))
 
 (test
+ (name master_token_file_test)
+ (modules master_token_file_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_server_auth alcotest unix))
+
+(test
  (name claude_poster_state_test)
  (modules claude_poster_state_test)
  (build_if %{lib-available:cohttp-eio})
@@ -345,7 +351,6 @@
  (modules codex_wake_run_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest unix))
-
 (test
  (name forge_watch_route_test)
  (modules forge_watch_route_test)
@@ -364,9 +369,3 @@
   eio_main
   unix
   yojson))
-
-(test
- (name master_token_file_test)
- (modules master_token_file_test)
- (build_if %{lib-available:cohttp-eio})
- (libraries mesh_web_front mesh_server_auth alcotest unix))
