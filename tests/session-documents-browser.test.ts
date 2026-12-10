@@ -661,15 +661,17 @@ describe('session documents', {skip}, () => {
       await page.waitForFunction(id => panes.some(p => p.id === id && p.frameInitialReady), webId(doc));
       if (hiddenSibling) {
         // Layout-only regression: dispatch one DOM click with explicit browser activation and
-        // iframe focus. This is not physical-gesture evidence; the existing security cases retain
-        // their physical-click helper.
+        // iframe focus. Resolve the button through a frame locator so Playwright waits for the
+        // document content after the tab selection, not just the earlier frame-ready handshake.
+        // This is not physical-gesture evidence; the existing security cases retain their
+        // physical-click helper.
         await focusFrame();
-        await (await viewFrame(page)).evaluate(`(() => {
+        await page.frameLocator(PANE_FRAME).locator('#go').evaluate((button, sid) => {
           if (!navigator.userActivation.isActive) throw new Error('browser activation required');
           const token = new URLSearchParams(location.search).get('dt');
-          window.MSGS = [{smesh: 'goto-session', agent: 'claude', id: '${SID}', token}];
-          document.querySelector('#go').click();
-        })()`);
+          (window as any).MSGS = [{smesh: 'goto-session', agent: 'claude', id: sid, token}];
+          (button as HTMLButtonElement).click();
+        }, SID);
       } else {
         await postOnClick(`[{smesh: 'goto-session', ${GOTO}, token: t}]`, true);
       }
