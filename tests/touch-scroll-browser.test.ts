@@ -66,6 +66,39 @@ const spyWrites = (tab: PhoneTab) => tab.evaluate(() => {
 const wheelCount = (tab: PhoneTab): Promise<number> => tab.evaluate(() => (window as any).__wheel);
 
 describe('touch scrolling on a phone', {skip}, () => {
+  test('typing a one-line draft while reading scrollback does not resize the composer', async () => {
+    const tab = await phone(FLOOD, () => {
+      const buffer = active.term.buffer.active;
+      for (let i = 0; i < buffer.length; i++) {
+        if (buffer.getLine(i)?.translateToString(true).trim() === '300') return true;
+      }
+      return false;
+    });
+    await tab.locator('#line-text').focus();
+    await tab.keyboard.type('draft');
+    await tab.evaluate(() => active.term.scrollLines(-20));
+    const distanceFromEnd = () => tab.evaluate(() => active.term.buffer.active.baseY - active.term.buffer.active.viewportY);
+    assert.ok(await distanceFromEnd() >= 10, 'the reader is above the latest output');
+    await tab.evaluate(() => {
+      (window as any).__lineResizes = 0;
+      new MutationObserver(() => (window as any).__lineResizes++)
+        .observe(document.querySelector('#line-text')!, {attributes: true, attributeFilter: ['style']});
+    });
+    await tab.keyboard.type(' while reading');
+    assert.equal(await tab.evaluate(() => (window as any).__lineResizes), 0,
+      'a one-line draft does not repeatedly resize the focused composer');
+    const oneLineHeight = await tab.locator('#line-text').evaluate(node => node.getBoundingClientRect().height);
+    await tab.locator('#line-text').fill('first line\nsecond line\nthird line');
+    assert.ok(await tab.locator('#line-text').evaluate(node => node.getBoundingClientRect().height) > oneLineHeight,
+      'a multi-line draft still grows the composer');
+    await tab.locator('#line-text').fill('short');
+    assert.equal(await tab.locator('#line-text').evaluate(node => node.getBoundingClientRect().height), oneLineHeight,
+      'shortening the draft shrinks it without a transient collapse of the focused field');
+    await tab.locator('#line-text').fill('A sentence that wraps on a narrow phone screen. '.repeat(8));
+    assert.ok(await tab.locator('#line-text').evaluate(node => node.getBoundingClientRect().height) > oneLineHeight,
+      'text wrapping without explicit newlines still grows the composer');
+  });
+
   test('a long press on terminal text selects it', async () => {
     const tab = await phone(FLOOD);
     const [x, y] = (await textPoint(tab, TEXT_POINT))!;

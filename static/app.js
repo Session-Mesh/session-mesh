@@ -9152,9 +9152,23 @@ function insertAtCursor(el, text) {
 // empty line sends Enter alone.
 
 const line = $("#line-text");
+// Measure an unfocused twin so a keystroke never briefly collapses the focused input.
+// That collapse can pull a phone viewport back to the composer while the user reads scrollback.
+const lineSizer = document.createElement("textarea");
+lineSizer.rows = 1;
+lineSizer.disabled = true;
+lineSizer.setAttribute("aria-hidden", "true");
+lineSizer.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;height:auto;max-height:none";
+$("#line").append(lineSizer);
 // Typing in the input line or on the key bar is using this device (automatic size take-over).
 for (const bar of [$("#line"), $("#keys")]) MeshPaneActions.listenForActivation(bar, (event) => active?.autoTakeSize(event));
-function fitLine() { line.style.height = "auto"; line.style.height = `${line.scrollHeight}px`; }
+function fitLine() {
+  const width = getComputedStyle(line).width;
+  if (lineSizer.style.width !== width) lineSizer.style.width = width;
+  lineSizer.value = line.value;
+  const height = `${lineSizer.scrollHeight}px`;
+  if (line.style.height !== height) line.style.height = height;
+}
 const lineStatus = document.createElement("section");
 lineStatus.setAttribute("aria-live", "polite");
 lineStatus.hidden = true;
