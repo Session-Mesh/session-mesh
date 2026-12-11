@@ -194,6 +194,7 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.45 var(--mono); ove
 .pane.tab-hidden { display: none; }
 .pane + .grip { order: 0; }
 .pane-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: .923em; white-space: normal; flex: none; min-width: 0; }
+.pane.pane-menu-open .pane-head { position: relative; z-index: 1; }
 .pane.active .pane-head { box-shadow: inset 0 -2px 0 var(--accent); }
 .pane:not(.active) .pane-head { opacity: .75; }
 .p-identity { flex: 1 1 100%; min-width: 0; }

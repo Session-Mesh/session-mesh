@@ -1587,7 +1587,7 @@ export function createMenu(root: HTMLElement, ports: MenuPorts): MenuController 
     const triggerWasFocusTarget = menuHeldFocus && ports.canFocus(trigger);
     opened = null;
     outsideDocument?.removeEventListener("pointerdown", outside, true); outsideDocument = null;
-    menu.hidden = true; trigger.setAttribute("aria-expanded", "false");
+    menu.hidden = true; root.classList.remove("pane-menu-open"); trigger.setAttribute("aria-expanded", "false");
     focusAfterMenuHide(trigger, ports, ownerDocument(), { menuHeldFocus, triggerWasFocusTarget }, reason);
     ports.hold(false);
   };
@@ -1637,7 +1637,7 @@ export function createMenu(root: HTMLElement, ports: MenuPorts): MenuController 
     const opening: Opening = { target: capture(), signature: "" };
     opened = opening;
     fill(opening, actions);
-    trigger.setAttribute("aria-expanded", "true"); menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true"); root.classList.add("pane-menu-open"); menu.hidden = false;
     if (opening.target) ports.hold(true);
     outsideDocument = ownerDocument(); outsideDocument.addEventListener("pointerdown", outside, true);
     menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
