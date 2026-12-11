@@ -423,10 +423,6 @@ exit 0`;
     assert.doesNotMatch(run.stdout + run.stderr, /pty-backend/);
   });
 
-  test('requirements.txt names the runtime dependencies', () => {
-    const text = fs.readFileSync(path.join(SOURCE, 'requirements.txt'), 'utf8');
-    assert.match(text, /^aiohttp\b/m);
-  });
 });
 
 // A socket file left by a listener that exited without closing it: nothing accepts on it any more.

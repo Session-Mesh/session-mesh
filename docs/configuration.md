@@ -53,8 +53,9 @@ server's value: when you set it, give the same absolute path to the web server h
 sessions in your login shell's startup file
 ([The Projects view and the project tracker](features.md#the-projects-view-and-the-project-tracker)).
 
-The installer itself reads `MESH_PYTHON`, `MESH_OPAM_SWITCH`, `MESH_PORT` and
-`MESH_REQUIRE_ATTESTATION`; see [install.md](install.md).
+The installer reads `MESH_OPAM_SWITCH`, `MESH_PORT` and `MESH_REQUIRE_ATTESTATION`.
+It uses `MESH_PYTHON` only to validate an existing legacy Python job during
+migration, rollback or macOS uninstall; see [install.md](install.md).
 
 ## The source code link
 
