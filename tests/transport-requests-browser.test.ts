@@ -272,6 +272,15 @@ describe('transport adapter requests', {skip}, () => {
       const from = reached.length;
       const {page, errors, sockets} = await open(layout, `return {routes, documents: 'unsupported'};`);
       assert.equal(await page.evaluate(() => startOutcome), 'started');
+      const status = page.locator('#transport-status');
+      assert.equal(await status.getAttribute('data-state'), 'connected');
+      assert.equal((await status.textContent())?.trim(), en['transport.status.connected']);
+      assert.equal(await status.getAttribute('role'), 'status');
+      const statusBox = await status.boundingBox();
+      assert.ok(statusBox && statusBox.x >= 0 && statusBox.y >= 0
+        && statusBox.x + statusBox.width <= layout.options.viewport.width
+        && statusBox.y + statusBox.height <= layout.options.viewport.height,
+      `${layout.name}: connection status fits the viewport`);
       // The listing arrived through the adapter, its body read in 5-byte chunks.
       assert.equal(await page.evaluate(() => find('alpha')?.label), 'Été ✓ alpha');
       const listed = (await requests(page)).filter(request => request.path.startsWith('/api/sessions'));
@@ -353,6 +362,8 @@ return {routes, storagePrefix: ${prefix}};`);
       await banner.waitFor();
       assert.equal(await banner.textContent(), en['transport.unavailable']);
       assert.equal(await banner.getAttribute('role'), 'alert');
+      assert.equal(await page.locator('#transport-status').isVisible(), false);
+      assert.ok(!(await banner.textContent())?.includes('open refused by the test'), 'transport error details stay out of the DOM');
       assert.deepEqual(await requests(page), []);
       assert.deepEqual(await page.evaluate(() => testTransport.events), ['subscribe', 'open', 'unsubscribe', 'dispose']);
       assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
@@ -369,6 +380,8 @@ return {routes, storagePrefix: ${prefix}};`);
       const {page, errors} = await open(layout, `return {routes, openHeld: true};`);
       await page.waitForFunction(() => testTransport.events.includes('open'));
       await page.waitForTimeout(1_000);
+      assert.equal(await page.locator('#transport-status').getAttribute('data-state'), 'connecting');
+      assert.equal((await page.locator('#transport-status').textContent())?.trim(), en['transport.status.connecting']);
       assert.equal(await page.evaluate(() => Promise.race([startOutcome, new Promise(resolve => setTimeout(() => resolve('pending'), 50))])), 'pending');
       assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
       // A request asked for now is refused by the page itself: the adapter never sees it.
@@ -763,8 +776,11 @@ return {routes};`);
     const from = reached.length;
     const {page, errors} = await open(LAYOUTS[0], `return {routes};`);
     assert.equal(await page.evaluate(() => startOutcome), 'started');
+    assert.equal(await page.locator('#transport-status').getAttribute('data-state'), 'connected');
     await page.evaluate(() => testTransport.becomeUnavailable('gone'));
     await page.locator('#transport-unavailable').waitFor();
+    assert.equal(await page.locator('#transport-status').isVisible(), false);
+    assert.equal(await page.locator('#transport-unavailable').textContent(), en['transport.unavailable']);
     assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
     const events = await page.evaluate(() => testTransport.events);
     assert.deepEqual(events.slice(-3), ['unavailable', 'unsubscribe', 'dispose']);

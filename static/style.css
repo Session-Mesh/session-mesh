@@ -38,6 +38,13 @@ body { background: var(--bg); color: var(--fg); font: 13px/1.45 var(--mono); ove
 [hidden] { display: none !important; }
 .mute { color: var(--mute); }
 
+.transport-status { padding: 5px 12px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--mute); font-size: 11px; text-align: center; }
+.transport-status[data-state="connecting"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border: 1px solid var(--busy); border-right-color: transparent; border-radius: 50%; vertical-align: 0; animation: transport-spin .8s linear infinite; }
+.transport-status[data-state="connected"] { color: var(--idle); }
+.transport-status[data-state="connected"]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--idle); vertical-align: 1px; }
+@keyframes transport-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .transport-status[data-state="connecting"]::before { animation: none; border-right-color: var(--busy); } }
+
 #app { display: grid; grid-template-columns: var(--side) 5px 1fr; height: 100dvh; }
 
 /* ---------------- sidebar */

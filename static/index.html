@@ -108,7 +108,9 @@
 
     <button id="update-bar" class="update-bar" hidden data-i18n="bar.update">New version: reload</button>
     <div id="update-notice" class="update-notice" role="status" hidden></div>
-    <div id="transport-unavailable" class="transport-unavailable" role="alert" hidden data-i18n="transport.unavailable">The connection to the mesh is unavailable. Reload the page to try again.</div>
+    <div id="transport-status" class="transport-status" role="status" aria-live="polite" hidden data-state="disconnected"></div>
+    <div id="transport-status-labels" hidden aria-hidden="true"><span id="transport-status-disconnected" data-i18n="transport.status.disconnected">Disconnected</span><span id="transport-status-connecting" data-i18n="transport.status.connecting">Connecting…</span><span id="transport-status-connected" data-i18n="transport.status.connected">Connection ready</span></div>
+    <div id="transport-unavailable" class="transport-unavailable" role="alert" hidden data-i18n="transport.unavailable">Connection unavailable. Reload the page to try again.</div>
     <div id="claude-config-notice" class="update-notice" role="status" hidden>
       <span data-i18n="claudeConfig.warning">Review the global configuration used by your Claude launchers.</span>
       <button id="claude-config-review" type="button" class="btn" data-i18n="claudeConfig.review">Review migration</button>

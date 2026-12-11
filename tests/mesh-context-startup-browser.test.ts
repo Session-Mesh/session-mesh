@@ -80,6 +80,7 @@ localStorage.setItem('mesh.treeHidden','true');
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto(origin);
     await page.waitForFunction(() => panes.length === 1);
+      assert.equal(await page.locator('#transport-status').isVisible(), false, 'the standalone local UI has no adapter status strip');
     assert.equal(await page.evaluate(() => fontSize), 18);
     assert.equal(await page.evaluate(() => tree.hidden), true);
     assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--side').trim()), '410px');
