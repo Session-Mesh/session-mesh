@@ -55,9 +55,12 @@ Mesh authenticates callers and admits effects; workers receive limited handles a
 results, not raw client credentials or catalog write access. Without OS containment, the process
 boundary contains faults but does not prevent malicious code bypassing the broker.
 
-Introduce a plugin-host component with a private local protocol and supervised worker units.
-Whether that host is its own managed process or a compartment of an existing service should be
-settled during implementation; **do not require a native PTY restart to install/reload a bundle**.
+Extend the existing connector host and registry [E11] with the proposed bundle lifecycle and
+supervision, rather than adding another authority path. The current local executable exchange
+inherits OS permissions and the working directory; it is a trusted-local starting point, not
+the qualified containment unit in Figure 1. Whether a future supervisor is its own managed
+process or a compartment of an existing service should be settled during implementation;
+**do not require a native PTY restart to install/reload a bundle**.
 The native host remains authoritative for sessions and Projects [E1, E7]. The web layer remains
 an authenticated bridge, not a new filesystem/credential authority.
 

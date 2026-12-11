@@ -13,6 +13,8 @@
   committed objects only. This is not a claim about the latest PR head.
 - **RFC204:** [Mathias's plugin API discussion](https://github.com/Session-Mesh/session-mesh/issues/204),
   issue body observed with revision timestamp `2026-11-22T13:44:55Z`.
+- **C:** public main `d5aaa9df30446e46673e9302a60714a671c86fa5`, inspected on
+  2026-12-11 for the current-state map. M and R remain historical comparison baselines.
 
 Observations below are source inspection, not claims about a deployed instance.
 The [contribution rules][contributing] and [agent instructions][agents] apply to future
@@ -30,11 +32,15 @@ implementation: OCaml/TypeScript for new code, EN/FR UI, trust-boundary review, 
 | E8 | Mesh's documented existing boundary trusts same-user processes/agents; product release attestations establish build provenance, not review or safety. | [M SECURITY.md][m-security], Threat model; [M docs/binary-bundles.md][m-bundle] |
 | E9 | Current backend profiles describe launch roots and consent; their metadata is not proof of login or an OS sandbox, and profile qualification is not connector egress. | [M docs/backend-account-profiles.md][m-accounts], Identity and configuration and Root roles; [M mesh_account_resolver.mli][m-resolver] |
 | E10 | MCP defines stdio and Streamable HTTP; HTTP responses may use JSON or SSE, and disconnection does not imply cancellation. Inbound tokens must not be passed through to upstream. | [MCP transports 2025-11-25][mcp-transports]; [MCP authorization 2025-11-25][mcp-auth], Token Handling and Access Token Privilege Restriction |
+| E11 | C has an in-memory connector registry with registration, activation, exact read grants and revocation. Its host pins and handshakes with an operator-approved local executable. The subprocess inherits OS permissions and the current directory; these interfaces do not provide bundle archive loading or OS isolation. | [C registry interface][c-registry], [C host interface][c-host], [C process interface][c-process] |
 
-Main does not contain R's `ocaml/lib/mesh_notes_connector.ml`, `mesh_session_artifacts.ml`,
-`docs/session-artifacts.md` or `static/session-artifacts.ts`. `projectartifacts.py` is unchanged
-between R and M. Core server, restore, UI and session/account changes have advanced since R;
-recheck these surfaces before integration instead of replaying the PR as a patch series.
+## Source comparison
+
+M did not contain R's `ocaml/lib/mesh_notes_connector.ml`, `mesh_session_artifacts.ml`,
+`docs/session-artifacts.md` or `static/session-artifacts.ts`; C still has no Notes connector.
+`projectartifacts.py` was unchanged between R and M. Core server, restore, UI and
+session/account changes have advanced since R; recheck these surfaces before integration
+instead of replaying the PR as a patch series.
 The Roster roadmap and experimental pipeline profiles are distinct: unsupported output is not
 an empty pipeline [E7]. The issue-reader section of Projects also documents gh/glab execution;
 do not generalize the final historical sentence about Roster to all executable Mesh integrations.
@@ -87,3 +93,6 @@ manifest, quotas and CI example are proposed. Conformance gates are in [Delivery
 [r-ui]: https://github.com/Session-Mesh/session-mesh/blob/fe00e571e8ac6ded3203a7c3829c88585a84891b/static/session-artifacts.ts
 [mcp-transports]: https://modelcontextprotocol.io/specification/2025-11-25/basic/transports
 [mcp-auth]: https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization
+[c-registry]: https://github.com/Session-Mesh/session-mesh/blob/d5aaa9df30446e46673e9302a60714a671c86fa5/ocaml/connector_registry/mesh_connector_registry.mli
+[c-host]: https://github.com/Session-Mesh/session-mesh/blob/d5aaa9df30446e46673e9302a60714a671c86fa5/ocaml/connector_host/mesh_connector_host.mli
+[c-process]: https://github.com/Session-Mesh/session-mesh/blob/d5aaa9df30446e46673e9302a60714a671c86fa5/ocaml/connector_host/connector_process.mli
