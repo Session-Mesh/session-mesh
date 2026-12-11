@@ -33,6 +33,7 @@ Interface labels are quoted as they appear in the English interface.
 - [GitHub Copilot CLI sessions](#github-copilot-cli-sessions)
 - [Mistral Vibe sessions](#mistral-vibe-sessions)
 - [Notifications](#notifications)
+- [Account](#account)
 - [Phone](#phone)
 - [Language, reload, source code and sign-out](#language-reload-source-code-and-sign-out)
 - [Colour themes and custom palette](#colour-themes-and-custom-palette)
@@ -1452,6 +1453,14 @@ connect external accounts. A stale save preserves the draft, and an interrupted 
 reconciliation with the original request. Returning to Sessions keeps the terminal workspace
 mounted. The isolated-agent profile keeps Sessions available without native
 project editing. Existing catalogs remain readable. See [Projects](projects.md).
+
+## Account
+
+**Account** opens a workspace view from the sidebar and the Sessions drawer on a phone. Local
+sessions and projects remain available without account sign-in. If the Mesh reports local account
+settings, the view links to the existing agent profiles and confirmation settings. Mesh account
+signup, remote runner registration and remote connections are unavailable; the runner control
+stays disabled and explains why.
 
 ## Phone
 
