@@ -7104,6 +7104,8 @@ let backendAccountCapabilityRead = null;
 let backendAccountGeneration = 0;
 function showBackendAccountEntries(available) {
   for (const entry of document.querySelectorAll('#btn-accounts, [data-mobile-action="btn-accounts"]')) entry.hidden = !available;
+  const shortcut = $("#account-profile-card");
+  if (shortcut) shortcut.hidden = !available;
 }
 function showBackendAccountRetry(available) {
   for (const entry of document.querySelectorAll('#btn-accounts-retry, [data-mobile-action="btn-accounts-retry"]')) entry.hidden = !available;
@@ -7214,6 +7216,10 @@ $("#btn-accounts").addEventListener("click", (event) => {
   if (localActionUnavailable() || !backendAccountPanel) return;
   const trigger = event.currentTarget.getClientRects().length ? event.currentTarget : $("#btn-menu");
   void backendAccountPanel?.open(trigger);
+});
+$("#account-profiles").addEventListener("click", (event) => {
+  if (localActionUnavailable() || !backendAccountPanel) return;
+  void backendAccountPanel.open(event.currentTarget);
 });
 
 // Local transport owns local account navigation. A loader returns a LoadOutcome
@@ -8475,6 +8481,7 @@ async function deleteHist(items) {
 let exploring = false;
 let managing = false;
 let flowing = false;
+let accounting = false;
 let flowController = null;
 let flowGeneration = 0;
 const exSel = new Set();
@@ -8483,6 +8490,7 @@ const EX_PAGE = 400;
 
 function setExplorer(on) {
   if (on && localActionUnavailable()) return;
+  if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
   if (on && projecting) setProjects(false);
   if (on && managing) setManagement(false);
@@ -8716,6 +8724,7 @@ function openSessionQuestions(id) {
 }
 function setProjects(on) {
   if (on && localActionUnavailable()) return;
+  if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
   if (on && exploring) setExplorer(false);
   if (on && managing) setManagement(false);
@@ -8762,7 +8771,34 @@ function setProjects(on) {
   }
 }
 $("#btn-projects").addEventListener("click", () => setProjects(true));
+function setAccount(on) {
+  if (accounting === on) return;
+  endDirectLine();
+  if (on && projecting) setProjects(false);
+  if (on && exploring) setExplorer(false);
+  if (on && managing) setManagement(false);
+  if (on && flowing) setFlow(false);
+  accounting = on;
+  document.body.classList.toggle("accounting", on);
+  $("#account").hidden = !on;
+  $("#btn-account").classList.toggle("on", on);
+  $("#btn-account").setAttribute("aria-pressed", String(on));
+  if (on) {
+    active?.clearSessionInfo();
+    closeMobileSessions(false);
+    $("#account-return").focus();
+  } else {
+    for (const pane of panes) pane.refit();
+    active?.focus();
+  }
+  const sessionsOn = !on && !projecting && !flowing;
+  $("#btn-sessions").classList.toggle("on", sessionsOn);
+  $("#btn-sessions").setAttribute("aria-pressed", String(sessionsOn));
+}
+$("#btn-account").addEventListener("click", () => setAccount(true));
+$("#account-return").addEventListener("click", () => setAccount(false));
 $("#btn-sessions").addEventListener("click", () => {
+  if (accounting) setAccount(false);
   if (exploring) setExplorer(false);
   if (managing) setManagement(false);
   if (flowing) setFlow(false);
@@ -8961,6 +8997,7 @@ function renderManagement() {
 
 function setManagement(on) {
   if (on && localActionUnavailable()) return;
+  if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
   if (on && projecting) setProjects(false);
   if (on && exploring) setExplorer(false);
@@ -8981,6 +9018,7 @@ $("#btn-management").addEventListener("click", () => setManagement(!managing));
 
 async function setFlow(on) {
   if (on && localActionUnavailable()) return;
+  if (on && accounting) setAccount(false);
   endDirectLine();
   if (on && projecting) setProjects(false);
   if (on && exploring) setExplorer(false);

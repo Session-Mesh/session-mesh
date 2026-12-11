@@ -32,6 +32,7 @@
       <button id="btn-sessions" aria-label="Sessions mode" data-i18n-aria-label="projectWorkspace.sessionsMode" type="button" class="btn on" aria-pressed="true" data-i18n="bar.sessions">Sessions</button>
       <button id="btn-projects" aria-label="Projects mode" data-i18n-aria-label="projectWorkspace.projectsMode" type="button" class="btn" aria-pressed="false" title="Projects" data-i18n-title="projects.title"><span data-i18n="projects.title">Projects</span><span class="projects-question-badge" aria-hidden="true" hidden></span></button>
       <button id="btn-flow" type="button" class="btn" aria-pressed="false" data-i18n="flow.title">Agent flow</button>
+      <button id="btn-account" type="button" class="btn" aria-pressed="false" data-i18n="account.title">Account</button>
       <span id="projects-questions-description" class="sr-only"></span>
     </nav>
     <section id="project-navigation" hidden aria-label="Projects" data-i18n-aria-label="projects.title">
@@ -93,6 +94,7 @@
         <button class="btn" type="button" data-mobile-action="raw-scrollback" id="mobile-raw-scrollback" hidden data-i18n="mobile.rawScrollback">Enable Codex scrollback</button>
         <button class="btn" type="button" data-mobile-action="btn-projects"><span data-i18n="projects.title">Projects</span><span class="projects-question-badge" aria-hidden="true" hidden></span></button>
         <button class="btn" type="button" data-mobile-action="btn-flow" data-i18n="flow.title">Agent flow</button>
+        <button class="btn" type="button" data-mobile-action="btn-account" data-i18n="account.title">Account</button>
         <button class="btn" type="button" data-mobile-action="btn-config" data-i18n="config.title">Configuration</button>
         <button class="btn" type="button" hidden data-mobile-action="btn-accounts" data-i18n="backendAccounts.title"></button>
         <button class="btn" type="button" hidden data-mobile-action="btn-accounts-retry" data-i18n="backendAccounts.retryDiscovery"></button>
@@ -152,6 +154,27 @@
     </section>
 
     <section id="flow" hidden></section>
+
+    <section id="account" hidden aria-labelledby="account-title">
+      <header class="account-head">
+        <div><p class="account-eyebrow" data-i18n="account.eyebrow">Your Mesh workspace</p><h1 id="account-title" data-i18n="account.title">Account</h1><p data-i18n="account.intro">Account options for this Mesh workspace.</p></div>
+        <button id="account-return" class="btn" type="button" data-i18n="account.return">Back to Sessions</button>
+      </header>
+      <div class="account-grid">
+        <section class="account-card" aria-labelledby="account-local-title">
+          <div class="account-card-mark" aria-hidden="true">⌂</div>
+          <div><h2 id="account-local-title" data-i18n="account.localTitle">Local workspace</h2><p data-i18n="account.localDescription">Your sessions and projects remain on this Mesh installation. Account sign-in is not required for local use.</p><span class="account-state" data-i18n="account.localState">Local access</span></div>
+        </section>
+        <section id="account-profile-card" class="account-card" hidden aria-labelledby="account-profiles-title">
+          <div class="account-card-mark" aria-hidden="true">◇</div>
+          <div><h2 id="account-profiles-title" data-i18n="account.profilesTitle">Local agent profiles</h2><p data-i18n="account.profilesDescription">Review agent profiles and confirmation settings configured on this Mesh.</p><button id="account-profiles" class="btn" type="button" data-i18n="account.profilesAction">Open agent account settings</button></div>
+        </section>
+        <section class="account-card account-remote" aria-labelledby="account-remote-title">
+          <div class="account-card-mark" aria-hidden="true">↗</div>
+          <div><h2 id="account-remote-title" data-i18n="account.remoteTitle">Mesh account and runners</h2><p data-i18n="account.remoteDescription">Remote account signup, runner registration, and remote connections are not available in this release.</p><button class="btn" type="button" disabled aria-describedby="account-remote-help" data-i18n="account.remoteAction">Add a runner</button><p id="account-remote-help" class="account-help" data-i18n="account.remoteHelp">This control is unavailable because this Mesh version has no remote account service.</p></div>
+        </section>
+      </div>
+    </section>
 
     <section id="management" hidden aria-labelledby="management-title">
       <header class="management-head">
