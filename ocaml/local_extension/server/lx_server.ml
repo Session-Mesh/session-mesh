@@ -115,8 +115,19 @@ type conn = {
   mutable state : state;
   mutable in_flight : int;
   mutable streams : stream list;
+  mutable openings : opening list;
+      (** [output.open] requests waiting for the host or for their admission:
+          open from the client's point of view, so [cancel] finds them *)
   mutable queued : int;  (** bytes pending in all its streams *)
   space : Eio.Condition.t;  (** a chunk was sent or dropped *)
+}
+
+and opening = {
+  opening_req : Yojson.Safe.t option;
+  cancel_requested : unit Eio.Promise.t * unit Eio.Promise.u;
+  answered : unit Eio.Promise.t * unit Eio.Promise.u;
+      (** its final frame is written (or will never be), or it became a
+          stream *)
 }
 
 and stream = {
@@ -864,8 +875,30 @@ let write_stream t s =
   loop ();
   ignore (Eio.Promise.try_resolve (snd s.final_written) ())
 
-let open_stream t conn req client session replay =
-  let refuse (code, message) = fail t conn req code message in
+(* The opening is no longer open: it became a stream, or its final frame is
+   written (or will never be). *)
+let forget_opening conn o =
+  conn.openings <- List.filter (fun x -> x != o) conn.openings;
+  ignore (Eio.Promise.try_resolve (snd o.answered) ())
+
+(* An [output.open] is registered in [conn.openings] from its request on, so
+   that a [cancel] naming it while the host is asked, or before its
+   admission, ends it: the host's call is abandoned (an observation it still
+   returns is closed at once), and the request's final frame is [cancelled],
+   with no data frame before it. *)
+let open_stream t conn o client session replay =
+  let req = o.opening_req in
+  let cancelled () = Eio.Promise.is_resolved (fst o.cancel_requested) in
+  let end_cancelled () = send t conn ?req (P.encode_reply req (P.Output_end P.Cancelled)) in
+  (* Decide under the writer lock: a cancel can arrive while a refusal is
+     waiting to write its final frame. *)
+  let refuse (code, message) =
+    ignore
+      (write_line t conn ?req (fun () ->
+           Some
+             (if cancelled () then P.encode_reply req (P.Output_end P.Cancelled)
+              else P.encode_error req code message)))
+  in
   match t.config.live () with
   | None -> refuse (P.Unavailable, msg_host_gone)
   | Some live -> (
@@ -874,17 +907,36 @@ let open_stream t conn req client session replay =
       else
         match readable t ~client ~live session replay with
         | Error refusal -> refuse refusal
+        | Ok () when cancelled () -> end_cancelled ()
         | Ok () -> (
             Eio.Switch.run @@ fun sw ->
-            match t.config.observe ~sw session ~replay:(replay = P.Snapshot) with
-            | Error `Denied -> refuse (P.Not_found, msg_no_session)
-            | Error `Unavailable -> refuse (P.Unavailable, msg_host_gone)
-            | Ok obs ->
+            let returned = ref None in
+            let host =
+              Eio.Fiber.first
+                (fun () ->
+                  let answer = t.config.observe ~sw session ~replay:(replay = P.Snapshot) in
+                  (match answer with Ok obs -> returned := Some obs | Error _ -> ());
+                  `Answer answer)
+                (fun () ->
+                  Eio.Promise.await (fst o.cancel_requested);
+                  `Cancelled)
+            in
+            match host with
+            | `Cancelled ->
+                (* an observation the host returned all the same is released
+                   before the final frame *)
+                Option.iter (fun obs -> obs.close ()) !returned;
+                end_cancelled ()
+            | `Answer (Error `Denied) -> refuse (P.Not_found, msg_no_session)
+            | `Answer (Error `Unavailable) -> refuse (P.Unavailable, msg_host_gone)
+            | `Answer (Ok obs) ->
                 Fun.protect ~finally:obs.close @@ fun () ->
                 (* admission, after the host answered: everything is read
                    again, and nothing yields until the stream is registered *)
                 let admission =
-                  if t.stopping then Error (P.Shutting_down, msg_stopping)
+                  (* [refuse] answers [cancelled] for it *)
+                  if cancelled () then Error (P.Internal, "cancelled")
+                  else if t.stopping then Error (P.Shutting_down, msg_stopping)
                   else if conn.state <> Paired client then Error (P.Not_paired, msg_not_paired)
                   else
                     match Lx_grants.admit t.grants ~client ~live:true session with
@@ -919,6 +971,8 @@ let open_stream t conn req client session replay =
                       }
                     in
                     conn.streams <- conn.streams @ [ s ];
+                    (* from here on, [cancel] finds the stream *)
+                    forget_opening conn o;
                     Fun.protect
                       ~finally:(fun () ->
                         conn.streams <- List.filter (fun o -> o != s) conn.streams;
@@ -936,29 +990,49 @@ let open_stream t conn req client session replay =
 let output_open t ~sw conn req client session replay =
   match stream_bounds t conn req client with
   | Error (code, message) -> fail t conn req code message
+  | Ok () when req <> None && List.exists (fun o -> o.opening_req = req) conn.openings ->
+      fail t conn req P.Bad_request "req already names an open stream on this connection"
   | Ok () ->
+      (* registered before anything yields: a [cancel] read next finds it *)
+      let o =
+        { opening_req = req; cancel_requested = Eio.Promise.create (); answered = Eio.Promise.create () }
+      in
+      conn.openings <- conn.openings @ [ o ];
       conn.in_flight <- conn.in_flight + 1;
       Eio.Fiber.fork_daemon ~sw (fun () ->
           Fun.protect
-            ~finally:(fun () -> conn.in_flight <- conn.in_flight - 1)
-            (fun () -> open_stream t conn req client session replay);
+            ~finally:(fun () ->
+              forget_opening conn o;
+              conn.in_flight <- conn.in_flight - 1)
+            (fun () -> open_stream t conn o client session replay);
           `Stop_daemon)
 
 (* [cancel] ends the stream with [cancelled] and answers once its final frame
-   is written; a [target] naming no open stream is answered at once. *)
+   is written. An [output.open] still being opened is an open stream: it ends
+   with [cancelled] too, and the answer follows that final frame. A [target]
+   naming no open stream (never seen, or whose final frame is written) is
+   answered at once. *)
 let cancel t ~sw conn req target =
+  let answer_after promise =
+    conn.in_flight <- conn.in_flight + 1;
+    Eio.Fiber.fork_daemon ~sw (fun () ->
+        Fun.protect
+          ~finally:(fun () -> conn.in_flight <- conn.in_flight - 1)
+          (fun () ->
+            Eio.Promise.await promise;
+            reply t conn req P.Cancel_ok);
+        `Stop_daemon)
+  in
   match List.find_opt (fun s -> s.req = Some target) conn.streams with
-  | None -> reply t conn req P.Cancel_ok
   | Some s ->
       finish s Cancelled;
-      conn.in_flight <- conn.in_flight + 1;
-      Eio.Fiber.fork_daemon ~sw (fun () ->
-          Fun.protect
-            ~finally:(fun () -> conn.in_flight <- conn.in_flight - 1)
-            (fun () ->
-              Eio.Promise.await (fst s.final_written);
-              reply t conn req P.Cancel_ok);
-          `Stop_daemon)
+      answer_after (fst s.final_written)
+  | None -> (
+      match List.find_opt (fun o -> o.opening_req = Some target) conn.openings with
+      | Some o ->
+          ignore (Eio.Promise.try_resolve (snd o.cancel_requested) ());
+          answer_after (fst o.answered)
+      | None -> reply t conn req P.Cancel_ok)
 
 let handle t ~sw conn line =
   match P.decode_request_line limits line with
@@ -1015,6 +1089,7 @@ let serve_connection t flow =
         state = Fresh;
         in_flight = 0;
         streams = [];
+        openings = [];
         queued = 0;
         space = Eio.Condition.create ();
       }

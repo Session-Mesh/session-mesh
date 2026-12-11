@@ -37,7 +37,15 @@
 //   history is still queued to the per-chunk check alone, which a grant of
 //   [replay] again, or the incarnation leaving the host's list, bypasses;
 // - "logout_needs_read": the logout of every device forgets the paired
-//   clients only when the read of the sign-in succeeds.
+//   clients only when the read of the sign-in succeeds;
+// - "cancel_before_admission": a cancel naming an output.open that still
+//   waits for the host's answer finds no stream and is answered at once; the
+//   stream is admitted afterwards and its output flows.
+//
+// An output.open may wait for the host's answer ([doOpenPending], then
+// [doAdmit]): the stream is then opening, with no observer and no chunk.
+// While it waits, the host answers, a cancel names it, or the owner changes
+// a grant (which the admission reads again); the other actions wait.
 module lx_streams {
   const BUG: str
 
@@ -69,6 +77,13 @@ module lx_streams {
     sawLive: bool,
     ackRevoked: bool,
     ackReplay: bool,
+    // ghost: a cancel naming the stream was answered
+    ackCancel: bool,
+    // waiting for the host's answer to its output.open
+    opening: bool,
+    // the host has not answered its output.open yet (it may answer after
+    // a cancel ended the opening)
+    hostPending: bool,
     dataAfterAck: bool,
     replayBad: bool,
     orderBad: bool,
@@ -144,7 +159,7 @@ module lx_streams {
     delivered: x.delivered.append(c.mark),
     checked: false,
     sawLive: x.sawLive or c.kind == "live",
-    dataAfterAck: x.dataAfterAck or x.ackRevoked,
+    dataAfterAck: x.dataAfterAck or x.ackRevoked or x.ackCancel,
     replayBad: x.replayBad or (c.kind == "replay" and (not(x.snapshot) or x.ackReplay)),
     orderBad: x.orderBad or (c.kind == "replay" and x.sawLive),
   }
@@ -214,17 +229,24 @@ module lx_streams {
     queue: if (snap) [{ kind: "replay", mark: mark }] else List(),
     seq: 0, delivered: List(), seen: List(), ending: "none", final: "", finalSeen: "", finals: 0,
     observer: true, retired: false, checked: false, sawLive: false,
-    ackRevoked: false, ackReplay: false, dataAfterAck: false, replayBad: false, orderBad: false,
+    ackRevoked: false, ackReplay: false, ackCancel: false, opening: false, hostPending: false,
+    dataAfterAck: false, replayBad: false, orderBad: false,
     cutByStop: false,
   }
 
+  // the refusal an output.open is answered with ("": none)
+  pure def refusal(s: St, c: str, snap: bool): str =
+    val r = rightsOf(s, c, s.liveInc)
+    if (not(s.paired.contains(c))) "not_paired"
+    else if (s.liveInc == 0 or not(r.contains("list"))) "not_found"
+    else if (not(r.contains("output"))) "forbidden"
+    else if (snap and not(r.contains("replay"))) "forbidden"
+    else ""
+
   // output.open: the refusal it is answered with, or the new stream
   pure def openStream(s: St, c: str, snap: bool): (St, str) =
-    val r = rightsOf(s, c, s.liveInc)
-    if (not(s.paired.contains(c))) (s, "not_paired")
-    else if (s.liveInc == 0 or not(r.contains("list"))) (s, "not_found")
-    else if (not(r.contains("output"))) (s, "forbidden")
-    else if (snap and not(r.contains("replay"))) (s, "forbidden")
+    val no = refusal(s, c, snap)
+    if (no != "") (s, no)
     else {
       val x = noStream(c, s.liveInc, snap, s.grants.get((c, s.liveInc)).stamp, 100 + s.nextSid)
       ({ ...s, streams: s.streams.put(s.nextSid, x), nextSid: s.nextSid + 1 }, "ok")
@@ -262,7 +284,10 @@ module lx_streams {
                   ackReplay: x.ackReplay or not(rights.contains("replay")) }
         else x)
       val enforced = mapStreams(marked, x =>
-        if (not(x.retired) and x.final == "" and not(stillAdmitted(marked, x))) finish(x, "revoked")
+        // an opening stream is not admitted yet: its admission reads the
+        // grant again
+        if (x.opening) x
+        else if (not(x.retired) and x.final == "" and not(stillAdmitted(marked, x))) finish(x, "revoked")
         else if (x.retired and BUG != "retired_skips_revoke" and x.client == c and x.inc == i
                  and not(rights.contains("output"))) finish(x, "revoked")
         // a stream that has not begun all of its history ends when [replay]
@@ -361,9 +386,48 @@ module lx_streams {
   // The environment's actions, one by one; [q]: let the writers run to
   // quiescence after it.
   action doOpen(c: str, snap: bool, q: bool): bool = all {
-    not(st.stopping), openable(c, snap),
+    not(st.stopping), noOpening, openable(c, snap),
     val r = openStream(st, c, snap)
     env("open", c, -1, st.liveInc, Set(), snap, r._1, r._2, q),
+  }
+
+  // no output.open waits for the host's answer
+  def noOpening: bool = st.streams.keys().forall(k => not(st.streams.get(k).opening))
+
+  // an output.open the host does not answer at once: the stream waits,
+  // opening, with no observer
+  action doOpenPending(c: str, snap: bool, q: bool): bool = all {
+    not(st.stopping), noOpening, reads(c), openable(c, snap), refusal(st, c, snap) == "",
+    val r = openStream(st, c, snap)
+    val x = r._1.streams.get(st.nextSid)
+    val s = { ...r._1, streams: r._1.streams.set(st.nextSid,
+                { ...x, queue: List(), observer: false, opening: true, hostPending: true }) }
+    env("open_pending", c, st.nextSid, st.liveInc, Set(), snap, s, "ok", q),
+  }
+
+  // the host answers an output.open: the admission reads the grant again;
+  // the stream is admitted, or refused with its final frame. An answer that
+  // comes after a cancel ended the opening changes nothing: the observation
+  // is released at once.
+  action doAdmit(k: int, q: bool): bool = all {
+    not(st.stopping), st.streams.keys().contains(k),
+    val x = streamOr(st, k)
+    all {
+      x.hostPending,
+      val no = refusal(st, x.client, x.snapshot)
+      val y =
+        if (not(x.opening)) { ...x, hostPending: false }
+        else if (no == "") {
+          ...x, opening: false, hostPending: false, observer: true,
+          stamp: st.grants.get((x.client, x.inc)).stamp,
+          // admitted under the grant as it is now: an earlier change of
+          // the grant was acknowledged before the stream existed
+          ackRevoked: false, ackReplay: false,
+          queue: if (x.snapshot) [{ kind: "replay", mark: 100 + k }] else List(),
+        }
+        else { ...x, opening: false, hostPending: false, ending: "refused", final: no, finals: x.finals + 1 }
+      env("admit", x.client, k, x.inc, Set(), x.snapshot, { ...st, streams: st.streams.set(k, y) }, "ok", q),
+    },
   }
 
   action doOutput(k: int, q: bool): bool = all {
@@ -376,12 +440,12 @@ module lx_streams {
   }
 
   action doPause(c: str, q: bool): bool = all {
-    not(st.stopping), reads(c), not(st.closing.contains(c)),
+    not(st.stopping), noOpening, reads(c), not(st.closing.contains(c)),
     env("pause", c, -1, 0, Set(), false, { ...st, reading: st.reading.exclude(Set(c)) }, "ok", q),
   }
 
   action doResume(c: str, q: bool): bool = all {
-    not(st.stopping), st.connected.contains(c), not(st.reading.contains(c)),
+    not(st.stopping), noOpening, st.connected.contains(c), not(st.reading.contains(c)),
     env("resume", c, -1, 0, Set(), false,
         { ...st, reading: st.reading.union(Set(c)), full: st.full.exclude(Set(c)) }, "ok", q),
   }
@@ -393,7 +457,7 @@ module lx_streams {
   }
 
   action doUnpair(c: str, q: bool): bool = all {
-    not(st.stopping), st.paired.contains(c),
+    not(st.stopping), noOpening, st.paired.contains(c),
     env("unpair", c, -1, 0, Set(), false, unpairOne(st, c), "ok", q),
   }
 
@@ -402,7 +466,7 @@ module lx_streams {
   // depend on it (in the broken variant, a failed read leaves the clients
   // paired, their streams going on after the acknowledgement)
   action doLogoutAll(q: bool, readOk: bool): bool = all {
-    not(st.stopping), st.paired != Set(),
+    not(st.stopping), noOpening, st.paired != Set(),
     val s =
       if (readOk or BUG != "logout_needs_read")
         CLIENTS.fold(st, (acc, d) => if (acc.paired.contains(d)) unpairOne(acc, d) else acc)
@@ -411,18 +475,18 @@ module lx_streams {
   }
 
   action doExit(q: bool): bool = all {
-    not(st.stopping), st.liveInc > 0,
+    not(st.stopping), noOpening, st.liveInc > 0,
     env("exit", "", -1, st.liveInc, Set(), false, { ...endLive(st), liveInc: 0 }, "ok", q),
   }
 
   action doRelaunch(q: bool): bool = all {
-    not(st.stopping), st.maxInc < 2,
+    not(st.stopping), noOpening, st.maxInc < 2,
     env("relaunch", "", -1, st.maxInc + 1, Set(), false,
         { ...endLive(st), liveInc: st.maxInc + 1, maxInc: st.maxInc + 1 }, "ok", q),
   }
 
   action doList(c: str, q: bool): bool = all {
-    not(st.stopping), reads(c), st.paired.contains(c), not(st.closing.contains(c)),
+    not(st.stopping), noOpening, reads(c), st.paired.contains(c), not(st.closing.contains(c)),
     env("list", c, -1, 0, Set(), false, listSessions(st), "ok", q),
   }
 
@@ -431,17 +495,24 @@ module lx_streams {
     val x = streamOr(st, k)
     all {
       reads(x.client), writable(x),
-      env("cancel", x.client, k, 0, Set(), false, { ...st, streams: st.streams.set(k, finish(x, "cancelled")) }, "ok", q),
+      val y =
+        if (not(x.opening)) finish({ ...x, ackCancel: true }, "cancelled")
+        // the opening ends with its final frame, then the cancel is answered
+        else if (BUG != "cancel_before_admission")
+          { ...x, opening: false, ending: "cancelled", final: "cancelled", finals: x.finals + 1, ackCancel: true }
+        // the broken variant: answered at once, the opening goes on
+        else { ...x, ackCancel: true }
+      env("cancel", x.client, k, 0, Set(), false, { ...st, streams: st.streams.set(k, y) }, "ok", q),
     },
   }
 
   action doDisconnect(c: str, q: bool): bool = all {
-    not(st.stopping), st.connected.contains(c),
+    not(st.stopping), noOpening, st.connected.contains(c),
     env("disconnect", c, -1, 0, Set(), false, disconnect(st, c), "ok", q),
   }
 
   action doReconnect(c: str, q: bool): bool = all {
-    not(st.stopping), not(st.connected.contains(c)), st.paired.contains(c),
+    not(st.stopping), noOpening, not(st.connected.contains(c)), st.paired.contains(c),
     env("reconnect", c, -1, 0, Set(), false,
         { ...st, connected: st.connected.union(Set(c)), reading: st.reading.union(Set(c)) }, "ok", q),
   }
@@ -454,7 +525,7 @@ module lx_streams {
     nondet snap = Set(true, false).oneOf()
     nondet readOk = Set(true, false).oneOf()
     any {
-      doOpen(c, snap, q), doOutput(k, q), doPause(c, q), doResume(c, q), doGrant(c, i, rights, q),
+      doOpen(c, snap, q), doOpenPending(c, snap, q), doAdmit(k, q), doOutput(k, q), doPause(c, q), doResume(c, q), doGrant(c, i, rights, q),
       all { st.turns >= LATE - 6, doUnpair(c, q) }, all { st.turns >= LATE, doLogoutAll(q, readOk) }, doExit(q), doRelaunch(q), doList(c, q),
       doCancel(k, q), doDisconnect(c, q), doReconnect(c, q),
     }
@@ -466,7 +537,7 @@ module lx_streams {
   // none): its connection closes without its final frames. Every other
   // client, paused or not, reads within the bound.
   action stopAll(q: bool, late: str): bool = all {
-    not(st.stopping),
+    not(st.stopping), noOpening,
     late == "" or st.full.contains(late),
     val s1 = stopEnv(st)
     val lateSet = if (late == "") Set() else Set(late)
@@ -540,7 +611,7 @@ module lx_streams {
 
   // no data frame begins after the acknowledgement of the owner's action
   // that took output away from that client on that incarnation, live or
-  // retired
+  // retired, nor after the answer to a cancel naming the stream
   val noDataAfterRevocation = allStreams(x => not(x.dataAfterAck))
 
   // replay frames only on a stream admitted with replay, whose replay right
@@ -745,6 +816,30 @@ module lx_streams {
       .then(doResume("a", true))
       .expect(safety)
 
+  // a cancel while the output.open waits for the host, which answers
+  // afterwards: the opening ends with cancelled before the cancel is
+  // answered, and its history is never sent
+  run cancelWhileOpeningTest =
+    init
+      .then(doOpenPending("a", true, true))
+      .then(doCancel(0, true))
+      .then(doAdmit(0, true))
+      .expect(holds("cancel_before_admission", noDataAfterRevocation))
+
+  // output.open answered later by the host: admitted, its history and its
+  // output follow; another, whose grant loses output while the host is
+  // asked, is refused once the host answers
+  run openingAdmittedOrRefusedTest =
+    init
+      .then(doOpenPending("a", true, true))
+      .then(doAdmit(0, true))
+      .then(doOutput(0, true))
+      .then(doOpenPending("b", false, true))
+      .then(doGrant("b", 1, Set("list"), true))
+      .then(doAdmit(1, true))
+      .then(doOutput(0, true))
+      .expect(safety)
+
   // cancel, unpairing with output waiting, disconnect, reconnect, the
   // logout of every device, then a stop
   run ownerActionsTest =
@@ -771,3 +866,4 @@ module lx_streams_ended_not_overridden { import lx_streams(BUG = "ended_not_over
 module lx_streams_stop_no_drain { import lx_streams(BUG = "stop_no_drain").* }
 module lx_streams_replay_withdrawal_unenforced { import lx_streams(BUG = "replay_withdrawal_unenforced").* }
 module lx_streams_logout_needs_read { import lx_streams(BUG = "logout_needs_read").* }
+module lx_streams_cancel_before_admission { import lx_streams(BUG = "cancel_before_admission").* }
