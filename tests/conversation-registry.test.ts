@@ -9,6 +9,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {SIDS, withHistoryLab} from './history-resume-name-lib.ts';
 import {REPO} from './mesh-server-lib.ts';
+import {waitFor} from './ptyhost-wire-lib.ts';
 
 type Binding = {name: string; created: number; seen: number; label: string; aliases: string[];
   agent: string | null; sid: string | null; closed_at: number | null};
@@ -190,7 +191,8 @@ process.stdout.write(frame.op === 'close' ? '{"version":2,"result":null}\\n' : r
     assert.equal(kill.status, 500, kill.text);
     assert.deepEqual(JSON.parse(fs.readFileSync(snapshot, 'utf8')).live, [],
       'an invalid registry reply must not leave the stopped session restorable');
-    assert.match(lab.serverOutput(), /RuntimeError: incompatible mesh-history conversation-name response/);
+    await waitFor('incompatible helper diagnosis', 5000,
+      () => /RuntimeError: incompatible mesh-history conversation-name response/.test(lab.serverOutput()));
     const journal = fs.readFileSync(log, 'utf8');
     const calls = journal.trimEnd().split('\n').map(line => JSON.parse(line));
     assert.equal(calls.filter(entry => entry.frame.op === 'close').length, 1);
@@ -225,5 +227,6 @@ process.stdout.write(frame.op === 'close' ? '{"version":2,"result":null}\\n' : r
     lab.where.env.MESH_MESH_HISTORY_CMD = path.join(lab.where.scratch, 'missing');
     await lab.restartServer();
     assert.equal((await lab.call('GET', '/api/history')).status, 500);
-    assert.match(lab.serverOutput(), /RuntimeError: mesh-history with conversation-name support is required/);
+    await waitFor('missing helper diagnosis', 5000,
+      () => /RuntimeError: mesh-history with conversation-name support is required/.test(lab.serverOutput()));
   }));
