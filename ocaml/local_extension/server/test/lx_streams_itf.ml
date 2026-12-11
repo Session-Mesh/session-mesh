@@ -48,6 +48,7 @@ let traces =
     "lx_streams_ownerActions.itf.json";
     "lx_streams_cancelWhileOpening.itf.json";
     "lx_streams_openingAdmittedOrRefused.itf.json";
+    "lx_streams_admittedSilent.itf.json";
     "lx_streams_random_0.itf.json";
     "lx_streams_random_1.itf.json";
     "lx_streams_random_2.itf.json";
@@ -94,6 +95,7 @@ type stream = {
   bytes : Buffer.t;
   mutable next_seq : int;
   mutable saw_live : bool;
+  mutable admitted : bool;  (** its output.admitted arrived *)
   mutable final : string;
 }
 
@@ -225,9 +227,13 @@ let dispatch w c j =
       match Hashtbl.find_opt w.by_req (c.name, req) with
       | Some s when s.final = "" -> (
           match member "event" j with
+          | `String "output.admitted" ->
+              if s.admitted || s.next_seq > 0 then failf "stream %d: output.admitted after the stream began" s.sid;
+              s.admitted <- true
           | `String "output.data" ->
               let seq = Yojson.Safe.Util.(member "seq" j |> to_int) in
               let replay = member "replay" j = `Bool true in
+              if not s.admitted then failf "stream %d: a data frame before output.admitted" s.sid;
               if seq <> s.next_seq then failf "stream %d: seq %d where %d was due" s.sid seq s.next_seq;
               if replay && s.saw_live then failf "stream %d: a replay frame after live output" s.sid;
               s.next_seq <- seq + 1;
@@ -278,6 +284,7 @@ let connect w c =
         ("versions", `List [ `Int 1 ]);
         ("client", `String "model");
         ("credential", `Assoc [ ("client_id", `String cred.client_id); ("secret", `String cred.secret) ]);
+        ("features", `List [ `String P.feature_output_admitted ]);
       ]
   in
   pump_all w;
@@ -426,6 +433,7 @@ let do_step w (step : Itf.Step.t) =
           bytes = Buffer.create 64;
           next_seq = 0;
           saw_live = false;
+          admitted = false;
           final = "";
         }
       in
@@ -437,7 +445,7 @@ let do_step w (step : Itf.Step.t) =
           w.result <- code
       | None ->
           (* refused after the host answered: the answer is a final frame *)
-          if s.final <> "" && s.next_seq = 0 && observed = None then begin
+          if s.final <> "" && s.next_seq = 0 && (not s.admitted) && observed = None then begin
             Hashtbl.remove w.by_req (c.name, req);
             w.result <- s.final
           end
@@ -470,6 +478,7 @@ let do_step w (step : Itf.Step.t) =
           bytes = Buffer.create 64;
           next_seq = 0;
           saw_live = false;
+          admitted = false;
           final = "";
         }
       in
@@ -618,6 +627,7 @@ let abstraction w =
               ( "observer",
                 Model_value.bool (match s.observed with Some o -> not o.released | None -> false) );
               ("seen", Model_value.list (List.map Model_value.int (markers (Buffer.contents s.bytes))));
+              ("admitted", Model_value.bool s.admitted);
             ] )
         :: acc)
       w.streams []

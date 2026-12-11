@@ -14,6 +14,8 @@ import {type ChildProcess, execFileSync, spawn} from 'node:child_process';
 import {createHmac, randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {type Credential, Connection, type Driver, type Frame, play, readVectors, type Setup, setupOf, type Vector}
@@ -66,6 +68,7 @@ class Lab implements Driver {
   private readonly sessions = new Map<string, Session>();
   private incarnations = 0;
   private probes = 0;
+  private held = false;
 
   private readonly where: Scratch;
   private readonly runtime: string;
@@ -132,6 +135,7 @@ class Lab implements Driver {
     const host = this.host;
     if (host && host.exitCode === null && host.signalCode === null) {
       const gone = new Promise(resolve => host.once('close', resolve));
+      if (this.held) host.kill('SIGCONT');
       host.kill('SIGTERM');
       await gone;
     }
@@ -274,6 +278,19 @@ class Lab implements Driver {
     }
   }
 
+  /** SIGSTOP: the host reads nothing until `release`; mesh-web's requests to it wait. */
+  async hold(): Promise<void> {
+    assert.ok(this.host?.kill('SIGSTOP'), 'the PTY host could not be stopped');
+    this.held = true;
+  }
+
+  /** SIGCONT, after a moment for mesh-web to read the requests the client sent while the host was held. */
+  async release(): Promise<void> {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    assert.ok(this.host?.kill('SIGCONT'), 'the PTY host could not be continued');
+    this.held = false;
+  }
+
   async untouched(): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 300));
     for (const [name, session] of this.sessions) {
@@ -300,8 +317,8 @@ async function run(vector: Vector): Promise<void> {
 
 test('every conformance example against mesh-web and the native PTY host', {timeout: 600_000, concurrency: 2}, async t => {
   const vectors = readVectors(VECTORS);
-  assert.equal(vectors.length, 12);
-  assert.equal(new Set(vectors.map(v => v.id)).size, 12);
+  assert.equal(vectors.length, 16);
+  assert.equal(new Set(vectors.map(v => v.id)).size, 16);
   // the pairing example waits out the expiry: it runs while the others are played one after another
   const slow = vectors.filter(v => v.steps.some(s => s.action === `${PAIRING_SECONDS} s pass without an answer`));
   assert.deepEqual(slow.map(v => v.id), ['pairing']);
@@ -334,6 +351,10 @@ test('the setup each example needs', () => {
     'version-mismatch': '||false|false',
     'pairing': '||false|false',
     'restart-credential': 'alpha|alpha:list+output|true|true',
+    'admitted-silent': 'alpha|alpha:list+output|false|true',
+    'admitted-refused': 'alpha|alpha:list+output|false|true',
+    'admitted-replay': 'alpha|alpha:list+output+replay|false|true',
+    'admitted-cancel-first': 'alpha|alpha:list+output|false|true',
   });
 });
 
@@ -345,4 +366,43 @@ test('the client fails an example the server does not follow', {timeout: 60_000}
   // an unknown step outside the protocol fails too, rather than being passed over
   const unknown: Vector = {...vector, steps: [...vector.steps, {from: 'host', action: 'alpha is renamed'}]};
   await assert.rejects(run(unknown), /unknown host step "alpha is renamed"/);
+});
+
+test('the client fails a data frame that comes before output.admitted', {timeout: 30_000}, async () => {
+  const vector = readVectors(VECTORS).find(v => v.id === 'admitted-replay')!;
+  const frames = vector.steps.filter(s => s.from === 'server').map(s => s.frame!);
+  const [hello, admitted, history] = frames;
+  // a listener that follows the example, except that the history comes before output.admitted
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lxc-script-'));
+  const socket = path.join(dir, 'x.sock');
+  const server = net.createServer(peer => {
+    let buffer = '';
+    peer.setEncoding('utf8');
+    peer.on('data', (chunk: string) => {
+      buffer += chunk;
+      for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
+        const op = (JSON.parse(buffer.slice(0, at)) as Frame).op;
+        buffer = buffer.slice(at + 1);
+        if (op === 'hello') peer.write(JSON.stringify(hello) + '\n');
+        if (op === 'output.open') peer.write(JSON.stringify(history) + '\n' + JSON.stringify(admitted) + '\n');
+      }
+    });
+    peer.on('error', () => undefined);
+  });
+  await new Promise<void>(resolve => server.listen(socket, resolve));
+  const unused = (): never => { throw new Error('not used by this example'); };
+  const scripted: Driver = {
+    socket, pairingSeconds: PAIRING_SECONDS,
+    prepare: async () => undefined,
+    credential: () => (vector.steps.find(s => s.frame?.op === 'hello')!.frame!.credential as Credential),
+    created: () => undefined,
+    print: unused, exit: unused, decide: unused, revoke: unused, overflow: unused, untouched: unused,
+    hold: unused, release: unused,
+  };
+  try {
+    await assert.rejects(play(vector, scripted, 5_000), /admitted-replay, step 5: a data frame before output\.admitted/);
+  } finally {
+    server.close();
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
 });

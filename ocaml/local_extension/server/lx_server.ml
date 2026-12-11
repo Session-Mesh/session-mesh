@@ -113,6 +113,7 @@ type conn = {
   mutable broken : bool;  (** a write failed or stalled: nothing more is written *)
   shutdown : unit -> unit;
   mutable state : state;
+  mutable features : string list;  (** enabled by its [hello] *)
   mutable in_flight : int;
   mutable streams : stream list;
   mutable openings : opening list;
@@ -143,6 +144,10 @@ and stream = {
   mutable retired : bool;
       (** its incarnation left the host's list and its grant was retired:
           the host ends the stream, [ended], not a revocation *)
+  snapshot : bool;  (** admitted with its history *)
+  mutable admitted_due : bool;
+      (** its [output.admitted] is still to be written (the connection enabled
+          it): no data frame comes before it *)
   mutable replay_unsent : int;
       (** bytes of the replay not yet begun in a data frame, those the host
           has not passed on yet included: while it is above 0, removing
@@ -505,14 +510,25 @@ let unpaired_count t =
 let client_connections t client_id =
   List.length (List.filter (fun c -> c.state = Paired client_id) t.conns)
 
-let hello t conn req ~versions ~credential =
+(* [features]: those the [hello] names that this server knows, in its
+   order; echoed only to a [hello] that named [features], whose client reads
+   them. *)
+let hello t conn req ~versions ~credential ~features =
+  let enabled =
+    List.filter (fun f -> List.mem f (Option.value features ~default:[])) P.features
+  in
+  let welcome paired =
+    conn.features <- enabled;
+    reply t conn req
+      (P.Hello_ok { version = P.version; paired; features = Option.map (fun _ -> enabled) features })
+  in
   if not (List.mem P.version versions) then
     fail t conn req P.Unsupported_version "this host speaks version 1"
   else
     match credential with
     | None ->
         conn.state <- Unpaired;
-        reply t conn req (P.Hello_ok { version = P.version; paired = false })
+        welcome false
     | Some _ when t.binding_unknown ->
         fail t conn req P.Unavailable "the sign-in could not be checked; try again"
     | Some credential -> (
@@ -523,7 +539,7 @@ let hello t conn req ~versions ~credential =
             then fail t conn req P.Limit "too many connections for this client"
             else begin
               conn.state <- Paired client.client_id;
-              reply t conn req (P.Hello_ok { version = P.version; paired = true })
+              welcome true
             end)
 
 let alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -824,8 +840,29 @@ let write_stream t s =
           && ((not replay)
              || Lx_grants.check t.grants ~client:s.client ~live:true s.session P.Replay = Ok ()))
   in
+  let refuse_chunk () =
+    if t.stopping then finish s (Failed (P.Shutting_down, msg_stopping)) else revoke s
+  in
   let rec loop () =
     if conn.broken then ()
+    else if s.admitted_due && open_ending s.ending then begin
+      (* [output.admitted] first, checked and written under the lock as a
+         chunk is: a cancel, a revocation or a stop decided before it ends
+         the request without it *)
+      if not (admitted ~replay:false) then refuse_chunk ()
+      else if
+        not
+          (write_line t conn ?req:s.req (fun () ->
+               if s.admitted_due && open_ending s.ending && admitted ~replay:false then begin
+                 s.admitted_due <- false;
+                 Some
+                   (P.encode_event s.req
+                      (P.Output_admitted { session = s.session; replay = s.snapshot }))
+               end
+               else None))
+      then Eio.Fiber.yield ();
+      loop ()
+    end
     else
       match Queue.peek_opt s.chunks with
       | Some (replay, _) when open_ending s.ending ->
@@ -834,7 +871,7 @@ let write_stream t s =
                is the check before each chunk. The ending decided here drops
                the pending chunks (an [Ended] still draining is replaced),
                so the loop goes on to the final frame *)
-            if t.stopping then finish s (Failed (P.Shutting_down, msg_stopping)) else revoke s
+            refuse_chunk ()
           end
           else begin
             if
@@ -966,6 +1003,8 @@ let open_stream t conn o client session replay =
                         seq = 0;
                         ending = None;
                         retired = false;
+                        snapshot = replay = P.Snapshot;
+                        admitted_due = List.mem P.feature_output_admitted conn.features;
                         replay_unsent = obs.replay_bytes;
                         changed = Eio.Condition.create ();
                         final_written = Eio.Promise.create ();
@@ -1044,8 +1083,8 @@ let handle t ~sw conn line =
         fail t conn req P.Limit "too many requests in progress"
       else
         match (conn.state, request) with
-        | Fresh, P.Hello { versions; credential; client = _ } ->
-            hello t conn req ~versions ~credential
+        | Fresh, P.Hello { versions; credential; features; client = _ } ->
+            hello t conn req ~versions ~credential ~features
         | Fresh, (P.Ping | P.Pair_request _ | P.Sessions_list | P.Output_open _ | P.Cancel _) ->
             fail t conn req P.Unauthenticated "hello is the first request"
         | (Unpaired | Paired _), P.Hello _ ->
@@ -1088,6 +1127,7 @@ let serve_connection t flow =
         broken = false;
         shutdown;
         state = Fresh;
+        features = [];
         in_flight = 0;
         streams = [];
         openings = [];

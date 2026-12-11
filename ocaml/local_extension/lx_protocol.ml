@@ -53,11 +53,16 @@ let right_of_string = function
 type replay = Snapshot | No_replay
 type credential = { client_id : string; secret : string }
 
+let feature_output_admitted = "output.admitted"
+let features = [ feature_output_admitted ]
+let max_features = 16
+
 type request =
   | Hello of {
       versions : int list;
       client : string;
       credential : credential option;
+      features : string list option;
     }
   | Ping
   | Pair_request of { label : string }
@@ -276,12 +281,22 @@ let credential_of_json json =
 let credential_to_json { client_id; secret } =
   `Assoc [ ("client_id", `String client_id); ("secret", `String secret) ]
 
+(* A list of at most 16 feature names, each a label of 1 to 64 printable
+   bytes. A name this side does not know is kept: the server ignores it. *)
+let features_of_json where = function
+  | `List items when List.length items <= max_features ->
+      List.map (text ~maximum:Bounds.label_bytes where) items
+  | _ -> invalid "%s must be a list of at most %d names" where max_features
+
+let features_to_json names = `List (List.map (fun n -> `String n) names)
+
 let decode_fields (request : Envelope.request) =
   let fields = request.fields in
   match request.op with
   | "hello" ->
       let fields =
-        exact ~required:[ "versions"; "client" ] ~optional:[ "credential" ]
+        exact ~required:[ "versions"; "client" ]
+          ~optional:[ "credential"; "features" ]
           "hello" fields
       in
       let versions =
@@ -300,7 +315,11 @@ let decode_fields (request : Envelope.request) =
       let credential =
         Option.map credential_of_json (List.assoc_opt "credential" fields)
       in
-      Hello { versions; client; credential }
+      let features =
+        Option.map (features_of_json "hello.features")
+          (List.assoc_opt "features" fields)
+      in
+      Hello { versions; client; credential; features }
   | "ping" ->
       ignore (exact ~required:[] "ping" fields);
       Ping
@@ -444,7 +463,7 @@ let decode_request_line limits line =
           | Error problem -> Error (request.req, problem)))
 
 let request_fields = function
-  | Hello { versions; client; credential } ->
+  | Hello { versions; client; credential; features } ->
       [
         ("versions", `List (List.map (fun v -> `Int v) versions));
         ("client", `String client);
@@ -452,6 +471,9 @@ let request_fields = function
       @ Option.fold ~none:[]
           ~some:(fun c -> [ ("credential", credential_to_json c) ])
           credential
+      @ Option.fold ~none:[]
+          ~some:(fun f -> [ ("features", features_to_json f) ])
+          features
   | Ping | Sessions_list -> []
   | Pair_request { label } -> [ ("label", `String label) ]
   | Output_open { session; replay } ->
@@ -472,9 +494,14 @@ type end_reason = Ended | Cancelled
 type event =
   | Pair_pending of { code : string; expires_in : int }
   | Output_data of { seq : int; replay : bool; data : string }
+  | Output_admitted of { session : session; replay : bool }
 
 type reply =
-  | Hello_ok of { version : int; paired : bool }
+  | Hello_ok of {
+      version : int;
+      paired : bool;
+      features : string list option;
+    }
   | Pong
   | Paired of credential
   | Sessions of row list
@@ -484,8 +511,11 @@ type reply =
 let event_name = function
   | Pair_pending _ -> "pair.pending"
   | Output_data _ -> "output.data"
+  | Output_admitted _ -> "output.admitted"
 
 let event_fields = function
+  | Output_admitted { session; replay } ->
+      [ ("session", session_to_json session); ("replay", `Bool replay) ]
   | Pair_pending { code; expires_in } ->
       [ ("code", `String code); ("expires_in", `Int expires_in) ]
   | Output_data { seq; replay; data } ->
@@ -508,8 +538,11 @@ let row_to_json { session; agent; rights } =
     ]
 
 let reply_fields = function
-  | Hello_ok { version; paired } ->
+  | Hello_ok { version; paired; features } ->
       [ ("version", `Int version); ("paired", `Bool paired) ]
+      @ Option.fold ~none:[]
+          ~some:(fun f -> [ ("features", features_to_json f) ])
+          features
   | Pong | Cancel_ok -> []
   | Paired credential -> [ ("credential", credential_to_json credential) ]
   | Sessions rows -> [ ("sessions", `List (List.map row_to_json rows)) ]
@@ -557,6 +590,14 @@ let decode_event ~op name fields =
               invalid "output.data: data must be 1 to %d bytes in base64"
                 Bounds.chunk_bytes)
       | _ -> invalid "output.data: malformed")
+  | "output.open", "output.admitted" -> (
+      let fields =
+        exact ~required:[ "session"; "replay" ] "output.admitted" fields
+      in
+      match get "replay" fields with
+      | `Bool replay ->
+          Output_admitted { session = session_of_json (get "session" fields); replay }
+      | _ -> invalid "output.admitted: replay must be a boolean")
   | _ -> invalid "operation %S sends no event %S" op name
 
 let row_of_json json =
@@ -595,11 +636,17 @@ let decode_reply ~op fields =
   match op with
   | "hello" -> (
       let fields =
-        exact ~required:[ "version"; "paired" ] "hello reply" fields
+        exact ~required:[ "version"; "paired" ] ~optional:[ "features" ]
+          "hello reply" fields
       in
       match (get "version" fields, get "paired" fields) with
       | `Int version, `Bool paired when version >= 1 ->
-          Hello_ok { version; paired }
+          let features =
+            Option.map
+              (features_of_json "hello reply: features")
+              (List.assoc_opt "features" fields)
+          in
+          Hello_ok { version; paired; features }
       | _ -> invalid "hello reply: malformed")
   | "ping" ->
       ignore (exact ~required:[] "ping reply" fields);

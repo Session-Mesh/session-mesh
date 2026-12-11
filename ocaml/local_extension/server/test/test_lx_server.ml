@@ -1621,6 +1621,168 @@ let cancel_while_an_ended_final_waits_for_the_writer () =
     (frames_besides ~req:2 c 2);
   S.stop t
 
+(* ------------------------------------------------------ output.admitted *)
+
+let data_frame j = member "event" j = `String "output.data"
+let data_of j = Base64.decode_exn Yojson.Safe.Util.(member "data" j |> to_string)
+
+let admitting ?(features = `List [ `String "output.admitted"; `String "later.feature" ]) ~sw w =
+  let c = connect ~sw w in
+  let hello =
+    match hello ~credential:Lx_vectors.credential () with
+    | `Assoc fields -> `Assoc (fields @ [ ("features", features) ])
+    | j -> j
+  in
+  send c hello;
+  let answer = frame c in
+  (c, answer)
+
+let admitted_frame req ?(replay = false) (s : P.session) =
+  Yojson.Safe.to_string
+    (P.encode_event (Some (`Int req)) (P.Output_admitted { session = s; replay }))
+
+(* The hello reply names the features enabled, only to a hello that named
+   some; a connection without the feature never receives output.admitted. *)
+let admitted_negotiated () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c, answer = admitting ~sw w in
+  Alcotest.(check string) "the known feature, the unknown one ignored"
+    {|{"v":1,"req":1,"ok":true,"version":1,"paired":true,"features":["output.admitted"]}|}
+    (Yojson.Safe.to_string answer);
+  c.close ();
+  let c, answer = admitting ~features:(`List []) ~sw w in
+  Alcotest.(check string) "an empty list is answered with an empty list"
+    {|{"v":1,"req":1,"ok":true,"version":1,"paired":true,"features":[]}|} (Yojson.Safe.to_string answer);
+  output_open c ~req:2 alpha;
+  settle ();
+  emit w alpha "x";
+  Alcotest.(check bool) "without the feature, data comes first" true (data_frame (frame c));
+  c.close ();
+  let c = connect ~sw w in
+  send c (hello ~credential:Lx_vectors.credential ());
+  Alcotest.(check string) "a hello without features: the reply has none"
+    {|{"v":1,"req":1,"ok":true,"version":1,"paired":true}|} (Yojson.Safe.to_string (frame c));
+  output_open c ~req:2 alpha;
+  settle ();
+  emit w alpha "y";
+  Alcotest.(check bool) "nor for a client that never asked" true (data_frame (frame c));
+  S.stop t
+
+(* A silent terminal: the admission is still visible, then nothing until the
+   cancel. *)
+let admitted_silent_terminal () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Output ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c, _ = admitting ~sw w in
+  output_open c ~req:2 alpha;
+  Alcotest.(check string) "admitted, before any output" (admitted_frame 2 alpha)
+    (Yojson.Safe.to_string (frame c));
+  quiet "a silent terminal" c;
+  send c (request ~req:3 "cancel" [ ("target", `Int 2) ]);
+  Alcotest.(check string) "cancelled" cancelled_2 (Yojson.Safe.to_string (frame c));
+  Alcotest.(check string) "then the cancel's answer" cancel_ok_3 (Yojson.Safe.to_string (frame c));
+  S.stop t
+
+(* The replay right granted: admitted with replay true, the history after it;
+   an incarnation that exits at once: admitted, its output, then ended. *)
+let admitted_then_data () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  w.history := (fun _ -> "$ make\r\n");
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c, _ = admitting ~sw w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  Alcotest.(check string) "admitted with the history" (admitted_frame 2 ~replay:true alpha)
+    (Yojson.Safe.to_string (frame c));
+  let first = frame c in
+  Alcotest.(check bool) "then the history" true (data_frame first && member "replay" first = `Bool true
+                                                && member "seq" first = `Int 0);
+  c.close ();
+  let c, _ = admitting ~sw w in
+  output_open c ~req:2 alpha;
+  settle ();
+  emit w alpha "bye";
+  host_event w alpha `Exit;
+  settle ();
+  Alcotest.(check string) "admitted first" (admitted_frame 2 alpha) (Yojson.Safe.to_string (frame c));
+  let data = frame c in
+  Alcotest.(check bool) "its output" true (data_frame data && data_of data = "bye");
+  Alcotest.(check string) "then ended" {|{"v":1,"req":2,"ok":true,"reason":"ended"}|}
+    (Yojson.Safe.to_string (frame c));
+  S.stop t
+
+(* Refusals keep their error frames and are never admitted: at the request
+   (replay denied, not found) and at admission (output withdrawn while the
+   host answers). *)
+let refused_never_admitted () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Output ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c, _ = admitting ~sw w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  Alcotest.(check string) "replay denied"
+    {|{"v":1,"req":2,"ok":false,"error":{"code":"forbidden","message":"replay is not granted for this session"}}|}
+    (Yojson.Safe.to_string (frame c));
+  output_open c ~req:3 beta;
+  check_code "not found" "not_found" (frame c);
+  w.on_observe :=
+    (fun () ->
+      w.on_observe := ignore;
+      ignore (S.set_grant t ~client_id:id alpha [ P.List ]));
+  output_open c ~req:4 alpha;
+  check_code "output withdrawn while the host answers" "forbidden" (frame c);
+  quiet "after the refusals" c;
+  Alcotest.(check int) "no observer is held" 0 (observing w alpha);
+  S.stop t
+
+(* A cancel, a revocation or a stop before admission ends the request
+   without output.admitted. *)
+let ended_before_admission () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Output ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c, _ = admitting ~sw w in
+  let release = delay_host w in
+  output_open c ~req:2 alpha;
+  settle ();
+  send c (request ~req:3 "cancel" [ ("target", `Int 2) ]);
+  Alcotest.(check string) "cancelled, not admitted" cancelled_2 (Yojson.Safe.to_string (frame c));
+  Alcotest.(check string) "then the cancel's answer" cancel_ok_3 (Yojson.Safe.to_string (frame c));
+  release ();
+  settle ();
+  quiet "after the cancel" c;
+  (* output revoked while the host answers: refused at admission *)
+  let release = delay_host w in
+  output_open c ~req:4 alpha;
+  settle ();
+  (match S.set_grant t ~client_id:id alpha [ P.List ] with Ok () -> () | Error _ -> Alcotest.fail "revoke");
+  release ();
+  check_code "revoked before admission: refused" "forbidden" (frame c);
+  quiet "after the refusal" c;
+  (* a stop while the host answers *)
+  (match S.set_grant t ~client_id:id alpha [ P.List; P.Output ] with Ok () -> () | Error _ -> Alcotest.fail "grant");
+  let release = delay_host w in
+  output_open c ~req:5 alpha;
+  settle ();
+  Eio.Fiber.both
+    (fun () -> S.stop t)
+    (fun () ->
+      settle ();
+      release ();
+      (* the stop closes the connection; never an admission *)
+      match recv c with
+      | `Eof -> ()
+      | `Frame j -> check_code "a stop before admission" "shutting_down" j
+      | `Silent | `Too_long -> Alcotest.fail "neither a final frame nor a close")
+
 let disconnect_releases () =
   with_world @@ fun w ->
   seed w [ (alpha, full) ];
@@ -1956,6 +2118,10 @@ let setups =
     ("version-mismatch", ([], []));
     ("pairing", ([], []));
     ("restart-credential", ([ alpha_again ], [ (alpha, [ P.List; P.Output ]) ]));
+    ("admitted-silent", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
+    ("admitted-refused", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
+    ("admitted-replay", ([ alpha ], [ (alpha, full) ]));
+    ("admitted-cancel-first", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
   ]
 
 (* Values the server makes up: the credential and the pairing code. *)
@@ -1990,6 +2156,7 @@ let replay_vector w json =
   let c = connect ~sw w in
   let last_code = ref "" in
   let skipping = ref false in
+  let release = ref ignore in
   let steps = Yojson.Safe.Util.(member "steps" json |> to_list) in
   let rec walk = function
     | [] -> ()
@@ -2008,7 +2175,9 @@ let replay_vector w json =
                   let rec replayed = function
                     | s :: more ->
                         let f = member "frame" s in
-                        if member "req" f = req && is_data f && member "replay" f = `Bool true then
+                        if member "req" f = req && member "event" f = `String "output.admitted" then
+                          replayed more
+                        else if member "req" f = req && is_data f && member "replay" f = `Bool true then
                           decoded f ^ replayed more
                         else ""
                     | [] -> ""
@@ -2049,6 +2218,11 @@ let replay_vector w json =
         | "host" ->
             let action = Yojson.Safe.Util.(member "action" step |> to_string) in
             if String.starts_with ~prefix:"120 s pass" action then advance w 120.
+            else if action = "the PTY host stops answering" then release := delay_host w
+            else if action = "the PTY host answers again" then begin
+              settle ();
+              !release ()
+            end
             else if action = "alpha exits" then begin
               settle ();
               w.live := live_of [];
@@ -2145,6 +2319,11 @@ let () =
             cancel_while_a_refusal_waits_for_the_writer;
           Alcotest.test_case "cancel while an ended final waits for the writer" `Quick
             cancel_while_an_ended_final_waits_for_the_writer;
+          Alcotest.test_case "admitted: negotiated in hello" `Quick admitted_negotiated;
+          Alcotest.test_case "admitted: a silent terminal" `Quick admitted_silent_terminal;
+          Alcotest.test_case "admitted: before any data" `Quick admitted_then_data;
+          Alcotest.test_case "admitted: never after a refusal" `Quick refused_never_admitted;
+          Alcotest.test_case "admitted: not when ended first" `Quick ended_before_admission;
           Alcotest.test_case "disconnect releases" `Quick disconnect_releases;
           Alcotest.test_case "observed: distinct clients, live streams" `Quick observed_counts;
           Alcotest.test_case "stop: shutting_down" `Quick stop_ends_streams;
