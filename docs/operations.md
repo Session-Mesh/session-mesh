@@ -2760,8 +2760,8 @@ rename that directory to `releases/<tag>`.
 
 In pair mode, Linux uses `mesh-web` alone in `session-mesh-web.service`; macOS launchd agents also
 run `mesh-web` alone. In standalone mode, Linux `session-mesh.service` and the macOS web launchd
-agent run `server.py` directly. macOS boot-time daemons always run `server.py` directly and do not
-support pair mode. Bundles have no Python server, so `--pair disable` is refused, and
+agent run `server.py` directly only for legacy releases that include it. macOS boot-time daemons
+also use that legacy server and do not support pair mode. Bundles have no Python server, so `--pair disable` is refused, and
 `--rollback` to a release that has one is the way back to standalone mode.
 The `current/bin/mesh-ptyhost` wrapper executes `current/libexec/mesh-ptyhost`.
 The links in `~/.local/bin` for `mesh-open`, `mesh-logout-all`, `mesh-attach` and `mesh-rename`

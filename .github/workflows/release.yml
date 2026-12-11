@@ -753,7 +753,7 @@ jobs:
             macos="The macOS bundle is part of this release."
           else
             bundles="mesh-linux-x86_64.tar.gz and mesh-linux-arm64.tar.gz (Linux with glibc $GLIBC_FLOOR or newer)"
-            macos="This release has no macOS bundle (its build did not pass): on a Mac, install.sh installs the native programs and code archive; mesh-web runs alone in pair mode and standalone mode is unavailable."
+            macos="This release has no macOS bundle (its build did not pass): on a Mac, install.sh installs the native programs and code archive; mesh-web runs in pair mode, and standalone mode requires a compatible system Python."
           fi
           {
             echo "Install with install.sh, after checking it: see \"Prebuilt binaries\" in docs/operations.md."

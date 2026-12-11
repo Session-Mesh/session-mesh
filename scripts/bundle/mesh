@@ -47,6 +47,9 @@ case $command in
     for name in mesh-web mesh-ptyhost mesh-board-mcp mesh-event work-read work-write; do
       [[ -x $MESH_BIN_DIR/$name ]] || { echo "mesh: this bundle has no $name" >&2; exit 1; }
     done
+    for name in mesh-web mesh-ptyhost; do
+      [[ -x $MESH_BUNDLE_ROOT/libexec/$name ]] || { echo "mesh: this bundle has no native $name" >&2; exit 1; }
+    done
     echo "Native programs: OK"
     "$MESH_PROJECT_OBSERVATION_RUNTIME" --version
     echo "Mesh MCP: $MESH_BIN_DIR/mesh-board-mcp"

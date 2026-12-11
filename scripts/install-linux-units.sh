@@ -271,7 +271,7 @@ restart_web() {
 # restarted.
 # START_PTY and CREATE_PTY are read by undo_pty_start: set here, before any path that can reach
 # roll_back_web (--rollback runs it before decide_pty assigns them for a real install).
-WEB_UNIT_BEFORE='' PTY_UNIT_BEFORE='' PTY_UNDONE='' START_PTY=0 CREATE_PTY=0
+WEB_UNIT_BEFORE='' WEB_UNIT_ENABLED_BEFORE='' PTY_UNIT_BEFORE='' PTY_UNDONE='' START_PTY=0 CREATE_PTY=0
 roll_back_web() {
   local before=${OLD_TAG:-the installation it replaced ($UNIT as it was)}
   warn "the web server does not answer with $1: going back to $before"
@@ -281,6 +281,9 @@ roll_back_web() {
   if [[ -n $PTY_UNIT_BEFORE ]]; then printf '%s\n' "$PTY_UNIT_BEFORE" > "$UNIT_DIR/$PTY_UNIT"; fi
   pair_restore_units
   systemctl --user daemon-reload
+  if [[ -n $WEB_UNIT_BEFORE && $WEB_UNIT_ENABLED_BEFORE == enabled ]]; then
+    systemctl --user enable "$UNIT" || refuse "could not restore $UNIT boot enablement after rollback"
+  fi
   systemctl --user status "$UNIT" --no-pager || true
   if restart_web; then
     refuse "$1 was not kept: its web server did not answer on 127.0.0.1:$PORT, and $before runs again$PTY_UNDONE (logs: journalctl --user -u session-mesh)"
