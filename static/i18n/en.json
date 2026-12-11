@@ -810,7 +810,7 @@
   "pane.title.board": "Whiteboard · {session}",
   "pane.title.demo": "Static demo · {session} · v{version}",
   "pane.toBottom": "Back to the bottom",
-  "pane.alternateScrollDown": "Scroll down",
+  "pane.fullscreenScrollDown": "Scroll down",
   "pane.unavailable.ephemeral": "This temporary pane is not restored after a reload.",
   "pane.unavailable.gone": "This pane's target is no longer available.",
   "pane.unavailable.layoutKept": "The layout can still be edited; no session was restarted.",

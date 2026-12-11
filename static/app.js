@@ -1947,7 +1947,10 @@ class Pane {
   // sequences locally, so the current shell never receives escape bytes.
   recoverTerminalInteractionModes() {
     this.termEl.classList.remove("over-link");
-    if (this.conn) this.conn.piFullscreenScroll = false;
+    if (this.conn) {
+      this.conn.piFullscreenScroll = false;
+      this.conn.fullscreenScrolledUp = false;
+    }
     this.term.write(TERMINAL_INTERACTION_MODE_RESET, () => flash(t("terminal.modesReset")));
   }
   // A long replay can lose Pi's (or OpenCode's) initial fullscreen mouse modes. Restore only
@@ -2679,26 +2682,43 @@ class Pane {
       alternateReturnFrame = 0;
       alternateReturnRemaining = 0;
     };
+    const hasFullscreenWheelView = () => {
+      const b = term.buffer.active, c = this.conn;
+      return b.type === "alternate" || (b.type === "normal" && c?.piFullscreenScroll
+        && hasFullscreenScrollRecovery(this.id && find(this.id)) && term.modes.mouseTrackingMode !== "none");
+    };
+    const jumpLocalToBottom = () => {
+      if (this.conn) {
+        this.conn.followCandidate = false;
+        this.conn.followOutput = true;
+        this.conn.bottomSync = true;
+        if (this.conn.followFrame) cancelAnimationFrame(this.conn.followFrame);
+        this.conn.followFrame = 0;
+      }
+      this.releaseOutput();
+      term.scrollToBottom();
+    };
     const refresh = () => {
       frame = 0;
       const b = term.buffer.active;
       const c = this.conn;
-      button.classList.toggle("on", b.type === "normal" ? b.viewportY < b.baseY
-        : b.type === "alternate" && !!c?.alternateScrolledUp);
-      const label = t(b.type === "alternate" ? "pane.alternateScrollDown" : "pane.toBottom");
+      button.classList.toggle("on", b.type === "normal"
+        ? b.viewportY < b.baseY || !!c?.fullscreenScrolledUp
+        : b.type === "alternate" && !!c?.fullscreenScrolledUp);
+      const label = t(hasFullscreenWheelView() ? "pane.fullscreenScrollDown" : "pane.toBottom");
       if (button.title !== label) button.title = label;
       if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(refresh); };
-    const markAlternateHistory = () => {
+    const markFullscreenHistory = () => {
       const c = this.conn;
       if (!c) return;
       cancelAlternateReturn();
-      c.alternateScrolledUp = true;
+      c.fullscreenScrolledUp = true;
       schedule();
     };
     const sendAlternateReturn = (c, screen, x, y, deltaY) => {
-      if (this.conn !== c || c.closed || term.buffer.active.type !== "alternate" || !screen.isConnected) {
+      if (this.conn !== c || c.closed || !hasFullscreenWheelView() || !screen.isConnected) {
         cancelAlternateReturn();
         return;
       }
@@ -2738,7 +2758,7 @@ class Pane {
     term.buffer.onBufferChange(() => {
       if (term.buffer.active.type === "normal") {
         cancelAlternateReturn();
-        if (this.conn) this.conn.alternateScrolledUp = false;
+        if (this.conn) this.conn.fullscreenScrolledUp = false;
       }
       schedule();
     });
@@ -2763,50 +2783,47 @@ class Pane {
     // scrollbar track/thumb, not a terminal click; both can intentionally
     // leave the bottom and both can return to it.
     this.termEl.addEventListener("wheel", (e) => {
-      if (term.buffer.active.type === "alternate") {
+      if (hasFullscreenWheelView()) {
         // The TUI owns its scroll position, so xterm cannot tell us whether it
         // reached the end. Remember an upward wheel gesture until the return
         // control is activated; let the user interrupt a pending return.
-        if (e.deltaY < 0) markAlternateHistory();
+        if (term.buffer.active.type === "normal") this.noteUserScroll(e.deltaY > 0);
+        if (e.deltaY < 0) markFullscreenHistory();
       } else this.noteUserScroll(e.deltaY > 0);
     }, { passive: true, capture: true });
     viewport?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true });
     viewport?.addEventListener("pointerup", () => { scrollbarGesture = false; }, { passive: true });
     viewport?.addEventListener("pointercancel", () => { scrollbarGesture = false; }, { passive: true });
     this.termEl.addEventListener("keydown", (e) => {
-      if (term.buffer.active.type === "alternate" && ["PageUp", "Home"].includes(e.key)) {
-        markAlternateHistory();
+      if (hasFullscreenWheelView() && ["PageUp", "Home"].includes(e.key)) {
+        if (term.buffer.active.type === "normal") this.noteUserScroll();
+        markFullscreenHistory();
       } else if (["PageUp", "Home"].includes(e.key)) this.noteUserScroll();
       else if (["PageDown", "End"].includes(e.key)) this.noteUserScroll(true);
     }, { capture: true });
     button.addEventListener("click", () => {
       this.stopGlide?.();     // a glide in progress would carry on scrolling up
-      if (term.buffer.active.type === "alternate") {
-        // xterm has no public alternate-screen scroll position. Send a bounded
-        // wheel-down run at a steady cadence. A later upward gesture can
-        // cancel and re-arm this action when a long history needs another run.
+      if (hasFullscreenWheelView()) {
+        // Fullscreen TUIs own their scroll position, whether they use the
+        // alternate buffer or recovered mouse modes in the normal buffer.
+        // Send a bounded wheel-down run; repeated taps can descend further.
         const screen = $(".xterm-screen", this.termEl), box = screen?.getBoundingClientRect();
         const c = this.conn;
         if (c && screen && box?.width && box.height) {
-          c.alternateScrolledUp = true;
+          c.fullscreenScrolledUp = true;
           alternateReturnRemaining = Math.min(ALT_RETURN_NOTCHES * 4,
             alternateReturnRemaining + ALT_RETURN_NOTCHES);
           if (!alternateReturnFrame) alternateReturnFrame = requestAnimationFrame(() => sendAlternateReturn(c, screen,
             box.left + box.width / 2, box.top + box.height / 2,
             SWIPE_ROWS * box.height / Math.max(1, term.rows)));
         }
+        // A recovered fullscreen TUI can also have real xterm normal-buffer
+        // history. Return both views when both are available.
+        if (term.buffer.active.type === "normal") jumpLocalToBottom();
         refresh();
         return;
       }
-      if (this.conn) {
-        this.conn.followCandidate = false;
-        this.conn.followOutput = true;
-        this.conn.bottomSync = true;
-        if (this.conn.followFrame) cancelAnimationFrame(this.conn.followFrame);
-        this.conn.followFrame = 0;
-      }
-      this.releaseOutput();   // output held for a finger is written now, in order
-      term.scrollToBottom();
+      jumpLocalToBottom();   // output held for a finger is written now, in order
       refresh();
     });
   }
@@ -3453,12 +3470,11 @@ class Pane {
     // parsed after the draining below and its queries answered to this session.
     this.queuedOutput = []; this.queuedBytes = 0;
     const c = { name, created: session?.created, cachedAck: !!session?.provisional && !!this.inputAck,
-      piFullscreenScroll: false, retry: 0, closed: false,
+      piFullscreenScroll: false, fullscreenScrolledUp: false, retry: 0, closed: false,
       terminal: null,   // the terminal handle: paste and input identity (openTerminalHandle)
       initializing: true, cacheRestore: opts.cacheRestore === true,
       waitingListing: outputOnlyTerminal() ? !outputOnlyIdentityReady(session) : !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
-      alternateScrolledUp: false,
       focusRequested: opts.focusTerminal === true, draining: true };
     this.conn = c;
     // The old draft belongs to the previous connection; re-evaluate it only

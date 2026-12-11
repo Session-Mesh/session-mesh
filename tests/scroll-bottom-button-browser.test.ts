@@ -373,7 +373,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
         }, {name, agent});
         await swipeScreenDown(opened);
         await waitShown(page);
-        assert.equal(await page.locator(BUTTON).getAttribute('aria-label'), ui('pane.alternateScrollDown'));
+        assert.equal(await page.locator(BUTTON).getAttribute('aria-label'), ui('pane.fullscreenScrollDown'));
         const before = await page.evaluate(() => (window as any).altWheel.down);
         const [x, y] = centre(await box(page, BUTTON));
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -416,7 +416,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
           await page.waitForTimeout(1000);  // let the TUI's own swipe glide finish
           await waitShown(page);
         } else assert.ok(await shown(page), 'the alternate-screen control stays available for another click');
-        assert.equal(await page.locator(BUTTON).getAttribute('aria-label'), ui('pane.alternateScrollDown'));
+        assert.equal(await page.locator(BUTTON).getAttribute('aria-label'), ui('pane.fullscreenScrollDown'));
         const beforeWheel = await page.evaluate(() => (window as any).altWheel);
         const beforeOffset = state.offset;
         const [x, y] = centre(await box(page, BUTTON));
