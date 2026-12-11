@@ -44,6 +44,8 @@ function fakeCodex(control: string): string {
     'fs.mkdirSync(day, {recursive: true});',
     "const fd = fs.openSync(path.join(day, `rollout-2026-11-16T00-00-00-${thread}.jsonl`), 'a');",
     "fs.writeSync(fd, JSON.stringify({type: 'session_meta', payload: {id: thread, cwd: process.cwd()}}) + '\\n');",
+    "fs.writeSync(fd, JSON.stringify({type: 'event_msg', payload: {type: 'task_started', turn_id: thread}}) + '\\n');",
+    "fs.writeSync(fd, JSON.stringify({type: 'event_msg', payload: {type: 'task_complete', turn_id: thread}}) + '\\n');",
     "fs.writeFileSync(mark + '.tmp', String(process.pid)); fs.renameSync(mark + '.tmp', mark);",
     'setInterval(() => { if (!fs.existsSync(control)) process.exit(0); }, 200);',
     '',
@@ -182,6 +184,39 @@ async function scenario(registry: Registry): Promise<void> {
     assert.doesNotMatch(output, /(plain1|work1) is not woken/, 'no refusal logged for the sessions that are woken');
     assert.equal(output.split('\n').filter(l => l.includes('ghost1 is not woken')).length, 1, 'logged once per incarnation');
     assert.equal(output.includes(strayHome) || output.includes(workHome), false, 'no folder in the log');
+
+    const appendTurn = (target: Target, type: 'task_started' | 'task_complete', turn: string) => {
+      const home = target.codexHome ?? path.join(where.home, '.codex');
+      const rollout = path.join(home, 'sessions', '2026', '11', '16',
+        `rollout-2026-11-16T00-00-00-${target.thread}.jsonl`);
+      fs.appendFileSync(rollout, JSON.stringify({type: 'event_msg', payload: {type, turn_id: turn}}) + '\n');
+    };
+    const sendMore = (target: Target) => call('gem0', 'POST', '/api/agent-mail/@self/send',
+      {target: target.name, target_created: target.created, kind: 'message', text: `more ${target.name}`});
+    const statePath = path.join(where.confDir, 'codex-queue-wakes.json');
+    const attemptCount = () => Object.keys(JSON.parse(fs.readFileSync(statePath, 'utf8')).entries).length;
+    const before = attemptCount();
+    appendTurn(plain, 'task_started', 'active-turn');
+    await sendMore(plain);
+    await sleep(3000);
+    assert.equal(forThread(plain.thread).length, 1, 'an active turn gets no queue call');
+    assert.equal(attemptCount(), before, 'an active turn records no uncertain attempt');
+    appendTurn(plain, 'task_complete', 'active-turn');
+    for (let i = 0; i < 100 && forThread(plain.thread).length < 2; i += 1) await sleep(100);
+    assert.equal(forThread(plain.thread).length, 2, 'the pending notice reaches the now idle turn once');
+
+    appendTurn(work, 'task_started', 'permission-turn');
+    fs.appendFileSync(path.join(workHome, 'sessions', '2026', '11', '16',
+      `rollout-2026-11-16T00-00-00-${work.thread}.jsonl`),
+      JSON.stringify({type: 'response_item', payload: {type: 'function_call', name: 'shell_command'}}) + '\n');
+    appendTurn(work, 'task_complete', 'unrelated-turn');
+    await sendMore(work);
+    await sleep(3000);
+    assert.equal(forThread(work.thread).length, 1, 'a turn waiting at a permission prompt gets no queue call');
+    assert.equal(attemptCount(), before + 1, 'a permission wait records no uncertain attempt');
+    appendTurn(work, 'task_complete', 'permission-turn');
+    for (let i = 0; i < 100 && forThread(work.thread).length < 2; i += 1) await sleep(100);
+    assert.equal(forThread(work.thread).length, 2, 'the pending notice reaches the turn after the prompt and work finish');
   } finally {
     if (front && front.exitCode === null && front.signalCode === null) {
       const closed = new Promise(resolve => front!.on('close', resolve));

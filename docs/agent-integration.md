@@ -110,10 +110,9 @@ A channel is acceptable only if it passes this list:
    permission dialog open? A channel that has not passed this trial is shipped **off by default**,
    behind an opt-in setting, and documented with the manual trial that turns it on. The one
    exception is the Codex wake (`MESH_CODEX_QUEUE_WAKE`, `docs/operations.md`): the owner decided
-   to ship it on, with an opt-out, before this trial was done on a real session. A direct trial of
-   the Codex CLI alone (without Mesh) found delivery while idle, but no waiting during a turn in
-   progress; the permission dialog was not tried (`docs/operations.md`, "Waking Codex with codex
-   queue").
+   to ship it on, with an opt-out, before this trial was done on a real session. A disposable Mesh
+   trial with Codex CLI 0.175.0 now confirms the idle, active-turn and permission-prompt timing
+   (`docs/operations.md`, "Waking Codex with codex queue").
 
 If a channel passes, use it and keep the typed notice only as a fallback. If none exists or none
 passes, record why in the pull request. The analysis of the supported agents, with the
@@ -144,8 +143,8 @@ OpenCode being the most recent, appears.
   `mesh-claude-wake` program; it is in `wake_presets` too, where the typed notice is the fallback),
   Pi through its extension and the `pi-wakes` stream (`Mesh_pi_wake`, `ocaml/agent_mail`), and Codex
   through `codex queue` (`Mesh_agent_wake.Codex_queue`, `ocaml/agent_mail`), only for an
-  exact conversation, and unless the owner turned it off (`MESH_CODEX_QUEUE_WAKE=0`; on by owner decision
-  although the criterion 8 trial has not been done on a real session). An agent on none of these paths is never woken: its messages wait in the
+  exact conversation, after its turn finishes, and unless the owner turned it off
+  (`MESH_CODEX_QUEUE_WAKE=0`; on by owner decision). An agent on none of these paths is never woken: its messages wait in the
   inbox until it reads them (Copilot CLI and Antigravity today).
 - **The pane menu and the catalogues** under `static/` when the agent needs an action of its own.
 - **Documentation**: `docs/features.md`, `docs/agents.md` (the agent table) and the README agent list, a changelog fragment under `changelog.d/`, `SECURITY.md` when a

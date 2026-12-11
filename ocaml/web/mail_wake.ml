@@ -170,7 +170,8 @@ let targets t =
                  let extra =
                    match thread with
                    | Some thread when agent = "codex" ->
-                       (* no idle signal, so nothing is typed: codex queue *)
+                       (* The final queue verification waits for task completion
+                          in the target rollout; nothing is typed. *)
                        [
                          ("wake_codex", `Assoc [ ("thread", `String thread) ]);
                          ("wake_capable", `Bool true);

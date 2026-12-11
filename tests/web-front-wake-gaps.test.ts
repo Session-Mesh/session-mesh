@@ -111,6 +111,8 @@ function fakeCodex(control: string): string {
     `  const rollout = path.join(day, 'rollout-2026-11-16T00-00-00-${THREAD}.jsonl');`,
     "  const fd = fs.openSync(rollout, 'a');",
     `  fs.writeSync(fd, JSON.stringify({type: 'session_meta', payload: {id: '${THREAD}', cwd: process.cwd()}}) + '\\n');`,
+    `  fs.writeSync(fd, JSON.stringify({type: 'event_msg', payload: {type: 'task_started', turn_id: '${THREAD}'}}) + '\\n');`,
+    `  fs.writeSync(fd, JSON.stringify({type: 'event_msg', payload: {type: 'task_complete', turn_id: '${THREAD}'}}) + '\\n');`,
     "  fs.writeFileSync(path.join(control, 'pid.tmp'), String(process.pid)); fs.renameSync(path.join(control, 'pid.tmp'), path.join(control, 'pid'));",
     '  setInterval(() => { if (!fs.existsSync(control)) process.exit(0); }, 200);',
     '}',

@@ -2432,13 +2432,13 @@ the session before starting the agent: the hook then writes its error on standar
 
 ## Waking Codex with codex queue
 
-This wake is **on by default**, by the owner's decision. Delivery through `codex queue` to a Codex
-already open in a terminal has not been tried through Mesh on a real session
-(`docs/agent-integration.md`, criterion 8). One direct trial of the Codex CLI (0.172.0, a disposable
-profile and a local model server, without Mesh) found that a queued line reaches an idle Codex, but
-that during a turn in progress it is not held until Codex is idle: it reached a further model
-request while the turn was still running. Behaviour with a permission dialog open was not tried.
-Mesh has no idle signal for Codex, so it does not hold the wake back during a turn. To turn it off, export `MESH_CODEX_QUEUE_WAKE=0` in the environment of the web server
+This wake is **on by default**, by the owner's decision. The mesh checks the exact open Codex
+rollout before calling `codex queue`: a new session or a completed or aborted turn is idle; a
+started turn stays busy through a permission prompt. A disposable Mesh trial with Codex CLI
+0.175.0 and a local Responses provider confirmed one queued notice while idle, no queue call
+during a held turn or permission prompt, and one call for each pending notice after the turn
+finished. This trial does not establish behavior for every future Codex version. To turn the wake
+off, export `MESH_CODEX_QUEUE_WAKE=0` in the environment of the web server
 (for example `systemctl --user edit session-mesh` with `Environment=MESH_CODEX_QUEUE_WAKE=0`) and
 restart it; only the exact value `0` turns it off, and unset, empty or any other value leaves it on.
 The setting is read once at start-up. With it off, a Codex session is never woken and its messages
@@ -2482,7 +2482,8 @@ was launched under, the one the session list shows:
 The folder is compared with the one the Codex process holds its conversation file open in, once
 symbolic links are resolved (a `sessions` folder that is itself a link to elsewhere is refused). The
 account is read again from the session list and the declared aliases just before the attempt is
-recorded.
+recorded. The open rollout is also checked again for a completed turn at that point. An unreadable,
+incomplete or uncertain rollout tail leaves the notice pending without recording an attempt.
 
 Known limits of this wake: one `codex queue` is run per notification (the notifications of one Codex
 turn are not grouped), and at most one per 5 seconds for the same conversation (a wake inside that window is

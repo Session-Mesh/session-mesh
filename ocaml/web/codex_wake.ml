@@ -148,6 +148,60 @@ let newest_top_level paths =
     None (List.sort_uniq compare paths)
   |> Option.map (fun (_, id, path) -> (id, path))
 
+(* A queue call can interrupt a turn, including one stopped at a permission
+   prompt. Read only the bounded tail of the exact open rollout. The initial
+   session record or a finished turn establishes idle; an unreadable or partial
+   tail, an unmatched completion, and a started task all withhold the wake. *)
+let rollout_idle path =
+  let max_tail = 1024 * 1024 in
+  let event line =
+    match Yojson.Safe.from_string line with
+    | `Assoc fields -> (
+        match List.assoc_opt "type" fields, List.assoc_opt "payload" fields with
+        | Some (`String "session_meta"), _ -> Some `Session
+        | Some (`String "event_msg"), Some (`Assoc payload) -> (
+            match List.assoc_opt "type" payload, List.assoc_opt "turn_id" payload with
+            | Some (`String "task_started"), Some (`String id) -> Some (`Started id)
+            | Some (`String "task_complete"), Some (`String id) -> Some (`Complete id)
+            | Some (`String "turn_aborted"), Some (`String id) -> Some (`Complete id)
+            | Some (`String ("task_started" | "task_complete" | "turn_aborted")), _ -> Some `Unknown
+            | _ -> None)
+        | _ -> None)
+    | _ -> Some `Unknown
+  in
+  try
+    In_channel.with_open_bin path (fun channel ->
+        let length = in_channel_length channel in
+        let start = max 0 (length - max_tail) in
+        seek_in channel start;
+        let tail = really_input_string channel (length - start) in
+        if tail = "" || tail.[String.length tail - 1] <> '\n' then false
+        else
+          let lines = String.split_on_char '\n' tail in
+          let lines =
+            if start = 0 then lines
+            else match lines with _partial :: rest -> rest | [] -> []
+          in
+          let state =
+            List.fold_left
+              (fun state line ->
+                if line = "" then state
+                else
+                  match event line with
+                  | Some `Session -> (match state with `No_event -> `Idle | _ -> state)
+                  | Some (`Started id) -> `Busy id
+                  | Some (`Complete id) -> (
+                      match state with
+                      | `Busy current when current <> id -> state
+                      | `Invalid -> `Invalid
+                      | `Busy _ | `Idle | `No_event -> `Idle)
+                  | Some `Unknown -> `Invalid
+                  | None -> state)
+              `No_event lines
+          in
+          state = `Idle)
+  with Sys_error _ | End_of_file | Yojson.Json_error _ -> false
+
 let table () =
   match Mesh_platform.snapshot () with
   | Error _ -> None
@@ -172,7 +226,7 @@ let cmdline pid = match Mesh_platform.command_line pid with Ok a -> a | Error _ 
 
 (* discover.describe(procs, sid)["agent"] for an exact Codex: its thread when
    the agent is Codex, in the foreground, holding its rollout open *)
-let exact_thread procs sid =
+let exact_thread ~require_idle procs sid =
   match Agents.session_agent procs ~cmdline sid with
   | Some (pid, Agents.Codex) -> (
       match Mesh_platform.open_file_paths pid with
@@ -186,7 +240,9 @@ let exact_thread procs sid =
                 | Some leader, Some agent -> agent.pgrp = leader.tpgid
                 | _ -> false
               in
-              if foreground then Some (thread, path) else None
+              if foreground && ((not require_idle) || rollout_idle path) then
+                Some (thread, path)
+              else None
           | Some _ | None -> None))
   | Some
       ( _,
@@ -251,13 +307,13 @@ let same_folder a b =
    reason] when the Codex holding the conversation does not run in the home
    its account declares. Blocking (/proc); [candidates] are
    [(name, created, pid, declared)]. *)
-let threads candidates =
+let threads ~require_idle candidates =
   match table () with
   | None -> []
   | Some procs ->
       List.filter_map
         (fun (name, created, pid, declared) ->
-          match exact_thread procs pid with
+          match exact_thread ~require_idle procs pid with
           | None -> None
           | Some (thread, path) ->
               let checked =
@@ -401,7 +457,7 @@ let run_queue ~timeout ~binary ~thread ~environment =
    then checked against /proc in [blocking]. A refusal is logged once per
    incarnation and reason; the wake is then not offered (exact_for) or
    refused as stale (verify), and nothing is run. *)
-let checked_threads t listed wanted =
+let checked_threads ~require_idle t listed wanted =
   let candidates =
     List.filter_map
       (fun item ->
@@ -434,7 +490,7 @@ let checked_threads t listed wanted =
                 (Printf.sprintf "codex queue wake: %s is not woken: %s" name
                    reason));
             None)
-      (t.deps.blocking (fun () -> threads candidates))
+      (t.deps.blocking (fun () -> threads ~require_idle candidates))
 
 let create deps =
   let enabled = Queue.enabled deps.getenv in
@@ -461,7 +517,7 @@ let create deps =
                       (fun (n, c, th, home) ->
                         if n = name && Float.equal c created then Some (th, home)
                         else None)
-                      (checked_threads t listed [ (name, created) ])
+                      (checked_threads ~require_idle:true t listed [ (name, created) ])
                 | _ -> None);
             run =
               (fun ~binary ~thread ~environment ->
@@ -515,7 +571,7 @@ let exact_for t ~listed ~live =
     else
       List.map
         (fun (n, c, th, _) -> (n, c, th))
-        (checked_threads t listed codex_live)
+        (checked_threads ~require_idle:false t listed codex_live)
   end
 
 let post t (request : Mesh_agent_wake.request) ~wake =

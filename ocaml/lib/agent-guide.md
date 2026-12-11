@@ -227,7 +227,8 @@ a terminal.
     not from the owner.
   - Pi gets a notice from its extension.
   - Codex gets one through `codex queue` unless the owner turned that off, and only when the mesh knows its
-    conversation exactly; a second wake for the same conversation waits until 5 seconds have passed since
+    conversation exactly and its current turn has finished. The notice stays pending during a turn or
+    permission prompt; a second wake for the same conversation waits until 5 seconds have passed since
     the previous one. Otherwise it gets none and must check its inbox.
   - Antigravity and GitHub Copilot CLI are never woken: check `mail.inbox` yourself.
 

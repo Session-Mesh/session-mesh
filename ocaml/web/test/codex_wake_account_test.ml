@@ -67,6 +67,38 @@ let test_alias () =
     (Some (`Int 3))
     "refused: its account is malformed"
 
+let test_rollout_idle () =
+  let file = Filename.temp_file "codex-wake-turn-" ".jsonl" in
+  Fun.protect
+    ~finally:(fun () -> Sys.remove file)
+    (fun () ->
+      let meta = {|{"type":"session_meta","payload":{"id":"thread"}}|} ^ "\n" in
+      let event typ id =
+        Printf.sprintf
+          {|{"type":"event_msg","payload":{"type":"%s","turn_id":"%s"}}|}
+          typ id
+        ^ "\n"
+      in
+      let check_state label contents expected =
+        Out_channel.with_open_bin file (fun channel -> output_string channel contents);
+        Alcotest.(check bool) label expected (Codex_wake.rollout_idle file)
+      in
+      check_state "no record is no idle proof" "" false;
+      check_state "new session before any turn is idle" meta true;
+      check_state "active turn withheld" (meta ^ event "task_started" "one") false;
+      check_state "another turn's completion is not enough"
+        (meta ^ event "task_started" "one" ^ event "task_complete" "other") false;
+      check_state "matching completion releases the wake"
+        (meta ^ event "task_started" "one" ^ event "task_complete" "one") true;
+      check_state "a later turn is active again"
+        (meta ^ event "task_complete" "one" ^ event "task_started" "two") false;
+      check_state "matching abort releases the wake"
+        (meta ^ event "task_started" "one" ^ event "turn_aborted" "one") true;
+      check_state "incomplete write withholds the wake"
+        (meta ^ event "task_started" "one" ^ {|{"type":"event_msg"|}) false;
+      check_state "malformed record withholds the wake"
+        (meta ^ event "task_started" "one" ^ "{broken\n") false)
+
 let () =
   Alcotest.run "codex_wake_account"
     [
@@ -75,4 +107,5 @@ let () =
           ("default account", `Quick, test_default);
           ("alias", `Quick, test_alias);
         ] );
+      ("turn state", [ ("rollout idle", `Quick, test_rollout_idle) ]);
     ]
