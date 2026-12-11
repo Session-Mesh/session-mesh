@@ -258,6 +258,32 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(isRunning(fx, FRONT));
   });
 
+  test('a run accepts an escaped quote in a recorded opam switch', () => {
+    const {fx} = installedPair();
+    enable(fx);
+    fs.writeFileSync(path.join(fx.units, BACKEND),
+      legacyBackendUnit('/x/app', '/x/bin/mesh-python', '7690', FRONT, String.raw`switch\"name`));
+    running(fx, BACKEND);
+    const rerun = run(fx, installed(fx));
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.ok(!present(fx, BACKEND) && !isRunning(fx, BACKEND) && isRunning(fx, FRONT));
+  });
+
+  test('a run preserves template-like text in recorded paths', () => {
+    for (const [root, python] of [
+      ['/x/mesh@PORT@', '/x/bin/mesh-python'],
+      ['/x/app', '/x/bin/mesh@PORT@-python'],
+    ]) {
+      const {fx} = installedPair();
+      enable(fx);
+      fs.writeFileSync(path.join(fx.units, BACKEND), legacyBackendUnit(root, python));
+      running(fx, BACKEND);
+      const rerun = run(fx, installed(fx));
+      assert.equal(rerun.status, 0, rerun.output);
+      assert.ok(!present(fx, BACKEND) && !isRunning(fx, BACKEND) && isRunning(fx, FRONT));
+    }
+  });
+
   test('a run refuses noncanonical legacy systemd escaping before removing a unit', () => {
     for (const [root, opam] of [['/x/mesh%h', 'switch'], ['/x/app', 'switch%h'], ['/x/app', 'switch\\name']]) {
       const {fx} = installedPair();
