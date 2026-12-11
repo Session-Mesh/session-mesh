@@ -142,6 +142,7 @@ esac
     if (!this.side) return;
     await this.side.stopServer().catch(() => undefined);
     await this.side.stopHost().catch(() => undefined);
+    await this.side.endSessions().catch(() => undefined);
     removeScratch(this.where.scratch);
   }
 
