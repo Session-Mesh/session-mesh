@@ -183,9 +183,10 @@ Dispatch:
 2. Intersect current activation/config/grant policy and show any host-owned confirmation.
 3. Persist admission with input digest, subject, action/account binding, package/policy epochs,
    request ID and catalog generation. Failure prevents upstream send.
-4. Prepare/validate the provider plan. Recheck context and serialize a dispatch admission against
-   grant withdrawal. Withdrawal ordered before admission prevents send; one ordered after that
-   point cannot guarantee recall of the already admitted external effect.
+4. Prepare/validate the provider plan. Recheck context and the grant epoch, then serialize a
+   dispatch admission against grant withdrawal, suspension and rebinding. Any of those changes
+   ordered before admission prevents send under the old grant; one ordered after that point
+   cannot guarantee recall of the already admitted external effect.
 5. Send once, record transport state and interpret provider semantics. Unknown/malformed results
    after dispatch are uncertain, not success or safe refusal.
 6. Commit validated observation/revoke and receipt. Ordinary associations require a fresh live
