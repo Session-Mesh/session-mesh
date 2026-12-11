@@ -833,7 +833,7 @@
   "pane.title.board": "Tableau blanc · {session}",
   "pane.title.demo": "Démo statique · {session} · v{version}",
   "pane.toBottom": "Revenir en bas",
-  "pane.alternateScrollDown": "Défiler vers le bas",
+  "pane.fullscreenScrollDown": "Défiler vers le bas",
   "pane.unavailable.ephemeral": "Ce panneau temporaire n’est pas restauré après rechargement.",
   "pane.unavailable.gone": "La cible de ce panneau n’est plus disponible.",
   "pane.unavailable.layoutKept": "Le layout reste modifiable ; aucune session n’a été relancée.",

@@ -22,6 +22,7 @@ declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, data: any;
 declare function find(id: string): any;
 declare function menuEntries(id: string): any[];
+declare function restorePiFullscreenScroll(id: string, created: number): void;
 
 let browser: Browser;
 let desk: Desk | undefined;
@@ -204,6 +205,46 @@ while :; do wait; done
       assert.deepEqual(await bufferLines(tab), before);
       await scroll();
       assert.ok(read(received).includes(Buffer.from('\x1b[<')), 'the scroll in mouse mode did not reach the program');
+      if (gesture === 'touch') {
+        const button = tab.locator('.pane.active .to-bottom');
+        const downReports = (bytes: Buffer) => bytes.toString().match(/\x1b\[<65;/g)?.length ?? 0;
+        await tab.evaluate(() => new Promise<void>(done => active.term.write(
+          Array.from({length: 240}, (_, n) => `LOCAL-SCROLLBACK-${n}\r\n`).join(''), done)));
+        const checkReturn = async (agent: string) => {
+          assert.ok(await button.evaluate(el => el.classList.contains('on')),
+            `${agent}: recovered fullscreen scrolling shows the down control`);
+          const local = await tab.evaluate(() => {
+            const b = active.term.buffer.active;
+            active.term.scrollToLine(Math.max(0, b.baseY - 5));
+            return {viewportY: b.viewportY, baseY: b.baseY};
+          });
+          assert.ok(local.viewportY < local.baseY, `${agent}: fixture has local xterm history above the bottom`);
+          const beforeReturn = read(received).length;
+          await button.tap();
+          for (let i = 0; i < 40 && downReports(read(received).subarray(beforeReturn)) < 96; i++)
+            await tab.waitForTimeout(100);
+          assert.ok(downReports(read(received).subarray(beforeReturn)) >= 96,
+            `${agent}: tapping the down control sends a complete wheel-down batch to the TUI`);
+          await tab.waitForFunction(() => active.term.buffer.active.viewportY === active.term.buffer.active.baseY);
+          assert.ok(await button.evaluate(el => el.classList.contains('on')),
+            `${agent}: the honest down control remains available for another batch`);
+          assert.ok(await tab.evaluate(() => !document.activeElement?.matches('#line-text, .xterm-helper-textarea')),
+            `${agent}: tapping the down control does not focus terminal input`);
+        };
+        await checkReturn('Pi');
+        for (const agent of ['opencode', 'copilot', 'agy']) {
+          await tab.evaluate(agent => {
+            const s = find(active.id);
+            active.recoverTerminalInteractionModes();
+            s.agent = {...s.agent, type: agent, foreground: true};
+          }, agent);
+          await tab.waitForFunction(() => active.term.modes.mouseTrackingMode === 'none');
+          await tab.evaluate(() => restorePiFullscreenScroll(active.id, find(active.id).created));
+          await tab.waitForFunction(() => active.term.modes.mouseTrackingMode !== 'none');
+          await scroll();
+          await checkReturn(agent);
+        }
+      }
     });
   }
 });
