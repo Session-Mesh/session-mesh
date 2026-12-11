@@ -364,8 +364,12 @@ describe('start options: the unauthenticated hook', () => {
   function startWith(options: Record<string, unknown>): unknown {
     const given: Record<string, unknown>[] = [];
     const localTransport = {local: true};
+    const status = {dataset: {state: ''}, textContent: '', hidden: true};
     const context = vm.createContext({
       localTransport, loadLocalInventory: () => {}, leaveForLogin: () => {}, moveRecentFoldersToRunner: () => {},
+      $: (selector: string) => selector === '#transport-status' ? status : {textContent: selector},
+      MeshI18n: {ready: Promise.resolve()}, meshContext: null, meshStopped: false,
+      meshTransportUnavailable: false,
       MeshPaneActions: {transport: {checkTransport: (transport: unknown) => transport}},
       startMesh: (args: Record<string, unknown>) => { given.push(args); return Promise.resolve(); },
     });

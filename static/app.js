@@ -11584,24 +11584,26 @@ function start(options = {}) {
   // an explicit null keeps the hook off, the local mesh's included
   const unauthenticated = options.unauthenticated === undefined ? (local ? leaveForLogin : null) : options.unauthenticated;
   if (unauthenticated !== null && typeof unauthenticated !== "function") throw new TypeError("start-options:unauthenticated");
-  const started = startMesh({ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated });
-  // the first page load after an update moves this browser's recent folders, before any sign-in page can drop them
-  if (local) void started.then(moveRecentFoldersToRunner).catch(() => {});   // resolved once the first listing gave the home folder
-  if (local) return started;
-  const status = $("#transport-status");
+  const ownsPage = meshContext === null;
+  const status = local ? null : $("#transport-status");
   const statusText = (state) => $(`#transport-status-${state}`).textContent;
   const showStatus = (state) => {
+    if (!ownsPage || meshStopped || meshTransportUnavailable) return;
     status.dataset.state = state;
     status.textContent = statusText(state);
     status.hidden = false;
   };
-  whenTranslated(() => { if (!status.hidden) status.textContent = statusText(status.dataset.state); });
+  const started = startMesh({ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated,
+    onTransportOpen: local ? null : () => showStatus("connected") });
+  // the first page load after an update moves this browser's recent folders, before any sign-in page can drop them
+  if (local) void started.then(moveRecentFoldersToRunner).catch(() => {});   // resolved once the first listing gave the home folder
+  if (local) return started;
+  void MeshI18n.ready.then(() => {
+    if (ownsPage && !status.hidden && !meshStopped) status.textContent = statusText(status.dataset.state);
+  }, () => {});
   showStatus("connecting");
-  return started.then((result) => {
-    if (!meshTransportUnavailable) showStatus("connected");
-    return result;
-  }).catch((error) => {
-    status.hidden = true;
+  return started.catch((error) => {
+    if (ownsPage) status.hidden = true;
     throw error;
   });
 }
@@ -11780,7 +11782,7 @@ async function startMesh(context) {
   if (opened) try { await transport.open(); } catch (error) { opened = false; failure = { cause: error }; }
   settled = true;
   if (!opened || reported) transportUnavailable();
-  else meshTransportOpen = true;
+  else { meshTransportOpen = true; context.onTransportOpen?.(); }
   await MeshI18n.ready;
   if (localMeshEffectsAllowed()) {
     void syncPins();
@@ -11868,6 +11870,7 @@ function retirePageInput(preserveDraft = false) {
 }
 function disposeLocalPage() {
   meshPageFinal = true; meshStopped = true; meshPageEpoch++;
+  $("#transport-status").hidden = true;
   clearRenameReceipts(); renameStates.clear();
   if (pinsSyncTimer !== null) { clearInterval(pinsSyncTimer); pinsSyncTimer = null; }
   window.removeEventListener("online", syncPins);

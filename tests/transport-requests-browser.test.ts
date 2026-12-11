@@ -152,6 +152,7 @@ declare const testRoutes: Record<string, (request: RecordedRequest) => unknown>;
 declare const startOutcome: Promise<string>;
 declare const startMessage: Promise<string | null>;
 declare const started: Promise<{dispose(): void; refresh(): Promise<void>}>;
+declare const MeshUI: {start(options: Record<string, unknown>): Promise<unknown>};
 declare const unauthenticatedCalls: number;
 declare const active: {conn?: {initializing: boolean}} | null;
 declare function beginUpload(files: File[], destination: unknown): unknown;
@@ -380,8 +381,13 @@ return {routes, storagePrefix: ${prefix}};`);
       const {page, errors} = await open(layout, `return {routes, openHeld: true};`);
       await page.waitForFunction(() => testTransport.events.includes('open'));
       await page.waitForTimeout(1_000);
+      assert.equal(await page.locator('#transport-status').isVisible(), true);
       assert.equal(await page.locator('#transport-status').getAttribute('data-state'), 'connecting');
       assert.equal((await page.locator('#transport-status').textContent())?.trim(), en['transport.status.connecting']);
+      assert.match(await page.evaluate(() => MeshUI.start({transport: testTransport.transport, storagePrefix: 'adapter'})
+        .then(() => '', error => String(error))), /Mesh already started/);
+      assert.equal(await page.locator('#transport-status').getAttribute('data-state'), 'connecting');
+      assert.equal(await page.locator('#transport-status').isVisible(), true);
       assert.equal(await page.evaluate(() => Promise.race([startOutcome, new Promise(resolve => setTimeout(() => resolve('pending'), 50))])), 'pending');
       assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
       // A request asked for now is refused by the page itself: the adapter never sees it.
@@ -403,6 +409,7 @@ return {routes, storagePrefix: ${prefix}};`);
       {
         const {page, errors} = await open(layout, `return {routes, unavailableOnSubscribe: true};`);
         assert.equal(await page.evaluate(() => startOutcome), 'TransportUnavailableError');
+        assert.equal(await page.locator('#transport-status').isVisible(), false);
         assert.deepEqual(await page.evaluate(() => testTransport.events), ['subscribe', 'unavailable', 'unsubscribe', 'dispose']);
         await page.locator('#transport-unavailable').waitFor();
         assert.deepEqual(await requests(page), []);
@@ -444,6 +451,8 @@ return {routes, storagePrefix: ${prefix}};`);
       {
         const {page, errors} = await open(layout, `routes['/api/sessions'] = () => new Promise(() => {});\nreturn {routes};`);
         await page.waitForFunction(() => testTransport.requests.some(request => request.path.startsWith('/api/sessions')));
+        assert.equal(await page.locator('#transport-status').getAttribute('data-state'), 'connected');
+        assert.equal(await page.locator('#transport-status').isVisible(), true);
         await page.evaluate(() => testTransport.becomeUnavailable('gone'));
         assert.equal(await page.evaluate(() => startOutcome), 'TransportUnavailableError');
         await page.locator('#transport-unavailable').waitFor();
@@ -801,6 +810,7 @@ return {routes};`);
     await page.evaluate('retirePageInput = () => { throw new Error("step failed"); }');
     assert.equal(await page.evaluate(() => started.then(control => control.dispose()).then(() => 'disposed', error => error.message)),
       'step failed');
+    assert.equal(await page.locator('#transport-status').isVisible(), false);
     assert.deepEqual((await page.evaluate(() => testTransport.events)).slice(-2), ['unsubscribe', 'dispose']);
     assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
     assertNoBypass(from);
