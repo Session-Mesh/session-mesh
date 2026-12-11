@@ -111,7 +111,13 @@ export class ReplaySide {
   private get proj() { return path.join(this.where.home, 'work', 'proj'); }
 
   async start(): Promise<void> {
-    const where = await scratchHome('lifecycle-replay-front-', {MESH_MESH_HISTORY_CMD: HISTORY});
+    // The conformance runner nests this home under its own temporary directory.
+    // Keep the resulting PTY socket below macOS's 103-byte pathname limit.
+    const where = await scratchHome('lrf-', {MESH_MESH_HISTORY_CMD: HISTORY});
+    if (Buffer.byteLength(path.join(where.home, 'run', 'session-mesh', 'ptyhost.sock')) > 103) {
+      removeScratch(where.scratch);
+      assert.fail('lifecycle replay PTY socket path exceeds the macOS limit');
+    }
     this.side = new Side('front', where);
     const bin = path.join(where.home, '.local', 'bin');
     fs.mkdirSync(bin, {recursive: true});
