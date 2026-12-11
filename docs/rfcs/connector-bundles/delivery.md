@@ -3,9 +3,10 @@
 
 # Delivery, migration and conformance
 
-Proposed workflows, not commands available today. The core invariant: adapter code can be
-absent or replaced without losing artifact associations, restore bindings, uncertainty receipts
-or revocation barriers. See the [contract](contract.md) and [evidence](evidence.md).
+The commands below are proposed workflows, not commands available today. The core invariant:
+adapter code can be absent or replaced without losing artifact associations, restore bindings,
+uncertainty receipts or revocation barriers. See the [contract](contract.md) and
+[evidence](evidence.md).
 
 ## Developer and operator flows
 
@@ -72,8 +73,10 @@ separately if needed. Signature revocation is not credential revocation.
 
 ## Migration without loss or duplicate effects
 
-**M-only starting point:** native Projects and Roster exist; PR158's Notes catalog is not
-present in M [E5–E7]. Keep existing Roster bridge operational until equivalent adapters qualify.
+**M historical baseline and current C:** native Projects and Roster exist; PR158's Notes catalog
+is absent from both (see the [source comparison](evidence.md#source-comparison)). Keep the
+existing Roster bridge operational until equivalent adapters qualify. Recheck current route and
+storage contracts before implementing a migration.
 **R-derived starting point:** read the exact published v1/v2/v3 catalog schemas, grants and
 ordinary/exact restore intents; do not assume anyone deployed R.
 
@@ -156,17 +159,24 @@ OS tests for containment, fake transports for protocol, and real-browser CSP tes
 | C22 | Data import | Exact v1/v2/v3 association/URL/fence/stamp parity; unknown schemas/corrupt bytes remain intact |
 | C23 | Genericity | Notification pilot, Notes, Roster and fixture CI share dispatcher/loader; no provider-specific core branch |
 
-## Increments and stop conditions
+## Current state and next increments
 
-| Increment | Gate |
-| --- | --- |
-| 0. #204 notification and additive view pilot | Committed event, separately authorized target, durable dedup, no comment rollback; develop/reload without enabling before hooks |
-| 1. Core identity/admission/artifact recovery | Legacy routes and source parity; stop on any weaker revocation/empty/restore behavior (C04, C13–16, C22) |
-| 2. Offline executable bundle lifecycle | Immutable install, activation/grants, versioned worker and qualified profile (C01–09, C20–21) |
-| 3. Notes extraction | C12–16, C19; clearly label JSON-only MCP compatibility until C11 passes |
-| 4. Roster extraction | C17, C19, C22; read-only fixture parity before switch |
-| 5. CI source/event fixture | C18 and C23; revise any overfit before freezing v1 |
-| 6. Distribution and deprecation | Supported platform table, conformance kit, explicit update/rollback; independent trust-boundary review before enabling by default |
+At public `main` revision C [E11], the host and registry already implement the registration,
+activation, exact read grant/revocation and local executable handshake primitives. They are
+in-memory, read-scoped and use an operator-approved executable that inherits OS permissions.
+They do not satisfy the proposed offline bundle loader, durable mutation receipts, event
+outbox, host-rendered contributions or `brokered-isolated` containment. The table names the
+remaining work; a primitive's presence is not acceptance of its future conformance gate.
+
+| Increment | Existing basis at C | Remaining gate |
+| --- | --- | --- |
+| 0. #204 notification and additive view pilot | Read grants and exact binding in the connector host | Committed event, separately authorized target, durable dedup, no comment rollback; develop/reload without enabling before hooks |
+| 1. Core identity/admission/artifact recovery | Native session and Projects authority remains in core | Legacy routes and source parity; stop on any weaker revocation/empty/restore behavior (C04, C13–16, C22) |
+| 2. Offline executable bundle lifecycle | Local executable pin, handshake and registry activation | Immutable archive install, durable state/grants, versioned worker and qualified isolation profile (C01–09, C20–21) |
+| 3. Notes extraction | No Notes connector on C; PR158 is a proposal | C12–16, C19; clearly label JSON-only MCP compatibility until C11 passes |
+| 4. Roster extraction | Native Roster observation remains available | C17, C19, C22; read-only fixture parity before switch |
+| 5. CI source/event fixture | Registry provides read-scoped actions | C18 and C23; revise any overfit before freezing v1 |
+| 6. Distribution and deprecation | No independent bundle distribution | Supported platform table, conformance kit, explicit update/rollback; independent trust-boundary review before enabling by default |
 
 The first pilot does not need bundle distribution, third-party OS containment or broad hooks
 all at once. Keep legacy compatibility until gates pass. MacOS and Linux qualification are

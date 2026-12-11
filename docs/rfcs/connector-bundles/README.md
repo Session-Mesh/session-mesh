@@ -3,7 +3,7 @@
 
 # RFC: independently distributed connector bundles
 
-**Status: proposed, not implemented.** This RFC complements
+**Status: proposed bundle profile; a limited connector foundation exists.** This RFC complements
 [#204, A plugin API for Session Mesh](https://github.com/Session-Mesh/session-mesh/issues/204).
 It proposes how to package, install and operate connectors on that shared action model,
 without introducing a second dispatcher or delegating Mesh authority to plugin code.
@@ -13,6 +13,13 @@ language-neutral protocol, scoped host services and declarative UI contributions
 identity verification, grants, durable operation receipts, artifact references and core lifecycle.
 Installation, activation and authorization are separate decisions. A signature establishes
 provenance under a trust policy; it does not establish isolation or safe behavior.
+
+Current `main` already has an in-memory connector registry, exact read grants and a host that
+can pin and activate an operator-approved local executable. That executable inherits its OS
+permissions; the host does not yet provide the bundle loader, containment profile, durable
+admission/receipts or shared event/UI lifecycle proposed here. See the
+[current-state map](delivery.md#current-state-and-next-increments) and [pinned source
+evidence](evidence.md).
 
 ## Reading guide
 
@@ -40,10 +47,10 @@ provenance under a trust policy; it does not establish isolation or safe behavio
 
 ## Scope and non-goals
 
-This is a documentation-only proposal, not an implementation plan authorized for execution.
-No product behavior, existing PR, deployed service, authentication configuration or credential
-is changed by these documents. No new registry service, workflow engine, custom cryptography,
-general-purpose plugin marketplace or third-party in-process loader is required.
+These documents change no product behavior, deployed service, authentication configuration or
+credential. They propose extending the existing host. A second registry service, workflow
+engine, custom cryptography, general-purpose plugin marketplace or third-party in-process
+loader is not required.
 
 The Notes implementation analyzed here is the **proposal** at PR158's specified revision, not
 functionality attributed to current main. Roster's project observations are existing code.
