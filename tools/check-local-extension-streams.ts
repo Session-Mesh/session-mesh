@@ -33,7 +33,7 @@ const write = process.argv.includes("--write");
 
 const variants = [
   "ok", "check_before_lock", "retired_skips_revoke", "ended_not_overridden", "stop_no_drain",
-  "replay_withdrawal_unenforced", "logout_needs_read", "cancel_before_admission",
+  "replay_withdrawal_unenforced", "logout_needs_read", "cancel_before_admission", "final_before_lock",
 ];
 // the scenarios replayed on the listener ([replayStep]'s quiescence)
 const scenarios = [
@@ -84,7 +84,7 @@ try {
 
   for (const variant of variants) {
     const stdout = run(["test", "lx_streams.qnt", ...backend, "--main", `lx_streams_${variant}`], `scenarios (${variant})`, home);
-    assert.match(stdout, /14 passing/, `scenarios (${variant}): every scenario runs\n${stdout}`);
+    assert.match(stdout, /15 passing/, `scenarios (${variant}): every scenario runs\n${stdout}`);
   }
 
   for (const step of ["step", "replayStep"]) {
