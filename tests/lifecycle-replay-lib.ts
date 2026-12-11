@@ -15,6 +15,7 @@ import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
+import {ensureReplaySocketPath} from './lifecycle-replay-path.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, http, Side} from './web-front-sides-lib.ts';
 
@@ -114,10 +115,7 @@ export class ReplaySide {
     // The conformance runner nests this home under its own temporary directory.
     // Keep the resulting PTY socket below macOS's 103-byte pathname limit.
     const where = await scratchHome('lrf-', {MESH_MESH_HISTORY_CMD: HISTORY});
-    if (Buffer.byteLength(path.join(where.home, 'run', 'session-mesh', 'ptyhost.sock')) > 103) {
-      removeScratch(where.scratch);
-      assert.fail('lifecycle replay PTY socket path exceeds the macOS limit');
-    }
+    ensureReplaySocketPath(where);
     this.side = new Side('front', where);
     const bin = path.join(where.home, '.local', 'bin');
     fs.mkdirSync(bin, {recursive: true});
