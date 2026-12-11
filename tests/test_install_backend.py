@@ -71,6 +71,7 @@ def _install(tmp_path, arguments=(), *, loaded=False, active=False, query_ok=Tru
         "systemctl": 'if [[ "$*" == "--user show session-mesh-pty.service --property=LoadState,ActiveState,SubState,FragmentPath,DropInPaths,NeedDaemonReload" ]]; then printf "%s\\n" "$OBSERVATION"; exit "$QUERY_EXIT"; fi\n'
                      # The web unit is observed too (is it another bundle's?): a sentinel file, not loaded.
                      'if [[ "$*" == "--user show session-mesh.service --property=LoadState,ActiveState,SubState,FragmentPath,DropInPaths,NeedDaemonReload" ]]; then printf "%s\\n" LoadState=not-found ActiveState=inactive SubState=dead FragmentPath= DropInPaths= NeedDaemonReload=no; exit 0; fi\n'
+                     'if [[ "$*" == "--user is-enabled session-mesh.service" ]]; then printf "%s\\n" enabled; exit 0; fi\n'
                      'case "$*" in "--user daemon-reload"|"--user enable session-mesh-pty.service session-mesh.service"|"--user start session-mesh-pty.service"|"--user restart session-mesh.service"|"--user disable --now session-mesh.service") ;; *) exit 97;; esac\n'
                      'printf "%s\\n" "$*" >> "$EFFECTS"\n',
         "python3": 'if [[ $2 == "import sys;"* ]]; then echo 3.12; exit 0; fi\n'
