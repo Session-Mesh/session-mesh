@@ -8,9 +8,9 @@
 //          grapheme clusters 2027, colour scheme reports 2031), as seen in a real OpenCode 2.3.0 session.
 import fs from 'node:fs';
 
-const TOTAL = 200;
+const TOTAL = process.argv.includes('long') ? 1000 : 200;
 const rows = () => process.stdout.rows || 24;
-let offset = Math.max(0, TOTAL - rows() + 1);
+let offset = process.argv.includes('top') ? 0 : Math.max(0, TOTAL - rows() + 1);
 let pasted = '-';
 let submitted = 0;
 let carry = '';

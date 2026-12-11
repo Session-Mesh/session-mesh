@@ -104,6 +104,7 @@ const touch = matchMedia("(hover: none)").matches;
 const IDLE_OBSERVABLE_AGENTS = new Set(["claude", "codex", "opencode"]);
 const SWIPE_ROWS = 1.5;   // rows of finger travel per wheel notch (phones)
 const SWIPE_QUEUE = 96;   // enough for a fast phone drag; bounded to avoid a long runaway scroll
+const ALT_RETURN_NOTCHES = 96;   // bounded: alternate-screen TUI scroll positions are not exposed by xterm
 const HOLD_MS = 1000;   // output held back while a finger scrolls: flushed at least this often
 const HOLD_BYTES = 256 * 1024;   // ... or as soon as this much is waiting
 const SWIPE_DECAY = 0.9975;   // glide speed kept per ms: halves in ~280 ms, like native momentum
@@ -2500,10 +2501,11 @@ class Pane {
     const clearLongPress = () => { clearTimeout(longPress); longPress = 0; };
     const step = () => SWIPE_ROWS * screen().clientHeight / term.rows;
     // Keep the queued distance from a fast drag without flooding a TUI with
-    // all its wheel events in one task. Four per frame drains the bound in
-    // about 400 ms at 60 Hz; a new touch still cancels the remainder.
+    // all its wheel events in one task; a new touch still cancels the remainder.
     const send = () => {
-      const n = Math.min(Math.abs(pending), Math.abs(pending) > 4 ? 4 : 1), dir = Math.sign(pending), px = step();
+      // A steady cadence is easier for a fullscreen TUI to render than four
+      // same-frame wheel bursts, while the queue preserves fast finger moves.
+      const n = Math.min(Math.abs(pending), 2), dir = Math.sign(pending), px = step();
       for (let i = 0; i < n; i++)
         screen().dispatchEvent(new WheelEvent("wheel", { deltaY: dir * px, deltaMode: WheelEvent.DOM_DELTA_PIXEL,
           clientX: x, clientY: y, bubbles: true, cancelable: true }));
@@ -2665,19 +2667,55 @@ class Pane {
     this.termEl.addEventListener("touchcancel", () => { clearLongPress(); selection = null; stop(); this.releaseOutput(); }, { passive: true });
   }
 
-  // The "↓" button: shown (class `on`) while the normal buffer is scrolled away from its
-  // end. Refreshed once per frame on scroll, parsed writes, buffer switches and the native
-  // viewport's scroll event; nothing polls.
+  // The "↓" button: shown (class `on`) for normal-buffer scrollback and after an upward
+  // gesture in an alternate-screen TUI. That TUI owns its position, so its honest down action
+  // stays available for repeated batches. Refreshed on scroll, parsed writes and buffer changes.
   wireToBottom() {
-    const t = this.term, button = $(".to-bottom", this.el);
+    const term = this.term, button = $(".to-bottom", this.el);
     let frame = 0;
+    let alternateReturnFrame = 0, alternateReturnRemaining = 0;
+    const cancelAlternateReturn = () => {
+      if (alternateReturnFrame) cancelAnimationFrame(alternateReturnFrame);
+      alternateReturnFrame = 0;
+      alternateReturnRemaining = 0;
+    };
     const refresh = () => {
       frame = 0;
-      const b = t.buffer.active;
-      button.classList.toggle("on", b.type === "normal" && b.viewportY < b.baseY);
+      const b = term.buffer.active;
+      const c = this.conn;
+      button.classList.toggle("on", b.type === "normal" ? b.viewportY < b.baseY
+        : b.type === "alternate" && !!c?.alternateScrolledUp);
+      const label = t(b.type === "alternate" ? "pane.alternateScrollDown" : "pane.toBottom");
+      if (button.title !== label) button.title = label;
+      if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(refresh); };
-    t.onScroll(() => {
+    const markAlternateHistory = () => {
+      const c = this.conn;
+      if (!c) return;
+      cancelAlternateReturn();
+      c.alternateScrolledUp = true;
+      schedule();
+    };
+    const sendAlternateReturn = (c, screen, x, y, deltaY) => {
+      if (this.conn !== c || c.closed || term.buffer.active.type !== "alternate" || !screen.isConnected) {
+        cancelAlternateReturn();
+        return;
+      }
+      const count = Math.min(2, alternateReturnRemaining);
+      for (let i = 0; i < count; i++) screen.dispatchEvent(new WheelEvent("wheel", {
+        deltaY, deltaMode: WheelEvent.DOM_DELTA_PIXEL, clientX: x, clientY: y, bubbles: true, cancelable: true,
+      }));
+      alternateReturnRemaining -= count;
+      if (alternateReturnRemaining) alternateReturnFrame = requestAnimationFrame(() => {
+        sendAlternateReturn(c, screen, x, y, deltaY);
+      });
+      else {
+        alternateReturnFrame = 0;
+        refresh();
+      }
+    };
+    term.onScroll(() => {
       schedule();
       this.commitFollowAtBottom();
       const c = this.conn;
@@ -2687,7 +2725,7 @@ class Pane {
         this.preserveReaderViewport(c);
       }
     });
-    t.onWriteParsed(() => {
+    term.onWriteParsed(() => {
       this.restoreReaderViewport();
       // A forced live follow updates xterm synchronously.  Do not leave an
       // actionable down-arrow visible until the pending paint frame: callers
@@ -2697,12 +2735,18 @@ class Pane {
         refresh();
       } else schedule();
     });
-    t.buffer.onBufferChange(schedule);
+    term.buffer.onBufferChange(() => {
+      if (term.buffer.active.type === "normal") {
+        cancelAlternateReturn();
+        if (this.conn) this.conn.alternateScrolledUp = false;
+      }
+      schedule();
+    });
     const viewport = $(".xterm-viewport", this.termEl);
     let scrollbarGesture = false;
     viewport?.addEventListener("scroll", () => {
       schedule();
-      const c = this.conn, b = t.buffer.active;
+      const c = this.conn, b = term.buffer.active;
       // scrollToBottom moves xterm's logical viewport synchronously, whereas
       // the DOM viewport can still deliver an older scrollTop on a later
       // frame. Retain only an explicit button jump until the native viewport
@@ -2710,7 +2754,7 @@ class Pane {
       // bottomSync in noteUserScroll(), so this never pins history readers.
       if (c?.bottomSync) {
         if (!c.followOutput || b.type !== "normal") c.bottomSync = false;
-        else if (b.viewportY < b.baseY) t.scrollToBottom();
+        else if (b.viewportY < b.baseY) term.scrollToBottom();
         else if (viewport.scrollTop >= viewport.scrollHeight - viewport.clientHeight - 1) c.bottomSync = false;
       }
       if (scrollbarGesture) this.noteUserScroll(true);
@@ -2718,16 +2762,42 @@ class Pane {
     // A wheel is a history gesture. The viewport's own pointerdown is the
     // scrollbar track/thumb, not a terminal click; both can intentionally
     // leave the bottom and both can return to it.
-    this.termEl.addEventListener("wheel", (e) => this.noteUserScroll(e.deltaY > 0), { passive: true, capture: true });
+    this.termEl.addEventListener("wheel", (e) => {
+      if (term.buffer.active.type === "alternate") {
+        // The TUI owns its scroll position, so xterm cannot tell us whether it
+        // reached the end. Remember an upward wheel gesture until the return
+        // control is activated; let the user interrupt a pending return.
+        if (e.deltaY < 0) markAlternateHistory();
+      } else this.noteUserScroll(e.deltaY > 0);
+    }, { passive: true, capture: true });
     viewport?.addEventListener("pointerdown", () => { scrollbarGesture = true; this.noteUserScroll(); }, { passive: true });
     viewport?.addEventListener("pointerup", () => { scrollbarGesture = false; }, { passive: true });
     viewport?.addEventListener("pointercancel", () => { scrollbarGesture = false; }, { passive: true });
     this.termEl.addEventListener("keydown", (e) => {
-      if (["PageUp", "Home"].includes(e.key)) this.noteUserScroll();
+      if (term.buffer.active.type === "alternate" && ["PageUp", "Home"].includes(e.key)) {
+        markAlternateHistory();
+      } else if (["PageUp", "Home"].includes(e.key)) this.noteUserScroll();
       else if (["PageDown", "End"].includes(e.key)) this.noteUserScroll(true);
     }, { capture: true });
     button.addEventListener("click", () => {
       this.stopGlide?.();     // a glide in progress would carry on scrolling up
+      if (term.buffer.active.type === "alternate") {
+        // xterm has no public alternate-screen scroll position. Send a bounded
+        // wheel-down run at a steady cadence. A later upward gesture can
+        // cancel and re-arm this action when a long history needs another run.
+        const screen = $(".xterm-screen", this.termEl), box = screen?.getBoundingClientRect();
+        const c = this.conn;
+        if (c && screen && box?.width && box.height) {
+          c.alternateScrolledUp = true;
+          alternateReturnRemaining = Math.min(ALT_RETURN_NOTCHES * 4,
+            alternateReturnRemaining + ALT_RETURN_NOTCHES);
+          if (!alternateReturnFrame) alternateReturnFrame = requestAnimationFrame(() => sendAlternateReturn(c, screen,
+            box.left + box.width / 2, box.top + box.height / 2,
+            SWIPE_ROWS * box.height / Math.max(1, term.rows)));
+        }
+        refresh();
+        return;
+      }
       if (this.conn) {
         this.conn.followCandidate = false;
         this.conn.followOutput = true;
@@ -2736,7 +2806,7 @@ class Pane {
         this.conn.followFrame = 0;
       }
       this.releaseOutput();   // output held for a finger is written now, in order
-      t.scrollToBottom();
+      term.scrollToBottom();
       refresh();
     });
   }
@@ -3388,6 +3458,7 @@ class Pane {
       initializing: true, cacheRestore: opts.cacheRestore === true,
       waitingListing: outputOnlyTerminal() ? !outputOnlyIdentityReady(session) : !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
+      alternateScrolledUp: false,
       focusRequested: opts.focusTerminal === true, draining: true };
     this.conn = c;
     // The old draft belongs to the previous connection; re-evaluate it only
