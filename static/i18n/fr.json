@@ -343,6 +343,8 @@
   "compose.title": "Écrire dans le terminal",
   "conn.connecting": "connexion…",
   "conn.disconnected": "déconnecté",
+  "conn.historyIncomplete": "historique peut-être incomplet ; sortie en direct affichée",
+  "conn.historyLoading": "chargement de l’historique…",
   "conn.ended": "terminée",
   "conn.reconnecting": "reconnexion…",
   "conn.sessionEnded": "session terminée",

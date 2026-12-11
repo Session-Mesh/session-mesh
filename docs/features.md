@@ -734,7 +734,10 @@ An explicit revocation closes the pane for that exact session incarnation, even 
 contains a stale row. An adapter can also declare all its terminals output-only: the pane shows a
 read-only status while replay and live output remain visible; input, paste and resizing are disabled.
 Third-party adapters must honor `TerminalOpen.mode: "output-only"` and treat its rows and columns as
-display hints, not PTY resize requests. See the [transport adapter contract](transport-adapter.md).
+display hints, not PTY resize requests. Such an adapter may also deliver the history in several
+blocks closed by an end-of-history marker: the pane shows that it is loading the history until the
+marker, then an idle terminal, even when the history is empty. See the
+[transport adapter contract](transport-adapter.md#output-only-terminals-and-history-in-blocks).
 
 ## Documents beside the terminals
 

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe, test} from 'node:test';
 import vm from 'node:vm';
-import {checkTransport, MESH_TRANSPORT_VERSION, REQUEST_DESTINATIONS, RESPONSE_HEADERS, TransportNetworkError,
+import {checkTransport, HISTORY_END_FRAME, MESH_TRANSPORT_VERSION, REQUEST_DESTINATIONS, RESPONSE_HEADERS, TransportNetworkError,
   TransportUnavailableError, parseTransportSessionListing, reconcileSessionListing, transportErrorKind} from '../static/transport-contract.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -46,6 +46,7 @@ describe('transport contract v1', () => {
     Object.defineProperty(capabilities, 'documents', {get: counted('documents', ['unsupported', 'same-origin']), enumerable: true});
     Object.defineProperty(capabilities, 'push', {get: counted('push', [false, true]), enumerable: true});
     Object.defineProperty(capabilities, 'terminalMode', {get: counted('terminalMode', [undefined, 'output-only']), enumerable: true});
+    Object.defineProperty(capabilities, 'terminalHistory', {get: counted('terminalHistory', [undefined, 'blocks']), enumerable: true});
     const calls: unknown[] = [];
     const value: Record<string, unknown> = {version: 1};
     Object.defineProperty(value, 'capabilities', {get: counted('capabilities', [capabilities, {documents: 'same-origin', push: true}]), enumerable: true});
@@ -54,7 +55,7 @@ describe('transport contract v1', () => {
       Object.defineProperty(value, method, {get: counted(method, [original, () => 'replaced']), enumerable: true});
     }
     const checked = checkTransport(value);
-    assert.deepEqual(reads, {capabilities: 1, documents: 1, push: 1, terminalMode: 1, open: 1, request: 1, openTerminal: 1, onUnavailable: 1, dispose: 1});
+    assert.deepEqual(reads, {capabilities: 1, documents: 1, push: 1, terminalMode: 1, terminalHistory: 1, open: 1, request: 1, openTerminal: 1, onUnavailable: 1, dispose: 1});
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false});
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false}, 'read again: unchanged');
     (value as {version: unknown}).version = 2;
@@ -78,6 +79,14 @@ describe('transport contract v1', () => {
       [adapter({capabilities: {documents: 'same-origin'}}), /^transport-invalid:capabilities\.push$/],
       [adapter({capabilities: {documents: 'same-origin', push: 'yes'}}), /^transport-invalid:capabilities\.push$/],
       [adapter({capabilities: {documents: 'same-origin', push: false, terminalMode: 'input-only'}}), /^transport-invalid:capabilities\.terminalMode$/],
+      [adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'output-only', terminalHistory: 'chunks'}}),
+        /^transport-invalid:capabilities\.terminalHistory$/],
+      [adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'output-only', terminalHistory: true}}),
+        /^transport-invalid:capabilities\.terminalHistory$/],
+      // History blocks are for output-only terminals: an interactive one releases held input at its first frame.
+      [adapter({capabilities: {documents: 'unsupported', push: false, terminalHistory: 'blocks'}}), /^transport-invalid:capabilities\.terminalHistory$/],
+      [adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'interactive', terminalHistory: 'blocks'}}),
+        /^transport-invalid:capabilities\.terminalHistory$/],
     ];
     for (const method of ['open', 'request', 'openTerminal', 'onUnavailable', 'dispose'])
       refused.push([adapter({[method]: undefined}), new RegExp(`^transport-invalid:${method}$`)]);
@@ -89,6 +98,15 @@ describe('transport contract v1', () => {
   test('an output-only transport mode is retained in the checked capabilities', () => {
     const checked = checkTransport(adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'output-only'}}));
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false, terminalMode: 'output-only'});
+  });
+
+  test('a history delivery is retained in the checked capabilities, blocks with output-only only', () => {
+    const blocks = {documents: 'unsupported', push: false, terminalMode: 'output-only', terminalHistory: 'blocks'};
+    assert.deepEqual({...checkTransport(adapter({capabilities: blocks})).capabilities}, blocks);
+    for (const capabilities of [{documents: 'unsupported', push: false, terminalHistory: 'first-frame'},
+      {documents: 'unsupported', push: false, terminalMode: 'output-only', terminalHistory: 'first-frame'}])
+      assert.deepEqual({...checkTransport(adapter({capabilities})).capabilities}, capabilities);
+    assert.equal(HISTORY_END_FRAME, '{"t":"history_end"}');
   });
 
   test('TransportUnavailableError is an Error with its own name', () => {
