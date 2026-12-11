@@ -332,9 +332,9 @@ refused in that window.
 
 ## Request-level replay
 
-The request-level scenario is meant for a replay that drives the web server one HTTP request at a
-time. No test in this repository replays it yet: `tools/check-lifecycle-replay-itf.mjs` only
-regenerates it and checks it against the model (below). A replay of that kind cannot stop a
+The request-level scenario drives the native web server one HTTP request at a time in the
+replay tests below. `tools/check-lifecycle-replay-itf.mjs` also regenerates the scenario and
+checks it against the model. A replay of that kind cannot stop a
 request between two steps of the model, nor make the host lose a reply. The scenario therefore
 comes from request-level actions, each the composition of the pure functions of the actions above
 along the path the web server takes when every write and every reply succeeds:
@@ -393,6 +393,29 @@ quint run lifecycle.qnt --step stepMailByName --invariant mailFollows --max-step
   --max-samples 20000 --seed 1
 ```
 
+### Running the replay
+
+The native web server replays `traces/replay-scenario.itf.json` in two places, with one driver,
+`tests/lifecycle-replay-lib.ts`. It starts each run with its own home, configuration directory,
+real native PTY host and fake `claude` program, sends one request per step (a host restart kills
+the PTY host and starts it again; the board and the agent-mail message are written to their
+files), and observes the model's `view` from the PTY host's list, the snapshot, the identity
+registry, `mesh.json`, `board.json` and `agent-mail.json`. A conversation is named by the
+model's name given when `rNew` created the session; a restore resumes the one the identity
+registry binds to the offered incarnation.
+
+- `tests/lifecycle-replay.test.ts` replays the scenario against the native web front
+  (`front_all_web.exe`). After each step its observed view must equal the model's.
+- `ocaml/web/lifecycle/test/lifecycle_replay_itf.ml` replays it against the front through
+  ocaml-quint-connect: `tests/lifecycle-replay-impl.ts` runs the same driver as an
+  implementation process of the library's `ocaml-quint-connect/step v1` protocol, and the
+  library compares `s.view` after every step. It is built only where
+  `ocaml-quint-connect.process` is installed. The trace is read from the source tree, not a dune
+  dependency: run it with `dune build --force` after changing the trace.
+
+Both need `MESH_PTYHOST_CMD` (the OCaml test defaults to the PTY host it builds). One replay takes
+about 15 s.
+
 ## Invariants held by a single guard
 
 I5 holds because `beginExecution` moves a request from `approved` to `executing` in one
@@ -415,10 +438,7 @@ witnesses show that each flow and each crash path is reachable, so the invariant
 vacuous for those paths.
 
 A pass does not mean that the OCaml web server is correct. The model was written from the
-former Python code by hand, and nothing yet checks that the OCaml code refines it. A pass says
+former Python code by hand. The native replay checks one 22-step request-level scenario against
+the implementation, not refinement of every model action or failure outcome. A pass says
 nothing about runs longer than the bounds, two operations in flight at once, or the parts listed above as
-abstracted.
-
-The request-level scenario is the part of the model meant for a replay against the web server
-(see [Request-level replay](#request-level-replay)); until a replay runs, the whole mapping is
-checked by hand.
+abstracted. The rest of the mapping remains checked by hand.
