@@ -12,7 +12,7 @@ type reply = { status : int; body : Yojson.Safe.t; no_store : bool }
 let json ?(status = 200) ?(no_store = false) body = { status; body; no_store }
 let body_max = Mesh_jsonl_value.default_limits.max_bytes
 
-(* aiohttp 3.14's text (requirements-dev.txt); older ones also named the
+(* The former aiohttp 3.14 server's text; older versions also named the
    size read so far, which depended on how the body arrived in chunks. *)
 let too_large = G7b_error.http Payload_too_large ~text:(Printf.sprintf "Maximum request body size %d exceeded." body_max)
 let read text = if String.length text > body_max then Error too_large else Ok text
