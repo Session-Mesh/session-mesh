@@ -64,6 +64,15 @@ not rewritten as an empty default.
    New handles bind new generation. Restore source checkpoint or explicit gap, not false empty.
 6. Keep old payload/state until pending receipts settle and rollback retention ends.
 
+For live development, build into a local staging directory, snapshot and hash the result as a
+new generation, validate its handshake without grants, then switch. No archive is needed per
+edit. An operator can approve a short-lived development policy pinned to the workspace,
+plugin identity, isolation profile and exact action/field/schema/effect/destination/scope
+fingerprint. A byte-only rebuild within that policy needs no new prompt; wider requests
+require new approval and default to denial. Development grants never become installed-release
+grants automatically. After a switch, fence old handles and subscriptions, drain admitted
+operations within bounds, retain uncertain outcomes and never replay them on rollback.
+
 Rollback restores compatible **code and adapter-private state**, not old core grants, catalog,
 fences, receipts or restore intents. If code cannot handle current state and there is no safe
 reverse migration, leave the instance disabled and retain the data. Remote effects are not
@@ -97,7 +106,9 @@ ordinary/exact restore intents; do not assume anyone deployed R.
    importing grants, keep suspended until explicit new digest/config/account binding. Import
    credentials only through an approved host binding, never pass legacy env to workers. One
    activation epoch chooses the only mutating path. No dual writes or shadow mutations.
-5. **Roster cutover.** Preserve native source IDs/revisions/CAS, selector/board version checks,
+5. **Roster file-observer cutover.** Adapt the existing read-only file observation, not a
+   separate Roster task-management source. Preserve native source IDs/revisions/CAS and
+   selector/board version checks,
    scope, resource budgets, producer schema and digest. Create inert instance/source mappings;
    explicitly approve roots/tasks. Read-only shadow checks on same fixture snapshots compare
    normalized success/error/truncation. Preserve unsupported pipeline behavior [E7]. Remove
@@ -174,7 +185,7 @@ remaining work; a primitive's presence is not acceptance of its future conforman
 | 1. Core identity/admission/artifact recovery | Native session and Projects authority remains in core | Legacy routes and source parity; stop on any weaker revocation/empty/restore behavior (C04, C13–16, C22) |
 | 2. Offline executable bundle lifecycle | Local executable pin, handshake and registry activation | Immutable archive install, durable state/grants, versioned worker and qualified isolation profile (C01–09, C20–21) |
 | 3. Notes extraction | No Notes connector on C; PR158 is a proposal | C12–16, C19; clearly label JSON-only MCP compatibility until C11 passes |
-| 4. Roster extraction | Native Roster observation remains available | C17, C19, C22; read-only fixture parity before switch |
+| 4. Roster file-observer adapter | Native Roster observation remains available | C17, C19, C22; read-only fixture parity before switch; no second task source |
 | 5. CI source/event fixture | Registry provides read-scoped actions | C18 and C23; revise any overfit before freezing v1 |
 | 6. Distribution and deprecation | No independent bundle distribution | Supported platform table, conformance kit, explicit update/rollback; independent trust-boundary review before enabling by default |
 
