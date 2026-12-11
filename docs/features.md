@@ -962,15 +962,17 @@ OpenCode and the hooks of Gemini and Vibe report the end of each turn, so the no
 they are idle at their prompt. Antigravity and Copilot CLI get no typed notice, because the mesh has no reliable signal that
 they are idle (an `Enter` typed during an approval prompt would answer it): their messages wait in the
 inbox until they check `mail.inbox`. Codex is never typed into either, but it can be woken without
-a keystroke, unless the owner has turned that off (`MESH_CODEX_QUEUE_WAKE=0`; on by default although it has not
-been tried on a real session; see `docs/operations.md`): when the mesh knows the exact conversation a Codex session is in (the rollout file the
-process holds open, never a guess and never a name), it runs `codex queue --thread <conversation id>
+a keystroke, unless the owner has turned that off (`MESH_CODEX_QUEUE_WAKE=0`; on by default;
+see `docs/operations.md`): when the mesh knows the exact conversation a Codex session is in (the
+rollout file the process holds open, never a guess and never a name), it waits for the current turn
+and any permission prompt to finish, then runs `codex queue --thread <conversation id>
 --message <fixed line>` once per notification, with the `codex` that sessions find on their PATH and a
 minimal environment. The line has no message text and no digit. If `codex queue` fails, times out,
 prints too much or the server restarts meanwhile, the mesh does not try again: the session shows the
 same mark as an unconfirmed Claude wake until its inbox is read, and the message stays in the inbox.
-A Codex whose conversation is not exact gets nothing. Whether the line reaches a Codex already open in
-a terminal has not been verified on a real session. For Antigravity this is a precaution: nobody has yet observed whether
+A Codex whose conversation is not exact gets nothing. A disposable Mesh trial with the real Codex
+CLI verified idle, active-turn and permission-prompt delivery timing; see `docs/operations.md`.
+For Antigravity this is a precaution: nobody has yet observed whether
 its `Stop` hook is silent while a permission prompt is open. Pi is notified by its extension.
 [SECURITY.md](../SECURITY.md#what-session-mesh-defends-against) gives the reasons and the limits
 of this check.

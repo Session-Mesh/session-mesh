@@ -10,7 +10,8 @@
     file [codex-queue-wakes.json]) with the I/O [server.py] gives it: the exact
     conversation of a live Codex incarnation read from [/proc]
     ([_codex_threads]: Codex in the foreground of its terminal, holding its
-    rollout open; never a guess), the session environment ([ptyhost.clean_env]),
+    rollout open; never a guess), its completed-turn signal from that rollout,
+    the session environment ([ptyhost.clean_env]),
     and the process ([codex queue --thread <uuid> --message <fixed text>], in a
     session of its own from [/], killed as a group at the time or output limit).
 
@@ -25,6 +26,13 @@
     resolved): a [codex] started by hand under another home is never woken under
     the session's account. Each refusal is logged once per incarnation and
     reason, without any folder.
+
+    The dispatcher keeps a known Codex target eligible while its turn is
+    active, including at a permission prompt. The final verification reads a
+    bounded rollout tail and runs the queue only before the first turn or after
+    a matching task completion or abort. An incomplete or unreadable tail
+    defers the wake; no attempt is recorded until verification succeeds. The dispatcher retries while
+    the notice remains pending.
 
     Off when [MESH_CODEX_QUEUE_WAKE=0] at startup (on otherwise): the state file
     is then neither read nor written and a Codex session stays
@@ -67,6 +75,10 @@ val unconfirmed : t -> (string * float) list
 val note_inbox_read : t -> name:string -> created:float -> unit
 
 (** {1 For the tests} *)
+
+val rollout_idle : string -> bool
+(** Whether the bounded, complete tail of an exact open Codex rollout proves
+    that no turn is active. *)
 
 val clean_env : (string -> string option) -> (string * string) list
 (** [ptyhost.clean_env()] without extra names. *)
