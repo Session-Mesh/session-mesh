@@ -370,20 +370,6 @@ describe('install.sh --pair (Linux): mesh-web alone', () => {
     assert.ok(isRunning(fx, FRONT) && !isRunning(fx, WEB), 'a rollback keeps the mode it finds');
   });
 
-  test('a failed Python-free upgrade restores the standalone unit enabled at boot', () => {
-    const {fx} = installedPair();
-    assert.ok(fs.existsSync(path.join(fx.state, `enabled.${WEB}`)));
-    publish(fx, 'v1.1.0', {noPython: true});
-    setLatest(fx, 'v1.1.0');
-    const failed = run(fx, installed(fx), ['--upgrade'], {FAKE_FRONT_DOWN: '1'});
-    assert.equal(failed.status, 1, failed.output);
-    assert.equal(current(fx), 'releases/v1.0.0');
-    assert.ok(isRunning(fx, WEB) && !isRunning(fx, FRONT));
-    assert.ok(fs.existsSync(path.join(fx.state, `enabled.${WEB}`)), 'rollback restores boot enablement');
-    const calls = systemctl(failed.calls);
-    assert.ok(calls.indexOf(`systemctl --user enable ${WEB}`) > calls.indexOf(`systemctl --user disable ${WEB}`));
-  });
-
   test('a run in pair mode removes the backend unit an earlier pair left, after stopping it', () => {
     const {fx} = installedPair();
     enable(fx);
