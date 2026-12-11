@@ -48,19 +48,26 @@ not rewritten as an empty default.
 
 1. Resolve/verify new digest before executing. Diff actions/schema hashes/effects, provider
    destinations, accounts, capabilities, isolation, view actions, source/event and state schemas.
-   New code selection needs approval; suspend changed grants. Explicitly rebind reviewed,
-   unchanged exact grants to the new digest—never infer consent from the same signer.
+   New code selection needs approval. Stage proposed suspension of changed grants and explicit
+   rebinding of reviewed, unchanged exact grants to the new digest; keep the old grants effective
+   until the generation switch. Never infer consent from the same signer.
 2. Stage candidate disabled. Run handshake in the requested profile without provider grants.
-   Failed validation leaves the old generation selected. Developer reload follows the same
+   Failed validation leaves the old generation and its effective grants selected; independent
+   revocations still apply. Developer reload follows the same
    generation fence; an unpinned tree is an explicit trusted development profile, not a release.
 3. Quiesce old admissions, subscriptions and handles. Drain within bounds or record uncertainty
-   for already admitted effects; retain capacity until cleanup is established. Do not replay
-   old mutations in the new worker.
+   for already admitted effects; retain capacity until cleanup is established. Fence old handles
+   before switching. On any failure that leaves the old generation selected, release temporary
+   quiescence and resume it under its unchanged effective grants with newly issued handles and
+   subscriptions after rechecking current grants. Do not unfence stale handles, undo an independent
+   revocation or replay old mutations in the new worker.
 4. Snapshot only adapter-private state and migrate a copy using constrained core transforms
    or an isolated migration worker without grants/credentials/catalog access. Validate before
    switching. Preserve original bytes and schema metadata if migration is unsupported.
-5. Journal old/new digest, config/state pointers, epochs and transaction phase. Atomically
-   switch activation and state; deterministic crash recovery finishes or backs out pointers.
+5. Journal old/new digest, config/state pointers, grant transitions, epochs and transaction phase.
+   Atomically switch activation, state and staged grant transitions; deterministic crash recovery
+   finishes or backs out pointers and staged grants together. Recheck the staged grant epochs at
+   commit; an independent revocation aborts or narrows the transition and is never resurrected.
    New handles bind new generation. Restore source checkpoint or explicit gap, not false empty.
 6. Keep old payload/state until pending receipts settle and rollback retention ends.
 
@@ -70,8 +77,10 @@ edit. An operator can approve a short-lived development policy pinned to the wor
 plugin identity, isolation profile and exact action/field/schema/effect/destination/scope
 fingerprint. A byte-only rebuild within that policy needs no new prompt; wider requests
 require new approval and default to denial. Development grants never become installed-release
-grants automatically. After a switch, fence old handles and subscriptions, drain admitted
-operations within bounds, retain uncertain outcomes and never replay them on rollback.
+grants automatically. Record the policy's update acceptance and exact grant rebinding to the new
+digest in the same generation switch; a changed fingerprint cannot inherit that acceptance.
+Before the switch, fence old handles and subscriptions and drain admitted operations within bounds.
+After the switch, retain uncertain outcomes and never replay them on rollback.
 
 Rollback restores compatible **code and adapter-private state**, not old core grants, catalog,
 fences, receipts or restore intents. If code cannot handle current state and there is no safe
@@ -140,9 +149,11 @@ never-configured deployments per starting point.
 
 ## Conformance matrix
 
-All tests are planned, not passed. Require negative and positive fixtures for every declared
-profile; no silent downgrade to trusted-local. Use model traces for durable state where useful,
-OS tests for containment, fake transports for protocol, and real-browser CSP tests for views.
+All tests are planned, not passed. Require negative and positive fixtures appropriate to every
+declared profile; no silent downgrade to trusted-local. Confined profiles need OS containment
+probes; trusted-local needs an explicit authority warning and must make no containment claim.
+Use model traces for durable state where useful, fake transports for protocol, and real-browser
+CSP tests for views.
 
 | ID | Surface | Acceptance evidence |
 | --- | --- | --- |
@@ -150,11 +161,11 @@ OS tests for containment, fake transports for protocol, and real-browser CSP tes
 | C02 | Versions | Unknown required capabilities, unsupported platform/runtime/isolation and schemas refuse without rewrite |
 | C03 | State axes | Installed is inert; enabled handshake has no provider rights; credential-only request denies |
 | C04 | Identity | Stale/reused session, nonce mismatch, slow body/await races and wrong owner/token route deny |
-| C05 | Grants | Exact scope incl. effect/schema/account/digest; no wildcard inheritance; pre-dispatch revocation prevents send |
+| C05 | Grants | Exact scope incl. effect/schema/account/digest; no wildcard inheritance; withdrawal or suspension before dispatch admission prevents send; failed candidate validation preserves old grants |
 | C06 | Egress | No ambient token/env/descriptor exposure; wrong audience/destination/redirect denied; secret never worker-readable |
 | C07 | Protocol | Partial/oversized or invalid frames, stdout noise, wrong initialization, stale generation and invalid scoped handles |
 | C08 | Supervisor | Time/byte/CPU/memory/PID/queue bounds, hung or unsettled workers, fair instance failure; PTY and Projects remain usable |
-| C09 | Isolation | Actual platform probes deny direct network, private host data, unauthorized writes and escape from agreed roots |
+| C09 | Isolation | Confined profiles: platform probes deny direct network, private host data, unauthorized writes and escape from agreed roots. Trusted-local: explicit authority warning, no containment claim |
 | C10 | MCP stdio | Bounded initialization/calls, server requests rejected by default, death does not replay mutations |
 | C11 | Streamable HTTP | JSON and SSE, headers/version, expiry, cancellation vs disconnect, bounded resume; 404 reinit does not replay |
 | C12 | Notes | Closed path/schema/Outcome validation, pending-target, no implicit share, unsafe links refused, malformed post-send uncertainty |
