@@ -119,6 +119,13 @@ val pi_acknowledge : t -> Mesh_mail_ids.Identity.t -> Mesh_mail_ids.Hex32.t -> b
 
 (** {1 For the tests} *)
 
+val notify :
+  ?on_definite_refusal:(unit -> unit) ->
+  t ->
+  Mesh_agent_wake.request ->
+  (Mesh_agent_wake.reply, [ `Transport_failure ]) result
+(** Exercise the exact connector claim callback with a synthetic notice. *)
+
 val wake_presets : string list
 (** [AGENT_WAKE_PRESETS]. *)
 

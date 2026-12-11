@@ -255,7 +255,11 @@ let notify ?(on_definite_refusal = ignore) t (r : Wake.request) =
         | Pi.Not_confirmed -> refusal "not_confirmed")
   | "codex" ->
       let reply = Codex_wake.post t.deps.codex r ~wake:(List.assoc_opt "wake_codex" r.extras) in
-      if not reply.accepted && reply.reason = Some "throttled" then on_definite_refusal ();
+      (* A throttle or failed final identity/idle check records no queue
+         attempt. An unconfirmed attempt, which might have run, stays held. *)
+      if not reply.accepted
+         && List.mem reply.reason [ Some "throttled"; Some "stale_incarnation" ]
+      then on_definite_refusal ();
       Ok reply
   | _ -> (
       let name = Name.to_string r.name and created = Stamp.to_float r.created in
