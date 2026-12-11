@@ -5,10 +5,10 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* Tests of the demo scene library. The historical storage vectors were
-   recorded from the Python implementation at the #585 stack base. They now
-   run against the native backend, alongside malformed-store and concurrent
-   writer cases. Shared wire vectors cover the scene format. *)
+(* Tests of the demo scene library. Historical language and storage answers
+   were recorded from the Python implementation at the #585 stack base. They
+   now run against the native backend, alongside malformed-store and
+   concurrent-writer cases. Shared wire vectors cover the scene format. *)
 
 open Board_ids
 module J = Yojson.Safe
@@ -138,6 +138,222 @@ let check_vectors () =
             | Error () -> ())
       | _ -> Alcotest.fail "vector shape")
     vectors
+
+let language_history =
+  J.from_file (Filename.concat repo_root "ocaml/demo_scene/test/vectors/demo-language-history.json")
+
+let history_field name = get name language_history
+
+let code_points pred =
+  let l = ref [] in
+  for c = 0x10FFFF downto 0 do
+    if not (c >= 0xD800 && c < 0xE000) then if not (pred c) then l := c :: !l
+  done;
+  !l
+
+let utf8 c =
+  let b = Buffer.create 4 in
+  Buffer.add_utf_8_uchar b (Uchar.of_int c);
+  Buffer.contents b
+
+let check_text_predicates () =
+  let py = history_field "text" in
+  let ints k = List.map (function `Int i -> i | _ -> Alcotest.fail "int") (match get k py with `List l -> l | _ -> []) in
+  Alcotest.(check (list int)) "_text" (ints "plain") (code_points (fun c -> Demo_scene.Text.plain ~limit:2000 (utf8 c)));
+  Alcotest.(check (list int)) "_runtime_text" (ints "runtime") (code_points (fun c -> Demo_scene.Text.runtime ~limit:2000 (utf8 c)));
+  Alcotest.(check (list int)) "strip" (ints "blank") (code_points (fun c -> Demo_scene.Text.nonblank (utf8 c)));
+  Alcotest.(check bool) "_text counts code points" true (Demo_scene.Text.plain ~limit:3 "\xf0\x9f\x90\x98\xf0\x9f\x90\x98\xf0\x9f\x90\x98");
+  Alcotest.(check bool) "_runtime_text counts bytes" false (Demo_scene.Text.runtime ~limit:3 "\xf0\x9f\x90\x98\xf0\x9f\x90\x98\xf0\x9f\x90\x98")
+
+(* ---- 2. JSON text: floats, escapes ---- *)
+
+let check_float_repr () =
+  let st = Random.State.make [| 7 |] in
+  let edge = [ 0.; -0.; 1.; 0.1; 1e15; 1e16; 1.5e16; 1e-4; 1e-5; 123456789012345678.; 5e-324; 1.7976931348623157e308; 1764500000.123456; 0.30000000000000004; 100.; 1e22; 1e21; 123456789012345.6; 9007199254740993. ] in
+  let random = List.init 4000 (fun _ ->
+    let bits = Random.State.bits64 st in
+    let f = Int64.float_of_bits bits in
+    if Float.is_finite f then f else 1.5)
+  and times = List.init 1000 (fun _ -> 1.7e9 +. Random.State.float st 1e8) in
+  (* every power of two: the rounding interval below it is half as wide *)
+  let powers = List.init 2098 (fun i -> Float.ldexp 1. (i - 1074)) in
+  let floats = edge @ powers @ random @ times in
+  let floats = List.filter Float.is_finite floats in
+  let py = history_field "float" in
+  List.iter2
+    (fun f -> function
+      | `String p -> if Demo_json.float_repr f <> p then Alcotest.failf "float %h: expected %s, got %s" f p (Demo_json.float_repr f)
+      | _ -> Alcotest.fail "float")
+    floats (match py with `List l -> l | _ -> [])
+
+let check_dumps () =
+  let st = Random.State.make [| 11 |] in
+  let strings =
+    "" :: "plain" :: "quote\" back\\ nl\n tab\t cr\r bs\b ff\x0c nul\x00 us\x1f del\x7f" :: "é€\xf0\x9f\x90\x98 \xe2\x80\xa8"
+    :: List.init 300 (fun _ ->
+           let b = Buffer.create 16 in
+           for _ = 1 to 1 + Random.State.int st 12 do
+             let c = if Random.State.bool st then Random.State.int st 0x300 else Random.State.int st 0x10FFFF in
+             if not (c >= 0xD800 && c < 0xE000) then Buffer.add_utf_8_uchar b (Uchar.of_int c)
+           done;
+           Buffer.contents b)
+  in
+  let py = history_field "dumps" in
+  List.iter2
+    (fun s -> function
+      | `List [ `String a; `String u ] ->
+          Alcotest.(check string) "ensure_ascii" a (Demo_json.to_string ~ascii:true (`String s));
+          Alcotest.(check string) "raw" u (Demo_json.to_string ~ascii:false (`String s))
+      | _ -> Alcotest.fail "dumps")
+    strings (match py with `List l -> l | _ -> [])
+(* ---- 3. validation: handwritten and mutated inputs ---- *)
+
+let mutate st (j : J.t) : J.t =
+  let paths = ref [] in
+  let rec walk p (j : J.t) =
+    paths := (List.rev p, j) :: !paths;
+    match j with
+    | `Assoc l -> List.iter (fun (k, v) -> walk (`K k :: p) v) l
+    | `List l -> List.iteri (fun i v -> walk (`I i :: p) v) l
+    | _ -> ()
+  in
+  walk [] j;
+  let all = Array.of_list !paths in
+  let path, target = all.(Random.State.int st (Array.length all)) in
+  let junk () : J.t =
+    match Random.State.int st 14 with
+    | 0 -> `Null
+    | 1 -> `Bool true
+    | 2 -> `Int (-1)
+    | 3 -> `Int 360
+    | 4 -> `Float 1.0
+    | 5 -> `String ""
+    | 6 -> `String (String.make (1 + Random.State.int st 2100) 'a')
+    | 7 -> `String "a\nb\tc\rd"
+    | 8 -> `String "\xe2\x80\x8b zero width"
+    | 9 -> `String "  "
+    | 10 -> `List []
+    | 11 -> `Assoc []
+    | 12 -> `Int 101
+    | _ -> `String "\xc2\xa0"
+  in
+  let rec rebuild p (j : J.t) f : J.t =
+    match (p, j) with
+    | [], _ -> f j
+    | `K k :: rest, `Assoc l -> `Assoc (List.filter_map (fun (k', v) -> if k' = k then f_key rest v f k else Some (k', v)) l)
+    | `I i :: rest, `List l -> `List (List.filteri (fun _ x -> x != `Null || true) (List.mapi (fun i' v -> if i' = i then rebuild rest v f else v) l))
+    | _ -> j
+  and f_key rest v f k = match rest with [] -> (match f v with `Null when false -> None | r -> Some (k, r)) | _ -> Some (k, rebuild rest v f) in
+  let op = Random.State.int st 8 in
+  match op with
+  | 0 -> rebuild path j (fun _ -> junk ())
+  | 1 -> rebuild path j (function `Assoc l -> `Assoc (("extra", `Int 1) :: l) | x -> x)
+  | 2 -> rebuild path j (function `Assoc (_ :: rest) -> `Assoc rest | x -> x)
+  | 3 -> rebuild path j (function `List l -> `List (l @ l @ l @ l) | x -> x)
+  | 4 -> rebuild path j (function `List (x :: _ as l) -> `List (l @ List.init 25 (fun _ -> x)) | x -> x)
+  | 5 -> rebuild path j (function `Assoc l -> `Assoc (List.rev l) | x -> x)
+  | 6 -> rebuild path j (function `Assoc (("type", _) :: rest) -> `Assoc (("type", junk ()) :: rest) | `String _ -> `String (match Random.State.int st 5 with 0 -> "gear" | 1 -> "card" | 2 -> "zzz" | 3 -> "progress" | _ -> "dark") | x -> x)
+  | _ -> rebuild path j (fun _ -> target)
+
+let handwritten =
+  [ {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":1,"format":"mesh-scene-v0","title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[]}|} ^ " x";
+    {|{"format":"mesh-scene-v0","version":-0,"title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":1.0,"title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":1e2,"title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":true,"title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":123456789012345678901234567890,"title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":-123456789012345678901234567890,"title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":1,"title":"lone \ud800 surrogate","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":1,"title":"pair 🐘","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[],"\ud800":1}|};
+    {|{"format":"mesh-scene-v0","version":NaN,"title":"x","theme":"dark","nodes":[]}|};
+    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[{"type":"text","text":"a\u0000b"}]}|};
+    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[{"type":"text","text":"a b"}]}|};
+    {|{"format":"mesh-scene-v2","version":1,"title":"x​","theme":"dark","initial":"a","states":[{"id":"a","view":{"format":"mesh-view-v2","nodes":[]},"choices":[]}]}|};
+    {|{"format":"mesh-scene-v2","version":1,"title":"x","theme":"dark","initial":"a","states":[{"id":"a","view":{"format":"mesh-view-v2","nodes":[{"type":"text","text":"a "}]},"choices":[]}]}|};
+    {|{"format":"mesh-scene-v2","version":1,"title":"x","theme":"dark","initial":"a","states":[{"id":"a","view":{"format":"mesh-view-v1","nodes":[]},"choices":[]}]}|};
+    {|[]|}; {|null|}; {|"x"|}; {|{|}; ""; {|{"format":1}|};
+    "{\"format\":\"mesh-scene-v0\",\"version\":1,\"title\":\"x\",\"theme\":\"dark\",\"nodes\":[]}\n";
+    "\xef\xbb\xbf{\"format\":\"mesh-scene-v0\",\"version\":1,\"title\":\"x\",\"theme\":\"dark\",\"nodes\":[]}";
+    "{\"format\":\"mesh-scene-v0\",\"version\":1,\"title\":\"\xff\",\"theme\":\"dark\",\"nodes\":[]}";
+    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[{"type":"text","text":"é"}]}|} ]
+
+(* [nodes] text nodes of [width] characters of [ch] *)
+let wide_scene ?(ch = "a") ~nodes ~width () =
+  v0 ~version:1 (List.init nodes (fun _ -> text (String.concat "" (List.init width (fun _ -> ch)))))
+
+let ml_validate text =
+  match Demo_scene.Submitted.of_body text with
+  | Error Not_json -> `Assoc [ ("err", `String "NotJson") ]
+  | Error Body_too_large -> `Assoc [ ("err", `String "NotJson") ]
+  | Ok sub -> (
+      match Demo_scene.Submitted.validate sub with
+      | Ok p -> `Assoc [ ("ok", Demo_scene.Proposal.to_json p) ]
+      | Error e -> `Assoc [ ("err", `String "ValueError"); ("msg", `String (Demo_scene.error_message e)) ])
+
+let validation_history =
+  J.from_file (Filename.concat repo_root "ocaml/demo_scene/test/vectors/demo-validation-history.json")
+
+let check_validation () =
+  let st = Random.State.make [| 3 |] in
+  let accepted = List.filter_map (function `Assoc [ _; ("accepted", `Bool true); ("scene", s) ] -> Some s | _ -> None) vectors in
+  let seeds = Array.of_list (v0_static ~version:1 :: interactive ~version:1 () :: interactive ~format:2 ~version:1 () :: accepted) in
+  let mutated = List.init 6000 (fun _ ->
+    let base = seeds.(Random.State.int st (Array.length seeds)) in
+    let m = mutate st base in
+    if Random.State.int st 3 = 0 then mutate st m else m) in
+  let texts =
+    handwritten @ List.map J.to_string (mutated @ Array.to_list seeds)
+    @ [ J.to_string (wide_scene ~nodes:30 ~width:2000 ()); J.to_string (wide_scene ~nodes:30 ~width:2001 ()) ]
+  in
+  let texts = List.filter (fun t -> String.length t <= Demo_scene.Submitted.body_limit) texts in
+  let py = get "normal" validation_history in
+  let accepted = ref 0 in
+  List.iter2
+    (fun t p ->
+      let o = ml_validate t in
+      (match p with `Assoc [ ("ok", _) ] -> incr accepted | _ -> ());
+      same ("validate " ^ String.escaped (if String.length t > 300 then String.sub t 0 300 else t)) p o)
+    texts (match py with `List l -> l | _ -> []);
+  Printf.printf "validation: %d inputs, %d accepted in the historical fixture\n%!" (List.length texts) !accepted;
+  (* over 64 KiB once encoded: only [of_json] sees them, the body limit stops a request first *)
+  let big =
+    [ wide_scene ~ch:"\xf0\x9f\x90\x98" ~nodes:9 ~width:2000 (); (* 72 KB *)
+      wide_scene ~ch:"\xe2\x82\xac" ~nodes:11 ~width:2000 ();
+      wide_scene ~nodes:30 ~width:2000 ();
+      wide_scene ~nodes:33 ~width:2000 () ]
+  in
+  let py = get "oversize" validation_history in
+  let classes =
+    List.map2
+      (fun j p ->
+        let o = match Demo_scene.of_json j with Ok p -> `Assoc [ ("ok", Demo_scene.Proposal.to_json p) ] | Error e -> `Assoc [ ("err", `String "ValueError"); ("msg", `String (Demo_scene.error_message e)) ] in
+        same "oversize" p o;
+        match p with `Assoc [ ("ok", _) ] -> "ok" | _ -> (match get "msg" p with `String m -> m | _ -> "?"))
+      big (match py with `List l -> l | _ -> [])
+  in
+  Alcotest.(check bool) "an oversize scene is seen" true (List.mem "Demo scene too large" classes && List.mem "ok" classes)
+
+(* ---- 4. rendering ---- *)
+
+let assets = match Demo_render.Assets.load ~dir:(Filename.concat repo_root "static") with Ok a -> a | Error m -> failwith m
+
+let check_render () =
+  let accepted = List.filter_map (function `Assoc [ _; ("accepted", `Bool true); ("scene", s) ] -> Some s | _ -> None) vectors in
+  let scenes = v0_static ~version:1 :: interactive ~version:1 () :: interactive ~format:2 ~version:2 () :: accepted in
+  let canonical = List.filter_map (fun s -> match Demo_scene.of_stored s with Ok sc -> Some sc | Error () -> None) scenes in
+  let py = history_field "render" in
+  List.iter2
+    (fun sc p ->
+      Alcotest.(check string) "html" (match get "render" p with `String s -> s | _ -> "") (Demo_render.render assets sc);
+      Alcotest.(check string) "csp_for" (match get "csp" p with `String s -> s | _ -> "") (Demo_render.csp_for assets sc);
+      Alcotest.(check string) "sandbox" (match get "sandbox" p with `String s -> s | _ -> "") (Demo_render.frame_sandbox sc))
+    canonical (match py with `List l -> l | _ -> []);
+  let p = history_field "csp" in
+  Alcotest.(check string) "csp" (match get "csp" p with `String s -> s | _ -> "") Demo_render.csp;
+  Printf.printf "render: %d scenes\n%!" (List.length canonical)
 
 (* ---- the native store and its historical storage vectors ---- *)
 
@@ -639,6 +855,11 @@ let check_guard () =
 let () =
   Alcotest.run "demo_scene"
     [ ("language", [ Alcotest.test_case "shared vectors" `Quick check_vectors;
+                       Alcotest.test_case "historical text predicates" `Slow check_text_predicates;
+                       Alcotest.test_case "historical float spellings" `Quick check_float_repr;
+                       Alcotest.test_case "historical JSON escapes" `Quick check_dumps;
+                       Alcotest.test_case "historical validation mutations" `Slow check_validation;
+                       Alcotest.test_case "historical render, CSP and sandbox" `Quick check_render;
                        Alcotest.test_case "historical storage vectors" `Slow check_history_vectors ]);
       ( "storage scenarios",
         [ Alcotest.test_case "single scene" `Slow (fun () -> check_native_scenario ~expect:[ "ok"; "Conflict"; "NotLive"; "ValueError" ] "single" scenario_single);
