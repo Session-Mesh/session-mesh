@@ -44,6 +44,8 @@ export interface TestTerminal {
   open(): void;
   /** One server frame: a string is a text frame, bytes are a binary frame (an ArrayBuffer for the UI). */
   frame(data: string | number[] | Uint8Array): void;
+  /** The end-of-history marker of a "blocks" channel (HISTORY_END_FRAME). */
+  historyEnd(): void;
   /** The far end closes the channel. */
   close(reason?: TerminalCloseReason, code?: number): void;
 }
@@ -56,6 +58,8 @@ export interface TestTransportOptions {
   documents?: 'same-origin' | 'unsupported' | 'request';
   push?: boolean;
   terminalMode?: 'interactive' | 'output-only';
+  /** "blocks": the test sends history frames, then historyEnd() (static/transport-contract.ts, History). */
+  terminalHistory?: 'first-frame' | 'blocks';
   /** open() rejects: the UI must stay unavailable and send nothing. */
   openFails?: boolean;
   /** open() stays pending until the test calls releaseOpen(): nothing may happen before. */
@@ -141,7 +145,8 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   let releaseOpen = () => {};
   const openGate = options.openHeld ? new Promise<void>(resolve => { releaseOpen = resolve; }) : null;
   const capabilities = {documents: options.documents ?? 'unsupported', push: options.push ?? false,
-    ...(options.terminalMode ? {terminalMode: options.terminalMode} : {})};
+    ...(options.terminalMode ? {terminalMode: options.terminalMode} : {}),
+    ...(options.terminalHistory ? {terminalHistory: options.terminalHistory} : {})};
   const terminals: TestTerminal[] = [];
   const silencers: (() => void)[] = [];   // close a channel with its "disposed" event (dispose)
 
@@ -182,6 +187,7 @@ export function createTestTransport(options: TestTransportOptions = {}) {
         given.push('frame');
         events.frame(typeof data === 'string' ? data : new Uint8Array(data).slice().buffer);
       },
+      historyEnd() { terminal.frame('{"t":"history_end"}'); },
       close(reason = 'closed', code = reason === 'restarting' ? 1012 : 1006) { finish(reason, code); },
     };
     terminals.push(terminal);

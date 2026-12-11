@@ -69,9 +69,10 @@ const DOCUMENT_REFUSALS = Object.freeze({ "too-large": "transport.documentTooLar
 // The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
 // adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
 function snapshotCapabilities(capabilities) {
-  const { documents, push, terminalMode } = capabilities;
+  const { documents, push, terminalMode, terminalHistory } = capabilities;
+  const outputOnly = terminalMode === "output-only";
   return Object.freeze({ documents: DOCUMENT_MODES.includes(documents) ? documents : "unsupported", push: push === true,
-    ...(terminalMode === "output-only" ? { terminalMode } : {}) });
+    ...(outputOnly ? { terminalMode } : {}), ...(outputOnly && terminalHistory === "blocks" ? { terminalHistory } : {}) });
 }
 // What the listing, the sessions and the documents give is kept in this browser (localStorage, sessionStorage,
 // the URL and its history) only for the local mesh: under another adapter it stays in the page's memory and is
@@ -504,6 +505,18 @@ function localTerminalSocketReady(socket) {
   return socket?.readyState === WebSocket.OPEN;
 }
 function outputOnlyTerminal() { return meshContext?.capabilities?.terminalMode === "output-only"; }
+// terminalHistory "blocks" (static/transport-contract.ts, History): binary history frames, then the end-of-history
+// marker, then live output. Only with "output-only" (checkTransport, snapshotCapabilities).
+function historyInBlocks() { return outputOnlyTerminal() && meshContext?.capabilities?.terminalHistory === "blocks"; }
+// How long a "blocks" channel may stay without its end-of-history marker, from its opening: past that the pane
+// ends the history itself, says it may be incomplete, and shows later frames as live output.
+const HISTORY_END_TIMEOUT_MS = 15_000;
+function historyEndFrame(data) {
+  if (typeof data !== "string" || data.length > 64) return false;
+  let message;
+  try { message = JSON.parse(data); } catch { return false; }
+  return message?.t === "history_end" && Object.keys(message).length === 1;
+}
 function outputOnlyIdentityReady(session) {
   if (!inventoryLoaded || session?.kind !== "mesh" || !Number.isFinite(session.created) || session.created <= 0
       || !rowAuthoritative(session)) return false;
@@ -755,6 +768,8 @@ function openTerminalHandle(name, size, observer, inputBinding = null) {
     }),
     frame: event((data) => {
       if (disposed) return;
+      // Handled here, before the binding, which reads any other text frame as a protocol change.
+      if (historyInBlocks() && historyEndFrame(data)) { if (current()) observer.historyEnd?.(handle); return; }
       if (inputBinding && typeof data === "string") {
         let message;
         try { message = JSON.parse(data); } catch {}
@@ -1833,7 +1848,9 @@ class Pane {
   // the replaced buffer means nothing. A reconnection on the alternate screen (null prefix)
   // appends the replay at the pane's size, as before. `stillCurrent`: the socket that brought
   // the replay is still this connection's, and the connection still the pane's.
-  writeReplay(c, bytes, stillCurrent) {
+  // hold: the replay goes on in later writes (terminalHistory "blocks", historyBlock): the caller gets
+  // `finish` and runs it once the last of them is parsed (endHistory).
+  writeReplay(c, bytes, stillCurrent, hold = false) {
     c.replaying = true;
     const prefix = MeshPaneActions.replayPrefix(this.term, c.replayed === true);
     const geometry = c.replayGeometry;
@@ -1850,13 +1867,37 @@ class Pane {
       this.flushReplayInput(c);
       renderInlineDictation();
     };
-    if (prefix === null) return this.output(bytes, finish);
+    if (prefix === null) {
+      this.output(bytes, hold ? undefined : finish);
+      return hold ? finish : undefined;
+    }
     // The retained socket observer sees raw output. A visible replay also has
     // a local reset/mode prefix; mirror that prefix before its raw bytes.
     c.terminal.replayMode(prefix, bytes);
     this.resumeFollowing(c);
     this.enterReplayGeometry(c, geometry);
-    this.output(prefixedBytes(prefix, bytes), finish);
+    this.output(prefixedBytes(prefix, bytes), hold ? undefined : finish);
+    return hold ? finish : undefined;
+  }
+  // terminalHistory "blocks" (static/transport-contract.ts, History). The first history block starts the
+  // replay as a first frame does (its reset, at its geometry); later blocks follow it at that geometry; the
+  // replay ends at the marker (endHistory), not at the first frame.
+  historyBlock(c, bytes, stillCurrent) {
+    if (!c.replayPending) { this.output(bytes); return; }
+    c.replayPending = false;
+    c.historyFinish = this.writeReplay(c, bytes, stillCurrent, true);
+  }
+  // The end of the history: the marker, or the bound (incomplete). With no block the history was empty, and the
+  // pane is reset as for an empty first frame. Written as an empty write, so it runs once every block is parsed.
+  endHistory(c, stillCurrent, incomplete) {
+    if (c.history !== "loading") return;
+    clearTimeout(c.historyTimer);
+    c.history = incomplete ? "incomplete" : "complete";
+    if (c.replayPending) this.historyBlock(c, new Uint8Array(0), stillCurrent);
+    const finish = c.historyFinish;
+    c.historyFinish = null;
+    this.output(new Uint8Array(0), finish);
+    this.setConn(incomplete ? t("conn.historyIncomplete") : "●");
   }
   // A real size change and back: the program gets a genuine SIGWINCH and repaints.
   redraw() {
@@ -3482,7 +3523,16 @@ class Pane {
           this.limitedBanner.hidden = true;
           this.limitedKeyboard.hidden = true; c.liveKeyboard = false;
           if (touch) this.term.textarea.setAttribute("inputmode", "none");
-          c.retry = 0; this.setConn("●");
+          c.retry = 0;
+          // "blocks": loading until the end-of-history marker, at most HISTORY_END_TIMEOUT_MS.
+          if (historyInBlocks()) {
+            c.history = "loading"; c.historyFinish = null;
+            clearTimeout(c.historyTimer);
+            c.historyTimer = setTimeout(() => {
+              if (current(terminal)) this.endHistory(c, () => current(terminal), true);
+            }, HISTORY_END_TIMEOUT_MS);
+            this.setConn(t("conn.historyLoading"));
+          } else this.setConn("●");
           if (version !== 2) this.inputLease?.reconnect();
           if (this.inputLease?.dirty)
             flash(t("conn.unsentInput"));
@@ -3494,6 +3544,7 @@ class Pane {
           if (opts.cacheFocus && opts.cacheFocusRevision === meshCacheFocusRevision
               && canFocusPaneAction(opts.cacheFocus)) opts.cacheFocus.focus({preventScroll: true});
         },
+        historyEnd: () => { this.endHistory(c, () => current(terminal), false); },
         replayGeometry: (_terminal, geometry) => {
           if (c.replayPending) c.replayGeometry = geometry;
           if (_terminal.limited) c.limitedGeometry = geometry;
@@ -3515,7 +3566,8 @@ class Pane {
         bytes: (terminal, bytes) => {
           // A closing browser socket may already have a replay frame queued.
           // The handle's current guard rejects frames for a replacement pane.
-          if (c.replayPending) {
+          if (c.history === "loading") this.historyBlock(c, bytes, () => current(terminal));
+          else if (c.replayPending) {
             c.replayPending = false;
             this.writeReplay(c, bytes, () => current(terminal));
           } else {
@@ -3533,6 +3585,9 @@ class Pane {
         closed: async (terminal, info) => {
           c.forgetRetainedInput?.();
           clearTimeout(c.v2AwaitTimer);
+          // A history cut by the close is not finished: the next channel starts its own.
+          clearTimeout(c.historyTimer);
+          if (c.history === "loading") { c.history = null; c.historyFinish = null; c.replaying = false; }
           // Settle only this socket's replay queue before the inventory refresh
           // yields; a replacement socket owns a different queue.
           if (current(terminal)) this.cancelReplayInput(c);
@@ -3651,6 +3706,7 @@ class Pane {
     if (this.conn.followFrame) cancelAnimationFrame(this.conn.followFrame);
     if (this.conn.initTimer) clearTimeout(this.conn.initTimer);
     if (this.conn.v2AwaitTimer) clearTimeout(this.conn.v2AwaitTimer);
+    if (this.conn.historyTimer) clearTimeout(this.conn.historyTimer);
     try { this.conn.terminal?.close(); } catch {}
     this.conn = null;
     if (this.ptyFollowing || this.sizeBanner?.hidden === false) {

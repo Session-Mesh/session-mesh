@@ -297,7 +297,7 @@ for (const prefix of [null, 'reset']) test(`obsolete replay callback cannot flus
   const callbacks: (() => void)[] = [];
   let flushes = 0;
   const context = vm.createContext({outputOnlyTerminal: () => false, MeshPaneActions: {replayPrefix: () => prefix}, prefixedBytes: () => new Uint8Array(), renderInlineDictation() {}});
-  vm.runInContext(`class Pane {${source.slice(source.indexOf('  writeReplay(c, bytes, stillCurrent) {'), source.indexOf('  // A real size change and back:'))}}; globalThis.pane = new Pane();`, context);
+  vm.runInContext(`class Pane {${source.slice(source.indexOf('  writeReplay(c, bytes, stillCurrent'), source.indexOf('  // A real size change and back:'))}}; globalThis.pane = new Pane();`, context);
   const pane = context.pane, c = {terminal: {replayMode() {}}};
   pane.output = (_bytes: unknown, done: () => void) => callbacks.push(done);
   pane.flushReplayInput = () => {flushes++;}; pane.resumeFollowing = pane.enterReplayGeometry = pane.leaveReplayGeometry = () => {};

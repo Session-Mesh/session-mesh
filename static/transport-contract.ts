@@ -31,6 +31,20 @@
 // that transport: the UI still opens channels, renders replay/history and live output, and reconnects,
 // but sends no input, paste, input-acknowledgment, lease, or resize frames. TerminalOpen carries
 // mode: "output-only" and rows/cols are display hints only; the adapter must not resize its PTY from them.
+// In that mode the UI issues no command when a channel opens: no size, no mode or size query, no focus
+// report; it only renders what the channel gives. A "bound" frame is not needed.
+//
+// History: by default (capabilities.terminalHistory absent or "first-frame", the local adapter's) the first
+// binary frame of a channel is the whole replay of the session's recent output, and later binary frames are
+// live output. An output-only adapter may declare terminalHistory = "blocks": it then sends the history as
+// zero or more binary frames, in order, followed by the text frame {"t":"history_end"} (exactly that one
+// key), sent also when the history is empty or the terminal silent, and only then live output. The UI shows
+// the pane as loading history until the marker and as idle after it. It fabricates no frame of its own and
+// waits at most HISTORY_END_TIMEOUT_MS (15 s, static/app.js) from the channel's opening: past that, it ends
+// the history itself, says that the history may be incomplete (static/i18n: conn.historyIncomplete), and
+// shows every later frame as live output; a marker arriving after that is ignored. Under "first-frame" a
+// {"t":"history_end"} frame has no meaning. checkTransport rejects "blocks" without terminalMode
+// "output-only": an interactive terminal's held input is released at the first frame.
 //
 // What the browser loads from the page's origin under any adapter: the application's own code, which
 // does not change while the page lives and carries no session content. That is the page, the scripts,
@@ -140,10 +154,20 @@ export interface TransportCapabilities {
   readonly push: boolean;
   /** Terminal input policy for every terminal opened through this transport. */
   readonly terminalMode?: TerminalMode;
+  /** How each terminal channel delivers the session's history (see History above); "first-frame" when absent.
+   * "blocks" requires terminalMode "output-only". */
+  readonly terminalHistory?: TerminalHistory;
 }
 
 /** Whether terminal channels accept UI input or expose output only. */
 export type TerminalMode = "interactive" | "output-only";
+
+/** "first-frame": the first binary frame is the whole history. "blocks": binary history frames, then
+ * HISTORY_END_FRAME, then live output. */
+export type TerminalHistory = "first-frame" | "blocks";
+
+/** The end-of-history marker of a "blocks" channel: a text frame, sent once, after the last history block. */
+export const HISTORY_END_FRAME = '{"t":"history_end"}';
 
 /** v1 input acknowledgment binds a client id; v2 binds a slot and generation (static/pane-actions.ts). */
 export type TerminalInputAck =
@@ -303,6 +327,7 @@ export function transportErrorKind(error: unknown): TransportErrorKind {
 const METHODS = ["open", "request", "openTerminal", "onUnavailable", "dispose"] as const;
 const DOCUMENT_MODES: readonly string[] = ["same-origin", "unsupported", "request"];
 const TERMINAL_MODES: readonly string[] = ["interactive", "output-only"];
+const TERMINAL_HISTORIES: readonly string[] = ["first-frame", "blocks"];
 
 /**
  * Checks a v1 transport: the version, the capabilities with the values listed above, and the methods.
@@ -319,13 +344,17 @@ export function checkTransport(value: unknown): MeshTransport {
   if (version !== MESH_TRANSPORT_VERSION) throw new TypeError(`transport-invalid:version=${String(version)}`);
   const capabilities = candidate.capabilities as Record<string, unknown> | null | undefined;
   if (typeof capabilities !== "object" || capabilities === null) throw new TypeError("transport-invalid:capabilities");
-  const documents = capabilities.documents, push = capabilities.push, terminalMode = capabilities.terminalMode;
+  const documents = capabilities.documents, push = capabilities.push, terminalMode = capabilities.terminalMode,
+    terminalHistory = capabilities.terminalHistory;
   if (typeof documents !== "string" || !DOCUMENT_MODES.includes(documents)) {
     throw new TypeError("transport-invalid:capabilities.documents");
   }
   if (typeof push !== "boolean") throw new TypeError("transport-invalid:capabilities.push");
   if (terminalMode !== undefined && (typeof terminalMode !== "string" || !TERMINAL_MODES.includes(terminalMode)))
     throw new TypeError("transport-invalid:capabilities.terminalMode");
+  if (terminalHistory !== undefined && (typeof terminalHistory !== "string" || !TERMINAL_HISTORIES.includes(terminalHistory)
+      || (terminalHistory === "blocks" && terminalMode !== "output-only")))
+    throw new TypeError("transport-invalid:capabilities.terminalHistory");
   const methods = new Map<string, (...args: unknown[]) => unknown>();
   for (const method of METHODS) {
     const read = candidate[method];
@@ -335,7 +364,8 @@ export function checkTransport(value: unknown): MeshTransport {
   const call = (method: string) => (...args: unknown[]) => methods.get(method)!.apply(value, args);
   return Object.freeze({
     version, capabilities: Object.freeze({documents: documents as TransportCapabilities["documents"], push,
-      ...(terminalMode === undefined ? {} : {terminalMode: terminalMode as TerminalMode})}),
+      ...(terminalMode === undefined ? {} : {terminalMode: terminalMode as TerminalMode}),
+      ...(terminalHistory === undefined ? {} : {terminalHistory: terminalHistory as TerminalHistory})}),
     open: call("open"), request: call("request"), openTerminal: call("openTerminal"),
     onUnavailable: call("onUnavailable"), dispose: call("dispose"),
   }) as MeshTransport;

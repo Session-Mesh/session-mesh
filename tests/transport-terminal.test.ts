@@ -8,14 +8,17 @@
 // acknowledgment round trips; a send that throws leaves the input uncertain and nothing is resent after the
 // reconnection; "restarting" and a channel that never opened; reconnection with a backoff through the same
 // adapter; "unavailable" stops the retries, before or after onUnavailable, and every later attachment;
-// dispose() closes each channel with one "disposed" event before it returns.
+// dispose() closes each channel with one "disposed" event before it returns. An output-only adapter that
+// delivers history in blocks (terminalHistory "blocks"): 0, 1 and N blocks, with and without live output after
+// them, the end-of-history marker ending the loading state, a marker that never comes, a close during the
+// history, and the default first-frame history where the marker means nothing.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
 import vm from 'node:vm';
-import {createTestTransport, type TestTerminal} from './helpers/test-transport.ts';
+import {createTestTransport, type TestTerminal, type TestTransportOptions} from './helpers/test-transport.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const APP = fs.readFileSync(path.join(root, 'static/app.js'), 'utf8');
@@ -25,8 +28,8 @@ const CREATED = 42;
 const NONCE = 'ab'.repeat(16);
 
 // The app's terminal code in a vm context whose transport is the test adapter.
-function harness(capabilities: string[] = []) {
-  const adapter = createTestTransport();
+function harness(capabilities: string[] = [], options: TestTransportOptions = {}) {
+  const adapter = createTestTransport(options);
   const timers = new Map<number, {callback: () => void; delay: number}>();
   const frames: (() => void)[] = [], output: string[] = [], states: [string, boolean | undefined][] = [];
   let serial = 0, restarts = 0, refreshes = 0;
@@ -37,11 +40,12 @@ function harness(capabilities: string[] = []) {
     lastListing: {management: {state: 'observed'}},
     lineDirect: null, lineRecovery: null, composeOwner: null, composeRecovery: [],
     renderInlineDictation: () => {}, cancelInlineCapture: () => {},
-    find: (name: string) => ({id: name, kind: 'mesh', created: CREATED, pty_capabilities: capabilities}),
+    find: (name: string) => ({id: name, name, kind: 'mesh', created: CREATED, pty_capabilities: capabilities}),
     updateKeys: () => {}, flash: () => {}, refresh: async () => { refreshes++; },
     data: {mesh: [{id: 'alpha', created: CREATED}]},
     inventoryPoller: {noteRestart: () => { restarts++; }, state: () => ({failures: 0})},
-    meshContext: {transport: adapter.transport},
+    meshContext: {transport: adapter.transport, capabilities: adapter.transport.capabilities},
+    rowAuthoritative: () => true, paneTargets: {identity: (id: string) => ({name: id, created: CREATED})},
     requestAnimationFrame: (callback: () => void) => { frames.push(callback); return frames.length; },
     cancelAnimationFrame: () => {},
     setTimeout: (callback: () => void, delay: number) => { const id = ++serial; timers.set(id, {callback, delay}); return id; },
@@ -67,7 +71,7 @@ function harness(capabilities: string[] = []) {
     },
     resumeFollowing: () => {}, enterReplayGeometry: () => {}, leaveReplayGeometry: () => {},
     armAutoRedraw: () => {}, bumpAutoRedraw: () => {}, bumpInitialFollow: () => {},
-    dropReaderAnchor: () => {}, scheduleAutomaticReconnect: () => {},
+    dropReaderAnchor: () => {}, scheduleAutomaticReconnect: () => {}, noteOutputAway: () => {},
   });
   const delays = () => [...timers.values()].map(timer => timer.delay);
   const runDelay = (delay: number) => {
@@ -419,4 +423,123 @@ test('an early event whose observer throws holds back neither the next ones nor 
   assert.deepEqual(seen, ['logged', 'early']);
   events.frame(enc('later').buffer);
   assert.deepEqual(seen, ['logged', 'early', 'later'], 'delivered at once, not queued');
+});
+
+const BLOCKS = {terminalMode: 'output-only', terminalHistory: 'blocks'} as const;
+const HISTORY_END_TIMEOUT_MS = 15_000;
+
+test('output-only history in 0, 1 and N blocks, with and without live output, ends at the marker', async () => {
+  for (const count of [0, 1, 3]) for (const live of [false, true]) {
+    const label = `${count} blocks${live ? ' and live output' : ''}`;
+    const f = harness([], BLOCKS);
+    await f.attach();
+    const terminal = f.last();
+    assert.equal(terminal.spec.mode, 'output-only');
+    terminal.open();   // no bound frame: an output-only adapter fabricates none
+    assert.deepEqual(f.states.at(-1), ['conn.historyLoading', undefined], label);
+    assert.equal(f.pane.conn.history, 'loading');
+    assert.ok(f.delays().includes(HISTORY_END_TIMEOUT_MS), 'the wait for the marker is bounded');
+    const before = f.output.length;
+    // The replay's reset and geometry: entered once, at the first block, and left only at the marker.
+    const geometry: string[] = [];
+    f.pane.enterReplayGeometry = () => geometry.push('enter');
+    f.pane.leaveReplayGeometry = () => geometry.push('leave');
+    for (let i = 1; i <= count; i++) {
+      terminal.frame(enc(`BLOCK${i};`));
+      assert.equal(f.pane.conn.history, 'loading', `${label}: a block does not end the history`);
+      assert.equal(f.pane.conn.replaying, true, `${label}: the replay lasts until the marker`);
+      assert.deepEqual(geometry, ['enter'], `${label}: one replay geometry for every block`);
+    }
+    terminal.historyEnd();
+    assert.deepEqual(geometry, ['enter', 'leave'], `${label}: the geometry is left at the marker`);
+    const written = f.output.slice(before).join('');
+    const prefix = written.split('BLOCK1;')[0]!;
+    assert.ok(prefix.length > 0 && !prefix.includes('BLOCK'), `${label}: the replay starts with its reset`);
+    assert.equal(written.split(prefix).length - 1, 1, `${label}: one reset, before the first block`);
+    assert.equal(f.pane.conn.history, 'complete', label);
+    assert.equal(f.pane.conn.replaying, false, label);
+    assert.equal(f.pane.conn.replayed, true, `${label}: an empty history is a replay boundary too`);
+    assert.deepEqual(f.states.at(-1), ['●', undefined], `${label}: idle, not waiting for history`);
+    assert.ok(!f.delays().includes(HISTORY_END_TIMEOUT_MS), 'the bound is cleared');
+    if (live) terminal.frame(enc('LIVE;'));
+    const shown = f.output.slice(before).join('');
+    const expected = Array.from({length: count}, (_, i) => `BLOCK${i + 1};`).join('') + (live ? 'LIVE;' : '');
+    assert.ok(shown.endsWith(expected), `${label}: blocks in order, then live output: ${JSON.stringify(shown)}`);
+    assert.equal(f.pane.conn.history, 'complete');
+    assert.deepEqual(terminal.sent, [], `${label}: no command at open, during or after the history`);
+  }
+});
+
+test('a blocks channel whose marker never comes ends its history at the bound and keeps live output', async () => {
+  const f = harness([], BLOCKS);
+  await f.attach();
+  const terminal = f.last();
+  terminal.open();
+  terminal.frame(enc('PART;'));
+  f.runDelay(HISTORY_END_TIMEOUT_MS);
+  assert.equal(f.pane.conn.history, 'incomplete');
+  assert.equal(f.pane.conn.replaying, false);
+  assert.deepEqual(f.states.at(-1), ['conn.historyIncomplete', undefined], 'a plain status, not an error');
+  terminal.frame(enc('AFTER;'));
+  terminal.historyEnd();   // late: ignored
+  terminal.frame(enc('MORE;'));
+  assert.ok(f.output.join('').endsWith('PART;AFTER;MORE;'));
+  assert.deepEqual(f.states.at(-1), ['conn.historyIncomplete', undefined]);
+  assert.deepEqual(terminal.sent, []);
+});
+
+test('a silent blocks channel stays loading until the bound, then shows an empty, idle terminal', async () => {
+  const f = harness([], BLOCKS);
+  await f.attach();
+  const terminal = f.last();
+  terminal.open();
+  assert.equal(f.pane.conn.replayed, undefined);
+  f.runDelay(HISTORY_END_TIMEOUT_MS);
+  assert.equal(f.pane.conn.replayed, true, 'the pane is reset as for an empty history');
+  assert.equal(f.pane.conn.history, 'incomplete');
+  assert.deepEqual(terminal.sent, []);
+});
+
+test('a close during the history drops it, and the next channel loads its own', async () => {
+  const f = harness([], BLOCKS);
+  await f.attach();
+  const first = f.last();
+  first.open();
+  first.frame(enc('CUT;'));
+  first.close('closed');
+  await flush();
+  assert.equal(f.pane.conn.history, null);
+  assert.equal(f.pane.conn.replaying, false);
+  assert.ok(!f.delays().includes(HISTORY_END_TIMEOUT_MS), 'no bound left for a closed channel');
+  f.runDelay(800);
+  await flush();
+  const second = f.last();
+  assert.notEqual(second, first);
+  second.open();
+  assert.equal(f.pane.conn.history, 'loading');
+  second.frame(enc('AGAIN;'));
+  second.historyEnd();
+  assert.equal(f.pane.conn.history, 'complete');
+  assert.deepEqual(f.states.at(-1), ['●', undefined]);
+  assert.deepEqual([first.sent, second.sent], [[], []]);
+});
+
+test('without blocks, the first binary frame is the whole history and a history_end frame means nothing', async () => {
+  for (const options of [{}, {terminalMode: 'output-only'}, {terminalMode: 'output-only', terminalHistory: 'first-frame'}] as const) {
+    const f = harness([], options);
+    await f.attach();
+    const terminal = f.last();
+    terminal.open();
+    assert.equal(f.states.at(-1)?.[0], '●');
+    assert.equal(f.pane.conn.history, undefined);
+    terminal.frame(enc('REPLAY;'));
+    assert.equal(f.pane.conn.replaying, false, 'the first frame was the whole replay');
+    const binding = f.pane.conn.terminal.isBound('alpha', CREATED);
+    terminal.historyEnd();
+    terminal.frame(enc('LIVE;'));
+    assert.ok(f.output.join('').endsWith('REPLAY;LIVE;'));
+    assert.equal(f.pane.conn.history, undefined);
+    assert.equal(f.states.at(-1)?.[0], '●');
+    assert.equal(f.pane.conn.terminal.isBound('alpha', CREATED), binding);
+  }
 });

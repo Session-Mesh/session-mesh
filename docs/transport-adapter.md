@@ -50,7 +50,12 @@ adapter.
 ```ts
 interface MeshTransport {
   readonly version: 1;
-  readonly capabilities: { documents: "same-origin" | "unsupported" | "request"; push: boolean };
+  readonly capabilities: {
+    documents: "same-origin" | "unsupported" | "request";
+    push: boolean;
+    terminalMode?: "interactive" | "output-only";
+    terminalHistory?: "first-frame" | "blocks";   // "blocks" only with "output-only"
+  };
   open(): Promise<void>;
   request(input: string, init?: TransportRequestInit): Promise<Response>;
   openTerminal(spec: TerminalOpen, events: TerminalEvents): TerminalChannel;
@@ -132,6 +137,38 @@ creates or drops acknowledgments on its own.
 A `send` that throws leaves acknowledged input uncertain. The interface never resends that input
 by itself after a reconnection.
 
+### Output-only terminals and history in blocks
+
+An adapter that declares `terminalMode: "output-only"` gets read-only terminals: the interface
+opens channels, shows the history and live output, and reconnects, but sends no frame on them. When
+a channel opens it issues no command: no size, no mode or size query, no focus report. `spec.mode`
+is `"output-only"`, and `rows` and `cols` are display hints that must not resize the PTY. The
+adapter does not need to send a `bound` frame.
+
+`capabilities.terminalHistory` says how a channel delivers the session's history:
+
+| Value | The channel sends | The interface |
+|---|---|---|
+| `"first-frame"` (also when absent; the local adapter) | The whole history as its first binary frame, then live output. | Treats the first binary frame as the history. |
+| `"blocks"` (only with `"output-only"`) | Zero or more binary frames of history, in order, then the text frame `{"t":"history_end"}` (`HISTORY_END_FRAME`), also when the history is empty or the terminal silent, then live output. | Shows "loading history…" until the marker, then the pane as connected and idle. |
+
+The interface creates no frame of its own. Under `"blocks"` it waits at most 15 seconds from the
+channel's opening (`HISTORY_END_TIMEOUT_MS` in `static/app.js`) for the marker. Past that it ends
+the history itself, shows "history may be incomplete; showing live output" as a plain status, and
+shows every later frame as live output; a marker arriving after that is ignored. A channel that
+closes during the history drops it, and the next channel starts its own. `checkTransport` rejects
+`"blocks"` without `"output-only"`, because an interactive pane releases held input at the first
+frame.
+
+| Behaviour | Checked by |
+|---|---|
+| 0, 1 and N blocks, with and without live output, end at the marker | `tests/transport-terminal.test.ts` › output-only history in 0, 1 and N blocks, with and without live output, ends at the marker |
+| A marker that never comes ends at the bound; later frames are live | `tests/transport-terminal.test.ts` › a blocks channel whose marker never comes ends its history at the bound and keeps live output<br>`tests/transport-terminal-browser.test.ts` › output-only history whose marker never comes ends at the bound, live output kept |
+| A silent terminal | `tests/transport-terminal.test.ts` › a silent blocks channel stays loading until the bound, then shows an empty, idle terminal |
+| A close during the history | `tests/transport-terminal.test.ts` › a close during the history drops it, and the next channel loads its own |
+| The default first-frame history is unchanged | `tests/transport-terminal.test.ts` › without blocks, the first binary frame is the whole history and a history_end frame means nothing |
+| No command at open and no input path sends, on desktop and phone | `tests/transport-terminal-browser.test.ts` › output-only history in blocks: loading until the marker, idle after, nothing sent |
+
 ### Document modes
 
 Frames, new tabs and downloads are loaded by the browser, not by a script, so a request wrapper
@@ -203,10 +240,10 @@ channel. Read it next to the contract when writing an adapter.
 | `tests/transport-contract.test.ts` | Node | `checkTransport`, the error classes, destinations and response headers |
 | `tests/transport-session-listing.test.ts` | Node | Complete, scoped and revoked session-listing identities |
 | `tests/transport-ratchet.test.ts` | Node | No request or socket in `static/` outside the adapter and its allow-list |
-| `tests/transport-terminal.test.ts` | Node (`node:vm`) | Terminal frames, acknowledgments, reconnection, close reasons, disposal, the local adapter |
+| `tests/transport-terminal.test.ts` | Node (`node:vm`) | Terminal frames, acknowledgments, reconnection, close reasons, disposal, history in blocks, the local adapter |
 | `tests/transport-documents.test.ts` | Node | The `"request"` mode's frame, views, bound and refusals |
 | `tests/transport-requests-browser.test.ts` | Browser | Startup, requests, storage, unavailability and disposal, on desktop and phone |
-| `tests/transport-terminal-browser.test.ts` | Browser | Attach, type and reconnect through an adapter, on desktop and phone |
+| `tests/transport-terminal-browser.test.ts` | Browser | Attach, type and reconnect through an adapter; output-only terminals and history in blocks; on desktop and phone |
 | `tests/transport-documents-browser.test.ts` | Browser | The three document modes, on desktop and phone |
 | `tests/transport-docs.test.ts` | Node | Every test this page names exists |
 
@@ -230,6 +267,6 @@ interface's side of the contract, and the adapter's side is the contract above.
 ## Versioning
 
 The values on this page are those of version 1 (`MESH_TRANSPORT_VERSION`). A later version may
-add fields, document modes or destinations; the meaning of the version 1 values does not change,
+add fields, document modes, history deliveries or destinations; the meaning of the version 1 values does not change,
 so a version 1 adapter stays valid. `checkTransport` rejects a value the running interface does
 not know, rather than ignore it.

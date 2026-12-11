@@ -343,6 +343,8 @@
   "compose.title": "Write in the terminal",
   "conn.connecting": "connecting…",
   "conn.disconnected": "disconnected",
+  "conn.historyIncomplete": "history may be incomplete; showing live output",
+  "conn.historyLoading": "loading history…",
   "conn.ended": "ended",
   "conn.reconnecting": "reconnecting…",
   "conn.sessionEnded": "session ended",

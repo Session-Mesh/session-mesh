@@ -6,7 +6,9 @@
 // the pane attaches through openTerminal and shows the adapter's output, keys typed in it reach the
 // channel, and after the far end closes the channel the pane opens another through the same adapter,
 // where typing goes on. No WebSocket opens, in the page or to the page's origin, and nothing of the session
-// (its name, output or input) is kept in the browser's storage or URL.
+// (its name, output or input) is kept in the browser's storage or URL. An output-only adapter that delivers
+// history in blocks (terminalHistory "blocks") shows loading until its end-of-history marker and idle after
+// it, issues no command at open, and ends a history whose marker never comes at a bound.
 // Needs MESH_CHROMIUM (skipped without it; MESH_REQUIRE_BROWSER=1 makes the absence a failure).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,7 +42,8 @@ const routes = {
   '/api/history': () => json({sessions: [], full: true, gen: 't'}),
 };
 globalThis.testTransport = MeshTestTransport.createTestTransport({routes, documents: 'unsupported',
-  ...(globalThis.outputOnlyTest ? {terminalMode: 'output-only'} : {})});
+  ...(globalThis.outputOnlyTest ? {terminalMode: 'output-only'} : {}),
+  ...(globalThis.historyBlocksTest ? {terminalHistory: 'blocks'} : {})});
 globalThis.started = MeshUI.start({transport: testTransport.transport, storagePrefix: 'adapter'});
 globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? String(error));
 `;
@@ -48,7 +51,7 @@ globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? 
 declare const testTransport: ReturnType<typeof createTestTransport>;
 declare const startOutcome: Promise<string>;
 declare const started: Promise<{refresh(): Promise<unknown>}>;
-declare global { var outputOnlyTest: boolean | undefined; var listingOverride: unknown; }
+declare global { var outputOnlyTest: boolean | undefined; var historyBlocksTest: boolean | undefined; var listingOverride: unknown; }
 declare const active: {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}};
   refit(): void; sendSize(force?: boolean): void; takeSize(): boolean; redraw(): void;
   conn?: {terminal?: {state: string}}} | null;
@@ -242,6 +245,104 @@ describe('a terminal through a transport adapter', {skip}, () => {
         // the revocation-triggered refresh before asserting that reconnect stays prohibited.
         await page.waitForTimeout(4_500);
         assert.equal(await page.evaluate(() => testTransport.terminals.length), 2, 'revocation never opens a retry channel');
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`${layout.name}: output-only history in blocks: loading until the marker, idle after, nothing sent`, {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      const connection = () => page.locator('.pane.active .conn').innerText();
+      try {
+        await page.addInitScript(() => { globalThis.outputOnlyTest = true; globalThis.historyBlocksTest = true; });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        const requestsBefore = await page.evaluate(() => testTransport.requests.length);
+        await page.evaluate(() => openSession('zqtermsess'));
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        assert.equal(await page.evaluate(() => testTransport.terminals[0]!.spec.mode), 'output-only');
+        // The far end opens without a bound frame: none is needed, and none is fabricated.
+        await page.evaluate(() => testTransport.terminals[0]!.open());
+        await page.waitForFunction(() => active?.conn?.terminal?.state === 'open');
+        assert.equal(await connection(), 'Connection: loading history…');
+        await page.evaluate(() => {
+          const terminal = testTransport.terminals[0]!;
+          terminal.frame([...new TextEncoder().encode('HISTBLOCKONE\r\n')]);
+          terminal.frame([...new TextEncoder().encode('HISTBLOCKTWO\r\n')]);
+        });
+        await shows(page, 'HISTBLOCKTWO');
+        await page.waitForTimeout(200);
+        assert.equal(await connection(), 'Connection: loading history…', 'blocks do not end the history');
+        await page.evaluate(() => testTransport.terminals[0]!.historyEnd());
+        await page.waitForFunction(() => document.querySelector('.pane.active .conn')?.textContent === 'Connection: connected');
+        await shows(page, 'HISTBLOCKONE');
+        // A silent terminal after the marker stays idle.
+        await page.waitForTimeout(300);
+        assert.equal(await connection(), 'Connection: connected');
+        await page.evaluate(() => testTransport.terminals[0]!.frame([...new TextEncoder().encode('LIVEAFTERHISTORY')]));
+        await shows(page, 'LIVEAFTERHISTORY');
+
+        await page.locator('.pane.active .xterm-helper-textarea').focus();
+        await page.keyboard.type('must-not-send');
+        await page.keyboard.press('Enter');
+        await page.evaluate(() => {
+          const transfer = new DataTransfer(); transfer.setData('text/plain', 'paste-must-not-send');
+          document.querySelector('.pane.active .term')!.dispatchEvent(new ClipboardEvent('paste',
+            {bubbles: true, cancelable: true, clipboardData: transfer}));
+        });
+        const screen = page.locator('.pane.active .xterm-screen');
+        const box = await screen.boundingBox();
+        assert.ok(box);
+        if (layout.name === 'phone') await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+        else await screen.click({position: {x: box.width / 2, y: box.height / 2}});
+        await page.evaluate(() => { active!.refit(); active!.sendSize(true); active!.takeSize(); active!.redraw(); });
+        await page.setViewportSize({width: layout.name === 'phone' ? 360 : 1100, height: 760});
+        await page.waitForTimeout(100);
+        assert.deepEqual(await page.evaluate(() => testTransport.terminals[0]!.sent), [],
+          'no command at open, and no input, paste, pointer or size frame after it');
+        // POST /api/work/v1 is the project tracker's read endpoint (ocaml/work_read): a read, not a command.
+        const commands = await page.evaluate(before => testTransport.requests.slice(before)
+          .filter(request => request.method !== 'GET' && request.path !== '/api/work/v1')
+          .map(request => `${request.method} ${request.path}`), requestsBefore);
+        assert.deepEqual(commands, [], 'opening the pane sends no command through requests either');
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`${layout.name}: output-only history whose marker never comes ends at the bound, live output kept`, {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      const connection = () => page.locator('.pane.active .conn').innerText();
+      try {
+        await page.clock.install();
+        await page.addInitScript(() => { globalThis.outputOnlyTest = true; globalThis.historyBlocksTest = true; });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        await page.evaluate(() => openSession('zqtermsess'));
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        // A silent terminal whose adapter never sends the marker.
+        await page.evaluate(() => testTransport.terminals[0]!.open());
+        await page.waitForFunction(() => active?.conn?.terminal?.state === 'open');
+        assert.equal(await connection(), 'Connection: loading history…');
+        await page.clock.fastForward(16_000);
+        await page.waitForFunction(() => document.querySelector('.pane.active .conn')?.textContent
+          === 'Connection: history may be incomplete; showing live output');
+        assert.equal(await page.locator('.pane.active .conn').evaluate(element => element.classList.contains('bad')), false,
+          'a plain status, not an error');
+        await page.evaluate(() => testTransport.terminals[0]!.frame([...new TextEncoder().encode('LIVEPASTBOUND')]));
+        await shows(page, 'LIVEPASTBOUND');
+        await page.evaluate(() => testTransport.terminals[0]!.historyEnd());
+        await page.evaluate(() => testTransport.terminals[0]!.frame([...new TextEncoder().encode('LIVEAFTERLATEMARKER')]));
+        await shows(page, 'LIVEAFTERLATEMARKER');
+        assert.deepEqual(await page.evaluate(() => testTransport.terminals[0]!.sent), []);
         assert.deepEqual(errors, []);
       } finally {
         await context.close();
