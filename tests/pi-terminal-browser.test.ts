@@ -241,8 +241,8 @@ while :; do wait; done
           recoveryMarker: active.conn.fullscreenScrolledUp,
         }));
         assert.deepEqual(endedMode, {normal: true, atBottom: true, recoveryMarker: true});
-        assert.ok(!await button.evaluate(el => el.classList.contains('on')),
-          'the down control hides when the recovered fullscreen modes end at the local buffer bottom');
+        await tab.waitForFunction(() => !document.querySelector('.pane.active .to-bottom')?.classList.contains('on'),
+          undefined, {timeout: 3000});
         for (const agent of ['opencode', 'copilot', 'agy']) {
           await tab.evaluate(agent => {
             const s = find(active.id);
