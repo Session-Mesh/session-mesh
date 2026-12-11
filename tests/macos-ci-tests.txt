@@ -25,6 +25,7 @@
 # arm64 host.
 # The harness backend test uses Node APIs and mesh-web from this tree's build; no macOS run is claimed.
 # The observability vectors test reads a committed file with Node APIs only (no Python by default); no macOS run is claimed.
+# The runner association double uses only in-process Node APIs; no macOS run is claimed yet.
 # The local extension vectors copy test only reads two files; no macOS run is claimed.
 # The local extension front test uses Node APIs, a PTY host double and mesh-web from this tree's build
 # (getpeereid on macOS); no macOS run is claimed.
