@@ -12,7 +12,7 @@
    model's [replayStep]: one environment action per step (an output.open, a
    burst of output, a pause or a resumption of a client's reading, an owner
    action, an exit or a relaunch of the session, a listing, a cancel, a
-   disconnection, a stop, with or without a client paused past its bound), after which every client that reads takes what
+   disconnection, an output.open the host answers later and that answer, a stop, with or without a client paused past its bound), after which every client that reads takes what
    arrives until the connection goes quiet. A paused client reads nothing;
    output sent to it is a flood larger than a socket holds, so the server
    queues the rest. Every burst of output and every history carries a marker
@@ -46,6 +46,8 @@ let traces =
     "lx_streams_relaunchMidStream.itf.json";
     "lx_streams_stalledReaderIsolated.itf.json";
     "lx_streams_ownerActions.itf.json";
+    "lx_streams_cancelWhileOpening.itf.json";
+    "lx_streams_openingAdmittedOrRefused.itf.json";
     "lx_streams_random_0.itf.json";
     "lx_streams_random_1.itf.json";
     "lx_streams_random_2.itf.json";
@@ -87,7 +89,8 @@ let credential c =
 type stream = {
   sid : int;
   owner : string;
-  observed : observer option;
+  mutable observed : observer option;
+  mutable answer : unit -> unit;  (** lets the host answer its output.open *)
   bytes : Buffer.t;
   mutable next_seq : int;
   mutable saw_live : bool;
@@ -114,6 +117,7 @@ type t = {
   mock : Eio_mock.Clock.t;
   observers : observer list ref;
   history : string ref;
+  gate : unit Eio.Promise.t option ref;  (** the next observe waits for it *)
   server : S.t;
   clients : client list;
   streams : (int, stream) Hashtbl.t;  (** by model id *)
@@ -126,7 +130,7 @@ type t = {
   mutable stopped : bool;
 }
 
-let config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~history ~mock =
+let config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~history ~gate ~mock =
   {
     S.socket_path;
     store_path;
@@ -134,6 +138,11 @@ let config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~hi
     live = (fun () -> Some !live);
     observe =
       (fun ~sw:_ session ~replay ->
+        (match !gate with
+        | Some answer ->
+            gate := None;
+            Eio.Promise.await answer
+        | None -> ());
         if List.exists (fun (l : S.live) -> l.session = session) !live then begin
           let o = { of_session = session; events = Eio.Stream.create max_int; released = false } in
           let snapshot = if replay then !history else "" in
@@ -301,10 +310,10 @@ let create () =
   | Ok () -> ()
   | Error m -> failwith m);
   let live = ref [ { S.session = incarnation 1; agent = Some "claude"; pid = None } ] in
-  let observers = ref [] and history = ref "" and mock = Eio_mock.Clock.make () in
+  let observers = ref [] and history = ref "" and gate = ref None and mock = Eio_mock.Clock.make () in
   let socket_path = Filename.concat run "session-mesh/extension-7.sock" in
   let server =
-    match S.start ~sw:env.sw (config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~history ~mock) with
+    match S.start ~sw:env.sw (config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~history ~gate ~mock) with
     | Ok t -> t
     | Error m -> failwith m
   in
@@ -320,6 +329,7 @@ let create () =
         mock;
         observers;
         history;
+        gate;
         server;
         clients =
           List.map
@@ -408,7 +418,16 @@ let do_step w (step : Itf.Step.t) =
       settle w.env;
       let observed = List.find_opt (fun o -> not (List.memq o before)) !(w.observers) in
       let s =
-        { sid; owner = c.name; observed; bytes = Buffer.create 64; next_seq = 0; saw_live = false; final = "" }
+        {
+          sid;
+          owner = c.name;
+          observed;
+          answer = ignore;
+          bytes = Buffer.create 64;
+          next_seq = 0;
+          saw_live = false;
+          final = "";
+        }
       in
       Hashtbl.replace w.by_req (c.name, req) s;
       pump_all w;
@@ -426,6 +445,44 @@ let do_step w (step : Itf.Step.t) =
             Hashtbl.replace w.streams sid s;
             w.next_sid <- sid + 1
           end)
+  | "open_pending" ->
+      (* the host answers this output.open at the step "admit" *)
+      let c = client w (str (field a "client")) in
+      let snap = bool (field a "snapshot") in
+      let sid = w.next_sid in
+      w.history := String.make 64 'h' ^ marker (100 + sid);
+      let session = incarnation w.live_inc in
+      let answered, answer = Eio.Promise.create () in
+      w.gate := Some answered;
+      let req =
+        request c "output.open"
+          [
+            ("session", `Assoc [ ("name", `String session.name); ("created", `Float session.created) ]);
+            ("replay", `String (if snap then "snapshot" else "none"));
+          ]
+      in
+      let s =
+        {
+          sid;
+          owner = c.name;
+          observed = None;
+          answer = (fun () -> ignore (Eio.Promise.try_resolve answer ()));
+          bytes = Buffer.create 64;
+          next_seq = 0;
+          saw_live = false;
+          final = "";
+        }
+      in
+      Hashtbl.replace w.by_req (c.name, req) s;
+      Hashtbl.replace w.streams sid s;
+      w.next_sid <- sid + 1
+  | "admit" ->
+      let s = Hashtbl.find w.streams (int (field a "sid")) in
+      w.history := String.make 64 'h' ^ marker (100 + s.sid);
+      let before = !(w.observers) in
+      s.answer ();
+      settle w.env;
+      s.observed <- List.find_opt (fun o -> not (List.memq o before)) !(w.observers)
   | "output" -> (
       let k = int (field a "sid") in
       let s = Hashtbl.find w.streams k in

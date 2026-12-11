@@ -48,6 +48,7 @@ type world = {
   history : (P.session -> string) ref;  (** what a snapshot replays *)
   host_down : bool ref;  (** [observe] answers unavailable *)
   on_observe : (unit -> unit) ref;  (** run inside [observe], after the host answered *)
+  before_answer : (unit -> unit) ref;  (** run inside [observe], before the host answers *)
   observed : int ref;  (** [observe] calls *)
   ancestors : (S.peer -> int list) ref;  (** what the server reads of the requester's ancestry *)
   live_yields : bool ref;  (** the host's list takes a while: [live] yields first *)
@@ -77,6 +78,7 @@ let config w =
     observe =
       (fun ~sw:_ session ~replay ->
         incr w.observed;
+        !(w.before_answer) ();
         if !(w.host_down) then Error `Unavailable
         else
           match !(w.live) with
@@ -137,6 +139,7 @@ let with_world f =
           history = ref (fun _ -> "");
           host_down = ref false;
           on_observe = ref ignore;
+          before_answer = ref ignore;
           observed = ref 0;
           ancestors = ref (fun _ -> []);
           live_yields = ref false;
@@ -1461,6 +1464,97 @@ let cancel_while_ended_drains () =
   Alcotest.(check int) "released" 0 (observing w alpha);
   S.stop t
 
+(* A host that delays its answer to [observe] until [release] is called;
+   [stubborn]: the delay cannot be interrupted, the host answers whatever
+   happens meanwhile. *)
+let delay_host ?(stubborn = false) w =
+  let released, release = Eio.Promise.create () in
+  w.before_answer :=
+    (fun () ->
+      w.before_answer := ignore;
+      if stubborn then Eio.Cancel.protect (fun () -> Eio.Promise.await released)
+      else Eio.Promise.await released);
+  fun () -> ignore (Eio.Promise.try_resolve release ())
+
+let cancelled_2 = {|{"v":1,"req":2,"ok":true,"reason":"cancelled"}|}
+let cancel_ok_3 = {|{"v":1,"req":3,"ok":true}|}
+
+(* Nothing more arrives on the connection for a moment. *)
+let quiet what c =
+  match recv ~within:0.3 c with
+  | `Silent -> ()
+  | `Frame j -> Alcotest.failf "%s: an unexpected frame: %s" what (Yojson.Safe.to_string j)
+  | `Eof -> Alcotest.failf "%s: the connection closed" what
+  | `Too_long -> Alcotest.failf "%s: a frame over the bound" what
+
+(* A cancel of an output.open still waiting for the host: the open ends
+   with cancelled and no data frame, then the cancel is answered; the host's
+   later answer changes nothing. *)
+let cancel_while_opening () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  w.history := (fun _ -> "$ history\r\n");
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  let release = delay_host w in
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  settle ();
+  Alcotest.(check int) "the host is asked" 1 !(w.observed);
+  send c (request ~req:3 "cancel" [ ("target", `Int 2) ]);
+  Alcotest.(check string) "the open ends, cancelled, with no data" cancelled_2 (Yojson.Safe.to_string (frame c));
+  Alcotest.(check string) "then cancel is answered" cancel_ok_3 (Yojson.Safe.to_string (frame c));
+  release ();
+  settle ();
+  emit w alpha "late output\r\n";
+  quiet "after the cancel" c;
+  Alcotest.(check int) "no observer is held" 0 (observing w alpha);
+  Alcotest.(check string) "nothing observed" "[]" (observed_of t);
+  (* the open ended: a cancel naming it again is answered at once *)
+  send c (request ~req:4 "cancel" [ ("target", `Int 2) ]);
+  Alcotest.(check string) "an ended target is answered at once" {|{"v":1,"req":4,"ok":true}|}
+    (Yojson.Safe.to_string (frame c));
+  (* the same req opens a new stream *)
+  output_open c ~req:2 alpha;
+  settle ();
+  emit w alpha "fresh";
+  let first = frame c in
+  Alcotest.(check bool) "a later open of the same req streams" true
+    (member "req" first = `Int 2 && member "event" first = `String "output.data");
+  S.stop t
+
+(* The host answers after the cancel, with an observation or a refusal: the
+   open still ends with cancelled, the observation is closed before the
+   cancel is answered, and no data frame is written. *)
+let cancel_before_a_late_host_answer ~refuse () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  w.history := (fun _ -> "$ history\r\n");
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  let release = delay_host ~stubborn:true w in
+  (* a failure releases the host: its wait is not interruptible *)
+  Fun.protect ~finally:release @@ fun () ->
+  output_open c ~req:2 ~replay:"snapshot" alpha;
+  settle ();
+  send c (request ~req:3 "cancel" [ ("target", `Int 2) ]);
+  settle ();
+  quiet "while the host has not answered" c;
+  if refuse then w.host_down := true;
+  let observers = ref [] in
+  w.on_observe := (fun () -> observers := !(w.observers));
+  release ();
+  Alcotest.(check string) "the open ends, cancelled, with no data" cancelled_2 (Yojson.Safe.to_string (frame c));
+  Alcotest.(check string) "then cancel is answered" cancel_ok_3 (Yojson.Safe.to_string (frame c));
+  Alcotest.(check int) "no observer is held" 0 (observing w alpha);
+  Alcotest.(check bool) "the host's observation is closed" true (List.for_all (fun o -> o.released) !observers);
+  Alcotest.(check int) "the host answered with an observation unless it refused" (if refuse then 0 else 1)
+    (List.length !observers);
+  emit w alpha "late output\r\n";
+  quiet "after the cancel" c;
+  S.stop t
+
 let disconnect_releases () =
   with_world @@ fun w ->
   seed w [ (alpha, full) ];
@@ -1976,6 +2070,11 @@ let () =
           Alcotest.test_case "retired, then revoked" `Quick retired_then_revoked;
           Alcotest.test_case "stop while an ended stream drains" `Quick stop_while_ended_drains;
           Alcotest.test_case "cancel while an ended stream drains" `Quick cancel_while_ended_drains;
+          Alcotest.test_case "cancel while the host is asked" `Quick cancel_while_opening;
+          Alcotest.test_case "cancel, then the host answers" `Quick
+            (cancel_before_a_late_host_answer ~refuse:false);
+          Alcotest.test_case "cancel, then the host refuses" `Quick
+            (cancel_before_a_late_host_answer ~refuse:true);
           Alcotest.test_case "disconnect releases" `Quick disconnect_releases;
           Alcotest.test_case "observed: distinct clients, live streams" `Quick observed_counts;
           Alcotest.test_case "stop: shutting_down" `Quick stop_ends_streams;

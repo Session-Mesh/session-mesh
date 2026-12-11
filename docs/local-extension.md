@@ -145,9 +145,13 @@ things, told apart by its list of sessions: the incarnation is gone (a new incar
 session began, or it failed): `ended`; the host is gone: `unavailable`; the incarnation is still
 live: the host cut this stream because its own queue for it overflowed: `slow_consumer`.
 
-`cancel` ends the stream named by `target` with `cancelled`, then answers `{}`; a `target` that
-names no open stream of this connection is answered `{}` at once. An `output.open` whose `req`
-already names an open stream of the connection is refused with `bad_request`.
+`cancel` ends the stream named by `target` with `cancelled`, then answers `{}`. A stream is open
+from its `output.open` on, while the server still waits for the PTY host: a `cancel` that comes then
+ends the request with `cancelled` and no data frame, and the server stops observing the session; the
+`{}` follows that final frame, and no frame of the stream comes after it, even if the host answers
+later. A `target` that names no open stream of this connection, never seen or already ended, is
+answered `{}` at once. An `output.open` whose `req` already names an open stream of the connection
+is refused with `bad_request`.
 
 ## Permissions
 
