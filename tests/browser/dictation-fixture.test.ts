@@ -2,8 +2,25 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import assert from 'node:assert/strict';
+import {request} from 'node:http';
 import {test as nodeTest} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {test, harness, withFixtureServer, sendReplay} from '../../checks/dictation-browser-fixture.ts';
+
+nodeTest('dictation fixture records a client-cancelled upload without treating it as a server failure', {timeout: 15000}, async () => {
+  await withFixtureServer(async (base, api) => {
+    const upload = request(new URL('/api/transcribe', base), {
+      method: 'POST', headers: {'Content-Length': '1048576'},
+    });
+    upload.on('error', () => {}); // The client deliberately closes its own request.
+    upload.write('partial audio');
+    for (let i = 0; i < 500 && !api.seen.includes('/api/transcribe'); i++) await delay(10);
+    assert.ok(api.seen.includes('/api/transcribe'), 'the upload reached the fixture');
+    upload.destroy();
+    for (let i = 0; i < 500 && api.abortedRequests.length === 0; i++) await delay(10);
+    assert.deepEqual(api.abortedRequests, ['/api/transcribe']);
+  });
+});
 
 for (const geometry of [null, {rows: 24, cols: 80}]) nodeTest(`dictation fixture sends optional geometry before the initial empty binary replay (${geometry ? 'geometry' : 'legacy'})`, () => {
   const frames: (string | Buffer)[] = [];

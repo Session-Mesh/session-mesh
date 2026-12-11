@@ -69,8 +69,9 @@ beforeEach(async () => {
 afterEach(async () => {
   try {
     for (const context of contexts.splice(0)) {
-      // A route handler still fetching when the page closes would reject with "Target page ... has been closed".
-      await Promise.all(context.pages().map(page => page.unrouteAll({behavior: 'ignoreErrors'}).catch(() => undefined)));
+      // Wait for in-flight route handlers before closing the page. Ignoring their errors can
+      // leave a late route.fulfill rejection attributed to a completed test hook.
+      await Promise.all(context.pages().map(page => page.unrouteAll({behavior: 'wait'})));
       await context.close().catch(() => undefined);
     }
   } finally {

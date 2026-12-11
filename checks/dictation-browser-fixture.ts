@@ -79,6 +79,7 @@ async function serveStatic(path: string, res: ServerResponse, skipEntry: boolean
 }
 class FakeDictationApi {
   readonly jobs: Job[] = []; readonly seen: string[] = [];
+  readonly abortedRequests: string[] = [];
   readonly uploads: {headers: IncomingMessage['headers']; bytes: number}[] = [];
   readonly inventory = {mesh: ['A', 'B', 'C'].map((name, i) => ({id: name, name, created: i + 1,
     kind: 'mesh', cwd: '/tmp', cmd: 'bash', host: 'local', tty: '', updated: 1,
@@ -147,7 +148,15 @@ export async function withFixtureServer(run: (base: string, api: FakeDictationAp
   const api = apiFixture(pending), failures: unknown[] = [];
   const server = createServer((req, res) => {
     res.setTimeout(20000, () => res.destroy());
-    void api.handle(req, res).catch(error => {failures.push(error); res.destroy();});
+    void api.handle(req, res).catch(error => {
+      // Disposing a recording can cancel its in-flight upload. Node's request
+      // iterator reports the peer closing that request as ECONNRESET.
+      if (req.aborted && (error as NodeJS.ErrnoException).code === 'ECONNRESET') {
+        api.abortedRequests.push(req.url || '');
+        return;
+      }
+      failures.push(error); res.destroy();
+    });
   });
   server.requestTimeout = 20000;
   await new Promise<void>((done, reject) => {server.once('error', reject); server.listen(0, '127.0.0.1', done);});
