@@ -2702,9 +2702,10 @@ class Pane {
       frame = 0;
       const b = term.buffer.active;
       const c = this.conn;
+      const fullscreenHistory = hasFullscreenWheelView() && !!c?.fullscreenScrolledUp;
       button.classList.toggle("on", b.type === "normal"
-        ? b.viewportY < b.baseY || !!c?.fullscreenScrolledUp
-        : b.type === "alternate" && !!c?.fullscreenScrolledUp);
+        ? b.viewportY < b.baseY || fullscreenHistory
+        : b.type === "alternate" && fullscreenHistory);
       const label = t(hasFullscreenWheelView() ? "pane.fullscreenScrollDown" : "pane.toBottom");
       if (button.title !== label) button.title = label;
       if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
