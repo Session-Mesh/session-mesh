@@ -29,9 +29,10 @@
 
     The dispatcher keeps a known Codex target eligible while its turn is
     active, including at a permission prompt. The final verification reads a
-    bounded rollout tail and runs the queue only before the first turn or after
-    a matching task completion or abort. An incomplete or unreadable tail
-    defers the wake; no attempt is recorded until verification succeeds. The dispatcher retries while
+    bounded complete rollout and runs the queue only before the first turn or
+    after all started tasks have a matching completion or abort. An incomplete,
+    oversized, or unreadable rollout defers the wake; no attempt is recorded
+    until verification succeeds. The dispatcher retries while
     the notice remains pending.
 
     Off when [MESH_CODEX_QUEUE_WAKE=0] at startup (on otherwise): the state file
@@ -77,7 +78,7 @@ val note_inbox_read : t -> name:string -> created:float -> unit
 (** {1 For the tests} *)
 
 val rollout_idle : string -> bool
-(** Whether the bounded, complete tail of an exact open Codex rollout proves
+(** Whether the bounded, complete content of an exact open Codex rollout proves
     that no turn is active. *)
 
 val clean_env : (string -> string option) -> (string * string) list

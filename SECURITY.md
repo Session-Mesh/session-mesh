@@ -276,11 +276,12 @@ install.
   `AfterAgent` hook, for Vibe the end-of-turn notification of its hooks, and a later working, permission or question event closes the gate), no input has reached the terminal since that
   event (the PTY host checks this when it queues the notice), and you have no unsent input in it.
   Otherwise the notice waits for the next finished turn. The notice contains no digit, which a
-  numbered menu could read as a choice. Codex and Antigravity get no typed notice: the mesh has no
-  reliable signal that they are idle (Antigravity sends no `Stop` during a permission prompt, but also none
-  after a refused one, so its idle state is guessed from silence), so their messages wait in their inbox until they
-  check. A hook or plugin that every instance of an agent runs (Antigravity's, installed globally) also
-  runs in an agent started inside a session and inherits its token: the server ignores an event whose
+  numbered menu could read as a choice. Codex and Antigravity get no typed notice. Codex has the
+  separate queue path described below. Antigravity has no reliable idle signal (it sends no `Stop`
+  during a permission prompt, but also none after a refused one, so its idle state is guessed from
+  silence), so its messages wait in the inbox until it checks. A hook or plugin that every instance
+  of an agent runs (Antigravity's, installed globally) also runs in an agent started inside a session
+  and inherits its token: the server ignores an event whose
   source is not the session's own agent, so the finished turn of a nested agent of another type cannot open the
   gate. For a nested agent of the same type the source does not tell them apart: Claude Code is safe only
   because its hooks are injected per session (`--settings`), not installed globally, and Antigravity's plugin is
@@ -300,7 +301,9 @@ install.
   Codex has a wake that types nothing: `codex queue`. It is on by default and turns off only when
   the web server starts with `MESH_CODEX_QUEUE_WAKE=0` (any other value leaves it on). For a Codex
   session whose conversation the mesh knows exactly (the rollout file the process holds open, never
-  a name), the server then runs `codex queue --thread <conversation id> --message <fixed line>` once
+  a name), the server checks the complete rollout for an initial idle state or completion or abort
+  of every started task. It leaves the notice pending through a turn or permission prompt, and then
+  runs `codex queue --thread <conversation id> --message <fixed line>` once
   per notification, with a short allow-list of environment variables and never a `MESH_*` name or a
   secret, and at most once every 5 seconds for the same conversation. The line holds no message
   text. With `mesh-web` in front, `codex queue` runs with the Codex home of the session's own
@@ -311,8 +314,11 @@ install.
   named `codex` into one of them gets it run by the server, as your user, whenever a Codex session
   is woken. That is no new right for a program that already runs as you, but it is a way to run code
   at a moment you did not choose, so set `MESH_CODEX_QUEUE_WAKE=0` if your sessions' `PATH` holds
-  directories you do not control. Delivery to a Codex open in a terminal has not been verified on a
-  real session.
+  directories you do not control. A disposable Mesh trial with Codex CLI 0.175.0 observed a queue
+  call while idle and after a held turn and permission prompt finished, with no call during either
+  wait. An unreadable, incomplete, uncertain rollout, or one larger than 64 MiB, withholds the call.
+  The final state check and process launch are separate operations, and a successful queue call does not prove that the agent
+  read its inbox.
 
   The text of the notice is typed at once and its `Enter` 250 ms later (Claude Code reads a burst
   ending with `Enter` as a paste, not as a submission). Two things withdraw that `Enter` during
