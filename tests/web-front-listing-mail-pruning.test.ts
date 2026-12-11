@@ -120,6 +120,7 @@ test('the native listing releases the mail pruning and prunes with the restore o
     for (const side of sides) {
       await side.server?.stop();
       await side.stopHost();
+      await side.endSessions().catch(() => undefined);
       removeScratch(side.where.scratch);
     }
     for (const bin of bins) fs.rmSync(bin, {recursive: true, force: true});

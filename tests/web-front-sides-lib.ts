@@ -51,13 +51,21 @@ export class Side {
   async startHost(extra: Record<string, string> = {}): Promise<void> {
     fs.rmSync(this.socket, {force: true});
     const [command, ...args] = nativePtyhost();
-    this.host = spawn(command!, args, {cwd: this.where.home, stdio: 'ignore',
+    const host = this.host = spawn(command!, args, {cwd: this.where.home, stdio: ['ignore', 'ignore', 'pipe'],
       env: {PATH: this.where.env.PATH, HOME: this.where.home, XDG_RUNTIME_DIR: this.where.env.XDG_RUNTIME_DIR,
         LANG: 'C', SHELL: '/bin/sh', ...extra}});
-    await waitFor(`${this.label}: the PTY host answering`, 10000, async () => {
-      if (!fs.existsSync(this.socket)) return false;
-      try { await hostRequest(this.socket, {op: 'list'}); return true; } catch { return false; }
-    });
+    let errorOutput = '';
+    let spawnError = '';
+    host.on('error', error => { spawnError = String(error); });
+    host.stderr?.on('data', chunk => { errorOutput = (errorOutput + String(chunk)).slice(-4096); });
+    try {
+      await waitFor(`${this.label}: the PTY host answering`, 10000, async () => {
+        if (!fs.existsSync(this.socket)) return false;
+        try { await hostRequest(this.socket, {op: 'list'}); return true; } catch { return false; }
+      });
+    } catch (error) {
+      throw new Error(`${error}; host exit=${host.exitCode}, signal=${host.signalCode}; spawn=${spawnError}; stderr=${errorOutput}`);
+    }
   }
 
   async stopHost(): Promise<void> {
