@@ -218,7 +218,15 @@ jobs:
       # MESH_BASH32 runs the digest-pinned bash 3.2 image on the checkout, read-only.
       - name: A bash 3.2 for the installer parse test
         run: |
-          docker pull -q "$BASH32_IMAGE"
+          for attempt in 1 2 3; do
+            if docker pull -q "$BASH32_IMAGE"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 10))"
+          done
           wrapper="$RUNNER_TEMP/bash32/bash"
           mkdir -p "${wrapper%/*}"
           cat > "$wrapper" <<'WRAPPER'
