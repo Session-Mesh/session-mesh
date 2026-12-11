@@ -147,12 +147,16 @@ async function fulfillRoute(fulfill: () => Promise<unknown>): Promise<boolean> {
     await fulfill();
     return false;
   } catch (error) {
-    if (!(error instanceof Error) || !/^Route is already handled!?$/.test(error.message)) throw error;
+    if (!(error instanceof Error) || !/^(?:route\.fulfill: )?Route is already handled!?$/.test(error.message)) throw error;
     return true;
   }
 }
 
 describe('pins of every History agent', {skip}, () => {
+  test('an already-handled route is ignored with Playwright callsite prefix', async () => {
+    assert.equal(await fulfillRoute(() => Promise.reject(new Error('route.fulfill: Route is already handled!'))), true);
+  });
+
   test('a delayed route handler ignores fulfillment after the browser continued its request', async () => {
     const {page} = await board([]);
     let release!: () => void, resolveHandler!: (alreadyHandled: boolean) => void;
