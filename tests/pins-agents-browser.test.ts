@@ -485,8 +485,10 @@ describe('pins of every History agent', {skip}, () => {
       writeDevicePin({...row, pendingUnshare: 'staged-copy', pendingUnshareKeep: true});
       renderList(true);
     }, pin);
-    await other.route('**/api/pins', route => route.request().method() === 'GET'
-      ? route.fulfill({status: 503}) : route.continue());
+    await other.route('**/api/pins', async route => {
+      if (route.request().method() === 'GET') await fulfillRoute(() => route.fulfill({status: 503}));
+      else await route.continue();
+    });
 
     const initialGeneration = await other.evaluate(() => pinsRequestGeneration);
     await page.evaluate(({agent, id}) => requestPins({op: 'unpin', agent, id}), pin);
@@ -507,7 +509,7 @@ describe('pins of every History agent', {skip}, () => {
     await other.evaluate(() => syncPins());
     assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
       [{...pin, scope: 'shared'}], 'a later confirmed pin clears the removal tombstone despite its failed refresh');
-    await other.unroute('**/api/pins');
+    await other.unrouteAll({behavior: 'wait'});
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'unpin', agent: pin.agent, id: pin.id}});
   });
 
@@ -533,8 +535,10 @@ describe('pins of every History agent', {skip}, () => {
       await fulfillRoute(() => route.fulfill({response}));
     });
     try {
-      await page.route('**/api/pins', route => route.request().method() === 'POST'
-        ? route.fulfill({status: 503}) : route.continue());
+      await page.route('**/api/pins', async route => {
+        if (route.request().method() === 'POST') await fulfillRoute(() => route.fulfill({status: 503}));
+        else await route.continue();
+      });
       await page.evaluate(([agent, id]) => removePin(agent!, id!, 'shared'), [pin.agent, pin.id]);
       await page.evaluate(() => pinQueue);
       await snapshot;
@@ -680,8 +684,10 @@ describe('pins of every History agent', {skip}, () => {
         assert.deepEqual(await snapshot, []);
         await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
         await page.evaluate(() => syncPins());
-        await page.route('**/api/pins', route => route.request().method() === 'POST'
-          ? route.fulfill({status: 503}) : route.continue());
+        await page.route('**/api/pins', async route => {
+          if (route.request().method() === 'POST') await fulfillRoute(() => route.fulfill({status: 503}));
+          else await route.continue();
+        });
         await row.locator('[data-pin-scope="device"]').click();
         await page.evaluate(() => pinQueue);
       } finally { release(); }
@@ -896,8 +902,10 @@ describe('pins of every History agent', {skip}, () => {
       await page.evaluate(() => syncPins());
       const row = page.locator('.pinned-sessions .pin-row').filter({hasText: shared.label});
       const demote = row.locator('[data-pin-scope="device"]');
-      await page.route('**/api/pins', route => route.request().method() === 'POST'
-        ? route.fulfill({status: 503}) : route.continue());
+      await page.route('**/api/pins', async route => {
+        if (route.request().method() === 'POST') await fulfillRoute(() => route.fulfill({status: 503}));
+        else await route.continue();
+      });
       await demote.click();
       await page.waitForFunction(() => document.querySelector('#flash')?.textContent === 'Could not save the pin change');
       assert.match(await row.locator('.meta').innerText(), /All devices/);
@@ -927,7 +935,9 @@ describe('pins of every History agent', {skip}, () => {
     await page.locator('#list .loose .item[data-id="renamed"]').click({button: 'right'});
     await page.getByRole('menuitem', {name: 'Pin on all devices', exact: true}).click();
     await page.locator('[data-pin-scope="device"]').waitFor();
-    await page.route('**/api/organize', route => route.fulfill({json: {sessions: {renamed: {label: 'new label'}}}}));
+    await page.route('**/api/organize', async route => {
+      await fulfillRoute(() => route.fulfill({json: {sessions: {renamed: {label: 'new label'}}}}));
+    });
     await page.locator('#list .loose .item[data-id="renamed"] .name').dblclick();
     await page.locator('#list input.rename').fill('new label');
     await page.locator('#list input.rename').press('Enter');
@@ -1020,7 +1030,7 @@ for (const outcome of ['refused', 'lost reply'] as const)
     await page.route('**/api/pins', async route => {
       const method = route.request().method();
       if (method === 'GET' && failGets) {
-        await route.fulfill({status: 503, body: 'temporarily unavailable'});
+        await fulfillRoute(() => route.fulfill({status: 503, body: 'temporarily unavailable'}));
       } else if (method === 'POST') {
         mutationPosts++;
         postSeen();
