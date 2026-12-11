@@ -313,6 +313,6 @@ describe('transport ratchet', () => {
     assert.match(app, /channel = meshContext\.transport\.openTerminal\(/);
     // MeshUI.start: without a transport option, the local adapter; with one, the checked adapter. No other.
     assert.match(app, /const transport = local \? localTransport : MeshPaneActions\.transport\.checkTransport\(options\.transport\);/);
-    assert.match(app, /startMesh\(\{ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated \}\)/);
+    assert.match(app, /startMesh\(\{ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated,/);
   });
 });

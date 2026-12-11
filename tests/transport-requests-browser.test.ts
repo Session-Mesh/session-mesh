@@ -402,6 +402,26 @@ return {routes, storagePrefix: ${prefix}};`);
       await page.context().close();
     });
 
+    test(`${layout.name}: unavailable during a pending open() replaces connecting immediately`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const {page, errors} = await open(layout, `return {routes, openHeld: true};`);
+      await page.waitForFunction(() => testTransport.events.includes('open'));
+      await page.evaluate(() => testTransport.becomeUnavailable());
+      const banner = page.locator('#transport-unavailable');
+      await banner.waitFor();
+      assert.equal(await banner.textContent(), en['transport.unavailable']);
+      assert.equal(await page.locator('#transport-status').isVisible(), false);
+      assert.deepEqual(await page.evaluate(() => testTransport.events),
+        ['subscribe', 'open', 'unavailable', 'unsubscribe', 'dispose']);
+      assert.equal(await page.evaluate(() => localMeshEffectsAllowed()), false);
+      assert.deepEqual(await requests(page), []);
+      await page.evaluate(() => testTransport.releaseOpen());
+      assert.equal(await page.evaluate(() => startOutcome), 'TransportUnavailableError');
+      assertNoBypass(from);
+      assert.deepEqual(errors, []);
+      await page.context().close();
+    });
+
     test(`${layout.name}: unavailable while subscribing or during the first listing: start() rejects`, {timeout: 30_000}, async () => {
       const from = reached.length;
       // The adapter reports itself gone before onUnavailable returns: open() is never called, the
