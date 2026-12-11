@@ -40,7 +40,10 @@
 //   clients only when the read of the sign-in succeeds;
 // - "cancel_before_admission": a cancel naming an output.open that still
 //   waits for the host's answer finds no stream and is answered at once; the
-//   stream is admitted afterwards and its output flows.
+//   stream is admitted afterwards and its output flows.;
+// - "final_before_lock": the final frame chosen when its writer reaches the
+//   connection's write lock, before it holds it ([doAwaitLock]), and written
+//   later without a look at the ending, which a cancel may have replaced.
 //
 // An output.open may wait for the host's answer ([doOpenPending], then
 // [doAdmit]): the stream is then opening, with no observer and no chunk.
@@ -90,6 +93,9 @@ module lx_streams {
     // ghost: closed by a stop without its final frame, its client reading
     // within the bound
     cutByStop: bool,
+    // the final frame chosen before the write lock ("": none); only the
+    // "final_before_lock" variant chooses it
+    finalChosen: str,
   }
 
   type Grant = { rights: Set[str], stamp: int, since: int }
@@ -179,7 +185,10 @@ module lx_streams {
         (y, y == x)
       }
     }
-    else if (x.ending != "none") ({ ...x, final: x.ending, finals: x.finals + 1, observer: false }, false)
+    // (a final frame chosen before the lock, in the broken variant, is the
+    // one written)
+    else if (x.ending != "none")
+      ({ ...x, final: if (x.finalChosen != "") x.finalChosen else x.ending, finals: x.finals + 1, observer: false }, false)
     else (x, false)
 
   // the writer runs until it waits (at most a replay chunk, QMAX live ones
@@ -231,7 +240,7 @@ module lx_streams {
     observer: true, retired: false, checked: false, sawLive: false,
     ackRevoked: false, ackReplay: false, ackCancel: false, opening: false, hostPending: false,
     dataAfterAck: false, replayBad: false, orderBad: false,
-    cutByStop: false,
+    cutByStop: false, finalChosen: "",
   }
 
   // the refusal an output.open is answered with ("": none)
@@ -592,6 +601,22 @@ module lx_streams {
     }
   }
 
+  // the writer of stream [k], its final frame due, reaches the write lock
+  // while another frame holds it: on the server as it is, nothing is decided
+  // before the lock (no change); the broken variant chooses the final frame
+  // here
+  action doAwaitLock(k: int): bool = {
+    all {
+      st.streams.keys().contains(k),
+      val x = streamOr(st, k)
+      val y =
+        if (BUG == "final_before_lock" and writable(x) and x.queue.length() == 0 and x.ending != "none")
+          { ...x, finalChosen: x.ending }
+        else x
+      all { st' = { ...st, streams: st.streams.set(k, y) }, act' = act, obs' = obs },
+    }
+  }
+
   // a stop ends the run, and the logout of every device the pairings: both
   // wait for the run to have gone some way
   pure val LATE = 18
@@ -651,6 +676,10 @@ module lx_streams {
   // did not read within the bound
   val stopDrains = allStreams(x => not(x.cutByStop))
 
+  // a stream named by a cancel that is answered while its final frame is not
+  // written yet ends with cancelled, not with an [ended] the cancel replaced
+  val cancelReplacesEnded = allStreams(x => not(x.ackCancel and x.final == "ended"))
+
   val safety = and {
     noDataAfterRevocation,
     replayOnlyIfGranted,
@@ -661,6 +690,7 @@ module lx_streams {
     boundsRespected,
     writerProgresses,
     stopDrains,
+    cancelReplacesEnded,
   }
 
   // ------------------------------------------------------------- scenarios
@@ -816,6 +846,20 @@ module lx_streams {
       .then(doResume("a", true))
       .expect(safety)
 
+  // the host ends a stream whose writer then waits for the write lock with
+  // its final frame due; a cancel comes meanwhile: the stream ends with
+  // cancelled, as the frame is chosen once the lock is held (a cancel that
+  // cannot replace [ended], in "ended_not_overridden", breaks it too)
+  run cancelWhileFinalAwaitsLockTest =
+    init
+      .then(doOpen("a", false, false))
+      .then(doExit(false))
+      .then(doAwaitLock(0))
+      .then(doCancel(0, false))
+      .then(doWrite(0))
+      .expect(if (BUG == "ended_not_overridden") not(cancelReplacesEnded)
+              else holds("final_before_lock", cancelReplacesEnded))
+
   // a cancel while the output.open waits for the host, which answers
   // afterwards: the opening ends with cancelled before the cancel is
   // answered, and its history is never sent
@@ -867,3 +911,4 @@ module lx_streams_stop_no_drain { import lx_streams(BUG = "stop_no_drain").* }
 module lx_streams_replay_withdrawal_unenforced { import lx_streams(BUG = "replay_withdrawal_unenforced").* }
 module lx_streams_logout_needs_read { import lx_streams(BUG = "logout_needs_read").* }
 module lx_streams_cancel_before_admission { import lx_streams(BUG = "cancel_before_admission").* }
+module lx_streams_final_before_lock { import lx_streams(BUG = "final_before_lock").* }

@@ -1555,6 +1555,72 @@ let cancel_before_a_late_host_answer ~refuse () =
   quiet "after the cancel" c;
   S.stop t
 
+(* The host refuses an output.open while another stream of the connection
+   holds the writer (its client does not read); a cancel of that open comes
+   while the refusal waits for the writer: the open ends with cancelled, not
+   with the refusal, and the cancel is answered after it. *)
+(* The next [n] frames of other requests than [req], whose frames are
+   skipped. *)
+let frames_besides ~req c n =
+  let rec go acc =
+    match recv c with
+    | `Frame j when member "req" j = `Int req -> go acc
+    | `Frame j ->
+        let acc = Yojson.Safe.to_string j :: acc in
+        if List.length acc = n then List.rev acc else go acc
+    | `Eof -> Alcotest.fail "the server closed the connection"
+    | `Silent -> Alcotest.fail "no answer within 5 s"
+    | `Too_long -> Alcotest.fail "an answer over the bound"
+  in
+  go []
+
+let cancel_while_a_refusal_waits_for_the_writer () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 alpha;
+  settle ();
+  (* the client reads nothing: the stream's writer blocks, holding the lock *)
+  flood w alpha ~total:(600 * 1024) ~piece:(32 * 1024);
+  w.host_down := true;
+  output_open c ~req:5 alpha;
+  settle ();
+  Alcotest.(check int) "the host was asked" 2 !(w.observed);
+  send c (request ~req:6 "cancel" [ ("target", `Int 5) ]);
+  Eio.Time.sleep w.real 0.3;
+  settle ();
+  (* the client reads: the stream's frames, then the open's end, then the
+     cancel's answer *)
+  Alcotest.(check (list string)) "cancelled, then the cancel's answer"
+    [ {|{"v":1,"req":5,"ok":true,"reason":"cancelled"}|}; {|{"v":1,"req":6,"ok":true}|} ]
+    (frames_besides ~req:2 c 2);
+  S.stop t
+
+(* The same for a stream whose host ended it while its final frame waits
+   for the writer: a cancel then replaces that ending, and the stream ends
+   with cancelled before the cancel is answered. *)
+let cancel_while_an_ended_final_waits_for_the_writer () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full); (beta, full) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  output_open c ~req:2 alpha;
+  output_open c ~req:3 beta;
+  settle ();
+  flood w alpha ~total:(600 * 1024) ~piece:(32 * 1024);
+  host_event w beta `Exit;
+  settle ();
+  send c (request ~req:4 "cancel" [ ("target", `Int 3) ]);
+  Eio.Time.sleep w.real 0.3;
+  settle ();
+  Alcotest.(check (list string)) "cancelled, then the cancel's answer"
+    [ {|{"v":1,"req":3,"ok":true,"reason":"cancelled"}|}; {|{"v":1,"req":4,"ok":true}|} ]
+    (frames_besides ~req:2 c 2);
+  S.stop t
+
 let disconnect_releases () =
   with_world @@ fun w ->
   seed w [ (alpha, full) ];
@@ -2075,6 +2141,10 @@ let () =
             (cancel_before_a_late_host_answer ~refuse:false);
           Alcotest.test_case "cancel, then the host refuses" `Quick
             (cancel_before_a_late_host_answer ~refuse:true);
+          Alcotest.test_case "cancel while a refusal waits for the writer" `Quick
+            cancel_while_a_refusal_waits_for_the_writer;
+          Alcotest.test_case "cancel while an ended final waits for the writer" `Quick
+            cancel_while_an_ended_final_waits_for_the_writer;
           Alcotest.test_case "disconnect releases" `Quick disconnect_releases;
           Alcotest.test_case "observed: distinct clients, live streams" `Quick observed_counts;
           Alcotest.test_case "stop: shutting_down" `Quick stop_ends_streams;

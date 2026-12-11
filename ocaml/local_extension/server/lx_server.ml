@@ -863,14 +863,15 @@ let write_stream t s =
           | None ->
               Eio.Condition.await_no_mutex s.changed;
               loop ()
-          | Some ending ->
-              let frame =
-                match ending with
-                | Ended -> P.encode_reply s.req (P.Output_end P.Ended)
-                | Cancelled -> P.encode_reply s.req (P.Output_end P.Cancelled)
-                | Failed (code, message) -> P.encode_error s.req code message
-              in
-              ignore (write_line t conn ?req:s.req (fun () -> Some frame)))
+          | Some decided ->
+              (* the frame is chosen under the lock: while it was awaited, a
+                 cancel, a revocation or a stop can replace [Ended] *)
+              ignore
+                (write_line t conn ?req:s.req (fun () ->
+                     match Option.value s.ending ~default:decided with
+                     | Ended -> Some (P.encode_reply s.req (P.Output_end P.Ended))
+                     | Cancelled -> Some (P.encode_reply s.req (P.Output_end P.Cancelled))
+                     | Failed (code, message) -> Some (P.encode_error s.req code message))))
   in
   loop ();
   ignore (Eio.Promise.try_resolve (snd s.final_written) ())
