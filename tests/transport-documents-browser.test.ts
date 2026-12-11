@@ -84,6 +84,7 @@ globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? 
 // One session, a document description for any path, and a legacy demo whose scene the adapter describes.
 const ROUTES = `
 const json = (value, init = {}) => new Response(JSON.stringify(value), {...init, headers: {'Content-Type': 'application/json', ...(init.headers ?? {})}});
+let sessionsRequests = 0;
 const listing = () => ({mesh: [{id: 'alpha', name: 'alpha', kind: 'mesh', created: 1234, pty_capabilities: ['acknowledged_input_v1'],
   cwd: '/tmp/alpha', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000, management: {state: 'observed', sessions: []}});
 const describeDoc = request => {
@@ -92,7 +93,12 @@ const describeDoc = request => {
   return json({url: '/view/v2.f.capability' + target, target, type: 'file', kind: 'markdown', ext, sandbox: 'allow-scripts', inert: false});
 };
 return {documents: MODE, routes: {
-  '/api/sessions': () => json(listing()),
+  '/api/sessions': async () => {
+    sessionsRequests++;
+    if (globalThis.delayFirstListing && sessionsRequests === 1) return json({}, {status: 503});
+    if (globalThis.delayFirstListing && sessionsRequests === 2) await new Promise(resolve => setTimeout(resolve, 300));
+    return json(listing());
+  },
   '/api/dirs': () => json([]),
   '/api/history': () => json({sessions: [], full: true, gen: 't'}),
   '/api/view': describeDoc,
@@ -106,6 +112,7 @@ return {documents: MODE, routes: {
 
 declare const testTransport: ReturnType<typeof createTestTransport>;
 declare const startOutcome: Promise<string>;
+declare function find(id: string): {kind: string} | undefined;
 declare const panes: {id: string; el: HTMLElement}[];
 declare const active: {id: string; el: HTMLElement} | null;
 declare const workController: unknown;
@@ -168,16 +175,21 @@ describe('document mode "unsupported"', {skip}, () => {
     server?.close();
   });
 
-  async function openPage(layout: typeof LAYOUTS[number], mode: 'unsupported' | 'same-origin') {
+  async function openPage(layout: typeof LAYOUTS[number], mode: 'unsupported' | 'same-origin', delayFirstListing = false) {
     const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
     const page = await context.newPage();
     const errors: string[] = [];
     const popups: string[] = [];
     page.on('pageerror', error => errors.push(String(error)));
     context.on('page', popup => popups.push(popup.url()));
-    await page.addInitScript(`globalThis.transportTestOptions = () => { const MODE = ${JSON.stringify(mode)};\n${ROUTES} };`);
+    await page.addInitScript(`globalThis.delayFirstListing = ${JSON.stringify(delayFirstListing)};\n` +
+      `globalThis.transportTestOptions = () => { const MODE = ${JSON.stringify(mode)};\n${ROUTES} };`);
     await page.goto(origin);
     assert.equal(await page.evaluate(() => startOutcome), 'started');
+    // The first inventory poll can time out while the fixture server or browser is busy. start() resolves
+    // once that first attempt settles, including a failed attempt, so wait for the fixture session itself
+    // before exercising actions that require it (such as openBoard).
+    await page.waitForFunction(() => find('alpha')?.kind === 'mesh');
     return {context, page, errors, popups};
   }
   // Waits until a request whose path matches `pattern` reached the fixture since `from`.
@@ -202,7 +214,7 @@ describe('document mode "unsupported"', {skip}, () => {
     // load their frames from the page's origin, and the fixture sees each of them.
     test(`${layout.name}: under "same-origin" the same entry points load their frames from the page's origin`, {timeout: 60_000}, async () => {
       const from = reached.length;
-      const {context, page} = await openPage(layout, 'same-origin');
+      const {context, page} = await openPage(layout, 'same-origin', layout.name === 'phone');
       await page.evaluate(() => openWeb('/tmp/notes.md'));
       await reachedMatching(/^\/view\/v2\.f\.capability\/tmp\/notes\.md\?dt=/, from);
       // The request reaching the fixture does not mean the frame committed it: changing the same frame's src
