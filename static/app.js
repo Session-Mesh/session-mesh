@@ -11587,7 +11587,23 @@ function start(options = {}) {
   const started = startMesh({ inventory: loadLocalInventory, storagePrefix, transport, unauthenticated });
   // the first page load after an update moves this browser's recent folders, before any sign-in page can drop them
   if (local) void started.then(moveRecentFoldersToRunner).catch(() => {});   // resolved once the first listing gave the home folder
-  return started;
+  if (local) return started;
+  const status = $("#transport-status");
+  const statusText = (state) => $(`#transport-status-${state}`).textContent;
+  const showStatus = (state) => {
+    status.dataset.state = state;
+    status.textContent = statusText(state);
+    status.hidden = false;
+  };
+  whenTranslated(() => { if (!status.hidden) status.textContent = statusText(status.dataset.state); });
+  showStatus("connecting");
+  return started.then((result) => {
+    if (!meshTransportUnavailable) showStatus("connected");
+    return result;
+  }).catch((error) => {
+    status.hidden = true;
+    throw error;
+  });
 }
 function startLocalMesh() {
   return start({});
@@ -11820,6 +11836,7 @@ async function startMesh(context) {
 function transportUnavailable() {
   if (meshStopped || meshTransportUnavailable) return;
   meshTransportUnavailable = true; meshTransportOpen = false;
+  $("#transport-status").hidden = true;
   $("#transport-unavailable").hidden = false;
   disposeLocalPage();
 }
