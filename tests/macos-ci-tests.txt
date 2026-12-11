@@ -107,6 +107,7 @@ tests/install-release-programs.test.ts
 tests/install-release.test.ts
 tests/install-release-units.test.ts
 tests/install-safety.test.ts
+tests/lifecycle-replay-path.test.ts
 tests/leak-guard-allow.test.ts
 tests/leak-guard-gitleaks-adapter.test.ts
 tests/leak-guard-hooks.test.ts
