@@ -7,10 +7,12 @@
 // Needs a Chromium (MESH_CHROMIUM=<path>) and the native PTY host (MESH_PTYHOST_CMD); skipped
 // without a Chromium (MESH_REQUIRE_BROWSER=1 makes the absence a failure).
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import {after, before, describe, test} from 'node:test';
 import type {Page} from 'playwright-core';
 import {TerminalMesh} from './terminal-browser-lib.ts';
-import {ALTERNATE, Finger, FLOOD, PHONE, DESKTOP, PRINTING, box, plainShell, uniqueName, type Box} from './browser-fixtures/batch1-terminal.ts';
+import {ALTERNATE, Finger, FLOOD, PHONE, DESKTOP, PRINTING, box, plainShell, uniqueName, ui, type Box} from './browser-fixtures/batch1-terminal.ts';
+import {witnessStatus} from './alt-screen-witness-lib.ts';
 
 const skip = !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
@@ -26,6 +28,7 @@ declare const sbInitialized: () => boolean;
 
 const BUTTON = '.pane.active .to-bottom';
 const mesh = new TerminalMesh(plainShell());
+const LONG_ALTERNATE = `exec node '${path.resolve(import.meta.dirname, 'fixtures/alt-screen-witness.mjs')}' long top\r`;
 
 /** Predicates of the page, shared by the tests (they run in the page, so they cannot close over this file). */
 const installHelpers = (): void => {
@@ -348,6 +351,90 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     await finger.touch('touchEnd', x, y);
     await waitBottomHidden(page);
   }));
+
+  test('a phone alternate-screen swipe offers a shared return control for every CLI identity',
+    scenario(ALTERNATE, true, async opened => {
+      const {page, finger, name} = opened;
+      const agents = ['claude', 'codex', 'vibe', 'pi', 'opencode', 'gemini', 'agy', 'copilot'];
+      await page.evaluate(() => {
+        (window as any).altWheel = {up: 0, down: 0};
+        document.querySelector('.pane.active .xterm-screen')!.addEventListener('wheel', event => {
+          const counts = (window as any).altWheel;
+          if (event.deltaY < 0) counts.up++;
+          else if (event.deltaY > 0) counts.down++;
+        }, true);
+      });
+      for (const agent of agents) {
+        // The same alternate-screen witness stands in for each CLI. This
+        // checks the shared mobile path without launching authenticated tools.
+        await page.evaluate(({name, agent}) => {
+          const session = data.mesh.find((entry: any) => entry.id === name);
+          session.agent = {type: agent, foreground: true};
+        }, {name, agent});
+        await swipeScreenDown(opened);
+        await waitShown(page);
+        assert.equal(await page.locator(BUTTON).getAttribute('aria-label'), ui('pane.alternateScrollDown'));
+        const before = await page.evaluate(() => (window as any).altWheel.down);
+        const [x, y] = centre(await box(page, BUTTON));
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+        await finger.touch('touchStart', x, y);
+        await finger.touch('touchEnd', x, y);
+        await page.waitForFunction(before => (window as any).altWheel.down > before, before, {timeout: 3000});
+        const partial = await page.evaluate(() => (window as any).altWheel.down);
+        assert.ok(partial < before + 96, 'the return scroll is sent progressively rather than in one click task');
+        await page.waitForFunction(before => sbShown() && (window as any).altWheel.down >= before + 96,
+          before, {timeout: 3000});
+        assert.ok(await page.evaluate(() => !document.activeElement?.matches('#line-text, .xterm-helper-textarea')),
+          'tapping the return control does not focus a text field or open the keyboard');
+      }
+      const counts = await page.evaluate(() => (window as any).altWheel);
+      assert.ok(counts.up >= agents.length, JSON.stringify(counts));
+      assert.ok(counts.down >= agents.length * 96, JSON.stringify(counts));
+    }, 'alternate'));
+
+  test('a long alternate-screen history can be descended in repeated mobile batches',
+    scenario(LONG_ALTERNATE, true, async opened => {
+      const {page, finger} = opened;
+      await page.waitForFunction(() => active.term.buffer.active.type === 'alternate'
+        && active.term.buffer.active.getLine(0)?.translateToString(true).startsWith('item 1'));
+      await page.evaluate(() => {
+        (window as any).altWheel = 0;
+        document.querySelector('.pane.active .xterm-screen')!.addEventListener('wheel', event => {
+          if (event.deltaY > 0) (window as any).altWheel++;
+        }, true);
+        (document.activeElement as HTMLElement | null)?.blur();
+        const session = data.mesh.find((entry: any) => entry.id === active.id);
+        session.agent = {type: 'claude', foreground: true};
+      });
+      let state = await witnessStatus(page);
+      assert.equal(state.offset, 0);
+      const lastOffset = await page.evaluate(() => 1000 - active.term.rows + 1);
+      let batches = 0;
+      while (state.offset < lastOffset && batches < 8) {
+        if (batches === 0) {
+          await swipeScreenDown(opened);
+          await page.waitForTimeout(1000);  // let the TUI's own swipe glide finish
+          await waitShown(page);
+        } else assert.ok(await shown(page), 'the alternate-screen control stays available for another click');
+        assert.equal(await page.locator(BUTTON).getAttribute('aria-label'), ui('pane.alternateScrollDown'));
+        const beforeWheel = await page.evaluate(() => (window as any).altWheel);
+        const beforeOffset = state.offset;
+        const [x, y] = centre(await box(page, BUTTON));
+        await finger.touch('touchStart', x, y);
+        await finger.touch('touchEnd', x, y);
+        await page.waitForFunction(before => (window as any).altWheel > before, beforeWheel, {timeout: 3000});
+        await page.waitForFunction(before => (window as any).altWheel >= before + 96, beforeWheel, {timeout: 5000});
+        assert.ok(await shown(page), 'the honest scroll-down control remains available for another batch');
+        assert.ok(await page.evaluate(() => !document.activeElement?.matches('#line-text, .xterm-helper-textarea')),
+          'tapping the control does not focus a text field or open the keyboard');
+        const targetOffset = Math.min(lastOffset, beforeOffset + 96 * 3);
+        state = await witnessStatus(page, 10000, next => next.offset >= targetOffset);
+        batches++;
+      }
+      assert.ok(batches > 1, `the long history needed repeated batches (${batches})`);
+      assert.equal(state.offset, lastOffset, JSON.stringify({state, lastOffset, batches}));
+      assert.ok(await shown(page), 'the return control remains available because alternate-buffer position is opaque');
+    }, 'alternate'));
 
   test('a phone tap keeps the bottom through a late stale viewport scroll', scenario(FLOOD, true, async opened => {
     // A browser scroll queued before the jump must not undo that explicit jump. xterm updates its buffer
