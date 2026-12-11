@@ -490,6 +490,104 @@ let connector_wake ~refusals ~lost_reply () =
   in
   Alcotest.(check int) "retry keeps the same lot identifier" 1 (List.length ids)
 
+let codex_failed_verification_releases_claim () =
+  let module Store = Mesh_watch_store in
+  let store_ok = function
+    | Ok value -> value
+    | Error _ -> Alcotest.fail "expected successful watch storage"
+  in
+  with_directory @@ fun directory ->
+  Eio_mock.Backend.run @@ fun () ->
+  Eio.Switch.run @@ fun sw ->
+  let clock = Eio_mock.Clock.make () in
+  let mono () = Eio.Time.now clock in
+  let hub = create_hub clock in
+  Front_state.start ~sw hub;
+  Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
+  let recipient = session ~name:"beta" ~created:2. ~agent:"codex" in
+  let store =
+    Store.open_store (Filename.concat directory "watch.sqlite3") |> store_ok
+  in
+  Fun.protect ~finally:(fun () -> Store.close store) @@ fun () ->
+  let watch = Store.register store ~recipient ~binding:"scope" ~baseline:[] |> store_ok in
+  store_ok (Store.observe store watch [ { key = "comment:1"; text = "notice" } ]);
+  (match store_ok (Store.pending store watch) with
+  | [ delivery ] ->
+      Alcotest.(check bool) "delivery claimed" true
+        (store_ok (Store.claim store watch delivery));
+      Alcotest.(check bool) "notice stored" true
+        (store_ok (Store.accept_notice store watch delivery))
+  | _ -> Alcotest.fail "expected one pending notice");
+  store_ok (Store.decide_notices store watch ~allow:true);
+  let batch, ids, lease =
+    match store_ok (Store.claim_notice_wake store watch ~now:100.) with
+    | Some claim -> claim
+    | None -> Alcotest.fail "expected one reserved connector notice"
+  in
+  let mail =
+    Mail.create
+      {
+        file = Filename.concat directory "agent-mail.json";
+        now = (fun () -> 3.);
+        token = Mail.default_token;
+        offers = (fun () -> None);
+      }
+  in
+  let wake =
+    Mail_wake.create
+      {
+        hub;
+        mail;
+        host = (fun _ -> Host_request.Refused "unexpected host operation");
+        mono;
+        blocking = (fun f -> f ());
+        within = (fun _ f -> f (); true);
+        log = ignore;
+        claude = new_poster directory ~clock:mono ~send:(fun ~path:_ _ -> false);
+        codex =
+          Codex_wake.create
+            {
+              conf_dir = directory;
+              getenv = (fun _ -> None);
+              host_list = (fun () -> None);
+              account_home = (fun _ -> None);
+              blocking = (fun f -> f ());
+              log = ignore;
+            };
+      }
+  in
+  let released = ref 0 in
+  let request : Mesh_agent_wake.request =
+    {
+      name = Option.get (Mesh_mail_ids.Name.of_string "beta");
+      created = Option.get (Mesh_mail_ids.Stamp.of_float 2.);
+      agent = "codex";
+      notification_id =
+        Option.get (Mesh_mail_ids.Hex32.of_string (String.sub batch 0 32));
+      count = List.length ids;
+      through_seq = 1;
+      extras =
+        [
+          ("wake_codex",
+           `Assoc
+             [ ("thread", `String "01a162e0-89bf-75d2-93db-abc74e04973f") ]);
+        ];
+    }
+  in
+  let answer =
+    Mail_wake.notify wake request ~on_definite_refusal:(fun () ->
+        incr released;
+        Store.defer_notice_wake store watch ~token:lease ids |> store_ok)
+  in
+  (match answer with
+  | Ok { accepted = false; reason = Some "stale_incarnation"; _ } -> ()
+  | _ -> Alcotest.fail "failed final verification must refuse before queueing");
+  Alcotest.(check int) "connector claim released immediately" 1 !released;
+  Alcotest.(check bool) "no queue attempt was recorded" false
+    (Sys.file_exists (Filename.concat directory "codex-queue-wakes.json"));
+  Alcotest.(check bool) "same notice immediately available for retry" true
+    (store_ok (Store.claim_notice_wake store watch ~now:100.) <> None)
+
 let () =
   Alcotest.run "native mail wake runtime"
     [
@@ -505,6 +603,8 @@ let () =
             (trigger_storm Capability);
           Alcotest.test_case "transport retry holds its deadline" `Quick
             (trigger_storm Transport);
+          Alcotest.test_case "Codex failed verification releases connector notice" `Quick
+            codex_failed_verification_releases_claim;
           Alcotest.test_case "connector wake respects consent and incarnation"
             `Quick
             (connector_wake ~refusals:[] ~lost_reply:false);
