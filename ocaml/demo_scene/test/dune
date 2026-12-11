@@ -4,7 +4,8 @@
  (libraries mesh_demo_store base64 mesh_board_store yojson unix alcotest)
  (deps
   (universe)
-  (glob_files ../../mesh_wire/test/demo-scene-v*-vectors.json)))
+  (glob_files ../../mesh_wire/test/demo-scene-v*-vectors.json)
+  (glob_files vectors/*.json)))
 
 (test
  (name test_demo_maintain)
