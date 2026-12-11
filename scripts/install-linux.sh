@@ -348,6 +348,7 @@ board_warning() {
 step "systemd user service"
 mkdir -p "$UNIT_DIR"
 WEB_UNIT_BEFORE=$(cat "$UNIT_DIR/$UNIT" 2>/dev/null || true)
+WEB_UNIT_ENABLED_BEFORE=$(systemctl --user is-enabled "$UNIT" 2>/dev/null || true)
 # units are rendered from templates so the code can live anywhere
 rm -f "$UNIT_DIR/$UNIT"
 render_unit "$HERE/systemd/$UNIT.in" > "$UNIT_DIR/$UNIT"

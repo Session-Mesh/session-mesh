@@ -124,6 +124,14 @@ manager_value() {
   fi
 }
 case "$1 $2" in
+  "--user is-enabled")
+    if [[ -f $FAKE_STATE/enabled.$3 ]]; then echo enabled; else echo disabled; exit 1; fi ;;
+  "--user enable")
+    shift 2
+    for unit in "$@"; do touch "$FAKE_STATE/enabled.$unit"; done ;;
+  "--user disable")
+    shift 2
+    for unit in "$@"; do rm -f "$FAKE_STATE/enabled.$unit"; done ;;
   "--user show-environment")
     [[ -z \${FAKE_MANAGER_RUNTIME:-} ]] || manager_value MESH_RUNTIME_DIR "$FAKE_MANAGER_RUNTIME"
     [[ -z \${FAKE_MANAGER_XDG:-} ]] || manager_value XDG_RUNTIME_DIR "$FAKE_MANAGER_XDG" ;;
