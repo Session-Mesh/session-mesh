@@ -64,6 +64,8 @@ export function releaseChecksums(tag: string, request = releaseText, wait: () =>
   execFileSync('sleep', [String(releaseChecksumDelaySeconds)]);
 }, attempts = releaseChecksumAttempts): Release | null {
   const checksumsUrl = `https://github.com/${repository}/releases/download/${tag}/SHA256SUMS`;
+  // GitHub serves a tag page even before a release is published. Inspect it
+  // only after the checksum retry window, and accept only its tag-only marker.
   const releaseUrl = `https://github.com/${repository}/releases/tag/${tag}`;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     const checksums = request(checksumsUrl, 5);
@@ -72,8 +74,14 @@ export function releaseChecksums(tag: string, request = releaseText, wait: () =>
     if (attempt < attempts) wait();
   }
   const page = request(releaseUrl, 5);
-  if (page.status === 404) return null;
-  if (page.status === 200) throw new Error(`release ${tag} is published without SHA256SUMS`);
+  if (page.status === 200) {
+    const section = page.body.indexOf('release-main-section commit open float-left');
+    const header = page.body.indexOf('<div class="release-header">', section);
+    const link = page.body.indexOf(`href="/${repository}/releases/tag/${tag}"`, header);
+    if (section >= 0 && header > section && header - section < 200 &&
+        link > header && link - header < 500) return null;
+    throw new Error(`release ${tag} is published without SHA256SUMS`);
+  }
   throw new Error(`release ${tag}: release page returned HTTP ${page.status}`);
 }
 

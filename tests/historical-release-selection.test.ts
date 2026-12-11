@@ -11,8 +11,10 @@ import {latestPublishedRelease, parseReleaseChecksums, releaseChecksums, release
 import {candidateHistoryFor, historicalArtifacts} from './helpers/historical-artifacts.ts';
 
 const digest = `sha256:${'a'.repeat(64)}`;
+const tagOnlyHtml = (tag: string) => '<div class="release-main-section commit open float-left"><div class="release-header">' +
+  `<a href="/Session-Mesh/session-mesh/releases/tag/${tag}">${tag}</a>`;
 
-test('selects stable and numbered nightly tags without REST release metadata', () => {
+test('selects stable and numbered nightly tags without listing release metadata', () => {
   const refs = [
     `0000000000000000000000000000000000000001\trefs/tags/v0.9.9`,
     `0000000000000000000000000000000000000002\trefs/tags/v0.10.0`,
@@ -48,7 +50,10 @@ test('fails closed after the retry window when a published release lacks checksu
   let checksumCalls = 0;
   let pageCalls = 0;
   assert.throws(() => releaseChecksums('v0.10.0', url => {
-    if (url.includes('/releases/tag/')) { pageCalls++; return {status: 200, body: 'published'}; }
+    if (url.includes('/releases/tag/')) {
+      assert.equal(url, 'https://github.com/Session-Mesh/session-mesh/releases/tag/v0.10.0');
+      pageCalls++; return {status: 200, body: 'published'};
+    }
     checksumCalls++;
     return {status: 404, body: ''};
   }, () => { waits++; }), /published without SHA256SUMS/);
@@ -69,7 +74,7 @@ test('shares the retry budget across multiple unpublished tags before finding an
   let latestTagRequests = 0, olderTagRequests = 0, pageCalls = 0, waits = 0;
   const sums = `${'a'.repeat(64)}  mesh-ptyhost-linux-x86_64\n`;
   const selected = latestPublishedRelease(['v0.10.0', 'v0.9.9', 'v0.9.8', 'v0.9.7'], url => {
-    if (url.includes('/releases/tag/')) { pageCalls++; return {status: 404, body: ''}; }
+    if (url.includes('/releases/tag/')) { pageCalls++; return {status: 200, body: tagOnlyHtml(url.split('/').at(-1)!)}; }
     if (url.includes('/v0.10.0/')) { latestTagRequests++; return {status: 404, body: ''}; }
     if (url.includes('/v0.9.7/')) return {status: 200, body: sums};
     olderTagRequests++;
@@ -80,6 +85,59 @@ test('shares the retry budget across multiple unpublished tags before finding an
   assert.equal(olderTagRequests, 2);
   assert.equal(pageCalls, 3);
   assert.equal(waits, 18);
+});
+
+test('skips a tagged version with no published release even when its HTML tag page exists', () => {
+  const sums = `${'a'.repeat(64)}  mesh-ptyhost-linux-x86_64\n`;
+  const selected = latestPublishedRelease(['v0.10.0', 'v0.9.9'], url => {
+    if (url.includes('/releases/tag/v0.10.0')) return {status: 200, body: tagOnlyHtml('v0.10.0')};
+    if (url.includes('/releases/tag/v0.9.9')) throw new Error('an older release with checksums needs no metadata probe');
+    return url.includes('/v0.9.9/') ? {status: 200, body: sums} : {status: 404, body: ''};
+  }, () => {});
+  assert.equal(selected.tag_name, 'v0.9.9');
+});
+
+test('the tag page accepts only the matching tag-only structure', () => {
+  const urls: string[] = [];
+  const result = releaseChecksums('v0.10.0', url => {
+    urls.push(url);
+    if (url.endsWith('/releases/tag/v0.10.0')) return {status: 200, body: tagOnlyHtml('v0.10.0')};
+    return {status: 404, body: ''};
+  }, () => {}, 1);
+  assert.equal(result, null);
+  assert.equal(urls.at(-1), 'https://github.com/Session-Mesh/session-mesh/releases/tag/v0.10.0');
+});
+
+test('the tag page rejects a published release without checksums', () => {
+  // Reduced from a published release page: it has the exact tag link, but its
+  // release body uses a Box-body heading instead of the tag-only commit section.
+  const published = '<div class="Box-body"><h1>v0.10.0</h1>' +
+    '<a href="/Session-Mesh/session-mesh/releases/tag/v0.10.0">v0.10.0</a>';
+  assert.throws(() => releaseChecksums('v0.10.0', url => {
+    if (url.endsWith('/releases/tag/v0.10.0')) return {status: 200, body: published};
+    return {status: 404, body: ''};
+  }, () => {}, 1), /published without SHA256SUMS/);
+});
+
+test('the tag page rejects a tag-only structure for a different version', () => {
+  assert.throws(() => releaseChecksums('v0.10.0', url => {
+    if (url.endsWith('/releases/tag/v0.10.0')) return {status: 200, body:
+      tagOnlyHtml('v0.9.9')};
+    return {status: 404, body: ''};
+  }, () => {}, 1), /published without SHA256SUMS/);
+});
+
+test('the tag page rejects a matching link outside the tag-only header', () => {
+  assert.throws(() => releaseChecksums('v0.10.0', url => url.endsWith('/SHA256SUMS')
+    ? {status: 404, body: ''} : {status: 200, body:
+      '<div class="release-main-section commit open float-left"><div class="release-header">' +
+      'x'.repeat(600) + '<a href="/Session-Mesh/session-mesh/releases/tag/v0.10.0">v0.10.0</a>'},
+  () => {}, 1), /published without SHA256SUMS/);
+});
+
+test('the tag page fails closed on unexpected HTTP status', () => {
+  assert.throws(() => releaseChecksums('v0.10.0', url => url.endsWith('/SHA256SUMS')
+    ? {status: 404, body: ''} : {status: 403, body: ''}, () => {}, 1), /release page returned HTTP 403/);
 });
 
 test('does not fall back when the newest published release has malformed checksums', () => {
