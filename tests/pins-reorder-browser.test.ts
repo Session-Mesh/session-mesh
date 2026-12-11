@@ -520,6 +520,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
           await page.setViewportSize(phone.viewport);
           await page.locator('#btn-menu').click();
         }
+        await page.waitForFunction(() => !pinReorder.active(), undefined, {timeout: 2000});
         assert.equal(await page.evaluate(() => pinReorder.active()), false, `${interruption} cancels reorder`);
         await waitOrder(page, many.map(p => p.label));
         await settledScroll(page);
