@@ -9,6 +9,233 @@ The entries of changes merged since the move to changelog fragments are the file
 [changelog.d/](changelog.d/) until the next release is cut; see
 [docs/changelog-fragments.md](docs/changelog-fragments.md).
 
+## 0.3.0
+
+Session Mesh now runs on the native OCaml web server; its server code and tests no longer contain Python.
+
+- **A program can copy to the clipboard with OSC 52.** Write requests for the clipboard are
+  honoured for the focused pane while copy on select is on, up to 256 KiB. Queries are never
+  answered. See [Features](docs/features.md).
+- **Sync pinned sessions across devices.** Pins are shared by default on the same Mesh, with a
+  device-only option and visible scope controls.
+- **A "Local clients" panel in the page for the local session extension.** Shown only while the
+  extension is on, it lists the programs waiting to pair (code, the name they gave, and an
+  unverified hint of their process and session) to approve or refuse, and the paired clients, to
+  grant a session (listing, output, history) or revoke them. A session a local client reads now
+  shows an eye and the number of readers. See
+  [The local session extension](docs/operations.md#the-local-session-extension).
+- **A local session extension for other programs of your user, off by default.** With
+  `MESH_LOCAL_EXTENSION=1`, `mesh-web` serves a `0600` Unix socket where a program pairs once
+  you approve it, then lists the session incarnations you granted it and reads their output,
+  their history only with a right of its own; a revocation ends its streams before it is
+  acknowledged, and a logout of every device forgets paired clients. See
+  [The local session extension](docs/operations.md#the-local-session-extension).
+- **Agents can watch an approved GitHub pull request or GitLab merge request.** The opt-in
+  connector reports new comments and status changes to the registering session.
+- **A transport adapter that cannot serve documents gets a clear message instead of a page load.**
+  Under `documents: "unsupported"`, the document, whiteboard and demo panes and the Projects
+  document panel say that documents cannot be shown over this connection. A reload, "Open in an
+  external tab" and Ctrl/Cmd-click on a path are refused with the same message, and nothing is
+  loaded from the page's origin. The local mesh (`same-origin`) is unchanged. The limits are listed
+  in `static/transport-contract.ts`.
+- **A transport adapter can show documents in their pane without the page loading them from its
+  origin.** Under `documents: "request"` (off unless an adapter declares it), a file, a rendered
+  Markdown file, an HTML page without its scripts, or a static demo scene is read through the
+  adapter (at most 4 MiB) and shown in a frame with an empty sandbox and its own
+  Content-Security-Policy. Its links and images are not followed, and the frame says so; an SVG
+  file is shown as its source. Images, PDFs, the whiteboard and interactive demos are refused with
+  a message, as are new tabs. The local mesh (`same-origin`) is unchanged. See
+  `static/transport-contract.ts`.
+- **Arrange pinned conversations by dragging.** Use the grip with a mouse, touch or the
+  keyboard to reorder pins in Sessions. The chosen order survives reopening the panel and
+  reloading, without changing the conversations or their scope. See [Pins](docs/features.md).
+- **Connectors can add links to a session's Info panel.** An enabled connector can show an
+  authorized link for the current live session in the terminal pane.
+- **Session Info links to watched pull and merge requests.** Each authorized watch shows its
+  repository and number, with the title available after a successful forge read.
+- **Transport adapters can declare scoped session listings.** The UI now distinguishes sessions that
+  leave a scope from sessions that end and hides explicitly revoked incarnations. Adapters can also
+  declare output-only terminals. These keep output and history visible while disabling input and
+  resize frames. A silent host report preserves attached panes, and a same-name replacement binds
+  the pane to its new incarnation.
+- **The Claude configuration notice can be dismissed.** A new button hides it in this browser
+  for the reported layout (state and default layout); it comes back if the layout changes.
+- **A History conversation can be resumed under a named account.** History now also indexes the
+  Claude and Codex conversations kept in the account profiles' folders. When a conversation is also
+  kept in an account's folder, its card offers a choice of account (default: no account, as before),
+  and `POST /api/history/resume` accepts an optional `account`: the session starts in the folder the
+  transcript names, bound to that account's profile; a conversation not in the account's folder is
+  refused with 409.
+- **The whiteboard store is native.** Whiteboard documents, their history and restore are served by
+  the `mesh-history` helper, which source installs must already provide for conversation names.
+  While it is missing or failing, restoring a lost session from the page is refused and the offer
+  keeps its whiteboard for a retry. See [Operations](docs/operations.md).
+- **Changing a session's account starts from a dropdown on its badge.** The destination list opens
+  under the account badge (a bottom sheet on a phone) and a small confirmation states the session,
+  the current and the new account before anything is sent; the account-selection dialog is gone.
+- **Dictation runs in the native web server.** Whisper requests continue to work after the Python server is removed. Set `MESH_WHISPER_*` in `web.env` on Linux or in the web job's `EnvironmentVariables` on macOS; `MESH_NODE` is an optional override. See [Whisper dictation](docs/operations.md#whisper-dictation).
+
+- **New Claude Code sessions start in its fullscreen renderer.** Sessions already started keep
+  their renderer when restored, whatever `MESH_CLAUDE_TUI` says later; the variable governs new
+  launches (`default` restores the classic renderer). A `tui` in the command's own `--settings`
+  is kept. See [Configuration](docs/configuration.md).
+- **The Mesh web service and release bundles no longer need Python.** `mesh-web` serves the interface; bundles contain the native programs and Node, with no Python runtime. Existing supported installations migrate to the native web service, while unsupported service settings are refused before changes. The installer refuses `--pair disable` and rollback to a release that requires the legacy Python backend; see [Pair mode](docs/operations.md#pair-mode-mesh-web-alone).
+
+- **The Codex `codex queue` wake is on by default.** A Codex session whose conversation the mesh
+  knows exactly is woken with a fixed line when agent mail arrives, without typing into its
+  terminal. Set `MESH_CODEX_QUEUE_WAKE=0` in the web server's environment to turn it off; only the
+  exact value `0` does. A conversation is woken at most once every 5 seconds; a wake inside that
+  window is retried shortly after. See
+  [Waking Codex with codex queue](docs/operations.md#waking-codex-with-codex-queue).
+- **Deleting stored demos no longer needs Python.** The maintenance command is now a native
+  program, `mesh_demo_maintain_main` (run from a checkout with `dune exec`), with the same `list`
+  and `delete` commands and the same refusals, with one addition: `--created` and
+  `--expected-current` take plain decimal numbers only, so a value with underscore separators
+  (`1_700`), which the Python script accepted, is now refused. See
+  [Deleting stored demos](docs/demo-scene-v0.md#deleting-stored-demos).
+- **More space for content on phones.** The top toolbar is removed, edge swipes open Sessions
+  and Panes, and visible controls keep both reachable without gestures. Actions moves into
+  Sessions; workspace groups with a single tab reclaim their tab-strip space. See
+  [Phone](docs/features.md#phone).
+- **`scripts/agy-setup.sh install` no longer needs Python.** The Antigravity plugin is written by
+  `mesh-platform agy-plugin`, found beside the board bridge, on `PATH`, in the release or in the
+  development switch (`MESH_MESH_PLATFORM_CMD` names it explicitly).
+- **Linux migrations can carry simple legacy web drop-ins.** With `--migrate-dropins`, simple
+  `Environment=NAME=VALUE` assignments and `UMask=0077` move to the native web service; unsupported settings
+  still stop before changes, and a failed health check restores the previous unit and settings.
+- **Mesh no longer skips Codex's hook review.** Codex sessions started or restored by Mesh show
+  Codex's own prompt for a new or changed hook and wait for an answer. See
+  [Codex hooks](docs/operations.md#codex-hooks-trust-once-per-codex-home).
+- **The Version section of the Configuration dialog names the release that runs.** It now shows
+  the release (the tag or nightly name of the installed bundle, or "development" for a source
+  checkout), the short source revision, the version this page was loaded with, and whether the
+  page is up to date or needs a reload, before the installation folder.
+- **Fonts and scripts under `/static` have consistent content types.** The native web server sends `font/woff2`, `font/ttf`, `text/javascript` and `text/markdown` for the corresponding assets.
+
+- **The terminal microphone stays available while an agent is working.** Edit the transcript
+  before sending it yourself. See [Voice dictation](docs/features.md#voice-dictation).
+- **A terminal pane no longer keeps a retained-input banner after a lost delivery receipt.** When
+  the receipt of a write is lost (for example across a web service restart), the pane drops its
+  retained copy by itself once the attachment is confirmed and continues on a fresh input
+  attachment. The input is never sent again; unsent text goes back to the editor when it can,
+  otherwise a short notice says it was not sent.
+- **"Link an old session to a profile" lists saved Claude sessions.** The offers now name the
+  conversation a restore would resume, read from the identity registry first, instead of the
+  snapshot's id, which a saved Claude session does not carry. A conversation the registry cannot
+  settle (contested or unknown) is not offered, and the confirmation compares the same resolved
+  conversation.
+- **The account badge offers a switch on default-account Claude and Codex sessions.** A fresh launch
+  on the default account stored no context revision, so the badge never found one to switch from.
+  The listing now derives it from the server environment; the switch route still compares it with
+  the agent process's own default context and refuses when they differ.
+- **A default-account Claude or Codex session whose conversation is gone restores as a shell.**
+  Since the default account's context became part of the offer, such a restore was refused and the
+  session could only be discarded. It comes back as a plain shell again when the transcript is
+  missing from a default account folder that can be read; otherwise the offer is kept. See
+  [Restoring sessions](docs/operations.md#restoring-sessions-after-a-pty-host-restart).
+- **A second server on the same configuration directory no longer cancels a running session
+  action.** `server.py` and mesh-web take an exclusive lock on `session-requests.sqlite3.lock`
+  before opening the session-request store; a second one exits with "refusing to start: another
+  process owns the session-request store" instead of marking the first one's action as unknown.
+- **Keep default configuration consistent at creation and restore.** Claude retains its implicit
+  or explicit global configuration layout; Codex retains the selected `CODEX_HOME`. New sessions
+  record this choice, and ambiguous older Claude bindings are refused before launching. At startup,
+  Mesh detects the conventional legacy and redirected files and offers local migration guidance
+  without reading or modifying their contents. See
+  [Claude configuration migration](docs/operations.md#claude-global-configuration-migration).
+- **Copy on select works in Firefox.** The clipboard is now written inside the mouse release
+  itself, with a synchronous fallback, instead of from a timer that Firefox refused. A refused
+  copy shows its notice each time (at most once every few seconds), not once per page load.
+- **Smaller fixes to terminal copy.** The notice shown when the browser refuses a copy requested
+  by a program names the Option key on macOS (Shift elsewhere), a copy requested by a program
+  keeps a leading byte order mark, and a program that asked for focus reports no longer receives
+  a spurious focus-out and focus-in pair when the page copies with the legacy command.
+- **A terminal pane no longer stops showing output after its connection drops.** When the PTY
+  host refused to resume the pane's input actor, because it still held the previous attachment
+  of a socket it had not seen close (for example after a network change), the pane kept its
+  last screen until the page was reloaded. A pane with no retained input and no unfinished
+  draft now opens one fresh actor by itself.
+- **A line entered as a terminal reconnects waits for the correct session.** Mesh keeps the text
+  until the terminal confirms its binding, then sends it once to that session.
+- **The native web server lists a wake nobody followed as unconfirmed.** `mesh-web` now reports
+  `wake_unconfirmed` on a session of `GET /api/sessions` whose Claude or Codex wake line was not
+  followed by a look at the inbox, as `server.py` does; the field was always absent, so the page
+  never showed the unconfirmed state.
+- **A pin switch in one tab no longer overrides a newer unpin in another tab.** A pin that was
+  staged to stay on this device is preserved when a concurrent removal fails.
+- **Pin scope changes follow the latest server state.** A stale pin response no longer settles a
+  switch, and a confirmed removal does not restore a staged shared pin.
+- **An unpinned shared session stays unpinned across tabs.** Delayed pins refreshes can no longer
+  restore it.
+- **The approval prompt for messages between agents opens again.** The native session listing always
+  reported an empty `agentMailConsent`, so a message from one session to another waited in the
+  Messages menu with no prompt. The listing now reads the pending requests from the mailbox.
+- **The account badge shows the alias label again.** The native session listing gave the alias id
+  (`work`) as `account_label`, so the row badge and the pane header ignored the declared label and
+  the per-backend label of a native profile. The listing now reads the declared aliases.
+- **Agent mail for sessions that are gone is pruned again.** The native session listing never
+  released the mail pruning and its mailbox knew no restore offers, so messages, wakes and
+  approval requests for ended sessions stayed in `agent-mail.json` for ever. Pruning is held at
+  start, released by the first durable listing round, and keeps the mail of sessions a restore
+  can still bring back.
+- **The Codex queue wake runs under the session's own account.** With `mesh-web` as the server,
+  `codex queue` gets the Codex home of the account the session was launched under: the default
+  home, or the folder the declared alias gives. A session whose alias is not declared, or whose
+  Codex runs under another folder, is not woken and its messages wait in the inbox. See
+  [Waking Codex with codex queue](docs/operations.md#waking-codex-with-codex-queue).
+- **`mesh-web` honours `MESH_MESH_HISTORY_CMD` and `MESH_HISTORY_CMD`.** The
+  conversation-name registry, the whiteboard store and the History database go to the helper these
+  variables name, as before. A failing registry or whiteboard helper fails the request; a
+  History database helper that fails or answers late leaves History on its fallback results. A Pi
+  session can switch account, and events keep being answered while another process holds the
+  agent-mail lock.
+- **A document behind a symbolic link loop is "not found".** The native web server answered
+  `/api/view` and the document page for such a path with an internal error (500); it now answers
+  404, as for a missing file, naming only the path that was asked for.
+- **A source install without `bin/mesh-event` reports agent state through the native program.**
+  The agents' state hook falls back to the `mesh-event` of the opam switch when the checkout has
+  none, and the installer warns when neither exists, naming the command that builds it.
+- **A signal during `mesh-web`'s stop no longer leaves the dictation worker running.** SIGINT now
+  stops `mesh-web` as SIGTERM does, and a further SIGTERM or SIGINT while it stops no longer ends
+  it early: the worker is stopped, killed after 3 s if it has not exited, and its private socket
+  directory removed.
+- **A confirmed session rename appears without waiting for the next listing.** The sidebar and pane
+  header update from the successful response. The folder dialog shares the confirmed label, and an
+  expired receipt redraws from inventory without changing focus.
+- **History polling no longer redraws an unchanged list.** This avoids rebuilding its visible rows
+  when the server reports no history or naming changes.
+- **Phone documents stay open during edge swipes.** On supported browsers, Mesh contains horizontal
+  gestures while a document is active, reducing accidental browser back navigation.
+- **The terminal account badge says why it cannot switch.** A click on the badge of a session
+  that is not eligible (started before native profiles were enabled, agent busy or in the
+  background, no conversation yet) now shows a one-line reason instead of doing nothing.
+- **The agent mailbox is backed up before a migration and a newer file is left untouched.** The
+  previous file is kept as `agent-mail.json.v<N>.bak`; a file written by a newer version is refused
+  with an error instead of being moved aside as corrupt.
+- **Launch options that turn off approvals are refused for OpenCode, Antigravity, Copilot, Gemini
+  and Vibe too.** Until now only Codex and Claude were checked. See
+  [Launch options](docs/operations.md).
+- **Terminal readers keep their place when returning from Projects.** Sessions now restore the
+  history row after terminal panes refit.
+- **The document panel refuses more coding agents' login files.** The Vibe, Copilot, Gemini
+  (MCP tokens) and OpenCode credential files are added to the protected list. See
+  [SECURITY.md](SECURITY.md).
+- **The account-profile contract no longer says Pi profiles are never offered.** The sentence that
+  called the Pi availability flag always false is removed: for an account ID it is true when an
+  enabled, non-managed Pi profile has that ID, the rule the other backends follow once such an
+  OpenCode or Pi profile exists. See
+  [Native account-profile contract](docs/backend-account-profiles.md).
+- **The front can answer the whiteboard writes and the document opens on its state hub.** `PUT
+  /api/board/@self`, `PUT /api/board/{name}`, the two whiteboard `revision/restore` routes, `POST
+  /api/demo-scene/@self/open-named`, `POST /api/open` and `POST /api/stat` are bound when the hub
+  runs the session listing, which then also serves the open queue. `POST /api/stat` no longer
+  fails for a session that has a board or demo command queued.
+- **mesh-web sweeps the Vibe hooks directories itself.** Every minute it deletes the
+  `mesh-vibe-hooks` entries that no session of the PTY host claims and that are older than five
+  minutes, as `server.py` does, and unlinks a link inside them without entering it. Unlike
+  `server.py`, it also refuses a hooks root that is a link or belongs to another user; that refusal
+  keeps cleanup inside the native web server.
+
 ## 0.2.0
 
 - **The sessions filter stays in sight while you type on a phone.** Tapping the filter opens the
