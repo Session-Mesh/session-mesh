@@ -232,6 +232,17 @@ while :; do wait; done
             `${agent}: tapping the down control does not focus terminal input`);
         };
         await checkReturn('Pi');
+        await tab.evaluate(() => new Promise<void>(done => active.term.write(
+          '\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l', done)));
+        await tab.waitForFunction(() => active.term.modes.mouseTrackingMode === 'none');
+        const endedMode = await tab.evaluate(() => ({
+          normal: active.term.buffer.active.type === 'normal',
+          atBottom: active.term.buffer.active.viewportY === active.term.buffer.active.baseY,
+          recoveryMarker: active.conn.fullscreenScrolledUp,
+        }));
+        assert.deepEqual(endedMode, {normal: true, atBottom: true, recoveryMarker: true});
+        assert.ok(!await button.evaluate(el => el.classList.contains('on')),
+          'the down control hides when the recovered fullscreen modes end at the local buffer bottom');
         for (const agent of ['opencode', 'copilot', 'agy']) {
           await tab.evaluate(agent => {
             const s = find(active.id);
