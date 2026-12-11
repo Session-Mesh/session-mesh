@@ -939,9 +939,13 @@ describe('pins of every History agent', {skip}, () => {
     const {page: second} = await board(specs);
     await first.locator('#list .item[data-id="shared"]').click({button: 'right'});
     await first.getByRole('menuitem', {name: 'Pin on all devices', exact: true}).click();
+    await first.evaluate(() => pinQueue);
+    await second.bringToFront();
     await second.waitForFunction(() => pinnedSessions().some(p => p.id === '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22'), undefined, {timeout: 10000});
     assert.match((await second.locator('.pinned-sessions .meta').first().innerText()).trim(), /All devices/);
     await second.getByRole('button', {name: 'Unpin shared', exact: true}).click();
+    await second.evaluate(() => pinQueue);
+    await first.bringToFront();
     await first.waitForFunction(() => !pinnedSessions().some(p => p.id === '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22'), undefined, {timeout: 10000});
 
     await first.locator('#list .item[data-id="device"]').click({button: 'right'});
@@ -956,6 +960,8 @@ describe('pins of every History agent', {skip}, () => {
     await second.context().setOffline(false);
     await second.locator('[data-pin-scope="device"]').waitFor({timeout: 10000});
     await first.locator('[data-pin-scope="device"]').click();
+    await first.evaluate(() => pinQueue);
+    await second.bringToFront();
     await second.locator('.pinned-sessions').waitFor({state: 'detached', timeout: 10000});
     assert.equal(await first.evaluate(() => pinnedSessions()[0]?.scope), 'device');
   });
