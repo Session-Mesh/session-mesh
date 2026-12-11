@@ -2482,8 +2482,9 @@ was launched under, the one the session list shows:
 The folder is compared with the one the Codex process holds its conversation file open in, once
 symbolic links are resolved (a `sessions` folder that is itself a link to elsewhere is refused). The
 account is read again from the session list and the declared aliases just before the attempt is
-recorded. The open rollout is also checked again for a completed turn at that point. An unreadable,
-incomplete or uncertain rollout tail leaves the notice pending without recording an attempt.
+recorded. The complete open rollout is also checked again for no unfinished turns at that point.
+An unreadable, incomplete, uncertain rollout, or one larger than 64 MiB, leaves the notice pending
+without recording an attempt.
 
 Known limits of this wake: one `codex queue` is run per notification (the notifications of one Codex
 turn are not grouped), and at most one per 5 seconds for the same conversation (a wake inside that window is

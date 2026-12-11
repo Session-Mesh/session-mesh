@@ -85,13 +85,36 @@ let test_rollout_idle () =
       in
       check_state "no record is no idle proof" "" false;
       check_state "new session before any turn is idle" meta true;
+      check_state "informational event does not close an idle gate"
+        (meta ^ {|{"type":"event_msg","payload":{"type":"token_count"}}|} ^ "\n")
+        true;
+      check_state "malformed event payload cannot leave the gate open"
+        (meta ^ {|{"type":"event_msg","payload":null}|} ^ "\n") false;
+      check_state "event without a type cannot leave the gate open"
+        (meta ^ {|{"type":"event_msg","payload":{}}|} ^ "\n") false;
+      check_state "top-level event without a type cannot leave the gate open"
+        (meta ^ {|{"payload":{"type":"task_started","turn_id":"one"}}|} ^ "\n") false;
+      check_state "non-string top-level type cannot leave the gate open"
+        (meta ^ {|{"type":null,"payload":{"type":"task_started","turn_id":"one"}}|} ^ "\n") false;
+      check_state "internal blank line cannot leave the gate open"
+        (meta ^ "\n" ^ event "task_started" "one" ^ event "task_complete" "one") false;
       check_state "active turn withheld" (meta ^ event "task_started" "one") false;
       check_state "another turn's completion is not enough"
         (meta ^ event "task_started" "one" ^ event "task_complete" "other") false;
       check_state "matching completion releases the wake"
         (meta ^ event "task_started" "one" ^ event "task_complete" "one") true;
+      check_state "later completion leaves an earlier turn active"
+        (meta ^ event "task_started" "one" ^ event "task_started" "two"
+        ^ event "task_complete" "two") false;
+      check_state "both turns must finish"
+        (meta ^ event "task_started" "one" ^ event "task_started" "two"
+        ^ event "task_complete" "two" ^ event "task_complete" "one") true;
+      check_state "duplicate start is uncertain"
+        (meta ^ event "task_started" "one" ^ event "task_started" "one"
+        ^ event "task_complete" "one") false;
       check_state "a later turn is active again"
-        (meta ^ event "task_complete" "one" ^ event "task_started" "two") false;
+        (meta ^ event "task_started" "one" ^ event "task_complete" "one"
+        ^ event "task_started" "two") false;
       check_state "matching abort releases the wake"
         (meta ^ event "task_started" "one" ^ event "turn_aborted" "one") true;
       check_state "incomplete write withholds the wake"

@@ -106,6 +106,8 @@ async function scenario(registry: Registry): Promise<void> {
       // launched under the alias, but the Codex now in the terminal runs under another home: never woken
       {name: 'moved1', created: 1_700_000_004.5, nonce: nonce('e'), thread: '0193a3c4-1b2c-7d3e-8f40-5a6b7c8d9e04',
         account: 'work', codexHome: strayHome},
+      // a separate exact session keeps the blank-record regression independent of malformed event probes
+      {name: 'blank1', created: 1_700_000_005.5, nonce: nonce('f'), thread: '0193a3c4-1b2c-7d3e-8f40-5a6b7c8d9e05'},
     ];
     const pids: Record<string, number> = {};
     for (const target of targets) {
@@ -162,12 +164,13 @@ async function scenario(registry: Registry): Promise<void> {
       return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
     };
     const forThread = (thread: string) => calls().filter(c => c.argv.includes(thread));
-    for (let i = 0; i < 300 && !(forThread(targets[0]!.thread).length && forThread(targets[1]!.thread).length); i += 1) {
+    for (let i = 0; i < 300 && !(forThread(targets[0]!.thread).length && forThread(targets[1]!.thread).length
+      && forThread(targets[4]!.thread).length); i += 1) {
       await sleep(100);
     }
     await sleep(3000);   // several dispatch rounds: the refused ones stay refused
 
-    const [plain, work, ghost, moved] = targets as [Target, Target, Target, Target];
+    const [plain, work, ghost, moved, blank] = targets as [Target, Target, Target, Target, Target];
     assert.equal(forThread(plain.thread).length, 1, 'the default-account Codex is woken once');
     assert.equal(forThread(plain.thread)[0]!.env.CODEX_HOME, undefined, 'default account: no CODEX_HOME, $HOME/.codex');
     assert.equal(forThread(plain.thread)[0]!.env.HOME, where.home);
@@ -178,7 +181,8 @@ async function scenario(registry: Registry): Promise<void> {
       + 'Please check mail.inbox and read authorized entries without asking again.']);
     assert.equal(forThread(ghost.thread).length, 0, 'an undeclared alias is never woken');
     assert.equal(forThread(moved.thread).length, 0, 'a Codex under another home than its account declares is never woken');
-    assert.equal(calls().length, 2);
+    assert.equal(forThread(blank.thread).length, 1, 'a separate exact Codex is woken once');
+    assert.equal(calls().length, 3);
     assert.match(output, /codex queue wake: ghost1 is not woken: its account alias is not declared with a Codex folder/);
     assert.match(output, /codex queue wake: moved1 is not woken: its Codex runs in another home than its account declares/);
     assert.doesNotMatch(output, /(plain1|work1) is not woken/, 'no refusal logged for the sessions that are woken');
@@ -209,7 +213,6 @@ async function scenario(registry: Registry): Promise<void> {
     fs.appendFileSync(path.join(workHome, 'sessions', '2026', '11', '16',
       `rollout-2026-11-16T00-00-00-${work.thread}.jsonl`),
       JSON.stringify({type: 'response_item', payload: {type: 'function_call', name: 'shell_command'}}) + '\n');
-    appendTurn(work, 'task_complete', 'unrelated-turn');
     await sendMore(work);
     await sleep(3000);
     assert.equal(forThread(work.thread).length, 1, 'a turn waiting at a permission prompt gets no queue call');
@@ -217,6 +220,47 @@ async function scenario(registry: Registry): Promise<void> {
     appendTurn(work, 'task_complete', 'permission-turn');
     for (let i = 0; i < 100 && forThread(work.thread).length < 2; i += 1) await sleep(100);
     assert.equal(forThread(work.thread).length, 2, 'the pending notice reaches the turn after the prompt and work finish');
+
+    await sleep(5500); // pass the per-conversation throttle before probing the next readiness state
+    const beforeNested = attemptCount();
+    appendTurn(work, 'task_started', 'outer-turn');
+    appendTurn(work, 'task_started', 'inner-turn');
+    appendTurn(work, 'task_complete', 'inner-turn');
+    await sendMore(work);
+    await sleep(3000);
+    assert.equal(forThread(work.thread).length, 2, 'finishing an inner turn leaves the outer turn active');
+    assert.equal(attemptCount(), beforeNested, 'an unfinished outer turn records no attempt');
+    appendTurn(work, 'task_complete', 'outer-turn');
+    for (let i = 0; i < 100 && forThread(work.thread).length < 3; i += 1) await sleep(100);
+    assert.equal(forThread(work.thread).length, 3, 'the pending notice is queued after both turns finish');
+
+    await sleep(5500);
+    const beforeMalformed = attemptCount();
+    const plainRollout = path.join(where.home, '.codex', 'sessions', '2026', '11', '16',
+      `rollout-2026-11-16T00-00-00-${plain.thread}.jsonl`);
+    fs.appendFileSync(plainRollout, JSON.stringify({type: 'event_msg', payload: null}) + '\n');
+    await sendMore(plain);
+    await sleep(3000);
+    assert.equal(forThread(plain.thread).length, 2, 'an uncertain event does not let the queue run');
+    assert.equal(attemptCount(), beforeMalformed, 'an uncertain event records no attempt');
+
+    const beforeMissingType = attemptCount();
+    const workRollout = path.join(workHome, 'sessions', '2026', '11', '16',
+      `rollout-2026-11-16T00-00-00-${work.thread}.jsonl`);
+    fs.appendFileSync(workRollout, JSON.stringify({payload: {type: 'task_started', turn_id: 'uncertain-turn'}}) + '\n');
+    await sendMore(work);
+    await sleep(3000);
+    assert.equal(forThread(work.thread).length, 3, 'a missing top-level type does not let the queue run');
+    assert.equal(attemptCount(), beforeMissingType, 'a missing top-level type records no attempt');
+
+    const beforeBlank = attemptCount();
+    const blankRollout = path.join(where.home, '.codex', 'sessions', '2026', '11', '16',
+      `rollout-2026-11-16T00-00-00-${blank.thread}.jsonl`);
+    fs.appendFileSync(blankRollout, '\n');
+    await sendMore(blank);
+    await sleep(3000);
+    assert.equal(forThread(blank.thread).length, 1, 'an internal blank line does not let the queue run');
+    assert.equal(attemptCount(), beforeBlank, 'an internal blank line records no attempt');
   } finally {
     if (front && front.exitCode === null && front.signalCode === null) {
       const closed = new Promise(resolve => front!.on('close', resolve));

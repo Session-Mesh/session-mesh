@@ -149,11 +149,12 @@ let newest_top_level paths =
   |> Option.map (fun (_, id, path) -> (id, path))
 
 (* A queue call can interrupt a turn, including one stopped at a permission
-   prompt. Read only the bounded tail of the exact open rollout. The initial
-   session record or a finished turn establishes idle; an unreadable or partial
-   tail, an unmatched completion, and a started task all withhold the wake. *)
+   prompt. Read the complete exact open rollout within a size bound. A tail
+   alone cannot prove idle: an earlier started task might still be open when
+   a later task finishes. An unreadable, incomplete, oversized, or uncertain
+   rollout withholds the wake. *)
 let rollout_idle path =
-  let max_tail = 1024 * 1024 in
+  let max_rollout = 64 * 1024 * 1024 in
   let event line =
     match Yojson.Safe.from_string line with
     | `Assoc fields -> (
@@ -165,41 +166,49 @@ let rollout_idle path =
             | Some (`String "task_complete"), Some (`String id) -> Some (`Complete id)
             | Some (`String "turn_aborted"), Some (`String id) -> Some (`Complete id)
             | Some (`String ("task_started" | "task_complete" | "turn_aborted")), _ -> Some `Unknown
-            | _ -> None)
-        | _ -> None)
+            | Some (`String _), _ -> None
+            | _ -> Some `Unknown)
+        | Some (`String "event_msg"), _ -> Some `Unknown
+        | Some (`String _), _ -> None
+        | _ -> Some `Unknown)
     | _ -> Some `Unknown
   in
   try
     In_channel.with_open_bin path (fun channel ->
         let length = in_channel_length channel in
-        let start = max 0 (length - max_tail) in
-        seek_in channel start;
-        let tail = really_input_string channel (length - start) in
-        if tail = "" || tail.[String.length tail - 1] <> '\n' then false
+        if length = 0 || length > max_rollout then false
         else
-          let lines = String.split_on_char '\n' tail in
-          let lines =
-            if start = 0 then lines
-            else match lines with _partial :: rest -> rest | [] -> []
-          in
-          let state =
-            List.fold_left
-              (fun state line ->
-                if line = "" then state
-                else
-                  match event line with
-                  | Some `Session -> (match state with `No_event -> `Idle | _ -> state)
-                  | Some (`Started id) -> `Busy id
-                  | Some (`Complete id) -> (
-                      match state with
-                      | `Busy current when current <> id -> state
-                      | `Invalid -> `Invalid
-                      | `Busy _ | `Idle | `No_event -> `Idle)
-                  | Some `Unknown -> `Invalid
-                  | None -> state)
-              `No_event lines
-          in
-          state = `Idle)
+          let contents = really_input_string channel length in
+          if contents.[length - 1] <> '\n' then false
+          else
+            let lines = String.split_on_char '\n' contents in
+            let last = List.length lines - 1 in
+            let _, state =
+              List.fold_left
+                (fun (index, state) line ->
+                  let state =
+                    if line = "" then if index = last then state else `Invalid
+                    else
+                      match event line with
+                      | Some `Session -> (match state with `No_event -> `Idle | _ -> state)
+                      | Some (`Started id) -> (
+                          match state with
+                          | `Idle -> `Busy [ id ]
+                          | `Busy ids when not (List.mem id ids) -> `Busy (id :: ids)
+                          | `Busy _ | `No_event | `Invalid -> `Invalid)
+                      | Some (`Complete id) -> (
+                          match state with
+                          | `Busy ids when List.mem id ids ->
+                              let remaining = List.filter (fun open_id -> open_id <> id) ids in
+                              if remaining = [] then `Idle else `Busy remaining
+                          | `Busy _ | `Invalid | `Idle | `No_event -> `Invalid)
+                      | Some `Unknown -> `Invalid
+                      | None -> state
+                  in
+                  (index + 1, state))
+                (0, `No_event) lines
+            in
+            state = `Idle)
   with Sys_error _ | End_of_file | Yojson.Json_error _ -> false
 
 let table () =
