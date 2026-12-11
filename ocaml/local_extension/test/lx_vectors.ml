@@ -40,13 +40,26 @@ let failure r code message = server (P.encode_error r code message)
 let note from action =
   `Assoc [ ("from", `String from); ("action", `String action) ]
 
-let hello ?(credential = Some credential) n =
+let hello ?(credential = Some credential) ?features ?enabled n =
   [
     client ~req:(`Int n)
-      (P.Hello { versions = [ 1 ]; client = "example-viewer"; credential });
+      (P.Hello
+         { versions = [ 1 ]; client = "example-viewer"; credential; features });
     reply (req n)
-      (P.Hello_ok { version = 1; paired = Option.is_some credential });
+      (P.Hello_ok
+         { version = 1; paired = Option.is_some credential; features = enabled });
   ]
+
+(* A hello that enables output.admitted; the server ignores a name it does
+   not know. *)
+let hello_admitted n =
+  hello
+    ~features:[ P.feature_output_admitted; "example.unknown" ]
+    ~enabled:[ P.feature_output_admitted ]
+    n
+
+let admitted n session replay =
+  event (req n) (P.Output_admitted { session; replay })
 
 let row ?(rights = [ P.List; P.Output ]) session =
   { P.session; agent = Some "claude"; rights }
@@ -245,6 +258,7 @@ let vectors =
                versions = [ 2; 3 ];
                client = "example-viewer";
                credential = None;
+               features = None;
              });
         failure (req 2) P.Unsupported_version "this host speaks version 1";
       ];
@@ -279,6 +293,72 @@ let vectors =
           reply (req 2) (P.Sessions []);
           open_ 3 alpha_again P.Snapshot;
           failure (req 3) P.Not_found no_session;
+        ]);
+    vector "admitted-silent"
+      "With output.admitted enabled in hello, an admitted stream says so before \
+       any data, even while its terminal writes nothing; a cancel then ends it."
+      ~generated:[ "credential"; "session.created" ]
+      ((note "host" "live sessions: alpha; grants: alpha list+output"
+       :: hello_admitted 1)
+      @ [
+          open_ 2 alpha P.No_replay;
+          admitted 2 alpha false;
+          client ~req:(`Int 3) (P.Cancel { target = `Int 2 });
+          reply (req 2) (P.Output_end P.Cancelled);
+          reply (req 3) P.Cancel_ok;
+        ]);
+    vector "admitted-refused"
+      "A refused output.open keeps its error frame and is never admitted: a \
+       snapshot without replay, an absent session; live output is admitted \
+       without the history."
+      ~generated:[ "credential"; "session.created"; "output.data.data" ]
+      ((note "host" "live sessions: alpha; grants: alpha list+output"
+       :: hello_admitted 1)
+      @ [
+          open_ 2 alpha P.Snapshot;
+          failure (req 2) P.Forbidden "replay is not granted for this session";
+          open_ 3 absent P.No_replay;
+          failure (req 3) P.Not_found no_session;
+          open_ 4 alpha P.No_replay;
+          admitted 4 alpha false;
+          data 4 0 false "ready\r\n";
+          client ~req:(`Int 5) (P.Cancel { target = `Int 4 });
+          reply (req 4) (P.Output_end P.Cancelled);
+          reply (req 5) P.Cancel_ok;
+        ]);
+    vector "admitted-replay"
+      "With the replay right, the admission says the history was granted; the \
+       history follows it, then live output."
+      ~generated:[ "credential"; "session.created"; "output.data.data" ]
+      ((note "host" "live sessions: alpha; grants: alpha list+output+replay"
+       :: hello_admitted 1)
+      @ [
+          open_ 2 alpha P.Snapshot;
+          admitted 2 alpha true;
+          data 2 0 true "$ make\r\n";
+          data 2 1 false "ok\r\n";
+          client ~req:(`Int 3) (P.Cancel { target = `Int 2 });
+          reply (req 2) (P.Output_end P.Cancelled);
+          reply (req 3) P.Cancel_ok;
+        ]);
+    vector "admitted-cancel-first"
+      "A cancel that comes while the PTY host has not answered ends the request \
+       with cancelled and no output.admitted; a later open is admitted."
+      ~generated:[ "credential"; "session.created" ]
+      ((note "host" "live sessions: alpha; grants: alpha list+output"
+       :: hello_admitted 1)
+      @ [
+          note "host" "the PTY host stops answering";
+          open_ 2 alpha P.No_replay;
+          client ~req:(`Int 3) (P.Cancel { target = `Int 2 });
+          note "host" "the PTY host answers again";
+          reply (req 2) (P.Output_end P.Cancelled);
+          reply (req 3) P.Cancel_ok;
+          open_ 4 alpha P.No_replay;
+          admitted 4 alpha false;
+          client ~req:(`Int 5) (P.Cancel { target = `Int 4 });
+          reply (req 4) (P.Output_end P.Cancelled);
+          reply (req 5) P.Cancel_ok;
         ]);
   ]
 

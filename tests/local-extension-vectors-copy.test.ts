@@ -28,7 +28,7 @@ test('the vectors copy is docs/local-extension/vectors-v1.jsonl, byte for byte',
 
 test('every vector line is one JSON object with an id and steps', () => {
   const lines = fs.readFileSync(PUBLISHED, 'utf8').split('\n').filter(line => line !== '');
-  assert.equal(lines.length, 12);
+  assert.equal(lines.length, 16);
   for (const line of lines) {
     const vector = JSON.parse(line);
     assert.equal(typeof vector.id, 'string');

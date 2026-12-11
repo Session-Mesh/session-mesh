@@ -17,6 +17,8 @@
 // - `output.data.data`: terminal bytes. A live data frame is obtained by having the session print a
 //   line; a replay data frame stands for the whole history, any number of frames. Data frames are
 //   checked for `req`, `replay` and a `seq` without gaps.
+// On a connection whose hello reply enabled `output.admitted`, every data frame of a stream must follow its
+// `output.admitted` frame.
 // Every other value, error messages and `expires_in` included, must be equal. A step outside the
 // protocol that this client does not know fails the example: none is passed over.
 //
@@ -64,6 +66,10 @@ export interface Driver {
   overflow(name: string): Promise<void>;
   /** Check that no session received input or a size change. */
   untouched(): Promise<void>;
+  /** The PTY host stops answering (an output.open then waits for it), until `release`. */
+  hold(): Promise<void>;
+  /** The PTY host answers again. */
+  release(): Promise<void>;
   /** The longest a pairing request waits, in seconds. */
   readonly pairingSeconds: number;
 }
@@ -168,6 +174,8 @@ export async function play(vector: Vector, driver: Driver, frameMs = 15_000): Pr
   const seen = new Map<number, number>();        // req -> data frames received
   let replaying: number | undefined;             // a stream whose history is still arriving
   let overflowed = false;                         // data frames sent before a slow_consumer are passed over
+  let announcing = false;                         // the hello reply enabled output.admitted
+  const admitted = new Set<number>();            // req of an output.open whose output.admitted arrived
   let line = 0;
   const where = (step: number): string => `${vector.id}, step ${step + 1}`;
 
@@ -186,6 +194,7 @@ export async function play(vector: Vector, driver: Driver, frameMs = 15_000): Pr
   };
   const count = (frame: Frame, step: number, replay?: boolean): void => {
     assert.equal(frame.event, 'output.data', `${where(step)}: ${JSON.stringify(frame)}`);
+    if (announcing) assert.ok(admitted.has(frame.req!), `${where(step)}: a data frame before output.admitted`);
     if (replay !== undefined) assert.equal(frame.replay, replay, `${where(step)}: replay flag`);
     assert.equal(frame.seq, seen.get(frame.req!) ?? 0, `${where(step)}: seq`);
     const data = Buffer.from(String(frame.data), 'base64');
@@ -238,6 +247,8 @@ export async function play(vector: Vector, driver: Driver, frameMs = 15_000): Pr
         if (exits) driver.exit(exits[1]!);
         else if (step.action === `${driver.pairingSeconds} s pass without an answer`) wait = (driver.pairingSeconds + 15) * 1000;
         else if (step.action === 'assert: the PTY host received no input and no resize') await driver.untouched();
+        else if (step.action === 'the PTY host stops answering') await driver.hold();
+        else if (step.action === 'the PTY host answers again') await driver.release();
         else assert.fail(`${where(at)}: unknown host step "${step.action}"`);
         continue;
       }
@@ -292,6 +303,8 @@ export async function play(vector: Vector, driver: Driver, frameMs = 15_000): Pr
         expected.credential = credential;
       }
       assert.deepEqual(frame, expected, where(at));
+      if (expected.ok === true && Array.isArray(expected.features)) announcing = expected.features.includes('output.admitted');
+      if (expected.event === 'output.admitted') admitted.add(expected.req!);
     }
   } finally {
     client.close();

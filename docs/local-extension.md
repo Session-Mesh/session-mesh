@@ -73,16 +73,28 @@ write it, is accepted; `9007199254740993.0` or `9.007199254740993e15`, which a d
 
 | `op` | Fields | Answer |
 |---|---|---|
-| `hello` | `versions` (list of 1 to 16 integers), `client` (label, 1 to 64 printable bytes), `credential` (optional: `{client_id, secret}`) | `{version, paired}`. Must be the first request, within 5 s. |
+| `hello` | `versions` (list of 1 to 16 integers), `client` (label, 1 to 64 printable bytes), `credential` (optional: `{client_id, secret}`), `features` (optional: list of at most 16 labels, see [Features](#features)) | `{version, paired}`, and `features` when the request named some. Must be the first request, within 5 s. |
 | `ping` | none | `{}` |
 | `pair.request` | `label` (1 to 64 printable bytes) | event `pair.pending {code, expires_in}`, then `{credential}` once the operator approves |
 | `sessions.list` | none | `{sessions: [{name, created, agent, rights}]}`, at most 256 rows |
-| `output.open` | `session: {name, created}`, `replay`: `"snapshot"` or `"none"` | events `output.data {seq, replay, data}`, then `{reason: "ended" \| "cancelled"}` or an error |
+| `output.open` | `session: {name, created}`, `replay`: `"snapshot"` or `"none"` | with the `output.admitted` feature, event `output.admitted {session, replay}` once admitted; events `output.data {seq, replay, data}`, then `{reason: "ended" \| "cancelled"}` or an error |
 | `cancel` | `target`: the `req` of a stream | `{}`, after the stream's final frame |
 
 A row of `sessions.list` holds the incarnation (`name` and `created`), the agent kind (`agent`, or
 `null`) and the client's rights. It holds nothing else of the session: no title, working directory,
 command line, process id or last message.
+
+### Features
+
+A client turns on an addition to version 1 by naming it in the `features` of its `hello`. The server
+answers with the names it knows among them, in a `features` list of its reply, and ignores the
+others; a `hello` without `features` gets a reply without it, so a client written before the field
+existed reads the same frames as before. The one feature is `output.admitted` (see
+[Output streams](#output-streams)).
+
+A server older than the field refuses a `hello` that names `features` with `bad_request`; the
+connection then still waits for its `hello`, and the client can send it again without `features`,
+before the 5 s bound, and do without the additions.
 
 ### Pairing
 
@@ -123,6 +135,25 @@ the program shows.
   live output follows with `"replay": false`. Nothing is dropped or truncated: a stream either
   delivers every byte in order or ends with an error;
 - the stream ends with one final frame, as in the table below.
+
+Without more, a client cannot tell a stream that was admitted from one still waiting for the PTY
+host while the terminal writes nothing, and must not read an authorization into that silence. A
+client that enabled the `output.admitted` feature receives, once the stream is admitted, one event
+before any `output.data`:
+
+```json
+{"v": 1, "req": 2, "event": "output.admitted", "session": {"name": "alpha", "created": 1764950400.25}, "replay": true}
+```
+
+`session` is the incarnation the stream reads, and `replay` says whether the history was granted
+(`"replay": "snapshot"` with the `replay` right): `true` even when the host retains no history and
+no replay data frame follows. A refused `output.open` ends with its error frame and is never
+followed by `output.admitted`. A `cancel` or a revocation that comes before the admission ends the
+request with its final frame and no `output.admitted`; a stop of the web server then sends no
+`output.admitted` either, and may close the connection without the request's final frame. The
+event is written under the same check as a data frame, so a request whose end was decided first
+never gets it. After
+`output.admitted`, the stream goes on and ends as below.
 
 | Final frame | When | Output still waiting |
 |---|---|---|
@@ -321,7 +352,7 @@ it writes, or the end of its stream, closes it, and nothing it writes reaches th
 
 ## Conformance examples
 
-[local-extension/vectors-v1.jsonl](local-extension/vectors-v1.jsonl) holds twelve examples, one per
+[local-extension/vectors-v1.jsonl](local-extension/vectors-v1.jsonl) holds sixteen examples, one per
 line. Each is `{id, title, generated, steps}`; a step is either a frame
 (`{"from": "client" | "server", "frame": {...}}`) or an event outside the protocol
 (`{"from": "host" | "operator" | "client", "action": "..."}`), such as a revocation in the page.
@@ -331,8 +362,10 @@ credential, the pairing code, `created` times and the terminal bytes. The exampl
 only granted incarnations, `not_found` and `forbidden`, a snapshot refused without `replay`,
 refused input, malformed fields, stream ordering and cancellation, revocation during a stream, a
 slow consumer, the end of a session, a
-version mismatch, pairing (approved, refused and expired), and a restart after which a new
-incarnation of a granted name is not listed.
+version mismatch, pairing (approved, refused and expired), a restart after which a new
+incarnation of a granted name is not listed, and, with the `output.admitted` feature, the admission
+of a stream whose terminal writes nothing, refusals without it, the history granted, and a cancel
+that comes while the PTY host does not answer.
 
 ### Checking a listener against the examples
 
@@ -342,12 +375,15 @@ as written in the file (a number such as `9007199254740993` keeps its digits), c
 frame the server sends with the example's, and hands the steps outside the protocol (sessions to
 start, the operator's answers, a session's exit, a restart) to a driver. Values listed in
 `generated` are checked for their form, not their content; everything else, error messages
-included, must be equal. A step it does not know fails the example.
+included, must be equal. On a connection whose `hello` reply enabled `output.admitted`, a data frame
+of a stream that comes before its `output.admitted` fails the example. A step it does not know
+fails the example.
 
 `tests/local-extension-conformance.test.ts` is the driver for `mesh-web` in front of the native
 PTY host: each example runs in its own temporary home and runtime directory, on a free port, and
 the sessions record any input or size change they receive, so the "no input, no resize" step is
-observed. The pairing example waits out the real 120 s expiry. To run it from a checkout, after
+observed. The pairing example waits out the real 120 s expiry; the PTY host is held with `SIGSTOP`
+(and continued with `SIGCONT`) where an example says it stops answering. To run it from a checkout, after
 building the OCaml programs (`scripts/bootstrap.sh`):
 
 ```sh

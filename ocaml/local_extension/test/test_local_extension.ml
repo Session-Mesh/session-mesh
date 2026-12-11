@@ -52,8 +52,11 @@ let check_vector json =
   in
   let ops = Hashtbl.create 8
   and seqs = Hashtbl.create 8
-  and ended = Hashtbl.create 8 in
+  and ended = Hashtbl.create 8
+  and admitted = Hashtbl.create 8 in
   let expected_error = ref None in
+  (* the hello reply enabled output.admitted: every data frame follows it *)
+  let announced = ref false in
   let steps = Yojson.Safe.Util.to_list (member "steps" json) in
   List.iter
     (fun step ->
@@ -111,7 +114,18 @@ let check_vector json =
                   if line again <> text then
                     fail "frame %s re-encodes as %s" text (line again);
                   match decoded with
+                  | P.Reply (P.Hello_ok { features = Some f; _ }) ->
+                      announced := List.mem P.feature_output_admitted f;
+                      Hashtbl.replace ended key ()
+                  | P.Event (P.Output_admitted _) ->
+                      if not !announced then
+                        fail "output.admitted on a connection without it";
+                      if Hashtbl.mem admitted key || Hashtbl.mem seqs key then
+                        fail "output.admitted after the stream began";
+                      Hashtbl.replace admitted key ()
                   | P.Event (P.Output_data { seq; replay; _ }) ->
+                      if !announced && not (Hashtbl.mem admitted key) then
+                        fail "data before output.admitted";
                       let next, live =
                         Option.value ~default:(0, false)
                           (Hashtbl.find_opt seqs key)
@@ -135,14 +149,14 @@ let every_vector_round_trips () =
   let lines =
     List.filter (( <> ) "") (String.split_on_char '\n' (read_file fixture))
   in
-  Alcotest.(check int) "twelve conformance examples" 12 (List.length lines);
+  Alcotest.(check int) "sixteen conformance examples" 16 (List.length lines);
   let ids =
     List.map
       (fun l -> Yojson.Safe.Util.to_string (member "id" (to_safe l)))
       lines
   in
   Alcotest.(check int)
-    "unique ids" 12
+    "unique ids" 16
     (List.length (List.sort_uniq compare ids));
   List.iter (fun l -> check_vector (to_safe l)) lines
 
@@ -190,6 +204,28 @@ let closed_requests () =
   Alcotest.(check bool)
     "no versions" true
     (is_error bad {|{"op":"hello","versions":[],"client":"x"}|});
+  Alcotest.(check bool)
+    "features is a list" true
+    (is_error bad {|{"op":"hello","versions":[1],"client":"x","features":"output.admitted"}|});
+  Alcotest.(check bool)
+    "features are printable names" true
+    (is_error bad {|{"op":"hello","versions":[1],"client":"x","features":[""]}|});
+  Alcotest.(check bool)
+    "at most 16 features" true
+    (is_error bad
+       (Printf.sprintf {|{"op":"hello","versions":[1],"client":"x","features":[%s]}|}
+          (String.concat "," (List.init 17 (Printf.sprintf {|"f%d"|})))));
+  Alcotest.(check bool)
+    "an unknown feature name is read" true
+    (decode {|{"op":"hello","versions":[1],"client":"x","features":["output.admitted","later"]}|}
+    = Ok
+        (P.Hello
+           {
+             versions = [ 1 ];
+             client = "x";
+             credential = None;
+             features = Some [ "output.admitted"; "later" ];
+           }));
   Alcotest.(check bool)
     "control character in a label" true
     (is_error bad "{\"op\":\"pair.request\",\"label\":\"a\\u001bb\"}");
@@ -441,6 +477,32 @@ let frames_are_closed () =
     "row without list" true
     (refused "sessions.list"
        {|{"v":1,"ok":true,"sessions":[{"name":"a","created":1.5,"agent":null,"rights":["output"]}]}|});
+  let admitted = {|{"v":1,"event":"output.admitted","session":{"name":"a","created":1.5},"replay":true}|} in
+  Alcotest.(check bool)
+    "output.admitted decodes" true
+    (P.decode_frame ~op:"output.open" (frame admitted)
+    = Ok (P.Event (P.Output_admitted { session = { P.name = "a"; created = 1.5 }; replay = true })));
+  Alcotest.(check bool) "output.admitted answers output.open only" true (refused "sessions.list" admitted);
+  Alcotest.(check bool)
+    "output.admitted: replay is a boolean" true
+    (refused "output.open"
+       {|{"v":1,"event":"output.admitted","session":{"name":"a","created":1.5},"replay":"snapshot"}|});
+  Alcotest.(check bool)
+    "output.admitted: no other field" true
+    (refused "output.open"
+       {|{"v":1,"event":"output.admitted","session":{"name":"a","created":1.5},"replay":false,"seq":0}|});
+  Alcotest.(check bool)
+    "a hello reply without features" true
+    (P.decode_frame ~op:"hello" (frame {|{"v":1,"ok":true,"version":1,"paired":true}|})
+    = Ok (P.Reply (P.Hello_ok { version = 1; paired = true; features = None })));
+  Alcotest.(check bool)
+    "a hello reply with features" true
+    (P.decode_frame ~op:"hello"
+       (frame {|{"v":1,"ok":true,"version":1,"paired":false,"features":[]}|})
+    = Ok (P.Reply (P.Hello_ok { version = 1; paired = false; features = Some [] })));
+  Alcotest.(check bool)
+    "a hello reply: features are names" true
+    (refused "hello" {|{"v":1,"ok":true,"version":1,"paired":false,"features":[1]}|});
   List.iter
     (fun code ->
       Alcotest.(check bool)

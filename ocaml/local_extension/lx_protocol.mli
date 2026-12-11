@@ -117,11 +117,22 @@ type replay =
 type credential = { client_id : string; secret : string }
 (** What pairing returns once, and what [hello] presents afterwards. *)
 
+val feature_output_admitted : string
+(** ["output.admitted"]: the feature a client names in [hello] to receive an
+    [output.admitted] event when its [output.open] is admitted. *)
+
+val features : string list
+(** The features this side knows: [[feature_output_admitted]]. *)
+
 type request =
   | Hello of {
       versions : int list;
       client : string;
       credential : credential option;
+      features : string list option;
+          (** At most 16 names, each a label of 1 to 64 printable bytes; a
+              name the server does not know is ignored. [None]: the field
+              is absent, as for a client written before it existed. *)
     }
   | Ping
   | Pair_request of { label : string }
@@ -205,9 +216,21 @@ type event =
   | Output_data of { seq : int; replay : bool; data : string }
       (** ["output.data"]: [data] holds raw terminal bytes (base64 on the wire).
           [seq] starts at 0 and has no gap; replay chunks come first. *)
+  | Output_admitted of { session : session; replay : bool }
+      (** ["output.admitted"], on a connection whose [hello] enabled
+          {!feature_output_admitted}: the [output.open] was admitted for this
+          incarnation, with its snapshot ([replay = true]) or without. Sent
+          once, before any [output.data]; never after a refusal, nor when a
+          cancel, a revocation or a stop ended the request first. *)
 
 type reply =
-  | Hello_ok of { version : int; paired : bool }
+  | Hello_ok of {
+      version : int;
+      paired : bool;
+      features : string list option;
+          (** The features of the request the server enables, present only
+              when the request named [features]. *)
+    }
   | Pong
   | Paired of credential
   | Sessions of row list
