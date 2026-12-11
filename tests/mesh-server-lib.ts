@@ -89,7 +89,7 @@ export async function listenerReady(child: Pick<ChildProcess, 'pid' | 'exitCode'
 
 /** A fresh home and the environment that confines the server to it. */
 export async function scratchHome(prefix: string, extraEnv: NodeJS.ProcessEnv = {}): Promise<Scratch> {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   const home = path.join(scratch, 'home');
   const confDir = path.join(home, '.config', 'session-mesh');
   const runtime = path.join(home, 'run');

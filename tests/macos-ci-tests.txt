@@ -181,6 +181,7 @@ tests/release-workflow-scripts.test.ts
 tests/release-workflow.test.ts
 tests/restore-organisation-race.test.ts
 tests/restore-page-shell.test.ts
+tests/scratch-home-canonical.test.ts
 tests/server-messages-drift.test.ts
 tests/server-robustness.test.ts
 tests/session-account-switch.test.ts
