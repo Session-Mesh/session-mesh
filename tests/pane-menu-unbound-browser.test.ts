@@ -70,3 +70,47 @@ test('an unbound pane menu opens, runs nothing, and binds on the next refresh', 
     await browser.close();
   }
 });
+
+test('a pane menu remains clickable above the terminal body when the header is dimmed', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(process.env.MESH_CHROMIUM ?? '', ['--no-sandbox', '--mute-audio']));
+  try {
+    for (const width of [800, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 600}, isMobile: width === 390, hasTouch: width === 390});
+      await page.setContent('<div class="pane" style="height: 400px"><div class="pane-head"><div class="p-actions"><button data-act="more">More</button><div class="p-menu" role="menu" hidden></div></div></div><div class="pane-body"><div style="height: 100%"></div></div></div>');
+      await page.addStyleTag({path: path.join(ROOT, 'static/style.css')});
+      await page.addScriptTag({path: path.join(ROOT, 'static/pane-actions.js')});
+      await page.evaluate(() => {
+        const target = {};
+        (window as unknown as {menuRuns: string[]; MeshPaneActions: {createMenu: Function}}).menuRuns = [];
+        (window as unknown as {MeshPaneActions: {createMenu: Function}}).MeshPaneActions.createMenu(document.querySelector('.pane'), {
+          activate: () => {}, canFocus: () => true, fallbackFocus: () => {}, reportError: () => {}, hold: () => {},
+          actions: () => [{id: 'compose', label: 'Write in the terminal…', messageKey: 'action.compose', danger: false}],
+          capture: () => target, valid: (candidate: object) => candidate === target, release: () => {},
+          run: (action: string) => { (window as unknown as {menuRuns: string[]}).menuRuns.push(action); },
+        });
+      });
+      await page.locator('[data-act="more"]').click();
+      assert.equal(await page.locator('.pane').evaluate(element => element.classList.contains('pane-menu-open')), true);
+      await page.getByRole('menuitem', {name: 'Write in the terminal…'}).click({timeout: 2000});
+      assert.deepEqual(await page.evaluate(() => (window as unknown as {menuRuns: string[]}).menuRuns), ['compose']);
+      assert.equal(await page.locator('.pane').evaluate(element => element.classList.contains('pane-menu-open')), false);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
+test('closed menus do not lift split-pane headers over neighboring bodies', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(process.env.MESH_CHROMIUM ?? '', ['--no-sandbox', '--mute-audio']));
+  try {
+    const page = await browser.newPage({viewport: {width: 800, height: 600}});
+    await page.setContent('<div id="panes" style="height: 400px"><div class="workspace-body"><div class="pane"><div class="pane-head" style="height: 180px">Tall header</div><div class="pane-body"></div></div><div class="pane"><div class="pane-head">Short header</div><div class="pane-body"><button id="neighbor">Neighbor control</button></div></div></div></div>');
+    await page.addStyleTag({path: path.join(ROOT, 'static/style.css')});
+    const heads = await page.locator('.pane-head').evaluateAll(elements => elements.map(element => getComputedStyle(element).zIndex));
+    assert.deepEqual(heads, ['auto', 'auto']);
+    await page.locator('#neighbor').click();
+  } finally {
+    await browser.close();
+  }
+});
