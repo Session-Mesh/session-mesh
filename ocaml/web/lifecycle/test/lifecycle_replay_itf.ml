@@ -105,7 +105,9 @@ let ptyhost () =
    side puts its home and the PTY host's socket: keep it short enough for a
    Unix socket path (108 bytes), whatever directory dune gives (its own
    TMPDIR already takes a third of that). *)
-let short_temp_dir () = Filename.set_temp_dir_name "/tmp"
+let short_temp_dir () =
+  Unix.putenv "TMPDIR" "/tmp";
+  Filename.set_temp_dir_name "/tmp"
 
 let test_front_replay () =
   ptyhost ();
