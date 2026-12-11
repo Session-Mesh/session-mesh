@@ -110,7 +110,19 @@ class Lab implements Driver {
 
   private async startFront(): Promise<void> {
     this.front = await startFront(this.env, this.where.port);
-    await waitFor('the extension socket', 30_000, () => fs.existsSync(this.socket));
+    await waitFor('the extension socket accepting connections', 30_000, async () => {
+      if (this.front!.child.exitCode !== null || this.front!.child.signalCode !== null) {
+        throw new Error(`mesh-web exited before the extension socket accepted connections:\n${this.front!.output()}`);
+      }
+      if (!fs.existsSync(this.socket)) return false;
+      try {
+        const client = await Connection.open(this.socket);
+        client.close();
+        return true;
+      } catch {
+        return false;
+      }
+    });
   }
 
   output(): string { return this.front?.output() ?? ''; }
