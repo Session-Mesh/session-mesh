@@ -142,7 +142,42 @@ async function waitForRouteCapture<T>(capture: Promise<T>, description: string):
   }
 }
 
+async function fulfillRoute(fulfill: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await fulfill();
+    return false;
+  } catch (error) {
+    if (!(error instanceof Error) || !/^Route is already handled!?$/.test(error.message)) throw error;
+    return true;
+  }
+}
+
 describe('pins of every History agent', {skip}, () => {
+  test('a delayed route handler ignores fulfillment after the browser continued its request', async () => {
+    const {page} = await board([]);
+    let release!: () => void, resolveHandler!: (alreadyHandled: boolean) => void;
+    let rejectHandler!: (error: unknown) => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const handled = new Promise<boolean>((resolve, reject) => { resolveHandler = resolve; rejectHandler = reject; });
+    await page.route('**/api/pins', route => {
+      const continued = route.continue();
+      // Model asynchronous route diagnostics that outlive the handler and response.
+      void continued.then(async () => {
+        await held;
+        resolveHandler(await fulfillRoute(() => route.fulfill({status: 503})));
+      }).catch(rejectHandler);
+      return continued;
+    });
+    try {
+      await page.evaluate(async () => { await fetch('/api/pins'); });
+      release();
+      assert.equal(await handled, true, 'the delayed work cannot fulfill after the browser continued the request');
+    } finally {
+      release();
+      await page.unrouteAll({behavior: 'wait'}).catch(() => undefined);
+    }
+  });
+
   for (const [type, id] of Object.entries(IDS)) {
     test(`a ${type} session with a conversation id is pinnable, and a closed pin opens its History card`, async () => {
       const {page, errors} = await board([{id: 's', type, session_id: id, identity_source: 'history_cwd'}]);
@@ -243,7 +278,7 @@ describe('pins of every History agent', {skip}, () => {
           captured(); // this GET has the pre-unpin server snapshot
           snapshotCaptured = true;
           await held;
-          await route.fulfill({response});
+          await fulfillRoute(() => route.fulfill({response}));
         } catch (error) {
           rejectCapture(error);
           throw error;
@@ -290,7 +325,7 @@ describe('pins of every History agent', {skip}, () => {
       const response = await route.fetch();
       captured(((await response.json()) as {pins: {agent: string; id: string}[]}).pins);
       await held;
-      await route.fulfill({response});
+      await fulfillRoute(() => route.fulfill({response}));
     });
     await other.evaluate(() => {
       const originalTimeout = AbortSignal.timeout;
@@ -356,13 +391,13 @@ describe('pins of every History agent', {skip}, () => {
           const response = await route.fetch();
           postReceived();
           await heldPost;
-          await route.fulfill({response});
+          await fulfillRoute(() => route.fulfill({response}));
         } else if (route.request().method() === 'GET' && holdGet) {
           holdGet = false;
           const response = await route.fetch();
           getReceived();
           await heldGet;
-          await route.fulfill({response});
+          await fulfillRoute(() => route.fulfill({response}));
         } else await route.continue();
       });
       try {
@@ -419,7 +454,7 @@ describe('pins of every History agent', {skip}, () => {
       const response = await route.fetch();
       postCaptured();
       await heldPost;
-      await route.fulfill({response});
+      await fulfillRoute(() => route.fulfill({response}));
     });
     try {
       await page.evaluate(([agent, id]) => { void setPinScope(agent!, id!, 'device'); }, [pin.agent, pin.id]);
@@ -495,7 +530,7 @@ describe('pins of every History agent', {skip}, () => {
       const response = await route.fetch();
       captured();
       await held;
-      await route.fulfill({response});
+      await fulfillRoute(() => route.fulfill({response}));
     });
     try {
       await page.route('**/api/pins', route => route.request().method() === 'POST'
@@ -551,7 +586,7 @@ describe('pins of every History agent', {skip}, () => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/api/pins', async route => {
-      if (route.request().method() === 'POST') { await gate; const response = await route.fetch(); return route.fulfill({response}); }
+      if (route.request().method() === 'POST') { await gate; const response = await route.fetch(); return fulfillRoute(() => route.fulfill({response})); }
       await route.continue();
     });
     const seen = waitForRouteCapture(page.waitForRequest(request => new URL(request.url()).pathname === '/api/pins'
@@ -636,7 +671,7 @@ describe('pins of every History agent', {skip}, () => {
         const response = await route.fetch();
         captured((await response.json()).pins);
         await held;
-        await route.fulfill({response});
+        await fulfillRoute(() => route.fulfill({response}));
       });
       const reading = operation === 'GET' ? tab.evaluate(() => syncPins())
         : tab.locator('[data-pin-scope="device"]').click().then(() => tab.evaluate(() => pinQueue));
@@ -685,9 +720,9 @@ describe('pins of every History agent', {skip}, () => {
           const response = result === 'removal refused' ? null : await route.fetch();
           received.resolve();
           await reply.promise;
-          if (!response) await route.fulfill({status: 503});
+          if (!response) await fulfillRoute(() => route.fulfill({status: 503}));
           else if (result === 'removal reply lost') await route.abort();
-          else await route.fulfill({response});
+          else await fulfillRoute(() => route.fulfill({response}));
         });
         return {received: received.promise, reply: reply.resolve};
       }
@@ -776,7 +811,7 @@ describe('pins of every History agent', {skip}, () => {
       const response = await route.fetch(); // commit the promotion, but delay its reply
       received.resolve();
       await release.promise;
-      await route.fulfill({response});
+      await fulfillRoute(() => route.fulfill({response}));
     });
     try {
       await page.evaluate(([agent, id]) => { void setPinScope(agent!, id!, 'shared'); }, ['pi', pin.id]);
@@ -912,7 +947,7 @@ describe('pins of every History agent', {skip}, () => {
     await page.route('**/api/organize', async route => {
       captured();
       await held;
-      await route.fulfill({json: {sessions: {'renamed-during-pin': {label: 'renamed while pinning'}}}});
+      await fulfillRoute(() => route.fulfill({json: {sessions: {'renamed-during-pin': {label: 'renamed while pinning'}}}}));
     });
     try {
       await page.locator('#list .loose .item[data-id="renamed-during-pin"] .name').dblclick();
@@ -992,7 +1027,7 @@ for (const outcome of ['refused', 'lost reply'] as const)
         if (outcome === 'lost reply') await route.fetch(); // the server applies the unpin, but its reply is lost
         serverMutationSettled();
         await postGate;
-        await route.fulfill({status: 503, body: outcome === 'refused' ? 'temporarily unavailable' : 'reply lost'});
+        await fulfillRoute(() => route.fulfill({status: 503, body: outcome === 'refused' ? 'temporarily unavailable' : 'reply lost'}));
       } else await route.continue();
     });
     await page.evaluate(() => { sharedPins = []; sharedPinsKnown = false; });
@@ -1097,7 +1132,7 @@ test('stale pin reconciliation is bounded, releases the queue, and recovers on a
       else gets++;
       const response = await route.fetch();
       await page.evaluate(() => { pinsRequestGeneration++; });
-      await route.fulfill({response});
+      await fulfillRoute(() => route.fulfill({response}));
     })();
     routeHandlers.push(handler);
     return handler;
