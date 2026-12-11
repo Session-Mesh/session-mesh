@@ -5,11 +5,10 @@
 (*                                                                            *)
 (******************************************************************************)
 
-(* Tests of the demo scene library. Its behaviour was that of demo_scene.py of
-   the Python server, removed with server.py. The cases that ran the same inputs
-   through that module are kept below but no longer registered: they need the
-   module's answers recorded as vectors before they can run again. The shared
-   vectors and the typed units run. *)
+(* Tests of the demo scene library. The historical storage vectors were
+   recorded from the Python implementation at the #585 stack base. They now
+   run against the native backend, alongside malformed-store and concurrent
+   writer cases. Shared wire vectors cover the scene format. *)
 
 open Board_ids
 module J = Yojson.Safe
@@ -60,99 +59,9 @@ let write_file path text =
 
 let read_file path = In_channel.with_open_bin path In_channel.input_all
 
-let python_probe =
-  {|
-import sys, json, os, uuid, base64
-root, conf, reqpath = sys.argv[1:4]
-os.environ["MESH_CONF_DIR"] = conf
-sys.path.insert(0, root)
-import demo_scene as d
-from pathlib import Path
-d.FILE = Path(conf) / "demo-scenes.json"
-req = json.load(open(reqpath))
-kind = req["kind"]
-def run(fn):
-    try:
-        return {"ok": fn()}
-    except (d.NotLive, d.Conflict, d.StorageError, d.CapacityError, d.DemoNotFound, ValueError) as e:
-        return {"err": type(e).__name__, "msg": str(e)}
-out = []
-if kind == "validate":
-    for text in req["texts"]:
-        try:
-            raw = json.loads(base64.b64decode(text))
-        except ValueError:
-            out.append({"err": "NotJson"})
-            continue
-        r = run(lambda: d.validate(raw))
-        if "ok" in r and req.get("render"):
-            s = r["ok"]
-            r["render"] = d.render(s); r["csp"] = d.csp_for(s); r["sandbox"] = d.frame_sandbox(s)
-        out.append(r)
-elif kind == "text":
-    out = {"plain": [c for c in range(0x110000) if not 0xD800 <= c < 0xE000 and not d._text(chr(c))],
-           "runtime": [c for c in range(0x110000) if not 0xD800 <= c < 0xE000 and not d._runtime_text(chr(c))],
-           "blank": [c for c in range(0x110000) if not 0xD800 <= c < 0xE000 and chr(c).strip() == ""]}
-elif kind == "float":
-    out = [repr(f) for f in req["floats"]]
-elif kind == "dumps":
-    out = [[json.dumps(s, ensure_ascii=True, separators=(",", ":")), json.dumps(s, ensure_ascii=False, separators=(",", ":"))] for s in req["strings"]]
-elif kind == "csp":
-    out = {"csp": d.csp()}
-elif kind == "store":
-    n = [req["uuid_start"] - 1]
-    def u():
-        n[0] += 1
-        return uuid.UUID(int=n[0])
-    d.uuid.uuid4 = u
-    for op in req["ops"]:
-        o, s, name = op["op"], op.get("sessions", []), op.get("name")
-        if o == "get": r = run(lambda: d.get(name, s, op.get("version")))
-        elif o == "revisions": r = run(lambda: d.revisions(name, s))
-        elif o == "replace": r = run(lambda: d.replace(name, op["scene"], s))
-        elif o == "list_demos": r = run(lambda: d.list_demos(name, s))
-        elif o == "create_demo": r = run(lambda: d.create_demo(name, op["scene"], s))
-        elif o == "get_demo": r = run(lambda: d.get_demo(name, op["demo_id"], s, op.get("version")))
-        elif o == "update_demo": r = run(lambda: d.update_demo(name, op["demo_id"], op["scene"], s))
-        elif o == "demo_revisions": r = run(lambda: d.demo_revisions(name, op["demo_id"], s))
-        elif o == "restore_demo": r = run(lambda: d.restore_demo(name, op["demo_id"], op["version"], op["expected_version"], s))
-        elif o == "archives": r = run(lambda: d.archives())
-        elif o == "delete_archive": r = run(lambda: d.delete_archive(name, op["created"], op["expected_current"], s, op.get("expected_catalog")))
-        else: raise SystemExit("unknown op " + o)
-        out.append(r)
-    out = {"results": out, "uuid_next": n[0] + 1}
-json.dump(out, sys.stdout)
-|}
 
-let python_env = Unix.environment ()
-
-let python_start ~conf request =
-  let req = Filename.temp_file ~temp_dir:scratch "req" ".json" in
-  let out = Filename.temp_file ~temp_dir:scratch "out" ".json" in
-  write_file req (J.to_string request);
-  let devnull = Unix.openfile "/dev/null" [ Unix.O_RDONLY ] 0 in
-  let out_fd = Unix.openfile out [ Unix.O_WRONLY; Unix.O_TRUNC ] 0o600 in
-  let pid =
-    Unix.create_process_env "python3" [| "python3"; "-I"; "-c"; python_probe; repo_root; conf; req |] python_env devnull out_fd
-      Unix.stderr
-  in
-  Unix.close devnull;
-  Unix.close out_fd;
-  (pid, req, out)
-
-let python_finish (pid, req, out) =
-  (match Unix.waitpid [] pid with
-  | _, Unix.WEXITED 0 -> ()
-  | _ -> Alcotest.fail "the Python probe failed");
-  let r = J.from_string (read_file out) in
-  Sys.remove req;
-  Sys.remove out;
-  r
-
-let python ~conf request = python_finish (python_start ~conf request)
-
-(* Integers compare exactly. Only [created] is a number that Python reads as
-   an int or a float, and compares as a float; objects compare as sets of keys. *)
+(* Historical JSON stores could encode [created] as an integer or a float;
+   compare those spellings as the same timestamp and ignore object key order. *)
 let rec normal : J.t -> J.t = function
   | `Assoc l ->
       let field (k, v) =
@@ -166,7 +75,7 @@ let rec normal : J.t -> J.t = function
   | j -> j
 
 let same label a b =
-  if normal a <> normal b then Alcotest.failf "%s\npython: %s\nocaml:  %s" label (J.to_string a) (J.to_string b)
+  if normal a <> normal b then Alcotest.failf "%s\nexpected: %s\nactual: %s" label (J.to_string a) (J.to_string b)
 
 let get k = function `Assoc l -> List.assoc k l | _ -> Alcotest.fail "not an object"
 
@@ -221,7 +130,7 @@ let check_vectors () =
     (function
       | `Assoc [ ("name", `String name); ("accepted", `Bool accepted); ("scene", scene) ] ->
           let ours = match Demo_scene.of_stored scene with Ok _ -> true | Error () -> false in
-          (* the vectors state version 1 where the Python test validates them whole *)
+          (* These vectors were captured while the legacy implementation was available. *)
           if ours <> accepted then Alcotest.failf "vector %s: expected accepted=%b" name accepted;
           if accepted then (
             match Demo_scene.of_stored scene with
@@ -230,219 +139,7 @@ let check_vectors () =
       | _ -> Alcotest.fail "vector shape")
     vectors
 
-let code_points pred =
-  let l = ref [] in
-  for c = 0x10FFFF downto 0 do
-    if not (c >= 0xD800 && c < 0xE000) then if not (pred c) then l := c :: !l
-  done;
-  !l
-
-let utf8 c =
-  let b = Buffer.create 4 in
-  Buffer.add_utf_8_uchar b (Uchar.of_int c);
-  Buffer.contents b
-
-let check_text_predicates () =
-  let py = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "text") ]) in
-  let ints k = List.map (function `Int i -> i | _ -> Alcotest.fail "int") (match get k py with `List l -> l | _ -> []) in
-  Alcotest.(check (list int)) "_text" (ints "plain") (code_points (fun c -> Demo_scene.Text.plain ~limit:2000 (utf8 c)));
-  Alcotest.(check (list int)) "_runtime_text" (ints "runtime") (code_points (fun c -> Demo_scene.Text.runtime ~limit:2000 (utf8 c)));
-  Alcotest.(check (list int)) "strip" (ints "blank") (code_points (fun c -> Demo_scene.Text.nonblank (utf8 c)));
-  Alcotest.(check bool) "_text counts code points" true (Demo_scene.Text.plain ~limit:3 "\xf0\x9f\x90\x98\xf0\x9f\x90\x98\xf0\x9f\x90\x98");
-  Alcotest.(check bool) "_runtime_text counts bytes" false (Demo_scene.Text.runtime ~limit:3 "\xf0\x9f\x90\x98\xf0\x9f\x90\x98\xf0\x9f\x90\x98")
-
-(* ---- 2. JSON text: floats, escapes ---- *)
-
-let check_float_repr () =
-  let st = Random.State.make [| 7 |] in
-  let edge = [ 0.; -0.; 1.; 0.1; 1e15; 1e16; 1.5e16; 1e-4; 1e-5; 123456789012345678.; 5e-324; 1.7976931348623157e308; 1764500000.123456; 0.30000000000000004; 100.; 1e22; 1e21; 123456789012345.6; 9007199254740993. ] in
-  let random = List.init 4000 (fun _ ->
-    let bits = Random.State.bits64 st in
-    let f = Int64.float_of_bits bits in
-    if Float.is_finite f then f else 1.5)
-  and times = List.init 1000 (fun _ -> 1.7e9 +. Random.State.float st 1e8) in
-  (* every power of two: the rounding interval below it is half as wide *)
-  let powers = List.init 2098 (fun i -> Float.ldexp 1. (i - 1074)) in
-  let floats = edge @ powers @ random @ times in
-  let floats = List.filter Float.is_finite floats in
-  let py = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "float"); ("floats", `List (List.map (fun f -> `Float f) floats)) ]) in
-  List.iter2
-    (fun f -> function
-      | `String p -> if Demo_json.float_repr f <> p then Alcotest.failf "float %h: python %s, ocaml %s" f p (Demo_json.float_repr f)
-      | _ -> Alcotest.fail "float")
-    floats (match py with `List l -> l | _ -> [])
-
-let check_dumps () =
-  let st = Random.State.make [| 11 |] in
-  let strings =
-    "" :: "plain" :: "quote\" back\\ nl\n tab\t cr\r bs\b ff\x0c nul\x00 us\x1f del\x7f" :: "é€\xf0\x9f\x90\x98 \xe2\x80\xa8"
-    :: List.init 300 (fun _ ->
-           let b = Buffer.create 16 in
-           for _ = 1 to 1 + Random.State.int st 12 do
-             let c = if Random.State.bool st then Random.State.int st 0x300 else Random.State.int st 0x10FFFF in
-             if not (c >= 0xD800 && c < 0xE000) then Buffer.add_utf_8_uchar b (Uchar.of_int c)
-           done;
-           Buffer.contents b)
-  in
-  let py = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "dumps"); ("strings", `List (List.map (fun s -> `String s) strings)) ]) in
-  List.iter2
-    (fun s -> function
-      | `List [ `String a; `String u ] ->
-          Alcotest.(check string) "ensure_ascii" a (Demo_json.to_string ~ascii:true (`String s));
-          Alcotest.(check string) "raw" u (Demo_json.to_string ~ascii:false (`String s))
-      | _ -> Alcotest.fail "dumps")
-    strings (match py with `List l -> l | _ -> [])
-
-(* ---- 3. validation: handwritten and mutated inputs ---- *)
-
-let mutate st (j : J.t) : J.t =
-  let paths = ref [] in
-  let rec walk p (j : J.t) =
-    paths := (List.rev p, j) :: !paths;
-    match j with
-    | `Assoc l -> List.iter (fun (k, v) -> walk (`K k :: p) v) l
-    | `List l -> List.iteri (fun i v -> walk (`I i :: p) v) l
-    | _ -> ()
-  in
-  walk [] j;
-  let all = Array.of_list !paths in
-  let path, target = all.(Random.State.int st (Array.length all)) in
-  let junk () : J.t =
-    match Random.State.int st 14 with
-    | 0 -> `Null
-    | 1 -> `Bool true
-    | 2 -> `Int (-1)
-    | 3 -> `Int 360
-    | 4 -> `Float 1.0
-    | 5 -> `String ""
-    | 6 -> `String (String.make (1 + Random.State.int st 2100) 'a')
-    | 7 -> `String "a\nb\tc\rd"
-    | 8 -> `String "\xe2\x80\x8b zero width"
-    | 9 -> `String "  "
-    | 10 -> `List []
-    | 11 -> `Assoc []
-    | 12 -> `Int 101
-    | _ -> `String "\xc2\xa0"
-  in
-  let rec rebuild p (j : J.t) f : J.t =
-    match (p, j) with
-    | [], _ -> f j
-    | `K k :: rest, `Assoc l -> `Assoc (List.filter_map (fun (k', v) -> if k' = k then f_key rest v f k else Some (k', v)) l)
-    | `I i :: rest, `List l -> `List (List.filteri (fun _ x -> x != `Null || true) (List.mapi (fun i' v -> if i' = i then rebuild rest v f else v) l))
-    | _ -> j
-  and f_key rest v f k = match rest with [] -> (match f v with `Null when false -> None | r -> Some (k, r)) | _ -> Some (k, rebuild rest v f) in
-  let op = Random.State.int st 8 in
-  match op with
-  | 0 -> rebuild path j (fun _ -> junk ())
-  | 1 -> rebuild path j (function `Assoc l -> `Assoc (("extra", `Int 1) :: l) | x -> x)
-  | 2 -> rebuild path j (function `Assoc (_ :: rest) -> `Assoc rest | x -> x)
-  | 3 -> rebuild path j (function `List l -> `List (l @ l @ l @ l) | x -> x)
-  | 4 -> rebuild path j (function `List (x :: _ as l) -> `List (l @ List.init 25 (fun _ -> x)) | x -> x)
-  | 5 -> rebuild path j (function `Assoc l -> `Assoc (List.rev l) | x -> x)
-  | 6 -> rebuild path j (function `Assoc (("type", _) :: rest) -> `Assoc (("type", junk ()) :: rest) | `String _ -> `String (match Random.State.int st 5 with 0 -> "gear" | 1 -> "card" | 2 -> "zzz" | 3 -> "progress" | _ -> "dark") | x -> x)
-  | _ -> rebuild path j (fun _ -> target)
-
-let handwritten =
-  [ {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":1,"format":"mesh-scene-v0","title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[]}|} ^ " x";
-    {|{"format":"mesh-scene-v0","version":-0,"title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":1.0,"title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":1e2,"title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":true,"title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":123456789012345678901234567890,"title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":-123456789012345678901234567890,"title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":1,"title":"lone \ud800 surrogate","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":1,"title":"pair 🐘","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[],"\ud800":1}|};
-    {|{"format":"mesh-scene-v0","version":NaN,"title":"x","theme":"dark","nodes":[]}|};
-    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[{"type":"text","text":"a\u0000b"}]}|};
-    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[{"type":"text","text":"a b"}]}|};
-    {|{"format":"mesh-scene-v2","version":1,"title":"x​","theme":"dark","initial":"a","states":[{"id":"a","view":{"format":"mesh-view-v2","nodes":[]},"choices":[]}]}|};
-    {|{"format":"mesh-scene-v2","version":1,"title":"x","theme":"dark","initial":"a","states":[{"id":"a","view":{"format":"mesh-view-v2","nodes":[{"type":"text","text":"a "}]},"choices":[]}]}|};
-    {|{"format":"mesh-scene-v2","version":1,"title":"x","theme":"dark","initial":"a","states":[{"id":"a","view":{"format":"mesh-view-v1","nodes":[]},"choices":[]}]}|};
-    {|[]|}; {|null|}; {|"x"|}; {|{|}; ""; {|{"format":1}|};
-    "{\"format\":\"mesh-scene-v0\",\"version\":1,\"title\":\"x\",\"theme\":\"dark\",\"nodes\":[]}\n";
-    "\xef\xbb\xbf{\"format\":\"mesh-scene-v0\",\"version\":1,\"title\":\"x\",\"theme\":\"dark\",\"nodes\":[]}";
-    "{\"format\":\"mesh-scene-v0\",\"version\":1,\"title\":\"\xff\",\"theme\":\"dark\",\"nodes\":[]}";
-    {|{"format":"mesh-scene-v0","version":1,"title":"x","theme":"dark","nodes":[{"type":"text","text":"é"}]}|} ]
-
-(* [nodes] text nodes of [width] characters of [ch] *)
-let wide_scene ?(ch = "a") ~nodes ~width () =
-  v0 ~version:1 (List.init nodes (fun _ -> text (String.concat "" (List.init width (fun _ -> ch)))))
-
-let ml_validate text =
-  match Demo_scene.Submitted.of_body text with
-  | Error Not_json -> `Assoc [ ("err", `String "NotJson") ]
-  | Error Body_too_large -> `Assoc [ ("err", `String "NotJson") ]
-  | Ok sub -> (
-      match Demo_scene.Submitted.validate sub with
-      | Ok p -> `Assoc [ ("ok", Demo_scene.Proposal.to_json p) ]
-      | Error e -> `Assoc [ ("err", `String "ValueError"); ("msg", `String (Demo_scene.error_message e)) ])
-
-let check_validation () =
-  let st = Random.State.make [| 3 |] in
-  let accepted = List.filter_map (function `Assoc [ _; ("accepted", `Bool true); ("scene", s) ] -> Some s | _ -> None) vectors in
-  let seeds = Array.of_list (v0_static ~version:1 :: interactive ~version:1 () :: interactive ~format:2 ~version:1 () :: accepted) in
-  let mutated = List.init 6000 (fun _ ->
-    let base = seeds.(Random.State.int st (Array.length seeds)) in
-    let m = mutate st base in
-    if Random.State.int st 3 = 0 then mutate st m else m) in
-  let texts =
-    handwritten @ List.map J.to_string (mutated @ Array.to_list seeds)
-    @ [ J.to_string (wide_scene ~nodes:30 ~width:2000 ()); J.to_string (wide_scene ~nodes:30 ~width:2001 ()) ]
-  in
-  let texts = List.filter (fun t -> String.length t <= Demo_scene.Submitted.body_limit) texts in
-  let py = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "validate"); ("texts", `List (List.map (fun t -> `String (Base64.encode_string t)) texts)) ]) in
-  let accepted = ref 0 in
-  List.iter2
-    (fun t p ->
-      let o = ml_validate t in
-      (match p with `Assoc [ ("ok", _) ] -> incr accepted | _ -> ());
-      same ("validate " ^ String.escaped (if String.length t > 300 then String.sub t 0 300 else t)) p o)
-    texts (match py with `List l -> l | _ -> []);
-  Printf.printf "validation: %d inputs, %d accepted by Python\n%!" (List.length texts) !accepted;
-  (* over 64 KiB once encoded: only [of_json] sees them, the body limit stops a request first *)
-  let big =
-    [ wide_scene ~ch:"\xf0\x9f\x90\x98" ~nodes:9 ~width:2000 (); (* 72 KB *)
-      wide_scene ~ch:"\xe2\x82\xac" ~nodes:11 ~width:2000 ();
-      wide_scene ~nodes:30 ~width:2000 ();
-      wide_scene ~nodes:33 ~width:2000 () ]
-  in
-  let py = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "validate"); ("texts", `List (List.map (fun j -> `String (Base64.encode_string (J.to_string j))) big)) ]) in
-  let classes =
-    List.map2
-      (fun j p ->
-        let o = match Demo_scene.of_json j with Ok p -> `Assoc [ ("ok", Demo_scene.Proposal.to_json p) ] | Error e -> `Assoc [ ("err", `String "ValueError"); ("msg", `String (Demo_scene.error_message e)) ] in
-        same "oversize" p o;
-        match p with `Assoc [ ("ok", _) ] -> "ok" | _ -> (match get "msg" p with `String m -> m | _ -> "?"))
-      big (match py with `List l -> l | _ -> [])
-  in
-  Alcotest.(check bool) "an oversize scene is seen" true (List.mem "Demo scene too large" classes && List.mem "ok" classes)
-
-(* ---- 4. rendering ---- *)
-
-let assets = match Demo_render.Assets.load ~dir:(Filename.concat repo_root "static") with Ok a -> a | Error m -> failwith m
-
-let check_render () =
-  let accepted = List.filter_map (function `Assoc [ _; ("accepted", `Bool true); ("scene", s) ] -> Some s | _ -> None) vectors in
-  let scenes = v0_static ~version:1 :: interactive ~version:1 () :: interactive ~format:2 ~version:2 () :: accepted in
-  let canonical = List.filter_map (fun s -> match Demo_scene.of_stored s with Ok sc -> Some (sc, Demo_scene.to_json sc) | Error () -> None) scenes in
-  let py =
-    python ~conf:(fresh_dir ())
-      (`Assoc [ ("kind", `String "validate"); ("render", `Bool true); ("texts", `List (List.map (fun (_, j) -> `String (Base64.encode_string (J.to_string j))) canonical)) ])
-  in
-  List.iter2
-    (fun (sc, _) p ->
-      Alcotest.(check string) "html" (match get "render" p with `String s -> s | _ -> "") (Demo_render.render assets sc);
-      Alcotest.(check string) "csp_for" (match get "csp" p with `String s -> s | _ -> "") (Demo_render.csp_for assets sc);
-      Alcotest.(check string) "sandbox" (match get "sandbox" p with `String s -> s | _ -> "") (Demo_render.frame_sandbox sc))
-    canonical (match py with `List l -> l | _ -> []);
-  let p = python ~conf:(fresh_dir ()) (`Assoc [ ("kind", `String "csp") ]) in
-  Alcotest.(check string) "csp" (match get "csp" p with `String s -> s | _ -> "") Demo_render.csp;
-  Printf.printf "render: %d scenes\n%!" (List.length canonical)
-
-(* ---- 5. the store, run by Python, by this library and by both in turn ---- *)
+(* ---- the native store and its historical storage vectors ---- *)
 
 type step = Op of J.t | Fs of (string -> unit)
 
@@ -500,28 +197,16 @@ let ml_run backend (o : J.t) : J.t =
         (Store.delete_archive backend sessions ~name:(name_ ()) ~created ~expected_current ~expected_catalog)
   | _ -> Alcotest.fail "unknown op"
 
-type engine = Python | Ocaml
-
-let run_steps ~engines steps =
+let run_steps steps =
   let dir = fresh_dir () in
   let backend = Demo_file_backend.of_scenes_path (Option.get (Store_path.of_string (Filename.concat dir "demo-scenes.json"))) in
   let results = ref [] in
-  let uuid = ref 1 in
   ml_next_uuid := 1;
-  List.iteri
-    (fun i step ->
+  List.iter
+    (fun step ->
       match step with
       | Fs f -> f dir
-      | Op o -> (
-          match engines i with
-          | Ocaml ->
-              ml_next_uuid := !uuid;
-              results := ml_run backend o :: !results;
-              uuid := !ml_next_uuid
-          | Python -> (
-              let r = python ~conf:dir (`Assoc [ ("kind", `String "store"); ("uuid_start", `Int !uuid); ("ops", `List [ o ]) ]) in
-              uuid := (match get "uuid_next" r with `Int n -> n | _ -> assert false);
-              match get "results" r with `List [ x ] -> results := x :: !results | _ -> Alcotest.fail "python result")))
+      | Op o -> results := ml_run backend o :: !results)
     steps;
   let files =
     List.map
@@ -533,7 +218,7 @@ let run_steps ~engines steps =
   (List.rev !results, `Assoc files)
 
 let compare_msg (a : J.t) (b : J.t) =
-  (* Python's NotLive and DemoNotFound carry no text; the library names them *)
+  (* Historical NotLive and DemoNotFound answers carry no text. *)
   match (a, b) with
   | `Assoc [ ("err", (`String ("NotLive" | "DemoNotFound") as c)); _ ], `Assoc [ ("err", c'); _ ] -> (`Assoc [ ("err", c) ], `Assoc [ ("err", c') ])
   | _ -> (a, b)
@@ -541,30 +226,6 @@ let compare_msg (a : J.t) (b : J.t) =
 let classes_of results =
   List.sort_uniq compare
     (List.map (function `Assoc (("ok", _) :: _) -> "ok" | `Assoc (("err", `String c) :: _) -> c | _ -> "?") results)
-
-let check_scenario ?(expect = []) label steps =
-  let run engines = run_steps ~engines steps in
-  let py, py_files = run (fun _ -> Python) in
-  let ml, ml_files = run (fun _ -> Ocaml) in
-  let mixed, mixed_files = run (fun i -> if i mod 2 = 0 then Python else Ocaml) in
-  let mixed2, mixed2_files = run (fun i -> if i mod 2 = 0 then Ocaml else Python) in
-  List.iteri
-    (fun i p ->
-      let m = List.nth ml i in
-      let a, b = compare_msg p m in
-      same (Printf.sprintf "%s: step %d (ocaml)" label i) a b;
-      List.iter
-        (fun (tag, r) ->
-          let a, b = compare_msg p (List.nth r i) in
-          same (Printf.sprintf "%s: step %d (%s)" label i tag) a b)
-        [ ("mixed", mixed); ("mixed2", mixed2) ])
-    py;
-  let seen = classes_of py in
-  List.iter (fun c -> if not (List.mem c seen) then Alcotest.failf "%s: no step answered %s (answers: %s)" label c (String.concat "," seen)) expect;
-  same (label ^ ": files (ocaml)") py_files ml_files;
-  same (label ^ ": files (mixed)") py_files mixed_files;
-  same (label ^ ": files (mixed2)") py_files mixed2_files;
-  List.length py
 
 let a = ("alpha", 1764500000.5)
 let a' = ("alpha", 1764500999.25)
@@ -759,17 +420,14 @@ let storage_scenarios =
 let restore_perms dir = try Unix.chmod dir 0o700 with Unix.Unix_error _ -> ()
 
 
-(* Python and this library, in separate processes, race to replace the same
-   scene at revision 0: the one lock lets exactly one win. *)
+(* Independent native processes race to replace the same scene at revision 0:
+   the one lock lets exactly one win. *)
 let check_race () =
   let dir = fresh_dir () in
   let backend = Demo_file_backend.of_scenes_path (Option.get (Store_path.of_string (Filename.concat dir "demo-scenes.json"))) in
   let o = `Assoc [ ("op", `String "replace"); n "alpha"; sess [ a ]; ("scene", v0 ~version:0 [ text "race" ]) ] in
-  let pythons =
-    List.init 4 (fun _ -> python_start ~conf:dir (`Assoc [ ("kind", `String "store"); ("uuid_start", `Int 1); ("ops", `List [ o ]) ]))
-  in
   let children =
-    List.init 4 (fun i ->
+    List.init 8 (fun i ->
         let r, w = Unix.pipe () in
         match Unix.fork () with
         | 0 ->
@@ -792,8 +450,7 @@ let check_race () =
         J.from_string text)
       children
   in
-  let from_python = List.map (fun p -> match get "results" (python_finish p) with `List [ x ] -> x | _ -> Alcotest.fail "python result") pythons in
-  let answers = from_children @ from_python in
+  let answers = from_children in
   let winners = List.filter (function `Assoc (("ok", _) :: _) -> true | _ -> false) answers in
   let losers = List.filter (function `Assoc (("err", `String "Conflict") :: _) -> true | _ -> false) answers in
   Alcotest.(check int) "one winner" 1 (List.length winners);
@@ -801,7 +458,44 @@ let check_race () =
   let after = ml_run backend (`Assoc [ ("op", `String "revisions"); n "alpha"; sess [ a ] ]) in
   same "one revision written" (`Assoc [ ("ok", `Assoc [ ("format", `String "mesh-scene-v0"); ("current", `Int 1); ("versions", `List [ `Int 0; `Int 1 ]) ]) ]) after
 
-(* ---- the rest: typed units that Python has no counterpart for ---- *)
+let check_native_scenario ~expect label steps =
+  let results, _files = run_steps steps in
+  let seen = classes_of results in
+  List.iter
+    (fun c ->
+      if not (List.mem c seen) then
+        Alcotest.failf "%s: no step answered %s (answers: %s)" label c (String.concat "," seen))
+    expect
+
+let check_history_vectors () =
+  (* The size scenario would add two 8 MiB responses to the fixture; its
+     capacity and boundary assertions run in check_native_scenario and
+     check_boundaries instead. *)
+  let path = Filename.concat repo_root "ocaml/demo_scene/test/vectors/demo-store-history.json" in
+  let scenarios =
+    [ ("single", scenario_single); ("catalog", scenario_catalog);
+      ("capacity", scenario_capacity); ("files", scenario_files) ]
+    @ storage_scenarios
+  in
+  match J.from_file path with
+  | `Assoc [ ("format", `Int 1); ("cases", `List cases) ] ->
+      List.iter
+        (function
+          | `Assoc [ ("name", `String name); ("results", `List expected); ("files", expected_files) ] ->
+              let steps = List.assoc name scenarios in
+              let actual, actual_files = run_steps steps in
+              Alcotest.(check int) (name ^ ": result count") (List.length expected) (List.length actual);
+              List.iteri
+                (fun i (want, got) ->
+                  let want, got = compare_msg want got in
+                  same (Printf.sprintf "%s: step %d" name i) want got)
+                (List.combine expected actual);
+              same (name ^ ": files") expected_files actual_files
+          | _ -> Alcotest.fail "historical vector case")
+        cases
+  | _ -> Alcotest.fail "historical vector file"
+
+(* ---- typed invariants ---- *)
 
 let check_types () =
   let ok = function Ok x -> x | Error _ -> Alcotest.fail "expected Ok" in
@@ -944,7 +638,24 @@ let check_guard () =
 
 let () =
   Alcotest.run "demo_scene"
-    [ ("language", [ Alcotest.test_case "shared vectors" `Quick check_vectors ]);
+    [ ("language", [ Alcotest.test_case "shared vectors" `Quick check_vectors;
+                       Alcotest.test_case "historical storage vectors" `Slow check_history_vectors ]);
+      ( "storage scenarios",
+        [ Alcotest.test_case "single scene" `Slow (fun () -> check_native_scenario ~expect:[ "ok"; "Conflict"; "NotLive"; "ValueError" ] "single" scenario_single);
+          Alcotest.test_case "named demos" `Slow (fun () -> check_native_scenario ~expect:[ "ok"; "Conflict"; "NotLive"; "ValueError"; "DemoNotFound" ] "catalog" scenario_catalog);
+          Alcotest.test_case "capacity of demos and histories" `Slow (fun () -> check_native_scenario ~expect:[ "ok"; "Conflict"; "CapacityError" ] "capacity" scenario_capacity);
+          Alcotest.test_case "capacity of files" `Slow (fun () -> check_native_scenario ~expect:[ "ok"; "CapacityError" ] "files" scenario_files);
+          Alcotest.test_case "capacity of bytes" `Slow (fun () -> check_native_scenario ~expect:[ "ok"; "CapacityError" ] "size" scenario_size);
+          Alcotest.test_case "native processes race for one winner" `Slow check_race ] );
+      ( "malformed storage",
+        List.map
+          (fun (label, steps) ->
+            Alcotest.test_case label `Slow (fun () ->
+                check_native_scenario
+                  ~expect:(if List.mem label [ "valid scenes file"; "valid catalog"; "scenes: created as an integer"; "scenes: duplicate key"; "scenes: format true"; "scenes: format 1.0"; "scenes: single revision at 7" ] then [ "ok" ] else [ "StorageError" ])
+                  label steps;
+                Array.iter (fun d -> restore_perms (Filename.concat scratch d)) (Sys.readdir scratch)))
+          storage_scenarios );
       ("types", [ Alcotest.test_case "typed invariants" `Quick check_types; Alcotest.test_case "session guard" `Quick check_guard;
                          Alcotest.test_case "float spellings" `Quick check_float_spellings;
                          Alcotest.test_case "bodies: BOM, Intlit" `Quick check_bodies;
