@@ -67,12 +67,18 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> '${log('input.log')}'; don
 `, {mode: 0o755});
   pathEnv = `${bin}:${process.env.PATH}`;
   mesh = await startMesh('opencode-presets-', {PATH: pathEnv, MESH_BIN_DIR: meshBin, OPENCODE_API_KEY: MARKER,
-    XDG_DATA_HOME: dataHome});
-  // OpenCode's own store, where Mesh reads the conversation a process was started with (--session).
-  fs.mkdirSync(path.join(dataHome, 'opencode'));
-  const store = createStore(path.join(dataHome, 'opencode', 'opencode.db'));
-  addConversation(store, CONVERSATION, fs.realpathSync(mesh.home), {open: false, updated: Date.now() - 3_600_000});
-  store.close();
+    XDG_DATA_HOME: dataHome}, where => {
+    // Seed OpenCode's store before Mesh starts reading it. Creating its tables while the
+    // server is already open can race a read and fail with SQLITE_BUSY in the CI shard.
+    fs.mkdirSync(path.join(dataHome, 'opencode'));
+    const store = createStore(path.join(dataHome, 'opencode', 'opencode.db'));
+    try {
+      addConversation(store, CONVERSATION, fs.realpathSync(where.home), {open: false,
+        updated: Date.now() - 3_600_000});
+    } finally {
+      store.close();
+    }
+  });
   host = startHost();
   await until('the PTY host', () => fs.existsSync(path.join(mesh.home, 'run', 'session-mesh', 'ptyhost.sock')));
 });
