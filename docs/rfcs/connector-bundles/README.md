@@ -7,6 +7,9 @@
 [#204, A plugin API for Session Mesh](https://github.com/Session-Mesh/session-mesh/issues/204).
 It proposes how to package, install and operate connectors on that shared action model,
 without introducing a second dispatcher or delegating Mesh authority to plugin code.
+Identity, action schemas, grants, generations and optional event/UI surfaces belong to the
+common plugin contract; distribution format, provider egress and source normalization belong
+to this connector profile. A plugin need not expose MCP tools, a view or a live session.
 
 The recommendation is **immutable bundles containing supervised executables**, a versioned
 language-neutral protocol, scoped host services and declarative UI contributions. Mesh retains

@@ -87,10 +87,12 @@ authority while preserving its domain/result and recovery semantics.
 
 ## Hooks: explicit phases and independent authority
 
-Use #204's registry definition to publish supported phases, execution policy and time budget
-for each action. Prefer **no hook phases by default** over interpreting “every public action
-is hookable” as universal interception. Core authentication, grant withdrawal and restoration
-proofs must not become modifiable or vetoable by third-party code.
+Every public action is discoverable in #204's registry. The component that owns it declares
+supported hook phases, observable fields, execution policy and time budget; an action may
+publish no plugin event. Subscribers cannot add phases. This makes hookability an explicit
+action policy, not universal interception. Core authentication, grant withdrawal, session
+identity and restoration proofs must not become modifiable or vetoable by third-party code;
+their owner may publish a separate redacted after-event where useful.
 
 Start with filtered committed after-events, as #204 proposes. An event grants neither its
 originator's authority nor authority for a reaction. Sending a session message requires its own
@@ -163,6 +165,11 @@ action selects a registered ID and validated input, not a shell command, URL or 
 Recheck authorization and exact UI target on execution; drop stale responses. EN/FR,
 keyboard/accessibility and mobile acceptance apply.
 
+Host-rendered contributions are the boundary for this connector profile. Richer declarative
+renderers can be added to the host for concrete cases. A custom-code view would be a separate
+reviewed profile with its own isolation and messaging contract, not arbitrary JavaScript in
+Mesh's existing UI or permission to replace protected core actions.
+
 Artifacts is a generic **reference catalog**, not a Notes mirror or automatic publication.
 Separate upstream object identity from its session/project associations. Preview/open descriptors
 are separately authorized. Capability URLs remain private, are never prefetched/embedded and use
@@ -187,5 +194,10 @@ receiver must be host-owned, authenticated and bound to a subscription/key/repla
 must not open arbitrary listeners. An event may update/invalidate observations, not start a
 terminal or accept work. A fourth adapter using existing capabilities should need no
 provider-specific core branch.
+
+Roster's current reader is a compatibility example, not a second roadmap to import. For task
+updates, keep the selected tracker authoritative: validate and remember the operator's choice,
+then route Roster hook updates through that tracker's approved action. Show scoped Roster files
+independently of the chosen task source.
 
 [rfc204]: https://github.com/Session-Mesh/session-mesh/issues/204
