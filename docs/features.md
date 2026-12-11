@@ -731,7 +731,7 @@ When the interface uses another transport adapter, its session list can cover th
 one scope. Leaving a scope hides that row but does not close an already-open pane. A complete listing
 (the default when listing metadata is absent) treats an omitted session as ended and closes its pane.
 The interface shows a compact connection status while an optional adapter opens and after it is ready;
-if that adapter becomes unavailable, the status changes to an error and no local fallback is used.
+if that adapter becomes unavailable, the status is hidden and a separate alert appears; no local fallback is used.
 An explicit revocation closes the pane for that exact session incarnation, even if the response also
 contains a stale row. An adapter can also declare all its terminals output-only: the pane shows a
 read-only status while replay and live output remain visible; input, paste and resizing are disabled.
