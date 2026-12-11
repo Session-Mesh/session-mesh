@@ -202,7 +202,7 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   }
 
   function becomeUnavailable(reason = 'test', {terminalsFirst = false} = {}) {
-    if (state !== 'open') return;
+    if (state !== 'open' && !(state === 'new' && options.openHeld)) return;
     state = 'unavailable';
     events.push('unavailable');
     const closeTerminals = () => { for (const terminal of terminals) if (terminal.state !== 'closed') terminal.close('unavailable'); };

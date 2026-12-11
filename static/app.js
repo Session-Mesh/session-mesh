@@ -11765,22 +11765,22 @@ async function startMesh(context) {
   if (capabilities.documents !== "same-origin") document.documentElement.dataset.meshDocuments = capabilities.documents;
   // The modules bundled apart keep their state in the page's memory (static/page-persistence.ts).
   if (!persistsInBrowser()) document.documentElement.dataset.meshStorage = "memory";
-  // Until open() settles, onUnavailable only records the fact: the page is disposed once, after the
-  // unsubscribe handle is held and open() has settled (open() is not called at all when the adapter
-  // reported itself unavailable, or threw, while subscribing). What onUnavailable or open() threw is the
-  // cause of start()'s TransportUnavailableError.
-  let settled = false, reported = false, failure = null;
+  // A report during subscription waits until its unsubscribe handle is held. During a pending open(),
+  // the page can already show unavailability and dispose the adapter; no page effects have started.
+  // What onUnavailable or open() threw is the cause of start()'s TransportUnavailableError.
+  let subscribed = false, reported = false, failure = null;
   let unsubscribe = null;
-  try { unsubscribe = transport.onUnavailable(() => { if (settled) transportUnavailable(); else reported = true; }); }
+  try { unsubscribe = transport.onUnavailable(() => { reported = true; if (subscribed) transportUnavailable(); }); }
   catch (error) { reported = true; failure = { cause: error }; }
   // An adapter whose onUnavailable returns no function has nothing to unsubscribe.
   meshTransportUnsubscribe = typeof unsubscribe === "function" ? unsubscribe : null;
+  subscribed = true;
+  if (reported) transportUnavailable();
   // No effect before the transport is open; one that cannot open leaves the page unavailable. The
   // local adapter opens at once, so its effects (the English configuration while the catalogs load,
   // for one) are allowed as early as before.
   let opened = !reported;
   if (opened) try { await transport.open(); } catch (error) { opened = false; failure = { cause: error }; }
-  settled = true;
   if (!opened || reported) transportUnavailable();
   else { meshTransportOpen = true; context.onTransportOpen?.(); }
   await MeshI18n.ready;
