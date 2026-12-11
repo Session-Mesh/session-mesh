@@ -47,7 +47,6 @@ const OPENCODE_ID = 'ses_2f8a9c1d4e7bAbCdEfGh';
 const CODEX_ID = '01a162e0-89bf-75d2-93db-abc74e04973f';
 const IDS: Record<string, string> = {claude: UUID, codex: CODEX_ID, pi: UUID, opencode: OPENCODE_ID, gemini: UUID, agy: UUID, copilot: UUID, vibe: UUID};
 const CWD = '/tmp/pin project';
-const closingContexts = new WeakSet<BrowserContext>();
 
 type Spec = {id: string; type: string; session_id: string | null; identity_source?: string; cwd?: string};
 
@@ -70,7 +69,6 @@ beforeEach(async () => {
 afterEach(async () => {
   try {
     for (const context of contexts.splice(0)) {
-      closingContexts.add(context);
       // A route handler still fetching when the page closes would reject with "Target page ... has been closed".
       await Promise.all(context.pages().map(page => page.unrouteAll({behavior: 'ignoreErrors'}).catch(() => undefined)));
       await context.close().catch(() => undefined);
@@ -99,7 +97,9 @@ async function board(specs: Spec[], locale = 'en'): Promise<{page: Page; errors:
         ...(spec.identity_source ? {identity_source: spec.identity_source} : {})},
     }));
     await route.fulfill({response: real, json: body}).catch(error => {
-      if (!closingContexts.has(context) || !String(error).includes('Route is already handled')) throw error;
+      // Navigation may finish the request while route.fetch() is in flight.
+      // The response has already been handled in that case; no retry is valid.
+      if (!String(error).includes('Route is already handled')) throw error;
     });
   });
   await page.goto(`${lab.base}/login?token=${encodeURIComponent(lab.token)}`);
