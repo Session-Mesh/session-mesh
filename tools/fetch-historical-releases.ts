@@ -13,6 +13,7 @@ const maxAssetSize = 200_000_000;
 const releaseChecksumAttempts = 19;
 const releaseChecksumDelaySeconds = 20;
 const maxOlderReleaseProbes = 10;
+const maxReleaseIndexPages = 20;
 
 /** Git's public tag listing avoids the shared unauthenticated REST API quota. */
 export function releaseTags(raw: string): {stable: string[]; nightly: string[]} {
@@ -64,25 +65,30 @@ export function releaseChecksums(tag: string, request = releaseText, wait: () =>
   execFileSync('sleep', [String(releaseChecksumDelaySeconds)]);
 }, attempts = releaseChecksumAttempts): Release | null {
   const checksumsUrl = `https://github.com/${repository}/releases/download/${tag}/SHA256SUMS`;
-  // GitHub serves a tag page even before a release is published. Inspect it
-  // only after the checksum retry window, and accept only its tag-only marker.
-  const releaseUrl = `https://github.com/${repository}/releases/tag/${tag}`;
-  for (let attempt = 1; attempt <= attempts; attempt++) {
+  // The tag page exists before a Release does. GitHub's public Releases index
+  // lists published releases only and avoids the shared unauthenticated API quota.
+  const releaseIndex = `https://github.com/${repository}/releases`;
+  const first = request(checksumsUrl, 5);
+  if (first.status === 200) return parseReleaseChecksums(tag, first.body);
+  if (first.status !== 404) throw new Error(`release ${tag}: checksum request returned HTTP ${first.status}`);
+  const linkPrefix = `href="/${repository}/releases/tag/`;
+  let published = false;
+  for (let pageNumber = 1; pageNumber <= maxReleaseIndexPages; pageNumber++) {
+    const page = request(pageNumber === 1 ? releaseIndex : `${releaseIndex}?page=${pageNumber}`, 5);
+    if (page.status !== 200) throw new Error(`release ${tag}: release index returned HTTP ${page.status}`);
+    if (!page.body.includes(linkPrefix)) throw new Error(`release ${tag}: unrecognized release index`);
+    if (page.body.includes(`${linkPrefix}${tag}"`)) { published = true; break; }
+    const next = `href="/${repository}/releases?page=${pageNumber + 1}"`;
+    if (!page.body.includes(next)) return null;
+  }
+  if (!published) throw new Error(`release ${tag}: release index pagination limit exceeded`);
+  for (let attempt = 2; attempt <= attempts; attempt++) {
+    wait();
     const checksums = request(checksumsUrl, 5);
     if (checksums.status === 200) return parseReleaseChecksums(tag, checksums.body);
     if (checksums.status !== 404) throw new Error(`release ${tag}: checksum request returned HTTP ${checksums.status}`);
-    if (attempt < attempts) wait();
   }
-  const page = request(releaseUrl, 5);
-  if (page.status === 200) {
-    const section = page.body.indexOf('release-main-section commit open float-left');
-    const header = page.body.indexOf('<div class="release-header">', section);
-    const link = page.body.indexOf(`href="/${repository}/releases/tag/${tag}"`, header);
-    if (section >= 0 && header > section && header - section < 200 &&
-        link > header && link - header < 500) return null;
-    throw new Error(`release ${tag} is published without SHA256SUMS`);
-  }
-  throw new Error(`release ${tag}: release page returned HTTP ${page.status}`);
+  throw new Error(`release ${tag} is published without SHA256SUMS`);
 }
 
 export function latestPublishedRelease(tags: readonly string[], request = releaseText, wait?: () => void): Release {
