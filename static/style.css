@@ -626,9 +626,10 @@ input.rename { width: 100%; padding: 1px 4px; background: var(--bg); color: var(
 .pane-body .term.over-link .xterm-screen { cursor: pointer; }
 .btn.sm.on { border-color: var(--accent); color: var(--accent); }
 .agent-mail-consent-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-#agent-mail-consent-status:empty { margin: 0; }
+#agent-mail-consent-status:empty, #forge-watch-request-status:empty { margin: 0; }
+#forge-watch-request-description { overflow-wrap: anywhere; }
 @media (max-width: 600px) {
-  #dlg-agent-mail-consent { width: calc(100vw - 24px); box-sizing: border-box; }
+  #dlg-agent-mail-consent, #dlg-forge-watch-request { width: calc(100vw - 24px); box-sizing: border-box; }
   .agent-mail-consent-actions { flex-direction: column; }
   .agent-mail-consent-actions .btn { width: 100%; min-height: 48px; }
 }
@@ -736,6 +737,9 @@ dialog.update-notes .update-notes-title { margin: 0 0 4px; font-size: 17px; over
 #attach-actions { flex-wrap: wrap; }
 .p-provenance summary { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .p-provenance-body { position: absolute; z-index: 7; right: 0; top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); max-height: 60dvh; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.p-provenance-automatic { font-size: 0.9em; }
+.p-provenance-stop { margin-top: 4px; }
+.p-provenance-error { display: block; margin-top: 4px; color: var(--danger); }
 .contextual-diff-panel { padding: 16px; min-width: 0; overflow-wrap: anywhere; }
 .contextual-diff-panel h2 { font-size: 16px; }
 .contextual-diff-panel p { font-size: 12px; color: var(--muted, #aaa); }

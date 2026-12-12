@@ -2721,5 +2721,21 @@
   "paneActions.header.localReaders": {
     "one": "Read by {n} local client",
     "other": "Read by {n} local clients"
-  }
+  },
+  "forgeWatch.requestTitle": "An agent asks to watch a forge request",
+  "forgeWatch.requestDescription": "The Mesh session “{session}” ({agent}) asks to watch {target} on {host}. Once approved, its agent receives the comments and status events of that request.",
+  "forgeWatch.requestHint": "Nothing is watched until you approve.",
+  "forgeWatch.later": "Later",
+  "forgeWatch.refuse": "Refuse",
+  "forgeWatch.approve": "Approve",
+  "forgeWatch.withdrawn": "Forge watch request decided elsewhere; the prompt was closed.",
+  "forgeWatch.answeredElsewhere": "Forge watch request decided elsewhere; your choice changed nothing.",
+  "forgeWatch.previousWithdrawn": "The previous forge watch request was decided elsewhere; its prompt was closed.",
+  "forgeWatch.previousAnsweredElsewhere": "The previous forge watch request was decided elsewhere; your choice changed nothing.",
+  "mailbox.forgeWatchAutoApprove": "Forge watch requests are approved automatically on this server for the hosts its configuration names; no prompt asks about them.",
+  "pane.forgeWatchAutomatic": "approved automatically",
+  "pane.forgeWatchStop": "Stop watching",
+  "pane.forgeWatchStopLabel": "Stop watching {label}",
+  "pane.forgeWatchStopConfirm": "Stop watching {label}? The agent will no longer receive its comments and status events, and cannot watch it again in this session.",
+  "pane.forgeWatchStopFailed": "Watching could not be stopped; try again."
 }

@@ -2736,5 +2736,21 @@
   "paneActions.header.localReaders": {
     "one": "Lue par {n} client local",
     "other": "Lue par {n} clients locaux"
-  }
+  },
+  "forgeWatch.requestTitle": "Un agent demande à suivre une demande de forge",
+  "forgeWatch.requestDescription": "La session Mesh « {session} » ({agent}) demande à suivre {target} sur {host}. Une fois approuvée, son agent reçoit les commentaires et les changements d’état de cette demande.",
+  "forgeWatch.requestHint": "Rien n’est suivi tant que tu n’approuves pas.",
+  "forgeWatch.later": "Plus tard",
+  "forgeWatch.refuse": "Refuser",
+  "forgeWatch.approve": "Approuver",
+  "forgeWatch.withdrawn": "Demande de suivi de forge décidée ailleurs ; la question a été fermée.",
+  "forgeWatch.answeredElsewhere": "Demande de suivi de forge décidée ailleurs ; votre choix n’a rien modifié.",
+  "forgeWatch.previousWithdrawn": "La demande de suivi de forge précédente a été décidée ailleurs ; sa question a été fermée.",
+  "forgeWatch.previousAnsweredElsewhere": "La demande de suivi de forge précédente a été décidée ailleurs ; votre choix n’a rien modifié.",
+  "mailbox.forgeWatchAutoApprove": "Les demandes de suivi de forge sont approuvées automatiquement sur ce serveur pour les hôtes que sa configuration nomme ; aucune question n’est posée pour elles.",
+  "pane.forgeWatchAutomatic": "approuvé automatiquement",
+  "pane.forgeWatchStop": "Arrêter le suivi",
+  "pane.forgeWatchStopLabel": "Arrêter le suivi de {label}",
+  "pane.forgeWatchStopConfirm": "Arrêter le suivi de {label} ? L’agent ne recevra plus ses commentaires ni ses changements d’état, et ne pourra plus le suivre dans cette session.",
+  "pane.forgeWatchStopFailed": "Le suivi n’a pas pu être arrêté ; réessaie."
 }

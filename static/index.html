@@ -331,6 +331,19 @@
     </div>
   </form>
 </dialog>
+<dialog id="dlg-forge-watch-request" aria-labelledby="forge-watch-request-title" aria-describedby="forge-watch-request-description forge-watch-request-status">
+  <form method="dialog">
+    <h2 id="forge-watch-request-title" data-i18n="forgeWatch.requestTitle">An agent asks to watch a forge request</h2>
+    <p id="forge-watch-request-description"></p>
+    <p class="mute" data-i18n="forgeWatch.requestHint">Nothing is watched until you approve.</p>
+    <p id="forge-watch-request-status" role="status" aria-live="polite"></p>
+    <div class="agent-mail-consent-actions">
+      <button class="btn ghost" value="later" data-i18n="forgeWatch.later">Later</button>
+      <button class="btn danger" value="no" data-i18n="forgeWatch.refuse">Refuse</button>
+      <button class="btn primary" value="yes" data-i18n="forgeWatch.approve">Approve</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="dlg-demo-chooser" aria-labelledby="demo-chooser-title">
   <form method="dialog">
