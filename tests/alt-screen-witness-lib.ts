@@ -6,6 +6,12 @@ import {logicalLines} from './terminal-browser-lib.ts';
 
 type Status = {offset: number; pasted: string; submitted: number};
 
+/** A focus report can be echoed by the shell during the witness's raw-mode transition. */
+export function parseWitnessStatusLine(line: string): Status | null {
+  const match = /^offset=(\d+) p=\[(.*)\] s=(\d+)(?:(?:\^\[\[|\x1b\[)[IO])*$/.exec(line);
+  return match ? {offset: Number(match[1]), pasted: match[2], submitted: Number(match[3])} : null;
+}
+
 /** Read a complete frame even when its status spans terminal rows. */
 export async function witnessStatus(page: Page, timeout = 10000,
   accepts: (status: Status) => boolean = () => true): Promise<Status> {
@@ -14,11 +20,8 @@ export async function witnessStatus(page: Page, timeout = 10000,
   do {
     const lines = await logicalLines(page);
     last = lines.find(line => line.startsWith('offset=')) ?? '';
-    const match = /^offset=(\d+) p=\[(.*)\] s=(\d+)$/.exec(last);
-    if (match) {
-      const status = {offset: Number(match[1]), pasted: match[2], submitted: Number(match[3])};
-      if (accepts(status)) return status;
-    }
+    const status = parseWitnessStatusLine(last);
+    if (status && accepts(status)) return status;
     await page.waitForTimeout(50);
   } while (Date.now() < deadline);
   throw new Error(`Timed out waiting for witness status. Last status: ${JSON.stringify(last)}`);

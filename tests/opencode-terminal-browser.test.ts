@@ -114,19 +114,20 @@ describe('full-screen agent TUI in the page', {skip}, () => {
   test('OpenCode 2 modes (focus, synchronized output, grapheme and colour-scheme reports): wheel, paste and the replay', async () => {
     await mesh.newShell('witness-v2');
     const page = await mesh.openPage('witness-v2', DESKTOP);
-    await startWitness(page, 'v2');
-    assert.deepEqual(await bufferKind(page), ['alternate', 'any']);
-    const bottom = await offsetOf(page);
-    const box = (await page.locator('.pane.active .xterm-screen').boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    for (let notch = 0; notch < 4; notch += 1) { await page.mouse.wheel(0, -120); await page.waitForTimeout(80); }
-    await page.waitForTimeout(300);
-    assert.ok(await offsetOf(page) < bottom, 'the wheel scrolls the program view');
-    await page.context().close();
+    try {
+      await startWitness(page, 'v2');
+      assert.deepEqual(await bufferKind(page), ['alternate', 'any']);
+      const bottom = await offsetOf(page);
+      const box = (await page.locator('.pane.active .xterm-screen').boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      for (let notch = 0; notch < 4; notch += 1) { await page.mouse.wheel(0, -120); await page.waitForTimeout(80); }
+      await page.waitForTimeout(300);
+      assert.ok(await offsetOf(page) < bottom, 'the wheel scrolls the program view');
+    } finally { await page.context().close(); }
     // A page that attaches afterwards gets the replay: the modes and the view are rebuilt from it.
     const again = await mesh.openPage('witness-v2', DESKTOP);
-    assert.deepEqual(await bufferKind(again), ['alternate', 'any'], 'the replay carries the OpenCode 2 modes');
-    await again.context().close();
+    try { assert.deepEqual(await bufferKind(again), ['alternate', 'any'], 'the replay carries the OpenCode 2 modes'); }
+    finally { await again.context().close(); }
   });
 
   test('OpenCode 2 modes on a phone: a swipe and the input line (one bracketed paste) reach the program', async () => {
@@ -135,6 +136,9 @@ describe('full-screen agent TUI in the page', {skip}, () => {
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
     await settle(page);
     // Resize the browser so normal pane refits keep the narrow geometry after Enter.
+    await page.waitForFunction(() => active?.term?.cols > 0 &&
+      (document.querySelector('.pane.active .xterm-screen')?.getBoundingClientRect().width ?? 0) > 0,
+    undefined, {timeout: READY_TIMEOUT_MS});
     const screen = page.locator('.pane.active .xterm-screen');
     const box = (await screen.boundingBox())!;
     const cols = await page.evaluate(() => active.term.cols);
