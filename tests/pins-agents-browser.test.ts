@@ -53,6 +53,7 @@ type Spec = {id: string; type: string; session_id: string | null; identity_sourc
 let lab: Awaited<ReturnType<typeof startPinsMesh>>;
 let browser: Browser;
 const contexts: BrowserContext[] = [];
+const pendingRouteReleases: (() => void)[] = [];
 let sessions: Spec[] = [];
 
 before(async () => {
@@ -69,12 +70,13 @@ beforeEach(async () => {
 afterEach(async () => {
   try {
     for (const context of contexts.splice(0)) {
-      // Wait for in-flight route handlers before closing the page. Ignoring their errors can
-      // leave a late route.fulfill rejection attributed to a completed test hook.
-      await Promise.all(context.pages().map(page => page.unrouteAll({behavior: 'wait'})));
+      // Remove routes without waiting for handlers that are stuck in route.fetch(), then close
+      // the context to abort their requests. Playwright suppresses their resulting late errors.
+      await Promise.all(context.pages().map(page => page.unrouteAll({behavior: 'ignoreErrors'})));
       await context.close().catch(() => undefined);
     }
   } finally {
+    for (const release of pendingRouteReleases.splice(0)) release();
     await lab?.stop();
   }
 });
@@ -180,6 +182,21 @@ describe('pins of every History agent', {skip}, () => {
       release();
       await page.unrouteAll({behavior: 'wait'}).catch(() => undefined);
     }
+  });
+
+  test('teardown does not wait for an in-flight route handler', async () => {
+    const {page} = await board([]);
+    let started!: () => void;
+    const handling = new Promise<void>(resolve => { started = resolve; });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    pendingRouteReleases.push(release);
+    await page.route('**/api/pins', () => {
+      started();
+      return held;
+    });
+    void page.evaluate(() => fetch('/api/pins').catch(() => undefined)).catch(() => undefined);
+    await waitForRouteCapture(handling, 'the held pins route handler');
   });
 
   for (const [type, id] of Object.entries(IDS)) {
