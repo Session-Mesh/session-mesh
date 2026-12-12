@@ -65,59 +65,80 @@ its source code. The "Source code" link at the bottom of the sidebar is there fo
 
 ## Forge watch pilot
 
-When the native web binary includes the GitHub and GitLab forge clients,
-set `MESH_FORGE_WATCH_CONFIG` to an absolute path on the web server.
-This enables the native watch route. Leaving the variable unset keeps the
-feature disabled. Mesh advertises the tool to a live agent with a matching
-grant when its MCP server starts.
+An agent can ask Mesh to watch one GitHub pull request or GitLab merge request. The owner
+approves each request in the page. Nothing is read from the forge before that.
 
-The file is a JSON array, readable and writable only by the running user.
-Each entry grants one live agent incarnation access to one exact request URL:
+### Enable it
 
-```json
-[
-  {
-    "recipient": {"id": "review", "created": 123.5, "agent": "codex"},
-    "request": "https://github.com/example/project/pull/42",
-    "token_file": "/path/to/private/forge-token",
-    "allow_notices": true
-  }
-]
-```
+When the native web binary includes the GitHub and GitLab forge clients, forge watch is enabled
+at start if `<MESH_CONF_DIR>/forge-watch/tokens/` exists. The directory must be owned by the
+user running `mesh-web` and must not be group- or world-writable. Create it before starting
+`mesh-web`. Without it the feature stays off, and the log says so. Enabling or disabling it
+needs a restart of `mesh-web`. An MCP server started after that advertises the `watch` tools;
+a session whose MCP server started earlier does not list them.
 
-Use the session's actual name, creation stamp and agent kind from the Mesh
-session listing. The credential file must be a private regular file and
-contain a read-only credential for that repository. Mesh reads its contents
-only when it contacts the configured forge. Never put the credential itself
-in the configuration. HTTPS uses the OS trust store. The pilot supports
-GitHub.com, GitLab.com and configured HTTPS hostnames with the standard
+### Credentials
+
+Put one private file per forge host in `tokens/`, named after the lowercase host, for example
+`tokens/github.com` or `tokens/gitlab.example.org`. It holds one read-only token on a single
+line. It must be a regular file owned by the user, with no group or other permissions. A
+file that does not meet these rules is not used. Mesh reads the file at each forge read, so you
+can add or rotate a token without a restart. Never put the token anywhere else. HTTPS uses the
+OS trust store. The pilot supports GitHub.com, GitLab.com and HTTPS hostnames with the standard
 GitHub Enterprise or GitLab API paths.
 
-Start or restart the web server to load new grants. Restart the agent's MCP
-server to discover newly enabled tools. The agent calls `watch.register`
-with the exact request URL. Existing comments form a baseline. Mesh polls
-each active watch and adds a notice for each later comment or status event.
-Upstream polls run in rotating batches of at most 16. Each poll has a 45-second
-bound, limiting how long a slow request can delay later batches.
-Use `watch.inbox` to read approved notices and `watch.ack` to dismiss them.
-Retrying a registration returns the existing watch even if the forge is
-temporarily unavailable.
+A token reads every repository it can reach. Use one restricted to the repositories agents may
+watch: a fine-grained GitHub token, or a GitLab project or group token.
 
-The session’s **Info** disclosure links each active, currently authorized watch by
-repository and request number. Its tooltip shows the last observed PR or MR title.
-Older watches appear immediately and gain a title after a successful poll. Opening
-**Info** uses the local watch data. Notice approval controls notifications separately.
-Rotating a credential in the same private file preserves the configured grant.
-Changing the configured credential path withdraws the running grant. After restart,
-the link appears under the new grant and the next successful poll supplies its title.
+### The flow
 
-The pilot keeps at most 128 watch records and 20,000 event identities per
-watch. If a poll exceeds the event limit, its new events are not recorded and
-the web server logs the failure against the watch ID. Notices already queued
-remain eligible for delivery.
+1. The agent calls `watch.register` with the request URL. If the host has no file in `tokens/`,
+   the answer is `forge_unconfigured`.
+2. Otherwise Mesh answers `pending` and the page shows a dialog naming the session, the
+   repository, the number and the host. A pending request makes no forge request.
+3. The owner approves or refuses. If the owner chooses Later, the dialog comes back after
+   60 seconds.
+4. After approval the watch starts at once, with no restart. Existing comments form a
+   baseline. Mesh polls each active watch and adds a notice for each later comment or status
+   event. If the baseline read fails, the approval stays and the agent's next `watch.register`
+   retries it.
+5. The agent reads notices with `watch.inbox` and dismisses them with `watch.ack`.
+   `watch.register` for a granted request returns the existing watch, even if the forge is
+   temporarily unavailable.
 
-`allow_notices` is an explicit operator decision for this subscription.
-Set it to false to hide notices and suppress their wakes. Remove an entry to stop its
-polls. The web server rechecks the file during reads and before exposing or
-waking for a notification. A restart reloads the allowed set. An agent that
-reuses a name requires a new entry with its current creation stamp.
+A refusal is reported once, as `refused`. A later `watch.register` for the same request asks
+again. An agent can have 8 pending requests, and Mesh holds 64 in total; beyond that
+`watch.register` answers `limit`.
+
+An approval lasts as long as the session incarnation. A session that uses a name again needs
+new approvals. The owner can end a watch from the session's **Info**, with **Stop watching**.
+This is final for that incarnation: `watch.register` then answers `refused`, polls and
+notices stop, and no wake is sent. Requests and approvals of sessions that no longer exist
+are removed.
+
+Upstream polls run in rotating batches of at most 16. Each poll has a 45-second bound,
+limiting how long a slow request can delay later batches. The pilot keeps at most 128 watch
+records and 20,000 event identities per watch. If a poll exceeds the event limit, its new
+events are not recorded and the web server logs the failure against the watch ID. Notices
+already queued remain eligible for delivery.
+
+The session's **Info** disclosure links each active, approved watch by repository and request
+number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after
+a successful poll. Opening **Info** uses the local watch data.
+
+### Approve automatically
+
+`MESH_FORGE_WATCH_AUTO_APPROVE` makes Mesh approve requests without a dialog. Its value is `*`
+for every host, or a comma-separated list of hosts, for example `github.com,gitlab.example.org`.
+Unset or empty keeps it off. An invalid item turns the whole setting off, and the log says so.
+Mesh reads it at start. A host still needs its file in `tokens/`.
+
+Automatic approvals are marked in **Info**, and the Mailbox panel says that forge watch
+requests are approved automatically. They stay valid if you later remove the setting. A refused
+or stopped request is not approved again automatically.
+
+### Removed setting
+
+`MESH_FORGE_WATCH_CONFIG` and its JSON file are removed. Mesh ignores the variable, never
+opens the path, and logs a line saying so. Move each credential to `tokens/<host>`. Watches
+that existed before the upgrade are stopped, and agents must request them again.

@@ -1184,7 +1184,7 @@ The dependencies are declared in `dune-project`; `session_mesh.opam` is generate
 - **`mesh-web` (`web/`):** `cohttp-eio`, a runtime dependency (the release bundles ship `mesh-web`); for the push notifier's HTTPS client,
   `tls-eio`, `tls`, `ca-certs`, `domain-name` and `mirage-crypto-rng`, runtime dependencies.
 - **Forge watch:** `ocaml-github` and `ocaml-gitlab` with their transitive dependencies `hand-json`
-  and `rw-kind`. The clients are built into `mesh-web` and used when forge watch is configured.
+  and `rw-kind`. The clients are built into `mesh-web` and used when forge watch is enabled.
 - **`project_reads` and `work_api`:** `eio` and `eio_main`, `digestif` (source digests and diff-selector MACs), `base64`, `ptime` (the `observed_at` of an issue page).
 - **Libraries checked by the tests:** `base64` (demo artifacts).
 - **Tests only:** `alcotest`, `qcheck-core`, `ppx_hook` (pinned, below), `quint-connect` 0.3.0 or later (the opam package that installs the `ocaml-quint-connect` library).

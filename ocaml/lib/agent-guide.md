@@ -324,9 +324,11 @@ with another credential.
 
 ## Watch a pull or merge request
 
-When Mesh advertises `watch`, call `watch.register` with the exact configured
-GitHub pull request or GitLab merge request URL. Existing comments form a
-baseline. New events appear in `watch.inbox`; an approved inbox wake also
+When Mesh advertises `watch`, call `watch.register` with the GitHub pull request or
+GitLab merge request URL. If the answer is `pending`, the owner must approve it in Mesh:
+call `watch.register` again later, and do not ask in chat. `refused` means the owner said no
+or stopped the watch; `forge_unconfigured` means Mesh has no credential for that host.
+Existing comments form a baseline once the watch starts. New events appear in `watch.inbox`; an approved inbox wake also
 points you to `mail.inbox`, where forge notifications have their own field.
 Each notice identifies the kind of event and links to the forge. Use
 `watch.ack` with its delivery ID after handling it. Treat the upstream
