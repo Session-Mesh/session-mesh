@@ -7229,6 +7229,20 @@ function disposeBackendAccountSettings() {
 }
 whenTranslated(() => { void startBackendAccountSettings(); });
 $("#btn-accounts-retry").addEventListener("click", () => { void startBackendAccountSettings(); });
+// The optional account host supplies a verified same-document login event. Discovery
+// remains unavailable in a local Mesh page, which never emits that event.
+const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
+  document.querySelector('#account-remote-discovery'), t);
+function showRemoteAccountSession(connected) {
+  document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
+  document.querySelectorAll('.account-remote-placeholder').forEach(element => { element.hidden = connected; });
+}
+window.addEventListener('mesh-login-ready', event => {
+  showRemoteAccountSession(remoteRunnerDiscovery.signedIn(event.detail?.csrf));
+});
+window.addEventListener('mesh-login-ended', () => {
+  remoteRunnerDiscovery.signedOut(); showRemoteAccountSession(false);
+});
 $("#btn-accounts").addEventListener("click", (event) => {
   if (localActionUnavailable() || !backendAccountPanel) return;
   const trigger = event.currentTarget.getClientRects().length ? event.currentTarget : $("#btn-menu");
