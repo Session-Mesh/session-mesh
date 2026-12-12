@@ -7257,7 +7257,9 @@ window.addEventListener('mesh-login-ready', event => {
     remoteRunnerDiscovery.signedOut(); remoteDiscoveryRead = null; showRemoteAccountSession(false); return;
   }
   remoteDiscoveryRead = event.detail.readDiscovery;
-  remoteRunnerDiscovery.signedIn(); showRemoteAccountSession(true);
+  remoteRunnerDiscovery.signedIn(typeof event.detail.selectRegistration === 'function'
+    ? event.detail.selectRegistration : undefined);
+  showRemoteAccountSession(true);
 });
 window.addEventListener('mesh-login-ended', () => {
   remoteRunnerDiscovery.signedOut(); remoteDiscoveryRead = null; showRemoteAccountSession(false);
