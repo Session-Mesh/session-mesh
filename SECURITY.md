@@ -912,11 +912,35 @@ connector network requests. Clicking a link opens it without an opener or referr
 
 The optional native forge watch route accepts only a session token and binds
 registration, inbox and acknowledgement to the authenticated live incarnation.
-The operator grants an exact request URL and a dedicated private credential file
-to that incarnation. The connector uses bounded HTTPS GET calls to the approved
+A request is an exact URL whose host is validated as a DNS name before it is
+used in any file path. Credentials are one private file per forge host under
+`<MESH_CONF_DIR>/forge-watch/tokens/`, read at each forge read under the private-file
+rules. Forge watch is enabled only when that directory is owned by the user and not
+group- or world-writable.
+
+The operator decision is an approval in the owner's browser. The decision and
+revoke routes accept only the owner's browser, with the same-origin check; a
+session token is refused, so an agent cannot approve or revoke. The other decision
+is the explicit `MESH_FORGE_WATCH_AUTO_APPROVE` setting, read at start. Mesh makes
+no forge read before an approval. An approval applies to one request and one live
+incarnation, and ends with it. A revocation from the session's Info stops polls,
+notices and wakes, and is final for that incarnation, also under auto-approve.
+Pending requests are capped at 8 per session and 64 in total.
+
+A host token reads every repository it can reach, and the approval does not narrow
+it. Use a token restricted to the repositories agents may watch: a fine-grained
+GitHub token, or a GitLab project or group token. The approval dialog names the
+repository and the number.
+
+The approval protects against agents acting through Mesh's interfaces. It does not
+protect against a process of the same user that writes the private store or the
+environment of `mesh-web`; such a process could equally write the file that the
+earlier `MESH_FORGE_WATCH_CONFIG` setting used, which is now ignored.
+
+The connector uses bounded HTTPS GET calls to the approved
 forge API paths. Mesh never forwards a session token to the forge. Connector
 notices and receipts are stored separately from peer mail. Notice reads and
-wakes require a current operator grant that permits notices. Wakes use a fixed
+wakes require a current approval for a live incarnation. Wakes use a fixed
 inbox prompt through the existing incarnation-aware transports. An unresolved
 wake reservation expires after two minutes so a crashed worker cannot leave
 notices unwakeable indefinitely. A retry reuses the same batch identifier; a
