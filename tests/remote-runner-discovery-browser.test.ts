@@ -17,8 +17,9 @@ declare const MeshPaneActions: {mountRemoteRunnerDiscovery: (
 
 test('remote registration discovery keeps honest states on desktop and phone', {skip}, async () => {
   const mesh = await startMesh('remote-registration-');
-  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
     for (const width of [1360, 390]) {
       const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
         isMobile: width === 390, hasTouch: width === 390});
@@ -71,6 +72,24 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       assert.equal(await card.isHidden(), true);
       assert.equal(await page.locator('.account-remote-placeholder:visible').count(), 3);
       if (width === 1360) {
+        const translatedState = await page.evaluate(async () => {
+          const host = document.createElement('div'); document.body.append(host);
+          let catalog = '';
+          const request = (async () => new Response(JSON.stringify([]), {status: 200})) as typeof fetch;
+          const panel = MeshPaneActions.mountRemoteRunnerDiscovery(host, key => catalog ? `${catalog}:${key}` : key,
+            request, 1000);
+          panel.signedIn('test-csrf');
+          for (let attempt = 0; attempt < 20 && host.textContent?.includes('account.runnerLoading'); attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          catalog = 'translated';
+          (panel as typeof panel & {retranslate: () => void}).retranslate();
+          const text = host.textContent;
+          panel.signedOut(); host.remove();
+          return text;
+        });
+        assert.match(translatedState, /translated:account\.runnerRefresh/);
+        assert.match(translatedState, /translated:account\.runnerEmpty/);
         const timeoutState = await page.evaluate(async () => {
           const host = document.createElement('div'); document.body.append(host);
           const request = ((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
@@ -89,7 +108,7 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       await page.close();
     }
   } finally {
-    await browser.close();
+    await browser?.close();
     await mesh.stop();
   }
 });

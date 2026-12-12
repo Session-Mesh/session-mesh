@@ -7233,6 +7233,7 @@ $("#btn-accounts-retry").addEventListener("click", () => { void startBackendAcco
 // remains unavailable in a local Mesh page, which never emits that event.
 const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t);
+whenTranslated(() => remoteRunnerDiscovery.retranslate());
 function showRemoteAccountSession(connected) {
   document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
   document.querySelectorAll('.account-remote-placeholder').forEach(element => { element.hidden = connected; });
