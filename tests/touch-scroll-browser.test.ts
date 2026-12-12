@@ -76,6 +76,7 @@ describe('touch scrolling on a phone', {skip}, () => {
     });
     await tab.locator('#line-text').focus();
     await tab.keyboard.type('draft');
+    await tab.waitForFunction(() => active.term.buffer.active.baseY >= 20);
     await tab.evaluate(() => active.term.scrollLines(-20));
     const distanceFromEnd = () => tab.evaluate(() => active.term.buffer.active.baseY - active.term.buffer.active.viewportY);
     assert.ok(await distanceFromEnd() >= 10, 'the reader is above the latest output');

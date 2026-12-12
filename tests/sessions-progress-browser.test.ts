@@ -109,13 +109,16 @@ describe('progressive session list', {skip}, () => {
         await route.continue();
       });
       await page.locator('#list .item[data-id="beta"] .name').dblclick();
-      const input = page.locator('#list .item[data-id="beta"] input.rename');
-      await input.fill('stale rename');
       await page.evaluate(() => {
+        // Keep the edit and the simulated incarnation replacement in one browser turn.
+        // A background list redraw may otherwise detach Playwright's input between fill and press.
+        const input = document.querySelector<HTMLInputElement>('#list .item[data-id="beta"] input.rename');
+        if (!input) throw new Error('inline rename editor missing');
+        input.value = 'stale rename';
         const row = find('beta') as Record<string, any>;
         data.mesh = data.mesh.map(entry => entry.id === row.id ? {...entry, created:row.created + 1} : entry);
+        input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
       });
-      await input.press('Enter');
       await page.waitForFunction(() => document.querySelector('#list input.rename') === null);
       await page.waitForTimeout(100);
       assert.equal(requests,0,'the stale editor does not submit a rename request');
