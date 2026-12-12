@@ -49,6 +49,11 @@ async function watchLineBlur(page: Page): Promise<() => Promise<number>> {
 const viewportHeight = (page: Page): Promise<number> => page.evaluate(() => window.visualViewport?.height ?? window.innerHeight);
 const tap = (page: Page, key: string): Promise<void> => page.locator(`#keys [data-k="${key}"]`).tap();
 const ctrlArmed = async (page: Page): Promise<boolean> => (await page.locator('#keys [data-k="ctrl"].on').count()) === 1;
+/** A tap has finished when its click handler returns, but an ACK-gated input frame can still be queued. */
+async function expectFrames(page: Page, expected: string[], label?: string): Promise<void> {
+  await page.waitForFunction(count => window.__input.length >= count, expected.length, {timeout: 15_000});
+  assert.deepEqual(await frames(page), expected, label);
+}
 
 describe('phone key bar: a tap never changes the soft keyboard state', {skip}, () => {
   const {phone, desktop} = useMesh();
@@ -61,8 +66,7 @@ describe('phone key bar: a tap never changes the soft keyboard state', {skip}, (
     for (const [key, bytes] of Object.entries(keys)) {
       await forget(page);
       await tap(page, key);
-      await page.waitForFunction(() => window.__input.length >= 1);
-      assert.deepEqual(await frames(page), [bytes], `${key} reached the terminal`);
+      await expectFrames(page, [bytes], `${key} reached the terminal`);
       assert.equal(await editableFocused(page), false, `${key} left the keyboard closed`);
       assert.equal(await viewportHeight(page), height);
     }
@@ -74,8 +78,7 @@ describe('phone key bar: a tap never changes the soft keyboard state', {skip}, (
     for (const [key, bytes] of Object.entries(ARROWS)) {
       await forget(page);
       await tap(page, key);
-      await page.waitForFunction(() => window.__input.length >= 1);
-      assert.deepEqual(await frames(page), [bytes], `${key} reached the terminal`);
+      await expectFrames(page, [bytes], `${key} reached the terminal`);
       assert.equal(await keyboardOpen(page), true, `${key} kept the line focused`);
     }
     assert.equal(await blurs(), 0, 'the line never lost the focus');
@@ -86,7 +89,7 @@ describe('phone key bar: a tap never changes the soft keyboard state', {skip}, (
     await closeKeyboard(page);
     await forget(page);
     await tap(page, 'cc');
-    assert.deepEqual(await frames(page), ['\x03']);
+    await expectFrames(page, ['\x03']);
     assert.equal(await editableFocused(page), false);
   });
 
@@ -99,7 +102,7 @@ describe('phone key bar: a tap never changes the soft keyboard state', {skip}, (
     await forget(page);
     await page.locator('#line-text').tap();   // the user opens the keyboard
     await page.keyboard.type('c');
-    assert.deepEqual(await frames(page), ['\x03']);
+    await expectFrames(page, ['\x03']);
     assert.equal(await ctrlArmed(page), false);
   });
 
@@ -110,7 +113,7 @@ describe('phone key bar: a tap never changes the soft keyboard state', {skip}, (
     assert.equal(await ctrlArmed(page), true);
     assert.equal(await keyboardOpen(page), true);
     await page.keyboard.type('c');
-    assert.deepEqual(await frames(page), ['\x03']);
+    await expectFrames(page, ['\x03']);
     assert.equal(await blurs(), 0);
   });
 

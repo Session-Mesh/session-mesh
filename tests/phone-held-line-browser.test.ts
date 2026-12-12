@@ -100,18 +100,23 @@ test('an open socket does not send a line before terminal binding is confirmed',
     && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1 && active.id === 'alpha',
     undefined, {timeout: 20_000});
   const marker = 'HELD_LINE_BINDING_6204';
-  await page.evaluate((text) => {
+  const heldBeforeRelease = await page.evaluate((text) => {
     const terminal = active!.conn!.terminal as {isBound: (name: string, created: string) => boolean};
     const isBound = terminal.isBound;
     terminal.isBound = () => false;
-    (window as typeof window & {releaseBinding: () => void}).releaseBinding = () => { terminal.isBound = isBound; };
-    line.value = text;
-    enterLine();
+    try {
+      line.value = text;
+      enterLine();
+      return {pending: !!linePending, readOnly: line.readOnly, value: line.value,
+        flash: document.querySelector('#flash')?.textContent ?? ''};
+    } finally {
+      // The product's hold has a five-second bound. Keep the synthetic outage inside one browser
+      // task so a delayed test runner cannot consume that bound between assertions and release.
+      terminal.isBound = isBound;
+    }
   }, `echo ${marker}`);
-  await page.waitForFunction(() => !!linePending, undefined, {timeout: 3000});
-  assert.equal(await page.evaluate(() => line.value), `echo ${marker}`);
-  assert.equal(await flashText(page), '', 'no premature connection refusal');
-  await page.evaluate(() => (window as typeof window & {releaseBinding: () => void}).releaseBinding());
+  assert.deepEqual(heldBeforeRelease, {pending: true, readOnly: true, value: `echo ${marker}`, flash: ''},
+    'the line waits without sending or refusing while binding is unconfirmed');
   await page.waitForFunction(() => !linePending && line.value === '', undefined, {timeout: 20_000});
   await page.waitForFunction((wanted) => {
     const buffer = (active as unknown as {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}}})
