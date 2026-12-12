@@ -164,6 +164,36 @@ let next_batch_gets_its_own_line () =
     [ (next_id, "sent") ]
     directory
 
+let unconfirmed_only_after_deadline () =
+  with_target @@ fun directory path ->
+  let now = ref 1000. in
+  let poster =
+    Poster.create
+      {
+        directory;
+        clock = (fun () -> !now);
+        send = (fun ~path:_ _ -> true);
+        confirm_seconds = 2.;
+      }
+  in
+  check_answer "line awaits confirmation" waiting
+    (post poster path first_id 1);
+  Alcotest.(check (list (pair string (float 0.))))
+    "not flagged before the deadline" [] (Poster.unconfirmed poster);
+  now := 1001.9;
+  check_answer "dispatch still waits before deadline" waiting
+    (post poster path first_id 1);
+  Alcotest.(check (list (pair string (float 0.))))
+    "still not flagged just before the deadline" []
+    (Poster.unconfirmed poster);
+  now := 1002.1;
+  check_answer "dispatch marks the unwatched line"
+    (Some (Poster.Refused "unconfirmed"))
+    (post poster path first_id 1);
+  Alcotest.(check (list (pair string (float 0.))))
+    "flagged after the deadline" [ ("beta", 2.) ]
+    (Poster.unconfirmed poster)
+
 let () =
   Alcotest.run "Claude poster"
     [
@@ -175,5 +205,7 @@ let () =
             refused_connection_and_ambiguous_write;
           Alcotest.test_case "new batch gets its own line" `Quick
             next_batch_gets_its_own_line;
+          Alcotest.test_case "unconfirmed only after deadline" `Quick
+            unconfirmed_only_after_deadline;
         ] );
     ]
