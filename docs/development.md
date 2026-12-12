@@ -88,6 +88,33 @@ Its Playwright Chromium goes to `~/.cache/ms-playwright` there too, where the te
 The test sockets need a short temporary directory: when `TMPDIR` is unset or is the default per-user
 directory under `/var/folders`, the script uses `/private/tmp` instead; another `TMPDIR` is kept.
 
+### Running the suite from inside a Mesh session
+
+A terminal opened by Mesh, an agent's included, inherits settings that make some tests fail for
+reasons unrelated to the change under test. Clear them before running the suite there:
+
+```sh
+umask 022
+env -u MESH_CONF_DIR -u MESH_RUNTIME_DIR -u MESH_PORT -u MESH_SESSION -u MESH_SESSION_TOKEN -u WL_HOME \
+  timeout 3h scripts/test-local.sh
+```
+
+- **`MESH_*` variables.** A program started by hand, outside the test helpers, uses the live
+  configuration and store of the running Mesh: it then refuses to start, because the live mesh-web
+  holds the session-request store lock.
+- **umask.** A session can run with a 077 umask; `tests/web-front-files.test.ts` records the modes of a
+  file outside the upload directory and expects `644`.
+- **`WL_HOME`.** It is passed to the accounts program, and `tests/web-front-g3.test.ts` then finds
+  one more variable than recorded.
+- **Node.** Some distribution builds of Node, such as Debian's, lack TypeScript type stripping, which
+  the tests need: `node --experimental-strip-types -e 'const n: number = 1'` must succeed. Otherwise
+  put an official Node build first in `PATH`.
+- **Stages.** `test-node` without file arguments builds and tests the OCaml tree first, so
+  a failing OCaml test stops it before any Node test runs. To run Node files only, name them:
+  `scripts/test-local.sh test-node tests/<file>.test.ts`.
+- **Time limit.** The suite has no overall time limit and a stuck test can hold it for hours; the
+  `timeout` above ends it.
+
 The public CI (`.github/workflows/public-ci.yml`) runs the same suite in parallel jobs, plus a leak
 check of the tree and, on pull requests, the contributor license agreement check `cla`
 ([CONTRIBUTING.md](../CONTRIBUTING.md#the-cla-check-blocks-the-merge)).
