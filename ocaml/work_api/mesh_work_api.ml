@@ -54,6 +54,12 @@ let child_env ~getenv =
   in
   List.filter_map present [ "HOME"; "WL_HOME" ] @ if path <> "" then [ ("PATH", path) ] else []
 
+let child_env_read ~getenv =
+  let base = child_env ~getenv in
+  match getenv "MESH_WORK_INSTANCE_REGISTRATION" with
+  | Some path -> ("MESH_WORK_INSTANCE_REGISTRATION", path) :: base
+  | None -> base
+
 (* ---- finding the program *)
 
 type installation = { getenv : string -> string option; home : string; install_dir : string }
@@ -212,7 +218,9 @@ let run t program command body =
         try
           Ok
             (Eio_unix.Process.spawn_unix ~sw t.mgr ~pgid:0
-               ~env:(Eio.Process.Env.of_bindings (child_env ~getenv:t.installation.getenv))
+               ~env:(Eio.Process.Env.of_bindings
+                       ((if program = Work_read then child_env_read else child_env)
+                          ~getenv:t.installation.getenv))
                ~fds:[ (0, in_fd, `Blocking); (1, out_fd, `Blocking); (2, null, `Blocking) ]
                ~executable:command [ command; "--request" ])
         with Eio.Io _ | Unix.Unix_error _ -> Error ()

@@ -16,6 +16,7 @@ type command =
   | Projects of { product : string option; all : bool }
   | Project_detail of string
   | Product_detail of string
+  | Attachment_context of { project : string; product : string }
   | Task_detail of string
   | Resume of { product : string option; project : string option; all : bool }
   | Sessions_of of target
@@ -24,7 +25,7 @@ type command =
   | Open_questions of { after : string option; limit : int }
 
 let usage =
-  "usage: work-read products | projects [--product P] [--all] | product P | project P-ID | task T-ID | resume \
+  "usage: work-read products | projects [--product P] [--all] | product P | project P-ID | attachment-context --project P-ID --product P | task T-ID | resume \
    [--product P] [--project P-ID] [--all] | sessions-of (--product P | --project P-ID | --task T-ID) | \
    session-questions | ids | open-questions [--after N-ID] [--limit N]"
 
@@ -139,6 +140,13 @@ let parse = function
   | "projects" :: rest -> projects rest
   | "product" :: rest -> single "product" product_value (fun id -> Product_detail id) rest
   | "project" :: rest -> single "project" project_value (fun id -> Project_detail id) rest
+  | "attachment-context" :: rest -> (
+      let* parsed = flags [ ("project", Value); ("product", Value) ] rest in
+      let* project = value_of parsed "project" project_value in
+      let* product = value_of parsed "product" product_value in
+      match (project, product) with
+      | Some project, Some product -> Ok (Attachment_context { project; product })
+      | _ -> Error (invalid "attachment-context needs exact project and product"))
   | "task" :: rest -> single "task" task_value (fun id -> Task_detail id) rest
   | "resume" :: rest -> resume rest
   | "sessions-of" :: rest -> sessions_of rest

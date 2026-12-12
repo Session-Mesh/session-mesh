@@ -58,6 +58,7 @@ val program_of_body : caller -> string -> (program, refusal) result
     program refuses it). *)
 
 val child_env : getenv:(string -> string option) -> (string * string) list
+val child_env_read : getenv:(string -> string option) -> (string * string) list
 (** [HOME] and [WL_HOME] when set, and the absolute entries of [PATH] (when
     there is one). *)
 

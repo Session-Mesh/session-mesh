@@ -30,7 +30,8 @@ let getenv_of (env : json) key = match member key env with `String v -> Some v |
 
 let envs =
   cases "work.json" "envs" (fun c ->
-      let env = W.child_env ~getenv:(getenv_of (member "environ" c)) in
+      let child_env = if member "registration" c = `Bool true then W.child_env_read else W.child_env in
+      let env = child_env ~getenv:(getenv_of (member "environ" c)) in
       Alcotest.check json_testable "env" (member "expect" c) (`Assoc (List.map (fun (k, v) -> (k, `String v)) env)))
 
 let with_root f =

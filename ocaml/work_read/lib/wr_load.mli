@@ -20,6 +20,9 @@ type t = {
 
 val load : ?getenv:(string -> string option) -> unit -> (t, Work_mcp.Work_err.t) result
 
+val load_ctx : Mesh_worklog.Ctx.t -> (t, Work_mcp.Work_err.t) result
+(** Load from a previously checked repository context. *)
+
 val world : t -> Mesh_worklog.Model.world
 
 val warnings_json : t -> (string * Yojson.Safe.t) list
