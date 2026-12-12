@@ -44,38 +44,57 @@ const routes = {
 globalThis.testTransport = MeshTestTransport.createTestTransport({routes, documents: 'unsupported',
   ...(globalThis.outputOnlyTest ? {terminalMode: 'output-only'} : {}),
   ...(globalThis.historyBlocksTest ? {terminalHistory: 'blocks'} : {})});
-globalThis.started = MeshUI.start({transport: testTransport.transport, storagePrefix: 'adapter'});
+const source = globalThis.directMarkerTest ? {
+  open: () => testTransport.transport.open(),
+  request: (...args) => testTransport.transport.request(...args),
+  openTerminal(spec, events) {
+    const ports = new MessageChannel();
+    ports.port1.onmessage = ({data}) => events.frame(data);
+    globalThis.testDirectPort = ports.port2;
+    return testTransport.transport.openTerminal(spec, events);
+  },
+  onUnavailable: listener => testTransport.transport.onUnavailable(listener),
+  dispose: () => testTransport.transport.dispose(),
+} : null;
+globalThis.started = MeshUI.start({transport: source ? MeshReadOnlyRemote.createReadOnlyRemoteTransport(source)
+  : testTransport.transport, storagePrefix: 'adapter'});
 globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? String(error));
 `;
 
 declare const testTransport: ReturnType<typeof createTestTransport>;
 declare const startOutcome: Promise<string>;
 declare const started: Promise<{refresh(): Promise<unknown>}>;
-declare global { var outputOnlyTest: boolean | undefined; var historyBlocksTest: boolean | undefined; var listingOverride: unknown; }
+declare global { var outputOnlyTest: boolean | undefined; var historyBlocksTest: boolean | undefined;
+  var directMarkerTest: boolean | undefined; var listingOverride: unknown; var testDirectPort: MessagePort; }
 declare const active: {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}};
   refit(): void; sendSize(force?: boolean): void; takeSize(): boolean; redraw(): void;
   conn?: {terminal?: {state: string}}} | null;
 declare function openSession(id: string): void;
+declare function histCardHtml(detail: Record<string, unknown>, live: null): string;
 
 describe('a terminal through a transport adapter', {skip}, () => {
   let server: http.Server;
   let origin = '';
   let browser: Browser;
   let transportScript = '';
+  let readonlyScript = '';
   const upgrades: string[] = [];
 
   before(async () => {
     const bundle = await build({entryPoints: [path.join(ROOT, 'tests/helpers/test-transport.ts')], bundle: true,
       format: 'iife', target: 'es2022', write: false});
     transportScript = bundle.outputFiles[0]!.text;
+    const readonlyBundle = await build({entryPoints: [path.join(ROOT, 'static/readonly-remote-transport.ts')], bundle: true,
+      format: 'iife', globalName: 'MeshReadOnlyRemote', target: 'es2022', write: false});
+    readonlyScript = readonlyBundle.outputFiles[0]!.text;
     server = http.createServer((request, response) => {
       const pathname = new URL(request.url ?? '/', 'http://fixture').pathname;
-      if (pathname === '/test/transport.js' || pathname === '/test/entry.js') {
+      if (pathname === '/test/transport.js' || pathname === '/test/entry.js' || pathname === '/test/readonly.js') {
         response.setHeader('Content-Type', 'text/javascript');
-        response.end(pathname === '/test/entry.js' ? ENTRY : transportScript);
+        response.end(pathname === '/test/entry.js' ? ENTRY : pathname === '/test/readonly.js' ? readonlyScript : transportScript);
         return;
       }
-      const file = pathname === '/' ? path.join(STATIC, 'index.html')
+      const file = pathname === '/' || pathname === '/local' ? path.join(STATIC, 'index.html')
         : pathname.startsWith('/static/') ? path.resolve(STATIC, decodeURIComponent(pathname.slice('/static/'.length))) : null;
       if (!file || !file.startsWith(STATIC) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
         response.writeHead(404); response.end(); return;
@@ -83,7 +102,7 @@ describe('a terminal through a transport adapter', {skip}, () => {
       let body: string | Buffer = fs.readFileSync(file);
       if (pathname === '/') {
         body = body.toString('utf8').replace(/<!-- mesh:local-entry:start -->[^]*<!-- mesh:local-entry:end -->/,
-          '<script src="/test/transport.js"></script><script src="/test/entry.js"></script>');
+          '<script src="/test/transport.js"></script><script src="/test/readonly.js"></script><script src="/test/entry.js"></script>');
       }
       response.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.css') ? 'text/css'
         : file.endsWith('.json') ? 'application/json' : file.endsWith('.svg') ? 'image/svg+xml'
@@ -122,6 +141,48 @@ describe('a terminal through a transport adapter', {skip}, () => {
   };
 
   for (const layout of LAYOUTS) {
+    test(`${layout.name}: an injected direct channel shows output and an outage leaves local sessions usable`,
+      {timeout: 60_000}, async () => {
+        const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+        const page = await context.newPage();
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(String(error)));
+        try {
+          await page.addInitScript(() => { globalThis.directMarkerTest = true; });
+          await page.goto(origin);
+          assert.equal(await page.evaluate(() => startOutcome), 'started');
+          const historyActions = await page.evaluate(() => histCardHtml({agent: 'codex', id: 'remote-history',
+            cwd: '/tmp/remote-history', started: 1, updated: 2, tin: 0, tcr: 0, tcw: 0,
+            n_user: 0, n_assistant: 0, bytes: 0, resumable: true, deletable: true}, null));
+          assert.ok(!historyActions.includes('data-hact="resume"'), 'remote history cannot offer a local resume');
+          assert.ok(!historyActions.includes('data-hact="delete"'), 'remote history cannot offer a local delete');
+          await page.evaluate(() => openSession('zqtermsess'));
+          await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+          assert.equal(await page.evaluate(() => testTransport.terminals[0]!.spec.mode), 'output-only');
+          await accept(page, 0, 'REMOTEHISTORY');
+          await page.evaluate(() => {
+            testTransport.terminals[0]!.historyEnd();
+            testDirectPort.postMessage(new TextEncoder().encode('DIRECTMARKER').buffer);
+          });
+          await shows(page, 'DIRECTMARKER');
+          assert.deepEqual(await page.evaluate(() => testTransport.terminals[0]!.sent), []);
+          await page.evaluate(() => testTransport.becomeUnavailable('coordination lost'));
+          await page.waitForFunction(() => testTransport.terminals[0]!.state === 'closed');
+
+          const local = await context.newPage();
+          local.on('pageerror', error => errors.push(String(error)));
+          await local.route('**/api/sessions', route => route.fulfill({status: 200, contentType: 'application/json',
+            body: JSON.stringify({mesh: [{id: 'local-session', name: 'local-session', kind: 'mesh', created: 5678,
+              pty_capabilities: [], cwd: '/tmp/local-session', pid: 8}], external: [], home: '/tmp',
+            now: Date.now() / 1000, management: {state: 'observed', sessions: []}})}));
+          await local.goto(`${origin}local`);
+          await local.getByText('local-session', {exact: true}).first().waitFor({timeout: READY_TIMEOUT_MS});
+          assert.deepEqual(errors, []);
+        } finally {
+          await context.close();
+        }
+      });
+
     test(`${layout.name}: attach, type and reconnect through the adapter`, {timeout: 60_000}, async () => {
       const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
       const page = await context.newPage();
