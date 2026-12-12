@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {chromium, type Browser, type BrowserContext, type Dialog, type Page} from 'playwright-core';
 import {BROWSER_LOCALE, chromiumLaunchOptions} from '../helpers/browser-launch.ts';
+import {retryBindCollision} from '../helpers/bind-retry.ts';
 import {startTestPtyhost} from '../helpers/managed-test-ptyhost.ts';
 import {nativePtyhost} from '../helpers/native-ptyhost.ts';
 import {REPO, type Mesh, startMesh} from '../mesh-server-lib.ts';
@@ -61,7 +62,8 @@ export class Desk {
 
   /** `prepare` runs before the server reads anything (files it must find at start). */
   static async start(browser: Browser, prepare?: (where: {home: string; confDir: string}) => void): Promise<Desk> {
-    const mesh = await startMesh('b3-', {MESH_PROJECT_HOOKS: '0', MESH_TEST_INSTANCE: '1', SHELL: '/bin/bash'}, where => prepare?.(where));
+    const mesh = await retryBindCollision(() => startMesh('b3-',
+      {MESH_PROJECT_HOOKS: '0', MESH_TEST_INSTANCE: '1', SHELL: '/bin/bash'}, where => prepare?.(where)));
     const runtime = path.join(mesh.home, 'run');
     const [command, ...args] = nativePtyhost();
     const socket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
