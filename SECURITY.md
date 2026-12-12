@@ -515,6 +515,19 @@ this interface**, nothing more:
   `local-clients.json` that is not a `0600` file of your user, or does not parse, is set aside and
   the web server starts with no paired client.
 
+### Experimental manual output-only runner
+
+The experimental `mesh-readonly-runner` is a standalone producer, not an Account workspace or
+identity association feature. It reads a same-user configuration file, private key and PTY-host
+socket. The operator provisions static SHA-256 DTLS certificate pins independently at both ends and
+controls the SDP exchange; the runner accepts only an offer matching its configured browser pin, and
+a browser integration must check the answer against the runner pin before applying it. This slice
+ships no browser integration, pin refresh or revocation policy. An operator who changes the pins or
+signals to the wrong peer can expose the selected session's output to that peer. A compromised peer
+whose certificate matches the provisioned pin can read that output too. The runner observes one exact
+`(name, created)` incarnation and sends no PTY input, resize or other operation; a stale incarnation
+is refused.
+
 ### Documents that send data out
 
 **Open in the viewer only documents you trust, especially with `--tailscale`.**

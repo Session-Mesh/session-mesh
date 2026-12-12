@@ -20,6 +20,50 @@ injected `MessageChannel` to prove that a received marker renders on desktop and
 separate local Mesh page remains usable after the remote source becomes unavailable. That fixture
 is not a network protocol or a test of a real runner connection.
 
+## Experimental output-only runner
+
+The bundled `mesh-readonly-runner` command is a manual runner-side producer for one exact PTY
+session incarnation. It is not connected to the Account workspace, does not associate identities,
+and does not provide a signaling service or browser adapter. An operator must provide the runner
+certificate and key, the browser's SHA-256 certificate fingerprint, the runner fingerprint to the
+browser, and a way to exchange SDP. The two fingerprints are configured separately from SDP. The runner checks the offer's SHA-256
+fingerprint before its `setRemoteDescription`; a missing, malformed, unsupported, conflicting or
+mismatched fingerprint refuses the connection. A browser integration MUST check the answer's
+fingerprint against the independently provisioned runner pin before its own `setRemoteDescription`.
+The Chromium test fixture demonstrates that browser-side check; this change does not ship a browser
+integration.
+
+Create a config file with these fields:
+
+```json
+{
+  "version": 1,
+  "name": "session-name",
+  "created": 1234567890.125,
+  "socketPath": "/absolute/path/to/ptyhost.sock",
+  "localFingerprint": "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00",
+  "remoteFingerprint": "11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11",
+  "certificatePath": "runner-cert.pem",
+  "privateKeyPath": "runner-key.pem"
+}
+```
+
+Replace the example identity values with the exact session name and numeric `created` value from
+the runner's session listing and with the operator-provisioned fingerprints. Certificate paths are
+relative to the config file; `socketPath` is absolute. The local certificate's SHA-256 fingerprint
+must match `localFingerprint`. Optional `iceServers` can be supplied in Werift's `RTCIceServer` shape
+when the network requires STUN or TURN.
+
+Run `mesh-readonly-runner --config FILE`. It reads one JSON offer line from stdin and writes one
+JSON answer line to stdout. Those control streams carry SDP only. The runner opens the PTY host's
+read-only `observe` operation with exactly `name` and `created`; a stale or missing incarnation is
+refused. History and live terminal bytes travel on the WebRTC data channel. The runner sends no
+terminal input, resize, acknowledgement or request, and closes if the browser sends a data-channel
+message or the peer disconnects. Output is split into bounded 16 KiB channel messages, with the
+existing `history_end` marker after the replay. Treat this direct-channel framing as provisional;
+this command does not define a versioned network protocol. `mesh-readonly-runner` is included in
+the Linux and macOS bundles and uses their bundled Node runtime.
+
 ## Starting the interface with an adapter
 
 The page loads `static/app.js`, which defines `globalThis.MeshUI`. The local mesh's entry script,

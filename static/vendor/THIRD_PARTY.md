@@ -691,3 +691,75 @@ byte-identical to any `@vscode/codicons` release checked (0.0.25 to 0.0.29 and
 match. Attribution: codicons, Copyright (c) Microsoft Corporation, licensed
 CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/); no changes were made
 by this project. The text is `LICENSES/CC-BY-4.0.txt`.
+
+## Read-only runner bundle
+
+Files: readonly-runner.cjs, readonly-runner-packages.json, readonly-runner-licenses/*
+License: 0BSD AND Apache-2.0 AND BSD-3-Clause AND MIT AND Unlicense
+Inventory: readonly-runner-packages.json
+Package: @fidm/asn1 1.0.4 MIT
+Package: @fidm/x509 1.2.1 MIT
+Package: @leichtgewicht/ip-codec 2.0.5 MIT
+Package: @noble/curves 1.9.7 MIT
+Package: @noble/hashes 1.8.0 MIT
+Package: @peculiar/asn1-cms 2.11.1 MIT
+Package: @peculiar/asn1-csr 2.11.1 MIT
+Package: @peculiar/asn1-ecc 2.11.1 MIT
+Package: @peculiar/asn1-pfx 2.11.1 MIT
+Package: @peculiar/asn1-pkcs8 2.11.1 MIT
+Package: @peculiar/asn1-pkcs9 2.11.1 MIT
+Package: @peculiar/asn1-rsa 2.11.1 MIT
+Package: @peculiar/asn1-schema 2.11.1 MIT
+Package: @peculiar/asn1-x509 2.11.1 MIT
+Package: @peculiar/asn1-x509-attr 2.11.1 MIT
+Package: @peculiar/utils 2.0.3 MIT
+Package: @peculiar/x509 1.14.3 MIT
+Package: asn1js 3.1.0 BSD-3-Clause
+Package: debug 4.4.0 MIT
+Package: dns-packet 5.6.1 MIT
+Package: has-flag 4.0.0 MIT
+Package: ms 2.1.3 MIT
+Package: multicast-dns 7.2.5 MIT
+Package: pvtsutils 1.3.6 MIT
+Package: pvutils 1.2.0 MIT
+Package: reflect-metadata 0.2.2 Apache-2.0
+Package: supports-color 7.2.0 MIT
+Package: thunky 1.1.0 MIT
+Package: tslib 1.14.1 0BSD
+Package: tslib 2.9.1 0BSD
+Package: tsyringe 4.10.0 MIT
+Package: tweetnacl 1.0.3 Unlicense
+Package: werift 0.25.1 MIT
+License-File: static/vendor/readonly-runner-licenses/asn1js-3.1.0-LICENSE
+License-File: static/vendor/readonly-runner-licenses/debug-4.4.0-LICENSE
+License-File: static/vendor/readonly-runner-licenses/dns-packet-5.6.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/fidm-asn1-1.0.4-LICENSE
+License-File: static/vendor/readonly-runner-licenses/fidm-x509-1.2.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/has-flag-4.0.0-license
+License-File: static/vendor/readonly-runner-licenses/leichtgewicht-ip-codec-2.0.5-LICENSE
+License-File: static/vendor/readonly-runner-licenses/ms-2.1.3-license.md
+License-File: static/vendor/readonly-runner-licenses/multicast-dns-7.2.5-LICENSE
+License-File: static/vendor/readonly-runner-licenses/noble-curves-1.9.7-LICENSE
+License-File: static/vendor/readonly-runner-licenses/noble-hashes-1.8.0-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-cms-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-csr-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-ecc-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-pfx-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-pkcs8-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-pkcs9-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-rsa-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-schema-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-x509-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-asn1-x509-attr-2.11.1-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-utils-2.0.3-LICENSE
+License-File: static/vendor/readonly-runner-licenses/peculiar-x509-1.14.3-LICENSE
+License-File: static/vendor/readonly-runner-licenses/pvtsutils-1.3.6-LICENSE
+License-File: static/vendor/readonly-runner-licenses/pvutils-1.2.0-LICENSE
+License-File: static/vendor/readonly-runner-licenses/reflect-metadata-0.2.2-CopyrightNotice.txt
+License-File: static/vendor/readonly-runner-licenses/supports-color-7.2.0-license
+License-File: static/vendor/readonly-runner-licenses/thunky-1.1.0-LICENSE
+License-File: static/vendor/readonly-runner-licenses/tslib-1.14.1-CopyrightNotice.txt
+License-File: static/vendor/readonly-runner-licenses/tslib-2.9.1-CopyrightNotice.txt
+License-File: static/vendor/readonly-runner-licenses/tsyringe-4.10.0-LICENSE
+License-File: static/vendor/readonly-runner-licenses/tweetnacl-1.0.3-LICENSE
+License-File: static/vendor/readonly-runner-licenses/werift-0.25.1-LICENSE

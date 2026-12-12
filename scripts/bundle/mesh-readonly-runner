@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+set -euo pipefail
+MESH_BUNDLE_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+exec "$MESH_BUNDLE_ROOT/runtime/node/bin/node" \
+  "$MESH_BUNDLE_ROOT/app/static/vendor/readonly-runner.cjs" "$@"
