@@ -77,8 +77,21 @@ describe('touch scrolling on a phone', {skip}, () => {
     await tab.locator('#line-text').focus();
     await tab.keyboard.type('draft');
     await tab.waitForFunction(() => active.term.buffer.active.baseY >= 20);
-    await tab.evaluate(() => active.term.scrollLines(-20));
     const distanceFromEnd = () => tab.evaluate(() => active.term.buffer.active.baseY - active.term.buffer.active.viewportY);
+    // A late terminal resize may return the viewport to the end. Require stable buffer geometry
+    // and a reader that stays above the latest output before observing composer changes.
+    await tab.waitForFunction(() => {
+      const term = active.term, buffer = term.buffer.active, now = performance.now();
+      const geometry = `${term.rows}:${term.cols}:${buffer.baseY}`;
+      const probe = (window as any).__scrollPrecondition ??= {geometry, since: now};
+      if (probe.geometry !== geometry) { probe.geometry = geometry; probe.since = now; return false; }
+      if (buffer.baseY - buffer.viewportY < 10) {
+        term.scrollLines(-20);
+        probe.since = now;
+        return false;
+      }
+      return now - probe.since >= 200;
+    });
     assert.ok(await distanceFromEnd() >= 10, 'the reader is above the latest output');
     await tab.evaluate(() => {
       (window as any).__lineResizes = 0;
