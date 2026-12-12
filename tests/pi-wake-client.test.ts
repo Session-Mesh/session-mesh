@@ -93,6 +93,8 @@ async function withPi(mode: 'rpc' | 'tui', persisted: string | null, exercise: (
   try {
     const config = path.join(home, 'pi-config');
     fs.mkdirSync(config);
+    // This temporary project and its extension are created by the fixture.
+    fs.writeFileSync(path.join(config, 'settings.json'), JSON.stringify({defaultProjectTrust: 'always'}));
     fs.writeFileSync(path.join(config, 'models.json'), JSON.stringify({providers: {'test-local': {
       baseUrl: `http://127.0.0.1:${mesh.port}/v1`, api: 'openai-completions', apiKey: 'fixture', models: [{id: 'fake'}],
     }}}));

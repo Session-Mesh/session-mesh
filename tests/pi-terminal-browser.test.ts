@@ -45,6 +45,9 @@ describe('Pi in a phone terminal', {skip}, () => {
         const config = path.join(home, 'config');
         const folder = path.join(config, 'sessions', '--test--');
         fs.mkdirSync(folder, {recursive: true});
+        // Pi's default project trust may prompt on first launch. Keep the decision in this
+        // disposable fixture config so the renderer test stays independent of Pi's CLI version.
+        fs.writeFileSync(path.join(config, 'settings.json'), JSON.stringify({defaultProjectTrust: 'always'}));
         const transcript = path.join(folder, 'pi.jsonl');
         const entries: object[] = [{type: 'session', version: 3, id: '123e4567-e89b-12d3-a456-426614174000',
           timestamp: '2026-11-10T00:00:00.000Z', cwd: home}];
@@ -110,9 +113,7 @@ while [ "$i" -lt 80 ]; do printf 'PI-REPLAY-%03d history line history line histo
 head -c 3000000 /dev/zero | tr '\\0' 'x' | fold -w 100
 printf '\\r\\nFLOOD-END\\r\\n'
 : > "$FAKE_PI_DIR/flooded"
-cat <&0 >> "$FAKE_PI_DIR/input" &
-wait
-while :; do wait; done
+cat <&0 >> "$FAKE_PI_DIR/input"
 `;
 
   for (const gesture of ['touch', 'wheel'] as const) {
@@ -179,7 +180,12 @@ while :; do wait; done
       await tab.evaluate(() => { active.stopGlide(); active.releaseOutput(); });
       await tab.evaluate(label => {
         const s = find(active.id), c = active.conn, created = s.created;
-        const action = menuEntries(s.id).find((e: any) => e.label === label);
+        const entries = menuEntries(s.id);
+        const action = entries.find((e: any) => e.label === label);
+        if (!action) {
+          const context = {kind: s.kind, agent: s.agent, created: s.created, labels: entries.map((e: any) => e.label)};
+          throw new Error(`missing ${label}; session=${JSON.stringify(context)}`);
+        }
         if (!Number.isFinite(created)) throw new Error('real fixture lacks incarnation');
         delete s.created; delete c.created;
         action.run();
