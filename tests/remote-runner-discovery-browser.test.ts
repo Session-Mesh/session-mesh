@@ -13,7 +13,8 @@ declare const MeshI18n: {loaded: boolean};
 declare const meshTransportOpen: boolean;
 declare const MeshPaneActions: {mountRemoteRunnerDiscovery: (
   host: HTMLElement, t: (key: string) => string, read: (signal: AbortSignal) => Promise<Response>, timeoutMs: number,
-) => {signedIn: () => void; signedOut: () => void}};
+) => {signedIn: (select?: (runner: {registrationId: string; runnerId: string}, signal: AbortSignal) =>
+  Promise<'accepted' | 'refused'>) => void; signedOut: () => void}};
 
 test('remote registration discovery keeps honest states on desktop and phone', {skip}, async () => {
   const mesh = await startMesh('remote-registration-');
@@ -44,13 +45,23 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       assert.equal(requests, 0, 'local mode must not contact the central discovery route');
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-login-ready',
         {detail: {readDiscovery: (signal: AbortSignal) => fetch('/discovery', {method: 'POST',
-          credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {'X-ID-CSRF': 'test-csrf'}, signal})}})));
+          credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {'X-ID-CSRF': 'test-csrf'}, signal}),
+        selectRegistration: async (runner: {registrationId: string; runnerId: string}) => {
+          Reflect.set(window, '__selectedRunner', runner);
+          return 'accepted' as const;
+        }}})));
       await card.getByText('runner-alpha').waitFor({state: 'visible', timeout: 3000}).catch(async error => {
         throw new Error(`${error}; card=${JSON.stringify(await card.innerText())}; requests=${requests}; hidden=${await card.isHidden()}`);
       });
       assert.equal(await page.locator('.account-remote-placeholder:visible').count(), 0);
       assert.match(await card.innerText(), /Connection status is not available yet/);
       assert.equal(requests, 1);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await card.getByRole('button', {name: 'Connect runner runner-alpha'}).click();
+      await card.getByText('Connection requested. Waiting for the runner.').waitFor();
+      assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedRunner')),
+        {registrationId: 'registration-1', runnerId: 'runner-alpha'});
+      assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), true);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.MESH_REMOTE_SCREENSHOT_DIR) {
         await card.scrollIntoViewIfNeeded();
@@ -103,6 +114,43 @@ test('remote registration discovery keeps honest states on desktop and phone', {
         });
         assert.match(timeoutState, /account\.runnerUnavailable/);
         assert.doesNotMatch(timeoutState, /account\.runnerLoading/);
+        const selectionStates = await page.evaluate(async () => {
+          const host = document.createElement('div'); document.body.append(host);
+          const read = async () => new Response(JSON.stringify([
+            {registration_id: 'registration-1', runner_id: 'runner-alpha'}]), {status: 200});
+          const panel = MeshPaneActions.mountRemoteRunnerDiscovery(host, key => key, read, 1000);
+          const waitForButton = async () => {
+            for (let attempt = 0; attempt < 20 && !host.querySelector('button[data-runner-select]'); attempt++)
+              await new Promise(resolve => setTimeout(resolve, 10));
+            const button = host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+            if (!button) throw new Error('registration button did not load');
+            return button;
+          };
+          panel.signedIn(async () => 'refused');
+          const refusedButton = await waitForButton();
+          refusedButton.click();
+          for (let attempt = 0; attempt < 20 && !host.textContent?.includes('account.runnerSelectionRefused'); attempt++)
+            await new Promise(resolve => setTimeout(resolve, 10));
+          const refused = {text: host.textContent, retryable: !refusedButton.disabled};
+          let complete!: (result: 'accepted') => void;
+          let signal!: AbortSignal;
+          panel.signedIn((_runner, currentSignal) => {
+            signal = currentSignal;
+            return new Promise(resolve => { complete = resolve; });
+          });
+          const pendingButton = await waitForButton();
+          pendingButton.click();
+          panel.signedOut();
+          complete('accepted');
+          await new Promise(resolve => setTimeout(resolve, 0));
+          const cancelled = {aborted: signal.aborted, hidden: host.hidden, text: host.textContent};
+          host.remove();
+          return {refused, cancelled};
+        });
+        assert.match(selectionStates.refused.text ?? '', /account\.runnerSelectionRefused/);
+        assert.equal(selectionStates.refused.retryable, true);
+        assert.deepEqual(selectionStates.cancelled,
+          {aborted: true, hidden: true, text: 'account.runnerRefresh'});
       }
       await page.close();
     }
