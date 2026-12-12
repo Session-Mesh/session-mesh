@@ -24,22 +24,28 @@ export function parseRemoteRegistrations(value: unknown): readonly RemoteRegistr
   return registrations;
 }
 
-/** Read the authenticated service's existing discovery route. Never infer online state. */
+/** The account host owns authentication and the request; this view only reads its response. */
 export async function discoverRemoteRegistrations(
-  csrf: string,
   signal: AbortSignal,
-  request: typeof fetch = fetch,
+  read: (signal: AbortSignal) => Promise<Response>,
 ): Promise<RemoteDiscoveryResult> {
-  if (!printableId(csrf)) return {kind: 'unauthorized'};
+  let onAbort: (() => void) | null = null;
   try {
-    const response = await request('/discovery', {method: 'POST', credentials: 'same-origin', cache: 'no-store',
-      redirect: 'error', headers: {'X-ID-CSRF': csrf}, signal});
+    if (signal.aborted) return {kind: 'unavailable'};
+    const aborted = new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, {once: true});
+    });
+    const response = await Promise.race([read(signal), aborted]);
     if (response.status === 401 || response.status === 403) return {kind: 'unauthorized'};
     if (!response.ok) return {kind: 'unavailable'};
-    const registrations = parseRemoteRegistrations(await response.json());
+    const registrations = parseRemoteRegistrations(await Promise.race([response.json(), aborted]));
     return registrations ? {kind: 'ready', registrations} : {kind: 'unavailable'};
   } catch {
     return {kind: 'unavailable'};
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
   }
 }
 
@@ -49,7 +55,7 @@ export type RemoteDiscoveryTranslate = (key: string) => string;
 export function mountRemoteRunnerDiscovery(
   host: HTMLElement,
   t: RemoteDiscoveryTranslate,
-  request: typeof fetch = fetch,
+  read: (signal: AbortSignal) => Promise<Response>,
   timeoutMs = 10_000,
 ) {
   const doc = host.ownerDocument;
@@ -63,13 +69,13 @@ export function mountRemoteRunnerDiscovery(
   refresh.textContent = '';
   host.replaceChildren(status, list, refresh);
   host.hidden = true;
-  let csrf: string | null = null;
+  let signedIn = false;
   let active: AbortController | null = null;
   let generation = 0;
   let statusKey = '';
   const show = (key: string) => { statusKey = key; status.textContent = t(key); };
   async function load() {
-    if (!csrf) return;
+    if (!signedIn) return;
     active?.abort();
     const controller = new AbortController(); active = controller;
     const current = ++generation;
@@ -77,7 +83,7 @@ export function mountRemoteRunnerDiscovery(
     list.replaceChildren(); show('account.runnerLoading');
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const result = await discoverRemoteRegistrations(csrf, controller.signal, request);
+      const result = await discoverRemoteRegistrations(controller.signal, read);
       if (current !== generation) return;
       if (controller.signal.aborted) { show('account.runnerUnavailable'); return; }
       if (result.kind === 'ready') {
@@ -93,17 +99,15 @@ export function mountRemoteRunnerDiscovery(
   }
   refresh.addEventListener('click', () => { void load(); });
   return {
-    signedIn(value: string) {
-      if (!printableId(value)) { this.signedOut(); return false; }
-      csrf = value; refresh.textContent = t('account.runnerRefresh'); host.hidden = false; void load();
-      return true;
+    signedIn() {
+      signedIn = true; refresh.textContent = t('account.runnerRefresh'); host.hidden = false; void load();
     },
     signedOut() {
-      ++generation; active?.abort(); active = null; csrf = null;
+      ++generation; active?.abort(); active = null; signedIn = false;
       list.replaceChildren(); statusKey = ''; status.textContent = ''; refresh.disabled = false; host.hidden = true;
     },
     retranslate() {
-      if (!csrf) return;
+      if (!signedIn) return;
       refresh.textContent = t('account.runnerRefresh');
       if (statusKey) status.textContent = t(statusKey);
     },
