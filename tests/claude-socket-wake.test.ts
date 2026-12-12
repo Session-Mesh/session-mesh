@@ -152,7 +152,9 @@ describe('server: a Claude with a messaging socket', {skip: MANAGED.length > 0 &
     const {sender, target} = agents;
     await sendApproved(sender, target, 'second message');
     await waitFor('the second line', 10000, () => lines(target).length === 2);
-    assert.equal(await flagged(target), false, 'not flagged while the line may still be followed');
+    // The confirmation window starts when the server writes the line. Under concurrent browser
+    // tests, observing the socket file and then fetching the listing can take longer than 2 s.
+    // The pre-deadline state is checked with a controlled clock in claude_poster_test.ml.
     await waitFor('the unconfirmed state in the page listing', 15000, () => flagged(target));
     await pause(4500);                       // two more windows and many dispatch rounds
     assert.equal(notices(target), 0, 'no keystroke after a line: it could answer Claude\'s dialog');
