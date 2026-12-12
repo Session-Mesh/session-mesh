@@ -31,6 +31,18 @@ view inactive.
 
 ## Experimental output-only runner
 
+For a managed connection, `answerPinnedRunnerOffer` in
+`static/runner-offer-answer.ts` accepts a runner-created SDP offer in the browser.
+The caller supplies the runner's SHA-256 DTLS fingerprint from an independent
+trusted pairing record; it must never derive that pin from the received SDP.
+The helper compares the pin before `setRemoteDescription`, refuses candidates
+embedded in the offer, and returns a candidate-free answer. The authenticated
+signaling path must carry candidates separately and bind the offer, answer and
+candidates to the same authorized connection. This helper does not authorize a
+runner, exchange signaling messages, or enable terminal input. The runner must
+independently verify the browser's answer fingerprint against its own trusted
+pairing record before setting its remote description.
+
 The bundled `mesh-readonly-runner` command is a manual runner-side producer for one exact PTY
 session incarnation. It is not connected to the Account workspace, does not associate identities,
 and does not provide a signaling service or browser adapter. An operator must provide the runner
