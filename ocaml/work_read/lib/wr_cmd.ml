@@ -13,6 +13,7 @@ let dispatch loaded = function
   | Wr_args.Projects { product; all } -> Wr_projects.list loaded ~product ~all
   | Wr_args.Project_detail id -> Wr_projects.detail loaded id
   | Wr_args.Product_detail id -> Wr_product.run loaded id
+  | Wr_args.Attachment_context _ -> Error (E.internal "unguarded attachment context")
   | Wr_args.Task_detail id -> Wr_task.run loaded id
   | Wr_args.Resume { product; project; all } -> Wr_resume.run loaded ~product ~project ~all
   | Wr_args.Sessions_of target -> Wr_sessions.run loaded target
@@ -23,8 +24,11 @@ let dispatch loaded = function
 let run ?getenv args =
   Wr_out.reset ();
   let* command = Wr_args.parse args in
-  let* loaded = Wr_load.load ?getenv () in
-  dispatch loaded command
+  match command with
+  | Wr_args.Attachment_context { project; product } -> Wr_attachment.run ?getenv project product
+  | _ ->
+      let* loaded = Wr_load.load ?getenv () in
+      dispatch loaded command
 
 let of_request () =
   let* text = Wr_request.read stdin in

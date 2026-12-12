@@ -43,6 +43,8 @@
 {"name":"read without the cookie","body":"{\"op\":\"projects\"}","authorization":false,"cookie":false,"content_type":"application/json","expect":"work-read"}
 ],
 "envs": [
+{"registration":true,"environ":{"WL_HOME":"/wl","MESH_WORK_INSTANCE_REGISTRATION":"/private/registration.json","MESH_TOKEN":"secret"},"expect":{"WL_HOME":"/wl","MESH_WORK_INSTANCE_REGISTRATION":"/private/registration.json"}},
+{"environ":{"WL_HOME":"/wl","MESH_WORK_INSTANCE_REGISTRATION":"/private/registration.json"},"expect":{"WL_HOME":"/wl"}},
 {"environ":{"HOME":"/data/u","WL_HOME":"/wl","PATH":"/usr/bin:/bin","MESH_TOKEN":"secret","SESSION":"x"},"expect":{"HOME":"/data/u","WL_HOME":"/wl","PATH":"/usr/bin:/bin"}},
 {"environ":{"PATH":"/usr/bin::relative:./x:/bin:"},"expect":{"PATH":"/usr/bin:/bin"}},
 {"environ":{"PATH":"relative:"},"expect":{}},

@@ -337,4 +337,5 @@ let () =
       ("question context", Test_question_context.tests);
       ("open-questions", Test_open_questions.tests);
       ("product", Test_product.tests);
+      ("attachment", Test_attachment.tests);
     ]
