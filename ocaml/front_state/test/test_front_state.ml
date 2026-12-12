@@ -286,6 +286,32 @@ let failing_extras () =
     (List.exists (fun l -> String.length l > 16 && String.sub l 0 16 = "sessions: extras") !logged);
   Front_state.shutdown hub
 
+(* A producer can finish synchronously after a stop request, before the stop
+   waiter is scheduled. Its final publication must not escape the daemon. *)
+let producer_finishes_at_shutdown ~from_extras () =
+  Eio_mock.Backend.run @@ fun () ->
+  let clock = Eio_mock.Clock.make () in
+  Eio.Switch.run @@ fun sw ->
+  let hub = Front_state.create
+      (effects ~clock:(clock :> float Eio.Time.clock_ty Eio.Resource.t) ()) in
+  let finished, resolve_finished = Eio.Promise.create () in
+  let module Stopping_producer = struct
+    include Producer
+    let stop () =
+      Front_state.shutdown hub;
+      Eio.Promise.resolve resolve_finished ()
+    let round r =
+      if not from_extras then stop ();
+      Producer.round r
+    let extras () =
+      if from_extras then stop ();
+      Producer.extras ()
+  end in
+  Front_state.start ~sw ~producer:(module Stopping_producer) hub;
+  Front_state.call hub Front_state.Want_round;
+  Eio.Promise.await finished;
+  for _ = 1 to 5 do Eio.Fiber.yield () done
+
 let after_shutdown () =
   Eio_mock.Backend.run @@ fun () ->
   let clock = Eio_mock.Clock.make () in
@@ -316,6 +342,10 @@ let () =
         [
           Alcotest.test_case "a round publishes" `Quick round_publishes;
           Alcotest.test_case "failing extras" `Quick failing_extras;
+          Alcotest.test_case "round finishes at shutdown" `Quick
+            (producer_finishes_at_shutdown ~from_extras:false);
+          Alcotest.test_case "extras finish at shutdown" `Quick
+            (producer_finishes_at_shutdown ~from_extras:true);
           Alcotest.test_case "after shutdown" `Quick after_shutdown;
         ] );
     ]

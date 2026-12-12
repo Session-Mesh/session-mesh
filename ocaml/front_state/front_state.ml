@@ -415,7 +415,9 @@ let read_extras t ~sw ~running (module P : PRODUCER) =
       running := Some p;
       Eio.Fiber.fork ~sw (fun () ->
           (match P.extras () with
-          | x -> call t (Set_extras x)
+          | x ->
+              (try call t (Set_extras x)
+               with Shut_down when not t.running -> ())
           | exception (Eio.Cancel.Cancelled _ as c) -> raise c
           | exception exn ->
               t.effects.log ("sessions: extras: " ^ Printexc.to_string exn));
@@ -427,11 +429,15 @@ let host_silent_after = Sessions_state.host_silent_after
 
 let round_loop t ~sw ~snapshot_every (module P : PRODUCER) =
   let running = ref None in
+  let exception Stopped in
+  let call_round request =
+    try call t request with Shut_down when not t.running -> raise Stopped
+  in
   let rec loop () =
     Eio.Fiber.first
       (fun () -> Flag.wait t.wanted)
       (fun () -> t.effects.sleep snapshot_every);
-    call t Round_started;
+    call_round Round_started;
     let extras = read_extras t ~sw ~running (module P) in
     (match sessions_round t (module P) with
     | () ->
@@ -442,10 +448,10 @@ let round_loop t ~sw ~snapshot_every (module P : PRODUCER) =
     | exception (Eio.Cancel.Cancelled _ as c) -> raise c
     | exception exn ->
         t.effects.log ("snapshot loop: " ^ Printexc.to_string exn));
-    call t Round_finished;
+    call_round Round_finished;
     loop ()
   in
-  loop ()
+  try loop () with Stopped -> ()
 
 let start ~sw ?producer ?(snapshot_every = 10.) t =
   if t.running then invalid_arg "Front_state.start: started twice";
