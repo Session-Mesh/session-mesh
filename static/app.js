@@ -3718,11 +3718,12 @@ class Pane {
           if (c.v2Refused) {
             this.setConn(t("conn.inputUnavailable"), true);
             // The host refuses a resume while it still holds the actor's previous attachment,
-            // e.g. a socket dropped by a network change it has not seen close yet. A clean
-            // actor (nothing retained, no unfinished draft) has nothing to protect: open one
-            // fresh actor rather than leave the pane without output until a reload.
+            // e.g. a socket dropped by a network change it has not seen close yet. Once the
+            // old actor has no pending bytes, open one fresh actor for output even if its
+            // acknowledged partial draft left the native lease dirty. The old lease must
+            // never be cleaned or its bytes replayed on the new actor.
             if (knownBinding && this.inputAck === socketInput && socketInput?.state === "halted" &&
-                !socketInput.pendingBytes && !socketLease?.dirty) {
+                !socketInput.pendingBytes) {
               this.autoReconnectInputs.add(socketInput);
               this.scheduleAutomaticReconnect(socketInput);
             }

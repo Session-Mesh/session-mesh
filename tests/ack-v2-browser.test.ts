@@ -244,7 +244,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.context().close();
   });
 
-  test('refused v2 resume of an ACKed partial draft opens a fresh input binding only when typing again', async () => {
+  test('refused v2 resume of an ACKed partial draft restores the view without replaying or cleaning it', async () => {
     const page = await open();
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
@@ -267,17 +267,14 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       frame.kind === 'control' && JSON.parse(frame.data as string).t === 'h' &&
       JSON.parse(frame.data as string).dirty === false).length);
     const before = await clean();
-    assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-draft')), true);
     const dialogs: string[] = [];
     page.on('dialog', dialog => { dialogs.push(dialog.message()); void dialog.dismiss(); });
-    await page.waitForTimeout(500);
-    assert.equal(await page.evaluate(() => window.__v2Sockets.length), 2, 'a refused resume does not reattach by itself');
-    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
-    assert.equal(await page.evaluate(() => active.inputLease.dirty), true);
-    assert.equal(await clean(), before, 'a refused resume cannot clean the old actor');
-    // Typing again opens a fresh actor; the key itself is not sent.
-    await page.evaluate(() => active.send('x'));
     await page.waitForFunction(() => window.__v2Sockets.length === 3);
+    assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
+    assert.equal(await clean(), before, 'a refused resume cannot clean the old actor');
+    assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url), /input_ack=2&input_ack_mode=new/);
+    assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1,
+      'the acknowledged partial draft is not replayed');
     assert.deepEqual(dialogs, []);
     // Against a host that refuses again, repeated keys do not reattach on every key.
     await page.evaluate(() => window.__v2Sockets.at(-1)!.announce({t: 'input_capability', version: 2,
