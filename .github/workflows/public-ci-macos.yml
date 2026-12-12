@@ -171,6 +171,21 @@ jobs:
           echo "MESH_PTYHOST_CMD=$bin/mesh-ptyhost" >> "$GITHUB_ENV"
           echo "MESH_MESH_HISTORY_CMD=$bin/mesh-history" >> "$GITHUB_ENV"
           echo "MESH_LOGOUT_ALL_CMD=$bin/mesh-logout-all" >> "$GITHUB_ENV"
+      # Prepare the native test probe before the full suite. If dune runtest hits its step timeout,
+      # the runner can leave that Dune process alive and block a later Dune invocation; the Node
+      # test suite still needs this probe even when the native suite fails.
+      - name: Build the launch helpers probe
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        timeout-minutes: 10
+        run: |
+          probes="$RUNNER_TEMP/native-probes"
+          list="$RUNNER_TEMP/native-probes-macos.txt"
+          grep -E '^MESH_LAUNCH_HELPERS_PROBE[[:space:]]' tests/native-probes.txt > "$list"
+          [ "$(wc -l < "$list" | tr -d ' ')" -eq 1 ] || { echo "MESH_LAUNCH_HELPERS_PROBE is not listed once in tests/native-probes.txt" >&2; exit 1; }
+          NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh build "$probes" opam exec -- dune
+          NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh env "$probes" > "$RUNNER_TEMP/native-probes.env"
+          cat "$RUNNER_TEMP/native-probes.env"
+          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
       # The native tests, as scripts/bootstrap.sh runs them (same environment, same dune runtest), but
       # as a step of their own: a red native test fails the job (a real regression stays visible) while
       # the Node step below still reports. Known failure on macOS 15 arm64 (run
@@ -201,21 +216,6 @@ jobs:
             "$bin/mesh-web"
           /bin/bash scripts/release-check-macos.sh linker-log "$RUNNER_TEMP/build.log"
           opam exec -- /bin/bash scripts/release-check-macos.sh runtime-minos "$MACOSX_DEPLOYMENT_TARGET"
-      # The native test probe that Node tests of the macOS list run (tests/native-probes.txt), built
-      # with scripts/native-probes.sh as in the Linux native job and set as in the frontend job: a
-      # missing probe fails this step.
-      - name: Build the launch helpers probe
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        timeout-minutes: 10
-        run: |
-          probes="$RUNNER_TEMP/native-probes"
-          list="$RUNNER_TEMP/native-probes-macos.txt"
-          grep -E '^MESH_LAUNCH_HELPERS_PROBE[[:space:]]' tests/native-probes.txt > "$list"
-          [ "$(wc -l < "$list" | tr -d ' ')" -eq 1 ] || { echo "MESH_LAUNCH_HELPERS_PROBE is not listed once in tests/native-probes.txt" >&2; exit 1; }
-          NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh build "$probes" opam exec -- dune
-          NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh env "$probes" > "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
       # The Node tests run when the build succeeded, whatever the other steps did. An empty or
       # absent list is an error, never "run everything".
       - name: Node tests (macOS list)
