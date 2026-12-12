@@ -138,6 +138,8 @@ export interface TransportSessionListingMetadata {
 }
 
 export {parseTransportSessionListing, reconcileSessionListing} from "./transport-session-listing.ts";
+export {parseSourceSnapshot, reconcileSourceSnapshots} from "./source-bound-session.ts";
+export type {SourceSession, SourceSnapshot, SourceReconciliation} from "./source-bound-session.ts";
 
 /**
  * How frame documents, new tabs and downloads are served. v1 values: "same-origin" (the browser loads
