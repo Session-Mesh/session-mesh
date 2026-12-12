@@ -118,6 +118,8 @@ let grant ~proxy_trust current proof ctx =
       | Error `Invalid -> failure 400 "invalid session or rights"
       | Error `Output_without_list -> failure 400 "output needs list"
       | Error `Replay_without_output -> failure 400 "replay needs output"
+      | Error `Input_without_list -> failure 400 "input needs list"
+      | Error `Resize_without_list -> failure 400 "resize needs list"
       | Error `Limit -> failure 409 "too many grants for this client"
       | Error `Unavailable -> failure 503 "the PTY host is not available"
       | Error (`Failed _) -> failure 500 "the local clients could not be saved")

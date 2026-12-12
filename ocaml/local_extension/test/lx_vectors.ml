@@ -58,6 +58,13 @@ let hello_admitted n =
     ~enabled:[ P.feature_output_admitted ]
     n
 
+(* A hello that enables input.send and terminal.resize. *)
+let hello_writing n =
+  hello
+    ~features:[ P.feature_input_send; P.feature_terminal_resize ]
+    ~enabled:[ P.feature_input_send; P.feature_terminal_resize ]
+    n
+
 let admitted n session replay =
   event (req n) (P.Output_admitted { session; replay })
 
@@ -359,6 +366,74 @@ let vectors =
           client ~req:(`Int 5) (P.Cancel { target = `Int 4 });
           reply (req 4) (P.Output_end P.Cancelled);
           reply (req 5) P.Cancel_ok;
+        ]);
+    vector "write-refused"
+      "With the write features on, typing and resizing need rights of their \
+       own: output gives neither, an absent session is not_found, and nothing \
+       reaches the terminal."
+      ~generated:[ "credential"; "session.created" ]
+      ((note "host" "live sessions: alpha; grants: alpha list+output" :: hello_writing 1)
+      @ [
+          client ~req:(`Int 2) (P.Input_send { session = alpha; data = "ls\n" });
+          failure (req 2) P.Forbidden "input is not granted for this session";
+          client ~req:(`Int 3) (P.Terminal_resize { session = alpha; rows = 30; cols = 100 });
+          failure (req 3) P.Forbidden "resize is not granted for this session";
+          client ~req:(`Int 4) (P.Input_send { session = absent; data = "ls\n" });
+          failure (req 4) P.Not_found no_session;
+          note "host" "assert: the PTY host received no input and no resize";
+        ]);
+    vector "write-granted"
+      "With input and resize granted, the rows show them, the input reaches \
+       the terminal once the PTY host accepted it, and the size claim applies \
+       while no other client owns the size."
+      ~generated:[ "credential"; "session.created"; "sessions[].created" ]
+      ((note "host" "live sessions: alpha; grants: alpha list+input+resize"
+       :: hello_writing 1)
+      @ [
+          client ~req:(`Int 2) P.Sessions_list;
+          reply (req 2) (P.Sessions [ row ~rights:[ P.List; P.Input; P.Resize ] alpha ]);
+          client ~req:(`Int 3)
+            (P.Input_send { session = alpha; data = "echo conformance\n" });
+          reply (req 3) P.Written;
+          note "host" "assert: alpha received the input lines: echo conformance";
+          client ~req:(`Int 4) (P.Terminal_resize { session = alpha; rows = 30; cols = 100 });
+          reply (req 4) P.Resized;
+          note "host" "assert: alpha's terminal was resized";
+        ]);
+    vector "write-lease-held"
+      "While another writer holds the terminal's input (an account switch), \
+       input.send is refused with busy and nothing is written; once it is \
+       released, input is written again."
+      ~generated:[ "credential"; "session.created" ]
+      ((note "host" "live sessions: alpha; grants: alpha list+input" :: hello_writing 1)
+      @ [
+          client ~req:(`Int 2) (P.Input_send { session = alpha; data = "first\n" });
+          reply (req 2) P.Written;
+          note "host" "another writer holds alpha's input";
+          client ~req:(`Int 3) (P.Input_send { session = alpha; data = "second\n" });
+          failure (req 3) P.Busy
+            "another writer holds the terminal's input; nothing was written";
+          note "host" "the other writer releases alpha's input";
+          client ~req:(`Int 4) (P.Input_send { session = alpha; data = "third\n" });
+          reply (req 4) P.Written;
+          note "host" "assert: alpha received the input lines: first, third";
+        ]);
+    vector "write-revoked"
+      "Input removed by the operator: the next input.send is forbidden and \
+       never reaches the terminal; output, still granted, goes on being \
+       allowed."
+      ~generated:[ "credential"; "session.created"; "sessions[].created" ]
+      ((note "host" "live sessions: alpha; grants: alpha list+output+input"
+       :: hello_writing 1)
+      @ [
+          client ~req:(`Int 2) (P.Input_send { session = alpha; data = "before\n" });
+          reply (req 2) P.Written;
+          note "operator" "sets the rights of alpha for this client to list+output";
+          client ~req:(`Int 3) (P.Input_send { session = alpha; data = "after\n" });
+          failure (req 3) P.Forbidden "input is not granted for this session";
+          client ~req:(`Int 4) P.Sessions_list;
+          reply (req 4) (P.Sessions [ row ~rights:[ P.List; P.Output ] alpha ]);
+          note "host" "assert: alpha received the input lines: before";
         ]);
   ]
 

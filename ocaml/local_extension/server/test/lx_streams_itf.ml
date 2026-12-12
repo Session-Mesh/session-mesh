@@ -174,6 +174,7 @@ let config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~hi
     log = ignore;
     hello_seconds = B.hello_seconds;
     pairing_seconds = float_of_int B.pairing_seconds;
+    write = (fun ~sw:_ _ -> Error `Unavailable);
   }
 
 (* Let the server's fibers run to quiescence: yields, and a little real time

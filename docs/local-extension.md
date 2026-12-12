@@ -2,8 +2,10 @@
 
 The local session extension lets a program on the same machine (a test client, another terminal
 viewer) list some sessions and read their output, with operator-approved permissions. It is
-read-only: no operation writes to a terminal, resizes it, starts, stops or renames a session. It is
-off by default, and a session-mesh without it enabled works exactly as before.
+read-only unless the operator grants, for one incarnation, one of two optional rights that write:
+typing into its terminal (`input`) or claiming its terminal size (`resize`) ([Input and
+size](#input-and-size)). No operation starts, stops or renames a session. It is off by default, and
+a session-mesh without it enabled works exactly as before.
 
 For the operator, the path is: turn it on ([Enabling it](#enabling-it)), approve the program in the
 page's **Local clients** panel ([Pairing](#pairing)), then grant it the sessions it may read
@@ -80,6 +82,8 @@ write it, is accepted; `9007199254740993.0` or `9.007199254740993e15`, which a d
 | `sessions.project` | `session: {name, created}` | `{row}` containing one authoritative, allowlisted session row (at most 8 KiB) for the exact incarnation |
 | `output.open` | `session: {name, created}`, `replay`: `"snapshot"` or `"none"` | with the `output.admitted` feature, event `output.admitted {session, replay}` once admitted; events `output.data {seq, replay, data}`, then `{reason: "ended" \| "cancelled"}` or an error |
 | `cancel` | `target`: the `req` of a stream | `{}`, after the stream's final frame |
+| `input.send` | `session: {name, created}`, `data`: 1 to 8 KiB of raw bytes in base64; with the `input.send` feature only | `{}` once the PTY host accepted the bytes ([Input and size](#input-and-size)) |
+| `terminal.resize` | `session: {name, created}`, `rows` and `cols`: integers from 2 to 1000; with the `terminal.resize` feature only | `{}` once the size applied and this client owns it |
 
 A row of `sessions.list` holds the incarnation (`name` and `created`), the agent kind (`agent`, or
 `null`) and the client's rights. It holds nothing else of the session: no title, working directory,
@@ -99,8 +103,17 @@ read-only grant. This operation does not carry any global listing fields.
 A client turns on an addition to version 1 by naming it in the `features` of its `hello`. The server
 answers with the names it knows among them, in a `features` list of its reply, and ignores the
 others; a `hello` without `features` gets a reply without it, so a client written before the field
-existed reads the same frames as before. The one feature is `output.admitted` (see
-[Output streams](#output-streams)).
+existed reads the same frames as before. The features are:
+
+- `output.admitted`: the admission event of an output stream ([Output streams](#output-streams));
+- `input.send`: the operation `input.send`, and the right `input` in the rows of `sessions.list`;
+- `terminal.resize`: the operation `terminal.resize`, and the right `resize` in the rows of
+  `sessions.list`.
+
+On a connection that did not name `input.send` (or `terminal.resize`), that operation is
+`unknown_op` with the message an older server gives (`unknown operation "input.send"`), whatever
+its fields, and the rows of `sessions.list` do not show the right: a client written before them
+reads the same frames as before, even when the operator granted it these rights.
 
 A server older than the field refuses a `hello` that names `features` with `bad_request`; the
 connection then still waits for its `hello`, and the client can send it again without `features`,
@@ -206,9 +219,12 @@ replaced, must be granted again.
 | `list` | The incarnation appears in `sessions.list`. |
 | `output` | `output.open` on it with `"replay": "none"`: live output only. Requires `list`. |
 | `replay` | `output.open` with `"replay": "snapshot"`: the history the PTY host retains for this incarnation (at most its replay buffer) before live output. Requires `output`. |
+| `input` | `input.send` on it: typing into its terminal. Requires `list`; neither needs nor gives `output`. |
+| `resize` | `terminal.resize` on it: claiming its terminal size. Requires `list`; neither needs nor gives `output`. |
 
 The history is a right of its own because it holds what the terminal showed before the grant:
-`output` alone never gives it.
+`output` alone never gives it. `input` and `resize` are rights of their own for the same reason:
+reading a session never lets a client write to it, and writing to it lets it read nothing.
 
 The server checks the grant when the request arrives, when the stream is admitted (after the PTY
 host answered), and right before it writes each chunk, with nothing in between. Revoking a grant,
@@ -224,10 +240,62 @@ history goes on. Granting `replay` or the same rights again does not revive an e
 
 `not_found` answers both "no such incarnation" and "not granted to list": a client cannot learn of
 a session it may not list. `forbidden` answers an `output.open` on an incarnation the client may
-list but not read, and a snapshot asked without `replay`.
+list but not read, a snapshot asked without `replay`, and an `input.send` or a `terminal.resize`
+without its right.
 
-Read access grants nothing else: there is no operation that sends input, resizes, or acts on a
-session, whatever the rights.
+The checks and the revocation of `input` and `resize` follow the same rules, for each request
+instead of each chunk: see [Input and size](#input-and-size). No right starts, stops, renames or
+otherwise acts on a session.
+
+## Input and size
+
+`input.send` and `terminal.resize` exist only on a connection whose `hello` named their feature
+([Features](#features)), and need the `input` or `resize` right on the incarnation. The server
+serves them through a **writer**: one per connection and incarnation, opened at the first request
+and closed after 30 s without one; its requests are served one at a time, in order.
+
+- **Checks.** The grant is checked when the request arrives (`not_found` or `forbidden` as above),
+  and again right before its frame is passed to the PTY host, with nothing in between: a request
+  still waiting when its right is removed, its grant revoked, its client unpaired or every device
+  logged out ends with `revoked` before that change is acknowledged, and is never passed on. A
+  request whose frame was already being passed gets the host's answer. Granting the right again
+  does not revive a request that ended. A stop of the web server ends waiting requests with
+  `shutting_down`.
+- **After a revocation.** No input of the client is passed to the PTY host after the revocation
+  is acknowledged. What the host had already accepted (the inputs answered `{}`, and at most one
+  request of at most 8 KiB being passed at that moment) is in the terminal's input queue and
+  reaches the program as it reads its input: a revocation does not take back keys already typed.
+- **The input lease.** Input goes through the PTY host's acknowledged input, as the page's own
+  typing does. While another writer holds the terminal's input (an account switch, through
+  `switch_input_acquire`), the host refuses it and the request ends with `busy`; nothing is
+  written. A full input queue (the program does not read) ends it with `slow_consumer`. A writer the
+  host does not take (its input held, or every writer slot of the session in use) ends the request
+  with `busy`. Nothing is ever dropped without an answer. Once the host accepted an input, the
+  writer reports it complete: input from the extension does not hold back the agent's wake-ups or
+  an account switch the way a draft typed in the page does, and a client that types half a line
+  can see a wake-up's text land after it.
+- **The size.** `terminal.resize` is a claim of the size, under the PTY host's size-owner rules: it
+  applies while no client owns the size, and the writer then owns it until it closes (30 s after
+  its last request, when the connection ends, or when its `resize` right is removed); a client of
+  the page can still take it over explicitly. Removing `resize` from a writer that claimed the size
+  closes it: its waiting `input.send` requests then end with `revoked`, and the next one opens a
+  new writer. While another client owns the size, the claim changes nothing and ends with `busy`
+  (`another client owns the terminal size; nothing was applied`). A claim the host does not take
+  (its input held for an account switch, the incarnation ending) ends with `busy` too. A writer
+  never takes the size from another owner, and opening one changes no size.
+- **Answers.** `{}` means the host accepted the bytes (input) or applied the size and this client
+  owns it (size). An answer the host does not give within 10 s ends the request with
+  `unavailable`, and the request may have been applied. An incarnation that ended meanwhile gives
+  `not_found` (`revoked` for the request its writer was about to pass on).
+- **Bounds.** At most 8 KiB in one `input.send` (`limit` past it); 64 KiB of input per second on a
+  connection and 128 KiB for a client, 10 `terminal.resize` per second on a connection and 20 for
+  a client; 4 incarnations written to per connection and 8 per client. Past a bound, the request
+  ends with `limit` and nothing is written or counted. Requests waiting count among the 8 requests
+  in progress of a connection.
+- **What the session sees.** While it is open, a writer is an attachment of the PTY host: the
+  session counts it among its attached clients. Its output (the terminal's replay, then live
+  output) is read and dropped by the server: a client reads output only through `output.open` and
+  its own rights.
 
 ## Errors
 
@@ -235,20 +303,21 @@ session, whatever the rights.
 |---|---|
 | `bad_request` | Not a JSON object, a missing or malformed field, a line over 16 KiB. |
 | `unsupported_version` | A frame with a `v` above 1, or a `hello` whose `versions` lack 1. |
-| `unknown_op` | An operation outside the set above, including any attempt to write or resize. |
+| `unknown_op` | An operation outside the set above, or `input.send` or `terminal.resize` on a connection that did not turn on its feature. |
 | `too_large` | A response that would exceed 128 KiB. |
 | `internal` | The server failed; the message names no local path. |
 | `unauthenticated` | No `hello` yet, or a wrong credential. |
 | `not_paired` | The operation needs a paired client. |
 | `not_found` | No such incarnation, or one the client may not list. |
-| `forbidden` | The client may list the incarnation, not read its output (or its history). |
-| `revoked` | A grant the stream relied on was withdrawn. |
-| `slow_consumer` | The client did not read its stream fast enough. |
-| `limit` | A count bound below was reached. |
+| `forbidden` | The client may list the incarnation, not read its output (or its history), type into it or claim its size. |
+| `revoked` | A grant the stream or the waiting input or size request relied on was withdrawn. |
+| `slow_consumer` | The client did not read its stream fast enough, or the session's program does not read its input (its queue is full; nothing was written). |
+| `limit` | A bound below was reached (a count, the size of an input, a rate). |
 | `pair_refused`, `pair_expired` | The pairing request was refused, or not answered in time. |
 | `unavailable` | The extension was disabled, the PTY host is gone, or the owner's sign-in cannot be read for now (retry). |
 | `shutting_down` | The web server is stopping. |
 | `timeout` | No `hello` within 5 s. |
+| `busy` | Another writer holds the terminal: an account switch holds its input, or another client owns its size. Nothing was written or applied; retry later. |
 
 ## Bounds
 
@@ -265,6 +334,11 @@ session, whatever the rights.
 | Last frames on a stop | 3 s |
 | Paired clients / grants per client | 16 / 64 |
 | Pairing requests waiting / their lifetime | 4 / 120 s |
+| Bytes in one `input.send` | 8 KiB |
+| Input rate | 64 KiB/s per connection, 128 KiB/s per client |
+| `terminal.resize` rate | 10/s per connection, 20/s per client |
+| Incarnations written to (writers) | 4 per connection, 8 per client |
+| Writer idle / host answer | 30 s / 10 s |
 
 A stream whose pending output passes its bound ends with `slow_consumer`; other streams and the
 terminal itself are never slowed down by it. A burst of output larger than the bound, faster than
@@ -277,9 +351,10 @@ a final frame; its last line may then be incomplete, and a client discards it.
 ## Lifecycle
 
 - The incarnation exits: its streams end with `ended`, and it leaves `sessions.list`.
-- The client disconnects: its streams, and the PTY host's observers behind them, are released
-  within one second.
-- The web server stops: open requests and streams end with `shutting_down`, the output still
+- The client disconnects: its streams and writers, and the PTY host's observers and attachments
+  behind them, are released within one second.
+- The web server stops: open requests, streams and waiting input or size requests end with
+  `shutting_down`, the output still
   waiting is dropped, and the socket is removed. The server waits up to 3 s for these last frames
   (and a frame it was already writing) to be written: a client that reads within that time receives
   each of them whole, and its connection is then closed between two lines. A connection whose
@@ -300,7 +375,7 @@ the page's own origin and carry a JSON body of at most 16 KiB.
 |---|---|---|
 | `GET /api/local-clients` | none | `{enabled: false}`, or `{enabled: true, pending: [{code, label, process, session, expires_in}], observed: [{session, clients}], clients: [{client_id, label, paired_at, grants: [{session, rights}]}]}`. A request's `session` is the live incarnation found among its program's ancestors, or `null`; `process` and `session` are read from `/proc`, which another program of the same user can fake, so the page shows them as an unverified hint, apart from the label. `observed` lists each incarnation an output stream reads now, by name then `created`, with the number of distinct clients reading it; a stream whose end is decided (a revocation already acknowledged included) is not counted |
 | `POST /api/local-clients/pairing` | `{code, approve}` | `{ok: true}` once the credential is written to the requester; 404 when no request waits with that code, or when its requester has gone (no client is kept); 503 while the sign-in cannot be read |
-| `POST /api/local-clients/grant` | `{client_id, session: {name, created}, rights}` | `{ok: true}`; `rights: []` removes the grant; 404 for an unknown client or an incarnation that is not live |
+| `POST /api/local-clients/grant` | `{client_id, session: {name, created}, rights}` | `{ok: true}`; `rights` among `list`, `output`, `replay`, `input`, `resize`; `rights: []` removes the grant; 400 for a right without the one it needs; 404 for an unknown client or an incarnation that is not live |
 | `POST /api/local-clients/unpair` | `{client_id}` | `{ok: true}`; the client's streams end with `revoked`, then its connections are closed |
 
 Without the extension, each `POST` answers 404. No answer ever holds a secret or its hash.
@@ -311,8 +386,13 @@ absent), and each second while its **Local clients** panel is open. The panel an
 answer says `enabled: true`. The panel lists the waiting requests (code, label, process, session)
 with **Approve** and **Refuse**, and the paired clients with their grants, a form to grant a live
 incarnation (its boxes keep `replay` ⇒ `output` ⇒ `list`; with `replay`, it says that the history
-the host retains is included) and **Revoke** (`unpair`). A session listed in `observed` shows an
-eye and the count, with an accessible label, in the session list and in its pane's header.
+the host retains is included) and **Revoke** (`unpair`). The write rights (`input`, `resize`) are a
+separate group of the form, off by default: ticking one asks for a separate confirmation that names
+the client, the session and the consequence (it "can type into this session", or "can change this
+session's terminal size"), and the right is sent only once confirmed. A grant that holds a write
+right shows it apart from the read rights, and each write right can be removed on its own.
+A session listed in `observed` shows an eye and the count, with an accessible label, in the session
+list and in its pane's header.
 
 ### Where clients are kept
 
@@ -332,6 +412,8 @@ after a restart or a power loss. A grant the policy refuses (a right without the
 enforced. A file that is
 not a regular `0600` file of the user, or does not parse, is renamed `local-clients.json.rejected`
 and the web server starts with no paired client.
+A web server older than the `input` and `resize` rights does not parse a file that grants one: run
+back on such a version, it sets the file aside the same way and starts with no paired client.
 
 ## The PTY host `observe` operation
 
@@ -360,9 +442,44 @@ owns or watches the terminal size, and never makes `switch_input_acquire` refuse
 it writes, or the end of its stream, closes it, and nothing it writes reaches the terminal. When
 `stop_agent_if` moves the session to a new incarnation, its observers are closed without X.
 
+## The PTY host side of a writer
+
+A writer ([Input and size](#input-and-size)) uses operations the PTY host already offers, on the
+same socket, without anything of its own: one host connection per writer, an `attach_if` of the
+incarnation with acknowledged input:
+
+```json
+{"op": "attach_if", "name": N, "created": T, "size": "claim", "input_ack_v2": {"mode": "new", "created": T}}
+```
+
+without `rows` and `cols`, so attaching changes no size. The host refuses it (`denied`) for an
+incarnation that is not live, or while an account switch holds the input, or when every writer slot
+of the session is in use; a host whose answer does not bind an acknowledged actor
+(`acknowledged_input_v2`) is not used, and the request ends with `unavailable`: the server never
+falls back to unacknowledged input. The attachment's output is read and dropped.
+
+- Input is one `I` frame (a 4-byte sequence number, then the bytes). The host answers it with
+  `input_ack` and, when it refuses, a reason: `switch_input_fenced` (`busy`), `input_pending`
+  (`slow_consumer`), `stale_incarnation` (`not_found`); any other reason ends the request with
+  `internal` and the writer's attachment is replaced. After each `I` frame, whatever its answer, and
+  also when the request is cancelled because its client went away, an `H` frame reports the
+  actor's lease clean, so that an accepted input does not leave it dirty and hold back the
+  agent's wake-ups; only a host connection already closed (the host gone) prevents it. The `H`
+  frame carries no input; it can be sent after a revocation.
+- A size claim is an `R` frame `{"rows", "cols", "size": "claim"}` followed by an empty `I` frame
+  (too short to hold a sequence number), which the host answers `invalid_frame` with sequence 0,
+  without writing anything. The host reads an
+  attachment's frames in order, and announces each size change to an attachment that claims with
+  an `S` frame `{rows, cols, owner}`: the last `S` frame before that answer is the one the claim
+  caused (`owner: "you"`: applied; `"other"`: another client owns the size), and none means the
+  host did not take the claim. `S` frames go to every attachment that claims: when another client
+  changes the size between the claim and that answer, the outcome reported can be wrong (`busy`
+  for a claim that applied, or `{}` for a claim the host ignored while this writer already owned
+  the size).
+
 ## Conformance examples
 
-[local-extension/vectors-v1.jsonl](local-extension/vectors-v1.jsonl) holds sixteen examples, one per
+[local-extension/vectors-v1.jsonl](local-extension/vectors-v1.jsonl) holds twenty examples, one per
 line. Each is `{id, title, generated, steps}`; a step is either a frame
 (`{"from": "client" | "server", "frame": {...}}`) or an event outside the protocol
 (`{"from": "host" | "operator" | "client", "action": "..."}`), such as a revocation in the page.
@@ -370,12 +487,15 @@ line. Each is `{id, title, generated, steps}`; a step is either a frame
 `generated` lists the values the server makes up and a client must not expect literally: the
 credential, the pairing code, `created` times and the terminal bytes. The examples cover listing
 only granted incarnations, `not_found` and `forbidden`, a snapshot refused without `replay`,
-refused input, malformed fields, stream ordering and cancellation, revocation during a stream, a
+input and resize refused on a connection without their features, malformed fields, stream ordering and cancellation, revocation during a stream, a
 slow consumer, the end of a session, a
 version mismatch, pairing (approved, refused and expired), a restart after which a new
 incarnation of a granted name is not listed, and, with the `output.admitted` feature, the admission
 of a stream whose terminal writes nothing, refusals without it, the history granted, and a cancel
-that comes while the PTY host does not answer.
+that comes while the PTY host does not answer. With the `input.send` and `terminal.resize` features, they
+cover input and resize refused without their rights, granted input reaching the terminal and a size
+claim applied, input refused with `busy` while an account switch holds the terminal's input, and
+input refused once the operator removed the right.
 
 ### Checking a listener against the examples
 
@@ -391,8 +511,8 @@ fails the example.
 
 `tests/local-extension-conformance.test.ts` is the driver for `mesh-web` in front of the native
 PTY host: each example runs in its own temporary home and runtime directory, on a free port, and
-the sessions record any input or size change they receive, so the "no input, no resize" step is
-observed. The pairing example waits out the real 120 s expiry; the PTY host is held with `SIGSTOP`
+the sessions record any input or size change they receive, so the "no input, no resize" step, and the input and size an example expects, are
+observed; an account switch's hold on the input is taken with the host's `switch_input_acquire`. The pairing example waits out the real 120 s expiry; the PTY host is held with `SIGSTOP`
 (and continued with `SIGCONT`) where an example says it stops answering. To run it from a checkout, after
 building the OCaml programs (`scripts/bootstrap.sh`):
 
