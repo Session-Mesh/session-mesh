@@ -33,6 +33,7 @@
 #
 # Node tests
 tests/agent-guide-copy.test.ts
+tests/alt-screen-witness-lib.test.ts
 tests/agent-hooks-fixtures.test.ts
 tests/agy-setup-discovery.test.ts
 tests/backend-profile-launch-http.test.ts
