@@ -589,6 +589,9 @@ the replay replaces what the terminal showed, so the history appears once; a ful
 the alternate screen is redrawn in place instead. When the host supplies a size hint, the
 browser reads the replay at that size and rewraps it to the pane's width. After a resize with no
 new terminal output, the host omits the hint and the browser uses the pane's own size.
+If the host refuses to resume a terminal input connection after a network interruption, the pane
+opens a fresh view automatically. An acknowledged but unfinished draft is not sent again, and the
+old native input lease is not cleared by the new view.
 
 - **Several browsers on one session: who sets the size.** A session has one terminal size, and a
   program such as Claude Code redraws its footer for that width only; a browser narrower than it
