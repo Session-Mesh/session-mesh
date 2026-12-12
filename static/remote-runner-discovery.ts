@@ -59,13 +59,15 @@ export function mountRemoteRunnerDiscovery(
   const list = doc.createElement('ul');
   const refresh = doc.createElement('button');
   refresh.type = 'button'; refresh.className = 'btn';
+  refresh.setAttribute('data-i18n', 'account.runnerRefresh');
   refresh.textContent = '';
   host.replaceChildren(status, list, refresh);
   host.hidden = true;
   let csrf: string | null = null;
   let active: AbortController | null = null;
   let generation = 0;
-  const show = (key: string) => { status.textContent = t(key); };
+  let statusKey = '';
+  const show = (key: string) => { statusKey = key; status.textContent = t(key); };
   async function load() {
     if (!csrf) return;
     active?.abort();
@@ -98,7 +100,12 @@ export function mountRemoteRunnerDiscovery(
     },
     signedOut() {
       ++generation; active?.abort(); active = null; csrf = null;
-      list.replaceChildren(); status.textContent = ''; refresh.disabled = false; host.hidden = true;
+      list.replaceChildren(); statusKey = ''; status.textContent = ''; refresh.disabled = false; host.hidden = true;
+    },
+    retranslate() {
+      if (!csrf) return;
+      refresh.textContent = t('account.runnerRefresh');
+      if (statusKey) status.textContent = t(statusKey);
     },
     dispose() { this.signedOut(); refresh.remove(); },
   };
