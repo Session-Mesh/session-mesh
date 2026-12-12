@@ -126,6 +126,15 @@ describe('the informational macOS job', () => {
     assert.ok(macosBody().includes('MESH_MESH_HISTORY_CMD=$bin/mesh-history'));
   });
 
+  test('builds the launch helpers probe before the full Dune suite', () => {
+    const body = macosBody();
+    const probe = body.indexOf('- name: Build the launch helpers probe');
+    const nativeTests = body.indexOf('- name: Native tests (dune runtest)');
+    assert.ok(probe >= 0, 'launch helpers probe step is missing');
+    assert.ok(nativeTests >= 0, 'native test step is missing');
+    assert.ok(probe < nativeTests, 'the probe must be ready before a timed-out Dune suite can block a later Dune invocation');
+  });
+
   test('saves its opam state from main only, as the Linux job does, and keys it on the pins', () => {
     const body = macosBody();
     const guard = "if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && " +
