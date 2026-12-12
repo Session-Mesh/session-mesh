@@ -26,11 +26,21 @@ let recipient stamp =
 
 let occurrence key = { key; text = "New PR event " ^ key }
 
+(* The owner's decision a watch needs: granted (automatically here). *)
+let grant_pair store recipient binding =
+  match ok (request store ~recipient ~binding ~auto:true ~now:1.) with
+  | Allowed grant -> grant
+  | Awaiting_owner _ | Refused -> Alcotest.fail "expected a granted pair"
+
+let watch_of store ~recipient ~binding ~baseline =
+  ignore (grant_pair store recipient binding);
+  register store ~recipient ~binding ~baseline
+
 let lifecycle () =
   with_path (fun path ->
       let store = ok (open_store path) in
       let bind store recipient baseline =
-        ok (register store ~recipient ~binding:"repo/pr:17" ~baseline)
+        ok (watch_of store ~recipient ~binding:"repo/pr:17" ~baseline)
       in
       let watch = bind store (recipient 1.) [ occurrence "initial" ] in
       ok (observe store watch [ occurrence "initial"; occurrence "new" ]);
@@ -78,14 +88,16 @@ let display_metadata () =
   with_path (fun path ->
       let owner = recipient 1. and binding = "https://git.example/group/repo/pull/7" in
       let store = ok (open_store path) in
-      let watch = ok (register store ~recipient:owner ~binding ~baseline:[]) in
+      let watch = ok (watch_of store ~recipient:owner ~binding ~baseline:[]) in
       close store;
       (* Original v1 databases predate the optional metadata table. *)
       let db = Sqlite3.db_open path in
       assert (Sqlite3.exec db "DROP TABLE watch_titles" = Sqlite3.Rc.OK);
       assert (Sqlite3.db_close db);
       let store = ok (open_store path) in
-      let rows store owner = ok (active_displays store ~recipient:owner) in
+      let rows store owner =
+        List.map (fun d -> (d.url, d.cached)) (ok (active_displays store ~recipient:owner))
+      in
       Alcotest.(check bool) "old active binding still visible" true
         (rows store owner = [ (binding, None) ]);
       let display_title = { grant = "scope"; title = "Release <candidate>" } in
@@ -108,7 +120,7 @@ let display_metadata () =
         ok (observe store watch []);
         Alcotest.(check bool) "completed read without a usable title keeps the link alone"
           true (rows store owner = [ (binding, None) ]);
-        let prepared = rows store owner in
+        let prepared = ok (active_displays store ~recipient:owner) in
         let other_handle = ok (open_store path) in
         Fun.protect ~finally:(fun () -> close other_handle)
           (fun () -> ok (revoke other_handle watch));
@@ -141,6 +153,7 @@ let dispatcher () =
               receipt = (fun _ _ -> !receipt);
             }
           in
+          ignore (grant_pair store (recipient 1.) "repo/pr:17");
           let watch =
             ok
               (Dispatch.register hooks store ~recipient:(recipient 1.)
@@ -196,7 +209,7 @@ let notice () =
       let owner = recipient 1. and reused = recipient 2. in
       let store = ok (open_store path) in
       let watch =
-        ok (register store ~recipient:owner ~binding:"repo/pr:17" ~baseline:[])
+        ok (watch_of store ~recipient:owner ~binding:"repo/pr:17" ~baseline:[])
       in
       ok (observe store watch [ occurrence "new" ]);
       let d =
@@ -253,7 +266,7 @@ let recover_wake_lease () =
       let owner = recipient 1. in
       let store = ok (open_store path) in
       let watch =
-        ok (register store ~recipient:owner ~binding:"repo/pr:17" ~baseline:[])
+        ok (watch_of store ~recipient:owner ~binding:"repo/pr:17" ~baseline:[])
       in
       ok (decide_notices store watch ~allow:true);
       ok (observe store watch [ occurrence "new" ]);
@@ -346,10 +359,12 @@ let migrate_v1_wake_claim () =
       Alcotest.(check bool) "legacy fixture created" true (Sqlite3.Rc.is_success rc);
       Alcotest.(check bool) "legacy db closed" true (Sqlite3.db_close db);
       let store = ok (open_store path) in
+      (* The store keeps the migrated watch active: revoking watches without a
+         grant is the runtime's boot reconciliation. *)
       let watch =
-        match ok (find store ~recipient:owner ~binding:"repo/pr:17") with
-        | Some watch -> watch
-        | None -> Alcotest.fail "migrated watch was not found"
+        match ok (subscriptions store) with
+        | [ { watch; binding = "repo/pr:17"; _ } ] -> watch
+        | _ -> Alcotest.fail "migrated watch was not found"
       in
       Fun.protect
         ~finally:(fun () -> close store)
@@ -365,7 +380,7 @@ let recover_claim () =
       let owner = recipient 1. in
       let store = ok (open_store path) in
       let watch =
-        ok (register store ~recipient:owner ~binding:"repo/pr:17" ~baseline:[])
+        ok (watch_of store ~recipient:owner ~binding:"repo/pr:17" ~baseline:[])
       in
       ok (decide_notices store watch ~allow:true);
       ok (observe store watch [ occurrence "new" ]);
@@ -382,6 +397,275 @@ let recover_claim () =
           Alcotest.(check (list string))
             "one recovered notice" [ delivery.id ]
             (List.map (fun d -> d.id) (ok (notices store ~recipient:owner)))))
+
+let binding = "https://github.com/example/project/pull/42"
+
+let awaiting_id = function
+  | Awaiting_owner grant -> grant.grant_id
+  | Allowed _ -> Alcotest.fail "unexpected grant"
+  | Refused -> Alcotest.fail "unexpected refusal"
+
+let is_refused = function Refused -> true | Awaiting_owner _ | Allowed _ -> false
+
+let with_store f =
+  with_path (fun path ->
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () -> f path store))
+
+(* Approve, register, revoke: the compare-and-set decisions and a revocation
+   that is terminal for the incarnation, whatever auto-approve says. *)
+let grant_lifecycle () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let ask ?(auto = false) () =
+        ok (request store ~recipient:owner ~binding ~auto ~now:10.)
+      in
+      let id = awaiting_id (ask ()) in
+      Alcotest.(check bool) "random 128-bit hex id" true
+        (String.length id = 32
+        && String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) id);
+      Alcotest.(check string) "a pending pair answers the same request" id
+        (awaiting_id (ask ()));
+      Alcotest.(check (list string)) "one pending request" [ id ]
+        (List.map (fun g -> g.grant_id) (ok (requests store)));
+      Alcotest.(check bool) "no watch before the decision" true
+        (register store ~recipient:owner ~binding ~baseline:[] = Error Revoked);
+      Alcotest.(check bool) "nothing is authorized while pending" true
+        (ok (granted store ~recipient:owner ~binding) = None);
+      Alcotest.(check bool) "unknown id is not decided" true
+        (ok (decide store ~id:(String.make 32 'f') ~allow:true ~now:11.) = None);
+      Alcotest.(check bool) "malformed id is not decided" true
+        (ok (decide store ~id:"../x" ~allow:true ~now:11.) = None);
+      (match ok (decide store ~id ~allow:true ~now:11.) with
+      | Some { state = `Granted; automatic = false; incarnation; request = r; _ }
+        when Mesh_mail_ids.Identity.equal incarnation owner && r = binding -> ()
+      | _ -> Alcotest.fail "expected a manual grant");
+      Alcotest.(check bool) "a second decision changes nothing" true
+        (ok (decide store ~id ~allow:false ~now:12.) = None);
+      Alcotest.(check (list string)) "no pending request left" []
+        (List.map (fun g -> g.grant_id) (ok (requests store)));
+      (match ask () with
+      | Allowed { grant_id; state = `Granted; _ } when grant_id = id -> ()
+      | _ -> Alcotest.fail "a granted pair is allowed");
+      let watch = ok (register store ~recipient:owner ~binding ~baseline:[]) in
+      Alcotest.(check bool) "find the granted watch" true
+        (ok (find store ~recipient:owner ~binding) = Some watch);
+      (match ok (active_displays store ~recipient:owner) with
+      | [ { url; grant_ref; auto = false; cached = None } ]
+        when url = binding && grant_ref = id -> ()
+      | _ -> Alcotest.fail "display carries the grant id");
+      Alcotest.(check bool) "an unknown grant is not revoked" true
+        (ok (revoke_grant store ~id:(String.make 32 'f') ~now:13.) = None);
+      (match ok (revoke_grant store ~id ~now:13.) with
+      | Some { state = `Revoked; _ } -> ()
+      | _ -> Alcotest.fail "expected a revocation");
+      Alcotest.(check bool) "revocation is compare-and-set" true
+        (ok (revoke_grant store ~id ~now:14.) = None);
+      Alcotest.(check int) "the watch is revoked with the grant" 0
+        (List.length (ok (subscriptions store)));
+      Alcotest.(check bool) "revoked watch takes no events" true
+        (observe store watch [ occurrence "late" ] = Error Revoked);
+      Alcotest.(check bool) "no display after revocation" true
+        (ok (active_displays store ~recipient:owner) = []);
+      Alcotest.(check bool) "revoked pair is refused" true (is_refused (ask ()));
+      Alcotest.(check bool) "revoked pair stays refused" true (is_refused (ask ()));
+      Alcotest.(check bool) "revocation beats auto-approve" true
+        (is_refused (ask ~auto:true ()));
+      Alcotest.(check bool) "no watch after revocation" true
+        (register store ~recipient:owner ~binding ~baseline:[] = Error Revoked);
+      let other = recipient 2. in
+      Alcotest.(check bool) "a new incarnation may ask again" true
+        (match ok (request store ~recipient:other ~binding ~auto:false ~now:15.) with
+        | Awaiting_owner g -> g.grant_id <> id
+        | Allowed _ | Refused -> false))
+
+(* A refusal is reported once, then the pair may be asked again; an
+   unreported refusal is reported before any automatic grant. *)
+let refusal_reported_once () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let ask auto = ok (request store ~recipient:owner ~binding ~auto ~now:10.) in
+      let first = awaiting_id (ask false) in
+      (match ok (decide store ~id:first ~allow:false ~now:11.) with
+      | Some { state = `Refused; _ } -> ()
+      | _ -> Alcotest.fail "expected a refusal");
+      Alcotest.(check bool) "refused pair has no watch" true
+        (register store ~recipient:owner ~binding ~baseline:[] = Error Revoked);
+      Alcotest.(check bool) "refusal reported" true (is_refused (ask false));
+      let second = awaiting_id (ask false) in
+      Alcotest.(check bool) "asked again with a new id" true (first <> second);
+      ignore (ok (decide store ~id:second ~allow:false ~now:12.));
+      Alcotest.(check bool) "an unreported refusal comes before auto-approve" true
+        (is_refused (ask true));
+      match ask true with
+      | Allowed { state = `Granted; automatic = true; _ } -> ()
+      | _ -> Alcotest.fail "then auto-approve grants")
+
+let auto_approve () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      (match ok (request store ~recipient:owner ~binding ~auto:true ~now:10.) with
+      | Allowed { automatic = true; state = `Granted; _ } -> ()
+      | _ -> Alcotest.fail "unknown pair granted automatically");
+      let other = "https://github.com/example/project/pull/43" in
+      let id = awaiting_id (ok (request store ~recipient:owner ~binding:other ~auto:false ~now:10.)) in
+      (match ok (request store ~recipient:owner ~binding:other ~auto:true ~now:11.) with
+      | Allowed { grant_id; automatic = true; _ } when grant_id = id -> ()
+      | _ -> Alcotest.fail "a pending pair is granted automatically");
+      Alcotest.(check bool) "nothing left to decide" true
+        (ok (decide store ~id ~allow:false ~now:12.) = None);
+      Alcotest.(check int) "both granted" 2 (List.length (ok (grants store)));
+      (* the setting turned off later: the automatic grant stays *)
+      match ok (request store ~recipient:owner ~binding ~auto:false ~now:13.) with
+      | Allowed { automatic = true; _ } -> ()
+      | _ -> Alcotest.fail "an automatic grant stays granted")
+
+let pending_caps () =
+  with_store (fun _ store ->
+      let ask stamp n =
+        request store ~recipient:(recipient stamp)
+          ~binding:(Printf.sprintf "https://github.com/example/project/pull/%d" n)
+          ~auto:false ~now:10.
+      in
+      let first = awaiting_id (ok (ask 1. 1)) in
+      for n = 2 to 8 do ignore (awaiting_id (ok (ask 1. n))) done;
+      Alcotest.(check bool) "ninth pending request of one incarnation" true
+        (ask 1. 9 = Error Limit);
+      Alcotest.(check string) "an existing request still answers" first
+        (awaiting_id (ok (ask 1. 1)));
+      Alcotest.(check bool) "an automatic grant is not capped" true
+        (match request store ~recipient:(recipient 1.)
+                 ~binding:"https://github.com/example/project/pull/9" ~auto:true ~now:10. with
+        | Ok (Allowed _) -> true
+        | _ -> false);
+      for stamp = 2 to 8 do
+        for n = 1 to 8 do ignore (awaiting_id (ok (ask (float_of_int stamp) n))) done
+      done;
+      Alcotest.(check int) "64 pending" 64 (List.length (ok (requests store)));
+      Alcotest.(check bool) "65th pending request in all" true (ask 9. 1 = Error Limit);
+      Alcotest.(check int) "nothing evicted" 64 (List.length (ok (requests store)));
+      Alcotest.(check string) "oldest kept" first
+        (List.hd (ok (requests store))).grant_id;
+      ignore (ok (decide store ~id:first ~allow:true ~now:11.));
+      Alcotest.(check bool) "a decision frees a place" true
+        (match ask 9. 1 with Ok (Awaiting_owner _) -> true | _ -> false))
+
+(* EC-2: two handles asking for the same pair see one row. *)
+let one_row_per_pair () =
+  with_path (fun path ->
+      let a = ok (open_store path) and b = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close a; close b) (fun () ->
+          let ask store = awaiting_id (ok (request store ~recipient:(recipient 1.) ~binding ~auto:false ~now:1.)) in
+          let first = ask a in
+          Alcotest.(check string) "same request through another handle" first (ask b);
+          Alcotest.(check int) "one row" 1 (List.length (ok (requests b)))))
+
+let purge_absent_incarnations () =
+  with_store (fun _ store ->
+      let live = recipient 1. and dead = recipient 2. in
+      let watched who = ok (watch_of store ~recipient:who ~binding ~baseline:[]) in
+      let kept = watched live and gone = watched dead in
+      let waiting = awaiting_id (ok (request store ~recipient:dead
+          ~binding:"https://github.com/example/project/pull/7" ~auto:false ~now:2.)) in
+      let removed =
+        ok (purge_absent store ~present:(Mesh_mail_ids.Identity.equal live))
+      in
+      Alcotest.(check int) "the dead incarnation's granted row is returned" 1
+        (List.length removed);
+      Alcotest.(check bool) "returned row is the dead one's" true
+        (Mesh_mail_ids.Identity.equal (List.hd removed).incarnation dead);
+      Alcotest.(check bool) "its pending request is gone" true
+        (ok (awaiting store ~id:waiting) = None);
+      Alcotest.(check bool) "its watch is revoked" true
+        (observe store gone [] = Error Revoked);
+      ok (observe store kept []);
+      Alcotest.(check int) "the live watch stays" 1 (List.length (ok (subscriptions store)));
+      Alcotest.(check bool) "the live grant stays" true
+        (ok (granted store ~recipient:live ~binding) <> None);
+      Alcotest.(check int) "nothing else to purge" 0
+        (List.length (ok (purge_absent store ~present:(Mesh_mail_ids.Identity.equal live)))))
+
+(* AC-12: a populated version 2 store (two watches, events, an unread notice
+   and titles keyed on a former credential digest) migrates to version 3; boot
+   reconciliation revokes its watches; the same incarnation can then be
+   granted and watched again. *)
+let migrate_v2_store () =
+  with_path (fun path ->
+      let fd = Unix.openfile path [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600 in
+      Unix.close fd;
+      let owner = recipient 1. in
+      let sha parts =
+        Digestif.SHA256.(Yojson.Safe.to_string (`List parts) |> digest_string |> to_hex)
+      in
+      let recipient_key =
+        sha [ `String (Mesh_mail_ids.Name.to_string owner.name);
+              `Float (Mesh_mail_ids.Stamp.to_float owner.created);
+              `String owner.agent ]
+      in
+      let identity = Yojson.Safe.to_string (Mesh_mail_ids.Identity.to_json owner) in
+      let old_watch b = sha [ `String recipient_key; `String b ] in
+      let second = "https://gitlab.example/group/repo/-/merge_requests/3" in
+      let w1 = old_watch binding and w2 = old_watch second in
+      let row w b =
+        Printf.sprintf
+          "INSERT INTO watches VALUES ('%s',1,'%s','%s','%s',1); INSERT INTO \
+           events VALUES ('%s','seen','Seen',3); INSERT INTO events VALUES \
+           ('%s','new','New comment',2); INSERT INTO notices(id,watch,key) \
+           VALUES ('%s','%s','new'); INSERT INTO watch_titles VALUES \
+           ('%s','%s','Old title');"
+          w identity recipient_key b w w (sha [ `String w; `String "new" ]) w w
+          (String.make 64 'd')
+      in
+      let db = Sqlite3.db_open path in
+      let setup =
+        "CREATE TABLE watches (id TEXT PRIMARY KEY, active INTEGER NOT NULL, \
+         recipient TEXT NOT NULL, recipient_key TEXT NOT NULL, binding TEXT NOT \
+         NULL, notice_consent INTEGER NOT NULL DEFAULT 0); CREATE TABLE events \
+         (watch TEXT NOT NULL REFERENCES watches(id), key TEXT NOT NULL, message \
+         TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY (watch,key)); CREATE \
+         TABLE notices (id TEXT PRIMARY KEY, watch TEXT NOT NULL, key TEXT NOT \
+         NULL, acknowledged INTEGER NOT NULL DEFAULT 0, wake_claimed INTEGER NOT \
+         NULL DEFAULT 0, wake_claimed_until REAL NOT NULL DEFAULT 0, \
+         wake_claim_token TEXT NOT NULL DEFAULT '', wake_claim_generation \
+         INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (watch,key) REFERENCES \
+         events(watch,key)); CREATE TABLE watch_titles (watch TEXT PRIMARY KEY \
+         REFERENCES watches(id), grant_key TEXT NOT NULL, title TEXT NOT NULL);"
+        ^ row w1 binding ^ row w2 second ^ "PRAGMA user_version=2"
+      in
+      Alcotest.(check bool) "version 2 fixture" true
+        (Sqlite3.Rc.is_success (Sqlite3.exec db setup));
+      Alcotest.(check bool) "fixture closed" true (Sqlite3.db_close db);
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () ->
+          let value sql =
+            let db = Sqlite3.db_open path in
+            Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) (fun () ->
+                let result = ref [] in
+                ignore (Sqlite3.exec_not_null_no_headers db sql ~cb:(fun row ->
+                    result := row.(0) :: !result));
+                !result)
+          in
+          Alcotest.(check (list string)) "version 3" [ "3" ] (value "PRAGMA user_version");
+          Alcotest.(check (list string)) "titles cleared" [ "0" ]
+            (value "SELECT count(*) FROM watch_titles");
+          Alcotest.(check (list string)) "no grant migrated" [ "0" ]
+            (value "SELECT count(*) FROM grants");
+          Alcotest.(check int) "both watches survive the migration itself" 2
+            (List.length (ok (subscriptions store)));
+          Alcotest.(check bool) "no display without a grant" true
+            (ok (active_displays store ~recipient:owner) = []);
+          ok (revoke_ungranted store);
+          Alcotest.(check int) "boot reconciliation revokes them" 0
+            (List.length (ok (subscriptions store)));
+          Alcotest.(check int) "their notices are hidden" 0
+            (List.length (ok (notices store ~recipient:owner)));
+          let request_id = awaiting_id (ok (request store ~recipient:owner ~binding ~auto:false ~now:5.)) in
+          ignore (ok (decide store ~id:request_id ~allow:true ~now:6.));
+          let fresh = ok (register store ~recipient:owner ~binding ~baseline:[ occurrence "seen" ]) in
+          Alcotest.(check bool) "a new grant gets a new watch" true (id fresh <> w1);
+          ok (revoke_ungranted store);
+          Alcotest.(check int) "a granted watch survives reconciliation" 1
+            (List.length (ok (subscriptions store)))))
 
 let () =
   Alcotest.run "Forge watch store"
@@ -401,5 +685,15 @@ let () =
             recover_wake_lease;
           Alcotest.test_case "migrate a legacy permanent wake claim" `Quick
             migrate_v1_wake_claim;
+        ] );
+      ( "owner decisions",
+        [
+          Alcotest.test_case "request, approve, watch and revoke" `Quick grant_lifecycle;
+          Alcotest.test_case "a refusal is reported once" `Quick refusal_reported_once;
+          Alcotest.test_case "auto-approve" `Quick auto_approve;
+          Alcotest.test_case "pending caps without eviction" `Quick pending_caps;
+          Alcotest.test_case "one row per pair across handles" `Quick one_row_per_pair;
+          Alcotest.test_case "purge of absent incarnations" `Quick purge_absent_incarnations;
+          Alcotest.test_case "populated version 2 store migrates" `Quick migrate_v2_store;
         ] );
     ]

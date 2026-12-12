@@ -23,6 +23,8 @@ type wired = {
   provide_unconfirmed : (unit -> (string * float) list) -> unit;
   provide_accounts : (unit -> Front_config.accounts) -> unit;
   provide_release_pruning : (unit -> unit) -> unit;
+  provide_forge_watch :
+    requests:(unit -> (Yojson.Safe.t, unit) result) -> settings:Yojson.Safe.t -> unit;
 }
 
 (* account_label(account, backend): the label the alias declares for the backend (opencode is opencode-v2), else its
@@ -119,6 +121,10 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
   in
   (* agentmail.release_pruning: nothing to release until the mailbox's owner provides it *)
   let release_pruning = ref ignore in
+  (* the forge watch requests and setting: none, and off, until forge watch
+     is enabled and provides them *)
+  let forge_watch_requests = ref None in
+  let forge_watch = ref Front_state.forge_watch_off in
   (* _read_extras: an extra read from its store in a system thread; a failure
      is logged and keeps the last value *)
   let read_extra ~label ~field read =
@@ -173,6 +179,16 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
                     | Ok p ->
                         Ok (`List (List.map Mesh_agent_mail.Json.consent_request p.requests))
                     | Error _ -> Error "mailbox unreadable"));
+            (* forgeWatchRequests: read from the forge watch store, as agentMailConsent; no read while forge watch is
+               off *)
+            forge_watch_requests =
+              (fun () ->
+                match !forge_watch_requests with
+                | None -> Some (`List [])
+                | Some requests ->
+                    read_extra ~label:"forge-watch-requests" ~field:"forgeWatchRequests" (fun () ->
+                        Result.map_error (fun () -> "store unreadable") (requests ())));
+            forge_watch = (fun () -> Some !forge_watch);
             release_pruning = (fun () -> !release_pruning ());
             history_newest =
               (fun ~kind ~cwd ~since ~exclude ->
@@ -245,4 +261,8 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
     provide_unconfirmed = (fun read -> unconfirmed := read);
     provide_accounts = (fun read -> accounts_cache := read);
     provide_release_pruning = (fun release -> release_pruning := release);
+    provide_forge_watch =
+      (fun ~requests ~settings ->
+        forge_watch_requests := Some requests;
+        forge_watch := settings);
   }

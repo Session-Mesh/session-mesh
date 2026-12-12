@@ -75,9 +75,13 @@ let lookup host (name, created) =
   | Reply _ | Refused _ | Refused_not_text | Unreachable ->
       Error (503, "session_unavailable")
 
+(* revoke and automatic only when set: the rows of other connectors keep
+   their keys *)
 let row_json (row : Info.row) =
   `Assoc ([ ("label", `String row.label); ("url", `String row.url) ]
-    @ Option.to_list (Option.map (fun title -> ("tooltip", `String title)) row.tooltip))
+    @ Option.to_list (Option.map (fun title -> ("tooltip", `String title)) row.tooltip)
+    @ Option.to_list (Option.map (fun id -> ("revoke", `String id)) row.revoke)
+    @ if row.automatic then [ ("automatic", `Bool true) ] else [])
 
 let answer status payload =
   Json_api.json_response ~cache_control:"no-store" status

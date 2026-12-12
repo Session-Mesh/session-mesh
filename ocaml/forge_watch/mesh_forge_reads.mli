@@ -11,6 +11,9 @@ val gitlab : host:string -> project:string -> int -> target option
 val display : target -> string * string
 (** Repository and number, and canonical HTTPS web URL. *)
 
+val parts : target -> string * string * int
+(** Host, repository ([owner/repo], or the GitLab project path) and number. *)
+
 type kind = Comment | Transition of string
 type event = { stream : string; id : string; at : Ptime.t; kind : kind; url : string }
 type snapshot = { state : string; title : string option; events : event list }

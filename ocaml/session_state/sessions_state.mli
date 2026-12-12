@@ -30,6 +30,9 @@ val host_silent_after : float
 val removed_keep : float
 (** 600 s: a removal stays answerable to [since]. *)
 
+val forge_watch_off : Yojson.Safe.t
+(** [forgeWatch] until a forge watch provider sets it: off, no auto-approve. *)
+
 val create : now:float -> instance:string -> t
 (** [generation] and [floor] start from the time in ms, so that they never go
     back across a restart; [instance] names this process. *)
@@ -51,7 +54,14 @@ val tick : t -> int
     waiters for. *)
 
 val set_extras :
-  t -> ?update:Yojson.Safe.t -> ?session_requests:Yojson.Safe.t -> ?agent_mail_consent:Yojson.Safe.t -> unit -> unit
+  t ->
+  ?update:Yojson.Safe.t ->
+  ?session_requests:Yojson.Safe.t ->
+  ?agent_mail_consent:Yojson.Safe.t ->
+  ?forge_watch_requests:Yojson.Safe.t ->
+  ?forge_watch:Yojson.Safe.t ->
+  unit ->
+  unit
 (** A field that is not given keeps its last value ([_read_extras]). *)
 
 val publish : t -> now:float -> Yojson.Safe.t list -> (string * Yojson.Safe.t) list -> unit

@@ -18,13 +18,83 @@ val open_store : string -> (t, error) result
 val close : t -> unit
 val id : watch -> string
 
+
+(** {1 Owner decisions}
+
+    One row per (incarnation, binding): a request waiting for the owner, or
+    the owner's decision. A watch exists only for a [`Granted] row. *)
+
+type grant_state = [ `Pending | `Granted | `Refused | `Revoked ]
+
+type grant = {
+  grant_id : string;  (** 32 lowercase hex digits, random *)
+  incarnation : Mesh_mail_ids.Identity.t;
+  request : string;  (** the canonical binding *)
+  state : grant_state;
+  automatic : bool;  (** granted by the operator's auto-approve setting *)
+  requested : float;
+}
+
+type answer =
+  | Awaiting_owner of grant  (** a pending request, created now or before *)
+  | Allowed of grant  (** granted, by the owner or automatically *)
+  | Refused  (** a refusal (reported once, then cleared) or a revocation *)
+
+val max_pending_per_recipient : int64
+val max_pending : int64
+
+val request :
+  t ->
+  recipient:Mesh_mail_ids.Identity.t ->
+  binding:string ->
+  auto:bool ->
+  now:float ->
+  (answer, error) result
+(** The agent's request for a pair, in one transaction. A refused row is
+    answered [Refused] and deleted; a revoked row stays [Refused] whatever
+    [auto]. Otherwise [auto] grants an unknown or pending pair at once. A new
+    pending request beyond {!max_pending_per_recipient} for the recipient or
+    {!max_pending} in all is [Error Limit]; nothing is evicted. *)
+
+val granted :
+  t -> recipient:Mesh_mail_ids.Identity.t -> binding:string ->
+  (grant option, error) result
+(** The pair's row when it is granted. *)
+
+val awaiting : t -> id:string -> (grant option, error) result
+(** The pending request with this id. *)
+
+val decide : t -> id:string -> allow:bool -> now:float -> (grant option, error) result
+(** Compare-and-set from [`Pending] to [`Granted] or [`Refused]; [None] when
+    the id is unknown or no longer pending. *)
+
+val revoke_grant : t -> id:string -> now:float -> (grant option, error) result
+(** Compare-and-set from [`Granted] to [`Revoked], revoking the grant's watch
+    in the same transaction; [None] when the id is unknown or not granted. *)
+
+val requests : t -> (grant list, error) result
+(** The pending requests, oldest first. *)
+
+val grants : t -> (grant list, error) result
+(** The granted rows, oldest first. *)
+
+val revoke_ungranted : t -> (unit, error) result
+(** Revoke every active watch without a granted row (boot reconciliation). *)
+
+val purge_absent :
+  t -> present:(Mesh_mail_ids.Identity.t -> bool) -> (grant list, error) result
+(** Delete the rows of incarnations [present] rejects and revoke their active
+    watches; the deleted granted rows are returned. Call it only with a
+    successful session list. *)
+
 val find :
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
   binding:string ->
   (watch option, error) result
-(** [Some watch] for the existing active watch, [None] for a new binding, and
-    [Error Revoked] if this watch was revoked. *)
+(** [Some watch] for the existing active watch of the pair's granted row,
+    [None] for a granted pair without a watch yet, and [Error Revoked] when the
+    pair is not granted or its watch was revoked. *)
 
 val register :
   ?display_title:display_title ->
@@ -35,18 +105,29 @@ val register :
   (watch, error) result
 (** [binding] identifies the authorized connector and exact upstream resource.
     Repeat registration for the same recipient and binding preserves the first
-    baseline. *)
+    baseline. The pair must be granted when the transaction runs, else
+    [Error Revoked]: a decision or revocation racing the baseline read can
+    never leave a watch behind a refused or revoked pair. At most 128 active
+    watches ([Error Limit]). *)
 
 val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
 (** Record a complete poll atomically. Duplicate event keys retain their
     original delivery state. *)
 
+type display = {
+  url : string;  (** the binding *)
+  grant_ref : string;  (** the grant id, what the owner revokes *)
+  auto : bool;  (** the grant was automatic *)
+  cached : display_title option;
+}
+
 val active_displays :
-  t -> recipient:Mesh_mail_ids.Identity.t -> ((string * display_title option) list, error) result
-(** Active bindings for this exact recipient, including watches created before title storage. *)
+  t -> recipient:Mesh_mail_ids.Identity.t -> (display list, error) result
+(** Active watches of granted rows for this exact recipient, with their stored
+    title when there is one. *)
 
 val displays_current :
-  t -> recipient:Mesh_mail_ids.Identity.t -> (string * display_title option) list -> bool
+  t -> recipient:Mesh_mail_ids.Identity.t -> display list -> bool
 (** Recheck prepared rows without waiting for another transaction. *)
 
 val subscriptions : t -> (subscription list, error) result

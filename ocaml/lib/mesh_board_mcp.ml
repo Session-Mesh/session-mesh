@@ -326,6 +326,15 @@ module Client = struct
       `POST
       (Cohttp_lwt.Body.of_string (Yojson.Safe.to_string (`Assoc fields)))
 
+  (* register: the status decides (200 watch, 202 pending, 4xx refusal) *)
+  let forge_watch_register config request =
+    request_with_status config
+      (demo_endpoint config "/api/forge-watch/@self")
+      `POST
+      (Cohttp_lwt.Body.of_string
+         (Yojson.Safe.to_string
+            (`Assoc [ ("op", `String "register"); ("request", request) ])))
+
   let has_forge_watch config =
     let config = { config with timeout = Float.min 1. config.timeout } in
     match forge_watch config [ ("op", `String "status") ] with
@@ -2081,6 +2090,65 @@ let control_group client =
   Mcp_kit.Tool.group ~description:"Inspect this session and request execution settings."
     "control" [ status; settings_request ]
 
+(* The answer of watch.register: a watch, a structured pending result while
+   the owner decides in Mesh, or a structured refusal the agent can act on. *)
+let watch_register_output (code, value) =
+  let module Api = Mesh_forge_watch_api in
+  let refusal refusal =
+    let text =
+      match refusal with
+      | Api.Refused ->
+          "The owner refused this watch request in Mesh, or stopped the watch. A \
+           refusal is reported once: calling watch.register again asks the owner \
+           again, while a stopped watch stays refused for this session."
+      | Api.Forge_unconfigured ->
+          "Mesh has no credential for this forge host. Only the operator can add \
+           one; it cannot be approved in chat."
+      | Api.Limit ->
+          "Too many watch requests are waiting for the owner, or the watch limit \
+           is reached. Try again after the owner decides."
+      | Api.Invalid_request ->
+          "The request is not a supported GitHub pull request or GitLab merge \
+           request URL (https, a host name, no port, query or fragment)."
+    in
+    Ok
+      {
+        Mcp_kit.Tool.content = [ Mcp_kit.Tool.Text text ];
+        is_error = true;
+        structured_content =
+          Some (`Assoc [ ("error", `String (Api.refusal_code refusal)) ]);
+      }
+  in
+  let error_code =
+    match value with
+    | `Assoc fields -> (
+        match List.assoc_opt "error" fields with Some (`String code) -> code | _ -> "")
+    | _ -> ""
+  in
+  if code = 200 then agent_output "Watch registered." value
+  else if code = Api.pending_status then
+    match Api.pending_id value with
+    | Some id ->
+        Ok
+          {
+            Mcp_kit.Tool.content =
+              [
+                Mcp_kit.Tool.Text
+                  "Owner approval of this watch is pending in Mesh. Call \
+                   watch.register again later with the same request to learn \
+                   the decision. Do not ask separately in chat.";
+              ];
+            is_error = false;
+            structured_content = Some (Api.pending id);
+          }
+    | None -> Error "forge watch service returned an invalid pending answer"
+  else
+    match Api.refusal_of ~status:code ~code:error_code with
+    | Some r -> refusal r
+    | None when error_code <> "" ->
+        Error (Printf.sprintf "forge watch service returned HTTP %d (%s)" code error_code)
+    | None -> Error (Printf.sprintf "forge watch service returned HTTP %d" code)
+
 let watch_group client =
   let command ~description name field summary =
     let input_schema =
@@ -2106,12 +2174,39 @@ let watch_group client =
               (Client.forge_watch client (("op", `String name) :: fields))
               (agent_output summary)))
   in
-  Mcp_kit.Tool.group ~description:"Watch approved pull and merge requests."
+  let register =
+    Mcp_kit.Tool.make
+      ~description:
+        "Ask to watch a GitHub pull request or GitLab merge request, by its \
+         https URL. The owner approves or refuses the request in Mesh (the \
+         operator may approve every request automatically). While the owner \
+         has not decided, the answer is pending: call watch.register again \
+         later with the same URL to learn the decision, and do not ask the \
+         owner in chat. Once approved, the answer is the watch id and the \
+         request's new comments and status changes reach watch.inbox."
+      ~input_schema:
+        (Mcp_kit.Schema.object_ ~additional_properties:false
+           ~properties:[ ("request", Mcp_kit.Schema.string ()) ]
+           ~required:[ "request" ] ())
+      ~output_schema:agent_output_schema "register"
+      (function
+        | `Assoc fields -> (
+            match List.assoc_opt "request" fields with
+            | Some (`String _ as request) ->
+                Result.bind
+                  (Client.forge_watch_register client request)
+                  watch_register_output
+            | _ -> Error "Expected a string argument")
+        | _ -> Error "Expected arguments")
+  in
+  Mcp_kit.Tool.group
+    ~description:
+      "Watch pull and merge requests the owner approves in Mesh: register asks \
+       for approval, inbox reads the notifications of approved watches."
     "watch"
     [
-      command ~description:"Watch the specified, configured request."
-        "register" (Some "request") "Watch registered.";
-      command ~description:"Read approved forge notifications for this session."
+      register;
+      command ~description:"Read forge notifications of this session's approved watches."
         "inbox" None "Forge notifications.";
       command ~description:"Acknowledge this session's forge notification."
         "ack" (Some "delivery_id") "Forge notification acknowledged.";

@@ -9,9 +9,19 @@
  (libraries mesh_forge_reads mesh_forge_notices mesh_watch_store alcotest))
 
 (library
+ (name mesh_forge_watch_api)
+ (modules mesh_forge_watch_api)
+ (libraries mesh_mail_ids yojson))
+
+(test
+ (name test_forge_watch_api)
+ (modules test_forge_watch_api)
+ (libraries mesh_forge_watch_api alcotest yojson))
+
+(library
  (name mesh_watch_store)
  (modules mesh_watch_store)
- (libraries sqlite3 unix digestif mesh_agent_mail yojson))
+ (libraries sqlite3 unix digestif mesh_agent_mail mesh_forge_watch_api yojson))
 
 (test
  (name test_watch_store)

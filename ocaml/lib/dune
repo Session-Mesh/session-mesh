@@ -11,7 +11,8 @@
   unix
   mesh_demo_scene
   mesh_agent_settings
-  mesh_agent_guide))
+  mesh_agent_guide
+  mesh_forge_watch_api))
 
 ; agent-guide.md is a byte-for-byte copy of docs/agent-guide.md, an ordinary
 ; file kept in this dune project so the package builds on its own

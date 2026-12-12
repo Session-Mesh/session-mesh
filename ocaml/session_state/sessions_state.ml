@@ -32,11 +32,15 @@ type t = {
   mutable update : Y.t;
   mutable session_requests : Y.t;
   mutable agent_mail_consent : Y.t;
+  mutable forge_watch_requests : Y.t;
+  mutable forge_watch : Y.t;
   mutable started : int;
   mutable finished : int;
   mutable read_done : float;
   mutable tick : int;
 }
+
+let forge_watch_off = `Assoc [ ("enabled", `Bool false); ("autoApprove", `Bool false) ]
 
 let create ~now ~instance =
   let g = int_of_float (now *. 1000.) in
@@ -44,7 +48,8 @@ let create ~now ~instance =
     external_mark = (g, None); ready = 0;
     texts = [ ("external", "[]"); ("folders", "[]"); ("management", "{\"state\": \"pending\"}") ];
     host = Host_ok; identity = None; reading = []; listed = (0., []); update = `Null;
-    session_requests = `List []; agent_mail_consent = `List []; started = 0; finished = 0; read_done = 0.;
+    session_requests = `List []; agent_mail_consent = `List [];
+    forge_watch_requests = `List []; forge_watch = forge_watch_off; started = 0; finished = 0; read_done = 0.;
     tick = 0 }
 
 let generation t = t.generation
@@ -56,10 +61,12 @@ let has_top t = t.top <> None
 let row_names t = List.map fst t.rows
 let tick t = t.tick
 
-let set_extras t ?update ?session_requests ?agent_mail_consent () =
+let set_extras t ?update ?session_requests ?agent_mail_consent ?forge_watch_requests ?forge_watch () =
   Option.iter (fun v -> t.update <- v) update;
   Option.iter (fun v -> t.session_requests <- v) session_requests;
-  Option.iter (fun v -> t.agent_mail_consent <- v) agent_mail_consent
+  Option.iter (fun v -> t.agent_mail_consent <- v) agent_mail_consent;
+  Option.iter (fun v -> t.forge_watch_requests <- v) forge_watch_requests;
+  Option.iter (fun v -> t.forge_watch <- v) forge_watch
 
 let name_of row = match Jx.get "name" row with `String s -> s | _ -> invalid_arg "row without a name"
 
@@ -138,6 +145,7 @@ let answer t ~since ~now ~mono ~client_version ~restore_guard =
   let fields =
     removed
     @ [ ("update", t.update); ("sessionRequests", t.session_requests); ("agentMailConsent", t.agent_mail_consent);
+        ("forgeWatchRequests", t.forge_watch_requests); ("forgeWatch", t.forge_watch);
         ("client_version", `String client_version); ("restore_guard", `String restore_guard);
         ("now", `Float now); ("generation", `Int t.generation); ("full", `Bool (not delta));
         ("counts", `Assoc [ ("total", `Int (List.length t.rows)); ("ready", `Int t.ready) ]);

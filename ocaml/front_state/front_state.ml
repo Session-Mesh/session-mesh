@@ -70,7 +70,11 @@ type extras = {
   update : Yojson.Safe.t option;
   session_requests : Yojson.Safe.t option;
   agent_mail_consent : Yojson.Safe.t option;
+  forge_watch_requests : Yojson.Safe.t option;
+  forge_watch : Yojson.Safe.t option;
 }
+
+let forge_watch_off = Sessions_state.forge_watch_off
 
 type builder = {
   build :
@@ -299,7 +303,8 @@ let handle : type a. t -> a request -> a =
   | Set_extras x ->
       Sessions_state.set_extras o.sessions ?update:x.update
         ?session_requests:x.session_requests
-        ?agent_mail_consent:x.agent_mail_consent ()
+        ?agent_mail_consent:x.agent_mail_consent
+        ?forge_watch_requests:x.forge_watch_requests ?forge_watch:x.forge_watch ()
   | Purge_board_signals live ->
       let next, _ =
         Signals.discard_if o.signals (fun reference created ->

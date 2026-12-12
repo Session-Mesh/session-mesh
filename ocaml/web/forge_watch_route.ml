@@ -9,22 +9,33 @@ type backend = {
   store : Store.t;
   hooks : Watch.hooks;
   notice_consent : recipient:Mesh_mail_ids.Identity.t -> binding:string -> bool option;
-  available : Mesh_mail_ids.Identity.t -> bool;
   session_info : Session_info_route.session Mesh_connector_host.Session_info.provider;
   wake : Mail_wake.t option;
+  credential : string -> bool;
+  auto_approve : string -> bool;
+  auto_approve_on : bool;
+  live : Mesh_mail_ids.Identity.t -> bool;
+  connect : Store.grant -> unit;
+  disconnect : Store.grant -> unit;
+  spawn : (unit -> unit) -> unit;
+  now : unit -> float;
 }
 
-let error status code =
-  Json_api.json_response ~cache_control:"no-store" status
-    (Yojson.Safe.to_string (`Assoc [ ("ok", `Bool false); ("error", `String code) ]))
+let reply_json status value =
+  Json_api.json_response ~cache_control:"no-store" status (Yojson.Safe.to_string value)
 
-let ok fields =
-  Json_api.json_response ~cache_control:"no-store" 200
-    (Yojson.Safe.to_string (`Assoc (("ok", `Bool true) :: fields)))
+let error status code =
+  reply_json status (`Assoc [ ("ok", `Bool false); ("error", `String code) ])
+
+let ok fields = reply_json 200 (`Assoc (("ok", `Bool true) :: fields))
+
+module Api = Mesh_forge_watch_api
+
+let refusal r = error (Api.refusal_status r) (Api.refusal_code r)
 
 let storage_error = function
   | Store.Invalid -> error 400 "invalid_fields"
-  | Limit -> error 409 "limit"
+  | Limit -> refusal Api.Limit
   | Revoked -> error 403 "denied"
   | Storage -> error 503 "unavailable"
 
@@ -42,6 +53,8 @@ let mutate b f =
   | Some wake -> Mail_wake.mutate wake f
   | None -> b.identity.blocking f
 
+let granted b ~recipient ~binding = b.notice_consent ~recipient ~binding = Some true
+
 let allowed_bindings b ~recipient =
   let select (sub : Store.subscription) =
     if Mesh_mail_ids.Identity.equal sub.recipient recipient
@@ -51,24 +64,46 @@ let allowed_bindings b ~recipient =
   b.identity.blocking (fun () -> Store.subscriptions b.store)
   |> Result.map (List.filter_map select)
 
+(* The register path of a granted pair: the existing watch, or the baseline
+   read then the watch (Store.register checks the grant again in its own
+   transaction). A grant allows notices and wakes. *)
+let watch b ~recipient ~binding =
+  match Watch.register b.hooks b.store ~recipient ~binding with
+  | Error e -> Error e
+  | Ok watch -> (
+      match mutate b (fun () -> Store.decide_notices b.store watch ~allow:true) with
+      | Ok () -> Ok watch
+      | Error e -> Error (Watch.Storage e))
+
+(* Validate and canonicalize, check that the host has a credential file (not
+   read here), then the pair's row: nothing reaches the forge before a grant. *)
+let register b ~recipient text =
+  match Forge_watch_provider.canonical text with
+  | None -> refusal Api.Invalid_request
+  | Some request when not (b.credential request.host) ->
+      refusal Api.Forge_unconfigured
+  | Some request -> (
+      let binding = request.binding in
+      match
+        mutate b (fun () ->
+            Store.request b.store ~recipient ~binding
+              ~auto:(b.auto_approve request.host) ~now:(b.now ()))
+      with
+      | Error e -> storage_error e
+      | Ok (Store.Awaiting_owner grant) ->
+          reply_json Api.pending_status (Api.pending grant.grant_id)
+      | Ok Store.Refused -> refusal Api.Refused
+      | Ok (Store.Allowed grant) -> (
+          b.connect grant;
+          match watch b ~recipient ~binding with
+          | Ok watch -> ok [ ("watch_id", `String (Store.id watch)) ]
+          | Error e -> failure e))
+
 let reply b ~recipient fields =
   match List.sort compare fields with
-  | [ ("op", `String "status") ] ->
-      ok [ ("available", `Bool (b.available recipient)) ]
-  | [ ("op", `String "register"); ("request", `String binding) ]
-    when String.length binding > 0 && String.length binding <= 1024 -> (
-      match Watch.register b.hooks b.store ~recipient ~binding with
-      | Ok watch -> (
-          let decision =
-            match b.notice_consent ~recipient ~binding with
-            | None -> Ok ()
-            | Some allow ->
-                mutate b (fun () -> Store.decide_notices b.store watch ~allow)
-          in
-          match decision with
-          | Ok () -> ok [ ("watch_id", `String (Store.id watch)) ]
-          | Error e -> storage_error e)
-      | Error e -> failure e)
+  | [ ("op", `String "status") ] -> ok [ ("available", `Bool true) ]
+  | [ ("op", `String "register"); ("request", `String text) ] ->
+      register b ~recipient text
   | [ ("op", `String "inbox") ] -> (
       let ( let* ) = Result.bind in
       let result =
@@ -78,10 +113,9 @@ let reply b ~recipient fields =
       match result with
       | Ok notices ->
           let message (binding, (d : Store.delivery)) =
-            match b.notice_consent ~recipient ~binding with
-            | Some false -> None
-            | Some true | None ->
-                Some (`Assoc [ ("delivery_id", `String d.id); ("text", `String d.event.text) ])
+            if granted b ~recipient ~binding then
+              Some (`Assoc [ ("delivery_id", `String d.id); ("text", `String d.event.text) ])
+            else None
           in
           ok [ ("messages", `List (List.filter_map message notices)) ]
       | Error e -> storage_error e)
@@ -97,8 +131,9 @@ let reply b ~recipient fields =
       | Error e -> storage_error e)
   | _ -> error 400 "invalid_fields"
 
-let handle b agent (ctx : Route_handler.context) =
-  let cap = 4096 in
+let cap = 4096
+
+let with_object (ctx : Route_handler.context) k =
   if not (Py_request.query_empty (Py_request.query ctx.request)) then
     Json_api.respond (error 400 "invalid_fields")
   else
@@ -106,18 +141,106 @@ let handle b agent (ctx : Route_handler.context) =
     | Error `Unreadable -> Json_api.unreadable
     | Ok body when Json_api.over ~cap body -> Json_api.respond (error 413 "too_large")
     | Ok body ->
-        let result =
-          match Json_api.decode_object ~max_bytes:cap body.bytes with
+        Json_api.respond
+          (match Json_api.decode_object ~max_bytes:cap body.bytes with
           | Error `Invalid -> error 400 "invalid_fields"
-          | Ok fields -> (
-              match G4_routes.context b.identity agent ctx with
-              | Error response -> response
-              | Ok (identity, _) -> (
-                  match G4_routes.identity_json identity with
-                  | None -> error 403 "denied"
-                  | Some recipient -> reply b ~recipient fields))
-        in
-        Json_api.respond result
+          | Ok fields -> k fields)
+
+let handle b agent (ctx : Route_handler.context) =
+  with_object ctx (fun fields ->
+      match G4_routes.context b.identity agent ctx with
+      | Error response -> response
+      | Ok (identity, _) -> (
+          match G4_routes.identity_json identity with
+          | None -> error 403 "denied"
+          | Some recipient -> reply b ~recipient fields))
+
+let not_found = error 404 "not_found"
+
+(* The owner's answer to a pending request of a live incarnation. After a
+   yes, the grant is committed first; the baseline and the watch follow in
+   the background (a failure leaves the grant for the agent's next
+   register to retry). *)
+let decision b owner ctx =
+  with_object ctx (fun fields ->
+      match fields with
+      | [ ("decision", `String (("yes" | "no") as answer)) ] -> (
+          let id =
+            Route_handler.variable
+              Route_registry.post_api_forge_watch_requests_id_decision "id" owner
+          in
+          match b.identity.blocking (fun () -> Store.awaiting b.store ~id) with
+          | Error e -> storage_error e
+          | Ok None -> not_found
+          | Ok (Some pending) when not (b.live pending.incarnation) -> not_found
+          | Ok (Some _) -> (
+              let allow = answer = "yes" in
+              match
+                mutate b (fun () -> Store.decide b.store ~id ~allow ~now:(b.now ()))
+              with
+              | Error e -> storage_error e
+              | Ok None -> not_found
+              | Ok (Some grant) ->
+                  if grant.state = `Granted then begin
+                    b.connect grant;
+                    b.spawn (fun () ->
+                        ignore
+                          (watch b ~recipient:grant.incarnation ~binding:grant.request))
+                  end;
+                  ok []))
+      | _ -> error 400 "invalid_fields")
+
+(* Stop a granted watch: the grant becomes revoked and its watch is revoked in
+   the same transaction. *)
+let revoke b owner ctx =
+  with_object ctx (fun fields ->
+      match fields with
+      | [] -> (
+          let id =
+            Route_handler.variable Route_registry.post_api_forge_watch_grants_id_revoke
+              "id" owner
+          in
+          match mutate b (fun () -> Store.revoke_grant b.store ~id ~now:(b.now ())) with
+          | Error e -> storage_error e
+          | Ok None -> not_found
+          | Ok (Some grant) ->
+              b.disconnect grant;
+              ok [])
+      | _ -> error 400 "invalid_fields")
+
+let request_json (grant : Store.grant) =
+  match Forge_watch_provider.canonical grant.request with
+  | None -> None
+  | Some request ->
+      let host, repository, number = Mesh_forge_reads.parts request.target in
+      Some
+        (`Assoc
+           [
+             ("id", `String grant.grant_id);
+             ("state", `String "pending");
+             ("recipient", Mesh_mail_ids.Identity.to_json grant.incarnation);
+             ("request", `String grant.request);
+             ("host", `String host);
+             ("repository", `String repository);
+             ("number", `Int number);
+             ("created", `Float grant.requested);
+           ])
+
+let requests b =
+  Store.requests b.store
+  |> Result.map (fun pending -> `List (List.filter_map request_json pending))
+
+let settings b =
+  `Assoc [ ("enabled", `Bool true); ("autoApprove", `Bool b.auto_approve_on) ]
 
 let route backend =
   Route_handler.Native (Route_registry.post_api_forge_watch_self, handle backend)
+
+let routes backend =
+  [
+    route backend;
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_requests_id_decision, decision backend);
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_grants_id_revoke, revoke backend);
+  ]

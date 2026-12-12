@@ -19,6 +19,8 @@ type providers = {
   unconfirmed : unit -> (string * float) list;
   session_requests : unit -> json option;
   agent_mail_consent : unit -> json option;
+  forge_watch_requests : unit -> json option;
+  forge_watch : unit -> json option;
   release_pruning : unit -> unit;
   history_newest : Listing_routes.newest_for;
 }
@@ -32,6 +34,8 @@ let empty_providers ~native_profile_mode =
     unconfirmed = (fun () -> []);
     session_requests = (fun () -> Some (`List []));
     agent_mail_consent = (fun () -> Some (`List []));
+    forge_watch_requests = (fun () -> Some (`List []));
+    forge_watch = (fun () -> Some Front_state.forge_watch_off);
     release_pruning = ignore;
     history_newest = (fun ~kind:_ ~cwd:_ ~since:_ ~exclude:_ -> None);
   }
@@ -462,6 +466,8 @@ let make_with_held config =
         Front_state.update = update_notice config;
         session_requests = config.providers.session_requests ();
         agent_mail_consent = config.providers.agent_mail_consent ();
+        forge_watch_requests = config.providers.forge_watch_requests ();
+        forge_watch = config.providers.forge_watch ();
       }
   end : Front_state.PRODUCER),
     fun read -> round ~organisation_held:true config ~recorded read )

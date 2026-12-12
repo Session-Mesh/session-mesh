@@ -3,13 +3,27 @@
 ; server wiring and no subprocess: the PTY notifier, the Codex process runner and
 ; the clock are arguments.
 
+; The validated identifiers of the mailbox, alone: a consent identifier is
+; also a forge watch grant id, read by libraries that do not need the mailbox.
+
+(library
+ (name mesh_mail_ids)
+ (modules mesh_mail_ids)
+ (libraries yojson))
+
 (library
  (name mesh_agent_mail)
  (wrapped false)
  (modules
   mesh_mail_fs
-  mesh_mail_ids
   mesh_agent_mail
   mesh_agent_wake
   mesh_pi_wake)
- (libraries yojson unix threads.posix digestif mesh_jsonl mesh_worklog))
+ (libraries
+  mesh_mail_ids
+  yojson
+  unix
+  threads.posix
+  digestif
+  mesh_jsonl
+  mesh_worklog))

@@ -361,6 +361,8 @@ let connector_wake ~refusals ~lost_reply () =
     Store.open_store (Filename.concat directory "watch.sqlite3") |> store_ok
   in
   Fun.protect ~finally:(fun () -> Store.close store) @@ fun () ->
+  (* the owner's approval comes first: a grant per incarnation and request *)
+  ignore (Store.request store ~recipient ~binding:"scope" ~auto:true ~now:0. |> store_ok);
   let watch =
     Store.register store ~recipient ~binding:"scope" ~baseline:[] |> store_ok
   in
@@ -509,6 +511,8 @@ let codex_failed_verification_releases_claim () =
     Store.open_store (Filename.concat directory "watch.sqlite3") |> store_ok
   in
   Fun.protect ~finally:(fun () -> Store.close store) @@ fun () ->
+  (* the owner's approval comes first: a grant per incarnation and request *)
+  ignore (Store.request store ~recipient ~binding:"scope" ~auto:true ~now:0. |> store_ok);
   let watch = Store.register store ~recipient ~binding:"scope" ~baseline:[] |> store_ok in
   store_ok (Store.observe store watch [ { key = "comment:1"; text = "notice" } ]);
   (match store_ok (Store.pending store watch) with
