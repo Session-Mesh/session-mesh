@@ -885,7 +885,12 @@ function sessionInfoRows(body) {
       const url = new URL(row.url);
       if (url.href !== row.url || url.username || url.password || url.port
           || !plainText(decodeURIComponent(url.pathname), 2048)) return [];
-      return [{label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null}];
+      const entry = {label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null};
+      // Forge watch rows only: the grant that "Stop watching" revokes, and whether it was approved
+      // automatically. Other connectors never set them.
+      if (MeshPaneActions.validForgeWatchId(row.revoke)) entry.revoke = row.revoke;
+      if (row.automatic === true) entry.automatic = true;
+      return [entry];
     } catch { return []; }
   });
 }
@@ -3224,7 +3229,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip}) => {
+    const entries = rows.map(({label, url, tooltip, revoke, automatic}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3242,12 +3247,53 @@ class Pane {
         item.append(description);
       }
       if (focused && focused.href === url && focused.textContent === label) nextFocus = link;
+      if (automatic) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-automatic";
+        note.textContent = t("pane.forgeWatchAutomatic");
+        item.append(" ", note);
+      }
+      if (revoke) {
+        const stop = document.createElement("button");
+        stop.type = "button";
+        stop.className = "btn sm danger p-provenance-stop";
+        stop.dataset.revoke = revoke;
+        stop.textContent = t("pane.forgeWatchStop");
+        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label}));
+        stop.addEventListener("click", () => { void this.stopWatching(stop, item, label, revoke); });
+        item.append(" ", stop);
+        if (focused?.dataset?.revoke === revoke) nextFocus = stop;
+      }
       return item;
     });
     this.infoLinks.setAttribute("aria-label", t("pane.connectorLinks"));
     this.infoLinks.replaceChildren(...entries);
     this.infoLinks.hidden = entries.length === 0;
     if (focused && this.sessionInfoVisible()) (nextFocus || $("summary", this.infoDisclosure)).focus({preventScroll: true});
+  }
+
+  // "Stop watching" on a forge watch row: confirmed, then the grant is revoked; Info reloads on
+  // success (the row is gone), and an error line stays under the row otherwise.
+  async stopWatching(button, item, label, grant) {
+    if (button.disabled || !confirm(t("pane.forgeWatchStopConfirm", {label}))) return;
+    button.disabled = true;
+    item.querySelector(".p-provenance-error")?.remove();
+    let ok = false;
+    try {
+      const response = await requestLocal(`/api/forge-watch/grants/${encodeURIComponent(grant)}/revoke`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      });
+      // 404: the grant is no longer granted (stopped elsewhere); reloading shows that.
+      ok = response.ok || response.status === 404;
+    } catch { ok = false; }
+    if (ok) { void this.refreshSessionInfo(); return; }
+    button.disabled = false;
+    if (!item.isConnected) return;
+    const error = document.createElement("span");
+    error.className = "p-provenance-error";
+    error.setAttribute("role", "alert");
+    error.textContent = t("pane.forgeWatchStopFailed");
+    item.append(error);
   }
 
   async refreshSessionInfo() {
@@ -6973,13 +7019,35 @@ const agentMailConsentGate = ownerApproval({
   },
   decision: (id) => `/api/agent-mail/consent/${encodeURIComponent(id)}/decision`,
 });
+// Forge watch requests (the listing's forgeWatchRequests): the same gate and dialog as the agent
+// messages above, with the answers "no" and "yes". Only requests of a listed session are asked.
+const forgeWatchRequestDescription = $("#forge-watch-request-description");
+const forgeWatchRequestGate = ownerApproval({
+  prompt: MeshPaneActions.createForgeWatchRequestPrompt, gate: MeshPaneActions.createForgeWatchRequestGate,
+  dialog: $("#dlg-forge-watch-request"), status: $("#forge-watch-request-status"),
+  keys: {
+    previousWithdrawn: "forgeWatch.previousWithdrawn", previousAnsweredElsewhere: "forgeWatch.previousAnsweredElsewhere",
+    withdrawn: "forgeWatch.withdrawn", answeredElsewhere: "forgeWatch.answeredElsewhere",
+  },
+  describe: (request) => {
+    forgeWatchRequestDescription.textContent = MeshPaneActions.describeForgeWatchRequest(request, t);
+  },
+  decision: (id) => `/api/forge-watch/requests/${encodeURIComponent(id)}/decision`,
+});
+let forgeWatchAutoApprove = false;
+function considerForgeWatch(next) {
+  forgeWatchAutoApprove = next.forgeWatch?.autoApprove === true;
+  void forgeWatchRequestGate.consider(MeshPaneActions.listedForgeWatchRequests(next.forgeWatchRequests,
+    next.mesh.filter((row) => row?.kind === "mesh")));
+}
 
-const mailboxPanel = MeshPaneActions.createMailboxPanel({
+const mailboxPanel =MeshPaneActions.createMailboxPanel({
   dialog: $("#dlg-mailbox"), session: $("#mailbox-session"), body: $("#mailbox-body"),
 }, {
   t, locale: () => MeshI18n.locale(),
   wakeUnconfirmed: (name, created) =>
     data.mesh.some((row) => row.name === name && row.created === created && row.wake_unconfirmed === true),
+  forgeWatchAutoApprove: () => forgeWatchAutoApprove,
   load: async (name, created) => {
     try {
       const query = new URLSearchParams({ session: name, created: String(created) });
@@ -7589,6 +7657,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
       void sessionRequestGate.consider(next.sessionRequests);
       mailboxPanel.note(next.agentMailConsent);
       void agentMailConsentGate.consider(next.agentMailConsent);
+      considerForgeWatch(next);
     }
     activityRanking = MeshSessionActivity.update(activityRanking, [...next.mesh, ...next.external],
       next.management, typeof next.now === "number" ? next.now : Date.now() / 1000);

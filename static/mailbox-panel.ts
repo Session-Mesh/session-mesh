@@ -120,6 +120,8 @@ export interface MailboxPorts {
   readonly revoke: (policyId: string) => Promise<MailOutcome>;
   /** True while the session's last wake line was not followed by a look at its inbox. */
   readonly wakeUnconfirmed: (name: string, created: number) => boolean;
+  /** True when the server approves forge watch requests on its own (`forgeWatch.autoApprove`). */
+  readonly forgeWatchAutoApprove?: () => boolean;
 }
 
 type Draw = Readonly<{ document: Document; t: MailTranslate; when: (seconds: number) => string;
@@ -269,6 +271,11 @@ class MailboxPanel {
       const note = this.paragraph(ports.t("mailbox.wakeUnconfirmed"));
       note.classList.add("wake-unconfirmed");
       body.prepend(note);
+    }
+    if (ports.forgeWatchAutoApprove?.() === true) {
+      const note = this.paragraph(ports.t("mailbox.forgeWatchAutoApprove"));
+      note.classList.add("forge-watch-auto-approve");
+      body.append(note);
     }
   }
 
