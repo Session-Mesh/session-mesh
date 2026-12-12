@@ -8389,9 +8389,9 @@ function histCardHtml(d, live) {
   const cmd = `cd ${shq(d.cwd || "~")} && ${HIST_RESUME_CMD[d.agent]}${shq(d.id)}`;
   const cache = d.tin + d.tcr + d.tcw ? Math.round((100 * d.tcr) / (d.tin + d.tcr + d.tcw)) : null;
   const room = workspaceGroups.length < MAX_PANES && !narrow();
-  // the server says what Mesh can do with this agent's conversation (resumable, deletable: history.py)
-  const canResume = localMeshEffectsAllowed() && d.resumable !== false;
-  const canDelete = localMeshEffectsAllowed() && d.deletable !== false;
+  // The source reports whether this conversation can be resumed or deleted; output-only views cannot do either.
+  const canResume = localMeshEffectsAllowed() && !outputOnlyTerminal() && d.resumable !== false;
+  const canDelete = localMeshEffectsAllowed() && !outputOnlyTerminal() && d.deletable !== false;
   return `<div class="card hist">
     <h2>${esc(histTitle(d))}</h2>
     <div class="sub"><span class="tag ${esc(d.agent)}">${esc(d.agent)}</span>${d.branch ? `<span class="br">${esc(d.branch)}</span>` : ""}

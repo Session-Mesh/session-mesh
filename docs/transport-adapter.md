@@ -11,6 +11,15 @@ The authoritative types and their comments are in
 [`static/transport-contract.ts`](../static/transport-contract.ts). This page summarises them and
 does not replace them; where the two differ, the source is right and this page is out of date.
 
+For an already associated remote source that provides session requests and terminal frames,
+[`createReadOnlyRemoteTransport`](../static/readonly-remote-transport.ts) supplies the version 1
+output-only adapter. It refuses request bodies and methods other than GET, exposes no terminal
+input, and requires an exact session incarnation. The source remains responsible for peer
+verification, authorization, scope, frame ordering and outage closure. The browser test uses an
+injected `MessageChannel` to prove that a received marker renders on desktop and phone while a
+separate local Mesh page remains usable after the remote source becomes unavailable. That fixture
+is not a network protocol or a test of a real runner connection.
+
 ## Starting the interface with an adapter
 
 The page loads `static/app.js`, which defines `globalThis.MeshUI`. The local mesh's entry script,
