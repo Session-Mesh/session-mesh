@@ -12,8 +12,8 @@ const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not s
 declare const MeshI18n: {loaded: boolean};
 declare const meshTransportOpen: boolean;
 declare const MeshPaneActions: {mountRemoteRunnerDiscovery: (
-  host: HTMLElement, t: (key: string) => string, request: typeof fetch, timeoutMs: number,
-) => {signedIn: (csrf: string) => void; signedOut: () => void}};
+  host: HTMLElement, t: (key: string) => string, read: (signal: AbortSignal) => Promise<Response>, timeoutMs: number,
+) => {signedIn: () => void; signedOut: () => void}};
 
 test('remote registration discovery keeps honest states on desktop and phone', {skip}, async () => {
   const mesh = await startMesh('remote-registration-');
@@ -43,7 +43,8 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       assert.equal(await card.isHidden(), true);
       assert.equal(requests, 0, 'local mode must not contact the central discovery route');
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-login-ready',
-        {detail: {csrf: 'test-csrf'}})));
+        {detail: {readDiscovery: (signal: AbortSignal) => fetch('/discovery', {method: 'POST',
+          credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {'X-ID-CSRF': 'test-csrf'}, signal})}})));
       await card.getByText('runner-alpha').waitFor({state: 'visible', timeout: 3000}).catch(async error => {
         throw new Error(`${error}; card=${JSON.stringify(await card.innerText())}; requests=${requests}; hidden=${await card.isHidden()}`);
       });
@@ -75,10 +76,10 @@ test('remote registration discovery keeps honest states on desktop and phone', {
         const translatedState = await page.evaluate(async () => {
           const host = document.createElement('div'); document.body.append(host);
           let catalog = '';
-          const request = (async () => new Response(JSON.stringify([]), {status: 200})) as typeof fetch;
+          const read = async () => new Response(JSON.stringify([]), {status: 200});
           const panel = MeshPaneActions.mountRemoteRunnerDiscovery(host, key => catalog ? `${catalog}:${key}` : key,
-            request, 1000);
-          panel.signedIn('test-csrf');
+            read, 1000);
+          panel.signedIn();
           for (let attempt = 0; attempt < 20 && host.textContent?.includes('account.runnerLoading'); attempt++) {
             await new Promise(resolve => setTimeout(resolve, 10));
           }
@@ -92,11 +93,9 @@ test('remote registration discovery keeps honest states on desktop and phone', {
         assert.match(translatedState, /translated:account\.runnerEmpty/);
         const timeoutState = await page.evaluate(async () => {
           const host = document.createElement('div'); document.body.append(host);
-          const request = ((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-          })) as typeof fetch;
-          const panel = MeshPaneActions.mountRemoteRunnerDiscovery(host, key => key, request, 20);
-          panel.signedIn('test-csrf');
+          const read = (_signal: AbortSignal) => new Promise<Response>(() => {});
+          const panel = MeshPaneActions.mountRemoteRunnerDiscovery(host, key => key, read, 20);
+          panel.signedIn();
           await new Promise(resolve => setTimeout(resolve, 80));
           const text = host.textContent;
           panel.signedOut(); host.remove();

@@ -7229,21 +7229,6 @@ function disposeBackendAccountSettings() {
 }
 whenTranslated(() => { void startBackendAccountSettings(); });
 $("#btn-accounts-retry").addEventListener("click", () => { void startBackendAccountSettings(); });
-// The optional account host supplies a verified same-document login event. Discovery
-// remains unavailable in a local Mesh page, which never emits that event.
-const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
-  document.querySelector('#account-remote-discovery'), t);
-whenTranslated(() => remoteRunnerDiscovery.retranslate());
-function showRemoteAccountSession(connected) {
-  document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
-  document.querySelectorAll('.account-remote-placeholder').forEach(element => { element.hidden = connected; });
-}
-window.addEventListener('mesh-login-ready', event => {
-  showRemoteAccountSession(remoteRunnerDiscovery.signedIn(event.detail?.csrf));
-});
-window.addEventListener('mesh-login-ended', () => {
-  remoteRunnerDiscovery.signedOut(); showRemoteAccountSession(false);
-});
 $("#btn-accounts").addEventListener("click", (event) => {
   if (localActionUnavailable() || !backendAccountPanel) return;
   const trigger = event.currentTarget.getClientRects().length ? event.currentTarget : $("#btn-menu");
@@ -7254,7 +7239,30 @@ $("#account-profiles").addEventListener("click", (event) => {
   void backendAccountPanel.open(event.currentTarget);
 });
 
-// Local transport owns local account navigation. A loader returns a LoadOutcome
+// Local transport owns local account navigation. The optional account host supplies
+// a same-document read capability after login.
+// It owns CSRF, the account request and logout; the Mesh UI never calls that route directly.
+let remoteDiscoveryRead = null;
+const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
+  document.querySelector('#account-remote-discovery'), t,
+  signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')));
+whenTranslated(() => remoteRunnerDiscovery.retranslate());
+function showRemoteAccountSession(connected) {
+  document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
+  document.querySelectorAll('.account-remote-placeholder').forEach(element => { element.hidden = connected; });
+}
+window.addEventListener('mesh-login-ready', event => {
+  if (typeof event.detail?.readDiscovery !== 'function') {
+    remoteRunnerDiscovery.signedOut(); remoteDiscoveryRead = null; showRemoteAccountSession(false); return;
+  }
+  remoteDiscoveryRead = event.detail.readDiscovery;
+  remoteRunnerDiscovery.signedIn(); showRemoteAccountSession(true);
+});
+window.addEventListener('mesh-login-ended', () => {
+  remoteRunnerDiscovery.signedOut(); remoteDiscoveryRead = null; showRemoteAccountSession(false);
+});
+
+// The listing loader returns a LoadOutcome
 // (static/single-flight-poller.ts); a failure or a refusal is never an observed empty snapshot.
 // A server that numbers its listings gets `since` and `focus` (docs/sessions-loading.md); the
 // answer is merged into the last listing here, so the rest of the page always sees a whole one. A
