@@ -65,6 +65,7 @@ done < <(git -C "$ROOT" ls-files -z)
 cp -p "$ROOT/scripts/bundle/mesh" "$BUNDLE/mesh"
 cp -p "$ROOT/scripts/bundle/env.sh" "$BUNDLE/env.sh"
 cp -p "$ROOT/scripts/bundle/mesh-ptyhost" "$BUNDLE/bin/mesh-ptyhost"
+cp -p "$ROOT/scripts/bundle/mesh-readonly-runner" "$BUNDLE/bin/mesh-readonly-runner"
 cp -p "$ROOT/scripts/bundle/mesh-web" "$BUNDLE/bin/mesh-web"
 cp -p "$NATIVE/mesh-ptyhost" "$BUNDLE/libexec/mesh-ptyhost"
 # mesh-web, the OCaml front server (ocaml/README.md), runs like the PTY host: bin/mesh-web sources env.sh

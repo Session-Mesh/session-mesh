@@ -18,6 +18,30 @@
       "rule": "secret",
       "substring": "generic-api-key:sha256:316a454fa711dfc93e0419dce10a980d5c7d800a9ebc069f29c0435fdaa65666",
       "reason": "Not a secret: gitleaks generic-api-key matches a minified export assignment (a 19-character JavaScript identifier from the keybinding resolver) in monaco-editor 0.52.2 vs/editor/editor.main.js, vendored unchanged. Reviewed 2026-11-14; recompute the digest when Monaco is updated."
+    },
+    {
+      "path": "static/vendor/readonly-runner.cjs",
+      "rule": "secret",
+      "substring": "generic-api-key:sha256:0ba2c32a5e57107f93a7443bd58280f2800945ef43721010db47700609d142d9",
+      "reason": "Not a secret: gitleaks minified certificate parser property assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
+    },
+    {
+      "path": "static/vendor/readonly-runner.cjs",
+      "rule": "secret",
+      "substring": "generic-api-key:sha256:48709b59ecbabcb8480066d32eb582c7a307dccce800941a7a6c7ba8f1c6ba7f",
+      "reason": "Not a secret: gitleaks minified certificate parser class/property assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
+    },
+    {
+      "path": "static/vendor/readonly-runner.cjs",
+      "rule": "secret",
+      "substring": "generic-api-key:sha256:6d9cb94fbca6ad4c8c9e857c27b8bf958c496d2bd55828599c947370ae487982",
+      "reason": "Not a secret: gitleaks minified ASN.1 constant assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
+    },
+    {
+      "path": "static/vendor/readonly-runner.cjs",
+      "rule": "secret",
+      "substring": "generic-api-key:sha256:7a8fb0ae21f01815540bcd5ca41bd7311147d6af53beec6f820c8ed484acf00e",
+      "reason": "Not a secret: gitleaks minified ASN.1 constant assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
     }
   ]
 }

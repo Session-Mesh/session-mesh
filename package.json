@@ -15,6 +15,8 @@
     "check:dictation": "tsc --project tsconfig.dictation.json && node tools/build-dictation.mjs --check && node --experimental-strip-types --test --test-concurrency=2 tests/dictation.test.ts tests/dictation-auth.test.ts tests/dictation-service*.test.ts tests/dictation-startup.test.ts tests/dictation-check-chain.test.ts tests/dictation-review-server.test.ts",
     "build:board": "node tools/build-board.mjs",
     "check:third-party": "node tools/check-third-party.mjs",
+    "build:readonly-runner": "node tools/build-readonly-runner.mjs",
+    "check:readonly-runner": "node --check static/vendor/readonly-runner.cjs && node tools/build-readonly-runner.mjs --check && node --experimental-strip-types --test tests/readonly-runner-browser.test.ts tests/readonly-runner-frame-reader.test.ts tests/readonly-runner-channel-lifecycle.test.ts",
     "check:board": "node --check static/board-src.mjs && node --check tools/build-board.mjs",
     "build:folder-state": "node tools/build-folder-state.mjs",
     "typecheck:folder-state": "tsc --project tsconfig.folder-state.json",
@@ -53,7 +55,7 @@
     "build:demo-input": "node tools/build-demo-input.mjs",
     "check:demo-input": "tsc --project tsconfig.demo-input.json && node tools/build-demo-input.mjs --check && node tools/test-demo-input.mjs && node demo-runtime/test-input-schema-vectors.mjs",
     "check:issue-triage": "tsc --project tsconfig.issue-triage.json && node --experimental-strip-types --test tests/issue-triage.test.ts tests/issue-triage-workflow.test.ts",
-    "check": "npm run lint:js && npm run check:dictation && npm run check:terminal-links && npm run check:update-notice && npm run check:claude-config-notice && npm run check:sessions-progress && npm run check:themes && npm run check:diff-view && npm run check:third-party && npm run check:bridge-quality && npm run check:board && npm run check:demo-runtime && npm run check:demo-catalog && npm run check:demo-view && npm run check:demo-input && npm run check:projects && npm run check:work-view && npm run check:issue-triage && npm run check:changelog && npm run check:agent-hooks",
+    "check": "npm run lint:js && npm run check:dictation && npm run check:terminal-links && npm run check:update-notice && npm run check:claude-config-notice && npm run check:sessions-progress && npm run check:themes && npm run check:diff-view && npm run check:third-party && npm run check:readonly-runner && npm run check:bridge-quality && npm run check:board && npm run check:demo-runtime && npm run check:demo-catalog && npm run check:demo-view && npm run check:demo-input && npm run check:projects && npm run check:work-view && npm run check:issue-triage && npm run check:changelog && npm run check:agent-hooks",
     "check:changelog": "tsc --project tsconfig.changelog.json && node --experimental-strip-types tools/changelog/changelog.ts check",
     "check:agent-hooks": "tsc --project tsconfig.agent-hooks.json",
     "build:projects": "node tools/build-projects.mjs",
@@ -73,7 +75,8 @@
     "eslint": "10.12.0",
     "globals": "17.13.0",
     "playwright-core": "1.56.0",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "werift": "0.25.1"
   },
   "overrides": {
     "adm-zip": "0.6.1"
