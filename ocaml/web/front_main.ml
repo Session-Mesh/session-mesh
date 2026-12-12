@@ -656,23 +656,26 @@ let run ?(extra_native : extra_native option)
       in
       let dictation = ref None in
       let forge_watch, session_info_providers =
-        match Sys.getenv_opt "MESH_FORGE_WATCH_CONFIG" with
-        | None | Some "" -> ([], session_info_providers)
-        | Some path ->
-            let identity =
+        match
+          Forge_watch_runtime.enable ~sw ~net ~clock ~conf_dir:config.conf_dir
+            ~identity:
               {
                 G4_routes.host = (fun body -> Host_request.request pty ~clock body);
                 mail;
                 blocking = (fun f -> Eio_unix.run_in_systhread ~label:"forge-watch" f);
               }
-            in
-            match Forge_watch_runtime.start ~sw ~net ~clock ~conf_dir:config.conf_dir ~identity ~wake:!wake path with
-            | Ok backend ->
-                ([ Forge_watch_route.route backend ],
-                 Forge_watch_runtime.session_info backend :: session_info_providers)
-            | Error message ->
-                prerr_endline ("mesh-web: " ^ message);
-                ([], session_info_providers)
+            ~wake:!wake ~getenv:Sys.getenv_opt
+            ~provide:(fun ~requests ~settings ->
+              Option.iter
+                (fun (w : Front_listing_wiring.wired) ->
+                  w.provide_forge_watch ~requests ~settings)
+                !sessions)
+            ()
+        with
+        | None -> ([], session_info_providers)
+        | Some backend ->
+            ( Forge_watch_route.routes backend,
+              Forge_watch_runtime.session_info backend :: session_info_providers )
       in
       let native =
         let module Info = Mesh_connector_host.Session_info in

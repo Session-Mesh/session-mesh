@@ -617,12 +617,26 @@ let post_api_local_clients_unpair =
   make Http_method.Post ~head:false
     (Parts [ Literal "/api/local-clients/unpair" ]) Auth.Owner_browser
 
+(* The owner's answers to forge watch requests (docs/sessions-api.md). *)
+let post_api_forge_watch_requests_id_decision =
+  make Http_method.Post ~head:false
+    (Parts
+       [ Literal "/api/forge-watch/requests/"; Variable "id"; Literal "/decision" ])
+    Auth.Owner_browser
+
+let post_api_forge_watch_grants_id_revoke =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/grants/"; Variable "id"; Literal "/revoke" ])
+    Auth.Owner_browser
+
 let native_only =
   [
     Route.Route get_api_local_clients;
     Route.Route post_api_local_clients_pairing;
     Route.Route post_api_local_clients_grant;
     Route.Route post_api_local_clients_unpair;
+    Route.Route post_api_forge_watch_requests_id_decision;
+    Route.Route post_api_forge_watch_grants_id_revoke;
   ]
 
 let get_ws_name =

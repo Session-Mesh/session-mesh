@@ -113,7 +113,12 @@ type extras = {
   update : Yojson.Safe.t option;
   session_requests : Yojson.Safe.t option;
   agent_mail_consent : Yojson.Safe.t option;
+  forge_watch_requests : Yojson.Safe.t option;
+  forge_watch : Yojson.Safe.t option;
 }
+
+val forge_watch_off : Yojson.Safe.t
+(** [forgeWatch] while the feature is off: [{"enabled": false, "autoApprove": false}]. *)
 
 (** What builds the rows. Its functions run in the loops' fibers, never in
     the owner. *)

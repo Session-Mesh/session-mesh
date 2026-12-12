@@ -3,7 +3,15 @@
 
 (** Local display contributions for an exact live session. *)
 
-type row = { label : string; url : string; tooltip : string option }
+type row = {
+  label : string;
+  url : string;
+  tooltip : string option;
+  revoke : string option;
+      (** What the owner may stop from the row (a forge watch grant id:
+          {!Mesh_mail_ids.Hex32}, 32 lowercase hex digits); [None] for every other connector. *)
+  automatic : bool;  (** Granted automatically; [false] for every other connector. *)
+}
 
 type 'session provider = 'session -> ('session -> row list)
 (** A trusted connector adapter reads bounded local state for the identity

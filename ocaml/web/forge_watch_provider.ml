@@ -21,10 +21,59 @@ let target uri =
         | _ -> None)
     | _ -> None
 
-let make uri =
-  Option.map
-    (fun destination ~token execute ->
-      match Mesh_forge_reads.read destination ~token execute with
-      | Ok snapshot -> Ok (snapshot.title, Mesh_forge_notices.occurrences snapshot)
-      | Error _ -> Error ())
-    (target uri)
+(* A DNS name, lowercased: labels of [a-z0-9-] (1 to 63 bytes, no hyphen at
+   either end), no empty label (so no trailing dot and no [..]), at most 253
+   bytes, and a last label that starts with a letter, which leaves out every
+   IPv4 literal, decimal or hexadecimal. A colon (IPv6, port), a slash, a
+   percent sign or a NUL never passes, so the name is safe as a file name. *)
+let dns_host host =
+  let host = String.lowercase_ascii host in
+  let label l =
+    let n = String.length l in
+    n > 0 && n <= 63 && l.[0] <> '-' && l.[n - 1] <> '-'
+    && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) l
+  in
+  let labels = String.split_on_char '.' host in
+  if
+    String.length host <= 253
+    && List.for_all label labels
+    && match String.get (List.nth labels (List.length labels - 1)) 0 with
+       | 'a' .. 'z' -> true
+       | _ -> false
+  then Some host
+  else None
+
+type request = { binding : string; host : string; target : Mesh_forge_reads.target }
+
+(* The canonical form of a request URL (the binding): https, a DNS host
+   lowercased, no userinfo, port, query or fragment (not even empty ones), a
+   path [target] accepts once one trailing slash is removed. *)
+let canonical text =
+  if String.length text = 0 || String.length text > 1024 then None
+  else
+    let uri = Uri.of_string text in
+    let scheme = Option.map String.lowercase_ascii (Uri.scheme uri) in
+    if
+      scheme <> Some "https" || Uri.userinfo uri <> None || Uri.port uri <> None
+      || Uri.verbatim_query uri <> None || Uri.fragment uri <> None
+      || String.contains text '?' || String.contains text '#'
+    then None
+    else
+      match Option.bind (Uri.host uri) dns_host with
+      | None -> None
+      | Some host -> (
+          let path = Uri.path uri in
+          let n = String.length path in
+          let path = if n > 1 && path.[n - 1] = '/' then String.sub path 0 (n - 1) else path in
+          let binding = "https://" ^ host ^ path in
+          match target (Uri.of_string binding) with
+          | Some target when String.length binding <= 1024 -> Some { binding; host; target }
+          | Some _ | None -> None)
+
+(* The credential file of a canonical host. *)
+let token_path ~tokens_dir host = Filename.concat tokens_dir host
+
+let poll target ~token execute =
+  match Mesh_forge_reads.read target ~token execute with
+  | Ok snapshot -> Ok (snapshot.title, Mesh_forge_notices.occurrences snapshot)
+  | Error _ -> Error ()

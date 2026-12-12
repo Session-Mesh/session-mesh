@@ -220,7 +220,8 @@ module Producer = struct
   let unconfirmed () = [ ("a1", 5.) ]
 
   let extras () =
-    { Front_state.update = Some `Null; session_requests = None; agent_mail_consent = None }
+    { Front_state.update = Some `Null; session_requests = None; agent_mail_consent = None;
+      forge_watch_requests = None; forge_watch = None }
 end
 
 let round_publishes () =

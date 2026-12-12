@@ -1,7 +1,13 @@
 (* SPDX-License-Identifier: AGPL-3.0-or-later *)
 (* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
 
-type row = { label : string; url : string; tooltip : string option }
+type row = {
+  label : string;
+  url : string;
+  tooltip : string option;
+  revoke : string option;
+  automatic : bool;
+}
 type 'session prepared = ('session -> row list) list
 type 'session provider = 'session -> ('session -> row list)
 type 'session t = 'session provider list
@@ -50,7 +56,10 @@ let validate row =
   if display_text ~limit:1024 row.label && safe_url row.url then
     let tooltip = Option.bind row.tooltip (fun text ->
         if display_text ~limit:1024 text then Some text else None) in
-    Some { row with tooltip }
+    let revoke =
+      Option.bind row.revoke (fun id ->
+          Option.map Mesh_mail_ids.Hex32.to_string (Mesh_mail_ids.Hex32.of_string id)) in
+    Some { row with tooltip; revoke }
   else None
 
 let guarded run input =

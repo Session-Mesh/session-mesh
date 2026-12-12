@@ -44,6 +44,10 @@ type providers = {
       (** the wake lines nobody followed ([claude_wakes], [codex_wakes]) *)
   session_requests : unit -> json option;
   agent_mail_consent : unit -> json option;
+  forge_watch_requests : unit -> json option;
+      (** the pending forge watch requests ([forgeWatchRequests]) *)
+  forge_watch : unit -> json option;
+      (** [forgeWatch]: [{"enabled", "autoApprove"}] *)
   release_pruning : unit -> unit;  (** [agentmail.release_pruning] *)
   history_newest : Listing_routes.newest_for;
       (** [history.newest_for], for [_apply_history_identity]: the History

@@ -230,3 +230,7 @@ let read target ~token execute =
   match target with
   | Github { host; owner; repo; number } -> read_github ~host ~owner ~repo ~number ~token scoped
   | Gitlab { host; project; number } -> read_gitlab ~host ~project ~number ~token scoped
+
+let parts = function
+  | Github { host; owner; repo; number } -> (host, owner ^ "/" ^ repo, number)
+  | Gitlab { host; project; number } -> (host, project, number)

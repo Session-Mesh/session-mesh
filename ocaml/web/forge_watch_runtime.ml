@@ -12,14 +12,6 @@ type http =
   body:string option ->
   (string, string) result
 
-type entry = {
-  recipient : Identity.t;
-  request : string;
-  token_file : string;
-  allow_notices : bool;
-  poll : token:string -> http -> (string option * Store.occurrence list, unit) result;
-}
-
 let poll_batch_size = 16
 
 let poll_batches ~cursor items =
@@ -77,71 +69,76 @@ let private_read ~max_size path =
               | exception End_of_file -> Ok data)
     with Unix.Unix_error _ | Sys_error _ | End_of_file -> Error ()
 
-let entry = function
-  | `Assoc fields -> (
-      match List.sort compare fields with
-      | [
-       ("allow_notices", `Bool allow_notices);
-       ("recipient", identity);
-       ("request", `String request);
-       ("token_file", `String token_file);
-      ]
-        when String.length request <= 1024
-             && not (Filename.is_relative token_file) -> (
-          match
-            ( Identity.of_json identity,
-              Forge_watch_provider.make (Uri.of_string request) )
-          with
-          | Some recipient, Some poll ->
-              Ok { recipient; request; token_file; allow_notices; poll }
-          | _ -> Error ())
-      | _ -> Error ())
-  | _ -> Error ()
 
-let load path =
-  match private_read ~max_size:65536 path with
-  | Error () -> Error "Unable to read the private forge watch configuration"
-  | Ok text -> (
-      match Yojson.Safe.from_string text with
-      | `List entries when List.length entries <= 128 ->
-          let rec loop acc = function
-            | [] -> Ok (List.rev acc)
-            | item :: rest -> (
-                match entry item with
-                | Ok item
-                  when not
-                         (List.exists
-                            (fun other ->
-                              other.request = item.request
-                              && Identity.equal other.recipient item.recipient)
-                            acc) ->
-                    loop (item :: acc) rest
-                | Ok _ | Error () ->
-                    Error "Invalid or duplicate forge watch grant")
-          in
-          loop [] entries
-      | _ | (exception Yojson.Json_error _) ->
-          Error "Invalid forge watch configuration")
+(* The credential of a canonical host: tokens/<host>, a private regular file
+   read again at each forge read (private_read: owner, no group or other
+   bits, at most 4096 bytes, checked again on the open descriptor), holding
+   one printable token. *)
+let token_text data =
+  let token = String.trim data in
+  if token = "" || not (String.for_all (fun c -> c >= '!' && c <= '~') token)
+  then Error ()
+  else Ok token
 
-let find entries ~recipient ~binding =
-  List.find_opt
-    (fun e -> e.request = binding && Identity.equal e.recipient recipient)
-    entries
+let canonical_host host = Forge_watch_provider.dns_host host = Some host
 
-let current_grant entries entry =
-  match find entries ~recipient:entry.recipient ~binding:entry.request with
-  | Some grant when grant.token_file = entry.token_file -> Some grant
-  | _ -> None
+let token ~tokens_dir host =
+  if not (canonical_host host) then Error ()
+  else
+    Result.bind
+      (private_read ~max_size:4096 (Forge_watch_provider.token_path ~tokens_dir host))
+      token_text
 
-let token entry =
-  match private_read ~max_size:4096 entry.token_file with
-  | Error () -> Error ()
-  | Ok data ->
-      let token = String.trim data in
-      if
-        token = "" || not (String.for_all (fun c -> c >= '!' && c <= '~') token)
-      then Error ()
-      else Ok token
+(* Whether the host has a credential file, without reading it. *)
+let credential ~tokens_dir host =
+  canonical_host host
+  &&
+  match Unix.lstat (Forge_watch_provider.token_path ~tokens_dir host) with
+  | info -> info.st_kind = Unix.S_REG
+  | exception Unix.Unix_error _ -> false
+
+let tokens_dir conf_dir =
+  Filename.concat (Filename.concat conf_dir "forge-watch") "tokens"
+
+(* Forge watch is on when tokens/ is a directory of this user that no other
+   user can write. *)
+let enablement path =
+  match Unix.lstat path with
+  | info when info.st_kind <> Unix.S_DIR ->
+      Error "its credential path is not a directory"
+  | info when info.st_uid = Unix.geteuid () && info.st_perm land 0o022 = 0 -> Ok ()
+  | _ -> Error "its credential directory is not private to this user"
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error "no credential directory"
+  | exception Unix.Unix_error _ -> Error "its credential directory is unreadable"
+
+type auto_approve = Off | Every_host | Hosts of string list
+
+(* MESH_FORGE_WATCH_AUTO_APPROVE: unset or empty is off, [*] alone every host,
+   else hosts separated by commas (trimmed, lowercased, empty items dropped).
+   Any invalid item turns the whole setting off, with a line to log. *)
+let auto_approve_setting = function
+  | None -> (Off, None)
+  | Some raw -> (
+      let items =
+        String.split_on_char ',' raw
+        |> List.map (fun item -> String.lowercase_ascii (String.trim item))
+        |> List.filter (fun item -> item <> "")
+      in
+      match items with
+      | [] -> (Off, None)
+      | [ "*" ] -> (Every_host, None)
+      | items when List.for_all canonical_host items -> (Hosts items, None)
+      | _ ->
+          ( Off,
+            Some
+              "mesh-web: MESH_FORGE_WATCH_AUTO_APPROVE has an invalid host; \
+               auto-approve is off" ))
+
+let covers setting host =
+  match setting with
+  | Off -> false
+  | Every_host -> true
+  | Hosts hosts -> List.mem host hosts
 
 module Host = Mesh_connector_host
 
@@ -221,11 +218,10 @@ let scoped_execute ~request execute ~meth ~url ~headers ~body =
     else Error "Invalid forge request header"
   else Error "Forge request outside the configured scope"
 
-let scope entry =
-  let project = digest entry.request in
+let scope ~recipient ~binding =
+  let project = digest binding in
   {
-    Host.Policy.subject =
-      digest (Yojson.Safe.to_string (Identity.to_json entry.recipient));
+    Host.Policy.subject = digest (Yojson.Safe.to_string (Identity.to_json recipient));
     project;
     resource = project;
   }
@@ -253,7 +249,7 @@ let decode ~grant = function
        | _ -> Error ())
   | _ -> Error ()
 
-let connector ~entries ~current ~(identity : G4_routes.backends) ~execute =
+let connector () =
   let host = Host.create () in
   let ( let* ) = Result.bind in
   let manifest =
@@ -282,52 +278,56 @@ let connector ~entries ~current ~(identity : G4_routes.backends) ~execute =
       }
     |> Result.map_error (fun _ -> ())
   in
-  let rec grant = function
-    | [] -> Ok host
-    | entry :: rest ->
-        let execute_read _ =
-          let* token =
-            match current entry with
-            | Some _ -> identity.blocking (fun () -> token entry)
-            | None -> Error ()
-          in
-          let execute ~meth ~url ~headers ~body =
-            match current entry with
-            | None -> Error "Forge watch revoked"
-            | Some _ ->
-                scoped_execute ~request:entry.request execute ~meth ~url
-                  ~headers ~body
-          in
-          let* result = entry.poll ~token execute in
-          match current entry with
-          | None -> Error ()
-          | Some _ -> Ok (encode result)
-        in
-        let* () =
-          Host.grant_read host ~digest:connector_digest ~action (scope entry)
-            execute_read
-          |> Result.map_error (fun _ -> ())
-        in
-        grant rest
-  in
-  grant entries
+  Ok host
 
-let hooks ~store ~entries ~current ~live ~(identity : G4_routes.backends)
-    ~connector =
+(* The connector's grant for one granted pair. Its executor checks the store
+   at each step: a grant revoked meanwhile reads no credential, sends no
+   request and releases no result. *)
+let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~execute
+    (grant : Store.grant) =
+  match Forge_watch_provider.canonical grant.request with
+  | None -> ()
+  | Some request ->
+      let recipient = grant.incarnation and binding = grant.request in
+      let current () = Option.is_some (granted ~recipient ~binding) in
+      let ( let* ) = Result.bind in
+      let execute_read _ =
+        let* token =
+          if current () then identity.blocking (fun () -> token ~tokens_dir request.host)
+          else Error ()
+        in
+        let execute ~meth ~url ~headers ~body =
+          if current () then scoped_execute ~request:binding execute ~meth ~url ~headers ~body
+          else Error "Forge watch revoked"
+        in
+        let* result = Forge_watch_provider.poll request.target ~token execute in
+        if current () then Ok (encode result) else Error ()
+      in
+      (* Grant_exists: the pair is already connected *)
+      ignore
+        (Host.grant_read connector ~digest:connector_digest ~action
+           (scope ~recipient ~binding) execute_read)
+
+let disconnect connector (grant : Store.grant) =
+  ignore
+    (Host.revoke connector ~digest:connector_digest ~action
+       (scope ~recipient:grant.incarnation ~binding:grant.request))
+
+let hooks ~store ~granted ~live ~connect ~(identity : G4_routes.backends) ~connector =
   let authorize ~recipient ~binding =
-    Option.is_some (Option.bind (find entries ~recipient ~binding) current)
-    && live recipient
+    Option.is_some (granted ~recipient ~binding) && live recipient
   in
   let read ~recipient ~binding =
-    match find entries ~recipient ~binding with
+    match granted ~recipient ~binding with
     | None -> Error ()
-    | Some entry -> (
+    | Some (grant : Store.grant) -> (
+        connect grant;
         match
-          Host.read connector ~digest:connector_digest ~action (scope entry)
-            `Null
+          Host.read connector ~digest:connector_digest ~action
+            (scope ~recipient ~binding) `Null
         with
         | Error _ -> Error ()
-        | Ok events -> decode ~grant:(digest entry.token_file) events)
+        | Ok events -> decode ~grant:grant.grant_id events)
   in
   let deliver (sub : Store.subscription) delivery =
     if not (authorize ~recipient:sub.recipient ~binding:sub.binding) then
@@ -437,19 +437,38 @@ let poll_reporter ~log =
 
 let session_info (backend : Forge_watch_route.backend) = backend.session_info
 
+(* The incarnations of a successful PTY host list (name and creation stamp):
+   [None] when the list failed or is not valid, so that nothing is purged. *)
+let present (identity : G4_routes.backends) =
+  match identity.host (`Assoc [ ("op", `String "list") ]) with
+  | Host_request.Reply (`List items) when List.for_all G4_routes.valid_item items ->
+      let get = Mesh_project_reads.Pyjson.get in
+      let listed =
+        List.filter_map
+          (fun item ->
+            match (get item "name", Option.bind (get item "created") Mesh_mail_ids.Stamp.of_json) with
+            | Some (`String name), Some created -> Some (name, created)
+            | _ -> None)
+          items
+      in
+      Some
+        (fun (recipient : Identity.t) ->
+          List.exists
+            (fun (name, created) ->
+              name = Mesh_mail_ids.Name.to_string recipient.name
+              && Mesh_mail_ids.Stamp.equal created recipient.created)
+            listed)
+  | Host_request.Reply _ | Host_request.Refused _ | Host_request.Refused_not_text
+  | Host_request.Unreachable ->
+      None
+
 let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
-    path =
+    ?(auto_approve = Off) ?(log = prerr_endline) () =
   let ( let* ) = Result.bind in
-  let* entries = identity.blocking (fun () -> load path) in
-  let current entry =
-    match identity.blocking (fun () -> load path) with
-    | Error _ -> None
-    | Ok entries -> current_grant entries entry
-  in
+  let tokens_dir = tokens_dir conf_dir in
   let* connector =
-    connector ~entries ~current ~identity ~execute
-    |> Result.map_error (fun () ->
-        "Unable to activate the forge watch connector")
+    connector ()
+    |> Result.map_error (fun () -> "Unable to activate the forge watch connector")
   in
   let store_path =
     Filename.concat (Filename.concat conf_dir "forge-watch") "watch.sqlite3"
@@ -459,48 +478,45 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     |> Result.map_error (fun _ -> "Unable to open the forge watch store")
   in
   Eio.Switch.on_release sw (fun () -> Store.close store);
+  let granted ~recipient ~binding =
+    match identity.blocking (fun () -> Store.granted store ~recipient ~binding) with
+    | Ok grant -> grant
+    | Error _ -> None
+  in
+  let connect = connect connector ~tokens_dir ~identity ~granted ~execute in
+  let disconnect = disconnect connector in
   let load_subscriptions () =
     identity.blocking (fun () -> Store.subscriptions store)
   in
+  (* Boot reconciliation: a watch without a granted row (one of a version 2
+     store, or whose grant was purged) is revoked; every granted pair is
+     connected and its watch may notify. *)
+  let* () =
+    identity.blocking (fun () -> Store.revoke_ungranted store)
+    |> Result.map_error (fun _ -> "Unable to recover forge watches")
+  in
+  let* grants =
+    identity.blocking (fun () -> Store.grants store)
+    |> Result.map_error (fun _ -> "Unable to recover forge watches")
+  in
+  List.iter connect grants;
   let* subscriptions =
     load_subscriptions ()
     |> Result.map_error (fun _ -> "Unable to recover forge watches")
   in
-  let notice_consent ~recipient ~binding =
-    let permitted =
-      Option.fold ~none:false
-        ~some:(fun entry ->
-          entry.allow_notices
-          && Option.fold ~none:false
-               ~some:(fun latest -> latest.allow_notices)
-               (current entry))
-        (find entries ~recipient ~binding)
-    in
-    Some permitted
-  in
-  let apply sub =
-    let configured =
-      find entries ~recipient:sub.Store.recipient ~binding:sub.binding
-    in
-    let decision =
-      notice_consent ~recipient:sub.recipient ~binding:sub.binding
-    in
-    identity.blocking (fun () ->
-        match configured with
-        | None -> Store.revoke store sub.watch
-        | Some _ ->
-            Store.decide_notices store sub.watch ~allow:(decision = Some true))
-  in
   let rec reconcile = function
     | [] -> Ok ()
-    | sub :: rest ->
+    | (sub : Store.subscription) :: rest ->
         let* () =
-          apply sub
+          identity.blocking (fun () -> Store.decide_notices store sub.watch ~allow:true)
           |> Result.map_error (fun _ -> "Unable to apply forge watch consent")
         in
         reconcile rest
   in
   let* () = reconcile subscriptions in
+  let notice_consent ~recipient ~binding =
+    Some (Option.is_some (granted ~recipient ~binding))
+  in
   let live recipient =
     match identity.host (`Assoc [ ("op", `String "list") ]) with
     | Host_request.Reply data -> (
@@ -516,8 +532,8 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     | Host_request.Unreachable ->
         false
   in
-  let hooks = hooks ~store ~entries ~current ~live ~identity ~connector in
-  let report = poll_reporter ~log:prerr_endline in
+  let hooks = hooks ~store ~granted ~live ~connect ~identity ~connector in
+  let report = poll_reporter ~log in
   let poll (sub : Store.subscription) =
     let outcome =
       try
@@ -560,13 +576,6 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         | _ -> ())
       wake
   in
-  let available recipient =
-    List.exists
-      (fun entry ->
-        Identity.equal entry.recipient recipient
-        && Option.is_some (current entry))
-      entries
-  in
   let poll_cursor = ref 0 in
   let session_info (initial : Session_info_route.session) =
     match initial.mail_identity with
@@ -580,27 +589,37 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
                  A launch notice can change eligibility in the same incarnation. *)
               if not (Option.fold ~none:false ~some:(Identity.equal recipient)
                         latest.mail_identity) then []
+              else if not (Store.displays_current store ~recipient prepared) then []
               else
-                match load path with
-                | Ok grants when Store.displays_current store ~recipient prepared ->
-                    let row (binding, cached) =
-                      let ( let* ) = Option.bind in
-                      let* initial_grant = find entries ~recipient ~binding in
-                      let* grant = current_grant grants initial_grant in
-                      let* target = Forge_watch_provider.target (Uri.of_string binding) in
-                      let label, url = Mesh_forge_reads.display target in
-                      let tooltip =
-                        match cached with
-                        | Some (saved : Store.display_title)
-                          when saved.grant = digest grant.token_file -> Some saved.title
-                        | _ -> None
-                      in
-                      Some { Host.Session_info.label; url; tooltip }
-                    in
-                    List.filter_map row prepared
-                | Ok _ | Error _ -> []
+                let row (display : Store.display) =
+                  let ( let* ) = Option.bind in
+                  let* target = Forge_watch_provider.target (Uri.of_string display.url) in
+                  let label, url = Mesh_forge_reads.display target in
+                  let tooltip =
+                    match display.cached with
+                    | Some (saved : Store.display_title)
+                      when saved.grant = display.grant_ref -> Some saved.title
+                    | _ -> None
+                  in
+                  Some
+                    { Host.Session_info.label; url; tooltip;
+                      revoke = Some display.grant_ref; automatic = display.auto }
+                in
+                List.filter_map row prepared
+  in
+  (* A successful session list first: the rows of incarnations it no longer
+     names are deleted and their watches revoked; a failed list deletes
+     nothing. *)
+  let purge () =
+    match present identity with
+    | None -> ()
+    | Some present -> (
+        match identity.blocking (fun () -> Store.purge_absent store ~present) with
+        | Ok removed -> List.iter disconnect removed
+        | Error _ -> ())
   in
   let poll_once () =
+    purge ();
     match load_subscriptions () with
     | Ok active ->
         let next_cursor, batches = poll_batches ~cursor:!poll_cursor active in
@@ -608,23 +627,36 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         List.iter (Eio.Fiber.List.iter poll) batches
     | Error _ -> ()
   in
+  let spawn f =
+    Eio.Fiber.fork ~sw (fun () ->
+        try f () with
+        | Eio.Cancel.Cancelled _ as error -> raise error
+        | _ -> ())
+  in
   Ok
     ( {
         Forge_watch_route.identity;
         store;
         hooks;
         notice_consent;
-        available;
         session_info;
         wake;
+        credential = credential ~tokens_dir;
+        auto_approve = covers auto_approve;
+        auto_approve_on = auto_approve <> Off;
+        live;
+        connect;
+        disconnect;
+        spawn;
+        now = Unix.gettimeofday;
       },
       poll_once )
 
-let start ~sw ~net ~clock ~conf_dir ~identity ~wake path =
+let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve =
   let ( let* ) = Result.bind in
   let* execute = https ~net ~clock in
   let* backend, poll_once =
-    prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute path
+    prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute ~auto_approve ()
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->
       while true do
@@ -632,3 +664,38 @@ let start ~sw ~net ~clock ~conf_dir ~identity ~wake path =
         Eio.Time.sleep clock 60.
       done);
   Ok backend
+
+(* Forge watch at mesh-web start: on when <conf>/forge-watch/tokens/ is a
+   private directory of this user, read once. The former configuration file
+   is never opened. Each outcome is one log line; once on, [provide] receives
+   the listing's pending requests and [forgeWatch] value. *)
+let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~getenv ?(log = prerr_endline)
+    ~provide () =
+  if getenv "MESH_FORGE_WATCH_CONFIG" <> None then
+    log
+      "mesh-web: MESH_FORGE_WATCH_CONFIG is ignored: forge watch requests are \
+       approved in the page and credentials are read from \
+       forge-watch/tokens/<host>";
+  let disabled reason =
+    log ("mesh-web: forge watch disabled: " ^ reason);
+    None
+  in
+  match enablement (tokens_dir conf_dir) with
+  | Error reason -> disabled reason
+  | Ok () -> (
+      let auto_approve, warning =
+        auto_approve_setting (getenv "MESH_FORGE_WATCH_AUTO_APPROVE")
+      in
+      Option.iter log warning;
+      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve with
+      | Error message -> disabled message
+      | Ok (backend : Forge_watch_route.backend) ->
+          log
+            (if backend.auto_approve_on then
+               "mesh-web: forge watch enabled (requests approved automatically)"
+             else "mesh-web: forge watch enabled");
+          provide
+            ~requests:(fun () ->
+              Forge_watch_route.requests backend |> Result.map_error ignore)
+            ~settings:(Forge_watch_route.settings backend);
+          Some backend)

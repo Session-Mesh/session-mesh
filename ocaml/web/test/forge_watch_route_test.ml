@@ -188,196 +188,11 @@ let serve_backend ~env ~sw config backend =
   let info = Session_info_route.route ~host:backend.Forge_watch_route.identity.host providers in
   let auth =
     Front_auth.create ~net ~clock ~static
-      ~native:[ info; Forge_watch_route.route backend ]
+      ~native:(info :: Forge_watch_route.routes backend)
       config
     |> ok_string
   in
   serve_http ~sw ~net ~clock auth
-
-let route_contract () =
-  with_front
-  @@
-  fun ~dir
-    ~raw_master
-    ~master
-    ~config
-    ~env
-    ~sw
-    ~listing
-    ~backend_identity:identity_backend
-  ->
-  let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
-  let recipient = identity 1 in
-  let authorized nonce = Some ("MeshSession " ^ issue master ~nonce) in
-  let first = authorized old_nonce and replacement = authorized new_nonce in
-  let store = Store.open_store (Filename.concat dir "watch.sqlite3") |> ok in
-  Eio.Switch.on_release sw (fun () -> Store.close store);
-  let reads = ref 0 in
-  let allow_notice = ref false in
-  let revoke_first = ref false in
-  let state = ref [] in
-  let receipts = ref [] in
-  let hooks =
-    {
-      Watch.blocking = (fun f -> f ());
-      authorize =
-        (fun ~recipient:r ~binding ->
-          (match G4_routes.mail_live !listing with
-            | Ok live ->
-                List.exists
-                  (fun item ->
-                    Option.fold ~none:false ~some:(Identity.equal r)
-                      (G4_routes.identity_json item))
-                  live
-            | Error () -> false)
-          && Identity.equal r recipient && binding = "approved:17");
-      read =
-        (fun ~recipient:_ ~binding:_ ->
-          incr reads;
-          Ok { Watch.events = !state; display_title = None });
-      deliver =
-        (fun sub delivery ->
-          if ok (Store.accept_notice store sub.watch delivery) then (
-            receipts := delivery.id :: !receipts;
-            Watch.Accepted)
-          else Watch.Not_delivered);
-      receipt = (fun _ _ -> Watch.Unknown);
-    }
-  in
-  (match
-     Forge_watch_runtime.start ~sw ~net ~clock ~conf_dir:dir
-       ~identity:identity_backend ~wake:None
-       (Filename.concat dir "missing")
-   with
-  | Error _ -> ()
-  | Ok _ -> Alcotest.fail "activation without a config should fail closed");
-  let backend : Forge_watch_route.backend =
-    {
-      identity = identity_backend;
-      store;
-      hooks;
-      wake = None;
-      notice_consent =
-        (fun ~recipient:_ ~binding ->
-          Some (!allow_notice && (binding <> "approved:17" || not !revoke_first)));
-      available = (fun r -> Identity.equal r recipient);
-      session_info = (fun _ _ -> []);
-    }
-  in
-  let addr = serve_backend ~env ~sw config backend in
-  let send = request ~sw ~net ~clock addr in
-  let status code name (actual, _) = Alcotest.(check int) name code actual in
-  let json (code, body) =
-    Alcotest.(check int) "HTTP success" 200 code;
-    J.from_string body
-  in
-  let register =
-    [ ("op", `String "register"); ("request", `String "approved:17") ]
-  in
-  let status_fields = [ ("op", `String "status") ] in
-  let available auth =
-    send auth status_fields |> json |> U.member "available" |> U.to_bool
-  in
-  let inbox auth =
-    send auth [ ("op", `String "inbox") ]
-    |> json |> U.member "messages" |> U.to_list
-  in
-  status 401 "requires a session token" (send None status_fields);
-  status 401 "startup master credential is not a session token"
-    (send (Some ("Bearer " ^ raw_master)) status_fields);
-  Alcotest.(check bool)
-    "feature is visible to the authorized incarnation" true (available first);
-  status 403 "unconfigured binding refused"
-    (send first [ ("op", `String "register"); ("request", `String "other:18") ]);
-  status 400 "recipient override refused"
-    (send first (("recipient", `String "agent") :: register));
-  Alcotest.(check int) "denials never read from the forge" 0 !reads;
-  status 200 "incarnation registers" (send first register);
-  let sub =
-    match ok (Store.subscriptions store) with
-    | [ sub ] -> sub
-    | _ -> Alcotest.fail "expected watch"
-  in
-  state := [ { Store.key = "comment:1"; text = "New comment" } ];
-  ok (Watch.poll hooks store sub);
-  Alcotest.(check int)
-    "pending consent hides the message" 0
-    (List.length (inbox first));
-  allow_notice := true;
-  status 200 "authorized registration can apply consent" (send first register);
-  ok (Watch.poll hooks store sub);
-  let delivery_id =
-    match inbox first with
-    | [ message ] ->
-        Alcotest.(check string)
-          "notice body" "New comment"
-          (U.member "text" message |> U.to_string);
-        U.member "delivery_id" message |> U.to_string
-    | _ -> Alcotest.fail "expected one approved, deduplicated message"
-  in
-  Alcotest.(check (list string))
-    "transport receipt is committed once" [ delivery_id ] !receipts;
-  let ack = [ ("op", `String "ack"); ("delivery_id", `String delivery_id) ] in
-  status 200 "recipient can acknowledge" (send first ack);
-  ok (Watch.poll hooks store sub);
-  Alcotest.(check int)
-    "a later poll does not restore an acknowledged notice" 0
-    (List.length (inbox first));
-  state := !state @ [ { Store.key = "state:2"; text = "Merged" } ];
-  ok (Watch.poll hooks store sub);
-  let live_delivery =
-    match inbox first with
-    | [ message ] -> U.member "delivery_id" message |> U.to_string
-    | _ -> Alcotest.fail "expected one unread notice before replacement"
-  in
-  let commit watch events =
-    ok (Store.observe store watch events);
-    List.iter
-      (fun delivery ->
-        ignore (ok (Store.claim store watch delivery));
-        ignore (ok (Store.accept_notice store watch delivery)))
-      (ok (Store.pending store watch))
-  in
-  commit sub.watch
-    (List.init 64 (fun n ->
-         { Store.key = "old:" ^ string_of_int n; text = "Old watch" }));
-  let second =
-    ok (Store.register store ~recipient ~binding:"approved:18" ~baseline:[])
-  in
-  ok (Store.decide_notices store second ~allow:true);
-  commit second [ { Store.key = "new:1"; text = "Still authorized" } ];
-  revoke_first := true;
-  let second_id =
-    match inbox first with
-    | [ message ] ->
-        Alcotest.(check string)
-          "revoked watch does not fill the page" "Still authorized"
-          (U.member "text" message |> U.to_string);
-        U.member "delivery_id" message |> U.to_string
-    | _ -> Alcotest.fail "expected the second watch after revocation"
-  in
-  status 404 "previous receipt cannot be acknowledged after revocation"
-    (send first
-       [ ("op", `String "ack"); ("delivery_id", `String live_delivery) ]);
-  status 200 "an authorized watch can still be acknowledged"
-    (send first [ ("op", `String "ack"); ("delivery_id", `String second_id) ]);
-  listing := listed ~created:2 ~nonce:new_nonce;
-  status 401 "the previous session token is stale" (send first status_fields);
-  Alcotest.(check bool)
-    "same name does not enable the replacement incarnation" false
-    (available replacement);
-  status 403 "replacement cannot register" (send replacement register);
-  Alcotest.(check int)
-    "replacement cannot read the notice" 0
-    (List.length (inbox replacement));
-  status 404 "replacement cannot acknowledge the unread notice"
-    (send replacement
-       [ ("op", `String "ack"); ("delivery_id", `String live_delivery) ]);
-  Alcotest.(check bool)
-    "original notice is still stored" true
-    (List.exists
-       (fun d -> d.Store.id = live_delivery)
-       (ok (Store.notices store ~recipient)))
 
 let assert_scoped ~request ~allowed denied =
   let calls = ref [] in
@@ -431,49 +246,6 @@ let scoped_transport () =
       get
         "https://gitlab.example/api/v4/projects/group%2Fsub%2Frepo/merge_requests/4";
     ]
-
-let gitlab_provider () =
-  let request = "https://gitlab.example/group/sub/repo/-/merge_requests/3" in
-  let api =
-    "https://gitlab.example/api/v4/projects/group%2Fsub%2Frepo/merge_requests/3"
-  in
-  let page = "?per_page=100&page=1" in
-  let calls = ref [] in
-  let transport ~meth:_ ~url ~headers:_ ~body:_ =
-    calls := url :: !calls;
-    if url = api then Ok {|{"state":"opened"}|}
-    else if url = api ^ "/discussions" ^ page then
-      Ok
-        {|[{"notes":[{"id":7,"created_at":"2026-01-01T10:00:00Z","system":false}]}]|}
-    else if url = api ^ "/resource_state_events" ^ page then Ok "[]"
-    else Alcotest.failf "unexpected local fixture request %s" url
-  in
-  let execute = Forge_watch_runtime.scoped_execute ~request transport in
-  let poll =
-    match
-      Forge_watch_runtime.entry
-        (`Assoc
-           [
-             ("allow_notices", `Bool true);
-             ("recipient", Identity.to_json (identity 1));
-             ("request", `String request);
-             ("token_file", `String "/fixture");
-           ])
-    with
-    | Ok entry -> entry.poll
-    | Error () -> Alcotest.fail "expected enabled GitLab provider"
-  in
-  let notice =
-    match poll ~token:"fixture" execute with
-    | Ok (_, [ event ]) -> event
-    | _ -> Alcotest.fail "expected one notice from GitLab"
-  in
-  Alcotest.(check string)
-    "typed GitLab reader decoded the note" "mr-note:7" notice.Store.key;
-  Alcotest.(check (list string))
-    "typed reader sent only intended encoded requests"
-    [ api; api ^ "/discussions" ^ page; api ^ "/resource_state_events" ^ page ]
-    (List.rev !calls)
 
 let with_mcp binary ~env address token f =
   let port =
@@ -561,6 +333,7 @@ let reports_storage_limit () =
   let store = Store.open_store (Filename.concat dir "watch.sqlite3") |> ok in
   Fun.protect ~finally:(fun () -> Store.close store) @@ fun () ->
   let recipient = identity 1 in
+  ignore (Store.request store ~recipient ~binding:"scope" ~auto:true ~now:1. |> ok);
   let watch =
     Store.register store ~recipient ~binding:"scope" ~baseline:[] |> ok
   in
@@ -699,22 +472,547 @@ let downstream_fixture forge ~phase ~withdraw =
   in
   (request, request ^ label, comments ^ page 2, called, read)
 
-let owner_info ~sw ~env ~master address =
-  let cookie =
-    Mesh_server_auth.Master_token.cookie_value master
-      (Option.get (Mesh_generation.parse "0"))
+
+(* ------------------------------------------------------------ fixtures *)
+
+let private_directory path =
+  match Unix.mkdir path 0o700 with
+  | () -> ()
+  | exception Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+
+(* <conf>/forge-watch/tokens/, the directory that enables forge watch *)
+let tokens_of dir =
+  private_directory (Filename.concat dir "forge-watch");
+  let tokens = Runtime.tokens_dir dir in
+  private_directory tokens;
+  tokens
+
+let cookie master =
+  Mesh_server_auth.Master_token.cookie_value master
+    (Option.get (Mesh_generation.parse "0"))
+
+(* A POST of the owner's browser (its cookie) or of another caller. *)
+let owner_post ~sw ~env ~credential ?origin address path body =
+  let credential =
+    match credential with
+    | `Cookie master -> "Cookie: mesh_auth=" ^ cookie master ^ "\r\n"
+    | `Session token -> "Authorization: MeshSession " ^ token ^ "\r\n"
+    | `Nothing -> ""
+  in
+  let origin =
+    match origin with None -> "" | Some value -> "Origin: " ^ value ^ "\r\n"
   in
   http ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) address
     (Printf.sprintf
-       "GET /api/session-info?session=agent&created=1 HTTP/1.1\r\n\
-        Host: localhost\r\nCookie: mesh_auth=%s\r\nConnection: close\r\n\r\n" cookie)
+       "POST %s HTTP/1.1\r\nHost: localhost\r\n%s%sConnection: close\r\n\
+        Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s"
+       path credential origin (String.length body) body)
 
-let production_session_info binary () =
-  with_front @@ fun ~dir ~raw_master:_ ~master ~config:_ ~env ~sw ~listing
-    ~backend_identity:_ ->
-  let static = Filename.concat dir "static" in
-  Unix.mkdir static 0o700;
-  (* A self-contained installation with no subscribed agent hooks. *)
+let decision_path id = "/api/forge-watch/requests/" ^ id ^ "/decision"
+let revoke_path id = "/api/forge-watch/grants/" ^ id ^ "/revoke"
+
+let error_code (_, body) =
+  match J.from_string body |> U.member "error" with
+  | `String code -> code
+  | _ -> "body: " ^ body
+
+let pending_id (code, body) =
+  Alcotest.(check int) "pending answer" 202 code;
+  J.from_string body |> U.member "pending" |> U.member "id" |> U.to_string
+
+let watch_id (code, body) =
+  Alcotest.(check int) "watch answer" 200 code;
+  J.from_string body |> U.member "watch_id" |> U.to_string
+
+(* The background baseline after an approval: wait for the watch. *)
+let await_watches clock store count =
+  let rec wait n =
+    if List.length (ok (Store.subscriptions store)) = count then ()
+    else if n = 0 then Alcotest.failf "expected %d watches" count
+    else (
+      Eio.Time.sleep clock 0.01;
+      wait (n - 1))
+  in
+  wait 500
+
+let register_fields request =
+  [ ("op", `String "register"); ("request", `String request) ]
+
+let invalid_listing = `List [ `Assoc [ ("name", `String "agent") ] ]
+
+let ignore_log _ = ()
+
+type harness = {
+  dir : string;
+  config : Front_env.t;
+  tokens : string;
+  master : Mesh_server_auth.Master_token.t;
+  env : Eio_unix.Stdenv.base;
+  sw : Eio.Switch.t;
+  listing : J.t ref;
+  backend : Forge_watch_route.backend;
+  poll_once : unit -> unit;
+  address : Eio.Net.Sockaddr.stream;
+  agent : (string * J.t) list -> int * string;  (** the first incarnation's token *)
+  owner : string -> string -> int * string;
+  calls : string list ref;
+  phase : phase ref;
+  request : string;
+  logs : string list ref;
+  on_withdraw : (unit -> unit) ref;  (** run while the last page is read *)
+}
+
+(* The runtime as mesh-web prepares it, over the scripted forge (GitHub
+   request team/repo#17 by default) and a credential tokens/<host>. *)
+let with_runtime ?(forge = Github) ?(auto_approve = Runtime.Off) ?(credential = true) f =
+  with_front
+  @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing ~backend_identity ->
+  let tokens = tokens_of dir in
+  let phase = ref Baseline in
+  let revoke_in_flight = ref (fun () -> ()) in
+  let url, _, _, calls, execute =
+    downstream_fixture forge ~phase ~withdraw:(fun () -> !revoke_in_flight ())
+  in
+  let host = Option.get (Uri.host (Uri.of_string url)) in
+  if credential then private_write (Filename.concat tokens host) "fixture\n";
+  let logs = ref [] in
+  let backend, poll_once =
+    Runtime.prepare ~sw ~clock:(Eio.Stdenv.clock env) ~conf_dir:dir
+      ~identity:backend_identity ~wake:None ~execute ~auto_approve
+      ~log:(fun line -> logs := line :: !logs) ()
+    |> ok_string
+  in
+  let address = serve_backend ~env ~sw config backend in
+  let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
+  let agent = request ~sw ~net ~clock address (Some ("MeshSession " ^ issue master ~nonce:old_nonce)) in
+  let owner path body = owner_post ~sw ~env ~credential:(`Cookie master) address path body in
+  f { dir; config; tokens; master; env; sw; listing; backend; poll_once; address; agent; owner;
+      calls; phase; request = url; logs; on_withdraw = revoke_in_flight }
+
+(* --------------------------------------------------------------- tests *)
+
+(* AC-11, EC-1: the canonical binding, and no credential path outside
+   tokens/ for a host without one. *)
+let canonical_binding () =
+  let check input expected =
+    Alcotest.(check (option (pair string string)))
+      input expected
+      (Option.map
+         (fun (r : Forge_watch_provider.request) -> (r.binding, r.host))
+         (Forge_watch_provider.canonical input))
+  in
+  let pr = "https://github.com/example/project/pull/42" in
+  check pr (Some (pr, "github.com"));
+  check "https://GitHub.COM/example/project/pull/42/" (Some (pr, "github.com"));
+  check "HTTPS://github.com/example/project/pull/42" (Some (pr, "github.com"));
+  check "https://gitlab.example/group/sub/project/-/merge_requests/3/"
+    (Some ("https://gitlab.example/group/sub/project/-/merge_requests/3", "gitlab.example"));
+  List.iter
+    (fun input -> check input None)
+    [
+      "";
+      "http://github.com/example/project/pull/42";
+      "https://127.0.0.1/example/project/pull/42";
+      "https://10.0.0.1./example/project/pull/42";
+      "https://0x7f000001/example/project/pull/42";
+      "https://[::1]/example/project/pull/42";
+      "https://github.com./example/project/pull/42";
+      "https://github..com/example/project/pull/42";
+      "https://../example/project/pull/42";
+      "https://github.com:443/example/project/pull/42";
+      "https://user" ^ "@github.com/example/project/pull/42";
+      "https://user:secret" ^ "@github.com/example/project/pull/42";
+      "https://github.com/example/project/pull/42?";
+      "https://github.com/example/project/pull/42?tab=files";
+      "https://github.com/example/project/pull/42#";
+      "https://github.com/example/project/pull/42//";
+      "https://github.com/example/../pull/42";
+      "https://github.com/example/project/pull/042";
+      "https://github.com/example/project/issues/42";
+      "https://-github.com/example/project/pull/42";
+      "https://git_hub.com/example/project/pull/42";
+      "https://github.com%2F..%2Fx/example/project/pull/42";
+      "https://" ^ String.make 300 'a' ^ ".com/example/project/pull/42";
+      "not a url";
+    ];
+  with_directory (fun dir ->
+      let tokens = tokens_of dir in
+      private_write (Filename.concat dir "forge-watch/outside") "secret";
+      List.iter
+        (fun host ->
+          Alcotest.(check bool) (host ^ " has no credential") false
+            (Runtime.credential ~tokens_dir:tokens host);
+          Alcotest.(check bool) (host ^ " reads no credential") true
+            (Runtime.token ~tokens_dir:tokens host = Error ()))
+        [ "../outside"; ".."; "127.0.0.1"; "GitHub.com"; "github.com/x"; "" ])
+
+(* EC-21, AC-10 (unit): the private file rules for a host credential and the
+   directory that enables the feature. *)
+let credential_files () =
+  with_directory (fun dir ->
+      Alcotest.(check bool) "no tokens directory: off" true
+        (Result.is_error (Runtime.enablement (Runtime.tokens_dir dir)));
+      let tokens = tokens_of dir in
+      Alcotest.(check bool) "private tokens directory: on" true
+        (Runtime.enablement tokens = Ok ());
+      Unix.chmod tokens 0o770;
+      Alcotest.(check bool) "group-writable directory: off" true
+        (Result.is_error (Runtime.enablement tokens));
+      Unix.chmod tokens 0o702;
+      Alcotest.(check bool) "world-writable directory: off" true
+        (Result.is_error (Runtime.enablement tokens));
+      Unix.chmod tokens 0o755;
+      Alcotest.(check bool) "readable by others but not writable: on" true
+        (Runtime.enablement tokens = Ok ());
+      Unix.chmod tokens 0o700;
+      let link = Filename.concat dir "linked-tokens" in
+      Unix.symlink tokens link;
+      Alcotest.(check bool) "a link to a directory is not the directory" true
+        (Result.is_error (Runtime.enablement link));
+      let file = Filename.concat dir "token-file" in
+      private_write file "x";
+      Alcotest.(check bool) "a file is not a directory" true
+        (Result.is_error (Runtime.enablement file));
+      let path = Filename.concat tokens "github.com" in
+      let token () = Runtime.token ~tokens_dir:tokens "github.com" in
+      Alcotest.(check bool) "absent" false (Runtime.credential ~tokens_dir:tokens "github.com");
+      private_write path "  ghp_fixture\n";
+      Alcotest.(check bool) "present" true (Runtime.credential ~tokens_dir:tokens "github.com");
+      Alcotest.(check bool) "trimmed token" true (token () = Ok "ghp_fixture");
+      Unix.chmod path 0o640;
+      Alcotest.(check bool) "group-readable: fail closed" true (token () = Error ());
+      Unix.chmod path 0o604;
+      Alcotest.(check bool) "world-readable: fail closed" true (token () = Error ());
+      Unix.chmod path 0o600;
+      List.iter
+        (fun (name, data) ->
+          private_write path data;
+          Alcotest.(check bool) name true (token () = Error ()))
+        [
+          ("empty", "");
+          ("blank", " \n");
+          ("two lines", "first\nsecond\n");
+          ("inner space", "two words");
+          ("control character", "tok\027en");
+          ("oversized", String.make 5000 'a');
+        ];
+      Unix.unlink path;
+      Unix.mkdir path 0o700;
+      Alcotest.(check bool) "a directory is not a credential" false
+        (Runtime.credential ~tokens_dir:tokens "github.com");
+      Unix.rmdir path;
+      Unix.symlink file path;
+      Alcotest.(check bool) "a link is not a credential" false
+        (Runtime.credential ~tokens_dir:tokens "github.com");
+      Alcotest.(check bool) "a link is never followed" true (token () = Error ()))
+
+(* FR-018, AC-7 (parser). *)
+let auto_approve_setting () =
+  let check name raw expected warned =
+    let setting, warning = Runtime.auto_approve_setting raw in
+    Alcotest.(check bool) name true (setting = expected);
+    Alcotest.(check bool) (name ^ ": log line") warned (warning <> None)
+  in
+  check "unset" None Runtime.Off false;
+  check "empty" (Some "") Runtime.Off false;
+  check "only separators" (Some " , ,") Runtime.Off false;
+  check "every host" (Some " * ") Runtime.Every_host false;
+  check "host list" (Some "GitHub.com, ,gitlab.example ")
+    (Runtime.Hosts [ "github.com"; "gitlab.example" ]) false;
+  check "an IP literal" (Some "github.com,127.0.0.1") Runtime.Off true;
+  check "a port" (Some "github.com:443") Runtime.Off true;
+  check "star among hosts" (Some "*,github.com") Runtime.Off true;
+  check "a trailing dot" (Some "github.com.") Runtime.Off true;
+  Alcotest.(check bool) "every host covers" true (Runtime.covers Runtime.Every_host "x.example");
+  Alcotest.(check bool) "a listed host covers" true
+    (Runtime.covers (Runtime.Hosts [ "gitlab.example" ]) "gitlab.example");
+  Alcotest.(check bool) "another host is not covered" false
+    (Runtime.covers (Runtime.Hosts [ "gitlab.example" ]) "github.com");
+  Alcotest.(check bool) "off covers nothing" false (Runtime.covers Runtime.Off "github.com")
+
+(* AC-1 (route), AC-2, AC-3, AC-4, AC-9 (route), AC-11 (route): register,
+   the owner's decision, refusal reported once, approval, revocation. *)
+let approval_contract () =
+  with_runtime @@ fun h ->
+  let clock = Eio.Stdenv.clock h.env and net = Eio.Stdenv.net h.env in
+  let store = h.backend.store in
+  let send = request ~sw:h.sw ~net ~clock h.address in
+  let status code name (actual, _) = Alcotest.(check int) name code actual in
+  let expect code error name answer =
+    Alcotest.(check (pair int string)) name (code, error) (fst answer, error_code answer)
+  in
+  let status_fields = [ ("op", `String "status") ] in
+  status 401 "requires a session token" (send None status_fields);
+  Alcotest.(check bool) "status: available whenever enabled" true
+    (h.agent status_fields |> snd |> J.from_string |> U.member "available" = `Bool true);
+  List.iter
+    (fun url -> expect 400 "invalid_request" ("no canonical form: " ^ url) (h.agent (register_fields url)))
+    [ "https://127.0.0.1/team/repo/pull/17"; "https://github.com:8443/team/repo/pull/17";
+      "https://github.com./team/repo/pull/17"; "https://u" ^ "@github.com/team/repo/pull/17";
+      "http://github.com/team/repo/pull/17"; String.make 1025 'a'; "" ];
+  expect 409 "forge_unconfigured" "a host without a credential"
+    (h.agent (register_fields "https://gitlab.com/group/project/-/merge_requests/1"));
+  status 400 "recipient override refused"
+    (h.agent (("recipient", `String "agent") :: register_fields h.request));
+  Alcotest.(check int) "nothing stored for refused inputs" 0
+    (List.length (ok (Store.requests store)));
+  let id = pending_id (h.agent (register_fields h.request)) in
+  Alcotest.(check string) "a pending pair keeps its request (another spelling)" id
+    (pending_id (h.agent (register_fields "https://GitHub.com/team/repo/pull/17/")));
+  Alcotest.(check (list string)) "no forge request before approval" [] !(h.calls);
+  (match Forge_watch_route.requests h.backend with
+  | Ok (`List [ `Assoc fields ]) ->
+      let field name = List.assoc name fields in
+      Alcotest.(check string) "id" id (U.to_string (field "id"));
+      Alcotest.(check string) "state" "pending" (U.to_string (field "state"));
+      Alcotest.(check bool) "incarnation" true
+        (field "recipient" = Identity.to_json (identity 1));
+      Alcotest.(check string) "canonical request" h.request (U.to_string (field "request"));
+      Alcotest.(check string) "host" "github.com" (U.to_string (field "host"));
+      Alcotest.(check string) "repository" "team/repo" (U.to_string (field "repository"));
+      Alcotest.(check int) "number" 17 (U.to_int (field "number"));
+      Alcotest.(check bool) "created" true (match field "created" with `Float _ -> true | _ -> false)
+  | _ -> Alcotest.fail "expected one listed request");
+  Alcotest.(check bool) "forgeWatch setting" true
+    (Forge_watch_route.settings h.backend
+    = `Assoc [ ("enabled", `Bool true); ("autoApprove", `Bool false) ]);
+  (* the decision route: the owner's browser only, exact bodies *)
+  let yes = {|{"decision":"yes"}|} and no = {|{"decision":"no"}|} in
+  let post ?origin credential path body =
+    owner_post ~sw:h.sw ~env:h.env ~credential ?origin h.address path body
+  in
+  status 401 "a session token cannot decide"
+    (post (`Session (issue h.master ~nonce:old_nonce)) (decision_path id) yes);
+  status 401 "no credential" (post `Nothing (decision_path id) yes);
+  status 403 "a cross-origin page cannot decide"
+    (post ~origin:"https://evil.example" (`Cookie h.master) (decision_path id) yes);
+  List.iter
+    (fun body -> expect 400 "invalid_fields" ("invalid body " ^ body) (h.owner (decision_path id) body))
+    [ {|{"decision":"maybe"}|}; {|{"decision":"yes","always":true}|}; "{}"; {|{"decision":true}|};
+      "[]"; "yes" ];
+  expect 404 "not_found" "unknown request" (h.owner (decision_path (String.make 32 'f')) yes);
+  expect 404 "not_found" "malformed id" (h.owner (decision_path "..") yes);
+  Alcotest.(check int) "still pending" 1 (List.length (ok (Store.requests store)));
+  status 200 "the owner refuses" (h.owner (decision_path id) no);
+  expect 404 "not_found" "decided elsewhere" (h.owner (decision_path id) yes);
+  Alcotest.(check int) "no watch after a refusal" 0 (List.length (ok (Store.subscriptions store)));
+  expect 403 "refused" "the refusal is reported" (h.agent (register_fields h.request));
+  let second = pending_id (h.agent (register_fields h.request)) in
+  Alcotest.(check bool) "then the agent may ask again" true (second <> id);
+  Alcotest.(check (list string)) "still no forge request" [] !(h.calls);
+  status 200 "the owner approves" (h.owner (decision_path second) yes);
+  await_watches clock store 1;
+  Alcotest.(check bool) "the baseline was read at approval" true (!(h.calls) <> []);
+  let sub = List.hd (ok (Store.subscriptions store)) in
+  Alcotest.(check string) "register answers the stored watch" (Store.id sub.watch)
+    (watch_id (h.agent (register_fields h.request)));
+  Alcotest.(check string) "another spelling, same watch" (Store.id sub.watch)
+    (watch_id (h.agent (register_fields "https://github.com/team/repo/pull/17/")));
+  let grant = (List.hd (ok (Store.grants store))).grant_id in
+  Alcotest.(check string) "the request id became the grant id" second grant;
+  (* the revoke route *)
+  status 401 "a session token cannot revoke"
+    (post (`Session (issue h.master ~nonce:old_nonce)) (revoke_path grant) "{}");
+  status 403 "a cross-origin page cannot revoke"
+    (post ~origin:"https://evil.example" (`Cookie h.master) (revoke_path grant) "{}");
+  expect 400 "invalid_fields" "revoke body must be {}" (h.owner (revoke_path grant) {|{"id":1}|});
+  expect 404 "not_found" "unknown grant" (h.owner (revoke_path (String.make 32 'e')) "{}");
+  status 200 "a same-origin page may decide" (post ~origin:"http://localhost" (`Cookie h.master)
+    (revoke_path grant) "{}");
+  expect 404 "not_found" "revoked once" (h.owner (revoke_path grant) "{}");
+  Alcotest.(check int) "the watch went with the grant" 0
+    (List.length (ok (Store.subscriptions store)));
+  expect 403 "refused" "a revoked pair is refused" (h.agent (register_fields h.request));
+  expect 403 "refused" "and stays refused" (h.agent (register_fields h.request))
+
+(* AC-2: a failed baseline at approval keeps the grant; the agent's next
+   register stores the watch. *)
+let baseline_retry () =
+  with_runtime @@ fun h ->
+  let store = h.backend.store and clock = Eio.Stdenv.clock h.env in
+  let id = pending_id (h.agent (register_fields h.request)) in
+  h.phase := Dropped_page;
+  (* the approval reads a history whose second page fails *)
+  Alcotest.(check int) "approved" 200 (fst (h.owner (decision_path id) {|{"decision":"yes"}|}));
+  let rec settle n =
+    if List.exists (fun url -> String.ends_with ~suffix:"page=2" url) !(h.calls) || n = 0 then ()
+    else (Eio.Time.sleep clock 0.01; settle (n - 1))
+  in
+  settle 500;
+  Eio.Time.sleep clock 0.05;
+  Alcotest.(check int) "no watch after a failed baseline" 0
+    (List.length (ok (Store.subscriptions store)));
+  Alcotest.(check int) "the grant stays" 1 (List.length (ok (Store.grants store)));
+  Alcotest.(check (pair int string)) "the retry reports the forge failure"
+    (502, "forge_unavailable") (let a = h.agent (register_fields h.request) in (fst a, error_code a));
+  h.phase := Baseline;
+  let watch = watch_id (h.agent (register_fields h.request)) in
+  Alcotest.(check (list string)) "the next register stored the watch" [ watch ]
+    (List.map (fun (s : Store.subscription) -> Store.id s.watch) (ok (Store.subscriptions store)))
+
+(* AC-5, AC-7, AC-8: caps and auto-approve over the route. *)
+let caps_and_auto_approve () =
+  with_runtime ~auto_approve:(Runtime.Hosts [ "gitlab.example" ]) @@ fun h ->
+  let store = h.backend.store in
+  let pr n = Printf.sprintf "https://github.com/team/repo/pull/%d" n in
+  let first = pending_id (h.agent (register_fields (pr 17))) in
+  Alcotest.(check bool) "a host outside the list waits for the owner" true (first <> "");
+  for n = 1 to 7 do ignore (pending_id (h.agent (register_fields (pr n)))) done;
+  let ninth = h.agent (register_fields (pr 8)) in
+  Alcotest.(check (pair int string)) "the ninth pending request" (409, "limit")
+    (fst ninth, error_code ninth);
+  Alcotest.(check string) "nothing evicted" first (pending_id (h.agent (register_fields (pr 17))));
+  Alcotest.(check int) "eight pending" 8 (List.length (ok (Store.requests store)));
+  (* the operator turns auto-approve on for every host (read at start) *)
+  let auto = { h.backend with auto_approve = (fun _ -> true); auto_approve_on = true } in
+  let address = serve_backend ~env:h.env ~sw:h.sw h.config auto in
+  let agent =
+    request ~sw:h.sw ~net:(Eio.Stdenv.net h.env) ~clock:(Eio.Stdenv.clock h.env) address
+      (Some ("MeshSession " ^ issue h.master ~nonce:old_nonce))
+  in
+  Alcotest.(check bool) "forgeWatch.autoApprove" true
+    (Forge_watch_route.settings auto = `Assoc [ ("enabled", `Bool true); ("autoApprove", `Bool true) ]);
+  let watch = watch_id (agent (register_fields (pr 17))) in
+  Alcotest.(check bool) "a pending pair is granted automatically" true
+    (List.exists (fun (g : Store.grant) -> g.grant_id = first && g.automatic) (ok (Store.grants store)));
+  Alcotest.(check int) "its request left the listing" 7 (List.length (ok (Store.requests store)));
+  (* a refusal not yet reported comes before any automatic grant *)
+  let waiting = (List.hd (ok (Store.requests store))).grant_id in
+  let refused_pr = (List.hd (ok (Store.requests store))).request in
+  Alcotest.(check int) "refused" 200 (fst (h.owner (decision_path waiting) {|{"decision":"no"}|}));
+  Alcotest.(check (pair int string)) "reported before auto-approve" (403, "refused")
+    (let a = agent (register_fields refused_pr) in (fst a, error_code a));
+  (* the scripted forge serves #17 only: the grant is what matters here *)
+  let granted_auto pr =
+    List.exists (fun (g : Store.grant) -> g.request = pr && g.automatic) (ok (Store.grants store))
+  in
+  Alcotest.(check bool) "then granted automatically" true
+    (fst (agent (register_fields refused_pr)) <> 403 && granted_auto refused_pr);
+  (* a revocation beats auto-approve *)
+  let grant = (List.find (fun (g : Store.grant) -> g.grant_id = first) (ok (Store.grants store))).grant_id in
+  Alcotest.(check int) "revoked" 200 (fst (h.owner (revoke_path grant) "{}"));
+  Alcotest.(check (pair int string)) "a revoked pair stays refused under auto-approve" (403, "refused")
+    (let a = agent (register_fields (pr 17)) in (fst a, error_code a));
+  Alcotest.(check bool) "its watch is gone" true
+    (not (List.exists (fun (s : Store.subscription) -> Store.id s.watch = watch)
+            (ok (Store.subscriptions store))));
+  (* an unknown pair under auto-approve: a watch at once *)
+  ignore (agent (register_fields (pr 99)));
+  Alcotest.(check bool) "an unknown pair is granted automatically" true (granted_auto (pr 99));
+  Alcotest.(check int) "without a pending request" 6 (List.length (ok (Store.requests store)))
+
+(* AC-6, FR-015: a dead incarnation's request cannot be decided; the poll
+   loop deletes its rows after a successful session list only. *)
+let dead_incarnation () =
+  with_runtime @@ fun h ->
+  let store = h.backend.store and clock = Eio.Stdenv.clock h.env in
+  let approved = pending_id (h.agent (register_fields h.request)) in
+  Alcotest.(check int) "approved" 200 (fst (h.owner (decision_path approved) {|{"decision":"yes"}|}));
+  await_watches clock store 1;
+  let waiting = pending_id (h.agent (register_fields "https://github.com/team/repo/pull/18")) in
+  let original = !(h.listing) in
+  List.iter
+    (fun (name, listing) ->
+      h.listing := listing;
+      h.poll_once ();
+      Alcotest.(check int) (name ^ ": the watch stays") 1 (List.length (ok (Store.subscriptions store)));
+      Alcotest.(check int) (name ^ ": the request stays") 1 (List.length (ok (Store.requests store)));
+      Alcotest.(check int) (name ^ ": the grant stays") 1 (List.length (ok (Store.grants store))))
+    [ ("invalid list", invalid_listing); ("not a list", `Assoc []); ("same incarnation", original) ];
+  (* the session is replaced: same name, new creation stamp *)
+  h.listing := listed ~created:2 ~nonce:new_nonce;
+  Alcotest.(check (pair int string)) "a dead incarnation's request is not decided" (404, "not_found")
+    (let a = h.owner (decision_path waiting) {|{"decision":"yes"}|} in (fst a, error_code a));
+  h.poll_once ();
+  Alcotest.(check int) "its request is deleted" 0 (List.length (ok (Store.requests store)));
+  Alcotest.(check int) "its grant is deleted" 0 (List.length (ok (Store.grants store)));
+  Alcotest.(check int) "its watch is revoked" 0 (List.length (ok (Store.subscriptions store)))
+
+(* AC-10: a group-readable credential sends no forge request; the log names
+   the watch id only. *)
+let unsafe_credential () =
+  with_runtime @@ fun h ->
+  let store = h.backend.store and clock = Eio.Stdenv.clock h.env in
+  let id = pending_id (h.agent (register_fields h.request)) in
+  ignore (h.owner (decision_path id) {|{"decision":"yes"}|});
+  await_watches clock store 1;
+  let watch = Store.id (List.hd (ok (Store.subscriptions store))).watch in
+  Unix.chmod (Filename.concat h.tokens "github.com") 0o640;
+  h.calls := [];
+  h.logs := [];
+  h.poll_once ();
+  Alcotest.(check (list string)) "no forge request carries the token" [] !(h.calls);
+  Alcotest.(check (list string)) "the log names the watch only"
+    [ "mesh-web: forge watch " ^ watch ^ ": unable to complete forge read" ] !(h.logs);
+  Unix.unlink (Filename.concat h.tokens "github.com");
+  h.poll_once ();
+  Alcotest.(check (list string)) "a removed credential fails closed too" [] !(h.calls);
+  Alcotest.(check (pair int string)) "and a new request is unconfigured" (409, "forge_unconfigured")
+    (let a = h.agent (register_fields "https://github.com/team/repo/pull/18") in (fst a, error_code a))
+
+(* AC-9 (route): an empty tokens/ enables the feature, every register is
+   unconfigured. *)
+let empty_tokens () =
+  with_runtime ~credential:false @@ fun h ->
+  Alcotest.(check bool) "available" true
+    (h.agent [ ("op", `String "status") ] |> snd |> J.from_string |> U.member "available" = `Bool true);
+  Alcotest.(check (pair int string)) "no credential yet" (409, "forge_unconfigured")
+    (let a = h.agent (register_fields h.request) in (fst a, error_code a));
+  Alcotest.(check int) "no request created" 0 (List.length (ok (Store.requests h.backend.store)));
+  private_write (Filename.concat h.tokens "github.com") "fixture";
+  ignore (pending_id (h.agent (register_fields h.request)))
+
+let gitlab_provider () =
+  let request = "https://gitlab.example/group/sub/repo/-/merge_requests/3" in
+  let api =
+    "https://gitlab.example/api/v4/projects/group%2Fsub%2Frepo/merge_requests/3"
+  in
+  let page = "?per_page=100&page=1" in
+  let calls = ref [] in
+  let transport ~meth:_ ~url ~headers:_ ~body:_ =
+    calls := url :: !calls;
+    if url = api then Ok {|{"state":"opened"}|}
+    else if url = api ^ "/discussions" ^ page then
+      Ok
+        {|[{"notes":[{"id":7,"created_at":"2026-01-01T10:00:00Z","system":false}]}]|}
+    else if url = api ^ "/resource_state_events" ^ page then Ok "[]"
+    else Alcotest.failf "unexpected local fixture request %s" url
+  in
+  let execute = Forge_watch_runtime.scoped_execute ~request transport in
+  let target =
+    match Forge_watch_provider.canonical request with
+    | Some r -> r.target
+    | None -> Alcotest.fail "expected a GitLab request"
+  in
+  let notice =
+    match Forge_watch_provider.poll target ~token:"fixture" execute with
+    | Ok (_, [ event ]) -> event
+    | _ -> Alcotest.fail "expected one notice from GitLab"
+  in
+  Alcotest.(check string)
+    "typed GitLab reader decoded the note" "mr-note:7" notice.Store.key;
+  Alcotest.(check (list string))
+    "typed reader sent only intended encoded requests"
+    [ api; api ^ "/discussions" ^ page; api ^ "/resource_state_events" ^ page ]
+    (List.rev !calls)
+
+let owner_info ~sw ~env ~master address =
+  http ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) address
+    (Printf.sprintf
+       "GET /api/session-info?session=agent&created=1 HTTP/1.1\r\n\
+        Host: localhost\r\nCookie: mesh_auth=%s\r\nConnection: close\r\n\r\n" (cookie master))
+
+(* A Session Info row of a forge watch: label, link, title, grant id and
+   whether it was granted automatically. *)
+let info_row ?tooltip ?(automatic = false) ~revoke label url =
+  `Assoc
+    ([ ("label", `String label); ("url", `String url) ]
+    @ Option.to_list (Option.map (fun s -> ("tooltip", `String s)) tooltip)
+    @ [ ("revoke", `String revoke) ]
+    @ if automatic then [ ("automatic", `Bool true) ] else [])
+
+(* A self-contained installation with no subscribed agent hooks. *)
+let install_hooks dir =
   let source agent =
     `Assoc [ ("agent", `String (Launch_agent.Agent.to_string agent));
              ("events", `List []); ("subscriptions", `Assoc []);
@@ -725,7 +1023,66 @@ let production_session_info binary () =
                          ("switch", `String "MESH_PROJECT_HOOKS")] in
   private_write (Filename.concat dir "agent-hooks.json")
     (J.to_string (`Assoc [("consumers", `List [consumer]);
-                          ("sources", `List (List.map source Launch_agent.Agent.all))]));
+                          ("sources", `List (List.map source Launch_agent.Agent.all))]))
+
+let spawn_web binary ~env ~sw ~dir ~extra =
+  let static = Filename.concat dir "static" in
+  private_directory static;
+  let net = Eio.Stdenv.net env in
+  let address = Eio.Switch.run (fun sw ->
+    Eio.Net.listening_addr (Eio.Net.listen ~sw ~backlog:1 net
+      (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0)))) in
+  let port = match address with `Tcp (_, p) -> p | `Unix _ -> assert false in
+  let manager = Eio.Stdenv.process_mgr env in
+  let output, child_output = Eio.Process.pipe ~sw manager in
+  let child = Eio.Process.spawn ~sw manager ~stdout:child_output ~stderr:child_output
+    ~env:(Array.append
+            [| "HOME=" ^ dir; "PATH=/usr/bin:/bin"; "MESH_HOST=127.0.0.1";
+               Printf.sprintf "MESH_PORT=%d" port; "MESH_CONF_DIR=" ^ dir;
+               "MESH_RUNTIME_DIR=" ^ dir |] extra)
+    [binary; static] in
+  Eio.Flow.close child_output;
+  (address, child, Eio.Buf_read.of_flow ~max_size:65536 output)
+
+(* Read the server's log until [last]; the lines read before it. *)
+let read_log ~clock logs last =
+  Eio.Time.with_timeout_exn clock 10. (fun () ->
+    let rec wait seen =
+      let line = Eio.Buf_read.line logs in
+      if line = last then List.rev seen else (prerr_endline line; wait (line :: seen))
+    in
+    wait [])
+
+let ignored_line =
+  "mesh-web: MESH_FORGE_WATCH_CONFIG is ignored: forge watch requests are \
+   approved in the page and credentials are read from forge-watch/tokens/<host>"
+
+(* AC-9: without tokens/ the feature is off; the former variable is only
+   reported as ignored, its file never read. *)
+let production_disabled binary () =
+  with_front @@ fun ~dir ~raw_master:_ ~master:_ ~config:_ ~env ~sw ~listing:_
+    ~backend_identity:_ ->
+  let clock = Eio.Stdenv.clock env in
+  install_hooks dir;
+  (* a FIFO: opening it to read would block the server's start *)
+  let former = Filename.concat dir "former-grants.json" in
+  Unix.mkfifo former 0o600;
+  let _, child, logs =
+    spawn_web binary ~env ~sw ~dir ~extra:[| "MESH_FORGE_WATCH_CONFIG=" ^ former |]
+  in
+  Fun.protect ~finally:(fun () ->
+    Eio.Process.signal child Sys.sigterm;
+    ignore (Eio.Process.await child)) (fun () ->
+    let before = read_log ~clock logs "mesh-web: forge watch disabled: no credential directory" in
+    Alcotest.(check bool) "the former variable is reported as ignored" true
+      (List.mem ignored_line before);
+    Alcotest.(check bool) "no watch store without the feature" false
+      (Sys.file_exists (Filename.concat dir "forge-watch/watch.sqlite3")))
+
+let production_session_info binary () =
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config:_ ~env ~sw ~listing
+    ~backend_identity:_ ->
+  install_hooks dir;
   let owner = identity ~agent:"opencode" 1 in
   let set_notice notice =
     let meta = [("known_agent", `String "opencode"); ("nonce", `String old_nonce)]
@@ -738,80 +1095,117 @@ let production_session_info binary () =
   set_notice None;
   let binding = "https://git.example/group/sub/repo/-/merge_requests/3" in
   let second = "https://github.example/team/project/pull/42" in
-  let path = Filename.concat dir "grants.json" in
-  let set_bindings bindings =
-    (* The absent credential makes every background poll stop before transport. *)
-    let grant binding = `Assoc [
-      ("request", `String binding); ("recipient", Identity.to_json owner);
-      ("allow_notices", `Bool false);
-      ("token_file", `String (Filename.concat dir "absent-token")) ] in
-    private_write path (J.to_string (`List (List.map grant bindings)))
-  in
-  set_bindings [binding; second];
+  let pending = "https://github.example/team/project/pull/43" in
+  (* Enabled without any credential: every background poll stops before
+     transport. The former configuration file names a grant that must not
+     count. *)
+  ignore (tokens_of dir);
+  let former = Filename.concat dir "grants.json" in
+  private_write former
+    (J.to_string (`List [ `Assoc [
+       ("request", `String pending); ("recipient", Identity.to_json owner);
+       ("allow_notices", `Bool true);
+       ("token_file", `String (Filename.concat dir "absent-token")) ] ]));
   let store_path = Filename.concat dir "forge-watch/watch.sqlite3" in
-  let register binding =
+  let with_store f =
     let store = ok (Store.open_store store_path) in
-    Fun.protect ~finally:(fun () -> Store.close store) (fun () ->
-      Store.id (ok (Store.register store ~recipient:owner ~binding ~baseline:[])))
+    Fun.protect ~finally:(fun () -> Store.close store) (fun () -> f store)
   in
-  let watch = register binding in
-  let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
-  let address = Eio.Switch.run (fun sw ->
-    Eio.Net.listening_addr (Eio.Net.listen ~sw ~backlog:1 net
-      (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0)))) in
-  let port = match address with `Tcp (_, p) -> p | `Unix _ -> assert false in
-  let manager = Eio.Stdenv.process_mgr env in
-  let output, child_output = Eio.Process.pipe ~sw manager in
-  let child = Eio.Process.spawn ~sw manager ~stdout:child_output ~stderr:child_output
-    ~env:[| "HOME=" ^ dir; "PATH=/usr/bin:/bin"; "MESH_HOST=127.0.0.1";
-            Printf.sprintf "MESH_PORT=%d" port; "MESH_CONF_DIR=" ^ dir;
-            "MESH_RUNTIME_DIR=" ^ dir; "MESH_FORGE_WATCH_CONFIG=" ^ path |]
-    [binary; static] in
-  Eio.Flow.close child_output;
+  let automatic =
+    with_store (fun store ->
+        match ok (Store.request store ~recipient:owner ~binding ~auto:true ~now:1.) with
+        | Store.Allowed grant -> grant.grant_id
+        | _ -> Alcotest.fail "expected an automatic grant")
+  in
+  let watch = with_store (fun store ->
+      Store.id (ok (Store.register store ~recipient:owner ~binding ~baseline:[]))) in
+  let manual, waiting =
+    with_store (fun store ->
+        let ask request =
+          match ok (Store.request store ~recipient:owner ~binding:request ~auto:false ~now:2.) with
+          | Store.Awaiting_owner grant -> grant.grant_id
+          | _ -> Alcotest.fail "expected a pending request"
+        in
+        let manual = ask second in
+        ignore (ok (Store.decide store ~id:manual ~allow:true ~now:3.));
+        (manual, ask pending))
+  in
+  let clock = Eio.Stdenv.clock env in
+  let address, child, logs =
+    spawn_web binary ~env ~sw ~dir ~extra:[| "MESH_FORGE_WATCH_CONFIG=" ^ former |]
+  in
   Fun.protect ~finally:(fun () ->
     Eio.Process.signal child Sys.sigterm;
     ignore (Eio.Process.await child)) (fun () ->
     (* A publisher returns no data while the store is busy. Wait until the
        actual startup poll reports its outcome before asserting the idle view. *)
-    let expected = "mesh-web: forge watch " ^ watch ^ ": unable to complete forge read" in
-    let logs = Eio.Buf_read.of_flow ~max_size:8192 output in
-    Eio.Time.with_timeout_exn clock 10. (fun () ->
-      let rec wait () =
-        let line = Eio.Buf_read.line logs in
-        if line <> expected then (prerr_endline line; wait ())
-      in
-      wait ());
-    let status, body = owner_info ~sw ~env ~master address in
-    Alcotest.(check int) "installed web binary admits the owner request" 200 status;
-    let row = `Assoc [("label", `String "group/sub/repo #3"); ("url", `String binding)] in
-    Alcotest.(check bool) "production activates the configured provider for a legacy watch"
-      true (J.from_string body = `Assoc [("rows", `List [row])]);
+    let before =
+      read_log ~clock logs ("mesh-web: forge watch " ^ watch ^ ": unable to complete forge read")
+    in
+    Alcotest.(check bool) "the former variable is reported as ignored" true
+      (List.mem ignored_line before);
+    Alcotest.(check bool) "the start says forge watch is enabled" true
+      (List.mem "mesh-web: forge watch enabled" before);
+    let rows () =
+      let status, body = owner_info ~sw ~env ~master address in
+      Alcotest.(check int) "owner route status" 200 status;
+      J.from_string body
+    in
+    let row = info_row ~automatic:true ~revoke:automatic "group/sub/repo #3" binding in
+    Alcotest.(check bool) "an automatic grant shows its revoke control and mark"
+      true (rows () = `Assoc [("rows", `List [row])]);
     List.iter (fun notice ->
       set_notice (Some notice);
-      let status, body = owner_info ~sw ~env ~master address in
-      Alcotest.(check int) "generic owner route remains readable" 200 status;
       Alcotest.(check bool) "same name/stamp/agent loses the forge read permission"
-        true (J.from_string body = `Assoc [("rows", `List [])]))
+        true (rows () = `Assoc [("rows", `List [])]))
       ["opencode-unreadable"; "opencode-unsupported"];
     set_notice None;
-    let _, body = owner_info ~sw ~env ~master address in
     Alcotest.(check bool) "the same watch returns when the agent is ready"
-      true (J.from_string body = `Assoc [("rows", `List [row])]);
-    ignore (register second);
-    let extra = `Assoc [("label", `String "team/project #42"); ("url", `String second)] in
-    let _, body = owner_info ~sw ~env ~master address in
-    Alcotest.(check bool) "two active grants on different forges appear together" true
-      (J.from_string body = `Assoc [("rows", `List [row; extra])]);
-    set_bindings [second];
-    let _, body = owner_info ~sw ~env ~master address in
-    Alcotest.(check bool) "removing one grant preserves the unrelated watch" true
-      (J.from_string body = `Assoc [("rows", `List [extra])]);
-    set_bindings [];
-    let status, body = owner_info ~sw ~env ~master address in
-    Alcotest.(check int) "generic route remains installed" 200 status;
+      true (rows () = `Assoc [("rows", `List [row])]);
+    with_store (fun store -> ignore (ok (Store.register store ~recipient:owner ~binding:second ~baseline:[])));
+    let extra = info_row ~revoke:manual "team/project #42" second in
+    Alcotest.(check bool) "two granted watches on different forges appear together" true
+      (rows () = `Assoc [("rows", `List [row; extra])]);
+    let post ?origin path body =
+      owner_post ~sw ~env ~credential:(`Cookie master) ?origin address path body
+    in
+    Alcotest.(check int) "a cross-origin revoke is refused" 403
+      (fst (post ~origin:"https://evil.example" (revoke_path manual) "{}"));
+    Alcotest.(check int) "the owner revokes from the page" 200 (fst (post (revoke_path manual) "{}"));
+    Alcotest.(check bool) "revoking one grant preserves the unrelated watch" true
+      (rows () = `Assoc [("rows", `List [row])]);
+    Alcotest.(check int) "the owner approves a request" 200
+      (fst (post (decision_path waiting) {|{"decision":"yes"}|}));
+    Alcotest.(check int) "decided once" 404
+      (fst (post (decision_path waiting) {|{"decision":"no"}|}));
+    Alcotest.(check int) "the automatic grant is revoked too" 200
+      (fst (post (revoke_path automatic) "{}"));
     Alcotest.(check bool) "revocation removes the row on the next read" true
-      (J.from_string body = `Assoc [("rows", `List [])]))
+      (rows () = `Assoc [("rows", `List [])]);
+    with_store (fun store ->
+        Alcotest.(check bool) "the former file granted nothing" true
+          (List.for_all (fun (g : Store.grant) -> g.grant_id = waiting) (ok (Store.grants store)))))
 
+let watch_raw rpc action fields =
+  rpc "tools/call"
+    [
+      ("name", `String "watch");
+      ( "arguments",
+        `Assoc [ ("action", `String action); ("arguments", `Assoc fields) ] );
+    ]
+
+let text_of result =
+  U.member "content" result |> U.to_list
+  |> List.map (fun item -> U.member "text" item |> U.to_string)
+  |> String.concat "\n"
+
+let contains ~sub text =
+  let n = String.length sub and m = String.length text in
+  let rec go i = i + n <= m && (String.sub text i n = sub || go (i + 1)) in
+  go 0
+
+(* AC-1, AC-13 (server), AC-15: the real MCP server over the agent route,
+   approval through the owner route, no MESH_FORGE_WATCH_CONFIG anywhere. *)
 let mcp_forge_watch binary forge () =
   with_front
   @@
@@ -824,30 +1218,15 @@ let mcp_forge_watch binary forge () =
     ~listing
     ~backend_identity
   ->
-  let grant = Filename.concat dir "forge.json" in
-  let token_file = Filename.concat dir "forge-token" in
-  private_write token_file "fixture";
+  let tokens = tokens_of dir in
   let phase = ref Baseline in
+  let withdraw = ref (fun () -> ()) in
   let request, comment_link, final_page, calls, execute =
-    downstream_fixture forge ~phase ~withdraw:(fun () ->
-        private_write grant "[]")
+    downstream_fixture forge ~phase ~withdraw:(fun () -> !withdraw ())
   in
-  let set_grant ?(credential = token_file) ?(allow_notices = true) () =
-    let value =
-      `List
-        [
-          `Assoc
-            [
-              ("request", `String request);
-              ("token_file", `String credential);
-              ("allow_notices", `Bool allow_notices);
-              ("recipient", Identity.to_json (identity 1));
-            ];
-        ]
-    in
-    private_write grant (J.to_string value)
-  in
-  set_grant ();
+  let host = Option.get (Uri.host (Uri.of_string request)) in
+  let token_file = Filename.concat tokens host in
+  private_write token_file "fixture";
   let local_reads = ref 0 and after_read = ref (fun () -> ()) in
   let measured_identity =
     { backend_identity with G4_routes.blocking =
@@ -859,11 +1238,12 @@ let mcp_forge_watch binary forge () =
           after ();
           result) }
   in
+  let clock = Eio.Stdenv.clock env in
   let with_server f =
     Eio.Switch.run @@ fun sw ->
     let backend, poll_once =
-      Forge_watch_runtime.prepare ~sw ~clock:(Eio.Stdenv.clock env)
-        ~conf_dir:dir ~identity:measured_identity ~wake:None ~execute grant
+      Forge_watch_runtime.prepare ~sw ~clock
+        ~conf_dir:dir ~identity:measured_identity ~wake:None ~execute ()
       |> ok_string
     in
     let address = serve_backend ~env ~sw config backend in
@@ -871,6 +1251,9 @@ let mcp_forge_watch binary forge () =
   in
   let client address f =
     with_mcp binary ~env address (issue master ~nonce:old_nonce) f
+  in
+  let owner address path body =
+    owner_post ~sw ~env ~credential:(`Cookie master) address path body
   in
   let register rpc =
     watch_call rpc "register" [ ("request", `String request) ]
@@ -888,30 +1271,62 @@ let mcp_forge_watch binary forge () =
   let later =
     [ "New comment: " ^ comment_link; "Request merged: " ^ request ]
   in
-  let row title =
-    ((match forge with Github -> "team/repo #17" | Gitlab -> "group/sub/repo #3"),
-     request, title)
-  in
-  let check_info message address expected =
+  let label = match forge with Github -> "team/repo #17" | Gitlab -> "group/sub/repo #3" in
+  let grant = ref "" in
+  let check_info message address titles =
     let before = !calls in
     let status, body = owner_info ~sw ~env ~master address in
     Alcotest.(check int) "owner route status" 200 status;
-    let json_row (label, url, tooltip) =
-      `Assoc ([("label", `String label); ("url", `String url)]
-        @ Option.to_list (Option.map (fun s -> ("tooltip", `String s)) tooltip))
-    in
+    let expected = List.map (fun tooltip -> info_row ?tooltip ~revoke:!grant label request) titles in
     Alcotest.(check bool) message true
-      (J.from_string body = `Assoc [("rows", `List (List.map json_row expected))]);
+      (J.from_string body = `Assoc [("rows", `List expected)]);
     Alcotest.(check (list string)) "owner route never contacts forge" before !calls
   in
   let watch =
-    with_server (fun _ poll address ->
-        check_info "a configured grant is not an active watch" address [];
+    with_server (fun backend poll address ->
+        check_info "no watch before a request" address [];
         client address (fun rpc ->
             Alcotest.(check bool)
               "the public binary discovers watch" true (discover_watch rpc);
+            let tools = rpc "tools/list" [] |> U.member "tools" |> U.to_list in
+            let description =
+              List.find (fun tool -> U.member "name" tool = `String "watch") tools
+              |> U.member "description" |> U.to_string
+            in
+            Alcotest.(check bool) "the group describes the approval" true
+              (contains ~sub:"approv" description);
+            Alcotest.(check bool) "no configured request any more" false
+              (contains ~sub:"configured" description);
+            let pending = watch_raw rpc "register" [ ("request", `String request) ] in
+            Alcotest.(check bool) "pending is not an error" true
+              (U.member "isError" pending <> `Bool true);
+            let id =
+              U.member "structuredContent" pending |> U.member "pending" |> U.member "id" |> U.to_string
+            in
+            Alcotest.(check bool) "the pending answer is structured" true (String.length id = 32);
+            let text = text_of pending in
+            Alcotest.(check bool) "it says approval is pending in Mesh" true
+              (contains ~sub:"pending in Mesh" text);
+            Alcotest.(check bool) "it says to call watch.register again later" true
+              (contains ~sub:"watch.register again" text);
+            Alcotest.(check bool) "it says not to ask in chat" true
+              (contains ~sub:"Do not ask" text);
+            Alcotest.(check (list string)) "no forge request while pending" [] !calls;
+            check_info "a pending request is not an active watch" address [];
+            let unconfigured =
+              watch_raw rpc "register"
+                [ ("request", `String "https://unconfigured.example/team/repo/pull/1") ]
+            in
+            Alcotest.(check bool) "an unconfigured host is an error" true
+              (U.member "isError" unconfigured = `Bool true);
+            Alcotest.(check string) "a structured one" "forge_unconfigured"
+              (U.member "structuredContent" unconfigured |> U.member "error" |> U.to_string);
+            Alcotest.(check int) "the owner approves" 200
+              (fst (owner address (decision_path id) {|{"decision":"yes"}|}));
+            await_watches clock backend.Forge_watch_route.store 1;
+            grant := id;
             let watch = register rpc in
-            check_info "authorized baseline" address [row (Some "Initial title")];
+            check_info "authorized baseline" address [Some "Initial title"];
             let original = !listing in
             after_read := (fun () ->
               match original with
@@ -925,11 +1340,6 @@ let mcp_forge_watch binary forge () =
             check_info "ineligible agent cannot recover a stale projection" address [];
             Alcotest.(check int) "ineligible preparation did not read stored titles" before !local_reads;
             listing := original;
-            after_read := (fun () -> private_write grant "[]");
-            check_info "grant revoked after prepare" address [];
-            set_grant ~allow_notices:false ();
-            check_info "display permission is independent of notice approval" address [row (Some "Initial title")];
-            set_grant ();
             listing := listed ~created:2 ~nonce:new_nonce;
             let status, _ = owner_info ~sw ~env ~master address in
             Alcotest.(check int) "old grant cannot match another incarnation" 409 status;
@@ -943,28 +1353,41 @@ let mcp_forge_watch binary forge () =
               "retry did not touch the forge" previous_calls
               (List.length !calls);
             poll ();
-            check_info "incomplete poll retained previous title" address [row (Some "Initial title")];
+            check_info "incomplete poll retained previous title" address [Some "Initial title"];
             check_messages "failed second page delivers nothing" [] rpc;
             phase := New_events;
             poll ();
             poll ();
-            check_info "updated title" address [row (Some "Reviewed <change>")];
+            check_info "updated title" address [Some "Reviewed <change>"];
             check_messages "both later events exactly once" later rpc;
             watch))
   in
   with_server (fun backend poll address ->
       client address (fun rpc ->
-          check_info "title persists across restart" address [row (Some "Reviewed <change>")];
+          check_info "title persists across restart" address [Some "Reviewed <change>"];
           check_messages "after restart, unread receipts return once" later rpc;
           poll ();
           check_messages "poll after restart does not duplicate receipts" later
             rpc;
+          Alcotest.(check string)
+            "same watch survives a restart and does not reset" watch
+            (register rpc);
           List.iter
             (fun m ->
               let id = U.member "delivery_id" m in
               ignore (watch_call rpc "ack" [ ("delivery_id", id) ]))
             (inbox rpc);
           check_messages "public ack hides both notices" [] rpc;
+          (* AC-10: a group-readable credential sends nothing *)
+          Unix.chmod token_file 0o640;
+          let before = !calls in
+          poll ();
+          Alcotest.(check (list string)) "a group-readable credential is not used" before !calls;
+          Unix.chmod token_file 0o600;
+          (* the owner revokes while a poll reads the last page *)
+          withdraw := (fun () ->
+            Alcotest.(check int) "revoked from the page" 200
+              (fst (owner address (revoke_path !grant) "{}")));
           phase := Withdrawn;
           calls := [];
           poll ();
@@ -973,37 +1396,25 @@ let mcp_forge_watch binary forge () =
               Alcotest.(check string)
                 "revocation stopped further API requests" final_page last
           | [] -> Alcotest.fail "poll did not reach revocation fixture");
-          let sub =
-            match ok (Store.subscriptions backend.Forge_watch_route.store) with
-            | [ sub ] -> sub
-            | _ -> Alcotest.fail "expected one watch"
-          in
-          Alcotest.(check int)
-            "revoked page committed no events" 0
-            (List.length (ok (Store.pending backend.store sub.watch)));
-          Alcotest.(check int)
-            "revoked page committed no deliveries" 0
-            (List.length
-               (ok (Store.notices backend.store ~recipient:sub.recipient)));
-          check_info "withdrawn grant hides a still-active stored watch" address [];
-          check_messages "current grant cannot expose old content" [] rpc);
-      client address (fun rpc ->
-          Alcotest.(check bool)
-            "a newly launched MCP no longer advertises watch" false
-            (discover_watch rpc));
-      set_grant ();
-      phase := New_events;
-      client address (fun rpc ->
-          Alcotest.(check string)
-            "same watch survives a restart and does not reset" watch
-            (register rpc);
+          Alcotest.(check int) "the watch is revoked" 0
+            (List.length (ok (Store.subscriptions backend.Forge_watch_route.store)));
+          check_info "a revoked watch leaves Session Info" address [];
+          check_messages "revoked notices are not returned" [] rpc;
+          calls := [];
           poll ();
-          check_messages "old acknowledged notices stay hidden" [] rpc);
-      set_grant ~credential:(token_file ^ "-rotated") ();
-      check_info "replacing a configured credential withdraws the running grant" address []);
+          Alcotest.(check (list string)) "no poll after revocation" [] !calls;
+          let refused = watch_raw rpc "register" [ ("request", `String request) ] in
+          Alcotest.(check bool) "re-registration is refused" true
+            (U.member "isError" refused = `Bool true);
+          Alcotest.(check string) "as a structured refusal" "refused"
+            (U.member "structuredContent" refused |> U.member "error" |> U.to_string)));
   with_server (fun _ _ address ->
-      check_info "newly enabled grant cannot display previous grant title"
-        address [row None])
+      client address (fun rpc ->
+          check_info "a revocation survives a restart" address [];
+          Alcotest.(check bool) "a new MCP still discovers watch" true (discover_watch rpc);
+          let refused = watch_raw rpc "register" [ ("request", `String request) ] in
+          Alcotest.(check string) "and the pair stays refused" "refused"
+            (U.member "structuredContent" refused |> U.member "error" |> U.to_string)))
 
 let () =
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in
@@ -1016,13 +1427,26 @@ let () =
     [
       ( "actions",
         [
-          Alcotest.test_case "production session Info activation and withdrawal" `Quick
+          Alcotest.test_case "production session Info, approval and revocation" `Quick
             (production_session_info web);
-          Alcotest.test_case "native HTTP admission, polling and consent" `Quick
-            route_contract;
+          Alcotest.test_case "production without tokens/ stays off" `Quick
+            (production_disabled web);
+          Alcotest.test_case "request, decision, refusal, approval, revocation" `Quick
+            approval_contract;
+          Alcotest.test_case "failed baseline at approval is retried" `Quick baseline_retry;
+          Alcotest.test_case "pending caps and auto-approve" `Quick caps_and_auto_approve;
+          Alcotest.test_case "dead incarnations and the session list" `Quick dead_incarnation;
+          Alcotest.test_case "unsafe credential sends nothing" `Quick unsafe_credential;
+          Alcotest.test_case "empty tokens directory" `Quick empty_tokens;
           Alcotest.test_case
             "storage limit remains visible without stranding notices" `Quick
             reports_storage_limit;
+        ] );
+      ( "credentials",
+        [
+          Alcotest.test_case "canonical binding and host file name" `Quick canonical_binding;
+          Alcotest.test_case "private credential and directory rules" `Quick credential_files;
+          Alcotest.test_case "auto-approve setting" `Quick auto_approve_setting;
         ] );
       ( "poll scheduling",
         [ Alcotest.test_case "bounded rotating sweep" `Quick poll_schedule ] );

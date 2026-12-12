@@ -714,7 +714,8 @@ let python_routes () =
    the parity below, a bridge while server.py still exists (the parity test
    goes with it). Each is a cookie-only (owner_browser) native route of
    mesh-web: the operator's side of the local session extension
-   (docs/local-extension.md). A route added here must be added to
+   (docs/local-extension.md) and the owner's forge watch decisions
+   (docs/sessions-api.md). A route added here must be added to
    Route_registry.native_only as well, and the other way round. *)
 let native_only_routes =
   [
@@ -722,6 +723,8 @@ let native_only_routes =
     "POST /api/local-clients/pairing";
     "POST /api/local-clients/grant";
     "POST /api/local-clients/unpair";
+    "POST /api/forge-watch/requests/{id}/decision";
+    "POST /api/forge-watch/grants/{id}/revoke";
   ]
 
 let test_native_only_exception () =

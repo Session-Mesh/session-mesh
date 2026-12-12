@@ -67,6 +67,51 @@ let ensure_private path =
     raise (Failure Storage);
   st.st_kind
 
+let schema_v2 =
+  "CREATE TABLE watches (id TEXT PRIMARY KEY, active INTEGER NOT NULL,recipient \
+   TEXT NOT NULL, recipient_key TEXT NOT NULL, binding TEXT NOT \
+   NULL,notice_consent INTEGER NOT NULL DEFAULT 0);CREATE TABLE events (watch \
+   TEXT NOT NULL REFERENCES watches(id),key TEXT NOT NULL, message TEXT NOT \
+   NULL, state INTEGER NOT NULL,PRIMARY KEY (watch, key));CREATE TABLE notices \
+   (id TEXT PRIMARY KEY, watch TEXT NOT NULL,key TEXT NOT NULL, acknowledged \
+   INTEGER NOT NULL DEFAULT 0,wake_claimed INTEGER NOT NULL DEFAULT 0, \
+   wake_claimed_until REAL NOT NULL DEFAULT 0, wake_claim_token TEXT NOT NULL \
+   DEFAULT '', wake_claim_generation INTEGER NOT NULL DEFAULT 0,FOREIGN KEY \
+   (watch, key) REFERENCES events(watch, key));PRAGMA user_version=2"
+
+let migrate_v1 =
+  "ALTER TABLE notices ADD COLUMN wake_claimed_until REAL NOT NULL DEFAULT \
+   0;ALTER TABLE notices ADD COLUMN wake_claim_token TEXT NOT NULL DEFAULT \
+   '';ALTER TABLE notices ADD COLUMN wake_claim_generation INTEGER NOT NULL \
+   DEFAULT 0;PRAGMA user_version=2"
+
+(* Version 3: owner decisions per (incarnation, binding). A watch belongs to
+   the grant that allowed it; titles are keyed on the grant id, so titles
+   stored under the former per-file keys are dropped. *)
+let migrate_v2 =
+  "CREATE TABLE grants (id TEXT PRIMARY KEY, recipient TEXT NOT NULL, \
+   recipient_key TEXT NOT NULL, binding TEXT NOT NULL, state TEXT NOT NULL \
+   CHECK (state IN ('pending','granted','refused','revoked')), auto INTEGER \
+   NOT NULL DEFAULT 0, created REAL NOT NULL, decided REAL, UNIQUE \
+   (recipient_key, binding));ALTER TABLE watches ADD COLUMN grant_id \
+   TEXT;CREATE TABLE IF NOT EXISTS watch_titles (watch TEXT PRIMARY KEY \
+   REFERENCES watches(id), grant_key TEXT NOT NULL, title TEXT NOT \
+   NULL);DELETE FROM watch_titles;PRAGMA user_version=3"
+
+let rec migrate db =
+  match query db "PRAGMA user_version" [] with
+  | [ [| Db.Data.INT 0L |] ] ->
+      check (Db.exec db schema_v2);
+      migrate db
+  | [ [| Db.Data.INT 1L |] ] ->
+      check (Db.exec db migrate_v1);
+      migrate db
+  | [ [| Db.Data.INT 2L |] ] ->
+      check (Db.exec db migrate_v2);
+      migrate db
+  | [ [| Db.Data.INT 3L |] ] -> ()
+  | _ -> raise (Failure Storage)
+
 let open_store path =
   protected (fun () ->
       let dir = Filename.dirname path in
@@ -85,34 +130,7 @@ let open_store path =
         Db.busy_timeout db 1000;
         check (Db.exec db "PRAGMA foreign_keys=ON");
         check (Db.exec db "BEGIN IMMEDIATE");
-        (match query db "PRAGMA user_version" [] with
-        | [ [| Db.Data.INT 0L |] ] ->
-            check
-              (Db.exec db
-                 "CREATE TABLE watches (id TEXT PRIMARY KEY, active INTEGER \
-                  NOT NULL,recipient TEXT NOT NULL, recipient_key TEXT NOT \
-                  NULL, binding TEXT NOT NULL,notice_consent INTEGER NOT NULL \
-                  DEFAULT 0);CREATE TABLE events (watch TEXT NOT NULL \
-                  REFERENCES watches(id),key TEXT NOT NULL, message TEXT NOT \
-                  NULL, state INTEGER NOT NULL,PRIMARY KEY (watch, \
-                  key));CREATE TABLE notices (id TEXT PRIMARY KEY, watch TEXT \
-                  NOT NULL,key TEXT NOT NULL, acknowledged INTEGER NOT NULL \
-                  DEFAULT 0,wake_claimed INTEGER NOT NULL DEFAULT 0, \
-                  wake_claimed_until REAL NOT NULL DEFAULT 0, \
-                  wake_claim_token TEXT NOT NULL DEFAULT '', \
-                  wake_claim_generation INTEGER NOT NULL DEFAULT 0,FOREIGN \
-                  KEY (watch, key) REFERENCES events(watch, key));PRAGMA \
-                  user_version=2")
-        | [ [| Db.Data.INT 1L |] ] ->
-            check
-              (Db.exec db
-                 "ALTER TABLE notices ADD COLUMN wake_claimed_until REAL NOT \
-                  NULL DEFAULT 0;ALTER TABLE notices ADD COLUMN \
-                  wake_claim_token TEXT NOT NULL DEFAULT '';ALTER TABLE notices \
-                  ADD COLUMN wake_claim_generation INTEGER NOT NULL DEFAULT 0;PRAGMA \
-                  user_version=2")
-        | [ [| Db.Data.INT 2L |] ] -> ()
-        | _ -> raise (Failure Storage));
+        migrate db;
         check
           (Db.exec db
              "CREATE TABLE IF NOT EXISTS watch_titles (watch TEXT PRIMARY KEY \
@@ -185,9 +203,229 @@ let recipient_key (recipient : Mesh_mail_ids.Identity.t) =
       `String recipient.agent;
     ]
 
-let watch_key ~recipient_key ~binding =
+(* ------------------------------------------------------------ grants *)
+
+type grant_state = [ `Pending | `Granted | `Refused | `Revoked ]
+
+type grant = {
+  grant_id : string;
+  incarnation : Mesh_mail_ids.Identity.t;
+  request : string;
+  state : grant_state;
+  automatic : bool;
+  requested : float;
+}
+
+type answer = Awaiting_owner of grant | Allowed of grant | Refused
+
+let max_pending_per_recipient = 8L
+let max_pending = 64L
+
+let state_text = function
+  | `Pending -> "pending"
+  | `Granted -> "granted"
+  | `Refused -> "refused"
+  | `Revoked -> "revoked"
+
+let state_of_text = function
+  | "pending" -> `Pending
+  | "granted" -> `Granted
+  | "refused" -> `Refused
+  | "revoked" -> `Revoked
+  | _ -> raise (Failure Storage)
+
+(* Request and grant ids are agent mail's consent identifiers. *)
+let fresh_id () =
+  match Mesh_mail_ids.Hex32.random () with
+  | id -> Mesh_mail_ids.Hex32.to_string id
+  | exception (Sys_error _ | End_of_file) -> raise (Failure Storage)
+
+let grant_columns = "id,recipient,binding,state,auto,created"
+
+let grant_of_row = function
+  | [|
+      Db.Data.TEXT grant_id;
+      Db.Data.TEXT recipient;
+      Db.Data.TEXT request;
+      Db.Data.TEXT state;
+      Db.Data.INT auto;
+      Db.Data.FLOAT requested;
+    |] -> (
+      match Mesh_mail_ids.Identity.of_json (Yojson.Safe.from_string recipient) with
+      | Some incarnation ->
+          {
+            grant_id;
+            incarnation;
+            request;
+            state = state_of_text state;
+            automatic = auto = 1L;
+            requested;
+          }
+      | None -> raise (Failure Storage))
+  | _ -> raise (Failure Storage)
+
+let grant_where db clause params =
+  query db ("SELECT " ^ grant_columns ^ " FROM grants WHERE " ^ clause) params
+  |> List.map grant_of_row
+
+let pair_grant db ~recipient_key ~binding =
+  match
+    grant_where db "recipient_key=? AND binding=?"
+      [ text recipient_key; text binding ]
+  with
+  | [] -> None
+  | [ grant ] -> Some grant
+  | _ -> raise (Failure Storage)
+
+(* The row with this id while it is in state [from]: what a compare-and-set
+   transition starts from. *)
+let grant_in db ~id from =
+  if not (Mesh_forge_watch_api.valid_grant_id id) then None
+  else
+    match grant_where db "id=?" [ text id ] with
+    | [ grant ] when grant.state = from -> Some grant
+    | _ -> None
+
+let pair_granted db ~recipient_key ~binding =
+  match pair_grant db ~recipient_key ~binding with
+  | Some ({ state = `Granted; _ } as grant) -> Some grant
+  | Some _ | None -> None
+
+let finite now = if Float.is_finite now then now else raise (Failure Invalid)
+
+(* Compare-and-set from the state [grant] was read in, the decision time
+   recorded; [None] when the row is no longer in that state. *)
+let move db (grant : grant) ~state ~automatic ~now =
+  exec db "UPDATE grants SET state=?,auto=?,decided=? WHERE id=? AND state=?"
+    [
+      text (state_text state);
+      Db.Data.INT (if automatic then 1L else 0L);
+      Db.Data.FLOAT now;
+      text grant.grant_id;
+      text (state_text grant.state);
+    ];
+  if Db.changes db = 1 then Some { grant with state; automatic } else None
+
+let request t ~recipient ~binding ~auto ~now =
+  transaction t (fun db ->
+      let now = finite now in
+      if not (bounded 1024 binding) then raise (Failure Invalid);
+      let recipient_key = recipient_key recipient in
+      let grant_auto grant =
+        match move db grant ~state:`Granted ~automatic:true ~now with
+        | Some grant -> Allowed grant
+        | None -> raise (Failure Storage)
+      in
+      match pair_grant db ~recipient_key ~binding with
+      | Some ({ state = `Granted; _ } as grant) -> Allowed grant
+      | Some { state = `Revoked; _ } -> Refused
+      | Some ({ state = `Refused; _ } as grant) ->
+          (* A refusal is reported once; the next request asks again. *)
+          exec db "DELETE FROM grants WHERE id=?" [ text grant.grant_id ];
+          Refused
+      | Some ({ state = `Pending; _ } as grant) ->
+          if auto then grant_auto grant else Awaiting_owner grant
+      | None ->
+          let state = if auto then `Granted else `Pending in
+          if not auto then begin
+            if
+              count db
+                "SELECT count(*) FROM grants WHERE state='pending' AND \
+                 recipient_key=?"
+                [ text recipient_key ]
+              >= max_pending_per_recipient
+              || count db "SELECT count(*) FROM grants WHERE state='pending'" []
+                 >= max_pending
+            then raise (Failure Limit)
+          end;
+          let grant =
+            {
+              grant_id = fresh_id ();
+              incarnation = recipient;
+              request = binding;
+              state;
+              automatic = auto;
+              requested = now;
+            }
+          in
+          exec db
+            "INSERT INTO grants(id,recipient,recipient_key,binding,state,auto,\
+             created,decided) VALUES(?,?,?,?,?,?,?,?)"
+            [
+              text grant.grant_id;
+              text (Yojson.Safe.to_string (Mesh_mail_ids.Identity.to_json recipient));
+              text recipient_key;
+              text binding;
+              text (state_text state);
+              Db.Data.INT (if auto then 1L else 0L);
+              Db.Data.FLOAT now;
+              (if auto then Db.Data.FLOAT now else Db.Data.NULL);
+            ];
+          if auto then Allowed grant else Awaiting_owner grant)
+
+let granted t ~recipient ~binding =
+  transaction t (fun db ->
+      pair_granted db ~recipient_key:(recipient_key recipient) ~binding)
+
+let awaiting t ~id = transaction t (fun db -> grant_in db ~id `Pending)
+
+let decide t ~id ~allow ~now =
+  transaction t (fun db ->
+      let now = finite now in
+      Option.bind (grant_in db ~id `Pending) (fun grant ->
+          let state = if allow then `Granted else `Refused in
+          move db grant ~state ~automatic:false ~now))
+
+let revoke_grant t ~id ~now =
+  transaction t (fun db ->
+      let now = finite now in
+      Option.bind (grant_in db ~id `Granted) (fun grant ->
+          let revoked = move db grant ~state:`Revoked ~automatic:grant.automatic ~now in
+          exec db "UPDATE watches SET active=0 WHERE grant_id=?" [ text id ];
+          revoked))
+
+let requests t =
+  transaction t (fun db ->
+      grant_where db "state='pending' ORDER BY created,rowid" [])
+
+let grants t =
+  transaction t (fun db ->
+      grant_where db "state='granted' ORDER BY created,rowid" [])
+
+let revoke_ungranted t =
+  transaction t (fun db ->
+      exec db
+        "UPDATE watches SET active=0 WHERE active=1 AND (grant_id IS NULL OR \
+         NOT EXISTS (SELECT 1 FROM grants g WHERE g.id=watches.grant_id AND \
+         g.state='granted'))"
+        [])
+
+let purge_absent t ~present =
+  transaction t (fun db ->
+      let absent = List.filter (fun g -> not (present g.incarnation)) in
+      let removed = absent (grant_where db "1 ORDER BY rowid" []) in
+      List.iter
+        (fun g -> exec db "DELETE FROM grants WHERE id=?" [ text g.grant_id ])
+        removed;
+      query db "SELECT id,recipient FROM watches WHERE active=1" []
+      |> List.iter (function
+        | [| Db.Data.TEXT watch; Db.Data.TEXT json |] -> (
+            match
+              Mesh_mail_ids.Identity.of_json (Yojson.Safe.from_string json)
+            with
+            | Some recipient when present recipient -> ()
+            | Some _ | None ->
+                exec db "UPDATE watches SET active=0 WHERE id=?" [ text watch ])
+        | _ -> raise (Failure Storage));
+      List.filter (fun g -> g.state = `Granted) removed)
+
+(* ------------------------------------------------------------ watches *)
+
+(* A watch belongs to the grant that allowed it: a watch revoked with an
+   earlier grant (or before grants existed) never blocks a later one. *)
+let watch_key ~recipient_key ~binding ~grant =
   if not (bounded 1024 binding) then raise (Failure Invalid);
-  digest [ `String recipient_key; `String binding ]
+  digest [ `String recipient_key; `String binding; `String grant ]
 
 let existing db watch =
   match query db "SELECT active FROM watches WHERE id=?" [ text watch ] with
@@ -195,9 +433,18 @@ let existing db watch =
   | [] -> None
   | _ -> raise (Failure Revoked)
 
+(* The granted decision for the pair, inside the caller's transaction: a
+   pending, refused, revoked or purged pair has no watch. *)
+let granted_key db ~recipient_key ~binding =
+  match pair_granted db ~recipient_key ~binding with
+  | Some grant -> grant.grant_id
+  | None -> raise (Failure Revoked)
+
 let find t ~recipient ~binding =
   transaction t (fun db ->
-      existing db (watch_key ~recipient_key:(recipient_key recipient) ~binding))
+      let recipient_key = recipient_key recipient in
+      let grant = granted_key db ~recipient_key ~binding in
+      existing db (watch_key ~recipient_key ~binding ~grant))
 
 let save_title db watch = function
   | None -> exec db "DELETE FROM watch_titles WHERE watch=?" [text watch]
@@ -213,20 +460,24 @@ let register ?display_title t ~recipient ~binding ~baseline =
   transaction t (fun db ->
       let recipient_json = Mesh_mail_ids.Identity.to_json recipient in
       let recipient_key = recipient_key recipient in
-      let watch = watch_key ~recipient_key ~binding in
+      let grant = granted_key db ~recipient_key ~binding in
+      let watch = watch_key ~recipient_key ~binding ~grant in
       (match existing db watch with
       | Some _ -> ()
       | None ->
-          if count db "SELECT count(*) FROM watches" [] >= max_watch_count then
-            raise (Failure Limit);
+          if
+            count db "SELECT count(*) FROM watches WHERE active=1" []
+            >= max_watch_count
+          then raise (Failure Limit);
           exec db
-            "INSERT INTO watches(id,active,recipient,recipient_key,binding) \
-             VALUES(?,1,?,?,?)"
+            "INSERT INTO watches(id,active,recipient,recipient_key,binding,\
+             grant_id) VALUES(?,1,?,?,?,?)"
             [
               text watch;
               text (Yojson.Safe.to_string recipient_json);
               text recipient_key;
               text binding;
+              text grant;
             ];
           insert_events db watch ~state:3L baseline;
           save_title db watch display_title);
@@ -238,16 +489,26 @@ let observe ?display_title t watch events =
       insert_events db watch ~state:0L events;
       save_title db watch display_title)
 
+type display = {
+  url : string;
+  grant_ref : string;
+  auto : bool;
+  cached : display_title option;
+}
+
 let display_query db ~recipient =
   query db
-    "SELECT w.binding,t.grant_key,t.title FROM watches w \
+    "SELECT w.binding,g.id,g.auto,t.grant_key,t.title FROM watches w \
+     JOIN grants g ON g.id=w.grant_id AND g.state='granted' \
      LEFT JOIN watch_titles t ON t.watch=w.id \
      WHERE w.active=1 AND w.recipient_key=? ORDER BY w.binding"
     [ text (recipient_key recipient) ]
   |> List.map (function
-    | [| Db.Data.TEXT binding; Db.Data.NULL; Db.Data.NULL |] -> (binding, None)
-    | [| Db.Data.TEXT binding; Db.Data.TEXT grant; Db.Data.TEXT title |] ->
-        (binding, Some { grant; title })
+    | [| Db.Data.TEXT url; Db.Data.TEXT grant_ref; Db.Data.INT auto; Db.Data.NULL; Db.Data.NULL |] ->
+        { url; grant_ref; auto = auto = 1L; cached = None }
+    | [| Db.Data.TEXT url; Db.Data.TEXT grant_ref; Db.Data.INT auto;
+         Db.Data.TEXT grant; Db.Data.TEXT title |] ->
+        { url; grant_ref; auto = auto = 1L; cached = Some { grant; title } }
     | _ -> raise (Failure Storage))
 
 let active_displays t ~recipient =

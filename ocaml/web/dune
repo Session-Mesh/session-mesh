@@ -104,6 +104,7 @@
   uri
   mesh_agent_mail
   mesh_watch_store
+  mesh_forge_watch_api
   mesh_watch_dispatch
   mesh_connector_host
   mesh_forge_reads

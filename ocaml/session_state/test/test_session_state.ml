@@ -223,7 +223,8 @@ let test_sessions () =
                 let e = member "extras" op in
                 let g k = match e with `Assoc l -> List.assoc_opt k l | _ -> None in
                 T.set_extras st ?update:(g "update") ?session_requests:(g "sessionRequests")
-                  ?agent_mail_consent:(g "agentMailConsent") ();
+                  ?agent_mail_consent:(g "agentMailConsent")
+                  ?forge_watch_requests:(g "forgeWatchRequests") ?forge_watch:(g "forgeWatch") ();
                 `Null
             | "round_host" ->
                 T.round_host st ~listed:(member "listed" op = `Bool true)

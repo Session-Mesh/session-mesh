@@ -31,7 +31,7 @@ starts, every row is such a row until the first round's description: the **skele
 
 A host that does not answer `list` leaves the list and the snapshot as they were.
 
-The fields read beside the list (`update`, `sessionRequests`, `agentMailConsent`) are read beside each
+The fields read beside the list (`update`, `sessionRequests`, `agentMailConsent`, `forgeWatchRequests`) are read beside each
 round, each on its own: one that fails keeps its last value and stops neither the list nor the snapshot.
 
 ## Request
@@ -59,7 +59,7 @@ no round has described it yet, however long rounds last, except:
 
 Once a round has described the sessions, the fields of the earlier answer are kept (`mesh`, `external`,
 `folders`, `management`, `restorable`, `portfolio`, `opens`, `signals`, `update`, `sessionRequests`,
-`agentMailConsent`, `client_version`, and the others). Two cases have fewer:
+`agentMailConsent`, `forgeWatchRequests`, `forgeWatch`, `client_version`, and the others). Two cases have fewer:
 
 - The skeleton has `mesh`, `external` (empty), `folders`, `home`, `restorable` (empty), `management`
   (`{"state": "pending"}`), `ptyhost` and `opens`; it has no `portfolio`, `signals`, `moved` or
@@ -73,7 +73,7 @@ listing of no session: from then on the answer has the listing's fields (`home`,
 `signals`, ...), with an empty `mesh`, `complete: true` and `host: "silent"`.
 
 Every answer has `now` (the time of the answer, in seconds), `update`, `sessionRequests`,
-`agentMailConsent`, `client_version`, `restore_guard` and the fields below. These are added:
+`agentMailConsent`, `forgeWatchRequests`, `forgeWatch`, `client_version`, `restore_guard` and the fields below. These are added:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -105,6 +105,46 @@ A row's `agent.argv` is unchanged in this version.
 `attached` is a known limit: a read for a request publishes the host's current count at once, but a
 round that read the host before it then publishes the count of its own, older read, until the next
 read. The count can therefore go back for one round (1, 0, 1 across three generations).
+
+## Forge watch requests
+
+`forgeWatch` is `{"enabled": boolean, "autoApprove": boolean}`, in every answer. `enabled` is `true` when
+the web server started forge watch: the directory `<MESH_CONF_DIR>/forge-watch/tokens/` exists, is a
+directory of the server's user and is not writable by its group or others. `autoApprove` is `true` when
+`MESH_FORGE_WATCH_AUTO_APPROVE` names any host (`*`, or a comma-separated list of host names). Both are
+read at the start; `MESH_FORGE_WATCH_CONFIG` is ignored, with one line in the log.
+
+`forgeWatchRequests` lists the watch requests waiting for the owner's decision, oldest first; `[]` when
+there is none or forge watch is off. A store that cannot be read keeps the last value, with one line in
+the log. Each item:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | 32 lowercase hexadecimal digits: the request, in the decision route below. |
+| `state` | `"pending"` | Only pending requests are listed. |
+| `recipient` | `{id, created, agent}` | The session incarnation that asked: its name, its `created` stamp and its agent. |
+| `request` | string | The pull or merge request URL in its canonical form (`https://<host>/<path>`, lowercase host, no trailing `/`). |
+| `host` | string | Its host, the name of the credential file `tokens/<host>` used to read it. |
+| `repository` | string | `owner/repo` (GitHub) or the project path (GitLab). |
+| `number` | integer | The pull or merge request number. |
+| `created` | number | When the request was first made, in seconds. |
+
+A request stays listed until the owner decides it, or until the next forge watch poll after its session
+incarnation ended (a decision on it then already answers 404). Its owner routes
+(browser cookie, same origin; a session token answers 401, another origin 403; `Cache-Control: no-store`):
+
+| Route | Body | Answers |
+|---|---|---|
+| `POST /api/forge-watch/requests/{id}/decision` | exactly `{"decision": "yes"}` or `{"decision": "no"}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for an unknown request, one already decided, or one whose session incarnation is gone; 400 `{"error": "invalid_fields"}` for any other body. |
+| `POST /api/forge-watch/grants/{id}/revoke` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not active; 400 `{"error": "invalid_fields"}`. |
+
+"yes" grants the watch and starts its first read in the background; "no" refuses it, reported once to
+the agent's next `register`. A revocation stops the watch at once and is final for that session
+incarnation: its next `register` of the same request is refused, also with auto-approve.
+
+Session Info (`GET /api/session-info`) shows each active forge watch of the session as a row with
+`"revoke": "<grant id>"` (the id of the revoke route), and `"automatic": true` when it was granted by
+`MESH_FORGE_WATCH_AUTO_APPROVE`. Rows of other providers have neither field.
 
 ## Configuration
 

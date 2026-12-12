@@ -63,6 +63,12 @@ type wired = {
       (** the setter of the producer's [agentmail.release_pruning], called after
           a durable round (the PTY list was read and the snapshot with the
           restore offers written): until it is called, nothing is released *)
+  provide_forge_watch :
+    requests:(unit -> (Yojson.Safe.t, unit) result) -> settings:Yojson.Safe.t -> unit;
+      (** the forge watch owner's pending requests ([forgeWatchRequests], read in
+          a system thread; a failure is logged and keeps the last value) and
+          its [forgeWatch] value: until it is called, no request and
+          [{"enabled": false, "autoApprove": false}] *)
 }
 
 val start :
