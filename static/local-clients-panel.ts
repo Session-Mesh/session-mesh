@@ -13,7 +13,10 @@
 import { inertText } from "./mailbox-panel.ts";
 
 export type LocalSession = Readonly<{ name: string; created: number }>;
-export type LocalRight = "list" | "output" | "replay";
+export type ReadRight = "list" | "output" | "replay";
+/** A right that acts on the session: typing into it (`input.send`), claiming its terminal size (`terminal.resize`). */
+export type WriteRight = "input" | "resize";
+export type LocalRight = ReadRight | WriteRight;
 export type LocalPending = Readonly<{
   code: string; label: string; process: string | null; session: LocalSession | null; expires_in: number;
 }>;
@@ -26,7 +29,11 @@ export type LocalClientsState =
 export type LocalOutcome = "ok" | "gone" | "error";
 export type LocalTranslate = (key: string, params?: Record<string, string | number>) => string;
 
-const RIGHTS: readonly LocalRight[] = ["list", "output", "replay"];
+// The contract's order (docs/local-extension.md).
+const READ_RIGHTS: readonly ReadRight[] = ["list", "output", "replay"];
+const WRITE_RIGHTS: readonly WriteRight[] = ["input", "resize"];
+const RIGHTS: readonly LocalRight[] = [...READ_RIGHTS, ...WRITE_RIGHTS];
+export const isWriteRight = (right: LocalRight): right is WriteRight => (WRITE_RIGHTS as readonly string[]).includes(right);
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -94,32 +101,46 @@ export function localReaders(state: LocalClientsState | null, name: string, crea
   return state.observed.find((o) => sameSession(o.session, name, created))?.clients ?? 0;
 }
 
-export type RightsChoice = Readonly<{ list: boolean; output: boolean; replay: boolean }>;
+export type RightsChoice = Readonly<Record<LocalRight, boolean>>;
+
+/** The choice that holds exactly these rights. */
+export function choiceOf(rights: readonly LocalRight[]): RightsChoice {
+  return { list: rights.includes("list"), output: rights.includes("output"), replay: rights.includes("replay"),
+    input: rights.includes("input"), resize: rights.includes("resize") };
+}
 
 /**
- * The choice after one box changed: history needs output, output needs the listing. Ticking a
- * right ticks what it needs; clearing one clears what needs it.
+ * The choice after one box changed: history needs output, output needs the listing, typing and
+ * resizing each need the listing only. Ticking a right ticks what it needs; clearing one clears
+ * what needs it. Output and the write rights never imply each other.
  */
 export function cascadeRights(choice: RightsChoice, changed: LocalRight, checked: boolean): RightsChoice {
-  let { list, output, replay } = choice;
-  if (changed === "list") list = checked;
-  if (changed === "output") output = checked;
-  if (changed === "replay") replay = checked;
+  const next: Record<LocalRight, boolean> = { ...choice, [changed]: checked };
   if (checked) {
-    if (replay) output = true;
-    if (output) list = true;
+    if (next.replay) next.output = true;
+    if (next.output || next.input || next.resize) next.list = true;
   } else {
-    if (!list) output = false;
-    if (!output) replay = false;
+    if (!next.list) next.output = next.input = next.resize = false;
+    if (!next.output) next.replay = false;
   }
-  return { list, output, replay };
+  return next;
 }
 
 /** The rights a choice sends, in the contract's order; [] removes the grant. */
 export function rightsOf(choice: RightsChoice): LocalRight[] {
   const output = choice.output || choice.replay;
-  const fixed: RightsChoice = { list: choice.list || output, output, replay: choice.replay };
+  const fixed: RightsChoice = { ...choice, output, list: choice.list || output || choice.input || choice.resize };
   return RIGHTS.filter((right) => fixed[right]);
+}
+
+/** A grant's rights without one write right: what its "Remove" action sends (never [] while a read right stays). */
+export function withoutRight(rights: readonly LocalRight[], right: WriteRight): LocalRight[] {
+  return RIGHTS.filter((r) => r !== right && rights.includes(r));
+}
+
+/** The write rights `after` adds to `before`: each needs the owner's separate confirmation. */
+export function addedWriteRights(before: readonly LocalRight[], after: readonly LocalRight[]): WriteRight[] {
+  return WRITE_RIGHTS.filter((r) => after.includes(r) && !before.includes(r));
 }
 
 export type LocalLiveSession = Readonly<{ name: string; created: number; label: string }>;
@@ -142,8 +163,12 @@ export interface LocalClientsElements {
   readonly status: HTMLElement;
 }
 
-type Form = { key: string; list: boolean; output: boolean; replay: boolean; touched: boolean };
+// One client's grant form. A write right is ticked only through its confirmation step: `confirming`
+// is the right whose step is shown, `confirmed` the write rights the owner confirmed for this session
+// in this form. Both are dropped when the session changes, after a save and when the dialog closes.
+type Form = { key: string; choice: RightsChoice; touched: boolean; confirming: WriteRight | null; confirmed: Set<WriteRight> };
 
+let confirmIds = 0;
 const keyOf = (s: LocalSession): string => `${s.name}\u0000${s.created}`;
 
 class LocalClientsPanel {
@@ -159,7 +184,12 @@ class LocalClientsPanel {
   constructor(elements: LocalClientsElements, ports: LocalClientsPorts) {
     this.elements = elements;
     this.ports = ports;
-    elements.dialog.addEventListener("close", () => this.stopTimer());
+    elements.dialog.addEventListener("close", () => {
+      this.stopTimer();
+      // A choice not saved, a confirmation above all, never outlives the dialog.
+      this.forms.clear();
+      this.drawn = "";
+    });
   }
 
   get isOpen(): boolean { return this.elements.dialog.open; }
@@ -342,13 +372,33 @@ class LocalClientsPanel {
         row.dataset.session = grant.session.name;
         row.dataset.created = String(grant.session.created);
         const text = this.sessionText(grant.session);
-        row.append(this.el("span", "", `${text}: ${grant.rights.map((r) => t(`localClients.right.${r}`)).join(", ")}`));
+        const read = grant.rights.filter((r) => !isWriteRight(r));
+        row.append(this.el("span", "local-read-rights", `${text}: ${read.map((r) => t(`localClients.right.${r}`)).join(", ")}`));
         const remove = this.button(t("localClients.removeGrant"), "local-remove", () =>
           this.act(`grant:${client.client_id}`, () => this.ports.grant(client.client_id, grant.session, []),
             t("localClients.sessionGone"), t("localClients.removed", { session: text })));
         remove.dataset.focusKey = `remove:${client.client_id}:${keyOf(grant.session)}`;
         remove.setAttribute("aria-label", t("localClients.removeGrantLabel", { session: text, label }));
         row.append(remove);
+        // Each write right held is shown apart from what the client reads, with its own way to remove it.
+        const writes = grant.rights.filter(isWriteRight);
+        if (writes.length) {
+          const list = this.el("ul", "local-write-active-list");
+          for (const right of writes) {
+            const active = this.el("li", "local-write-active");
+            active.dataset.right = right;
+            active.append(this.el("strong", "local-write-marker", t(`localClients.active.${right}`)));
+            const drop = this.button(t(`localClients.removeWrite.${right}`), "local-remove-write", () =>
+              this.act(`grant:${client.client_id}`,
+                () => this.ports.grant(client.client_id, grant.session, withoutRight(grant.rights, right)),
+                t("localClients.sessionGone"), t(`localClients.writeRemoved.${right}`, { label, session: text })));
+            drop.dataset.focusKey = `remove-${right}:${client.client_id}:${keyOf(grant.session)}`;
+            drop.setAttribute("aria-label", t(`localClients.removeWriteLabel.${right}`, { label, session: text }));
+            active.append(drop);
+            list.append(active);
+          }
+          row.append(list);
+        }
         grants.append(row);
       }
       item.append(grants);
@@ -366,18 +416,23 @@ class LocalClientsPanel {
       return form;
     }
     const keys = live.map((s) => keyOf(s));
+    const held = (key: string): readonly LocalRight[] => client.grants.find((g) => keyOf(g.session) === key)?.rights ?? [];
     let state = this.forms.get(client.client_id);
     if (!state || !keys.includes(state.key)) {
-      state = { key: keys[0] ?? "", list: false, output: false, replay: false, touched: false };
+      state = { key: keys[0] ?? "", choice: choiceOf([]), touched: false, confirming: null, confirmed: new Set() };
       this.forms.set(client.client_id, state);
     }
     const form_ = state;
-    const current = (key: string): RightsChoice => {
-      const grant = client.grants.find((g) => keyOf(g.session) === key);
-      const rights = grant?.rights ?? [];
-      return { list: rights.includes("list"), output: rights.includes("output"), replay: rights.includes("replay") };
+    // Untouched, the form shows what the client holds now, write rights included: saving a read
+    // change keeps them without asking again.
+    const reset = (): void => {
+      form_.touched = false;
+      form_.confirming = null;
+      form_.confirmed.clear();
+      form_.choice = choiceOf(held(form_.key));
     };
-    if (!form_.touched) Object.assign(form_, current(form_.key));
+    if (!form_.touched) reset();
+    const sessionNow = (): LocalLiveSession | undefined => live.find((s) => keyOf(s) === form_.key);
 
     const selectLabel = this.el("label", "local-session-pick");
     selectLabel.append(this.el("span", "", t("localClients.session")));
@@ -394,46 +449,112 @@ class LocalClientsPanel {
 
     const boxes = new Map<LocalRight, HTMLInputElement>();
     const history = this.el("p", "mailbox-meta local-history-note", t("localClients.historyNote"));
-    const sync = (): void => {
-      for (const [right, box] of boxes) box.checked = form_[right];
-      history.hidden = !form_.replay;
-    };
-    const rights = this.el("div", "local-rights");
-    for (const right of RIGHTS) {
+    const box = (right: LocalRight): HTMLLabelElement => {
       const wrap = this.el("label", "local-right");
-      const box = this.el("input");
-      box.type = "checkbox";
-      box.dataset.right = right;
-      box.dataset.focusKey = `right:${client.client_id}:${right}`;
-      box.addEventListener("change", () => {
-        Object.assign(form_, cascadeRights(form_, right, box.checked));
+      const input = this.el("input");
+      input.type = "checkbox";
+      input.dataset.right = right;
+      input.dataset.focusKey = `right:${client.client_id}:${right}`;
+      input.addEventListener("change", () => {
         form_.touched = true;
+        if (isWriteRight(right) && input.checked) {
+          // Not ticked yet: the owner first confirms, in a step of its own, what the client may then do.
+          form_.confirming = right;
+          sync();
+          cancel.focus();
+          return;
+        }
+        form_.choice = cascadeRights(form_.choice, right, input.checked);
+        for (const w of WRITE_RIGHTS) if (!form_.choice[w]) form_.confirmed.delete(w);
         sync();
       });
-      boxes.set(right, box);
-      wrap.append(box, " ", t(`localClients.rightChoice.${right}`));
-      rights.append(wrap);
-    }
+      boxes.set(right, input);
+      wrap.append(input, " ", t(`localClients.rightChoice.${right}`));
+      return wrap;
+    };
+    const rights = this.el("div", "local-rights");
+    for (const right of READ_RIGHTS) rights.append(box(right));
     form.append(rights, history);
-    select.addEventListener("change", () => {
-      form_.key = select.value;
-      form_.touched = false;
-      Object.assign(form_, current(form_.key));
+
+    // The write rights: a group of their own, off unless the owner confirms each one.
+    const writeGroup = this.el("fieldset", "local-write-rights");
+    writeGroup.append(this.el("legend", "", t("localClients.writeTitle")));
+    const writeBoxes = this.el("div", "local-rights");
+    for (const right of WRITE_RIGHTS) writeBoxes.append(box(right));
+    writeGroup.append(writeBoxes);
+    const confirmStep = this.el("div", "local-confirm");
+    confirmStep.setAttribute("role", "group");
+    const confirmTitle = this.el("strong", "local-confirm-title");
+    confirmTitle.id = `local-confirm-title-${++confirmIds}`;
+    const confirmText = this.el("p", "local-confirm-text");
+    confirmText.id = `local-confirm-text-${confirmIds}`;
+    confirmStep.setAttribute("aria-labelledby", confirmTitle.id);
+    confirmStep.setAttribute("aria-describedby", confirmText.id);
+    const answer = (yes: boolean): void => {
+      const right = form_.confirming;
+      if (!right) return;
+      form_.confirming = null;
+      if (yes) {
+        form_.choice = cascadeRights(form_.choice, right, true);
+        form_.confirmed.add(right);
+      }
       sync();
+      boxes.get(right)?.focus();
+    };
+    const confirm = this.button(t("localClients.confirmWrite"), "primary local-confirm-yes", () => answer(true));
+    confirm.dataset.focusKey = `confirm:${client.client_id}`;
+    const cancel = this.button(t("localClients.cancelWrite"), "local-confirm-no", () => answer(false));
+    cancel.dataset.focusKey = `cancel:${client.client_id}`;
+    confirmStep.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      // Escape answers the step, not the whole dialog.
+      event.preventDefault();
+      event.stopPropagation();
+      answer(false);
     });
-    sync();
+    const confirmActions = this.el("div", "mailbox-actions");
+    confirmActions.append(cancel, confirm);
+    confirmStep.append(confirmTitle, confirmText, confirmActions);
+    writeGroup.append(confirmStep);
+    form.append(writeGroup);
+
     const save = this.button(t("localClients.saveGrant"), "primary local-save", () => {
-      const session = live.find((s) => keyOf(s) === form_.key);
-      if (!session) return;
-      const chosen = rightsOf(form_);
+      const session = sessionNow();
+      if (!session || form_.confirming) return;
+      const before = held(form_.key);
+      // A write right the client does not hold yet is sent only when confirmed in this form.
+      const unconfirmed = addedWriteRights(before, rightsOf(form_.choice)).filter((r) => !form_.confirmed.has(r));
+      const chosen = rightsOf(form_.choice).filter((r) => !(unconfirmed as LocalRight[]).includes(r));
       const text = this.sessionText(session);
-      form_.touched = false;
+      reset();
       this.act(`grant:${client.client_id}`,
         () => this.ports.grant(client.client_id, { name: session.name, created: session.created }, chosen),
         t("localClients.sessionGone"),
-        chosen.length ? t("localClients.granted", { session: text, label }) : t("localClients.removed", { session: text }));
+        !chosen.length ? t("localClients.removed", { session: text })
+          : chosen.some(isWriteRight) ? t("localClients.grantedWrite", { session: text, label })
+          : t("localClients.granted", { session: text, label }));
     });
     save.dataset.focusKey = `save:${client.client_id}`;
+
+    const sync = (): void => {
+      for (const [right, input] of boxes) input.checked = form_.choice[right];
+      history.hidden = !form_.choice.replay;
+      const right = form_.confirming;
+      confirmStep.hidden = right === null;
+      save.disabled = right !== null;
+      if (right) {
+        const session = sessionNow();
+        confirmTitle.textContent = t(`localClients.confirmTitle.${right}`);
+        confirmText.textContent = t(`localClients.confirm.${right}`,
+          { label, session: session ? this.sessionText(session) : "" });
+      }
+    };
+    select.addEventListener("change", () => {
+      form_.key = select.value;
+      reset();
+      sync();
+    });
+    sync();
     const actions = this.el("div", "mailbox-actions");
     actions.append(save);
     form.append(actions);

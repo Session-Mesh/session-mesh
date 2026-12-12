@@ -34,31 +34,55 @@ module Bounds = struct
   let session_name_bytes = 256
   let client_id_bytes = 64
   let secret_length = 43
+  let input_bytes = 8 * 1024
+  let input_rate_connection = 64 * 1024
+  let input_rate_client = 128 * 1024
+  let resize_rate_connection = 10
+  let resize_rate_client = 20
+  let terminal_rows = (2, 1000)
+  let terminal_cols = (2, 1000)
+  let writers_per_connection = 4
+  let writers_per_client = 8
+  let writer_idle_seconds = 30.
+  let host_ack_seconds = 10.
 end
 
 type session = { name : string; created : float }
-type right = List | Output | Replay
+type right = List | Output | Replay | Input | Resize
 
 let right_to_string = function
   | List -> "list"
   | Output -> "output"
   | Replay -> "replay"
+  | Input -> "input"
+  | Resize -> "resize"
 
 let right_of_string = function
   | "list" -> Some List
   | "output" -> Some Output
   | "replay" -> Some Replay
+  | "input" -> Some Input
+  | "resize" -> Some Resize
   | _ -> None
 
 type replay = Snapshot | No_replay
 type credential = { client_id : string; secret : string }
 
 let feature_output_admitted = "output.admitted"
-let features = [ feature_output_admitted ]
+let feature_input_send = "input.send"
+let feature_terminal_resize = "terminal.resize"
+
+let features =
+  [ feature_output_admitted; feature_input_send; feature_terminal_resize ]
+
 let max_features = 16
 
 type document_read = { approval : string; capability : string; target : string; offset : int }
 type document_chunk = { bytes : string; total : int; revision : string }
+let right_feature = function
+  | Input -> Some feature_input_send
+  | Resize -> Some feature_terminal_resize
+  | List | Output | Replay -> None
 
 type request =
   | Hello of {
@@ -78,6 +102,8 @@ type request =
   | Documents_read of session * document_read
   | Output_open of { session : session; replay : replay }
   | Cancel of { target : Yojson.Safe.t }
+  | Input_send of { session : session; data : string }
+  | Terminal_resize of { session : session; rows : int; cols : int }
 
 let op_name = function
   | Hello _ -> "hello"
@@ -92,6 +118,8 @@ let op_name = function
   | Documents_read _ -> "documents.read"
   | Output_open _ -> "output.open"
   | Cancel _ -> "cancel"
+  | Input_send _ -> "input.send"
+  | Terminal_resize _ -> "terminal.resize"
 
 type code =
   | Bad_request
@@ -111,6 +139,7 @@ type code =
   | Unavailable
   | Shutting_down
   | Timeout
+  | Busy
 
 let all_codes =
   [
@@ -131,6 +160,7 @@ let all_codes =
     Unavailable;
     Shutting_down;
     Timeout;
+    Busy;
   ]
 
 let code_to_string = function
@@ -151,6 +181,7 @@ let code_to_string = function
   | Unavailable -> "unavailable"
   | Shutting_down -> "shutting_down"
   | Timeout -> "timeout"
+  | Busy -> "busy"
 
 let code_of_string text =
   List.find_opt (fun code -> String.equal (code_to_string code) text) all_codes
@@ -169,6 +200,7 @@ let error code message = { Envelope.code = envelope_code code; message }
 
 exception Invalid of string
 exception Unknown of string
+exception Over_bound of string
 
 let invalid format = Printf.ksprintf (fun text -> raise (Invalid text)) format
 
@@ -418,6 +450,37 @@ let decode_fields (request : Envelope.request) =
         | _ -> invalid "cancel.target must be the req of a stream"
       in
       Cancel { target }
+  | "input.send" -> (
+      let fields = exact ~required:[ "session"; "data" ] "input.send" fields in
+      let session = session_of_json (get "session" fields) in
+      match get "data" fields with
+      | `String encoded -> (
+          match Base64.decode encoded with
+          | Ok data when data <> "" && String.equal (Base64.encode_string data) encoded ->
+              if String.length data > Bounds.input_bytes then
+                raise
+                  (Over_bound
+                     (Printf.sprintf "input.send.data is over %d bytes" Bounds.input_bytes))
+              else Input_send { session; data }
+          | _ -> invalid "input.send.data must be 1 to %d bytes in base64" Bounds.input_bytes)
+      | _ -> invalid "input.send.data must be 1 to %d bytes in base64" Bounds.input_bytes)
+  | "terminal.resize" -> (
+      let fields =
+        exact ~required:[ "session"; "rows"; "cols" ] "terminal.resize" fields
+      in
+      let session = session_of_json (get "session" fields) in
+      let within (low, high) = function
+        | `Int n when n >= low && n <= high -> Some n
+        | _ -> None
+      in
+      match
+        ( within Bounds.terminal_rows (get "rows" fields),
+          within Bounds.terminal_cols (get "cols" fields) )
+      with
+      | Some rows, Some cols -> Terminal_resize { session; rows; cols }
+      | _ ->
+          invalid "terminal.resize: rows and cols must be integers from %d to %d"
+            (fst Bounds.terminal_rows) (snd Bounds.terminal_rows))
   | op -> raise (Unknown op)
 
 let decode_request (request : Envelope.request) =
@@ -426,6 +489,7 @@ let decode_request (request : Envelope.request) =
   | exception Unknown op ->
       Error (error Unknown_op (Printf.sprintf "unknown operation %S" op))
   | exception Invalid text -> Error (error Bad_request text)
+  | exception Over_bound text -> Error (error Limit text)
 
 (* The shared envelope keeps the last of repeated keys, as the other JSONL
    peers expect. This contract refuses them instead, at any depth and
@@ -510,16 +574,28 @@ let exact_created line =
    envelope keys included: [{"op":"ping","op":"output.open"}] names no
    operation. Text that is not UTF-8 is refused whatever [limits] says: with
    [Drop], a name holding a stray byte would be read as another name. *)
-let decode_request_line limits line =
+let gated_ops = [ feature_input_send; feature_terminal_resize ]
+
+let decode_request_line ?(enabled = fun _ -> true) limits line =
   let limits = { limits with Mesh_jsonl_value.invalid_utf8 = Reject } in
   match Envelope.decode_request limits line with
   | Error _ as refused -> refused
+  | Ok request when List.mem request.op gated_ops && not (enabled request.op) ->
+      (* an operation the connection did not turn on is unknown, whatever its
+         fields, as it was before it existed (a repeated key aside) *)
+      if Result.is_error (Mesh_jsonl_value.decode_no_duplicates limits line) then
+        Error (request.req, error Bad_request "a key is given twice")
+      else
+        Error
+          (request.req, error Unknown_op (Printf.sprintf "unknown operation %S" request.op))
   | Ok request -> (
       match Mesh_jsonl_value.decode_no_duplicates limits line with
       | Error _ -> Error (request.req, error Bad_request "a key is given twice")
       | Ok _ -> (
           match decode_request request with
-          | Ok (Output_open _ | Sessions_project _ | Documents_describe _ | Documents_read _ | Upload_begin _ | Upload_part _ | Upload_commit _) when not (exact_created line) ->
+          | Ok (Output_open _ | Sessions_project _ | Documents_describe _ | Documents_read _
+              | Upload_begin _ | Upload_part _ | Upload_commit _ | Input_send _ | Terminal_resize _)
+            when not (exact_created line) ->
               Error
                 ( request.req,
                   error Bad_request
@@ -564,6 +640,10 @@ let request_fields = function
             (match replay with Snapshot -> "snapshot" | No_replay -> "none") );
       ]
   | Cancel { target } -> [ ("target", target) ]
+  | Input_send { session; data } ->
+      [ ("session", session_to_json session); ("data", `String (Base64.encode_string data)) ]
+  | Terminal_resize { session; rows; cols } ->
+      [ ("session", session_to_json session); ("rows", `Int rows); ("cols", `Int cols) ]
 
 let encode_request ?req request =
   Envelope.request ?req (op_name request) (request_fields request)
@@ -592,6 +672,8 @@ type reply =
   | Document_chunk of document_chunk
   | Output_end of end_reason
   | Cancel_ok
+  | Written
+  | Resized
 
 let event_name = function
   | Pair_pending _ -> "pair.pending"
@@ -628,7 +710,7 @@ let reply_fields = function
       @ Option.fold ~none:[]
           ~some:(fun f -> [ ("features", features_to_json f) ])
           features
-  | Pong | Cancel_ok -> []
+  | Pong | Cancel_ok | Written | Resized -> []
   | Paired credential -> [ ("credential", credential_to_json credential) ]
   | Sessions rows -> [ ("sessions", `List (List.map row_to_json rows)) ]
   | Upload_offset n -> [ ("offset", `Int n) ]
@@ -746,6 +828,12 @@ let decode_reply ~op fields =
   | "cancel" ->
       ignore (exact ~required:[] "cancel reply" fields);
       Cancel_ok
+  | "input.send" ->
+      ignore (exact ~required:[] "input.send reply" fields);
+      Written
+  | "terminal.resize" ->
+      ignore (exact ~required:[] "terminal.resize reply" fields);
+      Resized
   | "pair.request" ->
       let fields =
         exact ~required:[ "credential" ] "pair.request reply" fields

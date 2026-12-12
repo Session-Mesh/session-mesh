@@ -53,3 +53,30 @@
  (deps
   lx_streams.qnt
   (glob_files lx_streams_*.itf.json)))
+
+; The traces of lx_input.qnt replayed on the listener, with a host double for
+; the PTY host's writers; skipped where ocaml-quint-connect is not installed.
+; tools/check-local-extension-input.ts checks the model and that the traces
+; are the ones it generates.
+
+(test
+ (name lx_input_itf)
+ (modules lx_input_itf)
+ (build_if %{lib-available:ocaml-quint-connect})
+ (libraries
+  mesh_local_extension_server
+  mesh_local_extension
+  lx_vectors
+  mesh_jsonl_rpc
+  mesh_jsonl
+  ocaml-quint-connect
+  eio
+  eio.unix
+  eio.mock
+  eio_main
+  base64
+  yojson
+  unix)
+ (deps
+  lx_input.qnt
+  (glob_files lx_input_*.itf.json)))

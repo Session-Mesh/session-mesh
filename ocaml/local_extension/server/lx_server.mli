@@ -7,8 +7,9 @@
 
 (** The listener of the local session extension (docs/local-extension.md): a
     Unix socket of mode [0600] where a program of the same user pairs with the
-    operator's approval, lists the incarnations it was granted, and reads
-    their output.
+    operator's approval, lists the incarnations it was granted, reads their
+    output and, with the [input] and [resize] rights, types into them or
+    claims their size.
 
     Three checks stand before a request is served: the socket's mode and its
     directory (only this user can connect), the peer's user id read from the
@@ -29,7 +30,15 @@
     host's bytes are read as they come: live output past a stream's bound
     (1 MiB, 4 MiB for the connection) ends that stream with
     [slow_consumer] and never holds up the host or another stream; the
-    replay waits for room instead and is never cut. *)
+    replay waits for room instead and is never cut.
+
+    An [input.send] or a [terminal.resize] goes through the writer of its
+    connection and incarnation, an acknowledged attachment of the PTY host
+    ([config.write]), one request at a time. Its grant is checked when it
+    arrives and again right before its frame is begun ([host_writer]'s
+    [check]): a revocation acknowledged by the same functions has already
+    ended the requests still waiting, and no frame of them is begun after
+    it; a frame already begun gets the host's answer. *)
 
 type peer = { uid : int; pid : int }
 (** [-1] when unknown. *)
@@ -67,6 +76,30 @@ type upload = {
   append : string -> unit;
   commit : publish:((unit -> unit) -> unit) -> string;
   abort : unit -> unit;
+}
+(** What the PTY host answered to one input or one size claim of a writer. *)
+type host_answer =
+  [ `Done  (** input: the host accepted the bytes; size: applied, this writer owns it *)
+  | `Not_begun  (** [check] refused: no frame was begun *)
+  | `Refused of string
+    (** the host refused the input, with its reason: ["switch_input_fenced"]
+        (another writer holds the input lease), ["input_pending"] (its queue
+        is full), ["stale_incarnation"], or another *)
+  | `Other_owner  (** another client owns the size: nothing applied *)
+  | `Not_applied  (** the host did not take the size (a fence, an ending) *)
+  | `Closed  (** the attachment ended without an answer *)
+  | `Timeout  (** no answer within {!Lx_protocol.Bounds.host_ack_seconds} *) ]
+
+(** One acknowledged writer of one incarnation on the PTY host: an
+    attachment with acknowledged input (docs/local-extension.md, "The PTY
+    host side of a writer"). Its calls are made one at a time. *)
+type host_writer = {
+  input : check:(unit -> bool) -> string -> host_answer;
+      (** [check] runs right before the frame is begun, with no yield in
+          between: [false], nothing is sent ([`Not_begun]) *)
+  resize : check:(unit -> bool) -> rows:int -> cols:int -> host_answer;
+      (** a claim of the size, never a take-over; [check] as for [input] *)
+  close : unit -> unit;  (** idempotent *)
 }
 
 type config = {
@@ -111,6 +144,14 @@ type config = {
   log : string -> unit;
   hello_seconds : float;  (** {!Lx_protocol.Bounds.hello_seconds} *)
   pairing_seconds : float;  (** {!Lx_protocol.Bounds.pairing_seconds} *)
+  write :
+    sw:Eio.Switch.t ->
+    Lx_protocol.session ->
+    (host_writer, [ `Denied | `Unavailable ]) result;
+      (** a writer of this incarnation, its attachment held by [sw];
+          [`Denied] when the host refuses it (not live, ending, its input
+          held by another writer, no writer slot), [`Unavailable] when it
+          does not answer or offers no acknowledged input *)
 }
 
 type t
@@ -186,6 +227,8 @@ val set_grant :
     | `Invalid
     | `Output_without_list
     | `Replay_without_output
+    | `Input_without_list
+    | `Resize_without_list
     | `Limit
     | `Unavailable
     | `Failed of string ] )

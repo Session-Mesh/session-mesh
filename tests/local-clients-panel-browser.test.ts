@@ -6,6 +6,7 @@
 // touch phone (390x800). A program running inside a session asks to pair; the panel names that session, the owner
 // approves it, grants it a session with its history, and the session shows that a local client reads it while the
 // client streams; removing the access or revoking the client ends the stream with `revoked` and the indicator goes.
+// The write rights (typing, resizing) are granted only through their confirmation step and removed one by one.
 // Also: a refused request, a request left to expire (the client gets `pair_expired`, the panel drops it), a logout
 // of every device that forgets the paired client, and a server without the extension, where nothing is shown.
 // Needs a Chromium: MESH_CHROMIUM=<path>; skipped without it (MESH_REQUIRE_BROWSER=1 makes the absence a failure).
@@ -249,6 +250,115 @@ async function fits(page: Page, width: number): Promise<void> {
   assert.ok(overflow <= 1, `no horizontal overflow: ${overflow}`);
 }
 
+/**
+ * The write rights of a grant that reads alpha with its history: off by default, each ticked only through a
+ * confirmation step naming the session, the client and what it may then do; nothing is posted before Save of a
+ * confirmed choice; a cancelled, escaped or session-switched step sends nothing; each right held is shown apart
+ * and removed on its own, the read rights kept.
+ */
+async function writeRights(page: Page, size: {width: number; height: number}, client: Locator, grantRow: Locator,
+  alpha: Session, other: Session, label: string): Promise<void> {
+  const posts: {rights: string[]; session: {name: string}}[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/local-clients/grant')) posts.push(r.postDataJSON());
+  });
+  const box = (right: string) => client.locator(`input[data-right="${right}"]`);
+  const step = client.locator('.local-confirm');
+  const save = client.getByRole('button', {name: 'Save'});
+  const select = client.locator('.local-session-select');
+  const alphaKey = await select.inputValue();
+  const status = page.locator('#local-clients-status');
+  assert.equal(await client.locator('.local-write-rights > legend').textContent(), 'Write access (off unless you confirm)');
+  assert.deepEqual([await box('input').isChecked(), await box('resize').isChecked()], [false, false], 'off by default');
+  assert.equal(await step.isVisible(), false);
+  assert.equal(await grantRow.locator('.local-write-active').count(), 0);
+  const sessionText = new RegExp(`^Session ${alpha.name} \\(started [^)]*\\): `);
+
+  // ticking typing opens its confirmation step, focused on Cancel; the box stays clear and Save waits
+  await box('input').click();
+  await step.waitFor({state: 'visible'});
+  assert.equal(await box('input').isChecked(), false, 'not ticked before the confirmation');
+  assert.equal(await step.locator('.local-confirm-title').textContent(), 'Allow typing into this session?');
+  const typing = await step.locator('.local-confirm-text').textContent() ?? '';
+  assert.match(typing, sessionText);
+  assert.ok(typing.includes(`if you confirm, ${label} can type into this session.`), typing);
+  assert.equal(await step.getAttribute('role'), 'group');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Cancel');
+  assert.equal(await save.isDisabled(), true, 'no save while a confirmation waits');
+  await fits(page, size.width);
+  if (SHOTS) await page.screenshot({path: path.join(SHOTS, `local-clients-confirm-${size.width}.png`)});
+  // Cancel: unticked, nothing sent, focus back on the box
+  await step.getByRole('button', {name: 'Cancel'}).click();
+  await step.waitFor({state: 'hidden'});
+  assert.equal(await box('input').isChecked(), false);
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.right), 'input');
+  // the keyboard: Space opens the step, Escape answers it without closing the dialog
+  await page.keyboard.press('Space');
+  await step.waitFor({state: 'visible'});
+  await page.keyboard.press('Escape');
+  await step.waitFor({state: 'hidden'});
+  assert.equal(await page.locator('#dlg-local-clients').isVisible(), true, 'Escape answered the step only');
+  assert.equal(await box('input').isChecked(), false);
+  // a step left open is dropped with its session: another session gets nothing from it
+  await box('input').click();
+  await step.waitFor({state: 'visible'});
+  await select.selectOption(await select.locator('option', {hasText: new RegExp(`^${other.name} \\(`)}).getAttribute('value') as string);
+  await step.waitFor({state: 'hidden'});
+  assert.equal(await box('input').isChecked(), false);
+  await select.selectOption(alphaKey);
+  assert.deepEqual([await box('replay').isChecked(), await box('input').isChecked()], [true, false]);
+  await page.waitForTimeout(300);
+  assert.deepEqual(posts, [], 'nothing posted before a confirmed save');
+
+  // confirmed: ticked, still nothing posted until Save, which sends input with list and the read rights
+  await box('input').click();
+  await step.getByRole('button', {name: 'Confirm'}).click();
+  await step.waitFor({state: 'hidden'});
+  assert.deepEqual([await box('input').isChecked(), await box('list').isChecked()], [true, true]);
+  assert.deepEqual(posts, []);
+  await save.click();
+  await waitFor('the typing grant', 15_000, () => posts.length === 1);
+  assert.deepEqual(posts[0]!.rights, ['list', 'output', 'replay', 'input']);
+  const typingRow = grantRow.locator('.local-write-active[data-right="input"]');
+  await typingRow.waitFor();
+  assert.equal(await typingRow.locator('.local-write-marker').textContent(), 'Can type into this session');
+  assert.match(await grantRow.locator('.local-read-rights').textContent() ?? '', /: listed, output, history$/);
+
+  // resizing, the same way; the confirmed form keeps typing without asking again
+  await box('resize').click();
+  await step.waitFor({state: 'visible'});
+  assert.equal(await step.locator('.local-confirm-title').textContent(), "Allow resizing this session's terminal?");
+  const resizing = await step.locator('.local-confirm-text').textContent() ?? '';
+  assert.match(resizing, sessionText);
+  assert.ok(resizing.includes(`if you confirm, ${label} can change this session's terminal size.`), resizing);
+  assert.equal(posts.length, 1);
+  await step.getByRole('button', {name: 'Confirm'}).click();
+  await save.click();
+  await waitFor('the resize grant', 15_000, () => posts.length === 2);
+  assert.deepEqual(posts[1]!.rights, ['list', 'output', 'replay', 'input', 'resize']);
+  const resizeRow = grantRow.locator('.local-write-active[data-right="resize"]');
+  await resizeRow.waitFor();
+  assert.equal(await resizeRow.locator('.local-write-marker').textContent(), "Can resize this session's terminal");
+  await fits(page, size.width);
+  if (SHOTS) await page.screenshot({path: path.join(SHOTS, `local-clients-writing-${size.width}.png`)});
+
+  // each write right is removed on its own, the rest of the grant kept, without any confirmation
+  await grantRow.getByRole('button', {name: new RegExp(`^Remove typing: ${label} can no longer type into ${alpha.name} `)}).click();
+  await waitFor('typing removed', 15_000, () => posts.length === 3);
+  assert.deepEqual(posts[2]!.rights, ['list', 'output', 'replay', 'resize']);
+  await typingRow.waitFor({state: 'detached'});
+  await status.filter({hasText: `${label} can no longer type into ${alpha.name}`}).waitFor();
+  assert.equal(await resizeRow.count(), 1);
+  assert.equal(await step.isVisible(), false);
+  await grantRow.getByRole('button', {name: /^Remove resize: /}).click();
+  await waitFor('resize removed', 15_000, () => posts.length === 4);
+  assert.deepEqual(posts[3]!.rights, ['list', 'output', 'replay']);
+  await resizeRow.waitFor({state: 'detached'});
+  assert.match(await grantRow.textContent() ?? '', /listed, output, history/);
+  assert.deepEqual([await box('input').isChecked(), await box('resize').isChecked()], [false, false]);
+  assert.ok(posts.every(p => p.session.name === alpha.name));
+}
+
 /** The flow on one device: pair from inside a session, grant with history, stream, indicator, end the access. */
 async function flow(lab: Lab, size: {width: number; height: number}, ending: 'remove' | 'revoke',
   alpha: Session): Promise<{page: Page; credential: Credential}> {
@@ -326,6 +436,7 @@ async function flow(lab: Lab, size: {width: number; height: number}, ending: 're
   assert.match(await grantRow.textContent() ?? '', /listed, output, history/);
   await fits(page, size.width);
   if (SHOTS) await page.screenshot({path: path.join(SHOTS, `local-clients-granted-${size.width}.png`)});
+  await writeRights(page, size, client, grantRow, alpha, inside.session, `${inside.session.name}-viewer`);
 
   // the client streams alpha with its history; the session shows that one local client reads it
   const reader = await viewer(lab, credential);

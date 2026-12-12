@@ -33,7 +33,7 @@ export type Frame = Record<string, unknown> & {req?: number; event?: string};
 export type Step = {from: 'client' | 'server' | 'host' | 'operator'; frame?: Frame; action?: string};
 export type Vector = {id: string; title: string; generated: string[]; steps: Step[]};
 export type Credential = {client_id: string; secret: string};
-export type Rights = ('list' | 'output' | 'replay')[];
+export type Rights = ('list' | 'output' | 'replay' | 'input' | 'resize')[];
 
 /** What the example needs before its first frame: sessions running, and grants to the driver's client. */
 export type Setup = {sessions: string[]; grants: Map<string, Rights>; restart: boolean};
@@ -66,6 +66,16 @@ export interface Driver {
   overflow(name: string): Promise<void>;
   /** Check that no session received input or a size change. */
   untouched(): Promise<void>;
+  /** Check that `name` received exactly these input lines, in order, and nothing else typed. */
+  received(name: string, lines: string[]): Promise<void>;
+  /** Check that `name`'s terminal size changed. */
+  resized(name: string): Promise<void>;
+  /** Another writer (an account switch) takes the input lease of `name`, until `releaseInput`. */
+  holdInput(name: string): Promise<void>;
+  /** That writer releases it. */
+  releaseInput(name: string): Promise<void>;
+  /** The operator sets the rights of the driver's client on `name` to exactly `rights`. */
+  setRights(name: string, rights: Rights): Promise<void>;
   /** The PTY host stops answering (an output.open then waits for it), until `release`. */
   hold(): Promise<void>;
   /** The PTY host answers again. */
@@ -130,7 +140,7 @@ export class Connection {
   close(): void { this.socket.destroy(); }
 }
 
-const RIGHTS = new Set(['list', 'output', 'replay']);
+const RIGHTS = new Set(['list', 'output', 'replay', 'input', 'resize']);
 
 /** The example's first host step, when it describes the sessions and grants; otherwise the sessions its client frames
  * name when their `created` is generated, without grants. */
@@ -234,21 +244,35 @@ export async function play(vector: Vector, driver: Driver, frameMs = 15_000): Pr
       if (step.from === 'operator') {
         const pairing = /^(approves|refuses) the request showing ([A-Z2-9]{8})$/.exec(step.action ?? '');
         const revoke = /^revoke (\S+) for this client$/.exec(step.action ?? '');
+        const rights = /^sets the rights of (\S+) for this client to (\S+)$/.exec(step.action ?? '');
         if (pairing) {
           const code = codes.get(pairing[2]!);
           assert.ok(code, `${where(at)}: no pending request showed ${pairing[2]}`);
           await driver.decide(code, pairing[1] === 'approves');
         } else if (revoke) await driver.revoke(revoke[1]!);
-        else assert.fail(`${where(at)}: unknown operator step "${step.action}"`);
+        else if (rights) {
+          const set = rights[2]!.split('+');
+          assert.ok(set.every(r => RIGHTS.has(r)), `${where(at)}: rights "${rights[2]}"`);
+          await driver.setRights(rights[1]!, set as Rights);
+        } else assert.fail(`${where(at)}: unknown operator step "${step.action}"`);
         continue;
       }
       if (step.from === 'host') {
-        const exits = /^(\S+) exits$/.exec(step.action ?? '');
+        const action = step.action ?? '';
+        const exits = /^(\S+) exits$/.exec(action);
+        const holds = /^another writer holds (\S+)'s input$/.exec(action);
+        const releases = /^the other writer releases (\S+)'s input$/.exec(action);
+        const received = /^assert: (\S+) received the input lines: (.+)$/.exec(action);
+        const resized = /^assert: (\S+)'s terminal was resized$/.exec(action);
         if (exits) driver.exit(exits[1]!);
         else if (step.action === `${driver.pairingSeconds} s pass without an answer`) wait = (driver.pairingSeconds + 15) * 1000;
         else if (step.action === 'assert: the PTY host received no input and no resize') await driver.untouched();
         else if (step.action === 'the PTY host stops answering') await driver.hold();
         else if (step.action === 'the PTY host answers again') await driver.release();
+        else if (holds) await driver.holdInput(holds[1]!);
+        else if (releases) await driver.releaseInput(releases[1]!);
+        else if (received) await driver.received(received[1]!, received[2]!.split(', '));
+        else if (resized) await driver.resized(resized[1]!);
         else assert.fail(`${where(at)}: unknown host step "${step.action}"`);
         continue;
       }
