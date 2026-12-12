@@ -390,8 +390,10 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(previous => active.conn?.created !== previous &&
       active.inputAck?.state === 'ready' && active.inputAck?.binding &&
       !active.conn?.v2AwaitingCapability && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN, old.created);
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
-      .some((entry: {name: string}) => entry.name === 'ack-old-draft')), true);
+    const obsolete = await page.evaluate(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
+      .find((entry: {name: string}) => entry.name === 'ack-old-draft'));
+    assert.ok(obsolete, 'the forgotten dirty draft is recorded');
+    assert.equal(String(obsolete.created), String(old.created), 'the log identifies the old incarnation');
     await page.evaluate(() => active.send('CURRENT-DRAFT'));
     assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);

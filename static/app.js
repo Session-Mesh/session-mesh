@@ -1480,7 +1480,9 @@ class Pane {
         // gone: forget the record only; the native lease expires by itself. This includes the
         // record of a former actor (its key ends in the actor id) once its socket is closed.
         if (!current && entry.lease?.dirty && gone(name, created)) {
-          this.inputAcks.delete(key); this.inputLeases.delete(key); changed = true;
+          if (logObsoleteInput(name, created)) {
+            this.inputAcks.delete(key); this.inputLeases.delete(key); changed = true;
+          }
         }
         continue;
       }
