@@ -664,7 +664,8 @@ available for launchd agents only; boot-time daemons run `mesh-web` directly as 
 
 **Off by default.** The local session extension lets a program of your user on this machine (a
 test client, another terminal viewer) pair with the mesh once you approve it, then list the
-sessions you grant it and read their output ([contract](local-extension.md)). It is served by
+sessions you grant it and read their output and, only with the rights you grant apart, type into
+them or claim their terminal size ([contract](local-extension.md)). It is served by
 the native `mesh-web`; migrate an older Python standalone install first. To turn it on, set
 `MESH_LOCAL_EXTENSION=1` in the web service's environment and restart it:
 

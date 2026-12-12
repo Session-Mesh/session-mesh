@@ -48,6 +48,7 @@
     "check:ptyhost-lifecycle": "node tools/check-ptyhost-lifecycle-itf.mjs",
     "check:lifecycle-model": "node tools/check-lifecycle-replay-itf.mjs",
     "check:local-extension-streams": "node --experimental-strip-types tools/check-local-extension-streams.ts",
+    "check:local-extension-input": "node --experimental-strip-types tools/check-local-extension-input.ts",
     "lint:js": "eslint eslint.config.mjs static/app.js static/board-src.mjs static/board-fonts.mjs static/sw.js static/mesh-frame-history.js tools",
     "check:bridge-quality": "node tools/test-bridge-quality.mjs",
     "check:demo-runtime": "node demo-runtime/test-boundary-v0.mjs && node demo-runtime/test-boundary-v2.mjs && node demo-runtime/test-admission-record-v1.mjs && node demo-runtime/test-packet-v3.mjs",

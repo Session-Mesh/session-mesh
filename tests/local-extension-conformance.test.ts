@@ -18,7 +18,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {type Credential, Connection, type Driver, type Frame, play, readVectors, type Setup, setupOf, type Vector}
+import {type Credential, Connection, type Driver, type Frame, play, readVectors, type Rights, type Setup, setupOf, type Vector}
   from '../tools/local-extension-conformance.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {removeScratch, REPO, type Scratch, scratchHome} from './mesh-server-lib.ts';
@@ -69,6 +69,7 @@ class Lab implements Driver {
   private incarnations = 0;
   private probes = 0;
   private held = false;
+  private readonly fences = new Map<string, string>();
 
   private readonly where: Scratch;
   private readonly runtime: string;
@@ -184,7 +185,7 @@ class Lab implements Driver {
     try { fs.writeSync(fd, line + '\n'); } finally { fs.closeSync(fd); }
   }
 
-  private async grant(name: string, rights: string[]): Promise<void> {
+  private async grant(name: string, rights: readonly string[]): Promise<void> {
     const session = this.sessions.get(name)!;
     const reply = await this.page('/api/local-clients/grant',
       {client_id: this.credential().client_id, session: {name, created: session.created}, rights});
@@ -301,6 +302,62 @@ class Lab implements Driver {
       assert.equal(log, `${probe}\n`, `${name} received no input and no size change`);
     }
   }
+
+  async setRights(name: string, rights: Rights): Promise<void> { await this.grant(name, rights); }
+
+  /** The incarnation of `name` with its creation receipt, which the host's input lease operations need. */
+  private async bound(name: string): Promise<{created: number; creation_receipt: string}> {
+    const rows = await hostRequest(this.hostSocket, {op: 'list_bound'}) as
+      {name: string; created: number; creation_receipt: string}[];
+    const row = rows.find(r => r.name === name);
+    assert.ok(row, `${name} is not live`);
+    return row;
+  }
+
+  /** An account switch's fence on the session's input: the PTY host then refuses every writer's input. The extension's
+   * writer reports its lease clean right after the host accepted its input; until that report arrives, the host
+   * answers input_pending, and the request is made again. */
+  async holdInput(name: string): Promise<void> {
+    const {created, creation_receipt} = await this.bound(name);
+    const fence_id = randomBytes(16).toString('hex');
+    await waitFor(`${name}'s input fenced`, 10_000, async () => {
+      const reply = await hostRequest(this.hostSocket,
+        {op: 'switch_input_acquire', name, created, creation_receipt, fence_id}) as {ok?: boolean; reason?: string};
+      if (reply.ok === true) return true;
+      assert.equal(reply.reason, 'input_pending', `switch_input_acquire: ${JSON.stringify(reply)}`);
+      return false;
+    });
+    this.fences.set(name, fence_id);
+  }
+
+  async releaseInput(name: string): Promise<void> {
+    const {created, creation_receipt} = await this.bound(name);
+    const fence_id = this.fences.get(name);
+    assert.ok(fence_id, `${name}'s input is not held`);
+    const reply = await hostRequest(this.hostSocket,
+      {op: 'switch_input_release', name, created, creation_receipt, fence_id}) as {ok?: boolean};
+    assert.equal(reply.ok, true, `switch_input_release: ${JSON.stringify(reply)}`);
+    this.fences.delete(name);
+  }
+
+  private typed(name: string): string[] {
+    const session = this.sessions.get(name);
+    assert.ok(session, `no session ${name}`);
+    return fs.readFileSync(session.log, 'utf8').split('\n').filter(line => line.startsWith('input:'));
+  }
+
+  async received(name: string, lines: string[]): Promise<void> {
+    const expected = lines.map(line => `input:${line}`);
+    await waitFor(`${name} read ${lines.join(', ')}`, 10_000, () => this.typed(name).length >= expected.length);
+    // a moment for anything else to arrive, which would fail the check
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.deepEqual(this.typed(name), expected, `${name} received exactly these input lines`);
+  }
+
+  async resized(name: string): Promise<void> {
+    const session = this.sessions.get(name)!;
+    await waitFor(`${name} resized`, 10_000, () => fs.readFileSync(session.log, 'utf8').includes('resized\n'));
+  }
 }
 
 async function run(vector: Vector): Promise<void> {
@@ -317,8 +374,8 @@ async function run(vector: Vector): Promise<void> {
 
 test('every conformance example against mesh-web and the native PTY host', {timeout: 600_000, concurrency: 2}, async t => {
   const vectors = readVectors(VECTORS);
-  assert.equal(vectors.length, 16);
-  assert.equal(new Set(vectors.map(v => v.id)).size, 16);
+  assert.equal(vectors.length, 20);
+  assert.equal(new Set(vectors.map(v => v.id)).size, 20);
   // the pairing example waits out the expiry: it runs while the others are played one after another
   const slow = vectors.filter(v => v.steps.some(s => s.action === `${PAIRING_SECONDS} s pass without an answer`));
   assert.deepEqual(slow.map(v => v.id), ['pairing']);
@@ -355,6 +412,10 @@ test('the setup each example needs', () => {
     'admitted-refused': 'alpha|alpha:list+output|false|true',
     'admitted-replay': 'alpha|alpha:list+output+replay|false|true',
     'admitted-cancel-first': 'alpha|alpha:list+output|false|true',
+    'write-refused': 'alpha|alpha:list+output|false|true',
+    'write-granted': 'alpha|alpha:list+input+resize|false|true',
+    'write-lease-held': 'alpha|alpha:list+input|false|true',
+    'write-revoked': 'alpha|alpha:list+output+input|false|true',
   });
 });
 
@@ -397,7 +458,8 @@ test('the client fails a data frame that comes before output.admitted', {timeout
     credential: () => (vector.steps.find(s => s.frame?.op === 'hello')!.frame!.credential as Credential),
     created: () => undefined,
     print: unused, exit: unused, decide: unused, revoke: unused, overflow: unused, untouched: unused,
-    hold: unused, release: unused,
+    hold: unused, release: unused, received: unused, resized: unused, holdInput: unused, releaseInput: unused,
+    setRights: unused,
   };
   try {
     await assert.rejects(play(vector, scripted, 5_000), /admitted-replay, step 5: a data frame before output\.admitted/);
