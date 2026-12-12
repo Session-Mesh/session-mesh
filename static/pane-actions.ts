@@ -21,6 +21,7 @@ export * from "./mailbox-panel.ts";
 export * from "./config-panel.ts";
 export * from "./backend-account-panel.ts";
 export { createBackendAccountApi } from "./backend-account-api.ts";
+export { mountRemoteRunnerDiscovery } from "./remote-runner-discovery.ts";
 export {createAccountSwitchPicker, switchSource, switchBlocker, switchTargets, sameSwitchSource} from './account-switch-picker.ts';
 export * from "./agent-mail-consent.ts";
 export * from "./local-clients-panel.ts";

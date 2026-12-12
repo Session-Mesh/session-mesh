@@ -20,6 +20,14 @@ injected `MessageChannel` to prove that a received marker renders on desktop and
 separate local Mesh page remains usable after the remote source becomes unavailable. That fixture
 is not a network protocol or a test of a real runner connection.
 
+The Account page has an opt-in registration discovery view. A trusted same-document account host
+must emit `mesh-login-ready` with a current `detail.csrf` string after authentication, and
+`mesh-login-ended` whenever that browser session ends. The latter clears the rendered runner IDs
+and in-flight discovery. The view requests `/discovery` with the session CSRF and shows registrations
+only; it does not infer presence, establish an association or open a remote terminal. The local
+entry emits neither event and makes no discovery request. A host that cannot provide both lifecycle
+events must leave the view inactive.
+
 ## Experimental output-only runner
 
 The bundled `mesh-readonly-runner` command is a manual runner-side producer for one exact PTY

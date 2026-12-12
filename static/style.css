@@ -834,6 +834,10 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 .account-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .account-remote .account-card-mark { border-color: var(--line); color: var(--mute); }
 .account-remote .btn:disabled { opacity: .55; cursor: not-allowed; }
+.account-remote-connected .account-card-mark { border-color: #365543; color: var(--accent); }
+#account-remote-discovery ul { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+#account-remote-discovery li { min-width: 0; overflow-wrap: anywhere; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+#account-remote-discovery li::before { content: '◇'; margin-right: 10px; color: var(--accent); }
 .account-help { font-size: 11px; }
 body.accounting #panes, body.accounting #keys, body.accounting #line, body.accounting #explorer,
 body.accounting #projects, body.accounting #flow, body.accounting #management, body.accounting .bar { display: none !important; }

@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {chromium} from 'playwright-core';
+import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
+import {startMesh} from './mesh-server-lib.ts';
+
+const chrome = process.env.MESH_CHROMIUM ?? '';
+const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
+declare const MeshI18n: {loaded: boolean};
+declare const meshTransportOpen: boolean;
+declare const MeshPaneActions: {mountRemoteRunnerDiscovery: (
+  host: HTMLElement, t: (key: string) => string, request: typeof fetch, timeoutMs: number,
+) => {signedIn: (csrf: string) => void; signedOut: () => void}};
+
+test('remote registration discovery keeps honest states on desktop and phone', {skip}, async () => {
+  const mesh = await startMesh('remote-registration-');
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      let requests = 0;
+      let response: 'ready' | 'denied' | 'invalid' = 'ready';
+      await page.route(mesh.base + '/discovery', async route => {
+        requests++;
+        assert.equal(route.request().method(), 'POST');
+        assert.equal(route.request().headers()['x-id-csrf'], 'test-csrf');
+        if (response === 'denied') await route.fulfill({status: 403});
+        else if (response === 'invalid') await route.fulfill({json: {invalid: true}});
+        else await route.fulfill({json: [{registration_id: 'registration-1', runner_id: 'runner-alpha'}]});
+      });
+      await page.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()));
+      await page.waitForFunction(() => meshTransportOpen && MeshI18n.loaded, undefined,
+        {timeout: READY_TIMEOUT_MS});
+      if (width === 390) await page.locator('#btn-menu').tap();
+      if (width === 390) await page.locator('#btn-account').tap();
+      else await page.locator('#btn-account').click();
+      const card = page.locator('#account-remote-discovery');
+      assert.equal(await card.isHidden(), true);
+      assert.equal(requests, 0, 'local mode must not contact the central discovery route');
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-login-ready',
+        {detail: {csrf: 'test-csrf'}})));
+      await card.getByText('runner-alpha').waitFor({state: 'visible', timeout: 3000}).catch(async error => {
+        throw new Error(`${error}; card=${JSON.stringify(await card.innerText())}; requests=${requests}; hidden=${await card.isHidden()}`);
+      });
+      assert.equal(await page.locator('.account-remote-placeholder:visible').count(), 0);
+      assert.match(await card.innerText(), /Connection status is not available yet/);
+      assert.equal(requests, 1);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      if (process.env.MESH_REMOTE_SCREENSHOT_DIR) {
+        await card.scrollIntoViewIfNeeded();
+        await page.screenshot({path: `${process.env.MESH_REMOTE_SCREENSHOT_DIR}/registered-${width}.png`,
+          fullPage: true, animations: 'disabled'});
+      }
+      response = 'denied';
+      await card.getByRole('button', {name: 'Refresh registrations'}).click();
+      await card.getByText('Your account session has expired. Sign in again.').waitFor();
+      assert.equal(await card.locator('li').count(), 0);
+      response = 'invalid';
+      await card.getByRole('button', {name: 'Refresh registrations'}).click();
+      await card.getByText('Could not load registered runners. Try again.').waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('mesh-login-ended')));
+      assert.equal(await card.isHidden(), true);
+      assert.equal(await card.locator('li').count(), 0);
+      assert.equal(await page.locator('.account-remote-placeholder:visible').count(), 3);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-login-ready',
+        {detail: {csrf: ''}})));
+      assert.equal(await card.isHidden(), true);
+      assert.equal(await page.locator('.account-remote-placeholder:visible').count(), 3);
+      if (width === 1360) {
+        const timeoutState = await page.evaluate(async () => {
+          const host = document.createElement('div'); document.body.append(host);
+          const request = ((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+          })) as typeof fetch;
+          const panel = MeshPaneActions.mountRemoteRunnerDiscovery(host, key => key, request, 20);
+          panel.signedIn('test-csrf');
+          await new Promise(resolve => setTimeout(resolve, 80));
+          const text = host.textContent;
+          panel.signedOut(); host.remove();
+          return text;
+        });
+        assert.match(timeoutState, /account\.runnerUnavailable/);
+        assert.doesNotMatch(timeoutState, /account\.runnerLoading/);
+      }
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await mesh.stop();
+  }
+});

@@ -181,6 +181,7 @@ tests/release-scripts.test.ts
 tests/release-sqlite.test.ts
 tests/release-workflow-scripts.test.ts
 tests/release-workflow.test.ts
+tests/remote-runner-discovery.test.ts
 tests/restore-organisation-race.test.ts
 tests/restore-page-shell.test.ts
 tests/scratch-home-canonical.test.ts
