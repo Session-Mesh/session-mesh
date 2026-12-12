@@ -8,7 +8,8 @@
 // The rule comes from measurements of tests/sessions-state.test.ts. On a busy machine a few probes are
 // slow and the rest are not: on CI the worst probe was 47 to 190 ms; locally, with twice as many busy
 // processes as cores, 4 to 6 probes in 130 to 150 were over 50 ms, the worst 95 to 213 ms, and one probe
-// in ten waited 23 to 32 ms or more. With the listing run on the event loop instead of a worker (the
+// in ten waited 23 to 32 ms or more. A later loaded CI run measured p90 63 and 65 ms in two windows.
+// With the listing run on the event loop instead of a worker (the
 // regression this guards against), the loop is held at every round: 18 to 24 probes in 110 were over
 // 50 ms and one in ten waited 118 to 136 ms or more; a loop held once per window held a probe 450 to 620 ms.
 // A window is stalled when a probe waited STALL_MS or more, or when one probe in ten waited BUSY_P90_MS or
@@ -19,12 +20,12 @@
 //
 // Limits: a probe arrives while a hold is under way and waits less than the hold, so a bound of N ms
 // catches holds from about N + 20 ms. Holds shorter than about 420 ms pass unless one probe in ten is
-// slowed by 60 ms or more; holds from about 420 ms to about 1.5 s pass when only one window sees them.
+// slowed by 80 ms or more; holds from about 420 ms to about 1.5 s pass when only one window sees them.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 
 export const STALL_MS = Number(process.env.MESH_TEST_LOOP_STALL_MS || 400);
-export const BUSY_P90_MS = 60;
+export const BUSY_P90_MS = 80;
 export const FREEZE_MS = 1500;
 
 const PROBE = `

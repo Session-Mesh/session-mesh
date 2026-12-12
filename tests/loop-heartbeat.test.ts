@@ -21,6 +21,7 @@ describe('the stall rule', () => {
   test('a few slow probes of a busy machine are not a stall', () => {
     assert.equal(judge(lags(200, 2, 190), STALL_MS).stalled, null);   // the worst CI window seen
     assert.equal(judge(lags(140, 8, 60, 70, 95, 120, 160, 213), STALL_MS).stalled, null);
+    assert.equal(judge(lags(88, 2, ...lags(12, 65)), STALL_MS).stalled, null); // a loaded CI p90
   });
 
   test('a loop held at every round is a stall, and so is one probe held 400 ms or more', () => {
