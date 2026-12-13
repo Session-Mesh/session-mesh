@@ -30,8 +30,8 @@ test -f "$target/index.html"
 
 # Publish a reviewable copy of the client and its runtime assets beside the showcase. The app
 # preview is deliberately unlinked: the static site does not provide the app's API.
-if [ -f "$root/.github/scripts/site-app-stage.mjs" ]; then
-  node "$root/.github/scripts/site-app-stage.mjs" "$root" "$target" "${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}"
+if [ -f "$root/.github/scripts/site-app-stage.ts" ]; then
+  node --experimental-strip-types "$root/.github/scripts/site-app-stage.ts" "$root" "$target" "${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}"
 fi
 
 # Every published page starts with the head of the home page up to its policy tag (the policy is a

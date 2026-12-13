@@ -54,7 +54,7 @@ on:
       - .github/workflows/site-preview.yml
       - .github/workflows/site-preview-cleanup.yml
       - .github/scripts/site-stage.sh
-      - .github/scripts/site-app-stage.mjs
+      - .github/scripts/site-app-stage.ts
       - .github/scripts/site-csp-check.mjs
       - .github/scripts/site-preview.sh
   schedule:

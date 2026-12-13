@@ -88,7 +88,7 @@ describe('site.yml', () => {
   });
 
   test('triggers: push to main on site/** and its own files, and a manual run without input', () => {
-    assert.match(WORKFLOW, /^on:\n {2}push:\n {4}branches: \[main\]\n {4}paths:\n {6}- site\/\*\*\n {6}- static\/\*\*\n {6}- \.github\/workflows\/site\.yml\n {6}- \.github\/scripts\/site-stage\.sh\n {6}- \.github\/scripts\/site-app-stage\.mjs\n {6}- \.github\/scripts\/site-csp-check\.mjs\n {2}workflow_dispatch:\n\npermissions:/m);
+    assert.match(WORKFLOW, /^on:\n {2}push:\n {4}branches: \[main\]\n {4}paths:\n {6}- site\/\*\*\n {6}- static\/\*\*\n {6}- \.github\/workflows\/site\.yml\n {6}- \.github\/scripts\/site-stage\.sh\n {6}- \.github\/scripts\/site-app-stage\.ts\n {6}- \.github\/scripts\/site-csp-check\.mjs\n {2}workflow_dispatch:\n\npermissions:/m);
   });
 
   test('deployments never overlap and a running one is not cancelled; jobs have a timeout', () => {
@@ -181,6 +181,8 @@ describe('static app artifact', () => {
     assert.match(manifest.source_commit, /^[0-9a-f]{40,64}$/);
     assert.ok(manifest.files.length > 10);
     assert.ok(!manifest.files.some((file) => file.path === 'app/preview/manifest.json'));
+    assert.ok(!manifest.files.some((file) => file.path === 'static/sw.js' || file.path === 'manifest.webmanifest'));
+    assert.ok(!manifest.files.some((file) => /readonly-runner|static\/vendor\/monaco/.test(file.path)));
     for (const file of manifest.files) {
       assert.match(file.sha256, /^[0-9a-f]{64}$/, file.path);
       const bytes = fs.readFileSync(path.join(appStaged, file.path));
@@ -188,6 +190,11 @@ describe('static app artifact', () => {
     }
     const page = fs.readFileSync(path.join(appStaged, 'app', 'preview', 'index.html'), 'utf8');
     assert.match(page, /Content-Security-Policy/);
+    assert.match(page, /worker-src 'none'/);
+    assert.doesNotMatch(page, /rel="manifest"|manifest\.webmanifest/);
+    const appCode = fs.readFileSync(path.join(appStaged, 'static', 'app.js'), 'utf8');
+    assert.doesNotMatch(appCode, /serviceWorker\.register\(/);
+    assert.match(appCode, /Service worker registration is disabled in this static preview/);
     assert.match(fs.readFileSync(path.join(appStaged, 'app', 'preview', 'README.txt'), 'utf8'), /connection is not enabled/);
     assert.doesNotMatch(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), /href=["'][^"']*app\/preview/);
   });
@@ -197,7 +204,7 @@ describe('static app artifact', () => {
     const index = fs.readFileSync(path.join(appStaged, 'app', 'preview', 'index.html'), 'utf8');
     const direct = [...index.matchAll(/(?:src|href)="(\/[^"?#]+)(?:[?#][^"]*)?"/g)].map((match) => match[1]);
     const dynamic = ['/static/projects.js', '/static/work-view.js', '/static/flow-view.js', '/static/board.html',
-      '/static/sw.js', '/manifest.webmanifest', '/favicon.svg'];
+      '/favicon.svg'];
     const routes = [...new Set(['/app/preview/index.html', '/app/preview/manifest.json', ...direct, ...dynamic,
       ...manifest.files.map((file) => `/${file.path}`)])];
     const server = createServer((request, response) => {

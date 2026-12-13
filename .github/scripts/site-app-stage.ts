@@ -8,15 +8,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const [rootArg, targetArg, sourceCommit] = process.argv.slice(2);
+const [rootArg, targetArg, sourceCommit]: string[] = process.argv.slice(2);
 if (!rootArg || !targetArg || !sourceCommit || !/^[0-9a-f]{40,64}$/.test(sourceCommit)) {
-  console.error('usage: site-app-stage.mjs <checkout> <site-stage> <source-commit>');
+  console.error('usage: site-app-stage.ts <checkout> <site-stage> <source-commit>');
   process.exit(2);
 }
 const root = path.resolve(rootArg);
 const target = path.resolve(targetArg);
 
-const FILES = [
+const FILES: string[] = [
   'static/app.js', 'static/board.html', 'static/board-local.css', 'static/claude-config-notice.js',
   'static/backend-account-panel.css',
   'static/config-fallback.js', 'static/demo-catalog.js', 'static/demo-view.css',
@@ -25,27 +25,36 @@ const FILES = [
   'static/local-entry.js', 'static/mesh-frame-history.js',
   'static/pane-actions.js', 'static/project-catalog.js', 'static/projects.js',
   'static/session-activity.js', 'static/sessions-progress.js', 'static/shortcuts.js',
-  'static/style.css', 'static/sw.js', 'static/terminal-links.js', 'static/themes.css',
+  'static/style.css', 'static/terminal-links.js', 'static/themes.css',
   'static/themes.js', 'static/update-notice.js', 'static/work-view.js', 'static/workspace-spec.js',
+  'static/vendor/addon-fit.min.js', 'static/vendor/xterm.css', 'static/vendor/xterm.min.js',
+  'static/vendor/fonts/Excalifont-Regular.woff2', 'static/vendor/fonts/NotoSansSymbols2-Regular.ttf',
+  'static/vendor/board-7159781822abec77.js', 'static/vendor/board-7159781822abec77.js.LEGAL.txt',
+  'static/vendor/board-X5F2MJBX.css',
+  'static/vendor/excalidraw-assets/Assistant-Bold.woff2',
+  'static/vendor/excalidraw-assets/Assistant-Medium.woff2',
+  'static/vendor/excalidraw-assets/Assistant-Regular.woff2',
+  'static/vendor/excalidraw-assets/Assistant-SemiBold.woff2',
 ];
-const TREES = ['static/icons', 'static/i18n', 'static/vendor'];
-const RUNTIME_EXTENSIONS = new Set(['.css', '.js', '.json', '.png', '.svg', '.ttf', '.txt', '.woff2']);
-// Matches Static_policy.index_csp; the static host supplies no response headers.
-const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const TREES: string[] = ['static/icons', 'static/i18n', 'static/vendor/excalidraw-assets/locales'];
+// Matches Static_policy.index_csp except worker-src is closed on this static artifact. The app bundle
+// also has its root-scoped service worker registration removed below.
+const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const publishRoot = path.join(target, 'app', 'preview');
-const copied = new Set();
+const copied = new Set<string>();
 
-function addFile(relative, outputRelative = relative) {
+function addFile(relative: string, outputRelative = relative, transform?: (bytes: Buffer) => Buffer): void {
   const source = path.join(root, relative);
   const info = fs.lstatSync(source);
   if (!info.isFile()) throw new Error(`site-app-stage: ${relative} is not a regular file`);
   const destination = path.join(target, outputRelative);
   fs.mkdirSync(path.dirname(destination), {recursive: true});
-  fs.copyFileSync(source, destination);
+  const bytes = fs.readFileSync(source);
+  fs.writeFileSync(destination, transform ? transform(bytes) : bytes);
   copied.add(outputRelative);
 }
 
-function addTree(relative) {
+function addTree(relative: string): void {
   const base = path.join(root, relative);
   for (const entry of fs.readdirSync(base, {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name))) {
     const child = path.join(relative, entry.name);
@@ -53,7 +62,7 @@ function addTree(relative) {
     const info = fs.lstatSync(full);
     if (info.isSymbolicLink()) throw new Error(`site-app-stage: ${child} is a symbolic link`);
     if (info.isDirectory()) addTree(child);
-    else if (info.isFile() && RUNTIME_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) addFile(child);
+    else if (info.isFile() && ['.js', '.json', '.png'].includes(path.extname(entry.name).toLowerCase())) addFile(child);
   }
 }
 
@@ -61,7 +70,10 @@ function addTree(relative) {
 // the static host add the reviewed index policy used by the local server, before any other content.
 const sourceIndexPath = path.join(root, 'static/index.html');
 const sourceIndex = fs.readFileSync(sourceIndexPath);
-const sourceText = sourceIndex.toString('utf8');
+const manifestLink = '<link rel="manifest" href="/manifest.webmanifest">';
+let sourceText = sourceIndex.toString('utf8');
+if (sourceText.split(manifestLink).length !== 2) throw new Error('site-app-stage: expected one app manifest link');
+sourceText = sourceText.replace(manifestLink, '<!-- PWA manifest omitted on the static preview. -->');
 const charset = /<meta charset="utf-8">\s*/i.exec(sourceText);
 if (!charset) throw new Error('site-app-stage: static/index.html has no UTF-8 charset meta');
 const policyTag = Buffer.from(`<meta http-equiv="Content-Security-Policy" content="${APP_INDEX_CSP}">`, 'utf8');
@@ -76,8 +88,19 @@ fs.mkdirSync(publishRoot, {recursive: true});
 fs.writeFileSync(appIndex, renderedIndex);
 copied.add(path.relative(target, appIndex));
 
-for (const relative of FILES) addFile(relative);
-addFile('static/manifest.webmanifest', 'manifest.webmanifest');
+for (const relative of FILES) {
+  if (relative === 'static/app.js') {
+    addFile(relative, relative, (bytes) => {
+      const source = bytes.toString('utf8');
+      const registration = 'if (capabilities.push && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});';
+      if (source.split(registration).length !== 2) throw new Error('site-app-stage: app service worker registration changed');
+      return Buffer.from(source.replace(registration, '// Service worker registration is disabled in this static preview.'), 'utf8');
+    });
+  } else {
+    addFile(relative);
+  }
+}
+addFile('static/vendor/THIRD_PARTY.md', 'app/preview/THIRD_PARTY.txt');
 for (const relative of TREES) addTree(relative);
 // The app's root icon is the existing site icon. Reuse it byte-for-byte so the SVG publication gate
 // continues to accept only artwork already reviewed with the site.
