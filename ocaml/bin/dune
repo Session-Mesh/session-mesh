@@ -15,11 +15,15 @@
  (section bin)
  (files (mesh_read_main.exe as mesh-read)))
 
-(executable
- (name mesh_history_main)
- (public_name mesh-history)
- (modules mesh_history_main)
- (libraries mesh_history mesh_flow conversation_protocol mesh_board_store yojson unix))
+(rule
+ (target mesh_history_main.exe)
+ (deps ../work_read/bin/work_read_main.exe)
+ ; Dune can expose the dependency as a sandbox symlink: link its native image.
+ (action (run ln -fL %{deps} %{target})))
+
+(install
+ (section bin)
+ (files (mesh_history_main.exe as mesh-history)))
 
 (executable
  (name mesh_ptyhost_main)
@@ -35,7 +39,7 @@
 
 (alias
  (name runtest)
- (deps mesh_logout_all_main.exe mesh_read_main.exe mesh_rename_main.exe mesh_attach_main.exe))
+ (deps mesh_logout_all_main.exe mesh_read_main.exe mesh_rename_main.exe mesh_attach_main.exe mesh_history_main.exe))
 
 (install
  (section bin)

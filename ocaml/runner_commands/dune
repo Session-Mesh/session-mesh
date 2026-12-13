@@ -1,0 +1,4 @@
+(library
+ (name mesh_runner_commands)
+ (modules history_native)
+ (libraries mesh_history mesh_flow conversation_protocol mesh_board_store yojson unix))

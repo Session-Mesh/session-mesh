@@ -5,7 +5,7 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type mode = Read | Write | Mcp | Logout | Transcripts | Rename | Attach
+type mode = Read | Write | Mcp | Logout | Transcripts | Rename | Attach | History
 
 let mode_of_name = function
   | "work-read" | "work_read_main.exe" | "work-read-linux-x86_64" | "work-read-linux-aarch64"
@@ -22,6 +22,8 @@ let mode_of_name = function
   | "mesh-rename-linux-aarch64" | "mesh-rename-macos-arm64" -> Some Rename
   | "mesh-attach" | "mesh_attach_main.exe" | "mesh-attach-linux-x86_64"
   | "mesh-attach-linux-aarch64" | "mesh-attach-macos-arm64" -> Some Attach
+  | "mesh-history" | "mesh_history_main.exe" | "mesh-history-linux-x86_64"
+  | "mesh-history-linux-aarch64" | "mesh-history-macos-arm64" -> Some History
   | _ -> None
 
 let run_transcripts () =
@@ -93,6 +95,7 @@ let main name args =
         | "mesh-read" :: rest -> Some (Transcripts, rest)
         | "mesh-rename" :: rest -> Some (Rename, rest)
         | "mesh-attach" :: rest -> Some (Attach, rest)
+        | "mesh-history" :: rest -> Some (History, rest)
         | _ -> None)
   in
   match selected with
@@ -103,8 +106,11 @@ let main name args =
   | Some (Transcripts, _) -> run_transcripts ()
   | Some (Rename, args) -> Mesh_session_cli.Rename_native.run args
   | Some (Attach, args) -> Mesh_session_cli.Attach_native.run args
+  | Some (History, args) ->
+      Mesh_runner_commands.History_native.run args;
+      0
   | None ->
-      prerr_endline "usage: renamed work helper requires work-read, work-write, work-mcp, mesh-logout-all, mesh-read, mesh-rename or mesh-attach as its first argument";
+      prerr_endline "usage: renamed work helper requires work-read, work-write, work-mcp, mesh-logout-all, mesh-read, mesh-rename, mesh-attach or mesh-history as its first argument";
       2
 
 let () = exit (main (Filename.basename Sys.argv.(0)) (List.tl (Array.to_list Sys.argv)))
