@@ -31,8 +31,9 @@ function fixture(fetchReply?: (url: string, init: RequestInit) => Promise<Respon
     now: () => 1_000,
   };
   const pending = () => JSON.parse(values.get(KEY) ?? 'null') as { state: string; verifier: string } | null;
-  const callback = (params: string, uri = config.redirectUri) => { href = `${uri}?${params}`; };
-  return { browser, values, calls, history, pending, callback, get assigned() { return assigned; } };
+  const callback = (params: string, uri = config.redirectUri) => { href = `${uri}#${params}`; };
+  const setHref = (url: string) => { href = url; };
+  return { browser, values, calls, history, pending, callback, setHref, get assigned() { return assigned; } };
 }
 
 async function startedFixture() {
@@ -60,6 +61,7 @@ describe('public account sign-in stays gated', () => {
     assert.equal(authorize.searchParams.get('client_id'), config.clientId);
     assert.equal(authorize.searchParams.get('redirect_uri'), config.redirectUri);
     assert.equal(authorize.searchParams.get('response_type'), 'code');
+    assert.equal(authorize.searchParams.get('response_mode'), 'fragment');
     assert.equal(authorize.searchParams.get('state'), pending?.state);
     assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
     const digest = new Uint8Array(await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(pending?.verifier ?? '')));
@@ -78,6 +80,7 @@ describe('callback and token exchange', () => {
     assert.deepEqual(token, { accessToken: 'memory-only-token', tokenType: 'Bearer', expiresAt: 301_000 });
     assert.equal(f.history[0], '/auth/callback');
     assert.equal(f.pending(), null);
+    assert.equal(f.values.size, 0, 'neither the code nor the token is persisted');
     assert.equal(f.calls.length, 1);
     const request = f.calls[0]!;
     assert.equal(request.url, `${config.issuer}/app-auth/token`);
@@ -114,7 +117,7 @@ describe('callback and token exchange', () => {
     const state = f.pending()!.state;
     f.callback(`code=abc&state=${state}&iss=${encodeURIComponent(config.issuer)}`,
       'https://attacker@public.example/auth/callback');
-    await assert.rejects(completePublicAccountSignIn(config, f.browser), /redirect_uri_mismatch/);
+    await assert.rejects(completePublicAccountSignIn(config, f.browser), /redirect_credentials/);
     assert.equal(f.history[0], '/auth/callback', 'OAuth response values are removed from the address bar');
     assert.equal(f.calls.length, 0);
   });
@@ -151,19 +154,51 @@ describe('callback and token exchange', () => {
     }
   });
 
-  test('preserves registered callback query bytes and rejects unregistered query parameters', async () => {
-    const queryConfig: PublicAuthConfig = { ...config, redirectUri: 'https://public.example/auth/callback?next=%2Fwelcome' };
-    const f = fixture();
-    await beginPublicAccountSignIn(queryConfig, f.browser);
-    const state = f.pending()!.state;
-    f.callback(`code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}&next=%2Fwelcome`, queryConfig.redirectUri.split('?')[0]);
-    await completePublicAccountSignIn(queryConfig, f.browser);
-    assert.equal(f.history[0], '/auth/callback?next=%2Fwelcome');
+  test('query responses, mixed responses and malformed fragments never exchange a code', async t => {
+    for (const [label, makeUrl, clean] of [
+      ['query only', (state: string) => `${config.redirectUri}?code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}`,
+        '/auth/callback'],
+      ['mixed', (state: string) => `${config.redirectUri}?code=leaked#code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}`,
+        '/auth/callback'],
+      ['bare query marker', (state: string) => `${config.redirectUri}?#code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}`,
+        '/auth/callback'],
+      ['malformed percent escape', (state: string) => `${config.redirectUri}#code=%GG&state=${state}&iss=${encodeURIComponent(config.issuer)}`,
+        '/auth/callback'],
+      ['malformed UTF-8 escape', (state: string) => `${config.redirectUri}#code=%FF&state=${state}&iss=${encodeURIComponent(config.issuer)}`,
+        '/auth/callback'],
+      ['trailing separator', (state: string) => `${config.redirectUri}#code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}&`,
+        '/auth/callback'],
+      ['empty field', (state: string) => `${config.redirectUri}#code=x&&state=${state}&iss=${encodeURIComponent(config.issuer)}`,
+        '/auth/callback'],
+      ['unexpected field', (state: string) => `${config.redirectUri}#code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}&extra=1`,
+        '/auth/callback'],
+      ['incomplete fragment', (state: string) => `${config.redirectUri}#state=${state}&iss=${encodeURIComponent(config.issuer)}`,
+        '/auth/callback'],
+    ] as const) {
+      await t.test(label, async () => {
+        const f = await startedFixture();
+        f.setHref(makeUrl(f.pending()!.state));
+        await assert.rejects(completePublicAccountSignIn(config, f.browser));
+        assert.deepEqual(f.history, [clean], 'the address bar is cleaned before any request');
+        assert.equal(f.pending(), null);
+        assert.equal(f.calls.length, 0);
+      });
+    }
+  });
 
+  test('rejects callback URIs with query or fragment and refuses an unexpected callback query', async () => {
+    for (const suffix of ['?next=%2Fwelcome', '?', '#section']) {
+      const f = fixture();
+      await assert.rejects(beginPublicAccountSignIn({...config, redirectUri: config.redirectUri + suffix}, f.browser),
+        /invalid_redirect_uri/);
+      assert.equal(f.assigned, '');
+      assert.equal(f.values.size, 0);
+    }
     const extra = await startedFixture();
     const extraState = extra.pending()!.state;
-    extra.callback(`code=x&state=${extraState}&iss=${encodeURIComponent(config.issuer)}&unexpected=1`);
+    extra.callback(`code=x&state=${extraState}&iss=${encodeURIComponent(config.issuer)}`, `${config.redirectUri}?unexpected=1`);
     await assert.rejects(completePublicAccountSignIn(config, extra.browser), /redirect_uri_mismatch/);
+    assert.deepEqual(extra.history, ['/auth/callback']);
     assert.equal(extra.calls.length, 0);
   });
 

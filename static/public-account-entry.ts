@@ -69,8 +69,11 @@ function signedIn(access: PublicAccessToken) {
   expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
 }
 
-const callback = new URL(location.href).searchParams;
-const isCallback = ['code', 'state', 'iss', 'error'].some(key => callback.has(key));
+const callbackUrl = new URL(location.href);
+const callbackFragment = new URLSearchParams(callbackUrl.hash.slice(1));
+const isCallback = Boolean(callbackUrl.hash &&
+  `${callbackUrl.origin}${callbackUrl.pathname}` === config?.redirectUri) ||
+  ['code', 'state', 'iss', 'error'].some(key => callbackUrl.searchParams.has(key) || callbackFragment.has(key));
 const hosted = document.querySelector('meta[name="mesh-account-host-module"]');
 
 // Invoke callback completion immediately: it clears response values and consumes

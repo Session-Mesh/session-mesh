@@ -9,7 +9,6 @@
 export const PUBLIC_ACCOUNT_AUTH_ENABLED = false;
 
 const PENDING_KEY = 'mesh.public-account-auth.pending.v1';
-const RESPONSE_PARAMETERS = new Set(['code', 'state', 'iss', 'error', 'error_description', 'error_uri']);
 const TOKEN_TYPE = 'Bearer';
 const MAX_TOKEN_LIFETIME_SECONDS = 86_400;
 
@@ -19,7 +18,7 @@ export type PublicAuthConfig = Readonly<{
   /** Exact HTTPS issuer origin, with no path, query, fragment, credentials, or trailing slash. */
   issuer: string;
   clientId: string;
-  /** Exact registered HTTPS callback URI. OAuth redirect URIs cannot contain a fragment. */
+  /** Exact registered HTTPS callback URI, without query or fragment. */
   redirectUri: string;
 }>;
 
@@ -59,13 +58,7 @@ function checkedConfig(config: PublicAuthConfig): { issuer: string; authorize: U
   const issuer = httpsUrl(config.issuer);
   if (issuer.pathname !== '/' || issuer.search || issuer.hash || config.issuer !== issuer.origin) throw new Error('public_account_invalid_issuer');
   const redirect = httpsUrl(config.redirectUri);
-  if (redirect.hash || config.redirectUri !== redirect.href) throw new Error('public_account_invalid_redirect_uri');
-  const queryKeys = new Set<string>();
-  for (const [key] of redirect.searchParams) {
-    if (queryKeys.has(key) || RESPONSE_PARAMETERS.has(key) || key === 'response_type')
-      throw new Error('public_account_ambiguous_redirect_uri');
-    queryKeys.add(key);
-  }
+  if (config.redirectUri !== `${redirect.origin}${redirect.pathname}`) throw new Error('public_account_invalid_redirect_uri');
   return { issuer: issuer.origin, authorize: new URL('/app-auth/authorize', issuer.origin),
     token: new URL('/app-auth/token', issuer.origin), redirectUri: redirect.href };
 }
@@ -102,36 +95,37 @@ export async function beginPublicAccountSignIn(config: PublicAuthConfig, browser
   checked.authorize.searchParams.set('client_id', config.clientId);
   checked.authorize.searchParams.set('redirect_uri', checked.redirectUri);
   checked.authorize.searchParams.set('response_type', 'code');
+  checked.authorize.searchParams.set('response_mode', 'fragment');
   checked.authorize.searchParams.set('state', state);
   checked.authorize.searchParams.set('code_challenge', challenge);
   checked.authorize.searchParams.set('code_challenge_method', 'S256');
   browser.location.assign(checked.authorize.href);
 }
 
-function uniqueParams(url: URL): Map<string, string> {
+function uniqueParams(params: URLSearchParams): Map<string, string> {
   const values = new Map<string, string>();
-  for (const [key, value] of url.searchParams) {
+  for (const [key, value] of params) {
     if (values.has(key)) throw new Error('public_account_ambiguous_callback');
     values.set(key, value);
   }
   return values;
 }
 
-function uriWithoutResponseParameters(url: URL): string {
-  const query = url.search.slice(1);
-  const kept = query ? query.split('&').filter(part => {
-    const key = new URLSearchParams(part).keys().next().value;
-    return key === undefined || !RESPONSE_PARAMETERS.has(key);
-  }) : [];
-  const credentials = url.username || url.password
-    ? `${url.username}${url.password ? `:${url.password}` : ''}@` : '';
-  return `${url.protocol}//${credentials}${url.host}${url.pathname}${kept.length ? `?${kept.join('&')}` : ''}${url.hash}`;
+function strictFragmentParams(raw: string): Map<string, string> {
+  // URLSearchParams skips empty fields and replaces malformed percent escapes.
+  for (const field of raw.split('&')) {
+    const equals = field.indexOf('=');
+    if (equals < 1 || equals === field.length - 1 || field.includes('#')) throw new Error('public_account_malformed_callback');
+    try {
+      decodeURIComponent(field.slice(0, equals));
+      decodeURIComponent(field.slice(equals + 1));
+    } catch { throw new Error('public_account_malformed_callback'); }
+  }
+  return uniqueParams(new URLSearchParams(raw));
 }
 
 function clearResponseUrl(browser: AuthBrowser, url: URL): void {
-  const clean = uriWithoutResponseParameters(url);
-  const cleanUrl = new URL(clean);
-  browser.history.replaceState(null, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+  browser.history.replaceState(null, '', url.pathname);
 }
 
 function consumePending(browser: AuthBrowser): PendingTransaction | null {
@@ -156,14 +150,6 @@ function consumePending(browser: AuthBrowser): PendingTransaction | null {
  */
 export async function completePublicAccountSignIn(config: PublicAuthConfig, browser: AuthBrowser): Promise<PublicAccessToken> {
   const callback = new URL(browser.location.href);
-  let params: Map<string, string>;
-  try {
-    params = uniqueParams(callback);
-  } catch (error) {
-    try { clearResponseUrl(browser, callback); }
-    finally { consumePending(browser); }
-    throw error;
-  }
   // Consume the transaction even if URL replacement fails. Configuration is
   // checked only after callback data has left the address bar.
   let pending: PendingTransaction | null = null;
@@ -171,14 +157,18 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
   finally { pending = consumePending(browser); }
   const checked = checkedConfig(config);
   if (!pending) throw new Error('public_account_no_pending_signin');
+  if (!callback.hash.startsWith('#')) throw new Error('public_account_incomplete_callback');
+  const params = strictFragmentParams(callback.hash.slice(1));
   const code = params.get('code');
   const state = params.get('state');
   const issuer = params.get('iss');
   if (params.has('error') || params.has('error_description') || params.has('error_uri')) throw new Error('public_account_signin_refused');
-  if (!code || !state || !issuer || params.has('response_type')) throw new Error('public_account_incomplete_callback');
+  if (!code || !state || !issuer || params.size !== 3) throw new Error('public_account_incomplete_callback');
 
-  // Remove only protocol response parameters and compare the remaining parsed URI with the registration.
-  if (uriWithoutResponseParameters(callback) !== checked.redirectUri || pending.redirectUri !== checked.redirectUri) throw new Error('public_account_redirect_uri_mismatch');
+  // The fragment never reaches the host; even a bare query marker is refused.
+  if (callback.href.split('#', 1)[0]!.includes('?') ||
+      `${callback.origin}${callback.pathname}` !== checked.redirectUri ||
+      pending.redirectUri !== checked.redirectUri) throw new Error('public_account_redirect_uri_mismatch');
   if (state !== pending.state || pending.clientId !== config.clientId) throw new Error('public_account_state_mismatch');
   if (issuer !== checked.issuer || pending.issuer !== checked.issuer) throw new Error('public_account_issuer_mismatch');
   if (callback.username || callback.password) throw new Error('public_account_redirect_credentials');
