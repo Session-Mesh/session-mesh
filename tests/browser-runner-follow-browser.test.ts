@@ -149,7 +149,7 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
               runnerCandidates: runnerEvents.filter(row => row.message.kind === 'candidate').length};
           } finally { connection?.close(); runner.close(); }
         });
-        assert.deepEqual(result.received, ['opened', 'A', '{"v":2,"t":"history_end"}', 'B']);
+        assert.deepEqual(result.received, ['opened', 'A', '{"t":"history_end"}', 'B']);
         assert.equal(result.writeRefused, true);
         assert.equal(result.browserAnswer, true);
         assert.equal(result.runnerSelection, true);

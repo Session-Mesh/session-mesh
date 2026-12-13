@@ -213,19 +213,21 @@ function parseCandidateLine(value: RTCIceCandidateInit): ParsedCandidateLine {
   const attributes: Record<string, string> = {};
   for (let i = 8; i < parts.length; i += 2) {
     const key = parts[i], data = parts[i + 1];
-    if (!data || !['raddr', 'rport', 'generation', 'ufrag', 'network-cost', 'tcptype'].includes(key ?? '') ||
+    if (!data || !['raddr', 'rport', 'generation', 'ufrag', 'network-id', 'network-cost', 'tcptype'].includes(key ?? '') ||
         Object.hasOwn(attributes, key!)) fail();
     attributes[key!] = data!;
   }
   const relatedAddress = attributes.raddr, relatedPort = attributes.rport === undefined ? undefined : Number(attributes.rport);
   const generation = attributes.generation === undefined ? undefined : Number(attributes.generation);
   const networkCost = attributes['network-cost'] === undefined ? undefined : Number(attributes['network-cost']);
+  const networkId = attributes['network-id'] === undefined ? undefined : Number(attributes['network-id']);
   const tcpType = attributes.tcptype;
   if ((relatedAddress !== undefined && !canonicalIp(relatedAddress, true)) ||
       (relatedPort !== undefined && (!Number.isInteger(relatedPort) || relatedPort < 0 || relatedPort > 65535)) ||
       (generation !== undefined && generation !== 0) ||
       (attributes.ufrag !== undefined && !fragment(attributes.ufrag)) ||
       (networkCost !== undefined && (!Number.isInteger(networkCost) || networkCost < 0 || networkCost > 999)) ||
+      (networkId !== undefined && (!Number.isInteger(networkId) || networkId < 0 || networkId > 65535)) ||
       (tcpType !== undefined && !['active', 'passive', 'so'].includes(tcpType)) ||
       (transport.toLowerCase() === 'tcp' ? tcpType === undefined : tcpType !== undefined)) fail();
   return {foundation, transport, priority, address, port, type,
