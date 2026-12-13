@@ -24,7 +24,7 @@ export class CoordinationError extends Error {
   readonly outcomeUnknown: boolean;
 
   constructor(operation: string, outcomeUnknown: boolean, cause?: unknown) {
-    super(`${operation} failed${outcomeUnknown ? '; the server may have applied the request' : ''}`, { cause });
+    super(`coordination_${operation}_failed${outcomeUnknown ? '_outcome_unknown' : ''}`, { cause });
     this.name = 'CoordinationError';
     this.operation = operation;
     this.outcomeUnknown = outcomeUnknown;
@@ -44,22 +44,22 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
 
 function identifier(value: string, field: string): string {
   if (typeof value !== 'string' || value.length < 1 || value.length > 512) {
-    throw new TypeError(`${field} must be a non-empty string of at most 512 characters`);
+    throw new TypeError(`invalid_${field}`);
   }
   return value;
 }
 
 function sequence(value: number, field: string, min: number): number {
-  if (!Number.isSafeInteger(value) || value < min) throw new TypeError(`${field} must be a safe integer >= ${min}`);
+  if (!Number.isSafeInteger(value) || value < min) throw new TypeError(`invalid_${field}`);
   return value;
 }
 
 async function readJson(response: Response): Promise<unknown> {
   const length = response.headers.get('content-length');
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_RESPONSE_BYTES)) {
-    throw new Error('response body exceeds the allowed size');
+    throw new Error('coordination_response_too_large');
   }
-  if (response.body === null) throw new Error('response body is missing');
+  if (response.body === null) throw new Error('coordination_response_missing');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -70,7 +70,7 @@ async function readJson(response: Response): Promise<unknown> {
       total += value.byteLength;
       if (total > MAX_RESPONSE_BYTES) {
         await reader.cancel();
-        throw new Error('response body exceeds the allowed size');
+        throw new Error('coordination_response_too_large');
       }
       chunks.push(value);
     }
@@ -85,17 +85,17 @@ async function readJson(response: Response): Promise<unknown> {
 
 function encodeBody(body: unknown): string {
   const text = JSON.stringify(body);
-  if (text === undefined) throw new TypeError('request body is not JSON serializable');
-  if (new TextEncoder().encode(text).byteLength > MAX_REQUEST_BYTES) throw new TypeError('request body exceeds the allowed size');
+  if (text === undefined) throw new TypeError('coordination_request_invalid');
+  if (new TextEncoder().encode(text).byteLength > MAX_REQUEST_BYTES) throw new TypeError('coordination_request_too_large');
   return text;
 }
 
 export function createRunnerCoordination(baseUrl: string | URL, bearer: string, fetcher: FetchLike = fetch): RunnerCoordination {
   const base = new URL(baseUrl);
   if (base.protocol !== 'https:' || base.username || base.password || base.search || base.hash) {
-    throw new TypeError('coordination URL must be an HTTPS origin or path without credentials, query, or fragment');
+    throw new TypeError('coordination_url_invalid');
   }
-  if (bearer.length < 1 || bearer.length > 4096 || /[\r\n]/.test(bearer)) throw new TypeError('invalid runner bearer');
+  if (bearer.length < 1 || bearer.length > 4096 || /[\r\n]/.test(bearer)) throw new TypeError('runner_bearer_invalid');
   const root = new URL('/coordination/v1/', base);
 
   async function post<T>(
@@ -137,7 +137,7 @@ export function createRunnerCoordination(baseUrl: string | URL, bearer: string, 
       return post('invite', 'invite', { runner_id: identifier(runnerId, 'runner_id'), registration_id: identifier(registrationId, 'registration_id') }, value => {
         const result = record(value);
         if (!result || !exactKeys(result, ['id']) || !(result.id === null || (typeof result.id === 'string' && result.id.length > 0 && result.id.length <= 512))) {
-          throw new Error('invalid invite response');
+          throw new Error('coordination_invite_response_invalid');
         }
         return result.id;
       }, SELECTION_TIMEOUT_MS, signal);
@@ -145,26 +145,26 @@ export function createRunnerCoordination(baseUrl: string | URL, bearer: string, 
     async accept(id, signal) {
       return post('accept', 'accept', { id: identifier(id, 'id') }, value => {
         const result = record(value);
-        if (!result || result.status !== 'accepted') throw new Error('invalid accept response');
+        if (!result || result.status !== 'accepted') throw new Error('coordination_accept_response_invalid');
         if (exactKeys(result, ['status'])) return null;
         if (!exactKeys(result, ['status', 'browser_sha256']) || typeof result.browser_sha256 !== 'string' ||
-            !SHA256_PIN.test(result.browser_sha256)) throw new Error('invalid accept response');
+            !SHA256_PIN.test(result.browser_sha256)) throw new Error('coordination_accept_response_invalid');
         return result.browser_sha256.toUpperCase();
       }, ACCEPT_TIMEOUT_MS, signal);
     },
     async submit(id, seq, message, signal) {
       return post('submit', 'submit', { id: identifier(id, 'id'), sequence: sequence(seq, 'sequence', 0), message }, value => {
         const result = record(value);
-        if (!result || !exactKeys(result, ['status']) || result.status !== 'accepted') throw new Error('invalid submit response');
+        if (!result || !exactKeys(result, ['status']) || result.status !== 'accepted') throw new Error('coordination_submit_response_invalid');
       }, REQUEST_TIMEOUT_MS, signal);
     },
     async receive(id, after, signal) {
       return post('receive', 'receive', { id: identifier(id, 'id'), after: sequence(after, 'after', -1) }, value => {
-        if (!Array.isArray(value) || value.length > MAX_RECEIVED_MESSAGES) throw new Error('invalid receive response');
+        if (!Array.isArray(value) || value.length > MAX_RECEIVED_MESSAGES) throw new Error('coordination_receive_response_invalid');
         return value.map(item => {
           const result = record(item);
           if (!result || !exactKeys(result, ['sequence', 'message']) || !Number.isSafeInteger(result.sequence) || (result.sequence as number) < 0) {
-            throw new Error('invalid receive response');
+            throw new Error('coordination_receive_response_invalid');
           }
           return { sequence: result.sequence as number, message: result.message };
         });

@@ -137,6 +137,8 @@ const ALLOWED: Allowed[] = [
     reason: 'the explicit hosted Account connector uses same-origin POST for login context and runner discovery'},
   {file: 'static/account-host-connector.js', fn: null, count: 1,
     reason: 'the built hosted Account connector contains the same opt-in fetch boundary'},
+  {file: 'static/runner-coordination-client.ts', fn: null, count: 1,
+    reason: 'native read-only runner only: authenticated HTTPS signaling to the coordination service, never loaded by the UI'},
 ];
 
 function sources(dir: string): string[] {
@@ -249,6 +251,13 @@ describe('transport ratchet', () => {
     for (const entry of ALLOWED)
       assert.equal(counts.get(`${entry.file}|${entry.fn}`) ?? 0, entry.count,
         `${entry.file}${entry.fn ? ` (${entry.fn})` : ''}: the allow-list count is stale (${entry.reason})`);
+  });
+
+  test('the native coordination client is not imported by the browser interface', () => {
+    const importers = sources(STATIC).filter(file => file !== path.join(STATIC, 'runner-coordination-client.ts'))
+      .filter(file => /(?:from\s*|import\s*\()['"`]\.\/runner-coordination-client(?:\.ts)?['"`]/.test(fs.readFileSync(file, 'utf8')))
+      .map(file => path.relative(root, file).split(path.sep).join('/'));
+    assert.deepEqual(importers, []);
   });
 
   // Browser storage in the modules bundled apart (static/*.ts) goes through static/page-persistence.ts, which
