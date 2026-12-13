@@ -5,8 +5,8 @@ import test from 'node:test';
 import {createInventoryEnvelope, parseAllowedSessions, parseLocalInventory, parseSelection} from
   '../backend/readonly-runner/managed-inventory.ts';
 
-const one = {name: 'codex-session', created: 1_800_000_000_000};
-const two = {name: 'claude-session', created: 1_800_000_000_001};
+const one = {name: 'codex-session', created: 1_800_000_000.125};
+const two = {name: 'claude-session', created: 1_800_000_000.875};
 
 test('managed inventory exposes only bounded exact identities', () => {
   assert.deepEqual(parseAllowedSessions([one, two]), [one, two]);
@@ -17,7 +17,7 @@ test('managed inventory exposes only bounded exact identities', () => {
 
 test('managed inventory rejects malformed, duplicate, or overlarge identities', () => {
   assert.throws(() => parseAllowedSessions([{...one, created: 0}]), /managed_config_invalid/);
-  assert.throws(() => parseAllowedSessions([{...one, created: 1.5}]), /managed_config_invalid/);
+  assert.throws(() => parseAllowedSessions([{...one, created: Number.NaN}]), /managed_config_invalid/);
   assert.throws(() => parseAllowedSessions([one, one]), /managed_config_invalid/);
   assert.throws(() => parseLocalInventory([two, null]), /pty_inventory_reply_invalid/);
   assert.throws(() => parseAllowedSessions(Array.from({length: 257}, (_, i) => ({name: `s${i}`, created: i + 1}))),
