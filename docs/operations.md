@@ -257,7 +257,7 @@ trusting](#prebuilt-binaries).
 
 **Offline.** `--assets-dir /absolute/dir` takes the files of a release from a directory instead of
 GitHub: the bundle of your platform (`mesh-linux-x86_64.tar.gz`, `mesh-linux-arm64.tar.gz` or
-`mesh-macos-arm64.tar.gz`), or, for a release without one, the fifteen native programs of your
+`mesh-macos-arm64.tar.gz`), or, for a release without one, `mesh-runner` and `mesh-client` for your
 platform and `session-mesh-<tag>.tar.gz`; and, for an upgrade, `SHA256SUMS` and `install.sh`. An upgrade from a directory needs `--to`, since the latest release can only be asked
 from GitHub.
 
@@ -2584,8 +2584,8 @@ refused, with the floors named: install from a clone there.
 | File | Content |
 |---|---|
 | `install.sh` | the installer of that release, with the release tag and the SHA-256 of every other file written into it |
-| `mesh-<platform>.tar.gz` | the bundle of a platform: the code of the tagged commit, its own Node runtime, and the native programs `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-web`, `mesh-attach`, `mesh-event` and `mesh-rename`; `mesh-macos-arm64.tar.gz` only when its build passed (the release notes say whether it is there) |
-| `<program>-<platform>` | each of the fifteen native programs alone, for `linux-x86_64`, `linux-aarch64` and `macos-arm64` |
+| `mesh-<platform>.tar.gz` | the bundle of a platform: the code of the tagged commit, its own Node runtime, and the two native images `mesh-runner` and `mesh-client`, with legacy command hardlinks for `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-web`, `mesh-attach`, `mesh-event` and `mesh-rename`; the web and PTY launchers remain wrappers; `mesh-macos-arm64.tar.gz` only when its build passed (the release notes say whether it is there) |
+| `<program>-<platform>` | `mesh-runner` and `mesh-client`, for `linux-x86_64`, `linux-aarch64` and `macos-arm64`; the installer creates legacy command hardlinks locally |
 | `session-mesh-<tag>.tar.gz` | the code of the tagged commit (`git archive`), which the native programs run with |
 | `SHA256SUMS` | the SHA-256 of every file above, `install.sh` included |
 
@@ -2700,7 +2700,7 @@ picks the bundle of this machine (`uname -s`, `uname -m`), builds its URL
 downloads it into a staging directory `~/.local/share/session-mesh/releases/.stage-<tag>.*`, checks
 its hash, then (with `gh` logged in) its attestation, against the release workflow and
 `refs/tags/<tag>`. Only then does it extract the archive, check that it holds one bundle
-`mesh-<platform>/` whose fifteen native programs have the hashes recorded in its `bundle.json`, and
+`mesh-<platform>/` whose seventeen native paths have the hashes recorded in its `bundle.json`, and
 rename that directory to `releases/<tag>`.
 
 - Without `gh`, or with `gh` not logged in, the attestation is not checked: the installer says
@@ -2739,10 +2739,12 @@ point to native executables. The PTY wrapper sources the bundle's `env.sh`, whic
 
 **A release without a bundle for this platform.** The installer prefers the bundle. When the release
 has none for this machine but publishes its native programs, it installs those instead: the code
-archive `session-mesh-<tag>.tar.gz` and the fifteen programs `<program>-<platform>`
+archive `session-mesh-<tag>.tar.gz` and the pair `mesh-runner-<platform>` and `mesh-client-<platform>`
 (`linux-x86_64`, `linux-aarch64` or `macos-arm64`), each checked against the stamp (and its
 attestation) before anything is unpacked, then laid out as `releases/<tag>/app` (the code) and
-`releases/<tag>/bin` (the programs). The default pair runs `current/bin/mesh-web` alone;
+`releases/<tag>/bin` (the pair and locally created legacy hardlinks). Historical releases with
+authenticated metadata naming fifteen separate assets retain their legacy installation path; an
+incomplete new-format pair is refused. The default pair runs `current/bin/mesh-web` alone;
 the PTY unit runs
 `current/bin/mesh-ptyhost`.
 The `~/.local/bin` links for `mesh-open` and `mesh-logout-all` point to the executables in

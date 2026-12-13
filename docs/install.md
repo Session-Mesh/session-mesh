@@ -77,16 +77,16 @@ skip that line ([what you are trusting](operations.md#prebuilt-binaries)).
 Each release's `install.sh` carries that release's tag and the SHA-256 of every other file of the
 release except `SHA256SUMS`. It downloads the bundle of your platform for that tag only
 (`mesh-linux-x86_64.tar.gz`, `mesh-linux-arm64.tar.gz` or `mesh-macos-arm64.tar.gz`: the code, its
-  own Node runtime and the fifteen native programs
+own Node runtime and the two native images `mesh-runner` and `mesh-client`, with legacy aliases
 `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`,
 `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-attach`,
 `mesh-event`, `mesh-rename` and `mesh-web`, the OCaml front server), checks it
 against that hash, and extracts it into `~/.local/share/session-mesh/releases/<tag>/`. An archive
 that does not match, or whose native programs do not match its own manifest, stops the install, and
 nothing of the release is kept. The installer then points `~/.local/share/session-mesh/current` at
-that release. A release also publishes the fifteen native programs of each platform (static
+that release. A release also publishes `mesh-runner` and `mesh-client` for each platform (static
 executables on Linux) and the code archive: for a platform without a bundle in the release, the
-installer installs those instead and runs the native `mesh-web` server
+installer verifies that pair, creates the legacy command names as local hardlinks, and runs `mesh-web`
 ([Installing a release](operations.md#installing-a-release)).
 
 It writes systemd user units in `~/.config/systemd/user/`: `session-mesh-pty.service` (the PTY host
