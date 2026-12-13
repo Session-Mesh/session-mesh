@@ -4,14 +4,63 @@
 // The local mesh's entry point: starts the interface (static/app.js) and wires the two
 // sign-out buttons, which only a local mesh has. Kept out of index.html so the page's
 // Content-Security-Policy (server.py, INDEX_CSP) can refuse every inline script.
-const localMesh = MeshUI.startLocalMesh();
-for (const [id, path, ask] of [["btn-logout", "/api/logout", null],
-    ["btn-logout-all", "/api/logout-all", () => MeshI18n.t("logout.allConfirm")]])
-  document.getElementById(id).addEventListener("click", async () => {
-    if (!localMeshEffectsAllowed()) return;
-    if (ask && !confirm(ask())) return;
-    MeshUI.forgetKnownSessions();   // the sessions this browser kept for its next start
-    try { await requestLocal(path, {method: "POST"}); } catch {}
-    if (!localMeshEffectsAllowed()) return;
-    location.href = "/login";
-  });
+const hostModuleMarker = document.querySelector('meta[name="mesh-account-host-module"]');
+// Keep the local bootstrap promise available to the other local page scripts.
+const localMesh = hostModuleMarker ? undefined : MeshUI.startLocalMesh();
+if (!hostModuleMarker) {
+  for (const [id, path, ask] of [["btn-logout", "/api/logout", null],
+      ["btn-logout-all", "/api/logout-all", () => MeshI18n.t("logout.allConfirm")]])
+    document.getElementById(id).addEventListener("click", async () => {
+      if (!localMeshEffectsAllowed()) return;
+      if (ask && !confirm(ask())) return;
+      MeshUI.forgetKnownSessions();   // the sessions this browser kept for its next start
+      try { await requestLocal(path, {method: "POST"}); } catch {}
+      if (!localMeshEffectsAllowed()) return;
+      location.href = "/login";
+    });
+} else {
+  // Local sign-out routes do not end a hosted account session.
+  document.querySelector('[popovertarget="logout-pop"]').hidden = true;
+  document.getElementById("logout-pop").hidden = true;
+  const unavailable = document.getElementById("transport-unavailable");
+  const status = document.getElementById("transport-status");
+  let hostStart;
+  const showUnavailable = () => {
+    status.hidden = true;
+    unavailable.hidden = false;
+  };
+  const moduleUrl = () => {
+    const value = hostModuleMarker.content.trim();
+    if (!value.startsWith("/static/") || value.startsWith("//") || /[?#\\]/.test(value))
+      throw new TypeError("invalid-account-host-module");
+    const url = new URL(value, location.href);
+    if (url.origin !== location.origin || url.pathname !== value)
+      throw new TypeError("invalid-account-host-module");
+    return url.href;
+  };
+  const startHostModule = () => {
+    if (hostStart) return hostStart;
+    let active = true;
+    hostStart = (async () => {
+      try {
+        const module = await import(moduleUrl());
+        if (typeof module.start !== "function") throw new TypeError("account-host-module-start");
+        await module.start({MeshUI, dispatchReady: () => {
+          if (!active) return;
+          status.dataset.state = "connected";
+          status.textContent = document.getElementById("transport-status-connected").textContent;
+          status.hidden = false;
+          unavailable.hidden = true;
+        }});
+        if (active) unavailable.hidden = true;
+      } catch {
+        active = false;
+        hostStart = undefined;
+        showUnavailable();
+      }
+    })();
+    return hostStart;
+  };
+  for (const entry of document.querySelectorAll('#btn-account, [data-mobile-action="btn-account"]'))
+    entry.addEventListener("click", () => { void startHostModule(); });
+}
