@@ -16,6 +16,7 @@ const WRITER = process.env.MESH_WORK_WRITE_CMD || path.join(ROOT, 'ocaml/_build/
 const MCP = process.env.MESH_WORK_MCP_CMD || path.join(ROOT, 'ocaml/_build/default/work_mcp/bin/work_mcp_main.exe');
 const LOGOUT = process.env.MESH_LOGOUT_ALL_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_logout_all_main.exe');
 const TRANSCRIPTS = process.env.MESH_READ_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_read_main.exe');
+const RENAME = process.env.MESH_RENAME_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_rename_main.exe');
 const QUESTION = 'N-0000a0b1';
 const REQUEST = JSON.stringify({ op: 'answer', args: { question: QUESTION, text: 'shared image answer' } });
 const READ_REQUEST = JSON.stringify({ op: 'task', args: { id: 'T-3c4d' } });
@@ -56,12 +57,13 @@ function document(result: ReturnType<typeof invoke>, status = 0): any {
   return JSON.parse(result.stdout);
 }
 
-test('the five runner build targets contain the same native image', () => {
+test('the six runner build targets contain the same native image', () => {
   const digest = (file: string) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   assert.equal(digest(READER), digest(WRITER));
   assert.equal(digest(READER), digest(MCP));
   assert.equal(digest(READER), digest(LOGOUT));
   assert.equal(digest(READER), digest(TRANSCRIPTS));
+  assert.equal(digest(READER), digest(RENAME));
 });
 
 const MCP_INPUT = [
@@ -323,8 +325,41 @@ test('work modes and unknown images never eagerly read a logout token or create 
   assert.equal(invoke(image, [], '', isolated).status, 2);
   mcp(invoke(image, ['work-mcp', 'mesh-logout-all'], MCP_INPUT, { ...isolated, MESH_MCP_TRACE_JOURNAL: '' }));
   transcriptMcp(invoke(image, ['mesh-read', 'mesh-logout-all'], MCP_INPUT, isolated));
+  const renameHelp = invoke(image, ['mesh-rename', '--help'], '', isolated);
+  assert.equal(renameHelp.status, 0, renameHelp.stderr);
+  assert.match(renameHelp.stdout, /usage: mesh-rename/);
   assert.deepEqual(fs.readdirSync(env.MESH_CONF_DIR!), ['token']);
   assert.equal(fs.existsSync(env.MESH_CACHE_DIR!), false);
   assert.equal(fs.existsSync(missing), false);
   assert.equal(fs.existsSync(journal), false);
+}));
+
+for (const name of [...SUFFIXES.map(suffix => 'mesh-rename' + suffix), 'mesh_rename_main.exe']) {
+  test(`shared native image preserves rename alias ${name}`, () => fixture((image, wl, env) => {
+    const alias = path.join(path.dirname(image), name);
+    fs.linkSync(image, alias);
+    const before = events(wl);
+    const help = invoke(alias, ['--help'], '', env);
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /usage: mesh-rename/);
+    assert.equal(help.stderr, '');
+    const wrongSelector = invoke(alias, ['work-read', '--bogus'], '', env);
+    assert.equal(wrongSelector.status, 2, wrongSelector.stderr);
+    assert.match(wrongSelector.stderr, /mesh-rename: error:/);
+    assert.equal(events(wl), before);
+  }));
+}
+
+test('renamed runner selects rename explicitly and preserves config validation before help', () => fixture((image, wl, env) => {
+  const before = events(wl);
+  const selected = invoke(image, ['mesh-rename', '--help'], '', env);
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.match(selected.stdout, /usage: mesh-rename/);
+  for (const key of ['MESH_CONF_DIR', 'MESH_CACHE_DIR']) {
+    const bad = invoke(image, ['mesh-rename', '--help'], '', {...env, [key]: 'relative'});
+    assert.equal(bad.status, 1, bad.stderr);
+    assert.equal(bad.stdout, '');
+    assert.match(bad.stderr, new RegExp(key));
+  }
+  assert.equal(events(wl), before);
 }));

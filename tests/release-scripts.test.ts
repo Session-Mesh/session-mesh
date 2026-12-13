@@ -20,7 +20,7 @@ const REPO = path.resolve(import.meta.dirname, '..');
 
 describe('bundle-native-aliases.sh: shared native image storage', () => {
   const helper = path.join(REPO, 'scripts/bundle-native-aliases.sh');
-  const names = ['work-read', 'work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read'];
+  const names = ['work-read', 'work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read', 'mesh-rename'];
 
   function stage(writer = '#!/bin/sh\nprintf "%s\\n" "${0##*/}"\n') {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-aliases-'));
@@ -30,6 +30,7 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
     fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/work-mcp'));
     fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/mesh-logout-all'));
     fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/mesh-read'));
+    fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/mesh-rename'));
     return root;
   }
 
@@ -37,7 +38,7 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
     return spawnSync('bash', [helper, root], {encoding: 'utf8'});
   }
 
-  test('one stored image survives archive extraction with all five executable names', () => {
+  test('one stored image survives archive extraction with all six executable names', () => {
     const root = stage();
     const extracted = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-aliases-extracted-'));
     const archive = path.join(extracted, 'bundle.tar');
@@ -52,7 +53,7 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
       for (const name of names) {
         const alias = fs.statSync(path.join(extracted, 'bin', name));
         assert.equal(read.dev, alias.dev);
-        assert.equal(read.ino, alias.ino, 'five command names refer to one extracted file');
+        assert.equal(read.ino, alias.ino, 'six command names refer to one extracted file');
         const command = spawnSync(path.join(extracted, 'bin', name), [], {encoding: 'utf8'});
         assert.equal(command.status, 0, command.stderr);
         assert.equal(command.stdout.trim(), name, 'invoked name remains available to dispatch');
@@ -110,7 +111,7 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
     }
   });
 
-  for (const name of ['mesh-logout-all', 'mesh-read']) test(`a missing, non-executable or differing ${name} refuses before replacing any alias`, () => {
+  for (const name of ['mesh-logout-all', 'mesh-read', 'mesh-rename']) test(`a missing, non-executable or differing ${name} refuses before replacing any alias`, () => {
     for (const failure of ['missing', 'non-executable', 'different'] as const) {
       const root = stage();
       try {
@@ -569,9 +570,9 @@ esac`;
       path.join(share, 'doc/libfoo1'), path.join(share, 'common-licenses')]) fs.mkdirSync(sub, {recursive: true});
     fs.writeFileSync(path.join(system, 'libfoo.so.1'), 'library');
     fs.writeFileSync(path.join(share, 'doc/libfoo1/copyright'), 'libfoo licence\n');
-    for (const name of ['work-write', 'middle', 'work-mcp', 'work-read', 'mesh-logout-all', 'mesh-read']) fs.writeFileSync(path.join(bundle, 'bin', name), 'native-image', {mode: 0o755});
+    for (const name of ['work-write', 'middle', 'work-mcp', 'work-read', 'mesh-logout-all', 'mesh-read', 'mesh-rename']) fs.writeFileSync(path.join(bundle, 'bin', name), 'native-image', {mode: 0o755});
     const fake = (name: string, body: string) => fs.writeFileSync(path.join(fakes, name), `#!/bin/bash\n${body}\n`, {mode: 0o755});
-    fake('find', `if [[ $1 == ${shellQuote(path.join(bundle, 'bin'))} && $* == *-perm* ]]; then printf '%s\\n' ${shellQuote(path.join(bundle, 'bin/work-write'))} ${shellQuote(path.join(bundle, 'bin/middle'))} ${shellQuote(path.join(bundle, 'bin/work-mcp'))} ${shellQuote(path.join(bundle, 'bin/work-read'))} ${shellQuote(path.join(bundle, 'bin/mesh-logout-all'))} ${shellQuote(path.join(bundle, 'bin/mesh-read'))};
+    fake('find', `if [[ $1 == ${shellQuote(path.join(bundle, 'bin'))} && $* == *-perm* ]]; then printf '%s\\n' ${shellQuote(path.join(bundle, 'bin/work-write'))} ${shellQuote(path.join(bundle, 'bin/middle'))} ${shellQuote(path.join(bundle, 'bin/work-mcp'))} ${shellQuote(path.join(bundle, 'bin/work-read'))} ${shellQuote(path.join(bundle, 'bin/mesh-logout-all'))} ${shellQuote(path.join(bundle, 'bin/mesh-read'))} ${shellQuote(path.join(bundle, 'bin/mesh-rename'))};
 elif [[ $1 == ${shellQuote(path.join(bundle, 'lib'))} ]]; then printf '%s\\n' ${shellQuote(path.join(bundle, 'lib/libfoo.so.1'))};
 else exec /usr/bin/find "$@"; fi`);
     fake('file', 'echo "$1: ELF 64-bit LSB executable"');
@@ -591,6 +592,8 @@ else exec /usr/bin/find "$@"; fi`);
       'the logout alias receives the same RPATH transformation');
     assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/mesh-read')),
       'the mesh-read alias receives the same RPATH transformation');
+    assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/mesh-rename')),
+      'the mesh-rename alias receives the same RPATH transformation');
     const aliases = path.join(dir, 'aliases');
     fs.mkdirSync(path.join(aliases, 'bin'), {recursive: true});
     fs.copyFileSync(path.join(bundle, 'bin/work-read'), path.join(aliases, 'bin/work-read'));
@@ -598,6 +601,7 @@ else exec /usr/bin/find "$@"; fi`);
     fs.copyFileSync(path.join(bundle, 'bin/work-mcp'), path.join(aliases, 'bin/work-mcp'));
     fs.copyFileSync(path.join(bundle, 'bin/mesh-logout-all'), path.join(aliases, 'bin/mesh-logout-all'));
     fs.copyFileSync(path.join(bundle, 'bin/mesh-read'), path.join(aliases, 'bin/mesh-read'));
+    fs.copyFileSync(path.join(bundle, 'bin/mesh-rename'), path.join(aliases, 'bin/mesh-rename'));
     assert.equal(spawnSync('bash', [path.join(REPO, 'scripts', 'bundle-native-aliases.sh'), aliases]).status, 0);
   });
 });

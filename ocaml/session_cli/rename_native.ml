@@ -7,8 +7,6 @@
 
 (* mesh-rename: rename a mesh session or file it in a folder (see Rename_cli). *)
 
-open Mesh_session_cli
-
 let getenv name =
   match Sys.getenv_opt name with
   (* pathlib expands a present but empty HOME to the root directory. *)
@@ -19,7 +17,7 @@ let die message =
   prerr_endline message;
   exit 1
 
-let () =
+let run args =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   (* meshpaths.py is imported first: a bad directory variable ends the run before anything else. *)
   let conf =
@@ -74,4 +72,4 @@ let () =
           flush stderr);
     }
   in
-  exit (Rename_cli.run env (List.tl (Array.to_list Sys.argv)))
+  Rename_cli.run env args

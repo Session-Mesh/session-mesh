@@ -15,20 +15,21 @@ writer="$1/bin/work-write"
 mcp="$1/bin/work-mcp"
 logout="$1/bin/mesh-logout-all"
 mesh_reader="$1/bin/mesh-read"
-for command in "$reader" "$writer" "$mcp" "$logout" "$mesh_reader"; do
+renamer="$1/bin/mesh-rename"
+for command in "$reader" "$writer" "$mcp" "$logout" "$mesh_reader" "$renamer"; do
   if [ ! -f "$command" ] || [ ! -x "$command" ]; then
     echo "bundle: missing executable $command" >&2
     exit 1
   fi
 done
 # Validate every alias before replacing any of them.
-for command in "$writer" "$mcp" "$logout" "$mesh_reader"; do
+for command in "$writer" "$mcp" "$logout" "$mesh_reader" "$renamer"; do
   if ! cmp -s "$reader" "$command"; then
     echo "bundle: work-read and ${command##*/} final images differ" >&2
     exit 1
   fi
 done
-for command in "$writer" "$mcp" "$logout" "$mesh_reader"; do
+for command in "$writer" "$mcp" "$logout" "$mesh_reader" "$renamer"; do
   if [ ! "$reader" -ef "$command" ]; then
     ln -f "$reader" "$command"
   fi
