@@ -396,7 +396,7 @@ describe('site-csp-check.mjs app artifact gate', () => {
     }
   }
 
-  test('accepts a source-bound manifest and app-specific CSP while preserving the existing SVG gate', () => {
+  test('accepts a revision-labelled artifact manifest and app-specific CSP while preserving the existing SVG gate', () => {
     const run = artifact();
     assert.equal(run.status, 0, run.stderr);
   });
@@ -423,6 +423,8 @@ describe('site-csp-check.mjs app artifact gate', () => {
     }
     const extra = artifact(({target}) => fs.writeFileSync(path.join(target, 'app', 'preview', 'extra.js'), 'extra'));
     assert.match(extra.stderr, /manifest omits app artifact file: app\/preview\/extra\.js/);
+    const outsidePreview = artifact(({target}) => fs.writeFileSync(path.join(target, 'app', 'extra.js'), 'extra'));
+    assert.match(outsidePreview.stderr, /manifest omits app artifact file: app\/extra\.js/);
   });
 
   test('requires a valid manifest for an app path and still refuses changed SVG artwork', () => {
