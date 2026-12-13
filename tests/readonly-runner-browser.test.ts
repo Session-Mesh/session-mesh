@@ -53,6 +53,12 @@ test('managed runner reads its credential from stdin without echoing it on failu
   assert.equal(result.status, 1);
   assert.match(result.stderr, /managed_runner_failed/);
   assert.equal((result.stdout + result.stderr).includes(bearer), false);
+  const diagnosed = spawnSync(process.execPath, [RUNNER_BUNDLE, '--managed'], {
+    input, encoding: 'utf8', env: {...process.env, MESH_RUNNER_DIAGNOSTIC: '1'},
+  });
+  assert.equal(diagnosed.status, 1);
+  assert.match(diagnosed.stderr, /managed_diagnostic phase=certificate code=library_error/);
+  assert.equal((diagnosed.stdout + diagnosed.stderr).includes(bearer), false);
 });
 
 test('bundled runner rejects wrong, missing, and conflicting offer fingerprints before peer setup', async () => {

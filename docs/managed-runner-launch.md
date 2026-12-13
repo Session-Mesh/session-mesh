@@ -28,6 +28,11 @@ allowlist for managed inventory, with at most 256 `(name, created)` pairs; an em
 session visibility. Never use a wildcard or generate this list from every local PTY session without
 operator approval. The runner rechecks an exact selected incarnation before observing it.
 
+For a failed one-shot diagnostic, set `MESH_RUNNER_DIAGNOSTIC=1` on the runner process. It logs
+only a fixed phase and an allowlisted error code (or `library_error`), without the bearer, peer
+address, session name or signaling payload. Leave the setting off in normal operation. A failed
+or uncertain accept or submit still requires operator inspection before another launch.
+
 Install `systemd/session-mesh-managed-runner.service.in` as a user unit after substituting its
 `@NODE@`, `@LAUNCHER@`, `@RUNNER@` and `@PROVIDER@` executable paths. The provider receives only
 the URL, runner ID and registration ID as arguments; it must write exactly one bearer line to fd 3.
