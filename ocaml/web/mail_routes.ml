@@ -301,14 +301,7 @@ let overview b _owner (ctx : Route_handler.context) =
             in
             no_store (`Assoc [ ("sessions", `List (List.map row rows)) ]))
 
-(* {request_id} of /api/agent-mail/consent/{request_id}/decision, decoded *)
-let request_id (ctx : Route_handler.context) =
-  let path = Uri.path (Uri.of_string (Http.Request.resource ctx.request)) in
-  let prefix = "/api/agent-mail/consent/" and suffix = "/decision" in
-  let p = String.length prefix and s = String.length suffix and n = String.length path in
-  if n > p + s then Uri.pct_decode (String.sub path p (n - p - s)) else ""
-
-let decision b _owner (ctx : Route_handler.context) =
+let decision b owner (ctx : Route_handler.context) =
   json_object ctx @@ fun fields ->
   respond
   @@
@@ -317,7 +310,10 @@ let decision b _owner (ctx : Route_handler.context) =
     let decision = field fields "decision" in
     match
       Mail_wake.mutate b.wake (fun () ->
-          Mail.Owner.decide (Mail_wake.mail b.wake) ~request_id:(request_id ctx)
+          Mail.Owner.decide (Mail_wake.mail b.wake) ~request_id:
+            (Route_handler.variable
+               Route_registry.post_api_agent_mail_consent_request_id_decision
+               "request_id" owner)
             ~decision:(text_or_invalid decision) ())
     with
     | Error (Mail.Invalid_request "Invalid authorization decision")

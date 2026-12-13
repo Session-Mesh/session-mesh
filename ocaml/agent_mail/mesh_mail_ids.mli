@@ -18,6 +18,11 @@ module Hex32 : sig
   val to_string : t -> string
   val equal : t -> t -> bool
   val compare : t -> t -> int
+
+  val random : unit -> t
+  (** 16 bytes of [/dev/urandom], in hex: a fresh identifier no caller can
+      guess. Raises [Sys_error] or [End_of_file] when the device is
+      unreadable. *)
 end
 
 (** A mesh session name, [[A-Za-z0-9_-]{1,48}] ([NAME_RE]). *)

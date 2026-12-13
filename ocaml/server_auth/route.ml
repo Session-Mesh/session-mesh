@@ -50,31 +50,46 @@ let dot_segment path =
     (fun s -> String.equal s "." || String.equal s "..")
     (String.split_on_char '/' path)
 
-let matches pattern target =
-  let path = Request_target.path_safe target in
+(* The variables of a [Parts] pattern the path matches, as path_safe slices
+   (an escaped slash or percent stays escaped); [None] when it does not match. *)
+let bind parts path =
   let n = String.length path in
-  let rec go parts i =
+  let rec go parts i acc =
     match parts with
-    | [] -> i = n
-    | Rest_any :: _ -> true
-    | Rest_nonempty :: _ -> i < n
+    | [] -> if i = n then Some (List.rev acc) else None
+    | Rest_any :: _ -> Some (List.rev acc)
+    | Rest_nonempty :: _ -> if i < n then Some (List.rev acc) else None
     | Literal s :: rest ->
         let k = String.length s in
-        i + k <= n && String.equal (String.sub path i k) s && go rest (i + k)
-    | Variable _ :: rest ->
+        if i + k <= n && String.equal (String.sub path i k) s then go rest (i + k) acc
+        else None
+    | Variable name :: rest ->
         let j = ref i in
         while !j < n && variable_char path.[!j] do
           incr j
         done;
-        !j > i
-        && (not (contains_encoded_slash (String.sub path i (!j - i))))
-        && go rest !j
+        let value = String.sub path i (!j - i) in
+        if !j > i && not (contains_encoded_slash value) then
+          go rest !j ((name, value) :: acc)
+        else None
   in
+  go parts 0 []
+
+let matches pattern target =
   match pattern with
   | Static_prefix p ->
+      let path = Request_target.path_safe target in
       (String.equal path p || String.starts_with ~prefix:(p ^ "/") path)
       && not (dot_segment (Request_target.path target))
-  | Parts parts -> go parts 0
+  | Parts parts -> Option.is_some (bind parts (Request_target.path_safe target))
+
+let variable r name target =
+  match r.pattern with
+  | Static_prefix _ -> None
+  | Parts parts ->
+      Option.bind (bind parts (Request_target.path_safe target)) (fun bound ->
+          Option.bind (List.assoc_opt name bound) (fun safe ->
+              Result.to_option (Result.map fst (Request_target.decode safe))))
 
 let accepts r m =
   Http_method.equal r.meth m

@@ -16,6 +16,11 @@ type native = Native : 'proof Route.t * 'proof handler -> native
 
 let id (Native (route, _)) = Route.id route
 
+let variable route name proof =
+  match Route.variable route name (Request_view.target (Auth.view proof)) with
+  | Some value -> value
+  | None -> invalid_arg ("Route_handler.variable: " ^ Route.id route ^ " has no " ^ name)
+
 type t = context -> Ws_http.response_action
 
 let binding (Native (route, handler)) wrap =

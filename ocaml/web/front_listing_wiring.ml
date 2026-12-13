@@ -119,6 +119,21 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
   in
   (* agentmail.release_pruning: nothing to release until the mailbox's owner provides it *)
   let release_pruning = ref ignore in
+  (* _read_extras: an extra read from its store in a system thread; a failure
+     is logged and keeps the last value *)
+  let read_extra ~label ~field read =
+    match Eio_unix.run_in_systhread ~label read with
+    | Ok value -> Some value
+    | Error unreadable ->
+        print_endline ("sessions: " ^ field ^ ": " ^ unreadable);
+        flush stdout;
+        None
+    | exception (Eio.Cancel.Cancelled _ as c) -> raise c
+    | exception e ->
+        print_endline ("sessions: " ^ field ^ ": " ^ Printexc.to_string e);
+        flush stdout;
+        None
+  in
   let listing =
       {
         Listing_producer.hub;
@@ -150,24 +165,14 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
               };
             session_requests = (fun () -> !session_requests ());
             (* _read_extras agentMailConsent: the pending approval requests the page asks the owner about, read from the
-               mailbox in a system thread; a failure is logged and keeps the last value *)
+               mailbox *)
             agent_mail_consent =
               (fun () ->
-                match
-                  Eio_unix.run_in_systhread ~label:"agent-mail-consent" (fun () ->
-                      Mesh_agent_mail.Owner.consent_projection mail)
-                with
-                | Ok p ->
-                    Some (`List (List.map Mesh_agent_mail.Json.consent_request p.requests))
-                | Error _ ->
-                    print_endline "sessions: agentMailConsent: mailbox unreadable";
-                    flush stdout;
-                    None
-                | exception (Eio.Cancel.Cancelled _ as c) -> raise c
-                | exception e ->
-                    print_endline ("sessions: agentMailConsent: " ^ Printexc.to_string e);
-                    flush stdout;
-                    None);
+                read_extra ~label:"agent-mail-consent" ~field:"agentMailConsent" (fun () ->
+                    match Mesh_agent_mail.Owner.consent_projection mail with
+                    | Ok p ->
+                        Ok (`List (List.map Mesh_agent_mail.Json.consent_request p.requests))
+                    | Error _ -> Error "mailbox unreadable"));
             release_pruning = (fun () -> !release_pruning ());
             history_newest =
               (fun ~kind ~cwd ~since ~exclude ->

@@ -35,6 +35,11 @@ type native =
 val id : native -> string
 (** {!Route.id} of the route. *)
 
+val variable : 'a Auth.request Route.t -> string -> 'a Auth.request -> string
+(** {!Route.variable} of the request a handler of the route received, decoded.
+    {pre} [name] is a variable of the route's pattern (the request matched it).
+    {violates} [Invalid_argument]: a programming error, answered 500 by {!run}. *)
+
 type t
 (** A native handler applied to the request's proof. *)
 
