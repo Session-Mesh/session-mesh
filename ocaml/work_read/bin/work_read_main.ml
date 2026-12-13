@@ -5,7 +5,7 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type mode = Read | Write | Mcp | Logout
+type mode = Read | Write | Mcp | Logout | Transcripts
 
 let mode_of_name = function
   | "work-read" | "work_read_main.exe" | "work-read-linux-x86_64" | "work-read-linux-aarch64"
@@ -16,7 +16,18 @@ let mode_of_name = function
   | "work-mcp-macos-arm64" -> Some Mcp
   | "mesh-logout-all" | "mesh_logout_all_main.exe" | "mesh-logout-all-linux-x86_64"
   | "mesh-logout-all-linux-aarch64" | "mesh-logout-all-macos-arm64" -> Some Logout
+  | "mesh-read" | "mesh_read_main.exe" | "mesh-read-linux-x86_64"
+  | "mesh-read-linux-aarch64" | "mesh-read-macos-arm64" -> Some Transcripts
   | _ -> None
+
+let run_transcripts () =
+  match Mesh_read.Config.from_env () with
+  | Error message ->
+      prerr_endline ("mesh-read: " ^ message);
+      78
+  | Ok config ->
+      Mcp_kit_stdio.run_channels (Mesh_read.server config) stdin stdout;
+      0
 
 let run_mcp () =
   Work_mcp.Work_identity.scrub_environment ();
@@ -75,6 +86,7 @@ let main name args =
         | "work-write" :: rest -> Some (Write, rest)
         | "work-mcp" :: rest -> Some (Mcp, rest)
         | "mesh-logout-all" :: rest -> Some (Logout, rest)
+        | "mesh-read" :: rest -> Some (Transcripts, rest)
         | _ -> None)
   in
   match selected with
@@ -82,8 +94,9 @@ let main name args =
   | Some (Write, args) -> Work_write.Ww_cmd.main args
   | Some (Mcp, _) -> run_mcp ()
   | Some (Logout, args) -> run_logout args
+  | Some (Transcripts, _) -> run_transcripts ()
   | None ->
-      prerr_endline "usage: renamed work helper requires work-read, work-write, work-mcp or mesh-logout-all as its first argument";
+      prerr_endline "usage: renamed work helper requires work-read, work-write, work-mcp, mesh-logout-all or mesh-read as its first argument";
       2
 
 let () = exit (main (Filename.basename Sys.argv.(0)) (List.tl (Array.to_list Sys.argv)))

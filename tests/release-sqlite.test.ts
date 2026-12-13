@@ -292,15 +292,16 @@ describe('smoke-history.sh and the bundle check of mesh-history', () => {
   // webReadelf, when given, is what readelf prints for libexec/mesh-web (readelf for mesh-history); webServes
   // makes mesh-web exit 0 where it must refuse to start.
   function bundle(reply: string, readelf: string, readelfExit = 0,
-    {webReadelf = readelf, webServes = false, logoutImage = 'shared'}:
-    {webReadelf?: string; webServes?: boolean; logoutImage?: 'shared' | 'missing' | 'different' | 'copy'} = {}): {status: number | null; output: string} {
+    {webReadelf = readelf, webServes = false, logoutImage = 'shared', meshReadImage = 'shared'}:
+    {webReadelf?: string; webServes?: boolean; logoutImage?: 'shared' | 'missing' | 'different' | 'copy';
+      meshReadImage?: 'shared' | 'missing' | 'non-executable' | 'different' | 'copy'} = {}): {status: number | null; output: string} {
     const dir = fresh('bundle');
     const tree = path.join(dir, 'tree', 'mesh-linux-x86_64');
     tool(tree, 'mesh', '#!/bin/sh\necho DOCTOR-REACHED >&2\nexit 1\n');
     tool(path.join(tree, 'bin'), 'mesh-history', history(reply));
     const reader = path.join(tree, 'bin', 'work-read');
     tool(path.join(tree, 'bin'), 'work-read', '#!/bin/sh\necho UNEXPECTED-ALIAS-INVOCATION >&2\nexit 1\n');
-    for (const name of ['work-write', 'work-mcp', 'mesh-logout-all']) {
+    for (const name of ['work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read']) {
       fs.linkSync(reader, path.join(tree, 'bin', name));
     }
     const logout = path.join(tree, 'bin', 'mesh-logout-all');
@@ -308,6 +309,16 @@ describe('smoke-history.sh and the bundle check of mesh-history', () => {
       fs.unlinkSync(logout);
       if (logoutImage === 'different') tool(path.join(tree, 'bin'), 'mesh-logout-all', '#!/bin/sh\nexit 2\n');
       else if (logoutImage === 'copy') fs.copyFileSync(reader, logout);
+    }
+    const meshRead = path.join(tree, 'bin/mesh-read');
+    if (meshReadImage !== 'shared') {
+      fs.unlinkSync(meshRead);
+      if (meshReadImage === 'different') tool(path.join(tree, 'bin'), 'mesh-read', '#!/bin/sh\nexit 2\n');
+      else if (meshReadImage === 'non-executable') {
+        tool(path.join(tree, 'bin'), 'mesh-read', '#!/bin/sh\nexit 2\n');
+        fs.chmodSync(meshRead, 0o644);
+      }
+      else if (meshReadImage === 'copy') fs.copyFileSync(reader, meshRead);
     }
     // libexec/mesh-web answers scripts/smoke-web.sh as the real one does, behind the repository's
     // wrapper bin/mesh-web, which sources env.sh.
@@ -340,6 +351,20 @@ printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revi
       ['copy', /mesh-logout-all is not a hardlink to work-read/],
     ] as const) {
       const run = bundle(GOOD, '', 0, {logoutImage});
+      assert.equal(run.status, 1, run.output);
+      assert.match(run.output, message);
+      assert.doesNotMatch(run.output, /DOCTOR-REACHED|UNEXPECTED-ALIAS-INVOCATION|mesh-history indexes and searches/);
+    }
+  });
+
+  test('refuses a missing, non-executable, different or separately copied fifth image before probes', () => {
+    for (const [meshReadImage, message] of [
+      ['missing', /mesh-read is missing or not executable/],
+      ['non-executable', /mesh-read is missing or not executable/],
+      ['different', /mesh-read differs from work-read/],
+      ['copy', /mesh-read is not a hardlink to work-read/],
+    ] as const) {
+      const run = bundle(GOOD, '', 0, {meshReadImage});
       assert.equal(run.status, 1, run.output);
       assert.match(run.output, message);
       assert.doesNotMatch(run.output, /DOCTOR-REACHED|UNEXPECTED-ALIAS-INVOCATION|mesh-history indexes and searches/);

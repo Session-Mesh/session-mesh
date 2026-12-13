@@ -78,16 +78,17 @@ Status: 200 on success; 400 for a refused request (the program's `invalid_input`
 
 Packaging: a source install gets `work-read` from `dune install` in the opam switch. A release ships it on every platform: a bundle holds it as `bin/work-read`, the directory `MESH_BIN_DIR` names; a release installed from its native programs gets the asset `work-read-<platform>` as `bin/work-read`, and `install.sh` links `app/bin/work-read` to it. `scripts/release-smoke.sh` runs a request against each built program, and `scripts/smoke-bundle.sh` calls `/api/work/v1` on each extracted bundle.
 
-`work-read`, `work-write`, `work-mcp` and `mesh-logout-all` share one linked native image in a
+`work-read`, `work-write`, `work-mcp`, `mesh-logout-all` and `mesh-read` share one linked native image in a
 bundle, which dispatches by the invoked command name. The bundle hardlinks these names after
 native transformations; source installs and standalone release assets may retain separate copies.
 Each public name, Dune test path and platform-suffixed release asset keeps its own behavior and
-process lifetime. The work commands retain their arguments and exit codes. A directly renamed image
-can select a work mode explicitly: `PATH_TO_IMAGE work-read ...`,
-`PATH_TO_IMAGE work-write --request` or `PATH_TO_IMAGE work-mcp`.
+process lifetime. The work commands retain their arguments and exit codes; `mesh-read` keeps its
+standard two-tool MCP protocol and transcript behavior. A directly renamed image can select a mode
+explicitly: `PATH_TO_IMAGE work-read ...`,
+`PATH_TO_IMAGE work-write --request`, `PATH_TO_IMAGE work-mcp` or `PATH_TO_IMAGE mesh-read`.
 An unknown filename without a mode is refused before any request is read.
-The MCP mode keeps its stdio protocol and ignores command-line arguments; the reader and writer
-keep their strict argument parsing. Only MCP startup clears the session token from its process
+The `work-mcp` mode keeps its stdio protocol and ignores command-line arguments; the reader and writer
+keep their strict argument parsing. Only `work-mcp` startup clears the session token from its process
 environment; the writer still refuses an agent token.
 
 The server still accepts arbitrary absolute paths in `MESH_WORK_READ_CMD` and
