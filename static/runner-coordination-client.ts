@@ -11,8 +11,8 @@ export type RunnerCoordination = {
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-const MAX_RESPONSE_BYTES = 1_048_576;
-const MAX_REQUEST_BYTES = 1_048_576;
+const MAX_RESPONSE_BYTES = 131_072;
+const MAX_REQUEST_BYTES = 16_384;
 const MAX_RECEIVED_MESSAGES = 1_000;
 const SELECTION_TIMEOUT_MS = 30_000;
 const ACCEPT_TIMEOUT_MS = 120_000;
@@ -144,13 +144,13 @@ export function createRunnerCoordination(baseUrl: string | URL, bearer: string, 
     async accept(id, signal) {
       return post('accept', 'accept', { id: identifier(id, 'id') }, value => {
         const result = record(value);
-        if (!result || !exactKeys(result, ['accepted']) || result.accepted !== true) throw new Error('invalid accept response');
+        if (!result || !exactKeys(result, ['status']) || result.status !== 'accepted') throw new Error('invalid accept response');
       }, ACCEPT_TIMEOUT_MS, signal);
     },
     async submit(id, seq, message, signal) {
       return post('submit', 'submit', { id: identifier(id, 'id'), sequence: sequence(seq, 'sequence', 0), message }, value => {
         const result = record(value);
-        if (!result || !exactKeys(result, ['accepted']) || result.accepted !== true) throw new Error('invalid submit response');
+        if (!result || !exactKeys(result, ['status']) || result.status !== 'accepted') throw new Error('invalid submit response');
       }, REQUEST_TIMEOUT_MS, signal);
     },
     async receive(id, after, signal) {

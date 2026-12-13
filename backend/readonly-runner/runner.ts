@@ -6,6 +6,8 @@ import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
 import {closeDataChannelGracefully} from './channel-lifecycle.ts';
 import {dirname, isAbsolute, resolve} from 'node:path';
+import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
+import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
 import {
   HashAlgorithm, RTCCertificate, RTCPeerConnection, SignatureAlgorithm,
   type RTCDataChannel, type RTCIceServer, type RTCSessionDescriptionInit,
@@ -32,6 +34,13 @@ type RunnerConfig = {
   certificatePath: string;
   privateKeyPath: string;
   iceServers?: RTCIceServer[];
+};
+
+type ManagedConfig = RunnerConfig & {
+  url: string;
+  bearer: string;
+  runnerId: string;
+  registrationId: string;
 };
 
 function fail(code: string): never {
@@ -198,9 +207,144 @@ async function loadConfig(configPath: string): Promise<RunnerConfig> {
   };
 }
 
+function managedConfig(value: unknown): ManagedConfig {
+  const row = asObject(value);
+  const allowed = new Set(['version', 'url', 'bearer', 'runnerId', 'registrationId', 'name', 'created',
+    'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers']);
+  if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
+  const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+  if (typeof row.url !== 'string' || typeof row.bearer !== 'string' || row.bearer.length < 1 ||
+      row.bearer.length > 4096 || /[\r\n]/.test(row.bearer) || !id(row.runnerId) || !id(row.registrationId) ||
+      typeof row.name !== 'string' || row.name.length === 0 || Buffer.byteLength(row.name) > 128 ||
+      typeof row.created !== 'number' || !Number.isFinite(row.created) || row.created <= 0 ||
+      typeof row.socketPath !== 'string' || !isAbsolute(row.socketPath) ||
+      typeof row.certificatePath !== 'string' || !isAbsolute(row.certificatePath) ||
+      typeof row.privateKeyPath !== 'string' || !isAbsolute(row.privateKeyPath) ||
+      row.iceServers !== undefined && !Array.isArray(row.iceServers)) fail('managed_config_invalid');
+  let url: URL;
+  try { url = new URL(row.url); } catch { return fail('managed_config_invalid'); }
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      url.pathname !== '/') fail('managed_config_invalid');
+  return {
+    version: 1, url: url.origin, bearer: row.bearer, runnerId: row.runnerId as string,
+    registrationId: row.registrationId as string, name: row.name, created: row.created,
+    socketPath: row.socketPath, localFingerprint: pin(row.localFingerprint),
+    remoteFingerprint: pin(row.remoteFingerprint), certificatePath: row.certificatePath,
+    privateKeyPath: row.privateKeyPath, ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
+  };
+}
+
+// Werift's local offer contains its gathered candidates and uses two harmless
+// SDP spellings outside the bounded signaling profile. The wire description
+// carries only the canonical profile; candidates are submitted separately.
+function managedOfferSdp(sdp: string): {description: string; candidates: string[]} {
+  const candidates: string[] = [];
+  const lines = sdp.split(/\r\n|\n|\r/).filter(Boolean).flatMap(line => {
+    if (line.startsWith('a=candidate:')) { candidates.push(line.slice(2)); return []; }
+    if (line === 'a=end-of-candidates') return [];
+    const origin = /^o=- ([0-9]+) ([0-9]+) IN IP4 0\.0\.0\.0$/.exec(line);
+    if (origin) return [`o=rtc ${origin[1]} ${origin[2]} IN IP4 127.0.0.1`];
+    if (line === 'a=max-message-size:65536') return ['a=max-message-size:262144'];
+    return [line];
+  });
+  return {description: lines.join('\r\n') + '\r\n', candidates};
+}
+
+function managedCandidate(line: string, foundations: Map<string, number>) {
+  const match = /^candidate:([A-Za-z0-9]{1,64}) (.+)$/.exec(line);
+  if (!match) fail('candidate_invalid');
+  let foundation = foundations.get(match[1]!);
+  if (foundation === undefined) {
+    foundation = foundations.size + 1;
+    foundations.set(match[1]!, foundation);
+  }
+  return candidateToSignal({candidate: `candidate:${foundation} ${match[2]}`});
+}
+
+async function runManaged(config: ManagedConfig): Promise<void> {
+  const coordination = createRunnerCoordination(config.url, config.bearer);
+  const [certificatePem, privateKeyPem] = await Promise.all([
+    readFile(config.certificatePath, 'utf8'), readFile(config.privateKeyPath, 'utf8'),
+  ]);
+  const certificate = new RTCCertificate(privateKeyPem, certificatePem, {
+    hash: HashAlgorithm.sha256_4, signature: SignatureAlgorithm.ecdsa_3,
+  });
+  const fingerprints = certificate.getFingerprints().filter(item => item.algorithm.toLowerCase() === 'sha-256');
+  if (fingerprints.length !== 1 || pin(fingerprints[0]!.value) !== config.localFingerprint) fail('local_fingerprint_mismatch');
+  let selection: string | null = null;
+  while (selection === null) {
+    selection = await coordination.invite(config.runnerId, config.registrationId);
+    if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
+  }
+  // Neither accept nor submit is replayed if its response is lost.
+  await coordination.accept(selection);
+  const peer = new RTCPeerConnection({iceServers: config.iceServers ?? [], certificates: [certificate]});
+  const channel = peer.createDataChannel('terminal-output');
+  channel.onmessage = () => channel.close();
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') channel.close();
+  };
+  try {
+    await peer.setLocalDescription(await peer.createOffer());
+    const local = peer.localDescription;
+    if (!local || local.type !== 'offer' || typeof local.sdp !== 'string' ||
+        sdpFingerprint(local.sdp) !== config.localFingerprint) fail('local_fingerprint_mismatch');
+    const wire = managedOfferSdp(local.sdp);
+    if (wire.candidates.length > 32) fail('too_many_candidates');
+    await coordination.submit(selection, 0, sdpToDescription('offer', wire.description));
+    let outgoing = 1;
+    const foundations = new Map<string, number>();
+    for (const candidate of wire.candidates) {
+      await coordination.submit(selection, outgoing++, managedCandidate(candidate, foundations));
+    }
+    await coordination.submit(selection, outgoing, {version: 1, kind: 'end'});
+
+    let after = -1;
+    let answerReceived = false, remoteEnded = false;
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline && !remoteEnded) {
+      const received = await coordination.receive(selection, after);
+      for (const item of received) {
+        if (item.sequence !== after + 1) fail('signal_sequence_invalid');
+        const signal = parseSignalMessage(item.message);
+        if (signal.kind === 'description') {
+          if (answerReceived || signal.role !== 'answer') fail('answer_invalid');
+          const answer = descriptionToSdp(signal);
+          if (!answer.sdp || sdpFingerprint(answer.sdp) !== config.remoteFingerprint) fail('remote_fingerprint_mismatch');
+          await peer.setRemoteDescription(answer);
+          answerReceived = true;
+        } else if (signal.kind === 'candidate') {
+          if (!answerReceived) fail('candidate_before_answer');
+          await peer.addIceCandidate(signalToCandidate(signal));
+        } else {
+          if (!answerReceived || remoteEnded) fail('end_before_answer');
+          await peer.addIceCandidate(null);
+          remoteEnded = true;
+        }
+        after = item.sequence;
+      }
+      if (!received.length) await new Promise(resolveDelay => setTimeout(resolveDelay, 200));
+    }
+    if (!remoteEnded) fail('answer_timeout');
+    await waitDataChannelOpen(channel);
+    await observe(config, channel);
+    await closeDataChannelGracefully(channel);
+  } finally {
+    channel.close();
+    peer.close();
+  }
+}
+
 async function main(): Promise<void> {
   if (process.argv[2] === '--version') {
     process.stdout.write('0.1.0\n');
+    return;
+  }
+  if (process.argv.length === 3 && process.argv[2] === '--managed') {
+    let raw: unknown;
+    try { raw = JSON.parse(await readLine(process.stdin, MAX_CONFIG_BYTES)); }
+    catch { fail('managed_config_invalid'); }
+    await runManaged(managedConfig(raw));
     return;
   }
   if (process.argv.length !== 4 || process.argv[2] !== '--config') fail('usage: mesh-readonly-runner --config FILE');
@@ -267,7 +411,8 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
-  const message = error instanceof Error ? error.message : 'runner_failed';
+  const message = process.argv[2] === '--managed' ? 'managed_runner_failed'
+    : error instanceof Error ? error.message : 'runner_failed';
   process.stderr.write(`mesh-readonly-runner: ${message}\n`);
   process.exitCode = 1;
 });
