@@ -15,6 +15,10 @@ hosted page still has no product `resolveRunnerPairing` provider or
 `requestScoped` runner adapter, and this module is not wired into the Account
 selection flow.
 
+Because the default namespace is shared by the origin, different signed-in
+accounts reuse one certificate and become linkable; account-isolated identities
+need a stable account-specific database namespace before pairing integration.
+
 ## Contract still needed for pairing
 
 A future runner-side contract must let the operator approve a browser
