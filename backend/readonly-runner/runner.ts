@@ -9,6 +9,7 @@ import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
 import {createRemoteCandidateGuard, validatePrivateCandidateCidrs} from '../../static/runner-candidate-policy.ts';
+import {resolveManagedRemoteFingerprint} from '../../static/runner-peer-pin.ts';
 import {
   HashAlgorithm, RTCCertificate, RTCPeerConnection, SignatureAlgorithm,
   type RTCDataChannel, type RTCIceServer, type RTCSessionDescriptionInit,
@@ -37,7 +38,8 @@ type RunnerConfig = {
   iceServers?: RTCIceServer[];
 };
 
-type ManagedConfig = RunnerConfig & {
+type ManagedConfig = Omit<RunnerConfig, 'remoteFingerprint'> & {
+  remoteFingerprint?: string;
   url: string;
   bearer: string;
   runnerId: string;
@@ -130,7 +132,7 @@ async function sendHistoryEnd(channel: RTCDataChannel): Promise<void> {
   channel.send(HISTORY_END_FRAME);
 }
 
-async function observe(config: RunnerConfig, channel: RTCDataChannel): Promise<void> {
+async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPath'>, channel: RTCDataChannel): Promise<void> {
   const socket = await connectedSocket(config.socketPath);
   try {
     const reader = new PtyFrameReader(socket, {controlFrameBytes: MAX_CONTROL_FRAME_BYTES,
@@ -235,7 +237,8 @@ function managedConfig(value: unknown): ManagedConfig {
     version: 1, url: url.origin, bearer: row.bearer, runnerId: row.runnerId as string,
     registrationId: row.registrationId as string, name: row.name, created: row.created,
     socketPath: row.socketPath, localFingerprint: pin(row.localFingerprint),
-    remoteFingerprint: pin(row.remoteFingerprint), certificatePath: row.certificatePath,
+    ...(row.remoteFingerprint === undefined ? {} : {remoteFingerprint: pin(row.remoteFingerprint)}),
+    certificatePath: row.certificatePath,
     privateKeyPath: row.privateKeyPath, allowedPrivateCidrs,
     ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
   };
@@ -284,7 +287,10 @@ async function runManaged(config: ManagedConfig): Promise<void> {
     if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
   }
   // Neither accept nor submit is replayed if its response is lost.
-  await coordination.accept(selection);
+  const acceptedBrowserPin = await coordination.accept(selection);
+  let remoteFingerprint: string;
+  try { remoteFingerprint = resolveManagedRemoteFingerprint(config.remoteFingerprint, acceptedBrowserPin); }
+  catch { fail('remote_fingerprint_unavailable'); }
   const peer = new RTCPeerConnection({iceServers: config.iceServers ?? [], certificates: [certificate]});
   const channel = peer.createDataChannel('terminal-output');
   channel.onmessage = () => channel.close();
@@ -319,7 +325,7 @@ async function runManaged(config: ManagedConfig): Promise<void> {
         if (signal.kind === 'description') {
           if (answerReceived || signal.role !== 'answer') fail('answer_invalid');
           const answer = descriptionToSdp(signal);
-          if (!answer.sdp || sdpFingerprint(answer.sdp) !== config.remoteFingerprint) fail('remote_fingerprint_mismatch');
+          if (!answer.sdp || sdpFingerprint(answer.sdp) !== remoteFingerprint) fail('remote_fingerprint_mismatch');
           await peer.setRemoteDescription(answer);
           answerReceived = true;
         } else if (signal.kind === 'candidate') {

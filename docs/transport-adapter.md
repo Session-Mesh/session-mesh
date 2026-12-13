@@ -60,6 +60,11 @@ reject loopback, private, link-local and multicast ICE destinations. The allowli
 loopback or link-local destinations. Remote signaling is limited to 32 ICE candidates per
 connection.
 
+In product mode, the authenticated `/accept` response supplies the paired browser's SHA-256 pin.
+An optional configured `remoteFingerprint` must match it. Lab mode may continue using a static
+`remoteFingerprint` with the legacy `{ "status": "accepted" }` response. If neither source provides
+a pin, or both pins differ, the runner closes before applying the answer SDP.
+
 Create a config file with these fields:
 
 ```json

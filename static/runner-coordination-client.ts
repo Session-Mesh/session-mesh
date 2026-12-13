@@ -4,7 +4,7 @@ export type CoordinationMessage = { sequence: number; message: unknown };
 
 export type RunnerCoordination = {
   invite(runnerId: string, registrationId: string, signal?: AbortSignal): Promise<string | null>;
-  accept(id: string, signal?: AbortSignal): Promise<void>;
+  accept(id: string, signal?: AbortSignal): Promise<string | null>;
   submit(id: string, sequence: number, message: unknown, signal?: AbortSignal): Promise<void>;
   receive(id: string, after: number, signal?: AbortSignal): Promise<CoordinationMessage[]>;
 };
@@ -17,6 +17,7 @@ const MAX_RECEIVED_MESSAGES = 1_000;
 const SELECTION_TIMEOUT_MS = 30_000;
 const ACCEPT_TIMEOUT_MS = 120_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+const SHA256_PIN = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
 
 export class CoordinationError extends Error {
   readonly operation: string;
@@ -144,7 +145,11 @@ export function createRunnerCoordination(baseUrl: string | URL, bearer: string, 
     async accept(id, signal) {
       return post('accept', 'accept', { id: identifier(id, 'id') }, value => {
         const result = record(value);
-        if (!result || !exactKeys(result, ['status']) || result.status !== 'accepted') throw new Error('invalid accept response');
+        if (!result || result.status !== 'accepted') throw new Error('invalid accept response');
+        if (exactKeys(result, ['status'])) return null;
+        if (!exactKeys(result, ['status', 'browser_sha256']) || typeof result.browser_sha256 !== 'string' ||
+            !SHA256_PIN.test(result.browser_sha256)) throw new Error('invalid accept response');
+        return result.browser_sha256.toUpperCase();
       }, ACCEPT_TIMEOUT_MS, signal);
     },
     async submit(id, seq, message, signal) {

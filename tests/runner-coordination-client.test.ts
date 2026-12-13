@@ -16,7 +16,7 @@ describe('runner coordination client', () => {
     const api = createRunnerCoordination('https://coord.example/prefix', 'opaque-bearer', fetcher);
 
     assert.equal(await api.invite('runner-a', 'registration-a'), 'selection-1');
-    await api.accept('selection-1');
+    assert.equal(await api.accept('selection-1'), null);
     await api.submit('selection-1', 0, { text: 'hello' });
     assert.deepEqual(await api.receive('selection-1', -1), [{ sequence: 0, message: { text: 'hello' } }]);
     assert.deepEqual(calls.map(call => call.url), [
@@ -32,6 +32,20 @@ describe('runner coordination client', () => {
       assert.equal((init.headers as Record<string, string>).Authorization, 'Bearer opaque-bearer');
       assert.equal(init.redirect, 'error');
     }
+  });
+
+  test('accept optionally returns a validated paired browser fingerprint', async () => {
+    const fingerprint = Array(32).fill('ab').join(':');
+    const api = createRunnerCoordination('https://coord.example', 'bearer', async () =>
+      json({ status: 'accepted', browser_sha256: fingerprint }));
+    assert.equal(await api.accept('selection'), fingerprint.toUpperCase());
+
+    const malformed = createRunnerCoordination('https://coord.example', 'bearer', async () =>
+      json({ status: 'accepted', browser_sha256: 'not-a-pin' }));
+    await assert.rejects(malformed.accept('selection'));
+    const extra = createRunnerCoordination('https://coord.example', 'bearer', async () =>
+      json({ status: 'accepted', browser_sha256: fingerprint, extra: true }));
+    await assert.rejects(extra.accept('selection'));
   });
 
   test('an empty selection is null and arguments are validated before making a request', async () => {
