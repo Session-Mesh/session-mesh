@@ -28,19 +28,19 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:48709b59ecbabcb8480066d32eb582c7a307dccce800941a7a6c7ba8f1c6ba7f",
+      "substring": "generic-api-key:sha256:823b6e6467811dc820d09635dd560db3753f35314033173d12251c4e2f5f8da0",
       "reason": "Not a secret: gitleaks minified certificate parser class/property assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:6d9cb94fbca6ad4c8c9e857c27b8bf958c496d2bd55828599c947370ae487982",
+      "substring": "generic-api-key:sha256:495c3847267a5355a89331e2e1627a5714784fd460a93ccab31d587cf9b49006",
       "reason": "Not a secret: gitleaks minified ASN.1 constant assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:7a8fb0ae21f01815540bcd5ca41bd7311147d6af53beec6f820c8ed484acf00e",
+      "substring": "generic-api-key:sha256:3d5ae2cd2b5e52fdaeb3766a2c3db7c847880394a82515fac073accf1251dba9",
       "reason": "Not a secret: gitleaks minified ASN.1 constant assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
     }
   ]
