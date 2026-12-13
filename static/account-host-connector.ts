@@ -6,6 +6,7 @@ import type {ResolveHostedRunnerPairing, HostedRunnerSessionSelection} from './h
 import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
 
 export {createHostedBrowserCertificateStore} from './hosted-browser-certificate.ts';
+export {createHostedRunnerCertificateStore} from './hosted-browser-certificate.ts';
 
 /** Entry point loaded only by an explicitly marked, account-hosted Mesh page. */
 export async function start(host: {
