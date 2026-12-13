@@ -71,8 +71,9 @@ val report : t -> Yojson.Safe.t
 (** The aggregate, content-free shadow report. *)
 
 val expose :
-  ?prune:bool -> t -> mesh:Yojson.Safe.t list -> raw:Yojson.Safe.t list -> Yojson.Safe.t list
+  ?prune:bool -> ?read_at:float -> t -> mesh:Yojson.Safe.t list -> raw:Yojson.Safe.t list -> Yojson.Safe.t list
 (** [expose]: each mesh entry gets its incarnation's ["hook"] (or [null]),
     the comparison with the discovery heuristic is counted, and, unless
     [~prune:false], the entries of incarnations the host no longer lists are
-    forgotten. *)
+    forgotten. [read_at] is the monotonic time before the host read: events
+    received at or after it survive an older list that omits their incarnation. *)

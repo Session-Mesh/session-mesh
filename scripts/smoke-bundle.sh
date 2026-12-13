@@ -14,21 +14,31 @@ tar -xzf "$archive" -C "$scratch"
 launcher=$(find "$scratch" -maxdepth 3 -type f -name mesh -print)
 [ -n "$launcher" ] && [ "$(printf '%s\n' "$launcher" | wc -l | tr -d ' ')" = 1 ]
 bundle=$(dirname "$launcher")
-# The eight public commands share the transformed native image while preserving
-# argv[0]. Check the extracted archive only; do not invoke logout here.
+# The fourteen Runner native paths share the transformed image while preserving
+# argv[0]. Check the extracted archive only; do not invoke operator commands here.
 reader="$bundle/bin/work-read"
 [ -x "$reader" ] || { echo "smoke-bundle: $reader is missing or not executable" >&2; exit 1; }
-for name in work-write work-mcp mesh-logout-all mesh-read mesh-rename mesh-attach mesh-history; do
-  alias="$bundle/bin/$name"
+for alias in \
+  "$bundle/bin/work-write" "$bundle/bin/work-mcp" "$bundle/bin/mesh-logout-all" \
+  "$bundle/bin/mesh-read" "$bundle/bin/mesh-rename" "$bundle/bin/mesh-attach" \
+  "$bundle/bin/mesh-history" "$bundle/bin/mesh-board-mcp" "$bundle/bin/mesh-platform" \
+  "$bundle/bin/mesh-open" "$bundle/bin/mesh-profile" \
+  "$bundle/libexec/mesh-ptyhost" "$bundle/libexec/mesh-web"; do
   [ -x "$alias" ] || { echo "smoke-bundle: $alias is missing or not executable" >&2; exit 1; }
   cmp -s "$reader" "$alias" || { echo "smoke-bundle: $alias differs from work-read" >&2; exit 1; }
   [ "$reader" -ef "$alias" ] || { echo "smoke-bundle: $alias is not a hardlink to work-read" >&2; exit 1; }
 done
+client="$bundle/bin/mesh-event"
+[ -x "$client" ] || { echo "smoke-bundle: $client is missing or not executable" >&2; exit 1; }
+if cmp -s "$reader" "$client"; then
+  echo "smoke-bundle: $client unexpectedly matches the Runner image" >&2
+  exit 1
+fi
 mkdir -p "$scratch/home" "$scratch/run" "$scratch/work"
 chmod 700 "$scratch/home" "$scratch/run"
 bash "$(dirname "$0")/smoke-profile.sh" "$bundle/bin/mesh-profile" "$scratch"
-# The runner image and mesh-web carry pinned SQLite; mesh-web also carries pinned GMP: on Linux
-# neither may need a libsqlite3 or libgmp shared library (readelf -d, which must succeed; when
+# The Runner image carries pinned SQLite and GMP: on Linux it may need neither a libsqlite3 nor a
+# libgmp shared library (readelf -d, which must succeed; when
 # binutils is missing, the first such name found by searching the whole binary). mesh-history must
 # then pass the History probe whatever the system's SQLite is, and mesh-web its own probe, through
 # its wrapper bin/mesh-web.

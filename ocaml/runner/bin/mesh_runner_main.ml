@@ -5,26 +5,40 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type mode = Read | Write | Mcp | Logout | Transcripts | Rename | Attach | History
+type mode = Read | Write | Mcp | Logout | Transcripts | Rename | Attach | History | Open | Profile | Wake | Platform | Board_mcp | Ptyhost | Sessions | Web | Demo_maintain
 
-let mode_of_name = function
-  | "work-read" | "work_read_main.exe" | "work-read-linux-x86_64" | "work-read-linux-aarch64"
-  | "work-read-macos-arm64" -> Some Read
-  | "work-write" | "work_write_main.exe" | "work-write-linux-x86_64" | "work-write-linux-aarch64"
-  | "work-write-macos-arm64" -> Some Write
-  | "work-mcp" | "work_mcp_main.exe" | "work-mcp-linux-x86_64" | "work-mcp-linux-aarch64"
-  | "work-mcp-macos-arm64" -> Some Mcp
-  | "mesh-logout-all" | "mesh_logout_all_main.exe" | "mesh-logout-all-linux-x86_64"
-  | "mesh-logout-all-linux-aarch64" | "mesh-logout-all-macos-arm64" -> Some Logout
-  | "mesh-read" | "mesh_read_main.exe" | "mesh-read-linux-x86_64"
-  | "mesh-read-linux-aarch64" | "mesh-read-macos-arm64" -> Some Transcripts
-  | "mesh-rename" | "mesh_rename_main.exe" | "mesh-rename-linux-x86_64"
-  | "mesh-rename-linux-aarch64" | "mesh-rename-macos-arm64" -> Some Rename
-  | "mesh-attach" | "mesh_attach_main.exe" | "mesh-attach-linux-x86_64"
-  | "mesh-attach-linux-aarch64" | "mesh-attach-macos-arm64" -> Some Attach
-  | "mesh-history" | "mesh_history_main.exe" | "mesh-history-linux-x86_64"
-  | "mesh-history-linux-aarch64" | "mesh-history-macos-arm64" -> Some History
-  | _ -> None
+let commands =
+  [ ("work-read", Read);
+    ("work-write", Write);
+    ("work-mcp", Mcp);
+    ("mesh-logout-all", Logout);
+    ("mesh-read", Transcripts);
+    ("mesh-rename", Rename);
+    ("mesh-attach", Attach);
+    ("mesh-history", History);
+    ("mesh-open", Open);
+    ("mesh-profile", Profile);
+    ("mesh-claude-wake", Wake);
+    ("mesh-platform", Platform);
+    ("mesh-board-mcp", Board_mcp);
+    ("mesh-ptyhost", Ptyhost);
+    ("mesh-sessions", Sessions);
+    ("mesh-web", Web);
+    ("mesh-demo-maintain", Demo_maintain) ]
+
+let mode_of_command name = List.assoc_opt name commands
+
+let mode_of_name name =
+  List.find_map
+    (fun (command, mode) ->
+      let source_name =
+        String.map (fun c -> if c = '-' then '_' else c) command ^ "_main.exe"
+      in
+      if name = source_name
+         || List.exists (fun suffix -> name = command ^ suffix)
+              [ ""; "-linux-x86_64"; "-linux-aarch64"; "-macos-arm64" ]
+      then Some mode else None)
+    commands
 
 let run_transcripts () =
   match Mesh_read.Config.from_env () with
@@ -88,15 +102,8 @@ let main name args =
     | Some mode -> Some (mode, args)
     | None -> (
         match args with
-        | "work-read" :: rest -> Some (Read, rest)
-        | "work-write" :: rest -> Some (Write, rest)
-        | "work-mcp" :: rest -> Some (Mcp, rest)
-        | "mesh-logout-all" :: rest -> Some (Logout, rest)
-        | "mesh-read" :: rest -> Some (Transcripts, rest)
-        | "mesh-rename" :: rest -> Some (Rename, rest)
-        | "mesh-attach" :: rest -> Some (Attach, rest)
-        | "mesh-history" :: rest -> Some (History, rest)
-        | _ -> None)
+        | command :: rest -> Option.map (fun mode -> (mode, rest)) (mode_of_command command)
+        | [] -> None)
   in
   match selected with
   | Some (Read, args) -> Work_read.Wr_cmd.main args
@@ -109,8 +116,35 @@ let main name args =
   | Some (History, args) ->
       Mesh_runner_commands.History_native.run args;
       0
+  | Some (Open, args) ->
+      Mesh_runner_commands.Open_native.run args;
+      0
+  | Some (Profile, args) ->
+      Mesh_runner_commands.Profile_native.run args;
+      0
+  | Some (Wake, args) ->
+      Mesh_runner_commands.Wake_native.run args;
+      0
+  | Some (Platform, args) ->
+      Mesh_runner_commands.Platform_native.run args;
+      0
+  | Some (Board_mcp, args) ->
+      Mesh_runner_commands.Board_mcp_native.run args;
+      0
+  | Some (Ptyhost, args) ->
+      Mesh_runner_commands.Ptyhost_native.run args;
+      0
+  | Some (Sessions, args) ->
+      Mesh_runner_commands.Sessions_native.run args;
+      0
+  | Some (Web, args) ->
+      Mesh_runner_commands.Web_native.run args;
+      0
+  | Some (Demo_maintain, args) ->
+      Mesh_runner_commands.Demo_maintain_native.run args;
+      0
   | None ->
-      prerr_endline "usage: renamed work helper requires work-read, work-write, work-mcp, mesh-logout-all, mesh-read, mesh-rename, mesh-attach or mesh-history as its first argument";
+      prerr_endline ("usage: renamed runner requires a command: " ^ String.concat ", " (List.map fst commands));
       2
 
 let () = exit (main (Filename.basename Sys.argv.(0)) (List.tl (Array.to_list Sys.argv)))

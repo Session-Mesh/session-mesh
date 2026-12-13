@@ -142,11 +142,11 @@
   cstruct
   unix))
 
-(executable
- (name mesh_web_main)
- (public_name mesh-web)
- (optional)
- (modules mesh_web_main)
- (flags
-  (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
- (libraries mesh_web_front mesh_web_lifecycle))
+(rule
+ (target mesh_web_main.exe)
+ (deps ../runner/bin/mesh_runner_main.exe)
+ (action (run ln -fL %{deps} %{target})))
+
+(install
+ (section bin)
+ (files (mesh_web_main.exe as mesh-web)))

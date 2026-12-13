@@ -231,7 +231,7 @@ let bounded_stop ~clock ~limit stop =
 type store_owner =
   owners -> sw:Eio.Switch.t -> env:Eio_unix.Stdenv.base -> config:Front_env.t -> owned
 
-let run ?(extra_native : extra_native option)
+let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
     ?(native_on_listing : on_listing option)
     ?(native_store_owner : (Front_env.t -> store_owner) option)
     ?(native_listing = false)
@@ -242,7 +242,7 @@ let run ?(extra_native : extra_native option)
     ?(native_vibe_sweeper = false) ?(native_local_extension = false)
     ~native_events () =
   let static =
-    match Sys.argv with
+    match argv with
     | [| _; dir |] -> (
         match Static_policy.root dir with
         | Ok root -> root

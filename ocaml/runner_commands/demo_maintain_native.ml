@@ -24,7 +24,7 @@ let sessions () =
       | Ok (`List rows) -> Some rows
       | Ok _ | Error _ -> None)
 
-let () =
+let run args =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let conf_dir = match Mesh_paths.conf_dir Sys.getenv_opt with Ok dir -> dir | Error message -> die message in
   let env =
@@ -35,5 +35,4 @@ let () =
       err = prerr_endline;
     }
   in
-  let args = match Array.to_list Sys.argv with [] -> [] | _ :: args -> args in
   exit (Demo_maintain.run env args)

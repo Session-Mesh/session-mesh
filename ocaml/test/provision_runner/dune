@@ -1,13 +1,12 @@
 (rule
- (target mesh_profile_main.ml)
- (deps ../../bin/mesh_profile_main.ml)
- (action (copy %{dep:../../bin/mesh_profile_main.ml} %{target})))
+ (target profile_native.ml)
+ (deps ../../runner_commands/profile_native.ml)
+ (action (copy %{deps} %{target})))
 
-; Not a public package target. This executable substitutes only the capability
-; module; the request decoder, registry writer and resolver are shared.
+; Substitute only the capability module while sharing the production decoder.
 (executable
  (name mesh_profile_main)
- (modules mesh_profile_main provision_capability)
+ (modules mesh_profile_main profile_native provision_capability)
  (libraries mesh_backend_profile mesh_backend_consent mesh_backend_store mesh_cli yojson unix))
 
 (alias

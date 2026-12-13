@@ -7,7 +7,7 @@
 //   - leaving Projects, or reloading the tab, comes back to the sheet left, with the draft typed there; the pending
 //     questions stay unfolded; signing out leaves no key of the view in the tab;
 //   - the way back to the entry screen keeps the focus on the question's way in once the list is read again;
-//   - the sheet of a task in no project opened while a project was shown replaces it (Refresh shows the entry screen);
+//   - a target replaces the previous project before its count arrives; Refresh and returning retain it and drafts;
 //   - two answers sent in one task sheet: the older read of the task never shows last;
 //   - an answer recorded whose task cannot be read again: the form gives way to a note and a retry, drafts kept.
 // Needs MESH_CHROMIUM, MESH_PTYHOST_CMD and built work-read and work-write (MESH_WORK_READ_CMD and
@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import type { Page, Route } from 'playwright-core';
+import type { Page, Request as BrowserRequest, Route } from 'playwright-core';
 import { REPO, TerminalMesh, skip as noBrowser } from './terminal-browser-lib.ts';
 
 const READER = process.env.MESH_WORK_READ_CMD || path.join(REPO, 'ocaml/_build/default/work_read/bin/work_read_main.exe');
@@ -124,6 +124,41 @@ async function loneShown(page: Page): Promise<void> {
   await page.locator('.work-qsheet .work-detail-heading', { hasText: LONE_TITLE }).waitFor();
 }
 
+/** Hold the next target's count after reading its real response, without delaying its primary navigation. */
+async function holdCount(page: Page): Promise<{ read: () => Promise<void>; request: () => BrowserRequest; release: () => Promise<void> }> {
+  let resume!: () => void, fetched!: () => void, finished!: () => void, request!: BrowserRequest;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const read = new Promise<void>(resolve => { fetched = resolve; });
+  const done = new Promise<void>(resolve => { finished = resolve; });
+  let held = false, failure: { error: unknown } | null = null;
+  const intercept = async (route: Route): Promise<void> => {
+    if (JSON.parse(route.request().postData() ?? '{}').op !== 'open-questions' || held) return route.continue();
+    held = true;
+    request = route.request();
+    try {
+      const response = await route.fetch();
+      fetched();
+      await gate;
+      // Refresh or closing Projects can abort the page's read while its real response is held here.
+      await route.fulfill({ response }).catch(() => {});
+    } catch (error) {
+      failure = { error };
+      fetched();
+      await route.abort('failed').catch(() => {});
+    } finally { finished(); }
+  };
+  await page.route('**/api/work/v1', intercept);
+  return { read: async () => { await read; if (failure) throw failure.error; }, request: () => request, release: async () => {
+    resume();
+    if (held) await done;
+    await page.unroute('**/api/work/v1', intercept);
+  } };
+}
+
+/** The first primary read after Refresh exposes a wrong restored place without waiting for a missing heading. */
+const nextNavigation = (page: Page): Promise<BrowserRequest> => page.waitForRequest(request =>
+  request.url().endsWith('/api/work/v1') && ['task', 'project', 'products'].includes(request.postDataJSON().op));
+
 async function send(page: Page, question: string, text: string): Promise<void> {
   await field(page, question).fill(text);
   await card(page, question).getByRole('button', { name: 'Send answer' }).click();
@@ -189,36 +224,70 @@ describe('the sheets opened from the entry screen', { skip }, () => {
     await page.locator(`.work-entry-project[data-project="${PROJECT}"]`).click();
     await page.locator('.work-project-head').waitFor();
     await toSessions(page);
-    // Keep the badge count pending after the task sheet appears. Refresh must
-    // remember the visible task even before that unrelated count returns.
-    let releaseCount!: () => void, countRequested!: () => void;
-    const countGate = new Promise<void>(resolve => { releaseCount = resolve; });
-    const countStarted = new Promise<void>(resolve => { countRequested = resolve; });
-    let countReads = 0;
-    await page.route('**/api/work/v1', async (route: Route) => {
-      if (JSON.parse(route.request().postData() ?? '{}').op !== 'open-questions' || countReads++ > 0)
-        return route.continue();
-      const response = await route.fetch();
-      countRequested();
-      await countGate;
-      try { await route.fulfill({response}); }
-      catch { /* Refresh cancelled this superseded count request. */ }
-    });
-    // As the session marker opens a task (app.js openSessionQuestions).
-    await page.evaluate(id => { pendingWorkTarget = { kind: 'task', id }; setProjects(true); }, LONE);
-    await loneShown(page);
+    const count = await holdCount(page);
     try {
-      await countStarted;
-      await page.locator('.work-refresh').click();
-      releaseCount();
+      // Exercise the controller's standalone task target; session markers without a project target the entry screen.
+      await page.evaluate(id => { pendingWorkTarget = { kind: 'task', id }; setProjects(true); }, LONE);
       await loneShown(page);
-      assert.equal(await page.locator('.work-project-head').count(), 0,
-        'Refresh retains the task sheet, not the project left');
-    } finally {
-      releaseCount();
-      await page.unroute('**/api/work/v1');
-      await page.context().close();
-    }
+      await count.read();
+      const navigation = nextNavigation(page);
+      await page.locator('.work-refresh').click();
+      assert.deepEqual((await navigation).postDataJSON(), { op: 'task', args: { id: LONE } },
+        'Refresh rereads the visible standalone task while its opening count is still pending');
+      await loneShown(page);
+      assert.equal(await page.locator('.work-project-head').count(), 0, 'Refresh retains the task sheet, not the project left');
+    } finally { await count.release(); await page.context().close(); }
+  });
+
+  test('a project target is retained when refreshed before its count arrives', { timeout: 300_000 }, async () => {
+    const page = await signIn();
+    await toEntry(page);
+    await page.locator('.work-overview-product[data-product="relay"]').click();
+    await page.locator(`.work-entry-project[data-project="${PROJECT}"]`).click();
+    await page.locator('.work-project-head').waitFor();
+    await toSessions(page);
+    const count = await holdCount(page), target = 'P-5e6f';
+    try {
+      // A project target can be emitted by the session marker.
+      await page.evaluate(id => { pendingWorkTarget = { kind: 'project', id }; setProjects(true); }, target);
+      await page.locator('.work-project-head', { hasText: 'Delivery rollout' }).waitFor();
+      await count.read();
+      const navigation = nextNavigation(page);
+      await page.locator('.work-refresh').click();
+      assert.deepEqual((await navigation).postDataJSON(), { op: 'project', args: { id: target } },
+        'Refresh rereads the new project while its opening count is still pending');
+      await page.locator('.work-project-head', { hasText: 'Delivery rollout' }).waitFor();
+      assert.equal(await page.locator('#work-tab-questions').getAttribute('aria-selected'), 'true');
+    } finally { await count.release(); await page.context().close(); }
+  });
+
+  test('closing during a target count read retains its sheet and draft on the next opening', { timeout: 300_000 }, async () => {
+    const page = await signIn();
+    await toEntry(page);
+    const count = await holdCount(page);
+    let counts = 0;
+    page.on('request', request => {
+      if (request.url().endsWith('/api/work/v1') && request.postDataJSON().op === 'open-questions') counts++;
+    });
+    try {
+      await page.evaluate(id => { pendingWorkTarget = { kind: 'task', id }; setProjects(true); }, LONE);
+      await loneShown(page);
+      await count.read();
+      await field(page, Q_LONE).fill(DRAFT_LONE);
+      const aborted = page.waitForEvent('requestfailed', request => request === count.request());
+      await toSessions(page);
+      await aborted;
+      await count.release();
+      assert.equal(await page.locator('#projects').isVisible(), false, 'the abandoned opening stays closed');
+      const resumedCount = page.waitForResponse(response => response.url().endsWith('/api/work/v1')
+        && response.request().postDataJSON().op === 'open-questions');
+      await page.locator('#btn-projects').click();
+      await loneShown(page);
+      await fieldHolds(page, Q_LONE, DRAFT_LONE);
+      await (await resumedCount).finished();
+      assert.equal(counts, 2, 'one count read per opening, including normal resume');
+      assert.equal(await page.locator('.work-project-head').count(), 0, 'the closed opening cannot restore an older project');
+    } finally { await count.release(); await page.context().close(); }
   });
 
   test('two answers in one task sheet: the older read of the task never shows last', { timeout: 300_000 }, async () => {

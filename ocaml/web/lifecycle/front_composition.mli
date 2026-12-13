@@ -153,7 +153,7 @@ val mesh_web : options
     still owns all of them; the two are never run on one configuration directory (the store's
     lock refuses the second opener). *)
 
-val run : ?native_dictation:bool -> options -> unit
+val run : ?argv:string array -> ?native_dictation:bool -> options -> unit
 (** [mesh-web]'s body. [native_dictation] is passed to {!Front_main.run} and
     defaults to false. With [own_session_actions] ({!mesh_web}):
     [Front_main.run] with [~extra_native:Lifecycle_routes.extra_native]

@@ -20,19 +20,21 @@ const REPO = path.resolve(import.meta.dirname, '..');
 
 describe('bundle-native-aliases.sh: shared native image storage', () => {
   const helper = path.join(REPO, 'scripts/bundle-native-aliases.sh');
-  const names = ['work-read', 'work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach', 'mesh-history'];
+  const runnerPaths = [
+    ...['work-read', 'work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach',
+      'mesh-history', 'mesh-board-mcp', 'mesh-platform', 'mesh-open', 'mesh-profile'].map(name => `bin/${name}`),
+    'libexec/mesh-ptyhost', 'libexec/mesh-web',
+  ];
 
   function stage(writer = '#!/bin/sh\nprintf "%s\\n" "${0##*/}"\n') {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-aliases-'));
     fs.mkdirSync(path.join(root, 'bin'));
-    fs.writeFileSync(path.join(root, 'bin/work-read'), '#!/bin/sh\nprintf "%s\\n" "${0##*/}"\n', {mode: 0o755});
+    fs.mkdirSync(path.join(root, 'libexec'));
+    const reader = path.join(root, 'bin/work-read');
+    fs.writeFileSync(reader, '#!/bin/sh\nprintf "%s\\n" "${0##*/}"\n', {mode: 0o755});
+    fs.writeFileSync(path.join(root, 'bin/mesh-event'), '#!/bin/sh\necho CLIENT-IMAGE\n', {mode: 0o755});
     fs.writeFileSync(path.join(root, 'bin/work-write'), writer, {mode: 0o755});
-    fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/work-mcp'));
-    fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/mesh-logout-all'));
-    fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/mesh-read'));
-    fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/mesh-rename'));
-    fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/mesh-attach'));
-    fs.copyFileSync(path.join(root, 'bin/work-read'), path.join(root, 'bin/mesh-history'));
+    for (const relative of runnerPaths.slice(2)) fs.copyFileSync(reader, path.join(root, relative));
     return root;
   }
 
@@ -40,26 +42,30 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
     return spawnSync('bash', [helper, root], {encoding: 'utf8'});
   }
 
-  test('one stored image survives archive extraction with all eight executable names', () => {
+  test('one stored image survives archive extraction with all fourteen native paths', () => {
     const root = stage();
     const extracted = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-aliases-extracted-'));
     const archive = path.join(extracted, 'bundle.tar');
     try {
       assert.equal(run(root).status, 0);
       assert.equal(run(root).status, 0, 'sharing is idempotent');
-      const packed = spawnSync('tar', ['-cf', archive, '-C', root, 'bin'], {encoding: 'utf8'});
+      const packed = spawnSync('tar', ['-cf', archive, '-C', root, 'bin', 'libexec'], {encoding: 'utf8'});
       assert.equal(packed.status, 0, packed.stderr);
       const unpacked = spawnSync('tar', ['-xf', archive, '-C', extracted], {encoding: 'utf8'});
       assert.equal(unpacked.status, 0, unpacked.stderr);
       const read = fs.statSync(path.join(extracted, 'bin/work-read'));
-      for (const name of names) {
-        const alias = fs.statSync(path.join(extracted, 'bin', name));
+      for (const relative of runnerPaths) {
+        const alias = fs.statSync(path.join(extracted, relative));
         assert.equal(read.dev, alias.dev);
-        assert.equal(read.ino, alias.ino, 'eight command names refer to one extracted file');
-        const command = spawnSync(path.join(extracted, 'bin', name), [], {encoding: 'utf8'});
+        assert.equal(read.ino, alias.ino, 'all fourteen Runner paths refer to one extracted file');
+        const command = spawnSync(path.join(extracted, relative), [], {encoding: 'utf8'});
         assert.equal(command.status, 0, command.stderr);
-        assert.equal(command.stdout.trim(), name, 'invoked name remains available to dispatch');
+        assert.equal(command.stdout.trim(), path.basename(relative), 'invoked name remains available to dispatch');
       }
+      const event = fs.statSync(path.join(extracted, 'bin/mesh-event'));
+      assert.notEqual(read.ino, event.ino, 'mesh-event remains a separate client image');
+      assert.notDeepEqual(fs.readFileSync(path.join(extracted, 'bin/work-read')),
+        fs.readFileSync(path.join(extracted, 'bin/mesh-event')));
     } finally {
       fs.rmSync(root, {recursive: true, force: true});
       fs.rmSync(extracted, {recursive: true, force: true});
@@ -69,12 +75,12 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
   test('different final images refuse sharing without replacing either command', () => {
     const root = stage('#!/bin/sh\nexit 12\n');
     try {
-      const before = names.map(name => fs.readFileSync(path.join(root, 'bin', name)));
+      const before = runnerPaths.map(relative => fs.readFileSync(path.join(root, relative)));
       const result = run(root);
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /work-read.*work-write.*differ/);
-      for (const [index, name] of names.entries()) {
-        assert.deepEqual(fs.readFileSync(path.join(root, 'bin', name)), before[index]);
+      for (const [index, relative] of runnerPaths.entries()) {
+        assert.deepEqual(fs.readFileSync(path.join(root, relative)), before[index]);
       }
     } finally { fs.rmSync(root, {recursive: true, force: true}); }
   });
@@ -83,15 +89,15 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
     const root = stage();
     try {
       fs.writeFileSync(path.join(root, 'bin/work-mcp'), '#!/bin/sh\nexit 12\n');
-      const before = names.map(name => ({bytes: fs.readFileSync(path.join(root, 'bin', name)),
-        stat: fs.statSync(path.join(root, 'bin', name))}));
+      const before = runnerPaths.map(relative => ({bytes: fs.readFileSync(path.join(root, relative)),
+        stat: fs.statSync(path.join(root, relative))}));
       const result = run(root);
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /work-read.*work-mcp.*differ/);
-      for (const [i, name] of names.entries()) {
-        const file = path.join(root, 'bin', name);
+      for (const [i, relative] of runnerPaths.entries()) {
+        const file = path.join(root, relative);
         assert.deepEqual(fs.readFileSync(file), before[i].bytes);
-        assert.equal(fs.statSync(file).ino, before[i].stat.ino, `${name} was not replaced`);
+        assert.equal(fs.statSync(file).ino, before[i].stat.ino, `${relative} was not replaced`);
       }
     } finally { fs.rmSync(root, {recursive: true, force: true}); }
   });
@@ -113,7 +119,7 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
     }
   });
 
-  for (const name of ['mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach', 'mesh-history']) test(`a missing, non-executable or differing ${name} refuses before replacing any alias`, () => {
+  for (const name of ['mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach', 'mesh-history', 'mesh-board-mcp', 'mesh-platform', 'mesh-open', 'mesh-profile', '../libexec/mesh-ptyhost', '../libexec/mesh-web']) test(`a missing, non-executable or differing ${path.basename(name)} refuses before replacing any alias`, () => {
     for (const failure of ['missing', 'non-executable', 'different'] as const) {
       const root = stage();
       try {
@@ -121,18 +127,20 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
         if (failure === 'missing') fs.rmSync(target);
         else if (failure === 'non-executable') fs.chmodSync(target, 0o644);
         else fs.writeFileSync(target, '#!/bin/sh\nexit 12\n', {mode: 0o755});
-        const files = names.filter(candidate => failure !== 'missing' || candidate !== name)
-          .map(name => ({name, bytes: fs.readFileSync(path.join(root, 'bin', name)),
-            stat: fs.statSync(path.join(root, 'bin', name))}));
+        const targetRelative = name.startsWith('../') ? name.slice(3) : `bin/${name}`;
+        const files = runnerPaths.filter(relative => failure !== 'missing' || relative !== targetRelative)
+          .map(relative => ({relative, bytes: fs.readFileSync(path.join(root, relative)),
+            stat: fs.statSync(path.join(root, relative))}));
         const result = run(root);
         assert.equal(result.status, 1, result.stderr);
+        const base = path.basename(name);
         assert.match(result.stderr, failure === 'different'
-          ? new RegExp(`work-read.*${name}.*differ`)
-          : new RegExp(`missing executable.*${name}`));
+          ? new RegExp(`work-read.*${base}.*differ`)
+          : new RegExp(`missing executable.*${base}`));
         for (const before of files) {
-          const file = path.join(root, 'bin', before.name);
+          const file = path.join(root, before.relative);
           assert.deepEqual(fs.readFileSync(file), before.bytes);
-          assert.equal(fs.statSync(file).ino, before.stat.ino, `${before.name} was not replaced`);
+          assert.equal(fs.statSync(file).ino, before.stat.ino, `${before.relative} was not replaced`);
         }
       } finally { fs.rmSync(root, {recursive: true, force: true}); }
     }
@@ -147,6 +155,30 @@ describe('bundle-native-aliases.sh: shared native image storage', () => {
       assert.equal(run(root).status, 1);
       assert.ok(fs.existsSync(path.join(root, 'bin/work-read')));
     } finally { fs.rmSync(root, {recursive: true, force: true}); }
+  });
+
+  test('a missing, non-executable or Runner-identical mesh-event refuses before changing any Runner path', () => {
+    for (const failure of ['missing', 'non-executable', 'identical'] as const) {
+      const root = stage();
+      try {
+        const client = path.join(root, 'bin/mesh-event');
+        if (failure === 'missing') fs.rmSync(client);
+        else if (failure === 'non-executable') fs.chmodSync(client, 0o644);
+        else fs.writeFileSync(client, fs.readFileSync(path.join(root, 'bin/work-read')), {mode: 0o755});
+        const before = runnerPaths.map(relative => ({relative,
+          bytes: fs.readFileSync(path.join(root, relative)), stat: fs.statSync(path.join(root, relative))}));
+        const result = run(root);
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, failure === 'identical'
+          ? /mesh-event unexpectedly matches the Runner image/
+          : /missing executable.*mesh-event/);
+        for (const item of before) {
+          const target = path.join(root, item.relative);
+          assert.deepEqual(fs.readFileSync(target), item.bytes);
+          assert.equal(fs.statSync(target).ino, item.stat.ino, `${item.relative} was not changed`);
+        }
+      } finally { fs.rmSync(root, {recursive: true, force: true}); }
+    }
   });
 
   test('bundle creation shares the final images after native library patching', () => {
@@ -572,9 +604,15 @@ esac`;
       path.join(share, 'doc/libfoo1'), path.join(share, 'common-licenses')]) fs.mkdirSync(sub, {recursive: true});
     fs.writeFileSync(path.join(system, 'libfoo.so.1'), 'library');
     fs.writeFileSync(path.join(share, 'doc/libfoo1/copyright'), 'libfoo licence\n');
-    for (const name of ['work-write', 'middle', 'work-mcp', 'work-read', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach', 'mesh-history']) fs.writeFileSync(path.join(bundle, 'bin', name), 'native-image', {mode: 0o755});
+    const runnerPaths = [
+      ...['work-write', 'work-mcp', 'work-read', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach',
+        'mesh-history', 'mesh-board-mcp', 'mesh-platform', 'mesh-open', 'mesh-profile'].map(name => `bin/${name}`),
+      'libexec/mesh-ptyhost', 'libexec/mesh-web',
+    ];
+    for (const relative of [...runnerPaths, 'bin/middle']) fs.writeFileSync(path.join(bundle, relative), 'native-image', {mode: 0o755});
+    fs.writeFileSync(path.join(bundle, 'bin/mesh-event'), 'client-native-image', {mode: 0o755});
     const fake = (name: string, body: string) => fs.writeFileSync(path.join(fakes, name), `#!/bin/bash\n${body}\n`, {mode: 0o755});
-    fake('find', `if [[ $1 == ${shellQuote(path.join(bundle, 'bin'))} && $* == *-perm* ]]; then printf '%s\\n' ${shellQuote(path.join(bundle, 'bin/work-write'))} ${shellQuote(path.join(bundle, 'bin/middle'))} ${shellQuote(path.join(bundle, 'bin/work-mcp'))} ${shellQuote(path.join(bundle, 'bin/work-read'))} ${shellQuote(path.join(bundle, 'bin/mesh-logout-all'))} ${shellQuote(path.join(bundle, 'bin/mesh-read'))} ${shellQuote(path.join(bundle, 'bin/mesh-rename'))} ${shellQuote(path.join(bundle, 'bin/mesh-attach'))} ${shellQuote(path.join(bundle, 'bin/mesh-history'))};
+    fake('find', `if [[ $* == *-perm* ]]; then printf '%s\\n' ${runnerPaths.map(relative => shellQuote(path.join(bundle, relative))).join(' ')} ${shellQuote(path.join(bundle, 'bin/middle'))} ${shellQuote(path.join(bundle, 'bin/mesh-event'))};
 elif [[ $1 == ${shellQuote(path.join(bundle, 'lib'))} ]]; then printf '%s\\n' ${shellQuote(path.join(bundle, 'lib/libfoo.so.1'))};
 else exec /usr/bin/find "$@"; fi`);
     fake('file', 'echo "$1: ELF 64-bit LSB executable"');
@@ -586,31 +624,22 @@ else exec /usr/bin/find "$@"; fi`);
     const result = spawnSync('bash', [path.join(REPO, 'scripts', 'bundle-native-libs.sh'), bundle],
       {env: {...process.env, PATH: `${fakes}:/usr/bin:/bin`, MESH_BUNDLE_SHARE_ROOT: share}, encoding: 'utf8', timeout: 30000});
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/work-write')),
-      'work helper aliases receive the same RPATH transformation');
-    assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/work-mcp')),
-      'the MCP alias receives the same RPATH transformation');
-    assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/mesh-logout-all')),
-      'the logout alias receives the same RPATH transformation');
-    assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/mesh-read')),
-      'the mesh-read alias receives the same RPATH transformation');
-    assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/mesh-rename')),
-      'the mesh-rename alias receives the same RPATH transformation');
-    assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/mesh-attach')),
-      'the mesh-attach alias receives the same RPATH transformation');
-    assert.deepEqual(fs.readFileSync(path.join(bundle, 'bin/work-read')), fs.readFileSync(path.join(bundle, 'bin/mesh-history')),
-      'the mesh-history alias receives the same RPATH transformation');
+    const runnerImage = fs.readFileSync(path.join(bundle, 'bin/work-read'));
+    for (const relative of runnerPaths) assert.deepEqual(fs.readFileSync(path.join(bundle, relative)), runnerImage,
+      `${relative} receives the same RPATH transformation`);
+    assert.notDeepEqual(fs.readFileSync(path.join(bundle, 'bin/mesh-event')), runnerImage,
+      'mesh-event remains a separate client image after its native transformation');
     const aliases = path.join(dir, 'aliases');
-    fs.mkdirSync(path.join(aliases, 'bin'), {recursive: true});
-    fs.copyFileSync(path.join(bundle, 'bin/work-read'), path.join(aliases, 'bin/work-read'));
-    fs.copyFileSync(path.join(bundle, 'bin/work-write'), path.join(aliases, 'bin/work-write'));
-    fs.copyFileSync(path.join(bundle, 'bin/work-mcp'), path.join(aliases, 'bin/work-mcp'));
-    fs.copyFileSync(path.join(bundle, 'bin/mesh-logout-all'), path.join(aliases, 'bin/mesh-logout-all'));
-    fs.copyFileSync(path.join(bundle, 'bin/mesh-read'), path.join(aliases, 'bin/mesh-read'));
-    fs.copyFileSync(path.join(bundle, 'bin/mesh-rename'), path.join(aliases, 'bin/mesh-rename'));
-    fs.copyFileSync(path.join(bundle, 'bin/mesh-attach'), path.join(aliases, 'bin/mesh-attach'));
-    fs.copyFileSync(path.join(bundle, 'bin/mesh-history'), path.join(aliases, 'bin/mesh-history'));
+    for (const relative of runnerPaths) {
+      fs.mkdirSync(path.dirname(path.join(aliases, relative)), {recursive: true});
+      fs.copyFileSync(path.join(bundle, relative), path.join(aliases, relative));
+    }
+    fs.copyFileSync(path.join(bundle, 'bin/mesh-event'), path.join(aliases, 'bin/mesh-event'));
+    const clientBytes = fs.readFileSync(path.join(aliases, 'bin/mesh-event'));
     assert.equal(spawnSync('bash', [path.join(REPO, 'scripts', 'bundle-native-aliases.sh'), aliases]).status, 0);
+    assert.deepEqual(fs.readFileSync(path.join(aliases, 'bin/mesh-event')), clientBytes);
+    assert.notDeepEqual(fs.readFileSync(path.join(aliases, 'bin/mesh-event')),
+      fs.readFileSync(path.join(aliases, 'bin/work-read')));
   });
 });
 

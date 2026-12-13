@@ -78,16 +78,18 @@ Status: 200 on success; 400 for a refused request (the program's `invalid_input`
 
 Packaging: a source install gets `work-read` from `dune install` in the opam switch. A release ships it on every platform: a bundle holds it as `bin/work-read`, the directory `MESH_BIN_DIR` names; a release installed from its native programs gets the asset `work-read-<platform>` as `bin/work-read`, and `install.sh` links `app/bin/work-read` to it. `scripts/release-smoke.sh` runs a request against each built program, and `scripts/smoke-bundle.sh` calls `/api/work/v1` on each extracted bundle.
 
-`work-read`, `work-write`, `work-mcp`, `mesh-logout-all`, `mesh-read`, `mesh-rename`, `mesh-attach` and `mesh-history` share one linked native image in a
-bundle, which dispatches by the invoked command name. The bundle hardlinks these names after
-native transformations; source installs and standalone release assets may retain separate copies.
-Each public name, Dune test path and platform-suffixed release asset keeps its own behavior and
-process lifetime. The work commands retain their arguments and exit codes; `mesh-read` keeps its
-standard two-tool MCP protocol and transcript behavior. `mesh-rename` retains the session rename
-command, `mesh-attach` retains its session listing/attachment behavior, and `mesh-history` keeps
-its JSON-lines History protocol. A directly renamed image can select a mode
-explicitly: `PATH_TO_IMAGE work-read ...`,
-`PATH_TO_IMAGE work-write --request`, `PATH_TO_IMAGE work-mcp`, `PATH_TO_IMAGE mesh-read` or
+The 14 Runner paths shipped in a bundle share one linked native image: twelve `bin/` commands
+(`work-read`, `work-write`, `work-mcp`, `mesh-logout-all`, `mesh-read`, `mesh-rename`,
+`mesh-attach`, `mesh-history`, `mesh-board-mcp`, `mesh-platform`, `mesh-open`, `mesh-profile`)
+and the native `libexec/mesh-ptyhost` and `libexec/mesh-web`. `bin/mesh-event` remains a separate
+client image. The other public Runner helpers `mesh-sessions` and `mesh-claude-wake` are not bundled;
+checkout-only `demo-maintain` is not installed. The wrappers `bin/mesh-ptyhost` and `bin/mesh-web`
+remain in place. Every command name, argument contract and separate process lifetime is preserved.
+The work commands retain their arguments and exit codes; `mesh-read` keeps its standard two-tool MCP
+protocol and transcript behavior. `mesh-rename` retains the session rename command, `mesh-attach`
+retains its session listing/attachment behavior, and `mesh-history` keeps its JSON-lines History
+protocol. A directly renamed image can select a mode explicitly: `PATH_TO_IMAGE work-read ...`,
+`PATH_TO_IMAGE work-write --request`, `PATH_TO_IMAGE work-mcp`, `PATH_TO_IMAGE mesh-read`,
 `PATH_TO_IMAGE mesh-rename`, `PATH_TO_IMAGE mesh-attach` or `PATH_TO_IMAGE mesh-history`.
 An unknown filename without a mode is refused before any request is read.
 The `work-mcp` mode keeps its stdio protocol and ignores command-line arguments; the reader and writer
