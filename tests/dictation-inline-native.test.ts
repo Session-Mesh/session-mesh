@@ -458,7 +458,14 @@ nativeTest('ACK-v2 reconnect leaves replay-deferred typing on the current socket
     }});
     await expectBuffer(f, 'late'); await waitRetired(f);
     await f.wait('released original socket', () => original.isClosed());
-    await f.page.waitForFunction(() => !active.conn.v2AwaitingCapability && !!active.inputAck?.binding);
+    await f.page.waitForFunction(() => active.inputAck?.attached &&
+      !active.conn.v2AwaitingCapability && !!active.inputAck.binding);
+    // This pane may get a new actor when it returns after the original socket retires. Assert that the deferred
+    // byte stays on the binding that is current after reconnect, rather than assuming the retired binding survives.
+    const binding = await f.page.evaluate(() => active.inputAck.binding);
+    assert.ok(binding, 'the current resumed ACK actor has a host-confirmed binding');
+    const resumed = f.sockets.filter(s => new URL(s.url).pathname === `/ws/${f.name}`).at(-1)!;
+    assert.ok(resumed && resumed !== original, 'the current socket owns the resumed ACK actor');
     const queued = await f.page.evaluate(() => {
       const c = active.conn;
       (window as any).queuedReconnectConnection = c;
@@ -470,14 +477,23 @@ nativeTest('ACK-v2 reconnect leaves replay-deferred typing on the current socket
     assert.deepEqual(queued, {retained: true, length: 1, dirty: false, pending: 0});
     await f.page.evaluate(() => active.renderRetainedInput());
     await f.page.waitForTimeout(50);
-    assert.deepEqual(await f.page.evaluate(() => {
+    const afterResume = await f.page.evaluate(() => {
       const c = (window as any).queuedReconnectConnection;
-      return {same: active.conn === c, length: c.queuedHumanInput?.length};
-    }), {same: true, length: 1}, 'the automatic resume waits without discarding the deferred key');
-    await f.page.evaluate(() => {
-      active.conn.replayPending = false;
-      active.flushReplayInput(active.conn);
+      return {same: active.conn === c, length: c.queuedHumanInput?.length, binding: active.inputAck?.binding};
     });
+    assert.equal(afterResume.same, true, 'the automatic resume keeps the original current connection');
+    assert.deepEqual(afterResume.binding, binding, 'the deferred byte stays on the current resumed ACK actor');
+    if (afterResume.length === 1) {
+      // The replay barrier is still active; release it explicitly to prove the queued byte reaches this socket.
+      await f.page.evaluate(() => {
+        active.conn.replayPending = false;
+        active.flushReplayInput(active.conn);
+      });
+    }
+    // A fast replay may complete during the observation window. In either case, verify the exact payload crossed
+    // the resumed socket; an empty queue alone is not evidence that it was discarded or rerouted.
+    await f.wait('deferred byte sent on the resumed socket', () => resumed.sent.some(frame =>
+      Buffer.isBuffer(frame) && frame.subarray(4).equals(Buffer.from('kept'))));
     await expectBuffer(f, 'latekept');
     expectNoSubmission(f);
   });

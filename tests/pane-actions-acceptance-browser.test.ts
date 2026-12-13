@@ -77,6 +77,10 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.keyboard.type(text);
     await tab.keyboard.press('Enter');
   }
+  async function waitForInputReady(tab: Page): Promise<void> {
+    await tab.waitForFunction(() => active?.inputAck?.attached && active.inputAck.state === 'ready' &&
+      !active.conn.v2AwaitingCapability && active.inputAck.pendingBytes === 0);
+  }
 
   for (const phone of [false, true]) {
     test(`an attach without a human lease keeps input across reconnect and reload (${phone ? 'phone-line-text' : 'desktop-xterm'})`, async () => {
@@ -126,13 +130,16 @@ describe('pane actions in the real app', {skip}, () => {
 
   test('a current attach orders the advisory lease around input', async () => {
     await shell('leased-input');
-    const host = await install({capabilities: ['human_input_lease_v1'], acknowledged: true,
-      listing: row => { row.pty_capabilities = ['human_input_lease_v1', 'acknowledged_input_v1']; }});
+    // Both capabilities are needed for a verified current attach; replay-deferred typing requires that bound.
+    const host = await install({capabilities: ['human_input_lease_v1', 'conditional_input_v1'], acknowledged: true,
+      listing: row => { row.pty_capabilities = ['human_input_lease_v1', 'acknowledged_input_v1', 'conditional_input_v1']; }});
     const tab = await newPage({viewport: {width: 1280, height: 800}});
     await gotoOk(tab, `${mesh.base}/`);
     await tab.waitForFunction(() => data?.mesh?.some((session: any) => session.id === 'leased-input'));
     await tab.locator('#list .item[data-id="leased-input"]').click();
     await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
+    await waitForInputReady(tab);
+    await tab.waitForFunction(BOUND);
     assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
     await typeTerminal(tab, 'ordered');
     await tab.waitForFunction(TERMINAL_TEXT, 'ordered');
@@ -150,9 +157,33 @@ describe('pane actions in the real app', {skip}, () => {
     assert.ok(enclosed.length > 0 && enclosed.every(([kind]) => kind === 'I'), JSON.stringify(relevant));
     await tab.reload({waitUntil: 'domcontentloaded'});
     await tab.waitForFunction(CONNECTED, 'leased-input');
+    await waitForInputReady(tab);
+    await tab.waitForFunction(BOUND);
     assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
+    const resumedAttachment = host.attachments.at(-1)!;
+    const resumedFramesOf = () => resumedAttachment.filter(([kind]) => 'HI'.includes(kind))
+      .map(([kind, payload]) => [kind, kind === 'H' ? JSON.parse(payload.toString('utf8')) : payload] as [string, any]);
     await typeTerminal(tab, 'again');
     await tab.waitForFunction(TERMINAL_TEXT, 'again');
+    await waitFor('the resumed lease encloses input after reload', 10000, () => {
+      const frames = resumedFramesOf();
+      const acquired = frames.findIndex(([kind, payload]) => kind === 'H' && payload.dirty === true);
+      const last = frames.at(-1);
+      const enclosed = acquired < 0 ? [] : frames.slice(acquired + 1, -1);
+      return acquired >= 0 && last?.[0] === 'H' && last[1].dirty === false && enclosed.length > 0 &&
+        enclosed.every(([kind]) => kind === 'I') && Buffer.concat(enclosed.map(([, payload]) =>
+          (payload as Buffer).subarray(4))).equals(Buffer.from('again\r'));
+    });
+    const resumedRelevant = resumedFramesOf();
+    const resumedAcquired = resumedRelevant.findIndex(([kind, payload]) => kind === 'H' && payload.dirty === true);
+    assert.ok(resumedAcquired >= 0, JSON.stringify(resumedRelevant));
+    assert.ok(resumedRelevant.at(-1)![0] === 'H' && resumedRelevant.at(-1)![1].dirty === false,
+      JSON.stringify(resumedRelevant));
+    const resumedEnclosed = resumedRelevant.slice(resumedAcquired + 1, -1);
+    assert.ok(resumedEnclosed.length > 0 && resumedEnclosed.every(([kind]) => kind === 'I'),
+      JSON.stringify(resumedRelevant));
+    assert.deepEqual(Buffer.concat(resumedEnclosed.map(([, payload]) => (payload as Buffer).subarray(4))),
+      Buffer.from('again\r'));
     assert.equal(host.wire().some(([kind]) => kind === 'D'), false);
     assert.deepEqual(host.violations, []);
   });
