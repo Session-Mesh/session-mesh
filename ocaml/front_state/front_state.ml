@@ -118,6 +118,7 @@ type _ request =
       mesh : Yojson.Safe.t list;
       raw : Yojson.Safe.t list;
       prune : bool;
+      read_at : float option;  (** monotonic time before the host read, when known *)
     }
       -> Yojson.Safe.t list request
   | Event_report : Yojson.Safe.t request
@@ -254,7 +255,8 @@ let handle : type a. t -> a request -> a =
         if Event_state.apply o.events incarnation event ~pi_process then
           Applied { previous }
         else Stale
-  | Expose { mesh; raw; prune } -> Event_state.expose ~prune o.events ~mesh ~raw
+  | Expose { mesh; raw; prune; read_at } ->
+      Event_state.expose ~prune ?read_at o.events ~mesh ~raw
   | Event_report -> Event_state.report o.events
   | Ask_round ->
       Flag.set t.wanted;

@@ -11,7 +11,7 @@
 let adapters roots =
   [ Mesh_agent.adapter (module Mesh_agent_claude) roots; Mesh_agent.adapter (module Mesh_agent_codex) roots ]
 
-let () =
+let run _arguments =
   ignore (Unix.umask 0o077);
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   match Mesh_agent_roots.of_environment Sys.getenv_opt with

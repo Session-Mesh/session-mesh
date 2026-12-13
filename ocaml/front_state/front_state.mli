@@ -212,6 +212,7 @@ type _ request =
       mesh : Yojson.Safe.t list;
       raw : Yojson.Safe.t list;
       prune : bool;
+      read_at : float option;  (** monotonic time before the host read, when known *)
     }
       -> Yojson.Safe.t list request
   | Event_report : Yojson.Safe.t request

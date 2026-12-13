@@ -90,6 +90,7 @@ type store_owner =
 (** Built on the listing's owners, as {!on_listing}. *)
 
 val run :
+  ?argv:string array ->
   ?extra_native:extra_native ->
   ?native_on_listing:on_listing ->
   ?native_store_owner:(Front_env.t -> store_owner) ->

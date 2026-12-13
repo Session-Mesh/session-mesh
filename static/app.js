@@ -1595,8 +1595,19 @@ class Pane {
     const key = `${c.name}\0${c.created}`;
     // A dropped uncertain frame may have reached the native input queue.
     // Do not send H(false) merely because the local copy was dropped.
-    this.inputAcks.delete(key);
-    this.inputLeases.delete(key);
+    const previous = this.inputAcks.get(key);
+    if (previous?.lease?.dirty) {
+      // Keep the uncertain lease addressable until a later listing proves its
+      // incarnation obsolete. The new attachment gets a distinct actor and lease.
+      const retained = `${key}\0${previous.id}`;
+      this.inputAcks.delete(key);
+      this.inputLeases.delete(key);
+      this.inputAcks.set(retained, previous);
+      this.inputLeases.set(retained, previous.lease);
+    } else {
+      this.inputAcks.delete(key);
+      this.inputLeases.delete(key);
+    }
     this.attach(c.name);
     return true;
   }

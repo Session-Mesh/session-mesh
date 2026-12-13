@@ -1,113 +1,45 @@
-(executable
- (name mesh_board_mcp_main)
- (public_name mesh-board-mcp)
- (modules mesh_board_mcp_main)
- (libraries mesh_board_mcp mcp-kit.stdio mcp-kit.trace-plugin mesh_trace_journal)
- (link_flags (:standard -linkall)))
-
 (rule
- (target mesh_read_main.exe)
- (deps ../work_read/bin/work_read_main.exe)
- ; Dune can expose the dependency as a sandbox symlink: link its native image.
+ (target mesh_event_main.exe)
+ (deps ../client/bin/mesh_client_main.exe)
  (action (run ln -fL %{deps} %{target})))
 
 (install
  (section bin)
- (files (mesh_read_main.exe as mesh-read)))
+ (files (mesh_event_main.exe as mesh-event)))
 
+; Every local-machine command uses the Runner image. Keep the historical
+; paths and basenames, including the checkout-only demo maintenance command.
 (rule
- (target mesh_history_main.exe)
- (deps ../work_read/bin/work_read_main.exe)
- ; Dune can expose the dependency as a sandbox symlink: link its native image.
- (action (run ln -fL %{deps} %{target})))
+ (targets mesh_board_mcp_main.exe mesh_read_main.exe mesh_history_main.exe mesh_ptyhost_main.exe mesh_logout_all_main.exe mesh_open_main.exe mesh_profile_main.exe mesh_claude_wake_main.exe mesh_rename_main.exe mesh_attach_main.exe mesh_demo_maintain_main.exe)
+ (deps ../runner/bin/mesh_runner_main.exe)
+ (action
+  (progn
+   (run ln -fL %{deps} mesh_board_mcp_main.exe)
+   (run ln -fL %{deps} mesh_read_main.exe)
+   (run ln -fL %{deps} mesh_history_main.exe)
+   (run ln -fL %{deps} mesh_ptyhost_main.exe)
+   (run ln -fL %{deps} mesh_logout_all_main.exe)
+   (run ln -fL %{deps} mesh_open_main.exe)
+   (run ln -fL %{deps} mesh_profile_main.exe)
+   (run ln -fL %{deps} mesh_claude_wake_main.exe)
+   (run ln -fL %{deps} mesh_rename_main.exe)
+   (run ln -fL %{deps} mesh_attach_main.exe)
+   (run ln -fL %{deps} mesh_demo_maintain_main.exe))))
 
 (install
  (section bin)
- (files (mesh_history_main.exe as mesh-history)))
-
-(executable
- (name mesh_ptyhost_main)
- (public_name mesh-ptyhost)
- (modules mesh_ptyhost_main)
- (libraries mesh_ptyhost))
-
-(rule
- (target mesh_logout_all_main.exe)
- (deps ../work_read/bin/work_read_main.exe)
- ; Dune can expose the dependency as a sandbox symlink: link its native image.
- (action (run ln -fL %{deps} %{target})))
+ (files
+  (mesh_board_mcp_main.exe as mesh-board-mcp)
+  (mesh_read_main.exe as mesh-read)
+  (mesh_history_main.exe as mesh-history)
+  (mesh_ptyhost_main.exe as mesh-ptyhost)
+  (mesh_logout_all_main.exe as mesh-logout-all)
+  (mesh_open_main.exe as mesh-open)
+  (mesh_profile_main.exe as mesh-profile)
+  (mesh_claude_wake_main.exe as mesh-claude-wake)
+  (mesh_rename_main.exe as mesh-rename)
+  (mesh_attach_main.exe as mesh-attach)))
 
 (alias
  (name runtest)
- (deps mesh_logout_all_main.exe mesh_read_main.exe mesh_rename_main.exe mesh_attach_main.exe mesh_history_main.exe))
-
-(install
- (section bin)
- (files (mesh_logout_all_main.exe as mesh-logout-all)))
-
-(executable
- (name mesh_open_main)
- (public_name mesh-open)
- (modules mesh_open_main)
- (libraries
-  mesh_cli
-  mesh_platform
-  mesh_pty_support
-  mesh_wire
-  mesh_python_text
-  eio
-  eio_posix
-  yojson
-  unix))
-
-(executable
- (name mesh_profile_main)
- (public_name mesh-profile)
- (modules mesh_profile_main provision_capability)
- (libraries
-  mesh_backend_profile
-  mesh_backend_consent
-  mesh_backend_store
-  mesh_cli
-  yojson
-  unix))
-
-(executable
- (name mesh_claude_wake_main)
- (public_name mesh-claude-wake)
- (modules mesh_claude_wake_main)
- (libraries mesh_claude_wake yojson))
-
-(executable
- (name mesh_event_main)
- (public_name mesh-event)
- (modules mesh_event_main)
- (libraries mesh_session_cli mesh_cli unix))
-
-(rule
- (target mesh_rename_main.exe)
- (deps ../work_read/bin/work_read_main.exe)
- ; Dune can expose the dependency as a sandbox symlink: link its native image.
- (action (run ln -fL %{deps} %{target})))
-
-(install
- (section bin)
- (files (mesh_rename_main.exe as mesh-rename)))
-
-(rule
- (target mesh_attach_main.exe)
- (deps ../work_read/bin/work_read_main.exe)
- ; Dune can expose the dependency as a sandbox symlink: link its native image.
- (action (run ln -fL %{deps} %{target})))
-
-(install
- (section bin)
- (files (mesh_attach_main.exe as mesh-attach)))
-
-; Local operator maintenance of the stored demo archives. Not installed: a
-; checkout runs it with `dune exec ./bin/mesh_demo_maintain_main.exe` in ocaml/.
-
-(executable
- (name mesh_demo_maintain_main)
- (modules mesh_demo_maintain_main)
- (libraries mesh_demo_store mesh_session_cli mesh_cli mesh_platform yojson unix))
+ (deps mesh_board_mcp_main.exe mesh_read_main.exe mesh_history_main.exe mesh_ptyhost_main.exe mesh_logout_all_main.exe mesh_open_main.exe mesh_profile_main.exe mesh_claude_wake_main.exe mesh_rename_main.exe mesh_attach_main.exe mesh_demo_maintain_main.exe))

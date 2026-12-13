@@ -200,7 +200,7 @@ let report t =
           (List.map (fun (k, n) -> (k, `Int n))
              (List.sort (fun (a, _) (b, _) -> compare a b) t.disagreements)) ) ]
 
-let expose ?(prune = true) t ~mesh ~raw =
+let expose ?(prune = true) ?read_at t ~mesh ~raw =
   let live =
     List.filter_map
       (fun s ->
@@ -211,9 +211,16 @@ let expose ?(prune = true) t ~mesh ~raw =
       raw
   in
   let is_live inc = List.exists (Key.equal inc) live in
+  (* A round can finish discovering processes after a newer session has
+     reported an event. Its older host list cannot say that session ended. *)
+  let received_since_read inc =
+    match (read_at, H.find_opt t.states inc) with
+    | Some before, Some event -> event.received_steady >= before
+    | _ -> false
+  in
   if prune then (
     let keep tbl =
-      let drop = H.fold (fun k _ acc -> if is_live k then acc else k :: acc) tbl [] in
+      let drop = H.fold (fun k _ acc -> if is_live k || received_since_read k then acc else k :: acc) tbl [] in
       List.iter (H.remove tbl) drop
     in
     keep t.states; keep t.seen; keep t.buckets; keep t.compared; keep t.generations; keep t.pinned;

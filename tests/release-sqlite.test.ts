@@ -266,11 +266,20 @@ describe('smoke-history.sh and the bundle check of mesh-history', () => {
     .slice(1).map(Number).join('.');
   const GOOD = `{"ok":true,"tokenizer":"unicode61 remove_diacritics 2","sqlite_version":"${PINNED}"}\n{"ok":true}\n{"ok":true,"hits":[{"id":"smoke"}]}`;
   const history = (reply: string): string => `#!/bin/sh\ncat >/dev/null\ncat <<'REPLY'\n${reply}\nREPLY\n`;
-  const sharedRunner = (reply: string): string => `#!/bin/sh
+  const sharedRunner = (reply: string, webServes: boolean): string => `#!/bin/sh
 case "\${0##*/}" in
   mesh-history) cat >/dev/null; cat <<'REPLY'
 ${reply}
 REPLY
+    ;;
+  mesh-profile)
+    IFS= read -r request
+    [ "$request" = '{"version":1,"op":"profiles.list"}' ] || exit 1
+    printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revision":null,"profiles":[]}}'
+    ;;
+  mesh-web)
+    if [ "$#" -ne 1 ]; then echo 'usage: mesh-web STATIC_DIR' >&2; exit 2; fi
+    ${webServes ? 'exit 0' : 'echo \'mesh-web: MESH_PORT must be a port number between 1 and 65535 (got "0")\' >&2; exit 2'}
     ;;
   *) echo "UNEXPECTED-ALIAS-INVOCATION: \${0##*/}" >&2; exit 97 ;;
 esac
@@ -301,20 +310,28 @@ esac
   // webReadelf, when given, is what readelf prints for libexec/mesh-web (readelf for mesh-history); webServes
   // makes mesh-web exit 0 where it must refuse to start.
   function bundle(reply: string, readelf: string, readelfExit = 0,
-    {webReadelf = readelf, webServes = false, logoutImage = 'shared', meshReadImage = 'shared', meshRenameImage = 'shared', meshAttachImage = 'shared', meshHistoryImage = 'shared'}:
+    {webReadelf = readelf, webServes = false, logoutImage = 'shared', meshReadImage = 'shared', meshRenameImage = 'shared', meshAttachImage = 'shared', meshHistoryImage = 'shared', ptyhostImage = 'shared', webImage = 'shared', meshEventImage = 'distinct'}:
     {webReadelf?: string; webServes?: boolean; logoutImage?: 'shared' | 'missing' | 'different' | 'copy';
       meshReadImage?: 'shared' | 'missing' | 'non-executable' | 'different' | 'copy';
       meshRenameImage?: 'shared' | 'missing' | 'non-executable' | 'different' | 'copy';
       meshAttachImage?: 'shared' | 'missing' | 'non-executable' | 'different' | 'copy';
-      meshHistoryImage?: 'shared' | 'missing' | 'non-executable' | 'different' | 'copy'} = {}): {status: number | null; output: string} {
+      meshHistoryImage?: 'shared' | 'missing' | 'non-executable' | 'different' | 'copy';
+      ptyhostImage?: 'shared' | 'missing' | 'non-executable' | 'different' | 'copy';
+      webImage?: 'shared' | 'missing' | 'non-executable' | 'different' | 'copy';
+      meshEventImage?: 'distinct' | 'missing' | 'non-executable' | 'identical'} = {}): {status: number | null; output: string} {
     const dir = fresh('bundle');
     const tree = path.join(dir, 'tree', 'mesh-linux-x86_64');
     tool(tree, 'mesh', '#!/bin/sh\necho DOCTOR-REACHED >&2\nexit 1\n');
+    fs.mkdirSync(path.join(tree, 'libexec'), {recursive: true});
     const reader = path.join(tree, 'bin', 'work-read');
-    tool(path.join(tree, 'bin'), 'work-read', sharedRunner(reply));
-    for (const name of ['work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach', 'mesh-history']) {
+    const runner = sharedRunner(reply, webServes);
+    tool(path.join(tree, 'bin'), 'work-read', runner);
+    for (const name of ['work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach', 'mesh-history',
+      'mesh-board-mcp', 'mesh-platform', 'mesh-open', 'mesh-profile']) {
       fs.linkSync(reader, path.join(tree, 'bin', name));
     }
+    for (const name of ['mesh-ptyhost', 'mesh-web']) fs.linkSync(reader, path.join(tree, 'libexec', name));
+    tool(path.join(tree, 'bin'), 'mesh-event', '#!/bin/sh\necho UNEXPECTED-CLIENT-INVOCATION >&2\nexit 97\n');
     const logout = path.join(tree, 'bin', 'mesh-logout-all');
     if (logoutImage !== 'shared') {
       fs.unlinkSync(logout);
@@ -361,20 +378,35 @@ esac
       }
       else if (meshHistoryImage === 'copy') fs.copyFileSync(reader, meshHistory);
     }
+    const ptyhost = path.join(tree, 'libexec/mesh-ptyhost');
+    if (ptyhostImage !== 'shared') {
+      fs.unlinkSync(ptyhost);
+      if (ptyhostImage === 'different') tool(path.join(tree, 'libexec'), 'mesh-ptyhost', '#!/bin/sh\nexit 2\n');
+      else if (ptyhostImage === 'non-executable') {
+        tool(path.join(tree, 'libexec'), 'mesh-ptyhost', '#!/bin/sh\nexit 2\n');
+        fs.chmodSync(ptyhost, 0o644);
+      }
+      else if (ptyhostImage === 'copy') fs.copyFileSync(reader, ptyhost);
+    }
+    const web = path.join(tree, 'libexec/mesh-web');
+    if (webImage !== 'shared') {
+      fs.unlinkSync(web);
+      if (webImage === 'different') tool(path.join(tree, 'libexec'), 'mesh-web', '#!/bin/sh\nexit 2\n');
+      else if (webImage === 'non-executable') {
+        tool(path.join(tree, 'libexec'), 'mesh-web', '#!/bin/sh\nexit 2\n');
+        fs.chmodSync(web, 0o644);
+      }
+      else if (webImage === 'copy') fs.copyFileSync(reader, web);
+    }
+    const meshEvent = path.join(tree, 'bin/mesh-event');
+    if (meshEventImage === 'missing') fs.rmSync(meshEvent);
+    else if (meshEventImage === 'non-executable') fs.chmodSync(meshEvent, 0o644);
+    else if (meshEventImage === 'identical') fs.writeFileSync(meshEvent, fs.readFileSync(reader), {mode: 0o755});
     // libexec/mesh-web answers scripts/smoke-web.sh as the real one does, behind the repository's
     // wrapper bin/mesh-web, which sources env.sh.
     fs.copyFileSync(path.join(REPO, 'scripts/bundle/env.sh'), path.join(tree, 'env.sh'));
     tool(path.join(tree, 'bin'), 'mesh-web', fs.readFileSync(path.join(REPO, 'scripts/bundle/mesh-web'), 'utf8'));
-    tool(path.join(tree, 'libexec'), 'mesh-web', `#!/bin/sh
-if [ "$#" -ne 1 ]; then echo 'usage: mesh-web STATIC_DIR' >&2; exit 2; fi
-${webServes ? 'exit 0\n' : ''}echo 'mesh-web: MESH_PORT must be a port number between 1 and 65535 (got "0")' >&2
-exit 2
-`);
-    tool(path.join(tree, 'bin'), 'mesh-profile', `#!/bin/sh
-read -r request
-[ "$request" = '{"version":1,"op":"profiles.list"}' ] || exit 1
-printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revision":null,"profiles":[]}}'
-`);
+    fs.copyFileSync(path.join(REPO, 'scripts/bundle/mesh-ptyhost'), path.join(tree, 'bin/mesh-ptyhost'));
     const archive = path.join(dir, 'mesh.tar.gz');
     assert.equal(spawnSync('tar', ['-czf', archive, '-C', path.join(dir, 'tree'), 'mesh-linux-x86_64']).status, 0);
     const bin = path.join(dir, 'bin');
@@ -437,6 +469,35 @@ printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revi
       assert.equal(run.status, 1, run.output);
       assert.match(run.output, message);
       assert.doesNotMatch(run.output, /DOCTOR-REACHED|UNEXPECTED-ALIAS-INVOCATION|mesh-history indexes and searches/);
+    }
+  });
+
+  test('refuses missing, non-executable, different and copied libexec Runner images before probes', () => {
+    for (const [imageKey, name] of [['ptyhostImage', 'mesh-ptyhost'], ['webImage', 'mesh-web']] as const) {
+      for (const [image, message] of [
+        ['missing', new RegExp(`${name} is missing or not executable`)],
+        ['non-executable', new RegExp(`${name} is missing or not executable`)],
+        ['different', new RegExp(`${name} differs from work-read`)],
+        ['copy', new RegExp(`${name} is not a hardlink to work-read`)],
+      ] as const) {
+        const run = bundle(GOOD, '', 0, {[imageKey]: image});
+        assert.equal(run.status, 1, run.output);
+        assert.match(run.output, message);
+        assert.doesNotMatch(run.output, /DOCTOR-REACHED|UNEXPECTED-ALIAS-INVOCATION|mesh-history indexes and searches/);
+      }
+    }
+  });
+
+  test('refuses a missing, non-executable or Runner-identical mesh-event before probes', () => {
+    for (const [meshEventImage, message] of [
+      ['missing', /mesh-event is missing or not executable/],
+      ['non-executable', /mesh-event is missing or not executable/],
+      ['identical', /mesh-event unexpectedly matches the Runner image/],
+    ] as const) {
+      const run = bundle(GOOD, '', 0, {meshEventImage});
+      assert.equal(run.status, 1, run.output);
+      assert.match(run.output, message);
+      assert.doesNotMatch(run.output, /DOCTOR-REACHED|UNEXPECTED-ALIAS-INVOCATION|UNEXPECTED-CLIENT-INVOCATION|mesh-history indexes and searches/);
     }
   });
 

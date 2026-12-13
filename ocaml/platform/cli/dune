@@ -1,4 +1,12 @@
-(executable
- (name mesh_platform_main)
- (public_name mesh-platform)
- (libraries mesh_platform mesh_update mesh_accounts mesh_accounts_carry mesh_opencode_transfer mesh_account_resolver mesh_agent_settings mesh_launch unix yojson))
+(rule
+ (target mesh_platform_main.exe)
+ (deps ../../runner/bin/mesh_runner_main.exe)
+ (action (run ln -fL %{deps} %{target})))
+
+(install
+ (section bin)
+ (files (mesh_platform_main.exe as mesh-platform)))
+
+(alias
+ (name runtest)
+ (deps mesh_platform_main.exe))

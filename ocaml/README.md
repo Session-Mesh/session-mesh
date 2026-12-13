@@ -3,11 +3,14 @@
 This directory is the opam package `session_mesh`. It builds the following local programs for the release bundles and native release assets.
 The project-tracking commands `work-mcp`, `work-read` and `work-write` have their own sections.
 
-The `work-read`, `work-write`, `work-mcp`, `mesh-logout-all`, `mesh-read`, `mesh-rename`, `mesh-attach` and `mesh-history` commands use one linked native image.
-Dune generates their existing build paths from that image, preserving all eight public command names. Bundles
-share the final file with hardlinks; installed standalone assets may remain separate copies.
-This is a step toward consolidating runner and client executables, not the final
-two-image distribution.
+The 17 public Dune command names comprise 16 Runner aliases and the separate `mesh-event` client.
+The 14 Runner paths shipped in a bundle—`mesh-board-mcp`, `mesh-read`, `mesh-platform`,
+`mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`,
+`work-write`, `mesh-attach`, `mesh-rename`, `mesh-ptyhost` and `mesh-web`—use one linked native
+image, including the two `libexec/` targets. `mesh-event` keeps its own client image. The other
+two public Runner helpers, `mesh-sessions` and `mesh-claude-wake`, remain unbundled. The checkout-only
+`demo-maintain` Runner alias is not installed. Dune preserves the public command paths and bundles
+hardlink all 14 Runner paths, so the 15 native bundle paths contain exactly two images.
 
 | Program | What it is | Used by |
 |---|---|---|
