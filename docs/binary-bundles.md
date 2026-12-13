@@ -29,6 +29,12 @@ One archive `mesh-<os>-<arch>.tar.gz` holds one directory `mesh-<os>-<arch>/`:
 The installer checks a bundle against its `bundle.json` before it uses it: a bundle whose native
 programs do not match is refused.
 
+`bin/work-read`, `bin/work-write`, `bin/work-mcp` and `bin/mesh-logout-all` are hardlinks to one
+native image after the bundle's native transformations. Their command names, arguments and separate
+process lifetimes remain the same. The bundle records a hash for each name; its fifteen native
+command paths contain twelve distinct program images. The separate native release assets keep all four filenames for
+compatibility, and source installation may copy the image separately under each command name.
+
 ## Run an extracted bundle
 
 Use an archive built for your operating system and architecture; a Linux archive does not run on
@@ -83,8 +89,8 @@ new one.
 The release workflow (`.github/workflows/release.yml`) builds every bundle on its own platform's
 runner, the macOS arm64 one included, on every run. To build one by hand, run
 on the target platform with curl, tar, Git, npm and the compiled native executables available.
-Linux builds also need `patchelf`; macOS builds use the system `otool`, `install_name_tool` and
-`codesign`. The third-party notices also need `opam` with the switch the native
+Linux builds also need `patchelf`; macOS builds use the system `otool` to check library dependencies.
+The third-party notices also need `opam` with the switch the native
 programs were built in (`MESH_OPAM_SWITCH`, else the current switch): dune's link rules name the
 opam packages linked into each program, and the build copies each package's licence text from the
 switch, or from its source (`opam source`) when the switch has none. These are builder
@@ -120,7 +126,8 @@ its directory. Release builds set
 (`scripts/build-sqlite.sh` refuses a non-empty directory it did not create, and never deletes
 anything else), and `MESH_GMP_PREFIX` likewise to one dedicated to the pinned, static GMP that
 `mesh-web` carries (`scripts/build-gmp.sh`, for zarith, which its HTTPS client needs);
-`scripts/smoke-bundle.sh` runs the History probe on the extracted `bin/mesh-history`, checks that
+`scripts/smoke-bundle.sh` checks that the four command paths are executable, byte-identical hardlinks
+without invoking them during that check. It then runs the History probe on the extracted `bin/mesh-history`, checks that
 `bin/mesh-web` starts and refuses to serve without its static directory or with an invalid port
 (`scripts/smoke-web.sh`), and, on Linux, fails if either needs a `libsqlite3` or `libgmp` shared library. On Linux the build copies
 the non-system shared libraries they and Node need into `lib/` and rejects unresolved ones; it also
@@ -164,5 +171,4 @@ protocol. An archive is releasable only after its target platform's smoke test h
 the rule the release workflow applies before it publishes a platform. The macOS bundle is also
 checked file by file (`scripts/release-check-macos.sh bundle`): every Mach-O file must be built for
 macOS 13.5 or older and load no library by an absolute path outside `/usr/lib` and
-`/System/Library`. On macOS, the ad-hoc signature the build applies is not an Apple notarization or
-a Developer ID signature.
+`/System/Library`. The build does not provide Apple notarization or a Developer ID signature.

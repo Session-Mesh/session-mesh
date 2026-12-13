@@ -57,7 +57,8 @@ async function syntheticPage(filed = 0): Promise<Page> {
         } catch { /* the page closed meanwhile */ }
       });
     }});
-  await opened.locator('#list .item[data-id="synthetic-0"]').waitFor({timeout: 30_000});
+  // Pending inventory already shows rows; rename and drag need an authoritative rendered row.
+  await opened.locator('#list .item[data-id="synthetic-0"][draggable="true"]').waitFor({timeout: 30_000});
   return opened;
 }
 

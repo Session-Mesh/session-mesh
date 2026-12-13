@@ -1,5 +1,9 @@
-(executable
- (name work_write_main)
- (public_name work-write)
- (modules work_write_main)
- (libraries work_write))
+(rule
+ (target work_write_main.exe)
+ (deps ../../work_read/bin/work_read_main.exe)
+ ; Dune can expose the dependency as a sandbox symlink: link its native image.
+ (action (run ln -fL %{deps} %{target})))
+
+(install
+ (section bin)
+ (files (work_write_main.exe as work-write)))

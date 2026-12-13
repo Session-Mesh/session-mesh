@@ -23,11 +23,19 @@
  (modules mesh_ptyhost_main)
  (libraries mesh_ptyhost))
 
-(executable
- (name mesh_logout_all_main)
- (public_name mesh-logout-all)
- (modules mesh_logout_all_main)
- (libraries mesh_logout_all unix))
+(rule
+ (target mesh_logout_all_main.exe)
+ (deps ../work_read/bin/work_read_main.exe)
+ ; Dune can expose the dependency as a sandbox symlink: link its native image.
+ (action (run ln -fL %{deps} %{target})))
+
+(alias
+ (name runtest)
+ (deps mesh_logout_all_main.exe))
+
+(install
+ (section bin)
+ (files (mesh_logout_all_main.exe as mesh-logout-all)))
 
 (executable
  (name mesh_open_main)
