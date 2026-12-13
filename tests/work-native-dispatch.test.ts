@@ -19,6 +19,18 @@ const TRANSCRIPTS = process.env.MESH_READ_CMD || path.join(ROOT, 'ocaml/_build/d
 const RENAME = process.env.MESH_RENAME_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_rename_main.exe');
 const ATTACH = process.env.MESH_ATTACH_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_attach_main.exe');
 const HISTORY = process.env.MESH_HISTORY_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_history_main.exe');
+const EXTRA_RUNNER_TARGETS = [
+  ['mesh-open', 'MESH_OPEN_CMD', 'bin/mesh_open_main.exe'],
+  ['mesh-profile', 'MESH_PROFILE_CMD', 'bin/mesh_profile_main.exe'],
+  ['mesh-claude-wake', 'MESH_CLAUDE_WAKE_CMD', 'bin/mesh_claude_wake_main.exe'],
+  ['mesh-platform', 'MESH_MESH_PLATFORM_CMD', 'platform/cli/mesh_platform_main.exe'],
+  ['mesh-board-mcp', 'MESH_BOARD_MCP_CMD', 'bin/mesh_board_mcp_main.exe'],
+  ['mesh-ptyhost', 'MESH_PTYHOST_CMD', 'bin/mesh_ptyhost_main.exe'],
+  ['mesh-sessions', 'MESH_SESSIONS_CMD', 'mesh_sessions/bin/mesh_sessions_main.exe'],
+  ['mesh-web', 'MESH_WEB_CMD', 'web/mesh_web_main.exe'],
+  ['mesh-demo-maintain', 'MESH_DEMO_MAINTAIN_CMD', 'bin/mesh_demo_maintain_main.exe'],
+].map(([name, env, target]) => ({name, image: process.env[env] || path.join(ROOT, 'ocaml/_build/default', target)}));
+const CLIENT = process.env.MESH_EVENT_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_event_main.exe');
 const QUESTION = 'N-0000a0b1';
 const REQUEST = JSON.stringify({ op: 'answer', args: { question: QUESTION, text: 'shared image answer' } });
 const READ_REQUEST = JSON.stringify({ op: 'task', args: { id: 'T-3c4d' } });
@@ -60,7 +72,7 @@ function document(result: ReturnType<typeof invoke>, status = 0): any {
   return JSON.parse(result.stdout);
 }
 
-test('the eight runner build targets contain the same native image', () => {
+test('all public build targets use exactly one Runner image and one Client image', () => {
   const digest = (file: string) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   assert.equal(digest(READER), digest(WRITER));
   assert.equal(digest(READER), digest(MCP));
@@ -69,6 +81,8 @@ test('the eight runner build targets contain the same native image', () => {
   assert.equal(digest(READER), digest(RENAME));
   assert.equal(digest(READER), digest(ATTACH));
   assert.equal(digest(READER), digest(HISTORY));
+  for (const target of EXTRA_RUNNER_TARGETS) assert.equal(digest(target.image), digest(READER), target.name);
+  assert.notEqual(digest(CLIENT), digest(READER), 'Client remains independent from local-machine code');
 });
 
 const MCP_INPUT = [
@@ -451,3 +465,54 @@ test('history singleton flags reach their own frame and flow handlers', () => fi
   const flow = document(invoke(image, ['mesh-history', '--flow-read'], '', env));
   assert.deepEqual(flow.events, []);
 }));
+
+const NATIVE_ENTRY_CASES = [
+  {name: 'mesh-open', args: ['--help'], input: '', status: 0, marker: /^usage: mesh-open/},
+  {name: 'mesh-profile', args: [], input: '{}\n', status: 1, marker: /invalid-request/},
+  {name: 'mesh-claude-wake', args: [], input: '{}', status: 2, marker: /mesh-claude-wake: missing field op/},
+  {name: 'mesh-platform', args: ['not-a-command'], input: '', status: 2, marker: /^usage: mesh-platform/},
+  {name: 'mesh-board-mcp', args: ['ignored'], input: '', status: 78, marker: /mesh-board-mcp: MESH_SESSION_TOKEN is required/},
+  {name: 'mesh-ptyhost', args: ['--bad-startup'], input: '', status: 2, marker: /host startup arguments/},
+  {name: 'mesh-sessions', args: ['ignored'], input: '', status: 78, marker: /mesh-sessions: HOME is not set to an absolute path/, missingHome: true},
+  {name: 'mesh-web', args: [], input: '', status: 2, marker: /^usage: mesh-web STATIC_DIR/},
+];
+for (const entry of NATIVE_ENTRY_CASES) {
+  for (const name of [...SUFFIXES.map(suffix => entry.name + suffix), entry.name.replaceAll('-', '_') + '_main.exe']) {
+    test(`shared Runner preserves native entry ${name}`, () => fixture((image, wl, env) => {
+      const alias = path.join(path.dirname(image), name);
+      fs.linkSync(image, alias);
+      const before = events(wl);
+      const selected: NodeJS.ProcessEnv = {...env};
+      if (entry.missingHome) delete selected.HOME;
+      const result = invoke(alias, entry.args, entry.input, selected);
+      assert.equal(result.status, entry.status, result.stdout + result.stderr);
+      assert.match(result.stdout + result.stderr, entry.marker);
+      assert.equal(events(wl), before);
+      assert.equal(fs.existsSync(env.MESH_CONF_DIR!), false);
+      assert.equal(fs.existsSync(env.MESH_CACHE_DIR!), false);
+    }));
+  }
+  test(`renamed Runner selects ${entry.name} explicitly`, () => fixture((image, _wl, env) => {
+    const selected: NodeJS.ProcessEnv = {...env};
+    if (entry.missingHome) delete selected.HOME;
+    const result = invoke(image, [entry.name, ...entry.args], entry.input, selected);
+    assert.equal(result.status, entry.status, result.stdout + result.stderr);
+    assert.match(result.stdout + result.stderr, entry.marker);
+  }));
+}
+
+test('renamed Runner web mode receives only its own arguments', () => fixture((image, _wl, env) => {
+  const staticRoot = path.join(path.dirname(image), 'static');
+  fs.mkdirSync(staticRoot);
+  const result = invoke(image, ['mesh-web', staticRoot], '', {...env, MESH_PORT: '0'});
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(result.stderr, /MESH_PORT must be a port number/);
+  assert.doesNotMatch(result.stderr, /usage: mesh-web/);
+}));
+
+test('the separate Client keeps event relay behavior without machine configuration', () => {
+  const result = invoke(CLIENT, ['unknown-hook'], '', {PATH: process.env.PATH});
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
+});

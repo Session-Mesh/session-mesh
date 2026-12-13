@@ -1,15 +1,12 @@
-; The program (docs/sessions-protocol.md). It is not part of the release
-; bundles yet: packaging comes with its wiring into the web server.
+(rule
+ (target mesh_sessions_main.exe)
+ (deps ../../runner/bin/mesh_runner_main.exe)
+ (action (run ln -fL %{deps} %{target})))
 
-(executable
- (name mesh_sessions_main)
- (public_name mesh-sessions)
- (modules mesh_sessions_main)
- (libraries
-  mesh_sessions
-  mesh_agent
-  mesh_agent_claude
-  mesh_agent_codex
-  mesh_pty_processes
-  eio_main
-  unix))
+(install
+ (section bin)
+ (files (mesh_sessions_main.exe as mesh-sessions)))
+
+(alias
+ (name runtest)
+ (deps mesh_sessions_main.exe))

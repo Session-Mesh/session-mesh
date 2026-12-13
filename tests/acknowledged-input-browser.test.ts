@@ -467,6 +467,78 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     } finally { await page.context().close(); }
   });
 
+  test('a halted dirty actor survives reconnect until the observed incarnation changes', async () => {
+    await mesh.newShell('ack-halted-draft');
+    const page = await mesh.openPage('ack-halted-draft', VIEWPORT, () => {
+      (window as typeof window & {__leaseControls?: string[]}).__leaseControls = [];
+      (window as typeof window & {__inputFrames?: string[]}).__inputFrames = [];
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === 'string' && JSON.parse(data).t === 'h')
+          (window as typeof window & {__leaseControls: string[]}).__leaseControls.push(data);
+        if (data instanceof Uint8Array)
+          (window as typeof window & {__inputFrames: string[]}).__inputFrames.push(new TextDecoder().decode(data.subarray(4)));
+        return send.call(this, data);
+      };
+    });
+    try {
+      await page.waitForFunction(() => active?.inputAck?.state === 'ready');
+      await page.evaluate(() => active.send('UNCERTAIN-DRAFT'));
+      await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);
+      const old = (await request(mesh.socketPath, {op: 'list_bound'}) as {name: string; created: number}[])
+        .find(row => row.name === 'ack-halted-draft');
+      assert.ok(old);
+      assert.equal(await page.evaluate(() => (active.conn as {created?: number}).created), old.created,
+        'the observed listing still identifies the current incarnation');
+      const actorId = await page.evaluate(() => {
+        const pane = active as InputPane & {inputAcks: Map<string, {id: string; input: any; lease: any}>};
+        const current = [...pane.inputAcks.values()].find(value => value.input === pane.inputAck)!;
+        Object.defineProperty(current.input, 'state', {configurable: true, value: 'halted'});
+        return current.id;
+      });
+      await page.evaluate(() => (window as typeof window & {__leaseControls: string[]}).__leaseControls.length = 0);
+      const before = await page.evaluate(() => {
+        const pane = active as InputPane & {inputAcks: Map<string, {id: string}>};
+        return [...pane.inputAcks.keys()];
+      });
+      assert.equal(before.length, 1);
+      await page.evaluate(() => (active as InputPane & {reconnectHaltedInput(): boolean}).reconnectHaltedInput());
+      await page.waitForFunction(() => active.inputAck?.state === 'ready' && active.inputAck?.binding &&
+        !active.conn?.v2AwaitingCapability);
+      const retained = await page.evaluate(() => {
+        const pane = active as InputPane & {inputAcks: Map<string, {id: string; lease: {dirty: boolean}; input: any}>};
+        return [...pane.inputAcks].map(([key, entry]) => ({key, id: entry.id, dirty: entry.lease.dirty,
+          current: entry.input === pane.inputAck}));
+      });
+      assert.ok(retained.some(entry => entry.id === actorId && entry.dirty && !entry.current), JSON.stringify(retained));
+      assert.ok(retained.some(entry => entry.current && !entry.dirty), JSON.stringify(retained));
+      assert.equal(retained.length, 2, 'one retained old actor and one fresh actor exist');
+      assert.equal(new Set(retained.map(entry => entry.id)).size, 2, 'the fresh attachment has its own actor');
+      assert.deepEqual(await page.evaluate(id => (window as typeof window & {__leaseControls: string[]}).__leaseControls
+        .map(frame => JSON.parse(frame)).filter(frame => frame.client_id === id).map(frame => frame.dirty), actorId), [],
+        'reconnect never sends controls for the uncertain actor');
+      assert.deepEqual(await page.evaluate(() => (window as typeof window & {__inputFrames: string[]}).__inputFrames),
+        ['UNCERTAIN-DRAFT'], 'reconnect never resends uncertain input');
+
+      await waitFor('agent start window to elapse', 5000, async () => {
+        const result = await request(mesh.socketPath, {op: 'stop_agent_if', name: old.name,
+          created: old.created, agent: 'codex'}) as {ok: boolean; reason?: string};
+        if (!result.ok) assert.equal(result.reason, 'agent_starting');
+        return result.ok;
+      });
+      await page.evaluate(() => refresh());
+      await page.waitForFunction(previous => active.conn?.created !== previous &&
+        active.inputAck?.state === 'ready' && active.inputAck?.binding && !active.conn?.v2AwaitingCapability, old.created);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
+        .filter((entry: {name: string}) => entry.name === 'ack-halted-draft').length), 1);
+      assert.deepEqual(await page.evaluate(id => (window as typeof window & {__leaseControls: string[]}).__leaseControls
+        .map(frame => JSON.parse(frame)).filter(frame => frame.client_id === id).map(frame => frame.dirty), actorId), [],
+        'obsolete cleanup never sends controls for the uncertain actor');
+      assert.deepEqual(await page.evaluate(() => (window as typeof window & {__inputFrames: string[]}).__inputFrames),
+        ['UNCERTAIN-DRAFT'], 'obsolete cleanup never resends uncertain input');
+    } finally { await page.context().close(); }
+  });
+
   for (const [phone, former] of [[false, false], [true, false], [false, true]]) test(`closed session's acknowledged draft record is forgotten by itself (${phone ? 'phone' : 'desktop'}${former ? ', record of a former actor' : ''})`, async () => {
     const suffix = (phone ? 'phone' : 'desktop') + (former ? '-former' : '');
     const old = `dirty-old-${suffix}`, current = `dirty-current-${suffix}`;

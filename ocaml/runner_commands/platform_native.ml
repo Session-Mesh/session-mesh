@@ -744,14 +744,11 @@ let run = function
       print_error usage;
       2
 
-let arguments () =
-  match Array.to_list Sys.argv with [] -> [] | _program :: rest -> rest
-
 (* An exception [run] did not foresee is a failure of this program, not a
    usage error: it maps to 1, where the runtime's own handler would exit 2.
    It is reported on both streams, through the writers that never raise. *)
-let exit_code () =
-  try run (arguments ())
+let exit_code arguments =
+  try run arguments
   with exn ->
     let message = Printexc.to_string exn in
     print_error ("mesh-platform: internal error: " ^ message);
@@ -762,4 +759,4 @@ let exit_code () =
 (* [Unix._exit] ends the process without running [at_exit] functions, so no
    later flush can replace the code decided above. Nothing is lost: this
    program writes nothing through channels (see [write_from]). *)
-let () = Unix._exit (exit_code ())
+let run arguments = Unix._exit (exit_code arguments)

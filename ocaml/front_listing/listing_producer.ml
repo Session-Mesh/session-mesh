@@ -323,7 +323,7 @@ let round ?(organisation_held = false) config ~recorded (read : Front_state.host
   let mesh =
     if listed then
       Front_state.call hub
-        (Front_state.Expose { mesh = data.mesh; raw; prune = true })
+        (Front_state.Expose { mesh = data.mesh; raw; prune = true; read_at = Some order })
       |> Reported.apply_reported_state ~now:(Unix.gettimeofday ())
            ~agy_quiet:config.agy_quiet
       |> Reported.apply_copilot_hooks
@@ -481,7 +481,7 @@ let make config = fst (make_with_held config)
 let describe_with_hooks config ~prune raw =
   let data = config.blocking.run (fun () -> list_sessions config raw) in
   Front_state.call config.hub
-    (Front_state.Expose { mesh = data.mesh; raw; prune })
+    (Front_state.Expose { mesh = data.mesh; raw; prune; read_at = None })
   |> Reported.apply_reported_state ~now:(Unix.gettimeofday ())
        ~agy_quiet:config.agy_quiet
   |> Reported.apply_copilot_hooks

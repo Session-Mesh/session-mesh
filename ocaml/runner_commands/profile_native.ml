@@ -427,8 +427,8 @@ let request root selected =
   in
   handle ~http:(Option.is_some selected) root request
 
-let () =
-  if Array.to_list Sys.argv = [ Sys.argv.(0); "--help" ] then (
+let run args =
+  if args = [ "--help" ] then (
     print_endline
       "Usage: mesh-profile [--http <operation>]\n\
        \       mesh-profile migrate\n\
@@ -467,13 +467,13 @@ let () =
        switch.";
     exit 0);
   let selected =
-    match Array.to_list Sys.argv with
-    | [ _ ] -> Ok `Request
-    | [ _; "migrate" ] -> Ok `Migrate
-    | [ _; "recover-create" ] -> Ok `Recover_create
-    | [ _; "recover-provision"; expected ] -> Ok (`Recover_provision expected)
-    | [ _; "inspect-provision" ] -> Ok `Inspect_provision
-    | [ _; "--http"; operation ] when List.mem operation http_operations ->
+    match args with
+    | [] -> Ok `Request
+    | [ "migrate" ] -> Ok `Migrate
+    | [ "recover-create" ] -> Ok `Recover_create
+    | [ "recover-provision"; expected ] -> Ok (`Recover_provision expected)
+    | [ "inspect-provision" ] -> Ok `Inspect_provision
+    | [ "--http"; operation ] when List.mem operation http_operations ->
         Ok (`Http operation)
     | _ -> Error "unsupported-arguments"
   in

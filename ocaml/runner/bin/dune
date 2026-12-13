@@ -1,0 +1,4 @@
+(executable
+ (name mesh_runner_main)
+ (modules mesh_runner_main)
+ (libraries work_read work_write work_mcp mesh_trace_journal mesh_logout_all mesh_read mesh_session_cli mesh_runner_commands mcp-kit.stdio unix))

@@ -580,7 +580,7 @@ describe('scope', {skip}, () => {
   });
 
   test('the server knows each refusal code under the status the helper gives it, no more and no less', () => {
-    const helper = ocamlCodes('ocaml/bin/mesh_profile_main.ml', /let http_status = function([\s\S]*?)\| Error _ -> 503/);
+    const helper = ocamlCodes('ocaml/runner_commands/profile_native.ml', /let http_status = function([\s\S]*?)\| Error _ -> 503/);
     const server = ocamlCodes('ocaml/g5_routes/g5_accounts_route.ml', /let code_status = function([\s\S]*?)\| _ -> 503/);
     assert.ok(Object.keys(helper).length >= 14, JSON.stringify(helper));
     assert.deepEqual(server, helper);
