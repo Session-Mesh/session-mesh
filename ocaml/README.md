@@ -3,8 +3,8 @@
 This directory is the opam package `session_mesh`. It builds the following local programs for the release bundles and native release assets.
 The project-tracking commands `work-mcp`, `work-read` and `work-write` have their own sections.
 
-The `work-read`, `work-write`, `work-mcp` and `mesh-logout-all` commands use one linked native image.
-Dune generates their existing build paths from that image, preserving all four public command names. Bundles
+The `work-read`, `work-write`, `work-mcp`, `mesh-logout-all` and `mesh-read` commands use one linked native image.
+Dune generates their existing build paths from that image, preserving all five public command names. Bundles
 share the final file with hardlinks; installed standalone assets may remain separate copies.
 This is a step toward consolidating runner and client executables, not the final
 two-image distribution.
@@ -14,7 +14,7 @@ two-image distribution.
 | `mesh-ptyhost` | The PTY host, the only one: the Unix-socket protocol that the web server's PTY host client (`pty_client/`) speaks, implemented with Eio, plus a `processes` operation that serves process facts (process table, argv, working directory, terminal) to its local clients where they cannot read `/proc` themselves (macOS). | `./install.sh` finds it on `PATH` or in the opam switch, or takes `--ptyhost PATH` ([Native PTY host](../docs/install.md#native-pty-host)). |
 | `mesh-board-mcp` | The stdio MCP server for the whiteboard, demos, agent mail, session requests and the agent guide. | The web server, which finds it in the opam switch named by `MESH_OPAM_SWITCH`. |
 | `mesh-platform` | A diagnostic CLI that prints, as JSON, what the `mesh_platform` library sees on this system: capabilities, runtime directory, process table, one process or its command line, and whether a Linux-only feature is available. | Tests and manual checks. |
-| `mesh-read` | A stdio MCP server with 2 tools, `list_sessions` and `read_transcript`, that reads local Claude and Codex transcripts under `$HOME/.claude/projects` and `$HOME/.codex/sessions`. | Not wired by the web server; an agent configuration can add it. |
+| `mesh-read` | A stdio MCP server with 2 tools, `list_sessions` and `read_transcript`, that reads local Claude and Codex transcripts under `$HOME/.claude/projects` and `$HOME/.codex/sessions`. It does not initialize work repository or tracing setup. | Not wired by the web server; an agent configuration can add it. |
 | `mesh-history` | The History index: a SQLite database (FTS5 full-text search) driven over stdin/stdout in JSON lines. | The web server serves the History database in its own process (`History_db_local`) and starts a helper for it only when `MESH_HISTORY_CMD` names one (see "Front state, cluster 5"); it runs `mesh-history --flow-read` for `GET /api/flow/events`. |
 | `mesh-logout-all` | The command that signs every browser out: it asks the local mesh, with the master token, to raise the cookie generation, and raises it in `cookie-generation` itself when no mesh answers. | The user, through `~/.local/bin/mesh-logout-all`, which `./install.sh` links to the release's program (bundle or native programs) or, for a source install, to the opam switch's. |
 | `mesh-open` | Opens a local file in a panel. It uses the session token when supplied and checks for a session shell in its ancestry before it will read the master token. | Users and agents, through the release executable or the opam switch. |

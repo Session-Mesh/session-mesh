@@ -15,6 +15,7 @@ const READER = process.env.MESH_WORK_READ_CMD || path.join(ROOT, 'ocaml/_build/d
 const WRITER = process.env.MESH_WORK_WRITE_CMD || path.join(ROOT, 'ocaml/_build/default/work_write/bin/work_write_main.exe');
 const MCP = process.env.MESH_WORK_MCP_CMD || path.join(ROOT, 'ocaml/_build/default/work_mcp/bin/work_mcp_main.exe');
 const LOGOUT = process.env.MESH_LOGOUT_ALL_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_logout_all_main.exe');
+const TRANSCRIPTS = process.env.MESH_READ_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_read_main.exe');
 const QUESTION = 'N-0000a0b1';
 const REQUEST = JSON.stringify({ op: 'answer', args: { question: QUESTION, text: 'shared image answer' } });
 const READ_REQUEST = JSON.stringify({ op: 'task', args: { id: 'T-3c4d' } });
@@ -55,11 +56,12 @@ function document(result: ReturnType<typeof invoke>, status = 0): any {
   return JSON.parse(result.stdout);
 }
 
-test('the reader, writer, MCP and logout build targets contain the same native image', () => {
+test('the five runner build targets contain the same native image', () => {
   const digest = (file: string) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   assert.equal(digest(READER), digest(WRITER));
   assert.equal(digest(READER), digest(MCP));
   assert.equal(digest(READER), digest(LOGOUT));
+  assert.equal(digest(READER), digest(TRANSCRIPTS));
 });
 
 const MCP_INPUT = [
@@ -78,6 +80,77 @@ function mcp(result: ReturnType<typeof invoke>): void {
   assert.equal(frames[0].result.serverInfo.name, 'work-mcp');
   assert.equal(frames[1].result.tools.length, 19);
 }
+
+function transcriptMcp(result: ReturnType<typeof invoke>): void {
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.stderr, '');
+  const frames = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(frames.map(frame => frame.id), [1, 2]);
+  assert.equal(frames[0].result.serverInfo.name, 'mesh-read');
+  assert.equal(frames[0].result.serverInfo.version, '0.1.0');
+  assert.deepEqual(frames[1].result.tools.map((tool: {name: string}) => tool.name).sort(),
+    ['list_sessions', 'read_transcript']);
+}
+
+for (const name of [...SUFFIXES.map(suffix => 'mesh-read' + suffix), 'mesh_read_main.exe']) {
+  test(`shared native image preserves transcript MCP alias ${name} and ignores argv`, () => fixture((image, wl, env) => {
+    const alias = path.join(path.dirname(image), name);
+    fs.linkSync(image, alias);
+    const before = events(wl);
+    transcriptMcp(invoke(alias, ['mesh-logout-all', 'work-write', '--help'], MCP_INPUT, env));
+    const eof = invoke(alias, [], '', env);
+    assert.equal(eof.status, 0, eof.stderr);
+    assert.equal(eof.stdout, '');
+    assert.equal(eof.stderr, '');
+    assert.equal(events(wl), before);
+  }));
+}
+
+test('transcript mode preserves HOME validation and does not initialize unrelated state', () => fixture((image, _wl, env) => {
+  const missing = path.join(path.dirname(image), 'uncreated-home');
+  const journal = path.join(path.dirname(image), 'unused-trace.jsonl');
+  const isolated = { ...env, HOME: missing, WL_HOME: path.join(missing, 'worklog'), MESH_MCP_TRACE_JOURNAL: journal };
+  transcriptMcp(invoke(image, ['mesh-read', '--help'], MCP_INPUT, isolated));
+  for (const home of [undefined, '', 'relative', '/']) {
+    const invalid: NodeJS.ProcessEnv = { ...isolated, HOME: home, MESH_READ_HOME: env.HOME };
+    if (home === undefined) delete invalid.HOME;
+    const result = invoke(image, ['mesh-read'], '', invalid);
+    assert.equal(result.status, 78);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, home === undefined ? 'mesh-read: HOME is required\n'
+      : 'mesh-read: MESH_READ_HOME must be an absolute directory\n');
+  }
+  assert.equal(fs.existsSync(missing), false);
+  assert.equal(fs.existsSync(journal), false);
+  assert.equal(fs.existsSync(env.MESH_CONF_DIR!), false);
+  assert.equal(fs.existsSync(env.MESH_CACHE_DIR!), false);
+}));
+
+test('transcript mode serves its fixed local roots and marks transcript text untrusted', () => fixture((image, wl, env) => {
+  const id = '0a1b2c3d-1111-2222-3333-444455556666';
+  const dir = path.join(env.HOME!, '.claude', 'projects', '-fixture');
+  fs.mkdirSync(dir, {recursive: true});
+  fs.writeFileSync(path.join(dir, id + '.jsonl'), JSON.stringify({
+    type: 'user', message: {content: 'synthetic transcript'},
+  }) + '\n');
+  const before = events(wl);
+  const input = MCP_INPUT + [
+    {jsonrpc: '2.0', id: 3, method: 'tools/call', params: {name: 'list_sessions', arguments: {}}},
+    {jsonrpc: '2.0', id: 4, method: 'tools/call', params: {name: 'read_transcript', arguments: {agent: 'claude', id}}},
+    {jsonrpc: '2.0', id: 5, method: 'tools/call', params: {name: 'read_transcript', arguments: {agent: 'claude', id: '../outside'}}},
+  ].map(frame => JSON.stringify(frame)).join('\n') + '\n';
+  const result = invoke(image, ['mesh-read', 'work-write'], input, env);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  const frames = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(frames.map(frame => frame.id), [1, 2, 3, 4, 5]);
+  assert.deepEqual(frames[2].result.structuredContent.sessions, [{agent: 'claude', id}]);
+  assert.deepEqual(frames[3].result.structuredContent, {
+    agent: 'claude', id, untrusted: true, messages: [{role: 'user', content: 'synthetic transcript'}],
+  });
+  assert.equal(frames[4].result.isError, true);
+  assert.equal(events(wl), before);
+}));
 
 for (const name of [...SUFFIXES.map(suffix => 'work-mcp' + suffix), 'work_mcp_main.exe']) {
   test(`shared native image preserves MCP alias ${name}, ignored argv and natural EOF`, () => fixture((image, wl, env) => {
@@ -249,6 +322,7 @@ test('work modes and unknown images never eagerly read a logout token or create 
   }
   assert.equal(invoke(image, [], '', isolated).status, 2);
   mcp(invoke(image, ['work-mcp', 'mesh-logout-all'], MCP_INPUT, { ...isolated, MESH_MCP_TRACE_JOURNAL: '' }));
+  transcriptMcp(invoke(image, ['mesh-read', 'mesh-logout-all'], MCP_INPUT, isolated));
   assert.deepEqual(fs.readdirSync(env.MESH_CONF_DIR!), ['token']);
   assert.equal(fs.existsSync(env.MESH_CACHE_DIR!), false);
   assert.equal(fs.existsSync(missing), false);

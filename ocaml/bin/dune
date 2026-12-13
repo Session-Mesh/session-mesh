@@ -5,11 +5,15 @@
  (libraries mesh_board_mcp mcp-kit.stdio mcp-kit.trace-plugin mesh_trace_journal)
  (link_flags (:standard -linkall)))
 
-(executable
- (name mesh_read_main)
- (public_name mesh-read)
- (modules mesh_read_main)
- (libraries mesh_read mcp-kit.stdio))
+(rule
+ (target mesh_read_main.exe)
+ (deps ../work_read/bin/work_read_main.exe)
+ ; Dune can expose the dependency as a sandbox symlink: link its native image.
+ (action (run ln -fL %{deps} %{target})))
+
+(install
+ (section bin)
+ (files (mesh_read_main.exe as mesh-read)))
 
 (executable
  (name mesh_history_main)
@@ -31,7 +35,7 @@
 
 (alias
  (name runtest)
- (deps mesh_logout_all_main.exe))
+ (deps mesh_logout_all_main.exe mesh_read_main.exe))
 
 (install
  (section bin)
