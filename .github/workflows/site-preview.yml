@@ -1,16 +1,17 @@
-# Publishes a preview of the showcase site (site/) for each pull request to main that changes it, at
+# Publishes a preview of the showcase site and the unlinked static client artifact for each pull request to main that changes them, at
 # https://session-mesh.github.io/site-staging/pr-<number>/ (the repository Session-Mesh/site-staging,
 # served by GitHub Pages). The link shows on the pull request as the deployment of the
 # `site-preview` environment. A daily run (or a manual one) removes every preview not published
 # again for 14 days. The preview of a closed or merged pull request is removed by
 # site-preview-cleanup.yml, which has no `paths` filter so that it runs whatever the final diff is.
 #
-# Jobs. `build` runs the page checks and stages the site as site.yml does (no CNAME), with no secret,
-# and hands the staged files over as an artifact. The staging gate (site-csp-check.mjs) takes its
-# reference from a read-only checkout of main (path base), never from the pull request: every page
-# must start with main's home page head up to its Content-Security-Policy meta tag, and an SVG, XML
-# or XHTML file must be byte-identical to main's file of the same path (so a pull request that
-# changes site artwork or the policy is previewed only once merged). `publish` re-runs that gate from
+# Jobs. `build` runs the page checks and stages the site and unlinked app artifact as site.yml does
+# (no CNAME), with no secret, and hands the staged files over as an artifact. The staging gate
+# (site-csp-check.mjs) takes its reference from a read-only checkout of main (path base), never from
+# the pull request: showcase pages use main's home-page policy prefix; the app entry uses the reviewed
+# client policy, and other static HTML pages use their corresponding main-page policy. An SVG, XML or
+# XHTML file must be byte-identical to main's matching artwork (so changed artwork is previewed after
+# merge). `publish` re-runs that gate from
 # base/ on the downloaded artifact before the App token exists. `publish` and `expire` run in the `site-preview`
 # environment, whose two secrets, SITE_PREVIEW_APP_ID and SITE_PREVIEW_APP_PRIVATE_KEY, belong to a
 # GitHub App installed on the staging repository only, with Contents write. Each creates a token of
@@ -49,9 +50,11 @@ on:
     branches: [main]
     paths:
       - site/**
+      - static/**
       - .github/workflows/site-preview.yml
       - .github/workflows/site-preview-cleanup.yml
       - .github/scripts/site-stage.sh
+      - .github/scripts/site-app-stage.mjs
       - .github/scripts/site-csp-check.mjs
       - .github/scripts/site-preview.sh
   schedule:

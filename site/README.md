@@ -17,11 +17,14 @@ npx serve site
 
 ## Publishing
 
-The site is published at <https://session-mesh.com/> by GitHub Pages. `.github/workflows/site.yml`
-runs on each push to `main` that touches `site/`, `.github/scripts/site-stage.sh` or the workflow
+The showcase is published at <https://session-mesh.com/> by GitHub Pages. `.github/workflows/site.yml`
+runs on each push to `main` that touches `site/`, `static/`, a site staging script or the workflow
 itself, and on demand (Actions tab, "site", "Run workflow"). It runs the page checks, stages `site/`
 without `tools/` and `README.md`, adds a `CNAME` file (`session-mesh.com`) and deploys the result.
-It uses no secret and no password.
+It also stages the browser client under the unlinked `app/preview/` path and its explicitly selected
+runtime files under `static/`. `app/preview/manifest.json` records the source commit and SHA-256 hash
+of every staged client file except the manifest itself. The page is an artifact for review; account
+and server connection are not enabled on the static site. The workflow uses no secret and no password.
 
 One-time setup by the repository owner:
 

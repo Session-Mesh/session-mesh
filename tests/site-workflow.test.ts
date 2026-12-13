@@ -10,8 +10,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {createServer} from 'node:http';
 import {spawnSync} from 'node:child_process';
-import {describe, test} from 'node:test';
+import {after, describe, test} from 'node:test';
 import {checkWorkflow} from './public-ci-workflow-checks.ts';
 import {blockOf, jobBlocks, parseLines} from './public-ci-workflow-lib.ts';
 
@@ -87,7 +88,7 @@ describe('site.yml', () => {
   });
 
   test('triggers: push to main on site/** and its own files, and a manual run without input', () => {
-    assert.match(WORKFLOW, /^on:\n {2}push:\n {4}branches: \[main\]\n {4}paths:\n {6}- site\/\*\*\n {6}- \.github\/workflows\/site\.yml\n {6}- \.github\/scripts\/site-stage\.sh\n {6}- \.github\/scripts\/site-csp-check\.mjs\n {2}workflow_dispatch:\n\npermissions:/m);
+    assert.match(WORKFLOW, /^on:\n {2}push:\n {4}branches: \[main\]\n {4}paths:\n {6}- site\/\*\*\n {6}- static\/\*\*\n {6}- \.github\/workflows\/site\.yml\n {6}- \.github\/scripts\/site-stage\.sh\n {6}- \.github\/scripts\/site-app-stage\.mjs\n {6}- \.github\/scripts\/site-csp-check\.mjs\n {2}workflow_dispatch:\n\npermissions:/m);
   });
 
   test('deployments never overlap and a running one is not cancelled; jobs have a timeout', () => {
@@ -138,8 +139,8 @@ describe('site-stage.sh (the files that are published)', () => {
     const expected = fs.readdirSync(SITE).filter((name) => !NOT_PUBLISHED.includes(name))
       .flatMap((name) => fs.statSync(path.join(SITE, name)).isDirectory()
         ? listFiles(path.join(SITE, name), `${name}/`) : [name]).sort();
-    assert.deepEqual(names, expected);
     for (const name of expected) {
+      assert.ok(names.includes(name), name);
       assert.ok(fs.readFileSync(path.join(SITE, name)).equals(fs.readFileSync(path.join(staged, name))), name);
     }
     assert.ok(names.includes('index.html'));
@@ -160,6 +161,81 @@ describe('site-stage.sh (the files that are published)', () => {
     const again = spawnSync('bash', [STAGE_SCRIPT, staged], {encoding: 'utf8'});
     assert.equal(again.status, 2);
     fs.rmSync(target, {recursive: true, force: true});
+  });
+});
+
+describe('static app artifact', () => {
+  const appTarget = fs.mkdtempSync(path.join(os.tmpdir(), 'site-app-stage-'));
+  const appStaged = path.join(appTarget, 'out');
+  const appStageResult = spawnSync('bash', [STAGE_SCRIPT, appStaged], {encoding: 'utf8'});
+  const manifestPath = path.join(appStaged, 'app', 'preview', 'manifest.json');
+  after(() => fs.rmSync(appTarget, {recursive: true, force: true}));
+  const manifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+    schema_version: number; source_commit: string; files: {path: string; sha256: string}[];
+  } : null;
+
+  test('is published under an unlinked preview path with source revision and hashes', () => {
+    assert.equal(appStageResult.status, 0, appStageResult.stderr);
+    assert.ok(manifest, 'app artifact manifest missing');
+    assert.equal(manifest.schema_version, 1);
+    assert.match(manifest.source_commit, /^[0-9a-f]{40,64}$/);
+    assert.ok(manifest.files.length > 10);
+    assert.ok(!manifest.files.some((file) => file.path === 'app/preview/manifest.json'));
+    for (const file of manifest.files) {
+      assert.match(file.sha256, /^[0-9a-f]{64}$/, file.path);
+      const bytes = fs.readFileSync(path.join(appStaged, file.path));
+      assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), file.sha256, file.path);
+    }
+    const page = fs.readFileSync(path.join(appStaged, 'app', 'preview', 'index.html'), 'utf8');
+    assert.match(page, /Content-Security-Policy/);
+    assert.match(fs.readFileSync(path.join(appStaged, 'app', 'preview', 'README.txt'), 'utf8'), /connection is not enabled/);
+    assert.doesNotMatch(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), /href=["'][^"']*app\/preview/);
+  });
+
+  test('the staged preview entry and its directly requested assets have no static 404s', async () => {
+    assert.ok(manifest, 'app artifact manifest missing');
+    const index = fs.readFileSync(path.join(appStaged, 'app', 'preview', 'index.html'), 'utf8');
+    const direct = [...index.matchAll(/(?:src|href)="(\/[^"?#]+)(?:[?#][^"]*)?"/g)].map((match) => match[1]);
+    const dynamic = ['/static/projects.js', '/static/work-view.js', '/static/flow-view.js', '/static/board.html',
+      '/static/sw.js', '/manifest.webmanifest', '/favicon.svg'];
+    const routes = [...new Set(['/app/preview/index.html', '/app/preview/manifest.json', ...direct, ...dynamic,
+      ...manifest.files.map((file) => `/${file.path}`)])];
+    const server = createServer((request, response) => {
+      const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+      const file = path.resolve(appStaged, `.${pathname}`);
+      if (!file.startsWith(`${path.resolve(appStaged)}${path.sep}`)) {
+        response.writeHead(400).end();
+      } else if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+        response.writeHead(200).end(fs.readFileSync(file));
+      } else {
+        response.writeHead(404).end();
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+      const results = await Promise.all(routes.map(async (route) => [route, (await fetch(`http://127.0.0.1:${address.port}${route}`)).status] as const));
+      assert.deepEqual(results.filter(([, status]) => status !== 200), []);
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    }
+  });
+
+  test('the preview CSP prefix cannot be changed by the staged client', () => {
+    assert.ok(manifest, 'app artifact manifest missing');
+    const pagePath = path.join(appStaged, 'app', 'preview', 'index.html');
+    const original = fs.readFileSync(pagePath);
+    try {
+      const weakened = original.toString('utf8').replace("default-src 'self';", "default-src *;");
+      assert.notEqual(weakened, original.toString('utf8'));
+      fs.writeFileSync(pagePath, weakened);
+      const check = spawnSync('node', [CSP_CHECK, path.join(SITE, 'index.html'), appStaged, SITE], {encoding: 'utf8'});
+      assert.notEqual(check.status, 0);
+      assert.match(check.stderr, /app\/preview\/index\.html/);
+    } finally {
+      fs.writeFileSync(pagePath, original);
+    }
   });
 });
 
