@@ -85,6 +85,17 @@ existing `history_end` marker after the replay. Treat this direct-channel framin
 this command does not define a versioned network protocol. `mesh-readonly-runner` is included in
 the Linux and macOS bundles and uses their bundled Node runtime.
 
+For a managed connection, launch `mesh-readonly-runner --managed` and send one JSON object on
+standard input. It accepts `version: 1`, the HTTPS `url`, an in-memory runner `bearer`, the exact
+`runnerId` and `registrationId`, the session `name` and `created` value, `socketPath`, both
+independently provisioned `localFingerprint` and `remoteFingerprint` values, and the runner's
+`certificatePath` and `privateKeyPath`. `iceServers` is optional. The runner waits for an invitation
+addressed to that registration, accepts it once, and exchanges the bounded version 1 offer,
+answer, and ICE messages through the coordinator. It then opens the same read-only PTY observation
+channel described above. Its bearer is never accepted in command-line arguments. A supervisor must
+provide the certificate and independently approved browser fingerprint before launch; the
+coordinator's signaling messages are not a source of trust for either fingerprint.
+
 ## Starting the interface with an adapter
 
 The page loads `static/app.js`, which defines `globalThis.MeshUI`. The local mesh's entry script,
