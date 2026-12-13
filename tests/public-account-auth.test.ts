@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import { describe, test } from 'node:test';
+import { beginPublicAccountSignIn, completePublicAccountSignIn, PUBLIC_ACCOUNT_AUTH_ENABLED, type AuthBrowser,
+  type PublicAuthConfig } from '../static/public-account-auth.ts';
+
+const config: PublicAuthConfig = { enabled: true, issuer: 'https://identity.example', clientId: 'public-site',
+  redirectUri: 'https://public.example/auth/callback' };
+const KEY = 'mesh.public-account-auth.pending.v1';
+
+function fixture(fetchReply?: (url: string, init: RequestInit) => Promise<Response>) {
+  const values = new Map<string, string>();
+  const calls: { url: string; init: RequestInit }[] = [];
+  const history: string[] = [];
+  let href = config.redirectUri;
+  let assigned = '';
+  const browser: AuthBrowser = {
+    location: { get href() { return href; }, assign(url) { assigned = url; } },
+    history: { replaceState(_data, _unused, url) { history.push(String(url)); } },
+    sessionStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); },
+      removeItem: key => { values.delete(key); } },
+    crypto: webcrypto as unknown as AuthBrowser['crypto'],
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      return fetchReply ? fetchReply(url, init) : new Response(JSON.stringify({ access_token: 'memory-only-token', token_type: 'Bearer', expires_in: 300 }),
+        { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    },
+    now: () => 1_000,
+  };
+  const pending = () => JSON.parse(values.get(KEY) ?? 'null') as { state: string; verifier: string } | null;
+  const callback = (params: string, uri = config.redirectUri) => { href = `${uri}?${params}`; };
+  return { browser, values, calls, history, pending, callback, get assigned() { return assigned; } };
+}
+
+async function startedFixture() {
+  const f = fixture();
+  await beginPublicAccountSignIn(config, f.browser);
+  return f;
+}
+
+describe('public account sign-in stays gated', () => {
+  test('the integration switch defaults off and a disabled configuration makes no request or redirect', async () => {
+    const f = fixture();
+    assert.equal(PUBLIC_ACCOUNT_AUTH_ENABLED, false);
+    await assert.rejects(beginPublicAccountSignIn({ ...config, enabled: false }, f.browser), /disabled/);
+    assert.equal(f.assigned, '');
+    assert.equal(f.values.size, 0);
+    assert.equal(f.calls.length, 0);
+  });
+
+  test('authorize uses HTTPS, the registered URI, state and an S256 challenge', async () => {
+    const f = await startedFixture();
+    const authorize = new URL(f.assigned);
+    const pending = f.pending();
+    assert.equal(authorize.origin, config.issuer);
+    assert.equal(authorize.pathname, '/app-auth/authorize');
+    assert.equal(authorize.searchParams.get('client_id'), config.clientId);
+    assert.equal(authorize.searchParams.get('redirect_uri'), config.redirectUri);
+    assert.equal(authorize.searchParams.get('response_type'), 'code');
+    assert.equal(authorize.searchParams.get('state'), pending?.state);
+    assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
+    const digest = new Uint8Array(await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(pending?.verifier ?? '')));
+    const challenge = Buffer.from(digest).toString('base64url');
+    assert.equal(authorize.searchParams.get('code_challenge'), challenge);
+    assert.equal(f.browser.sessionStorage.getItem('access_token'), null);
+  });
+});
+
+describe('callback and token exchange', () => {
+  test('valid callback is cleaned first, consumes state once and exchanges without credentials or caching', async () => {
+    const f = await startedFixture();
+    const pending = f.pending()!;
+    f.callback(`code=abc&state=${pending.state}&iss=${encodeURIComponent(config.issuer)}`);
+    const token = await completePublicAccountSignIn(config, f.browser);
+    assert.deepEqual(token, { accessToken: 'memory-only-token', tokenType: 'Bearer', expiresAt: 301_000 });
+    assert.equal(f.history[0], '/auth/callback');
+    assert.equal(f.pending(), null);
+    assert.equal(f.calls.length, 1);
+    const request = f.calls[0]!;
+    assert.equal(request.url, `${config.issuer}/app-auth/token`);
+    assert.equal(request.init.method, 'POST');
+    assert.equal(request.init.credentials, 'omit');
+    assert.equal(request.init.cache, 'no-store');
+    assert.equal(request.init.redirect, 'error');
+    assert.deepEqual(request.init.headers, { 'Content-Type': 'application/json' });
+    assert.deepEqual(JSON.parse(String(request.init.body)), { client_id: config.clientId, redirect_uri: config.redirectUri,
+      code: 'abc', code_verifier: pending.verifier });
+    await assert.rejects(completePublicAccountSignIn(config, f.browser), /No pending sign-in/);
+    assert.equal(f.calls.length, 1, 'a replay cannot exchange another code');
+  });
+
+  test('state, issuer and exact redirect URI mismatches are refused before exchange', async t => {
+    for (const [label, params, uri] of [
+      ['state', 'code=abc&state=wrong&iss=https%3A%2F%2Fidentity.example', config.redirectUri],
+      ['issuer', 'code=abc&state=PENDING&iss=https%3A%2F%2Fattacker.example', config.redirectUri],
+      ['redirect', 'code=abc&state=PENDING&iss=https%3A%2F%2Fidentity.example', 'https://other.example/auth/callback'],
+    ] as const) {
+      await t.test(label, async () => {
+        const f = await startedFixture();
+        const state = f.pending()!.state;
+        f.callback(params.replace('PENDING', state), uri);
+        await assert.rejects(completePublicAccountSignIn(config, f.browser));
+        assert.equal(f.calls.length, 0);
+        assert.equal(f.pending(), null);
+      });
+    }
+  });
+
+  test('callback URLs containing username or password are rejected even when origin and path match', async () => {
+    const f = await startedFixture();
+    const state = f.pending()!.state;
+    f.callback(`code=abc&state=${state}&iss=${encodeURIComponent(config.issuer)}`,
+      'https://attacker@public.example/auth/callback');
+    await assert.rejects(completePublicAccountSignIn(config, f.browser), /redirect URI/);
+    assert.equal(f.history[0], '/auth/callback', 'OAuth response values are removed from the address bar');
+    assert.equal(f.calls.length, 0);
+  });
+
+  test('duplicate parameters and OAuth errors clear response data and do not exchange', async () => {
+    const duplicate = await startedFixture();
+    duplicate.callback('code=one&code=two&state=x&iss=https%3A%2F%2Fidentity.example');
+    await assert.rejects(completePublicAccountSignIn(config, duplicate.browser), /Ambiguous/);
+    assert.equal(duplicate.history.length, 1);
+    assert.equal(duplicate.history[0], '/auth/callback');
+    assert.equal(duplicate.calls.length, 0);
+
+    const refused = await startedFixture();
+    const state = refused.pending()!.state;
+    refused.callback(`error=access_denied&state=${state}&iss=${encodeURIComponent(config.issuer)}`);
+    await assert.rejects(completePublicAccountSignIn(config, refused.browser), /refused/);
+    assert.equal(refused.history[0], '/auth/callback');
+    assert.equal(refused.calls.length, 0);
+  });
+
+  test('preserves registered callback query bytes and rejects unregistered query parameters', async () => {
+    const queryConfig: PublicAuthConfig = { ...config, redirectUri: 'https://public.example/auth/callback?next=%2Fwelcome' };
+    const f = fixture();
+    await beginPublicAccountSignIn(queryConfig, f.browser);
+    const state = f.pending()!.state;
+    f.callback(`code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}&next=%2Fwelcome`, queryConfig.redirectUri.split('?')[0]);
+    await completePublicAccountSignIn(queryConfig, f.browser);
+    assert.equal(f.history[0], '/auth/callback?next=%2Fwelcome');
+
+    const extra = await startedFixture();
+    const extraState = extra.pending()!.state;
+    extra.callback(`code=x&state=${extraState}&iss=${encodeURIComponent(config.issuer)}&unexpected=1`);
+    await assert.rejects(completePublicAccountSignIn(config, extra.browser), /redirect URI/);
+    assert.equal(extra.calls.length, 0);
+  });
+
+  test('token endpoint response must be successful, Bearer and no-store', async t => {
+    for (const [label, status, body, cacheControl] of [
+      ['HTTP failure', 401, {}, 'no-store'], ['cacheable', 200, { access_token: 'x', token_type: 'Bearer', expires_in: 2 }, 'private'],
+      ['wrong token type', 200, { access_token: 'x', token_type: 'MAC', expires_in: 2 }, 'no-store'],
+      ['invalid expiry', 200, { access_token: 'x', token_type: 'Bearer', expires_in: 0 }, 'no-store'],
+      ['oversized expiry', 200, { access_token: 'x', token_type: 'Bearer', expires_in: 86_401 }, 'no-store'],
+    ] as const) {
+      await t.test(label, async () => {
+        const f = fixture(async () => new Response(JSON.stringify(body), { status,
+          headers: { 'content-type': 'application/json', 'cache-control': cacheControl } }));
+        await beginPublicAccountSignIn(config, f.browser);
+        const state = f.pending()!.state;
+        f.callback(`code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}`);
+        await assert.rejects(completePublicAccountSignIn(config, f.browser));
+      });
+    }
+
+    const wrongContentType = fixture(async () => new Response(JSON.stringify({ access_token: 'x', token_type: 'Bearer', expires_in: 2 }),
+      { status: 200, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } }));
+    await beginPublicAccountSignIn(config, wrongContentType.browser);
+    const state = wrongContentType.pending()!.state;
+    wrongContentType.callback(`code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}`);
+    await assert.rejects(completePublicAccountSignIn(config, wrongContentType.browser), /content type/);
+  });
+
+  test('non-HTTPS issuers and redirect URIs are rejected', async () => {
+    const f = fixture();
+    await assert.rejects(beginPublicAccountSignIn({ ...config, issuer: 'http://identity.example' }, f.browser), /issuer/);
+    await assert.rejects(beginPublicAccountSignIn({ ...config, redirectUri: 'http://public.example/callback' }, f.browser), /redirect URI/);
+    assert.equal(f.assigned, '');
+  });
+});
