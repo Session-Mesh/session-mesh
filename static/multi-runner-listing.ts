@@ -21,6 +21,10 @@ export type MultiRunnerListing = Readonly<{
 const row = (session: SourceSession): MultiRunnerRow => ({...session,
   id: JSON.stringify([session.source, session.name, session.created])});
 
+/** A display key for one exact discovered registration; never an authorization token. */
+export const runnerRegistrationKey = (runner: Readonly<{registrationId: string; runnerId: string}>): string =>
+  JSON.stringify([runner.registrationId, runner.runnerId]);
+
 /**
  * Prepare verified per-runner observations for a future combined view. Filtering affects only
  * presentation: it never changes the reconciliation of sessions or another runner's status.

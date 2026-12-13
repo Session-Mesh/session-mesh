@@ -14,7 +14,7 @@ declare const meshTransportOpen: boolean;
 declare const MeshPaneActions: {mountRemoteRunnerDiscovery: (
   host: HTMLElement, t: (key: string) => string, read: (signal: AbortSignal) => Promise<Response>, timeoutMs: number,
 ) => {signedIn: (select?: (runner: {registrationId: string; runnerId: string}, signal: AbortSignal) =>
-  Promise<'accepted' | 'refused'>) => void; signedOut: () => void}};
+  Promise<'accepted' | 'refused' | 'unavailable'>) => void; signedOut: () => void}};
 
 test('remote registration discovery keeps honest states on desktop and phone', {skip}, async () => {
   const mesh = await startMesh('remote-registration-');
@@ -26,13 +26,14 @@ test('remote registration discovery keeps honest states on desktop and phone', {
         isMobile: width === 390, hasTouch: width === 390});
       let requests = 0;
       let response: 'ready' | 'denied' | 'invalid' = 'ready';
+      let registrations = [{registration_id: 'registration-1', runner_id: 'runner-alpha'}];
       await page.route(mesh.base + '/discovery', async route => {
         requests++;
         assert.equal(route.request().method(), 'POST');
         assert.equal(route.request().headers()['x-id-csrf'], 'test-csrf');
         if (response === 'denied') await route.fulfill({status: 403});
         else if (response === 'invalid') await route.fulfill({json: {invalid: true}});
-        else await route.fulfill({json: [{registration_id: 'registration-1', runner_id: 'runner-alpha'}]});
+        else await route.fulfill({json: registrations});
       });
       await page.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()));
       await page.waitForFunction(() => meshTransportOpen && MeshI18n.loaded, undefined,
@@ -68,6 +69,36 @@ test('remote registration discovery keeps honest states on desktop and phone', {
         await page.screenshot({path: `${process.env.MESH_REMOTE_SCREENSHOT_DIR}/registered-${width}.png`,
           fullPage: true, animations: 'disabled'});
       }
+      registrations = [
+        {registration_id: 'registration-1', runner_id: 'runner-alpha'},
+        {registration_id: 'registration-2', runner_id: 'runner-beta'},
+        {registration_id: 'registration-3', runner_id: 'runner-beta'},
+      ];
+      await card.getByRole('button', {name: 'Refresh registrations'}).click();
+      const filter = card.getByLabel('Show runner');
+      await filter.waitFor({state: 'visible'});
+      await filter.selectOption('runner-beta');
+      assert.equal(await card.locator('li:visible').count(), 2);
+      assert.equal(await card.locator('li[hidden]').count(), 1);
+      const sources = await card.locator('li:visible').evaluateAll(rows =>
+        rows.map(row => (row as HTMLElement).dataset.runnerSource));
+      assert.equal(new Set(sources).size, 2, 'two registrations of one runner remain distinct');
+      assert.deepEqual(await card.locator('li:visible small.account-runner-registration').allTextContents(),
+        ['registration-2', 'registration-3']);
+      const actionNames = await card.locator('li:visible button[data-runner-select]').evaluateAll(buttons =>
+        buttons.map(button => button.getAttribute('aria-label')));
+      assert.equal(new Set(actionNames).size, 2, 'duplicate runner labels have distinct actions');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      if (process.env.MESH_REMOTE_SCREENSHOT_DIR)
+        await page.screenshot({path: `${process.env.MESH_REMOTE_SCREENSHOT_DIR}/filtered-${width}.png`,
+          fullPage: true, animations: 'disabled'});
+      await card.locator('li:visible').last().getByRole('button', {name: 'Connect runner runner-beta'}).click();
+      assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedRunner')),
+        {registrationId: 'registration-3', runnerId: 'runner-beta'});
+      await card.getByRole('button', {name: 'Refresh registrations'}).click();
+      await card.locator('li:visible').nth(1).waitFor({state: 'visible'});
+      assert.equal(await filter.inputValue(), 'runner-beta', 'refresh preserves a still-valid filter');
+      assert.equal(await card.locator('li:visible').count(), 2);
       response = 'denied';
       await card.getByRole('button', {name: 'Refresh registrations'}).click();
       await card.getByText('Your account session has expired. Sign in again.').waitFor();
@@ -143,7 +174,8 @@ test('remote registration discovery keeps honest states on desktop and phone', {
           panel.signedOut();
           complete('accepted');
           await new Promise(resolve => setTimeout(resolve, 0));
-          const cancelled = {aborted: signal.aborted, hidden: host.hidden, text: host.textContent};
+          const cancelled = {aborted: signal.aborted, hidden: host.hidden,
+            text: host.querySelector('button')?.textContent};
           host.remove();
           return {refused, cancelled};
         });
