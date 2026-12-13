@@ -319,6 +319,8 @@ if [ -z "$mode" ]; then
     opam exec --switch="$switch" -- dune runtest --root "$worktree/ocaml"
 fi
 opam install --switch="$switch" "$worktree/ocaml" --assume-built --yes
+native_bin="$(opam var --switch="$switch" bin)"
+bash "$worktree/scripts/bundle-native-aliases.sh" "$native_bin" source
 opam exec --switch="$switch" -- bash -c 'command -v mesh-ptyhost mesh-board-mcp mesh-read mesh-history >/dev/null'
 if [ -z "$mode" ]; then
   echo "bootstrap: local OCaml package built, tested and installed in '$switch'."

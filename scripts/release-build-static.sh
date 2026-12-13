@@ -29,7 +29,7 @@ if [ "$#" -ne 2 ]; then
 fi
 source_tree="$(cd "$1" && pwd -P)"
 output_dir="$2"
-programs="mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web mesh-attach mesh-event mesh-rename"
+programs="mesh-runner mesh-client"
 compiler="ocaml-variants.5.3.0+options"
 # The fixed opam repository commit (opam_repository), shared with the macOS release job.
 # shellcheck source=release-pins.sh
@@ -57,13 +57,13 @@ if [ ! -d "$OPAMROOT/static" ]; then
   opam switch create static "$compiler" ocaml-option-static
 fi
 export MESH_OPAM_SWITCH=static
-# mesh-history carries the pinned SQLite (scripts/build-sqlite.sh), built inside the opam root so
+# mesh-runner carries the pinned SQLite (scripts/build-sqlite.sh), built inside the opam root so
 # that a cached root keeps the path its sqlite3 binding recorded. opam's depext still installs
 # Alpine's sqlite-dev for the sqlite3 package, but it is not linked: the binding is built against
 # this prefix through pkg-config. The prefix is dedicated to the script (build-sqlite.sh refuses
 # any other non-empty directory).
 export MESH_SQLITE_PREFIX="$OPAMROOT/mesh-sqlite"
-# mesh-web carries the pinned GMP (scripts/build-gmp.sh) the same way, for zarith: Alpine's gmp-dev,
+# mesh-runner carries the pinned GMP (scripts/build-gmp.sh) the same way, for zarith: Alpine's gmp-dev,
 # which opam's depext installs, is not linked.
 export MESH_GMP_PREFIX="$OPAMROOT/mesh-gmp"
 

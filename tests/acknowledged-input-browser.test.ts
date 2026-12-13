@@ -181,11 +181,18 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(id => {
       // A fresh actor can be ready before its terminal has received the capability.
       const pane = active as InputPane & {inputAcks: Map<string, {id: string}>};
-      const conn = pane.conn as {created: number; terminal: {isBound(name: string, created: number): boolean}} | undefined;
+      const conn = pane.conn as {
+        created: number;
+        replaying?: boolean;
+        draining?: boolean;
+        replayPending?: boolean;
+        terminal: {isBound(name: string, created: number): boolean};
+      } | undefined;
       return localTerminalSockets.get(conn?.terminal)?.readyState === 1 &&
         conn?.terminal?.isBound('ack-uncertain', conn.created) && !pane.conn?.v2AwaitingCapability &&
         active.inputAck?.state === 'ready' &&
-        active.inputAck.pendingBytes === 0 && pane.inputAcks.get(`ack-uncertain\0${conn.created}`)?.id !== id;
+        active.inputAck.pendingBytes === 0 && pane.inputAcks.get(`ack-uncertain\0${conn.created}`)?.id !== id &&
+        !conn.replaying && !conn.draining && !conn.replayPending;
     }, previous);
     assert.equal(await page.evaluate(() => {
       const old = (window as typeof window & {__oldInput?: {state: string; pendingBytes: number}}).__oldInput!;
@@ -800,7 +807,9 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     const page = await mesh.signIn(VIEWPORT, undefined, undefined, {routes: async page => {
       await page.route('**/api/sessions*', async route => {
         const response = await route.fetch({url: withoutSince(route.request().url())});
-        const listing = await response.json() as {mesh: {name: string; pty_capabilities?: string[]}[]};
+        const listing = await response.json().catch(() => null) as
+          {mesh?: {name: string; pty_capabilities?: string[]}[]} | null;
+        if (!Array.isArray(listing?.mesh)) return route.fulfill({response});
         for (const row of listing.mesh) if (row.name === 'legacy-reconnect') row.pty_capabilities = [];
         await route.fulfill({response, json: listing});
       });
@@ -936,19 +945,26 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         // The server is down for a moment during the restart: fail the listing as the browser would.
         const response = await route.fetch().catch(() => null);
         if (!response) return route.abort('connectionrefused');
-        const listing = await response.json();
+        const listing = await response.json().catch(() => null);
+        if (!listing || typeof listing !== 'object') return route.fulfill({response});
         await route.fulfill({response, json: {...listing, mesh: [], management: {state: 'pending'}, full: true, complete: false}});
       });
+      if (unlisted) hideSessions = true;
       await mesh.restartServer();
       if (unlisted) {
+        await page.evaluate(() => { void refresh(); });
+        await page.waitForFunction(() => listingObserved() === false, undefined, {timeout: 20000});
+        assert.notEqual(await page.evaluate(() =>
+          (window as typeof window & {__lostInput?: {state: string}}).__lostInput!.state), 'halted',
+        'the pending listing is applied before the copy is dropped');
         await page.waitForFunction(() =>
           (window as typeof window & {__lostInput?: {attached: boolean}}).__lostInput!.attached, undefined, {timeout: 20000});
-        hideSessions = true;
         await page.waitForFunction(() =>
           (window as typeof window & {__lostInput?: {state: string}}).__lostInput!.state === 'halted', undefined, {timeout: 20000});
         assert.equal(await page.evaluate(() => listingObserved()), false, 'the copy was dropped before the session was listed');
         hideSessions = false;
-        await page.evaluate(() => refresh());
+        await page.evaluate(() => { void refresh(); });
+        await page.waitForFunction(() => listingObserved(), undefined, {timeout: 20000});
       }
       await page.waitForFunction(() => {
         const lost = (window as typeof window & {__lostInput?: {state: string; pendingBytes: number}}).__lostInput!;

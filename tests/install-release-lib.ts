@@ -38,7 +38,7 @@ export const DOWNLOAD = 'https://github.com/Session-Mesh/session-mesh/releases/d
 export const LATEST = 'https://api.github.com/repos/Session-Mesh/session-mesh/releases/latest';
 // shasum: what install.sh uses where sha256sum is missing (macOS).
 const REAL_TOOLS = ['bash', 'dirname', 'basename', 'readlink', 'mkdir', 'rm', 'rmdir', 'seq', 'sleep', 'grep', 'cat', 'ln',
-  'mktemp', 'chmod', 'mv', 'ls', 'cp', 'sha256sum', 'shasum', 'tar', 'gzip', 'sed', 'touch', 'tail', 'tee', 'env', 'find',
+  'mktemp', 'chmod', 'mv', 'ls', 'cp', 'cmp', 'sha256sum', 'shasum', 'tar', 'gzip', 'sed', 'touch', 'tail', 'tee', 'env', 'find',
   'sort', 'tr', 'xargs'];
 export const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 
@@ -171,7 +171,8 @@ export function fixture(extraFakes: Record<string, string> = {}): Fixture {
 // programs: the platforms whose native programs <program>-<platform> the release also publishes,
 // with its code archive session-mesh-<tag>.tar.gz (none by default).
 export type ReleaseOptions = {program?: (program: string) => string | Buffer; tamper?: string; installerSums?: string; listedWrong?: string;
-  platforms?: string[]; manifestWrong?: string; programs?: string[]; noPython?: boolean};
+  platforms?: string[]; manifestWrong?: string; programs?: string[]; noPython?: boolean;
+  programFormat?: 'legacy' | 'canonical'; omitCanonical?: 'mesh-runner' | 'mesh-client'; includeLegacyFallback?: boolean};
 // The platforms of the native programs, as the release workflow names them.
 export const PROGRAM_PLATFORMS = ['linux-x86_64', 'linux-aarch64', 'macos-arm64'];
 
@@ -235,6 +236,7 @@ function bundleArchive(fx: Fixture, tag: string, platform: string, opts: Release
 function codeArchive(fx: Fixture, tag: string): Buffer {
   const work = fs.mkdtempSync(path.join(fx.root, 'archive-'));
   const tree = bundleTree(path.join(work, 'tree'), tag);
+  fs.copyFileSync(path.join(SOURCE, 'scripts', 'bundle-native-aliases.sh'), path.join(tree, 'app', 'scripts', 'bundle-native-aliases.sh'));
   fs.renameSync(path.join(tree, 'app'), path.join(work, `session-mesh-${tag}`));
   const archive = path.join(work, 'code.tar.gz');
   const made = spawnSync('tar', ['-czf', archive, '-C', work, `session-mesh-${tag}`]);
@@ -267,7 +269,17 @@ export function publish(fx: Fixture, tag: string, opts: ReleaseOptions = {}): st
   for (const platform of opts.platforms ?? PLATFORMS) assets[bundleAsset(platform)] = bundleArchive(fx, tag, platform, opts);
   if (opts.programs?.length) assets[`session-mesh-${tag}.tar.gz`] = codeArchive(fx, tag);
   for (const platform of opts.programs ?? []) {
-    for (const program of PROGRAMS) assets[`${program}-${platform}`] = Buffer.from(opts.program ? opts.program(program) : `${tag} ${program}`);
+    if (opts.programFormat === 'canonical') {
+      for (const program of ['mesh-runner', 'mesh-client']) {
+        if (program === opts.omitCanonical) continue;
+        assets[`${program}-${platform}`] = Buffer.from(opts.program ? opts.program(program) : `${tag} ${program}`);
+      }
+      if (opts.includeLegacyFallback) for (const program of PROGRAMS) {
+        assets[`${program}-${platform}`] = Buffer.from(opts.program ? opts.program(program) : `${tag} ${program}`);
+      }
+    } else {
+      for (const program of PROGRAMS) assets[`${program}-${platform}`] = Buffer.from(opts.program ? opts.program(program) : `${tag} ${program}`);
+    }
   }
   const lines = Object.entries(assets).map(([name, data]) => `${sha(data)}  ${name}`).sort();
   const installer = stamp(tag, lines.join('\n'));

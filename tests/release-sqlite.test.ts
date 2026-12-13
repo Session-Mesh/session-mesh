@@ -323,20 +323,22 @@ esac
     const tree = path.join(dir, 'tree', 'mesh-linux-x86_64');
     tool(tree, 'mesh', '#!/bin/sh\necho DOCTOR-REACHED >&2\nexit 1\n');
     fs.mkdirSync(path.join(tree, 'libexec'), {recursive: true});
-    const reader = path.join(tree, 'bin', 'work-read');
+    const runnerPath = path.join(tree, 'bin', 'mesh-runner');
     const runner = sharedRunner(reply, webServes);
-    tool(path.join(tree, 'bin'), 'work-read', runner);
-    for (const name of ['work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach', 'mesh-history',
+    tool(path.join(tree, 'bin'), 'mesh-runner', runner);
+    const clientBytes = '#!/bin/sh\necho UNEXPECTED-CLIENT-INVOCATION >&2\nexit 97\n';
+    tool(path.join(tree, 'bin'), 'mesh-client', clientBytes);
+    for (const name of ['work-read', 'work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach', 'mesh-history',
       'mesh-board-mcp', 'mesh-platform', 'mesh-open', 'mesh-profile']) {
-      fs.linkSync(reader, path.join(tree, 'bin', name));
+      fs.linkSync(runnerPath, path.join(tree, 'bin', name));
     }
-    for (const name of ['mesh-ptyhost', 'mesh-web']) fs.linkSync(reader, path.join(tree, 'libexec', name));
-    tool(path.join(tree, 'bin'), 'mesh-event', '#!/bin/sh\necho UNEXPECTED-CLIENT-INVOCATION >&2\nexit 97\n');
+    for (const name of ['mesh-ptyhost', 'mesh-web']) fs.linkSync(runnerPath, path.join(tree, 'libexec', name));
+    fs.linkSync(path.join(tree, 'bin/mesh-client'), path.join(tree, 'bin/mesh-event'));
     const logout = path.join(tree, 'bin', 'mesh-logout-all');
     if (logoutImage !== 'shared') {
       fs.unlinkSync(logout);
       if (logoutImage === 'different') tool(path.join(tree, 'bin'), 'mesh-logout-all', '#!/bin/sh\nexit 2\n');
-      else if (logoutImage === 'copy') fs.copyFileSync(reader, logout);
+      else if (logoutImage === 'copy') fs.copyFileSync(runnerPath, logout);
     }
     const meshRead = path.join(tree, 'bin/mesh-read');
     if (meshReadImage !== 'shared') {
@@ -346,7 +348,7 @@ esac
         tool(path.join(tree, 'bin'), 'mesh-read', '#!/bin/sh\nexit 2\n');
         fs.chmodSync(meshRead, 0o644);
       }
-      else if (meshReadImage === 'copy') fs.copyFileSync(reader, meshRead);
+      else if (meshReadImage === 'copy') fs.copyFileSync(runnerPath, meshRead);
     }
     const meshRename = path.join(tree, 'bin/mesh-rename');
     if (meshRenameImage !== 'shared') {
@@ -356,7 +358,7 @@ esac
         tool(path.join(tree, 'bin'), 'mesh-rename', '#!/bin/sh\nexit 2\n');
         fs.chmodSync(meshRename, 0o644);
       }
-      else if (meshRenameImage === 'copy') fs.copyFileSync(reader, meshRename);
+      else if (meshRenameImage === 'copy') fs.copyFileSync(runnerPath, meshRename);
     }
     const meshAttach = path.join(tree, 'bin/mesh-attach');
     if (meshAttachImage !== 'shared') {
@@ -366,7 +368,7 @@ esac
         tool(path.join(tree, 'bin'), 'mesh-attach', '#!/bin/sh\nexit 2\n');
         fs.chmodSync(meshAttach, 0o644);
       }
-      else if (meshAttachImage === 'copy') fs.copyFileSync(reader, meshAttach);
+      else if (meshAttachImage === 'copy') fs.copyFileSync(runnerPath, meshAttach);
     }
     const meshHistory = path.join(tree, 'bin/mesh-history');
     if (meshHistoryImage !== 'shared') {
@@ -376,7 +378,7 @@ esac
         tool(path.join(tree, 'bin'), 'mesh-history', '#!/bin/sh\nexit 2\n');
         fs.chmodSync(meshHistory, 0o644);
       }
-      else if (meshHistoryImage === 'copy') fs.copyFileSync(reader, meshHistory);
+      else if (meshHistoryImage === 'copy') fs.copyFileSync(runnerPath, meshHistory);
     }
     const ptyhost = path.join(tree, 'libexec/mesh-ptyhost');
     if (ptyhostImage !== 'shared') {
@@ -386,7 +388,7 @@ esac
         tool(path.join(tree, 'libexec'), 'mesh-ptyhost', '#!/bin/sh\nexit 2\n');
         fs.chmodSync(ptyhost, 0o644);
       }
-      else if (ptyhostImage === 'copy') fs.copyFileSync(reader, ptyhost);
+      else if (ptyhostImage === 'copy') fs.copyFileSync(runnerPath, ptyhost);
     }
     const web = path.join(tree, 'libexec/mesh-web');
     if (webImage !== 'shared') {
@@ -396,12 +398,19 @@ esac
         tool(path.join(tree, 'libexec'), 'mesh-web', '#!/bin/sh\nexit 2\n');
         fs.chmodSync(web, 0o644);
       }
-      else if (webImage === 'copy') fs.copyFileSync(reader, web);
+      else if (webImage === 'copy') fs.copyFileSync(runnerPath, web);
     }
     const meshEvent = path.join(tree, 'bin/mesh-event');
     if (meshEventImage === 'missing') fs.rmSync(meshEvent);
-    else if (meshEventImage === 'non-executable') fs.chmodSync(meshEvent, 0o644);
-    else if (meshEventImage === 'identical') fs.writeFileSync(meshEvent, fs.readFileSync(reader), {mode: 0o755});
+    else if (meshEventImage === 'non-executable') {
+      fs.unlinkSync(meshEvent);
+      tool(path.join(tree, 'bin'), 'mesh-event', clientBytes);
+      fs.chmodSync(meshEvent, 0o644);
+    }
+    else if (meshEventImage === 'identical') {
+      fs.unlinkSync(meshEvent);
+      fs.writeFileSync(meshEvent, fs.readFileSync(runnerPath), {mode: 0o755});
+    }
     // libexec/mesh-web answers scripts/smoke-web.sh as the real one does, behind the repository's
     // wrapper bin/mesh-web, which sources env.sh.
     fs.copyFileSync(path.join(REPO, 'scripts/bundle/env.sh'), path.join(tree, 'env.sh'));
@@ -420,8 +429,8 @@ esac
   test('refuses missing, different and separately copied logout images before running probes', () => {
     for (const [logoutImage, message] of [
       ['missing', /mesh-logout-all is missing or not executable/],
-      ['different', /mesh-logout-all differs from work-read/],
-      ['copy', /mesh-logout-all is not a hardlink to work-read/],
+      ['different', /mesh-logout-all differs from mesh-runner/],
+      ['copy', /mesh-logout-all is not a hardlink to mesh-runner/],
     ] as const) {
       const run = bundle(GOOD, '', 0, {logoutImage});
       assert.equal(run.status, 1, run.output);
@@ -434,8 +443,8 @@ esac
     for (const [meshReadImage, message] of [
       ['missing', /mesh-read is missing or not executable/],
       ['non-executable', /mesh-read is missing or not executable/],
-      ['different', /mesh-read differs from work-read/],
-      ['copy', /mesh-read is not a hardlink to work-read/],
+      ['different', /mesh-read differs from mesh-runner/],
+      ['copy', /mesh-read is not a hardlink to mesh-runner/],
     ] as const) {
       const run = bundle(GOOD, '', 0, {meshReadImage});
       assert.equal(run.status, 1, run.output);
@@ -448,8 +457,8 @@ esac
     for (const [meshRenameImage, message] of [
       ['missing', /mesh-rename is missing or not executable/],
       ['non-executable', /mesh-rename is missing or not executable/],
-      ['different', /mesh-rename differs from work-read/],
-      ['copy', /mesh-rename is not a hardlink to work-read/],
+      ['different', /mesh-rename differs from mesh-runner/],
+      ['copy', /mesh-rename is not a hardlink to mesh-runner/],
     ] as const) {
       const run = bundle(GOOD, '', 0, {meshRenameImage});
       assert.equal(run.status, 1, run.output);
@@ -462,8 +471,8 @@ esac
     for (const [meshAttachImage, message] of [
       ['missing', /mesh-attach is missing or not executable/],
       ['non-executable', /mesh-attach is missing or not executable/],
-      ['different', /mesh-attach differs from work-read/],
-      ['copy', /mesh-attach is not a hardlink to work-read/],
+      ['different', /mesh-attach differs from mesh-runner/],
+      ['copy', /mesh-attach is not a hardlink to mesh-runner/],
     ] as const) {
       const run = bundle(GOOD, '', 0, {meshAttachImage});
       assert.equal(run.status, 1, run.output);
@@ -477,8 +486,8 @@ esac
       for (const [image, message] of [
         ['missing', new RegExp(`${name} is missing or not executable`)],
         ['non-executable', new RegExp(`${name} is missing or not executable`)],
-        ['different', new RegExp(`${name} differs from work-read`)],
-        ['copy', new RegExp(`${name} is not a hardlink to work-read`)],
+        ['different', new RegExp(`${name} differs from mesh-runner`)],
+        ['copy', new RegExp(`${name} is not a hardlink to mesh-runner`)],
       ] as const) {
         const run = bundle(GOOD, '', 0, {[imageKey]: image});
         assert.equal(run.status, 1, run.output);
@@ -492,7 +501,7 @@ esac
     for (const [meshEventImage, message] of [
       ['missing', /mesh-event is missing or not executable/],
       ['non-executable', /mesh-event is missing or not executable/],
-      ['identical', /mesh-event unexpectedly matches the Runner image/],
+      ['identical', /mesh-event differs from mesh-client/],
     ] as const) {
       const run = bundle(GOOD, '', 0, {meshEventImage});
       assert.equal(run.status, 1, run.output);
@@ -505,8 +514,8 @@ esac
     for (const [meshHistoryImage, message] of [
       ['missing', /mesh-history is missing or not executable/],
       ['non-executable', /mesh-history is missing or not executable/],
-      ['different', /mesh-history differs from work-read/],
-      ['copy', /mesh-history is not a hardlink to work-read/],
+      ['different', /mesh-history differs from mesh-runner/],
+      ['copy', /mesh-history is not a hardlink to mesh-runner/],
     ] as const) {
       const run = bundle(GOOD, '', 0, {meshHistoryImage});
       assert.equal(run.status, 1, run.output);

@@ -14,26 +14,31 @@ tar -xzf "$archive" -C "$scratch"
 launcher=$(find "$scratch" -maxdepth 3 -type f -name mesh -print)
 [ -n "$launcher" ] && [ "$(printf '%s\n' "$launcher" | wc -l | tr -d ' ')" = 1 ]
 bundle=$(dirname "$launcher")
-# The fourteen Runner native paths share the transformed image while preserving
-# argv[0]. Check the extracted archive only; do not invoke operator commands here.
-reader="$bundle/bin/work-read"
-[ -x "$reader" ] || { echo "smoke-bundle: $reader is missing or not executable" >&2; exit 1; }
+# The canonical pair and all fifteen legacy native paths share exactly two images.
+# Check the extracted archive only; do not invoke operator commands here.
+runner="$bundle/bin/mesh-runner"
+client_image="$bundle/bin/mesh-client"
+for image in "$runner" "$client_image"; do
+  [ -x "$image" ] || { echo "smoke-bundle: $image is missing or not executable" >&2; exit 1; }
+done
+if cmp -s "$runner" "$client_image"; then
+  echo "smoke-bundle: canonical Runner and Client images unexpectedly match" >&2
+  exit 1
+fi
 for alias in \
-  "$bundle/bin/work-write" "$bundle/bin/work-mcp" "$bundle/bin/mesh-logout-all" \
+  "$bundle/bin/work-read" "$bundle/bin/work-write" "$bundle/bin/work-mcp" "$bundle/bin/mesh-logout-all" \
   "$bundle/bin/mesh-read" "$bundle/bin/mesh-rename" "$bundle/bin/mesh-attach" \
   "$bundle/bin/mesh-history" "$bundle/bin/mesh-board-mcp" "$bundle/bin/mesh-platform" \
   "$bundle/bin/mesh-open" "$bundle/bin/mesh-profile" \
   "$bundle/libexec/mesh-ptyhost" "$bundle/libexec/mesh-web"; do
   [ -x "$alias" ] || { echo "smoke-bundle: $alias is missing or not executable" >&2; exit 1; }
-  cmp -s "$reader" "$alias" || { echo "smoke-bundle: $alias differs from work-read" >&2; exit 1; }
-  [ "$reader" -ef "$alias" ] || { echo "smoke-bundle: $alias is not a hardlink to work-read" >&2; exit 1; }
+  cmp -s "$runner" "$alias" || { echo "smoke-bundle: $alias differs from mesh-runner" >&2; exit 1; }
+  [ "$runner" -ef "$alias" ] || { echo "smoke-bundle: $alias is not a hardlink to mesh-runner" >&2; exit 1; }
 done
 client="$bundle/bin/mesh-event"
 [ -x "$client" ] || { echo "smoke-bundle: $client is missing or not executable" >&2; exit 1; }
-if cmp -s "$reader" "$client"; then
-  echo "smoke-bundle: $client unexpectedly matches the Runner image" >&2
-  exit 1
-fi
+cmp -s "$client_image" "$client" || { echo "smoke-bundle: $client differs from mesh-client" >&2; exit 1; }
+[ "$client_image" -ef "$client" ] || { echo "smoke-bundle: $client is not a hardlink to mesh-client" >&2; exit 1; }
 mkdir -p "$scratch/home" "$scratch/run" "$scratch/work"
 chmod 700 "$scratch/home" "$scratch/run"
 bash "$(dirname "$0")/smoke-profile.sh" "$bundle/bin/mesh-profile" "$scratch"
