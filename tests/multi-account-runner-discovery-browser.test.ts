@@ -64,71 +64,76 @@ async function accountContext(userDataDir: string, meshBase: string, token: stri
   const context = await chromium.launchPersistentContext(userDataDir, {
     ...chromiumLaunchOptions(chrome, ['--no-sandbox'], {headless: true}), isMobile: phone, hasTouch: phone,
   });
-  const page = context.pages()[0]!;
-  await page.setViewportSize({width, height: 844});
-  await context.addInitScript(value => { window.__meshAccountFixture = value; }, fixture);
+  try {
+    const page = context.pages()[0]!;
+    await page.setViewportSize({width, height: 844});
+    await context.addInitScript(value => { window.__meshAccountFixture = value; }, fixture);
 
-  const seen: string[] = [];
-  const localSockets: string[] = [];
-  const followIds: string[] = [];
-  let selectionBody: Record<string, unknown> | null = null;
-  page.on('request', request => {
-    const url = new URL(request.url());
-    if (url.origin === meshBase && (/^\/api\//.test(url.pathname) || url.pathname === '/ws'))
-      seen.push(request.method() + ' ' + url.pathname);
-  });
-  page.on('websocket', socket => {
-    const url = new URL(socket.url());
-    if (url.host === new URL(meshBase).host && url.pathname === '/ws') localSockets.push(url.pathname);
-  });
-  await page.route(meshBase + '/login**', async route => {
-    const response = await route.fetch();
-    const html = await response.text();
-    await route.fulfill({response, body: html.replace('</head>',
-      '<meta name="mesh-account-host-module" content="/static/multi-account-host.js"></head>')});
-  });
-  await page.route(meshBase + '/static/multi-account-host.js', route =>
-    route.fulfill({status: 200, contentType: 'text/javascript', body: moduleSource}));
-  await page.route(meshBase + '/session/context', route => {
-    assert.equal(route.request().method(), 'POST');
-    assert.equal(route.request().headers()['x-id-session-context'], '1');
-    return route.fulfill({json: {csrf: fixture.csrf}});
-  });
-  await page.route(meshBase + '/discovery', route => {
-    assert.equal(route.request().method(), 'POST');
-    assert.equal(route.request().headers()['x-id-csrf'], fixture.csrf);
-    return route.fulfill({json: [{registration_id: fixture.registrationId, runner_id: fixture.runnerId}]});
-  });
-  await page.route(meshBase + '/coordination/v1/runner-pin', route => {
-    assert.equal(route.request().headers()['x-id-csrf'], fixture.csrf);
-    assert.deepEqual(route.request().postDataJSON(),
-      {registration_id: fixture.registrationId, runner_id: fixture.runnerId});
-    return route.fulfill({json: {sha256: 'BB:'.repeat(31) + 'BB'}});
-  });
-  await page.route(meshBase + '/coordination/v1/select', route => {
-    assert.equal(route.request().headers()['x-id-csrf'], fixture.csrf);
-    selectionBody = route.request().postDataJSON() as Record<string, unknown>;
-    assert.equal(selectionBody.registration_id, fixture.registrationId);
-    assert.equal(selectionBody.runner_id, fixture.runnerId);
-    assert.match(String(selectionBody.browser_sha256), /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
-    return route.fulfill({status: 201, json: {id: fixture.selectionId}});
-  });
-  await page.route(meshBase + '/coordination/v1/receive', route => {
-    assert.equal(route.request().headers()['x-id-csrf'], fixture.csrf);
-    const body = route.request().postDataJSON() as {id?: string};
-    followIds.push(String(body.id));
-    return route.fulfill({status: 503});
-  });
-  await page.goto(meshBase + '/login?token=' + encodeURIComponent(token));
-  await page.waitForFunction(() => window.__meshAccountFixture !== undefined && MeshI18n.loaded,
-    undefined, {timeout: READY_TIMEOUT_MS});
-  if (phone) {
-    await page.locator('#btn-menu').tap();
-    await page.locator('#btn-account').tap();
-  } else {
-    await page.locator('#btn-account').click();
+    const seen: string[] = [];
+    const localSockets: string[] = [];
+    const followIds: string[] = [];
+    let selectionBody: Record<string, unknown> | null = null;
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.origin === meshBase && (/^\/api\//.test(url.pathname) || url.pathname === '/ws'))
+        seen.push(request.method() + ' ' + url.pathname);
+    });
+    page.on('websocket', socket => {
+      const url = new URL(socket.url());
+      if (url.host === new URL(meshBase).host && url.pathname === '/ws') localSockets.push(url.pathname);
+    });
+    await page.route(meshBase + '/login**', async route => {
+      const response = await route.fetch();
+      const html = await response.text();
+      await route.fulfill({response, body: html.replace('</head>',
+        '<meta name="mesh-account-host-module" content="/static/multi-account-host.js"></head>')});
+    });
+    await page.route(meshBase + '/static/multi-account-host.js', route =>
+      route.fulfill({status: 200, contentType: 'text/javascript', body: moduleSource}));
+    await page.route(meshBase + '/session/context', route => {
+      assert.equal(route.request().method(), 'POST');
+      assert.equal(route.request().headers()['x-id-session-context'], '1');
+      return route.fulfill({json: {csrf: fixture.csrf}});
+    });
+    await page.route(meshBase + '/discovery', route => {
+      assert.equal(route.request().method(), 'POST');
+      assert.equal(route.request().headers()['x-id-csrf'], fixture.csrf);
+      return route.fulfill({json: [{registration_id: fixture.registrationId, runner_id: fixture.runnerId}]});
+    });
+    await page.route(meshBase + '/coordination/v1/runner-pin', route => {
+      assert.equal(route.request().headers()['x-id-csrf'], fixture.csrf);
+      assert.deepEqual(route.request().postDataJSON(),
+        {registration_id: fixture.registrationId, runner_id: fixture.runnerId});
+      return route.fulfill({json: {sha256: 'BB:'.repeat(31) + 'BB'}});
+    });
+    await page.route(meshBase + '/coordination/v1/select', route => {
+      assert.equal(route.request().headers()['x-id-csrf'], fixture.csrf);
+      selectionBody = route.request().postDataJSON() as Record<string, unknown>;
+      assert.equal(selectionBody.registration_id, fixture.registrationId);
+      assert.equal(selectionBody.runner_id, fixture.runnerId);
+      assert.match(String(selectionBody.browser_sha256), /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+      return route.fulfill({status: 201, json: {id: fixture.selectionId}});
+    });
+    await page.route(meshBase + '/coordination/v1/receive', route => {
+      assert.equal(route.request().headers()['x-id-csrf'], fixture.csrf);
+      const body = route.request().postDataJSON() as {id?: string};
+      followIds.push(String(body.id));
+      return route.fulfill({status: 503});
+    });
+    await page.goto(meshBase + '/login?token=' + encodeURIComponent(token));
+    await page.waitForFunction(() => window.__meshAccountFixture !== undefined && MeshI18n.loaded,
+      undefined, {timeout: READY_TIMEOUT_MS});
+    if (phone) {
+      await page.locator('#btn-menu').tap();
+      await page.locator('#btn-account').tap();
+    } else {
+      await page.locator('#btn-account').click();
+    }
+    return {context, page, seen, localSockets, get selectionBody() { return selectionBody; }, followIds};
+  } catch (error) {
+    await context.close().catch(() => {});
+    throw error;
   }
-  return {context, page, seen, localSockets, get selectionBody() { return selectionBody; }, followIds};
 }
 
 test('isolated browser profiles render their synthetic hosted runner and forward its exact selection on desktop and phone',
