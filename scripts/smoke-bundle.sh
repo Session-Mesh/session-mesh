@@ -14,11 +14,11 @@ tar -xzf "$archive" -C "$scratch"
 launcher=$(find "$scratch" -maxdepth 3 -type f -name mesh -print)
 [ -n "$launcher" ] && [ "$(printf '%s\n' "$launcher" | wc -l | tr -d ' ')" = 1 ]
 bundle=$(dirname "$launcher")
-# The six public commands share the transformed native image while preserving
+# The seven public commands share the transformed native image while preserving
 # argv[0]. Check the extracted archive only; do not invoke logout here.
 reader="$bundle/bin/work-read"
 [ -x "$reader" ] || { echo "smoke-bundle: $reader is missing or not executable" >&2; exit 1; }
-for name in work-write work-mcp mesh-logout-all mesh-read mesh-rename; do
+for name in work-write work-mcp mesh-logout-all mesh-read mesh-rename mesh-attach; do
   alias="$bundle/bin/$name"
   [ -x "$alias" ] || { echo "smoke-bundle: $alias is missing or not executable" >&2; exit 1; }
   cmp -s "$reader" "$alias" || { echo "smoke-bundle: $alias differs from work-read" >&2; exit 1; }
