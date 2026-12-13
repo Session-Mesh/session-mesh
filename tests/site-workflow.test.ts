@@ -6,6 +6,7 @@
 // .github/scripts/site-stage.sh, which must leave site/tools/ and site/README.md out of what is
 // published.
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -336,6 +337,101 @@ describe('site-stage.sh Content Security Policy gate (positional whitelist)', ()
       assert.equal(run.status, 1, home);
       assert.match(run.stderr, /site\/index\.html has no single Content-Security-Policy/);
     }
+  });
+});
+
+describe('site-csp-check.mjs app artifact gate', () => {
+  const APP_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
+  const REFERENCE_HOME = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+    + '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'">';
+
+  function artifact(mutate?: (tree: {root: string; target: string; index: string; manifest: Record<string, unknown>}) => void, sourceCsp = false): {status: number | null; stderr: string} {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'site-app-csp-'));
+    try {
+      const referenceSite = path.join(root, 'reference', 'site');
+      const target = path.join(root, 'target');
+      fs.mkdirSync(path.join(referenceSite, 'assets'), {recursive: true});
+      fs.mkdirSync(path.join(root, 'reference', 'static'), {recursive: true});
+      fs.mkdirSync(path.join(target, 'app', 'preview'), {recursive: true});
+      fs.mkdirSync(path.join(target, 'static'), {recursive: true});
+      fs.mkdirSync(path.join(target, 'assets'), {recursive: true});
+      fs.writeFileSync(path.join(referenceSite, 'index.html'), REFERENCE_HOME);
+      const source = fs.readFileSync(path.join(ROOT, 'static', 'index.html'), 'utf8');
+      const charset = /<meta charset="utf-8">\s*/i.exec(source);
+      assert.ok(charset);
+      const reviewedSource = sourceCsp
+        ? source.slice(0, charset.index + charset[0].length)
+          + `<meta http-equiv="Content-Security-Policy" content="${APP_CSP}">\n`
+          + source.slice(charset.index + charset[0].length)
+        : source;
+      fs.writeFileSync(path.join(root, 'reference', 'static', 'index.html'), reviewedSource);
+      fs.copyFileSync(path.join(SITE, 'assets', 'favicon.svg'), path.join(referenceSite, 'assets', 'favicon.svg'));
+      fs.copyFileSync(path.join(SITE, 'assets', 'favicon.svg'), path.join(target, 'assets', 'favicon.svg'));
+      fs.writeFileSync(path.join(target, 'static', 'app.js'), 'globalThis.Mesh = true;');
+      const prefix = sourceCsp
+        ? reviewedSource.slice(0, reviewedSource.indexOf('>', reviewedSource.indexOf('<meta http-equiv="Content-Security-Policy"')) + 1)
+        : source.slice(0, charset.index + charset[0].length) + `<meta http-equiv="Content-Security-Policy" content="${APP_CSP}">`;
+      fs.writeFileSync(path.join(target, 'app', 'preview', 'index.html'), `${prefix}\n<title>App review</title>`);
+      const manifest: Record<string, unknown> = {
+        schema_version: 1,
+        source_commit: 'b'.repeat(40),
+        files: ['app/preview/index.html', 'static/app.js', 'assets/favicon.svg'].map((file) => ({
+          path: file,
+          sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(target, file))).digest('hex'),
+        })),
+      };
+      fs.writeFileSync(path.join(target, 'app', 'preview', 'README.txt'), 'Review artifact');
+      (manifest.files as {path: string; sha256: string}[]).push({
+        path: 'app/preview/README.txt',
+        sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(target, 'app', 'preview', 'README.txt'))).digest('hex'),
+      });
+      if (mutate) mutate({root, target, index: path.join(target, 'app', 'preview', 'index.html'), manifest});
+      fs.writeFileSync(path.join(target, 'app', 'preview', 'manifest.json'), `${JSON.stringify(manifest)}\n`);
+      const run = spawnSync('node', [CSP_CHECK, path.join(referenceSite, 'index.html'), target, referenceSite], {
+        encoding: 'utf8', env: {...process.env, GITHUB_SHA: 'b'.repeat(40)},
+      });
+      return {status: run.status, stderr: run.stderr};
+    } finally {
+      fs.rmSync(root, {recursive: true, force: true});
+    }
+  }
+
+  test('accepts a source-bound manifest and app-specific CSP while preserving the existing SVG gate', () => {
+    const run = artifact();
+    assert.equal(run.status, 0, run.stderr);
+  });
+
+  test('uses the exact CSP prefix when the reviewed source index already contains one', () => {
+    const run = artifact(undefined, true);
+    assert.equal(run.status, 0, run.stderr);
+  });
+
+  test('refuses modified artifact bytes, altered CSP, duplicate and noncanonical paths, and unlisted files', () => {
+    const hashMismatch = artifact(({target}) => fs.writeFileSync(path.join(target, 'static', 'app.js'), 'changed'));
+    assert.match(hashMismatch.stderr, /manifest hash does not match: static\/app\.js/);
+    const cspMismatch = artifact(({index, manifest}) => {
+      const changed = fs.readFileSync(index, 'utf8').replace(APP_CSP, APP_CSP.replace("worker-src 'none'", "worker-src 'self'"));
+      fs.writeFileSync(index, changed);
+      const entry = (manifest.files as {path: string; sha256: string}[]).find((file) => file.path === 'app/preview/index.html');
+      assert.ok(entry);
+      entry.sha256 = crypto.createHash('sha256').update(changed).digest('hex');
+    });
+    assert.match(cspMismatch.stderr, /app\/preview\/index\.html does not start with the head/);
+    for (const [pathName, expected] of [['../escape.js', /invalid path or hash/], ['static/app.js', /duplicate path/]] as const) {
+      const duplicate = artifact(({manifest}) => (manifest.files as {path: string; sha256: string}[]).push({path: pathName, sha256: '0'.repeat(64)}));
+      assert.match(duplicate.stderr, expected);
+    }
+    const extra = artifact(({target}) => fs.writeFileSync(path.join(target, 'app', 'preview', 'extra.js'), 'extra'));
+    assert.match(extra.stderr, /manifest omits app artifact file: app\/preview\/extra\.js/);
+  });
+
+  test('requires a valid manifest for an app path and still refuses changed SVG artwork', () => {
+    const invalidSchema = artifact(({manifest}) => { manifest.schema_version = 2; });
+    assert.match(invalidSchema.stderr, /manifest has an invalid schema or source commit/);
+    const wrongSource = artifact(({manifest}) => { manifest.source_commit = 'a'.repeat(40); });
+    assert.match(wrongSource.stderr, /manifest source commit does not match the workflow revision/);
+    const badArtwork = artifact(({target}) => fs.writeFileSync(path.join(target, 'assets', 'favicon.svg'), '<svg><script>1</script></svg>'));
+    assert.match(badArtwork.stderr, /favicon\.svg differs from the file of main/);
   });
 });
 
