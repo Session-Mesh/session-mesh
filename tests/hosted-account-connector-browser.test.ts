@@ -57,6 +57,10 @@ test('hosted account connector reaches the Account panel on desktop and phone', 
           marker: await page.locator('meta[name="mesh-account-host-module"]').count(),
           card: await card.innerText(), status: await page.locator('#transport-status').innerText(), errors})}`);
       });
+      assert.equal(await page.locator('.account-remote').isHidden(), false,
+        'same-origin hosted login must reveal the existing Account card');
+      assert.equal(await page.locator('#account-public-auth-status').isHidden(), true,
+        'legacy hosted Account must not display public auth status');
       assert.equal(contextCalls, 1);
       assert.notEqual(await page.locator('#transport-status').getAttribute('data-state'), 'connected',
         'session restoration must not claim a connected terminal');
@@ -117,6 +121,34 @@ test('a page hidden during context restoration cannot publish a stale Account ca
     await page.locator('#account-remote-discovery').getByText('runner-1').waitFor({state: 'visible'});
     assert.equal(contexts, 2);
     assert.equal(discoveries, 1);
+  } finally {
+    await browser?.close();
+    await mesh.stop();
+  }
+});
+
+test('public sign-out does not show the legacy unavailable placeholder next to sign-in', {skip}, async () => {
+  const mesh = await startMesh('public-account-state-');
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+    const page = await browser.newPage({locale: 'en-US', viewport: {width: 1360, height: 844}});
+    await page.addInitScript(() => {
+      (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
+        enabled: true, issuer: 'https://identity.example.test', clientId: 'mesh-web',
+        redirectUri: 'https://app.example.test/app/callback',
+      };
+    });
+    await page.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()));
+    await page.locator('#btn-account').click();
+    await page.getByRole('button', {name: 'Sign in to Mesh'}).waitFor({state: 'visible'});
+    assert.equal(await page.locator('#account-public-auth-status').isVisible(), true);
+    assert.equal(await page.locator('.account-remote-placeholder').first().isHidden(), true);
+    await page.evaluate(() => window.dispatchEvent(new Event('mesh-login-ended')));
+    assert.equal(await page.getByRole('button', {name: 'Sign in to Mesh'}).isVisible(), true);
+    assert.equal(await page.locator('.account-remote-placeholder').first().isHidden(), true,
+      'public sign-out and expiry must not reveal legacy unavailable text');
+    await page.close();
   } finally {
     await browser?.close();
     await mesh.stop();

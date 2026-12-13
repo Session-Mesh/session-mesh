@@ -7248,9 +7248,22 @@ const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
   signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')));
 whenTranslated(() => remoteRunnerDiscovery.retranslate());
+let publicAccountAuthStatusKey = 'account.authSignedOut';
+window.addEventListener('mesh-public-auth-status', event => {
+  const key = event.detail?.key;
+  if (typeof key !== 'string' || !key.startsWith('account.auth')) return;
+  publicAccountAuthStatusKey = key;
+  const status = document.querySelector('#account-public-auth-status');
+  if (status) status.textContent = t(key);
+});
+whenTranslated(() => {
+  const status = document.querySelector('#account-public-auth-status');
+  if (status) status.textContent = t(publicAccountAuthStatusKey);
+});
 function showRemoteAccountSession(connected) {
   document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
-  document.querySelectorAll('.account-remote-placeholder').forEach(element => { element.hidden = connected; });
+  if (!document.body.classList.contains('public-account-auth-enabled'))
+    document.querySelectorAll('.account-remote-placeholder').forEach(element => { element.hidden = connected; });
 }
 window.addEventListener('mesh-login-ready', event => {
   if (typeof event.detail?.readDiscovery !== 'function') {

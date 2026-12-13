@@ -143,6 +143,12 @@ const ALLOWED: Allowed[] = [
     reason: 'the browser signaling adapter types its injected same-origin fetch capability'},
   {file: 'static/runner-coordination-client.ts', fn: null, count: 1,
     reason: 'native read-only runner only: authenticated HTTPS signaling to the coordination service, never loaded by the UI'},
+  {file: 'static/public-account-auth.ts', fn: null, count: 1,
+    reason: 'public auth code exchange: only the validated issuer token endpoint, PKCE verifier, no cookies, no redirects'},
+  {file: 'static/public-account-bearer.ts', fn: null, count: 1,
+    reason: 'public Account adapter: only the configured issuer and fixed discovery/coordination route set, no cookies'},
+  {file: 'static/public-account-entry.js', fn: null, count: 2,
+    reason: 'built public Account bundle contains the two narrowly scoped auth and bearer transports above'},
 ];
 
 function sources(dir: string): string[] {
@@ -272,10 +278,12 @@ describe('transport ratchet', () => {
 
   // Browser storage in the modules bundled apart (static/*.ts) goes through static/page-persistence.ts, which
   // keeps it in the page's memory under another adapter than the local one. The sites below are the exceptions.
+  // The added page-persistence site returns native tab storage only for PKCE state/verifier, which must survive
+  // the identity redirect and is consumed before exchanging the code; no access token is stored there.
   test('the modules reach browser storage through page-persistence only', () => {
     const STORAGE = /(?<![\w$])(?:localStorage|sessionStorage|indexedDB)(?![\w$])/g;
     const allowed = new Map([
-      ['static/page-persistence.ts', 2],                  // the helper: the browser's own storage for the local mesh
+      ['static/page-persistence.ts', 3],                  // local storage, plus tab-only PKCE state/verifier for an identity redirect
       ['static/themes.ts', 1],                            // the theme and palette the owner chose; no session data
       ['static/backend-account-panel.ts', 3],             // the provisioning journals, not opened when memoryOnly
       ['static/backend-account-provision-journal.ts', 4], // the journals, given their storage by the panel

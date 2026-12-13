@@ -48,6 +48,15 @@ export function browserStorage(win: Window | null | undefined, kind: 'local' | '
   return kind === 'local' ? win.localStorage : win.sessionStorage;
 }
 
+/**
+ * The short-lived OAuth state and verifier must survive a full redirect to the identity service and back.
+ * They use the current origin's tab storage even when the rest of the page keeps its state in memory.
+ */
+export function authTransactionStorage(win: Window | null | undefined):
+  Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined {
+  return win?.sessionStorage;
+}
+
 /** Whether a link to `href` must stay text: it names this page's own origin and the adapter's documents do not come from it. */
 export function pageOriginRefused(doc: Document, href: string): boolean {
   const mode = doc.documentElement.dataset.meshDocuments;
