@@ -35,7 +35,7 @@
 
 (alias
  (name runtest)
- (deps mesh_logout_all_main.exe mesh_read_main.exe mesh_rename_main.exe))
+ (deps mesh_logout_all_main.exe mesh_read_main.exe mesh_rename_main.exe mesh_attach_main.exe))
 
 (install
  (section bin)
@@ -90,11 +90,15 @@
  (section bin)
  (files (mesh_rename_main.exe as mesh-rename)))
 
-(executable
- (name mesh_attach_main)
- (public_name mesh-attach)
- (modules mesh_attach_main)
- (libraries mesh_session_cli mesh_cli mesh_platform mesh_lifecycle unix))
+(rule
+ (target mesh_attach_main.exe)
+ (deps ../work_read/bin/work_read_main.exe)
+ ; Dune can expose the dependency as a sandbox symlink: link its native image.
+ (action (run ln -fL %{deps} %{target})))
+
+(install
+ (section bin)
+ (files (mesh_attach_main.exe as mesh-attach)))
 
 ; Local operator maintenance of the stored demo archives. Not installed: a
 ; checkout runs it with `dune exec ./bin/mesh_demo_maintain_main.exe` in ocaml/.

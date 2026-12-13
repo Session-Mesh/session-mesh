@@ -3,8 +3,8 @@
 This directory is the opam package `session_mesh`. It builds the following local programs for the release bundles and native release assets.
 The project-tracking commands `work-mcp`, `work-read` and `work-write` have their own sections.
 
-The `work-read`, `work-write`, `work-mcp`, `mesh-logout-all`, `mesh-read` and `mesh-rename` commands use one linked native image.
-Dune generates their existing build paths from that image, preserving all six public command names. Bundles
+The `work-read`, `work-write`, `work-mcp`, `mesh-logout-all`, `mesh-read`, `mesh-rename` and `mesh-attach` commands use one linked native image.
+Dune generates their existing build paths from that image, preserving all seven public command names. Bundles
 share the final file with hardlinks; installed standalone assets may remain separate copies.
 This is a step toward consolidating runner and client executables, not the final
 two-image distribution.
