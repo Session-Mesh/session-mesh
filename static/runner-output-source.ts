@@ -25,7 +25,7 @@ export const isExactRunnerSession = (value: unknown): value is ExactRunnerSessio
   const row = value as Record<string, unknown>;
   return Object.keys(row).length === 2 && Object.hasOwn(row, 'name') && Object.hasOwn(row, 'created') &&
     typeof row.name === 'string' && utf8Bytes(row.name) > 0 && utf8Bytes(row.name) <= 128 &&
-    !/[\u0000-\u001f\u007f-\u009f]/.test(row.name) && Number.isSafeInteger(row.created) &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(row.name) && Number.isFinite(row.created) &&
     (row.created as number) > 0;
 };
 const parseInventory = (value: string): readonly ExactRunnerSession[] => {

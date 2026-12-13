@@ -40,12 +40,12 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
           };
           let runnerSelection = false;
           channel.onopen = () => channel.send(JSON.stringify({v: 2, t: 'inventory',
-            sessions: [{name: 'exact-session', created: 123}]}));
+            sessions: [{name: 'exact-session', created: 123.456}]}));
           channel.onmessage = event => {
             try {
               const value = JSON.parse(String(event.data));
               if (runnerSelection || Object.keys(value).length !== 4 || value.v !== 2 || value.t !== 'select' ||
-                  value.name !== 'exact-session' || value.created !== 123) throw new Error('runner_select_invalid');
+                  value.name !== 'exact-session' || value.created !== 123.456) throw new Error('runner_select_invalid');
               runnerSelection = true;
               channel.send(new Uint8Array([65]).buffer);
               channel.send('{"v":2,"t":"history_end"}');
@@ -58,7 +58,7 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
           for (const message of pendingCandidates) runnerEvents.push({sequence: runnerEvents.length, message});
           const seen: string[] = [];
           const selection = {id: 'A'.repeat(43), registrationId: 'reg', runnerId: 'run'};
-          const session = {name: 'exact-session', created: 123};
+          const session = {name: 'exact-session', created: 123.456};
           let connection: any;
           try {
             let wrongPinSubmitted = false;
