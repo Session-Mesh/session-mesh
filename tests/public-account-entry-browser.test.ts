@@ -72,6 +72,7 @@ test('public Account sign-in stays disabled without config and is explicit on de
       assert.equal(url.searchParams.get('client_id'), 'mesh-web');
       assert.equal(url.searchParams.get('redirect_uri'), 'https://app.example.test/app/callback');
       assert.equal(url.searchParams.get('response_type'), 'code');
+      assert.equal(url.searchParams.get('response_mode'), 'fragment');
       assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
       assert.match(url.searchParams.get('state') ?? '', /^[A-Za-z0-9_-]{43}$/);
       assert.match(url.searchParams.get('code_challenge') ?? '', /^[A-Za-z0-9_-]{43}$/);
@@ -199,6 +200,67 @@ test('successful public Account callback initializes its page UI on desktop and 
       assert.equal(await page.locator('#account-public-sign-in').isVisible(), true);
       assert.equal(await page.locator('#account-public-sign-out').isHidden(), true);
       await page.close();
+
+test('fragment callback keeps the code off the static host request on desktop and phone', {skip}, async () => {
+  const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)));
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  const callbackUri = 'https://app.example.test/app/callback';
+  try {
+    for (const width of [1360, 390]) {
+      const context = await browser.newContext({locale: 'en-US', viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await context.addInitScript(() => {
+        (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
+          enabled: true, issuer: 'https://identity.example.test', clientId: 'mesh-web',
+          redirectUri: 'https://app.example.test/app/callback',
+        };
+      });
+      const page = await context.newPage();
+      const appRequests: string[] = [];
+      const tokens: {url: string; body: string; cookie: string | undefined}[] = [];
+      const addressesAtExchange: string[] = [];
+      await page.route('https://app.example.test/**', async route => {
+        appRequests.push(route.request().url());
+        if (new URL(route.request().url()).pathname === '/static/public-account-entry.js') {
+          await route.fulfill({contentType: 'text/javascript', body: bundle}); return;
+        }
+        await route.fulfill({contentType: 'text/html', body: `<!doctype html><meta charset="utf-8">
+          <section class="account-remote"><button id="account-public-sign-in" hidden>Sign in</button>
+          <button id="account-public-sign-out" hidden>Sign out</button>
+          <p id="account-public-auth-status" hidden></p></section>
+          <script>window.addEventListener('mesh-public-auth-status', e => {
+            document.querySelector('#account-public-auth-status').textContent = e.detail.key;
+          })</script><script type="module" src="/static/public-account-entry.js"></script>`});
+      });
+      await page.route('https://identity.example.test/app-auth/authorize**', async route => {
+        await route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Passkey sign-in</title>'});
+      });
+      await page.route('https://identity.example.test/app-auth/token', async route => {
+        addressesAtExchange.push(page.url());
+        tokens.push({url: route.request().url(), body: route.request().postData() ?? '',
+          cookie: route.request().headers().cookie});
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'cache-control': 'no-store'},
+          body: JSON.stringify({access_token: 'memory-only-token', token_type: 'Bearer', expires_in: 300})});
+      });
+      await page.goto(callbackUri);
+      await Promise.all([page.waitForURL(/identity\.example\.test\/app-auth\/authorize/),
+        page.locator('#account-public-sign-in').click()]);
+      const authorize = new URL(page.url());
+      const state = authorize.searchParams.get('state');
+      assert.match(state ?? '', /^[A-Za-z0-9_-]{43}$/);
+      assert.equal(authorize.searchParams.get('response_mode'), 'fragment');
+      await page.goto(`${callbackUri}#code=one-time-code&state=${state}&iss=${encodeURIComponent('https://identity.example.test')}`);
+      await page.waitForFunction(() => document.querySelector('#account-public-auth-status')?.textContent === 'account.authSignedIn');
+      assert.equal(page.url(), callbackUri, 'the fragment is removed before token exchange completes');
+      assert.equal(tokens.length, 1);
+      assert.deepEqual(addressesAtExchange, [callbackUri], 'the fragment is cleared before the token request');
+      assert.equal(JSON.parse(tokens[0]!.body).code, 'one-time-code');
+      assert.equal(tokens[0]!.cookie, undefined);
+      assert.ok(appRequests.every(url => !new URL(url).search && !new URL(url).hash),
+        'the static host never receives code, state or issuer in its request URL');
+      assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), [],
+        'the token and code are not left in tab storage');
+      await context.close();
     }
   } finally { await browser.close(); }
 });

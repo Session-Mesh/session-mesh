@@ -43,9 +43,15 @@ install.
   This does not attest that the service transcribed the recording accurately. Endpoint configuration
   and the current API contract are documented under [Whisper dictation](docs/operations.md#whisper-dictation).
 - **An optional public Account identity and coordination service.** A site build must explicitly
-  provide its trusted HTTPS issuer, client ID and exact registered callback URI before the Account
+  provide its trusted HTTPS issuer, client ID and exact registered callback URI without query or
+  fragment before the Account
   sign-in controls appear. The browser uses Authorization Code + PKCE, keeps the returned bearer only
   in memory, and sends it without cookies only to the configured issuer's fixed account routes.
+  It requests a fragment callback so the one-time code and state are not part of the static site's
+  HTTP request URL; it removes the fragment before token exchange and refuses query callbacks.
+  The published callback page must explicitly allow the configured issuer origin in its CSP
+  `connect-src` before this integration is enabled; the same-origin preview policy blocks that
+  token exchange. A staged-page browser test and the issuer's CORS checks are activation gates.
   The current Account integration reads registered runners only; it does not offer a terminal
   connection. The issuer and coordinator remain trusted to authenticate the account, scope its
   bearer, enforce single-use codes and PKCE, and apply their CORS policy. This is separate from the
