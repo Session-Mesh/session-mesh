@@ -52,6 +52,22 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
           const session = {name: 'exact-session', created: 123};
           let connection: any;
           try {
+            let wrongPinSubmitted = false;
+            try {
+              await api.connectPinnedRunner({
+                selection, session, browserCertificate: browserCert, signal: new AbortController().signal,
+                resolvePin: async () => Array(32).fill('00').join(':'), rtcConfig: {iceServers: []},
+                requestScoped: async () => Response.json({mesh: []}),
+                signaling: {
+                  async receive(after: number) { return runnerEvents.filter(row => row.sequence > after); },
+                  async submit() { wrongPinSubmitted = true; },
+                },
+              });
+              throw new Error('wrong_pin_accepted');
+            } catch (error) {
+              if (String(error).includes('wrong_pin_accepted')) throw error;
+              if (wrongPinSubmitted) throw new Error('wrong_pin_signaled');
+            }
             connection = await api.connectPinnedRunner({
               selection, session, browserCertificate: browserCert, signal: new AbortController().signal,
               resolvePin: async (actual: any) => actual === selection ? pin : null,
@@ -91,13 +107,16 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
             let writeRefused = false;
             try { await transport.request('/api/sessions', {method: 'POST'}); }
             catch { writeRefused = true; }
-            return {received, writeRefused, browserAnswer, browserKinds: browserEvents.map(row => row.kind)};
+            return {received, writeRefused, browserAnswer, browserKinds: browserEvents.map(row => row.kind),
+              runnerCandidates: runnerEvents.filter(row => row.message.kind === 'candidate').length};
           } finally { connection?.close(); runner.close(); }
         });
         assert.deepEqual(result.received, ['opened', 'A', '{"t":"history_end"}', 'B']);
         assert.equal(result.writeRefused, true);
         assert.equal(result.browserAnswer, true);
         assert.equal(result.browserKinds[0], 'description');
+        assert.ok(result.browserKinds.includes('candidate'));
+        assert.ok(result.runnerCandidates > 0);
       } finally { await page.close(); }
     }
   } finally { await browser.close(); }
