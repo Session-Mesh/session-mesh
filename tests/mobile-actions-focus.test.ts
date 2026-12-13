@@ -50,7 +50,16 @@ test('mobile actions sheet: an action keeps the focus it moved, dismissal return
           side.style.transitionDuration='800ms';
           side.style.transform='';
         });
+        await page.locator('#btn-mobile-actions').evaluate(button=>{
+          button.addEventListener('click',()=>{
+            (window as Window & {__drawerTransitionRunningAtActionsClick?:boolean}).__drawerTransitionRunningAtActionsClick=
+              !!document.querySelector('#side')?.getAnimations().some(animation=>animation.playState==='running');
+          },{capture:true,once:true});
+        });
         await openMobileActions(page);
+        assert.equal(await page.evaluate(()=>
+          (window as Window & {__drawerTransitionRunningAtActionsClick?:boolean}).__drawerTransitionRunningAtActionsClick),
+        false,'the Actions click lands after the drawer transform settles');
         await page.keyboard.press('Escape');
         await dialogClosed(page);
         assert.equal(await mobileActionsReachable(page),true,'Actions is a visible hit target before activation');

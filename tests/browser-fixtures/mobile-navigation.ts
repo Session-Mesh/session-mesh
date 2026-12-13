@@ -13,10 +13,14 @@ export async function openMobileActions(page: Page, touch = false): Promise<void
     await press('#btn-menu');
   }
   // The drawer slides in from beyond the viewport. Wait for a real hit target
-  // before clicking or tapping its Actions control.
+  // and a settled drawer transform before clicking or tapping its Actions control.
   await page.waitForFunction(() => {
+    const drawer = document.querySelector<HTMLElement>('#side');
     const button = document.querySelector<HTMLElement>('#btn-mobile-actions');
-    if (!button) return false;
+    if (!drawer || !button) return false;
+    // A hit target can briefly enter the viewport before the CSS transition
+    // moves it again. Let Playwright's normal click start only after it settles.
+    if (drawer.getAnimations().some(animation => animation.playState === 'running')) return false;
     const style = getComputedStyle(button);
     const rect = button.getBoundingClientRect();
     if (style.display === 'none' || style.visibility !== 'visible' || rect.width === 0 || rect.height === 0
