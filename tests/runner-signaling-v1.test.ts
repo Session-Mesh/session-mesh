@@ -53,6 +53,7 @@ test('unsupported local ICE candidates are skipped only after full candidate val
   assert.throws(() => localCandidateToSignal({candidate: 'candidate:5 1 udp 2122260223 not-an-ip 5000 typ relay'}));
   assert.throws(() => localCandidateToSignal({candidate: 'candidate:6 1 udp 2122260223 192.0.2.1 99999 typ relay'}));
   assert.throws(() => localCandidateToSignal({candidate: 'candidate:7 1 udp 2122260223 192.0.2.1 5000 typ relay invalid value'}));
+  assert.throws(() => localCandidateToSignal({candidate: 'candidate:8 1 udp 2122260223 192.0.2.1 5000 typ relay tcptype passive'}));
 });
 
 test('unsupported SDP, unknown fields, wrong role, embedded ICE and malformed candidates fail closed', () => {

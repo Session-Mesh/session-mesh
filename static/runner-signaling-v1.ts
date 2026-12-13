@@ -227,7 +227,7 @@ function parseCandidateLine(value: RTCIceCandidateInit): ParsedCandidateLine {
       (attributes.ufrag !== undefined && !fragment(attributes.ufrag)) ||
       (networkCost !== undefined && (!Number.isInteger(networkCost) || networkCost < 0 || networkCost > 999)) ||
       (tcpType !== undefined && !['active', 'passive', 'so'].includes(tcpType)) ||
-      (transport.toLowerCase() === 'tcp' && tcpType === undefined)) fail();
+      (transport.toLowerCase() === 'tcp' ? tcpType === undefined : tcpType !== undefined)) fail();
   return {foundation, transport, priority, address, port, type,
     ...(relatedAddress === undefined ? {} : {relatedAddress}), ...(relatedPort === undefined ? {} : {relatedPort}),
     ...(generation === undefined ? {} : {generation}), ...(attributes.ufrag === undefined ? {} : {ufrag: attributes.ufrag}),
