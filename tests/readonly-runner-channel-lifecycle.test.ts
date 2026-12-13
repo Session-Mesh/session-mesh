@@ -3,7 +3,18 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {RTCDataChannel} from 'werift';
-import {closeDataChannelGracefully} from '../backend/readonly-runner/channel-lifecycle.ts';
+import {closeDataChannelGracefully, completedManagedObservation} from '../backend/readonly-runner/channel-lifecycle.ts';
+
+test('managed observation treats peer close as completion only after history, never a PTY failure', () => {
+  const peerClose = new Error('data_channel_closed');
+  assert.equal(completedManagedObservation(peerClose, true, true), true);
+  assert.equal(completedManagedObservation(new Error('data_channel_unavailable'), true, true), true);
+  assert.equal(completedManagedObservation(peerClose, true, false), false, 'pre-handshake close stays an error');
+  assert.equal(completedManagedObservation(peerClose, false, true), false, 'a PTY failure cannot imply peer close');
+  assert.equal(completedManagedObservation(new Error('pty_stream_ended'), true, true), false);
+  assert.equal(completedManagedObservation(new Error('pty_frame_too_large'), true, true), false);
+  assert.equal(completedManagedObservation(new Error('data_channel_drain_timeout'), true, true), false);
+});
 
 test('successful shutdown waits for data-channel close before peer close', async () => {
   const events: string[] = [];
