@@ -286,3 +286,4 @@ tests/wrapped-links.test.ts
 tests/pi-native-switch-real.test.ts
 tests/pi-parallel-profiles-real.test.ts
 tests/runner-offer-answer.test.ts
+tests/runner-signaling-v1.test.ts

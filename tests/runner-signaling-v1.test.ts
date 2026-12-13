@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from
+  '../static/runner-signaling-v1.ts';
+
+const pin = Array(32).fill('ab').join(':');
+const browserAnswer = [
+  'v=0', 'o=- 42 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=group:BUNDLE 0',
+  'a=extmap-allow-mixed', 'a=msid-semantic: WMS',
+  'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0',
+  'a=ice-ufrag:abcd', 'a=ice-pwd:abcdefghijklmnopqrstuvwx', 'a=ice-options:trickle',
+  `a=fingerprint:sha-256 ${pin}`, 'a=setup:active', 'a=mid:0',
+  'a=sctp-port:5000', 'a=max-message-size:262144',
+].join('\r\n') + '\r\n';
+const nativeOffer = [
+  'v=0', 'o=rtc 42 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=group:BUNDLE 0',
+  'a=msid-semantic:WMS *', 'a=ice-options:ice2,trickle', `a=fingerprint:sha-256 ${pin}`,
+  'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0',
+  'a=mid:0', 'a=sendrecv', 'a=sctp-port:5000', 'a=max-message-size:262144',
+  'a=setup:actpass', 'a=ice-ufrag:abcd', 'a=ice-pwd:abcdefghijklmnopqrstuvwx',
+].join('\r\n') + '\r\n';
+
+test('closed v1 description round-trips the browser answer and runner offer', () => {
+  for (const [role, sdp] of [['answer', browserAnswer], ['offer', nativeOffer]] as const) {
+    const message = sdpToDescription(role, sdp);
+    assert.deepEqual(descriptionToSdp(message), {type: role, sdp});
+    assert.deepEqual(parseSignalMessage(message), message);
+    assert.equal(JSON.stringify(message).includes('terminal-output'), false);
+  }
+});
+
+test('candidate conversion carries host and server-reflexive ICE separately', () => {
+  for (const line of [
+    'candidate:123 1 udp 2113937151 01234567-89ab-cdef-0123-456789abcdef.local 12345 typ host generation 0 ufrag abcd network-cost 999',
+    'candidate:2 1 UDP 1678769919 203.0.113.1 40000 typ srflx raddr 0.0.0.0 rport 0',
+    'candidate:3 1 udp 2113937151 2001:db8::1 12345 typ host',
+  ]) {
+    const message = candidateToSignal({candidate: line, sdpMid: '0'});
+    assert.equal(message.kind, 'candidate');
+    assert.equal(signalToCandidate(message).candidate, line);
+  }
+});
+
+test('unsupported SDP, unknown fields, wrong role, embedded ICE and malformed candidates fail closed', () => {
+  for (const [role, sdp] of [
+    ['answer', browserAnswer.replace('a=setup:active', 'a=setup:actpass')],
+    ['answer', browserAnswer + 'a=candidate:123 1 udp 2113937151 192.0.2.1 12345 typ host\r\n'],
+    ['answer', browserAnswer.replace('a=mid:0', 'a=mid:1')],
+    ['offer', nativeOffer.replace('a=ice-pwd:abcdefghijklmnopqrstuvwx', 'a=ice-pwd:bad')],
+  ] as const) assert.throws(() => sdpToDescription(role, sdp), TypeError);
+  assert.throws(() => parseSignalMessage({version: 1, kind: 'end', payload: 'terminal'}), TypeError);
+  assert.throws(() => parseSignalMessage({version: 2, kind: 'end'}), TypeError);
+  assert.throws(() => parseSignalMessage({version: 1, kind: 'candidate', candidate: {
+    foundation: '1', transport: 'udp', priority: 1, address: '224.0.0.1', port: 1234,
+  }}), TypeError);
+  assert.throws(() => candidateToSignal({candidate:
+    'candidate:1 1 udp 2113937151 192.0.2.1 12345 typ relay'}), TypeError);
+});
