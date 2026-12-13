@@ -64,6 +64,10 @@ function addTree(relative: string): void {
 // the static host add the reviewed index policy used by the local server, before any other content.
 const sourceIndexPath = path.join(root, 'static/index.html');
 const sourceIndex = fs.readFileSync(sourceIndexPath);
+const accountEntry = '<script type="module" src="/static/public-account-entry.js"></script>';
+const accountEntryCount = sourceIndex.toString('utf8').split(accountEntry).length - 1;
+if (accountEntryCount > 1) throw new Error('site-app-stage: duplicate public Account entry');
+if (accountEntryCount === 1) FILES.push('static/public-account-entry.js');
 const manifestLink = '<link rel="manifest" href="/manifest.webmanifest">';
 const faviconLink = '<link rel="icon" href="/favicon.svg">';
 let sourceText = sourceIndex.toString('utf8');

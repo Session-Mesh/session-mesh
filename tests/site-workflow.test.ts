@@ -245,6 +245,35 @@ describe('static app artifact', () => {
     }
   });
 
+  test('stages the exact public Account bundle only when the app index loads it', () => {
+    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'site-account-bundle-'));
+    try {
+      fs.cpSync(path.join(ROOT, 'static'), path.join(scratch, 'static'), {recursive: true});
+      fs.mkdirSync(path.join(scratch, 'site', 'assets'), {recursive: true});
+      fs.copyFileSync(path.join(SITE, 'assets', 'favicon.svg'), path.join(scratch, 'site', 'assets', 'favicon.svg'));
+      const indexPath = path.join(scratch, 'static', 'index.html');
+      const index = fs.readFileSync(indexPath, 'utf8');
+      const entry = '<script type="module" src="/static/public-account-entry.js"></script>';
+      assert.match(index, /<\/body>/);
+      fs.writeFileSync(indexPath, index.replace('</body>', `${entry}\n</body>`));
+      fs.writeFileSync(path.join(scratch, 'static', 'public-account-entry.js'), 'export {};\n');
+      const output = path.join(scratch, 'out');
+      const run = spawnSync('node', ['--experimental-strip-types', path.join(ROOT, '.github/scripts/site-app-stage.ts'),
+        scratch, output, 'a'.repeat(40)], {encoding: 'utf8'});
+      assert.equal(run.status, 0, run.stderr);
+      const files = JSON.parse(fs.readFileSync(path.join(output, 'app/preview/manifest.json'), 'utf8')).files as {path: string}[];
+      assert.ok(files.some((file) => file.path === 'static/public-account-entry.js'));
+      assert.ok(fs.readFileSync(path.join(output, 'app/preview/index.html'), 'utf8').includes('../../static/public-account-entry.js'));
+      fs.writeFileSync(indexPath, index.replace('</body>', `${entry}${entry}\n</body>`));
+      const duplicate = spawnSync('node', ['--experimental-strip-types', path.join(ROOT, '.github/scripts/site-app-stage.ts'),
+        scratch, path.join(scratch, 'duplicate'), 'a'.repeat(40)], {encoding: 'utf8'});
+      assert.notEqual(duplicate.status, 0);
+      assert.match(duplicate.stderr, /duplicate public Account entry/);
+    } finally {
+      fs.rmSync(scratch, {recursive: true, force: true});
+    }
+  });
+
   test('the preview CSP prefix cannot be changed by the staged client', () => {
     assert.ok(manifest, 'app artifact manifest missing');
     const pagePath = path.join(appStaged, 'app', 'preview', 'index.html');
