@@ -290,3 +290,5 @@ tests/runner-coordination-client.test.ts
 tests/runner-peer-pin.test.ts
 tests/runner-offer-answer.test.ts
 tests/runner-signaling-v1.test.ts
+tests/runner-output-source.test.ts
+tests/browser-runner-follow.test.ts

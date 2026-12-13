@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {build} from 'esbuild';
+import {chromium} from 'playwright-core';
+import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+
+const chrome = process.env.MESH_CHROMIUM ?? '';
+const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
+
+test('Chrome desktop and phone follow one independently pinned runner into output-only transport', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {connectPinnedRunner} from './static/browser-runner-follow.ts';
+    export {candidateToSignal, sdpToDescription, descriptionToSdp, signalToCandidate} from './static/runner-signaling-v1.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'runner-browser-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844}, isMobile: width === 390,
+        hasTouch: width === 390});
+      try {
+        await page.goto('about:blank');
+        await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+        const result = await page.evaluate(async () => {
+          const api = (window as typeof window & {RunnerTest: any}).RunnerTest;
+          const runnerCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+          const browserCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+          const pin = runnerCert.getFingerprints().find(row => row.algorithm.toLowerCase() === 'sha-256')!.value;
+          const runner = new RTCPeerConnection({iceServers: [], certificates: [runnerCert]});
+          const channel = runner.createDataChannel('terminal-output');
+          const runnerEvents: any[] = [], browserEvents: any[] = [], pendingCandidates: any[] = [];
+          let browserAnswer = false;
+          runner.onicecandidate = event => {
+            const message = event.candidate ? api.candidateToSignal(event.candidate.toJSON()) :
+              {version: 1, kind: 'end'};
+            if (runnerEvents.length) runnerEvents.push({sequence: runnerEvents.length, message});
+            else pendingCandidates.push(message);
+          };
+          channel.onopen = () => {
+            channel.send(new Uint8Array([65]).buffer);
+            channel.send('{"t":"history_end"}');
+            channel.send(new Uint8Array([66]).buffer);
+          };
+          const offer = await runner.createOffer();
+          await runner.setLocalDescription(offer);
+          runnerEvents.push({sequence: 0, message: api.sdpToDescription('offer', runner.localDescription!.sdp)});
+          for (const message of pendingCandidates) runnerEvents.push({sequence: runnerEvents.length, message});
+          const seen: string[] = [];
+          const selection = {id: 'A'.repeat(43), registrationId: 'reg', runnerId: 'run'};
+          const session = {name: 'exact-session', created: 123};
+          let connection: any;
+          try {
+            connection = await api.connectPinnedRunner({
+              selection, session, browserCertificate: browserCert, signal: new AbortController().signal,
+              resolvePin: async (actual: any) => actual === selection ? pin : null,
+              rtcConfig: {iceServers: []},
+              requestScoped: async () => Response.json({mesh: []}),
+              signaling: {
+                async receive(after: number) { return runnerEvents.filter(row => row.sequence > after); },
+                async submit(sequence: number, message: any) {
+                  if (sequence !== browserEvents.length) throw new Error('browser_sequence_gap');
+                  browserEvents.push(message);
+                  if (sequence === 0) {
+                    if (message.kind !== 'description' || message.role !== 'answer') throw new Error('answer_missing');
+                    await runner.setRemoteDescription(api.descriptionToSdp(message));
+                    browserAnswer = true;
+                  } else if (message.kind === 'candidate') {
+                    await runner.addIceCandidate(api.signalToCandidate(message));
+                  } else if (message.kind === 'end') await runner.addIceCandidate(null);
+                },
+              },
+            });
+            const transport = connection.transport;
+            await transport.open();
+            if ((await transport.request('/api/sessions')).status !== 200) throw new Error('request_failed');
+            const done = new Promise<string[]>((resolve, reject) => {
+              const timeout = setTimeout(() => reject(new Error('output_timeout')), 10_000);
+              transport.openTerminal({name: session.name, created: session.created, mode: 'output-only',
+                inputAck: null, rows: 24, cols: 80}, {
+                opened() { seen.push('opened'); },
+                frame(data: string | ArrayBuffer) {
+                  seen.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
+                  if (seen.length === 4) { clearTimeout(timeout); resolve(seen); }
+                },
+                closed() { clearTimeout(timeout); reject(new Error('channel_closed')); },
+              });
+            });
+            const received = await done;
+            let writeRefused = false;
+            try { await transport.request('/api/sessions', {method: 'POST'}); }
+            catch { writeRefused = true; }
+            return {received, writeRefused, browserAnswer, browserKinds: browserEvents.map(row => row.kind)};
+          } finally { connection?.close(); runner.close(); }
+        });
+        assert.deepEqual(result.received, ['opened', 'A', '{"t":"history_end"}', 'B']);
+        assert.equal(result.writeRefused, true);
+        assert.equal(result.browserAnswer, true);
+        assert.equal(result.browserKinds[0], 'description');
+      } finally { await page.close(); }
+    }
+  } finally { await browser.close(); }
+});
