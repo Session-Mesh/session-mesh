@@ -61,7 +61,11 @@ let serve_host ~sw ~net path ~listing =
   Eio.Fiber.fork_daemon ~sw (fun () ->
       Eio.Net.run_server socket ~on_error:raise (fun flow _ ->
           let buf = Eio.Buf_read.of_flow ~max_size:65536 flow in
-          let header = Eio.Buf_read.take 5 buf in
+          (* A client that closes before or during the header (a probe, or
+             mesh-web at SIGTERM) sent no request: nothing to answer. *)
+          match Eio.Buf_read.take 5 buf with
+          | exception End_of_file -> ()
+          | header ->
           let length = String.get_int32_be header 1 |> Int32.to_int in
           let request = Eio.Buf_read.take length buf |> J.from_string in
           Alcotest.(check string)
