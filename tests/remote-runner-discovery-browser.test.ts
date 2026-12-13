@@ -53,7 +53,8 @@ test('remote registration discovery keeps honest states on desktop and phone', {
         selectRegistration: async (runner: {registrationId: string; runnerId: string}, signal: AbortSignal) => {
           Reflect.set(window, '__selectedRunner', runner);
           const chosen = await MeshUI.selectRunnerSession(runner,
-            [{name: 'alpha-session', created: 101}, {name: 'beta-session', created: 202}], signal);
+            [{name: 'alpha-session', created: 101}, {name: 'beta-session', created: 202},
+              {name: 'duplicate-session', created: 303}, {name: 'duplicate-session', created: 404}], signal);
           Reflect.set(window, '__selectedSession', chosen);
           return chosen ? 'accepted' as const : 'unavailable' as const;
         }}})));
@@ -67,13 +68,24 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       await card.getByRole('button', {name: 'Connect runner runner-alpha'}).click();
       const sessionDialog = page.locator('.account-runner-session-dialog');
       await sessionDialog.getByText('Sessions reported by runner-alpha, registration registration-1').waitFor();
-      await sessionDialog.getByRole('button', {name: 'Select session beta-session on runner runner-alpha, registration registration-1'}).click();
+      const duplicateChoices = sessionDialog.getByRole('button', {name: /Select session duplicate-session, created .* on runner runner-alpha/});
+      assert.equal(await duplicateChoices.count(), 2, 'same-name incarnations are both visible');
+      assert.notEqual(await duplicateChoices.nth(0).getAttribute('aria-label'), await duplicateChoices.nth(1).getAttribute('aria-label'));
+      assert.match(await duplicateChoices.nth(0).innerText(), /Created/);
+      await sessionDialog.getByRole('button', {name: /Select session beta-session, created .* on runner runner-alpha, registration registration-1/}).click();
       await card.getByText('Connection requested. Waiting for the runner.').waitFor();
       assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedRunner')),
         {registrationId: 'registration-1', runnerId: 'runner-alpha'});
       assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedSession')),
         {name: 'beta-session', created: 202});
       assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), true);
+      const cancelFollow = card.locator('[data-runner-cancel-follow]');
+      assert.equal(await cancelFollow.isHidden(), false, await card.innerText());
+      assert.equal(await cancelFollow.innerText(), 'Stop waiting for this connection');
+      await cancelFollow.click();
+      await card.getByText('Browser follow stopped. The runner request was already sent; you can try again.').waitFor();
+      assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), false,
+        'failed or cancelled follow offers a retry');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.MESH_REMOTE_SCREENSHOT_DIR) {
         await card.scrollIntoViewIfNeeded();
@@ -104,7 +116,7 @@ test('remote registration discovery keeps honest states on desktop and phone', {
         await page.screenshot({path: `${process.env.MESH_REMOTE_SCREENSHOT_DIR}/filtered-${width}.png`,
           fullPage: true, animations: 'disabled'});
       await card.locator('li:visible').last().getByRole('button', {name: 'Connect runner runner-beta'}).click();
-      await sessionDialog.getByRole('button', {name: 'Select session alpha-session on runner runner-beta, registration registration-3'}).click();
+      await sessionDialog.getByRole('button', {name: /Select session alpha-session, created .* on runner runner-beta, registration registration-3/}).click();
       assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedRunner')),
         {registrationId: 'registration-3', runnerId: 'runner-beta'});
       assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedSession')),
@@ -201,7 +213,7 @@ test('remote registration discovery keeps honest states on desktop and phone', {
           complete('accepted');
           await new Promise(resolve => setTimeout(resolve, 0));
           const cancelled = {aborted: signal.aborted, hidden: host.hidden,
-            text: host.querySelector('button')?.textContent};
+            text: host.querySelector('button[data-i18n="account.runnerRefresh"]')?.textContent};
           host.remove();
           return {refused, cancelled};
         });

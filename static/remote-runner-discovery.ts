@@ -79,7 +79,10 @@ export function mountRemoteRunnerDiscovery(
   refresh.type = 'button'; refresh.className = 'btn';
   refresh.setAttribute('data-i18n', 'account.runnerRefresh');
   refresh.textContent = '';
-  host.replaceChildren(status, filterLabel, list, refresh);
+  const cancelFollow = doc.createElement('button');
+  cancelFollow.type = 'button'; cancelFollow.className = 'btn'; cancelFollow.hidden = true;
+  cancelFollow.setAttribute('data-runner-cancel-follow', '');
+  host.replaceChildren(status, filterLabel, list, cancelFollow, refresh);
   host.hidden = true;
   let signedIn = false;
   let selection: RemoteRunnerSelection | null = null;
@@ -88,7 +91,24 @@ export function mountRemoteRunnerDiscovery(
   let generation = 0;
   let statusKey = '';
   let cancelSessionChoice: (() => void) | null = null;
-  const show = (key: string) => { statusKey = key; status.textContent = t(key); };
+  const localized = (key: string, fallback: string, params?: Record<string, unknown>) => {
+    const value = t(key, params);
+    return value === key ? fallback : value;
+  };
+  cancelFollow.textContent = localized('account.runnerCancelFollow', 'Stop waiting for this connection');
+  cancelFollow.addEventListener('click', () => {
+    const pending = selectionAbort;
+    if (!pending) return;
+    selectionAbort = null;
+    pending.abort();
+    cancelFollow.hidden = true;
+    show('account.runnerFollowCancelled');
+    list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => { button.disabled = false; });
+  });
+  const statusFallback: Record<string, string> = {
+    'account.runnerFollowCancelled': 'Browser follow stopped. The runner request was already sent; you can try again.',
+  };
+  const show = (key: string) => { statusKey = key; status.textContent = localized(key, statusFallback[key] ?? key); };
   const filterRows = () => {
     for (const item of list.querySelectorAll<HTMLLIElement>('li[data-runner-id]'))
       item.hidden = filter.value !== '' && item.dataset.runnerId !== filter.value;
@@ -102,6 +122,7 @@ export function mountRemoteRunnerDiscovery(
     buttons.forEach(button => { button.disabled = true; });
     show('account.runnerSelecting');
     let onAbort: (() => void) | null = null;
+    let accepted = false;
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const aborted = new Promise<never>((_resolve, reject) => {
@@ -113,23 +134,25 @@ export function mountRemoteRunnerDiscovery(
         show(result === 'accepted' ? 'account.runnerRequestSent' :
           result === 'refused' ? 'account.runnerSelectionRefused' :
           result === 'unpaired' ? 'account.runnerFollowUnavailable' : 'account.runnerSelectionUnavailable');
+      accepted = result === 'accepted';
+      if (accepted) cancelFollow.hidden = false;
     } catch {
       if (current === generation && signedIn && !controller.signal.aborted)
         show('account.runnerSelectionUnavailable');
     } finally {
       clearTimeout(timeout);
       if (onAbort) controller.signal.removeEventListener('abort', onAbort);
-      if (selectionAbort === controller) selectionAbort = null;
+      if (selectionAbort === controller && !accepted) selectionAbort = null;
       if (current === generation && signedIn) {
-        if (controller.signal.aborted) show('account.runnerSelectionUnavailable');
-        if (statusKey !== 'account.runnerRequestSent') buttons.forEach(button => { button.disabled = false; });
+        if (controller.signal.aborted && statusKey !== 'account.runnerFollowCancelled') show('account.runnerSelectionUnavailable');
+        if (!accepted || controller.signal.aborted) buttons.forEach(button => { button.disabled = false; });
       }
     }
   }
   async function load() {
     if (!signedIn) return;
     active?.abort();
-    selectionAbort?.abort(); selectionAbort = null;
+    selectionAbort?.abort(); selectionAbort = null; cancelFollow.hidden = true;
     const controller = new AbortController(); active = controller;
     const current = ++generation;
     refresh.disabled = true;
@@ -210,8 +233,14 @@ export function mountRemoteRunnerDiscovery(
         const item = doc.createElement('li');
         const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn';
         button.textContent = session.name;
-        button.setAttribute('aria-label', t('account.runnerSessionSelect', {runner: runner.runnerId,
-          registration: runner.registrationId, session: session.name}));
+        const created = doc.createElement('small');
+        created.className = 'account-runner-session-created';
+        const createdLabel = new Date(session.created * 1000).toLocaleString();
+        created.textContent = localized('account.runnerSessionCreated', `Created ${createdLabel}`, {created: createdLabel});
+        button.setAttribute('aria-label', localized('account.runnerSessionSelect',
+          `Select session ${session.name}, created ${createdLabel}, on runner ${runner.runnerId}, registration ${runner.registrationId}`,
+          {runner: runner.runnerId, registration: runner.registrationId, session: session.name, created: createdLabel}));
+        button.append(doc.createElement('br'), created);
         button.addEventListener('click', () => finish({name: session.name, created: session.created}));
         item.append(button); list.append(item);
       }
@@ -252,12 +281,14 @@ export function mountRemoteRunnerDiscovery(
       cancelSessionChoice?.(); cancelSessionChoice = null;
       ++generation; active?.abort(); active = null; selectionAbort?.abort(); selectionAbort = null;
       signedIn = false; selection = null;
+      cancelFollow.hidden = true;
       list.replaceChildren(); filter.value = ''; filterLabel.hidden = true;
       statusKey = ''; status.textContent = ''; refresh.disabled = false; host.hidden = true;
     },
     retranslate() {
       if (!signedIn) return;
       refresh.textContent = t('account.runnerRefresh');
+      cancelFollow.textContent = localized('account.runnerCancelFollow', 'Stop waiting for this connection');
       filterText.textContent = t('account.runnerFilter');
       filter.options[0]!.textContent = t('account.runnerAll');
       if (statusKey) status.textContent = t(statusKey);
