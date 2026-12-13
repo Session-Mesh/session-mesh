@@ -58,9 +58,8 @@ export const localCandidateToSignal = (candidate: RTCIceCandidateInit): SignalMe
   const parts = line.replace(/^a=/, '').split(' ');
   const grammar = /^candidate:[0-9]{1,10} 1 (udp|tcp) [0-9]{1,10} \S+ [0-9]{1,5} typ (host|srflx|prflx|relay)(?: (?:raddr|rport|generation|ufrag|network-cost|tcptype) \S+)*$/i;
   if (parts.length >= 8 && grammar.test(line.replace(/^a=/, ''))) {
-    if (parts[7] === 'relay' && (!parts.includes('raddr') || !parts.includes('rport')))
-      return candidateToSignal(candidate);
-    if (parts[2]?.toLowerCase() === 'tcp' || parts[7] === 'relay' || parts[7] === 'prflx') return null;
+    const type = parts[7]?.toLowerCase();
+    if (parts[2]?.toLowerCase() === 'tcp' || type === 'relay' || type === 'prflx') return null;
   }
   return candidateToSignal(candidate);
 };

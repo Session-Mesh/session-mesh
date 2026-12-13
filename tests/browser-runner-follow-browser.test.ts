@@ -29,13 +29,18 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
           const localCandidateCases = {
             empty: api.localCandidateToSignal({candidate: ''}),
             relay: api.localCandidateToSignal({candidate: 'candidate:1 1 udp 2122260223 192.0.2.1 5000 typ relay raddr 192.0.2.2 rport 5001'}),
+            relayWithoutRelated: api.localCandidateToSignal({candidate: 'candidate:2 1 udp 2122260223 192.0.2.3 5002 typ relay'}),
+            relayWithoutRelatedPort: api.localCandidateToSignal({candidate: 'candidate:3 1 udp 2122260223 192.0.2.4 5003 typ relay raddr 192.0.2.5'}),
+            relayWithoutRelatedAddress: api.localCandidateToSignal({candidate: 'candidate:4 1 udp 2122260223 192.0.2.6 5004 typ relay rport 5005'}),
             tcp: api.localCandidateToSignal({candidate: 'candidate:1 1 tcp 2122260223 192.0.2.1 9 typ host tcptype passive'}),
           };
           let malformedCandidateRejected = false;
-          try { api.localCandidateToSignal({candidate: 'candidate:broken'}); }
+          try { api.localCandidateToSignal({candidate: 'candidate:5 1 udp 2122260223 192.0.2.7 5006 typ relay unknown value'}); }
           catch { malformedCandidateRejected = true; }
           if (localCandidateCases.empty !== null || localCandidateCases.relay !== null ||
-              localCandidateCases.tcp !== null || !malformedCandidateRejected)
+              localCandidateCases.relayWithoutRelated !== null || localCandidateCases.relayWithoutRelatedPort !== null ||
+              localCandidateCases.relayWithoutRelatedAddress !== null || localCandidateCases.tcp !== null ||
+              !malformedCandidateRejected)
             throw new Error('local_candidate_filter_invalid');
           const runnerCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
           const browserCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
