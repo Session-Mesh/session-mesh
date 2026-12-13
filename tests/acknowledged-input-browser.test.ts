@@ -338,11 +338,15 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       original.call(socket, new MessageEvent('message', {data: JSON.stringify({t: 'input_rejected'})}));
       pane.oldLease = [...pane.inputAcks.values()][0]!.lease;
     });
-    // The rejected actor is dropped and replaced without any action.
+    // A dirty former actor stays addressable for obsolete-input logging. Wait
+    // for the distinct current actor to bind before testing the old lease.
     await page.waitForFunction(() => {
-      const pane = active as InputPane & {inputAcks: Map<string, {lease: unknown}>; oldLease?: unknown};
-      return active.inputAck?.state === 'ready' && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN &&
-        [...pane.inputAcks.values()].every(entry => entry.lease !== pane.oldLease);
+      const pane = active as InputPane & {oldLease?: unknown};
+      const c = active.conn;
+      return active.inputLease !== pane.oldLease && active.inputAck?.state === 'ready' &&
+        !!active.inputAck.binding && !!c?.terminal?.isBound(c.name, c.created) &&
+        !c.v2AwaitingCapability && !c.replaying && !c.draining && !c.replayPending &&
+        localTerminalSockets.get(c.terminal)?.readyState === WebSocket.OPEN;
     });
     const controls = await page.evaluate(() => {
       const pane = active as InputPane & {oldLease: {reconnect(): void; release(): void}};

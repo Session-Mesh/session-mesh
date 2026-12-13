@@ -1,6 +1,6 @@
 # The `work-mcp` server
 
-`work-mcp` is a stdio MCP server with 19 `work_*` tools. It sits on the worklog library (`ocaml/worklog/`, data format in [worklog-format.md](worklog-format.md)) and lets an agent read and write project tracking: tasks, projects, products, the sessions that worked on them, non-blocking questions, and the attempts made on a task. Its library sources are `ocaml/work_mcp/`; its entry point shares the native image built by `ocaml/work_read/bin/` with `work-read` and `work-write`.
+`work-mcp` is a stdio MCP server with 19 `work_*` tools. It sits on the worklog library (`ocaml/worklog/`, data format in [worklog-format.md](worklog-format.md)) and lets an agent read and write project tracking: tasks, projects, products, the sessions that worked on them, non-blocking questions, and the attempts made on a task. Its library sources are `ocaml/work_mcp/`; its entry point shares the native image built by `ocaml/runner/bin/` with `work-read` and `work-write`.
 
 Each server keeps its own tool set: `work-mcp` exposes 19 work tools, and `mesh-read` exposes two transcript tools.
 
@@ -13,7 +13,7 @@ standard input until EOF, then exits normally. A renamed image can select it exp
 arguments and process lifetimes remain distinct. `mesh-event` is the separate client image.
 Source installs and standalone release assets may retain separate copies of the Runner image.
 
-The server is a separate program from `mesh-board-mcp` and does not talk to the Mesh: no port, no HTTP, no network. The web server registers it with the agents it starts (see "Registration"); the [agent guide](agent-guide.md) tells those agents when and how to use it.
+The server is an independent command and server from `mesh-board-mcp` and does not talk to the Mesh: no port, no HTTP, no network. The web server registers it with the agents it starts (see "Registration"); the [agent guide](agent-guide.md) tells those agents when and how to use it.
 
 ## Registration
 
