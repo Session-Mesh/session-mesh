@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
-import {after, before, describe, test} from 'node:test';
+import {createServer} from 'node:http';
+import {after, afterEach, before, describe, test} from 'node:test';
+import type {APIResponse, Page, Route} from 'playwright-core';
+import {waitFor} from './ptyhost-wire-lib.ts';
 import {TerminalMesh, skip, withoutSince} from './terminal-browser-lib.ts';
 
 declare const find: (name: string) => {created: number; provisional: boolean; pty_capabilities: string[]};
@@ -31,6 +34,51 @@ declare global {
 
 const mesh = new TerminalMesh({EIO_BACKEND: 'posix'});
 const viewport = {width: 1200, height: 720};
+type FixtureListing = {mesh: {name: string; created?: number; pty_capabilities?: string[]}[]};
+const listingReleases = new Set<() => void>();
+function holdListing(): {wait: Promise<void>; release(): void} {
+  let resolve!: () => void;
+  const wait = new Promise<void>(done => { resolve = done; });
+  const release = () => { listingReleases.delete(release); resolve(); };
+  listingReleases.add(release);
+  return {wait, release};
+}
+async function closePages(): Promise<void> {
+  for (const release of [...listingReleases]) release();
+  await mesh.closePages();
+}
+
+/** Preserve upstream failures; only a valid listing is a fixture mutation target. */
+async function rewriteListing(page: Page, route: Route, change: (listing: FixtureListing) => void | Promise<void>,
+  sourceUrl = withoutSince(route.request().url())): Promise<void> {
+  const abort = () => route.abort('failed').catch(() => undefined); // A cancelled route is already handled.
+  const deliver = async (options: Parameters<Route['fulfill']>[0]) => {
+    try { await route.fulfill(options); } catch (error) {
+      if (page.isClosed() || route.request().failure()) return;
+      await abort();
+      throw error;
+    }
+  };
+  let response: APIResponse;
+  try { response = await route.fetch({url: sourceUrl}); } catch {
+    await abort(); // The browser observes network failure and can use its normal retry path.
+    return;
+  }
+  if (!response.ok()) return deliver({response});
+  const listing: unknown = await response.json().catch(() => null);
+  const rows = listing && typeof listing === 'object' ? (listing as {mesh?: unknown}).mesh : undefined;
+  if (!Array.isArray(rows) || !rows.every((row: unknown) => row !== null && typeof row === 'object' &&
+      typeof (row as {name?: unknown}).name === 'string' &&
+      ((row as {created?: unknown}).created === undefined ||
+        (typeof (row as {created?: unknown}).created === 'number' && Number.isFinite((row as {created: number}).created)))))
+    return deliver({response});
+  try { await change(listing as FixtureListing); } catch (error) {
+    await abort();
+    throw error; // A fixture programming error is not an upstream decoding failure.
+  }
+  await deliver({response, json: listing});
+}
+
 const installFakeBridge = () => {
   window.__v2Sockets = [];
   window.__v2Frames = [];
@@ -98,18 +146,87 @@ const installFakeBridge = () => {
 
 describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip}, () => {
   before(async () => { await mesh.start(); await mesh.newShell('v2-terminal'); });
+  afterEach(closePages);
   after(() => mesh.stop());
   const open = (phone = false) => mesh.signIn(phone ? {width: 390, height: 780} : viewport, installFakeBridge, undefined, {phone, routes: async page => {
-    await page.route('**/api/sessions*', async route => {
-      try {
-        const response = await route.fetch({url: withoutSince(route.request().url())});
-        const listing = await response.json() as {mesh: {name: string; pty_capabilities?: string[]}[]};
-        for (const row of listing.mesh) if (row.name === 'v2-terminal')
-          row.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
-        await route.fulfill({response, json: listing});
-      } catch { /* Closing the isolated page cancels a concurrent refresh. */ }
-    });
+    await page.route('**/api/sessions*', route => rewriteListing(page, route, listing => {
+      for (const row of listing.mesh) if (row.name === 'v2-terminal')
+        row.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
+    }));
   }});
+
+  for (const kind of ['http', 'malformed', 'non-list', 'transport'] as const)
+    test(`listing rewrite preserves ${kind} failure and allows a real listing retry`, async () => {
+      let upstreamRequests = 0, observed = false, rewritten = 0;
+      const status = kind === 'http' ? 503 : 200;
+      const server = createServer((request, response) => {
+        upstreamRequests++;
+        if (kind === 'transport') { request.socket.destroy(); return; }
+        response.writeHead(status, {'content-type': kind === 'http' ? 'text/plain' : 'application/json',
+          'x-listing-fixture': 'startup'});
+        response.end(kind === 'http' ? 'temporarily unavailable' : kind === 'malformed' ? '{' : '{"error":"not a listing"}');
+      });
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      assert.ok(address && typeof address !== 'string');
+      const source = `http://127.0.0.1:${address.port}/startup`;
+      try {
+        const page = await mesh.signIn(viewport, installFakeBridge, page => {
+          page.on('response', response => {
+            if (new URL(response.url()).pathname === '/api/sessions' && response.headers()['x-listing-fixture'] === 'startup') {
+              assert.equal(response.status(), status, 'the upstream status is unchanged');
+              observed = true;
+            }
+          });
+          page.on('requestfailed', request => {
+            if (kind === 'transport' && new URL(request.url()).pathname === '/api/sessions' &&
+                request.failure()?.errorText === 'net::ERR_FAILED') observed = true;
+          });
+        }, {routes: async page => {
+          await page.route('**/api/sessions*', route => rewriteListing(page, route, listing => {
+            rewritten++;
+            for (const row of listing.mesh) if (row.name === 'v2-terminal')
+              row.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
+          }, observed ? undefined : source));
+        }});
+        await page.locator('#list .item[data-id="v2-terminal"]').waitFor();
+        assert.ok(upstreamRequests > 0, 'the actual failing upstream was fetched');
+        assert.equal(observed, true, 'the browser observed failure rather than an unanswered route');
+        assert.ok(rewritten > 0, 'a later real listing reached the normal rewrite');
+      } finally {
+        try { await closePages(); } finally {
+          server.closeAllConnections();
+          await new Promise<void>(resolve => server.close(() => resolve()));
+        }
+      }
+    });
+
+  test('failed listing setup releases held callbacks before page cleanup waits', async () => {
+    const page = await open();
+    const {wait: gate, release} = holdListing();
+    let held = false, completed = false;
+    await page.route('**/api/sessions*', route => rewriteListing(page, route, async () => {
+      held = true;
+      await gate;
+      completed = true;
+    }));
+    const request = page.evaluate(() => fetch('/api/sessions?held-cleanup=1').then(response => response.status))
+      .then(status => ({status}), error => ({error}));
+    try {
+      await waitFor('the held listing callback', 20000, () => held);
+      const failure = new Error('controlled listing setup failure');
+      const outcome = (async () => {
+        try { throw failure; } finally { await closePages(); }
+      })().then(() => null, error => error);
+      try {
+        await waitFor('the released callback during cleanup', 20000, () => completed);
+        assert.equal(await outcome, failure, 'the original setup failure is preserved');
+      } finally { release(); await outcome; }
+      assert.equal(page.isClosed(), true);
+      assert.equal(listingReleases.size, 0);
+      await request;
+    } finally { release(); }
+  });
 
   test('v2 wins, gates I/H before capability, drops unadmitted input and resumes exact binding for its late receipt', async () => {
     const page = await open();
@@ -168,7 +285,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       f.kind === 'control' && JSON.parse(f.data as string).t === 'h').some(f =>
         JSON.parse(f.data as string).dirty === false && f.url.includes('input_ack_mode=resume'))), true);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('a refused first capability drops the unadmitted copy without I/H and opens one fresh actor', async () => {
@@ -195,7 +312,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f =>
       f.kind === 'control' && JSON.parse(f.data as string).t === 'h')), []);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('missing actor nonce fails closed and never silently falls back to v1 or raw', async () => {
@@ -216,7 +333,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => active.inputAck?.pendingBytes), 0);
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary')), []);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('a colliding slot and generation with a different nonce cannot resume old input', async () => {
@@ -241,7 +358,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1,
       'the old input is never replayed');
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('refused v2 resume of an ACKed partial draft restores the view without replaying or cleaning it', async () => {
@@ -296,7 +413,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       JSON.parse(frame.data as string).dirty === false).length), 0,
     'the fresh actor must never clean the refused resume binding');
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('a retained actor refused before capability drops its uncertain copy and reattaches once as a new actor', async () => {
@@ -320,7 +437,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1,
       'the uncertain frame was not replayed');
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('a second refused actor within the reconnect throttle reattaches once the throttle ends, never sooner', async () => {
@@ -353,7 +470,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 2,
       'neither uncertain frame was replayed');
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('one failed upgrade after an outage can recover without replaying uncertain input', async () => {
@@ -369,7 +486,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 9);
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('repeated rejected upgrades stop after the bounded healthy-server retry', async () => {
@@ -387,7 +504,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => active.inputAck.pendingBytes), 0);
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('a clean actor whose resume is refused twice reattaches once as a new actor instead of stalling', async () => {
@@ -414,21 +531,18 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => window.__v2Sockets.length), 4, 'exactly one fresh actor');
     assert.deepEqual(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary')), []);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('an obsolete dirty draft is logged and forgotten while the current terminal has no ACK', async () => {
     await mesh.newShell('no-ack-terminal');
     const page = await open();
-    await page.route('**/api/sessions*', async route => {
-      const response = await route.fetch({url: withoutSince(route.request().url())});
-      const listing = await response.json() as {mesh: {name: string; pty_capabilities?: string[]}[]};
+    await page.route('**/api/sessions*', route => rewriteListing(page, route, listing => {
       for (const row of listing.mesh) {
         if (row.name === 'v2-terminal') row.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
         if (row.name === 'no-ack-terminal') row.pty_capabilities = [];
       }
-      await route.fulfill({response, json: listing});
-    });
+    }));
     await page.evaluate(() => refresh());
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
@@ -456,7 +570,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
       .some((entry: {name: string}) => entry.name === 'v2-terminal')), true);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   for (const scenario of ['desktop', 'desktop without ACK', 'phone', 'phone with a second replacement'] as const) test(`retained text from a previous incarnation is dropped without replay or panel (${scenario})`, async () => {
@@ -472,14 +586,12 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     if (phone) await page.locator('#line-text').fill('existing draft');
     const oldCreated = await page.evaluate(() => find('v2-terminal').created);
     let nextCreated = oldCreated + 1;
-    await page.route('**/api/sessions*', async route => {
-      const response = await route.fetch({url: withoutSince(route.request().url())});
-      const listing = await response.json();
+    await page.route('**/api/sessions*', route => rewriteListing(page, route, listing => {
       const session = listing.mesh.find((row: {name: string}) => row.name === 'v2-terminal');
+      if (!session) return;
       session.created = nextCreated;
       session.pty_capabilities = legacy ? [] : ['acknowledged_input_v1', 'acknowledged_input_v2'];
-      await route.fulfill({response, json: listing});
-    });
+    }));
     await page.evaluate(() => refresh());
     await page.waitForFunction(() => window.__v2Sockets.length >= 2 && localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
     await page.evaluate(noAck => {
@@ -509,7 +621,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(frame => frame.kind === 'binary').length), 1,
       'the replacement never replays the previous input');
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('unsent input returns to the editor after the same terminal actor reconnects', async () => {
@@ -532,7 +644,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.locator('#compose-text').fill('');
     await page.evaluate(() => document.querySelector<HTMLDialogElement>('#dlg-compose')!.close());
     await page.waitForFunction(() => !active.inputLease.dirty);
-    await page.context().close();
+    await closePages();
   });
 
   test('unsent input waits for a busy editor and is restored once it is free, never sent', async () => {
@@ -567,7 +679,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.locator('#compose-text').fill('');
     await page.evaluate(() => cdlg.close());
     await page.waitForFunction(() => !active.inputLease.dirty);
-    await page.context().close();
+    await closePages();
   });
 
   test('unsent input never asks to replace a different compose draft; it waits and is restored once the draft is gone', async () => {
@@ -602,7 +714,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.locator('#compose-text').fill('');
     await page.evaluate(() => cdlg.close());
     await page.waitForFunction(() => !active.inputLease.dirty);
-    await page.context().close();
+    await closePages();
   });
 
   test('a copy never sent by an actor still awaiting its capability is not dropped by the receipt grace', async () => {
@@ -618,7 +730,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     // The capability then arrives: the unadmitted copy is dropped by the usual path, never sent.
     await page.waitForFunction(() => active.inputAck.pendingBytes === 0);
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(frame => frame.kind === 'binary').length), 0);
-    await page.context().close();
+    await closePages();
   });
 
   test('recovered phone text of a live session stays in memory, without a panel, after a storage round trip', async () => {
@@ -660,7 +772,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       .map(frame => JSON.parse(frame.data as string)).filter(frame => frame.t === 'h'), frameCount),
     [{t: 'h', slot: 4, generation: 17, dirty: false}]);
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(frame => frame.kind === 'binary').length), 0);
-    await page.context().close();
+    await closePages();
   });
 
   test('previous-incarnation input is dropped without replay when the obsolete-draft log cannot be written', async () => {
@@ -677,14 +789,12 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       active.send('KEEP THIS TEXT');
     });
     const oldCreated = await page.evaluate(() => find('v2-terminal').created);
-    await page.route('**/api/sessions*', async route => {
-      const response = await route.fetch({url: withoutSince(route.request().url())});
-      const listing = await response.json();
+    await page.route('**/api/sessions*', route => rewriteListing(page, route, listing => {
       const session = listing.mesh.find((row: {name: string}) => row.name === 'v2-terminal');
+      if (!session) return;
       session.created = oldCreated + 1;
       session.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
-      await route.fulfill({response, json: listing});
-    });
+    }));
     await page.evaluate(() => refresh());
     await page.waitForFunction(() => window.__v2Sockets.length >= 2 && localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
     await page.evaluate(() => window.__v2Sockets.at(-1)!.announce());
@@ -694,15 +804,13 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.locator('#dlg-compose').isVisible(), false);
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   const cachedV1 = async () => {
     const page = await open();
-    let releaseListing!: () => void;
-    const listingGate = new Promise<void>(resolve => { releaseListing = resolve; });
-    let listingHeld!: () => void;
-    const held = new Promise<void>(resolve => { listingHeld = resolve; });
+    const {wait: listingGate, release: releaseListing} = holdListing();
+    let listingHeld = false;
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('mesh.knownSessions') ?? '{}').rows
       ?.some((row: {name: string}) => row.name === 'v2-terminal'));
     await page.evaluate(() => {
@@ -712,17 +820,12 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       store.set('workspace.v1', {active: 'v2-terminal',
         columns: [{active: 0, grow: 1, tabs: [{id: 'v2-terminal', kind: 'terminal'}]}]});
     });
-    await page.route('**/api/sessions*', async route => {
-      try {
-        const response = await route.fetch({url: withoutSince(route.request().url())});
-        const listing = await response.json() as {mesh: {name: string; pty_capabilities?: string[]}[]};
-        for (const row of listing.mesh) if (row.name === 'v2-terminal')
-          row.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
-        listingHeld();
-        await listingGate;
-        await route.fulfill({response, json: listing});
-      } catch { /* The isolated page may close during a refresh. */ }
-    });
+    await page.route('**/api/sessions*', route => rewriteListing(page, route, async listing => {
+      for (const row of listing.mesh) if (row.name === 'v2-terminal')
+        row.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
+      listingHeld = true;
+      await listingGate;
+    }));
     await page.reload();
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
     const early = await page.evaluate(() => window.__v2Sockets.at(-1)!.url);
@@ -733,7 +836,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
         created: Number(new URL(socket.url).searchParams.get('input_ack_created')),
         id: new URL(socket.url).searchParams.get('input_ack_id')});
     });
-    await held;
+    await waitFor('the delayed listing', 20000, () => listingHeld);
     return {page, releaseListing};
   };
 
@@ -745,7 +848,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       /input_ack=2&input_ack_mode=new/);
     assert.equal(await page.evaluate(() => active.inputAck?.version), 2);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('an attempted v2 attachment cannot rebind as v1 or raw after a same-incarnation v1 listing', async () => {
@@ -753,15 +856,10 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await page.locator('#list .item[data-id="v2-terminal"]').click();
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
     assert.match(await page.evaluate(() => window.__v2Sockets[0]!.url), /input_ack=2/);
-    await page.route('**/api/sessions*', async route => {
-      try {
-        const response = await route.fetch({url: withoutSince(route.request().url())});
-        const listing = await response.json() as {mesh: {name: string; pty_capabilities?: string[]}[]};
-        for (const row of listing.mesh) if (row.name === 'v2-terminal')
-          row.pty_capabilities = ['acknowledged_input_v1'];
-        await route.fulfill({response, json: listing});
-      } catch { /* The isolated page may close during a refresh. */ }
-    });
+    await page.route('**/api/sessions*', route => rewriteListing(page, route, listing => {
+      for (const row of listing.mesh) if (row.name === 'v2-terminal')
+        row.pty_capabilities = ['acknowledged_input_v1'];
+    }));
     await page.evaluate(() => refresh());
     await page.waitForFunction(() => {
       const session = find('v2-terminal');
@@ -773,7 +871,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     assert.equal(await page.evaluate(() => window.__v2Sockets.length), 1,
       'the attempted v2 incarnation must not retry as v1 or raw');
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   for (const dirty of [false, true]) {
@@ -795,7 +893,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       assert.equal(await page.evaluate(() => active.inputAck?.version), 1);
       assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-draft')), true);
       await page.unrouteAll({behavior: 'wait'});
-      await page.context().close();
+      await closePages();
     });
   }
 
@@ -812,7 +910,7 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       f.kind === 'binary' || JSON.parse(f.data as string).t === 'h')), []);
     assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 
   test('a trusted cached v2 hint attaches before the listing without sending input', async () => {
@@ -822,28 +920,21 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
         ?.some((row: {name: string; pty_capabilities?: string[]}) =>
           row.name === 'v2-terminal' && row.pty_capabilities?.includes('acknowledged_input_v2')));
     let answered = false;
-    let releaseListing!: () => void;
-    const listingGate = new Promise<void>(resolve => { releaseListing = resolve; });
-    let listingHeld!: () => void;
-    const held = new Promise<void>(resolve => { listingHeld = resolve; });
-    await page.route('**/api/sessions*', async route => {
-      try {
-        const response = await route.fetch({url: withoutSince(route.request().url())});
-        const listing = await response.json() as {mesh: {name: string; pty_capabilities?: string[]}[]};
-        for (const row of listing.mesh) if (row.name === 'v2-terminal')
-          row.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
-        listingHeld();
-        await listingGate;
-        answered = true;
-        await route.fulfill({response, json: listing});
-      } catch { /* Page closed before a delayed listing finishes. */ }
-    });
+    const {wait: listingGate, release: releaseListing} = holdListing();
+    let listingHeld = false;
+    await page.route('**/api/sessions*', route => rewriteListing(page, route, async listing => {
+      for (const row of listing.mesh) if (row.name === 'v2-terminal')
+        row.pty_capabilities = ['acknowledged_input_v1', 'acknowledged_input_v2'];
+      listingHeld = true;
+      await listingGate;
+      answered = true;
+    }));
     await page.evaluate(() => localTerminalSockets.get(active?.conn?.terminal)?.close());
     await page.evaluate(() => store.set('workspace.v1', {active: 'v2-terminal',
       columns: [{active: 0, grow: 1, tabs: [{id: 'v2-terminal', kind: 'terminal'}]}]}));
     await page.reload();
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
-    await held;
+    await waitFor('the delayed listing', 20000, () => listingHeld);
     assert.equal(answered, false);
     assert.match(await page.evaluate(() => window.__v2Sockets.at(-1)!.url),
       /input_ack=2&input_ack_mode=new/);
@@ -851,6 +942,6 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       f.kind === 'binary' || JSON.parse(f.data as string).t === 'h')), []);
     releaseListing();
     await page.unrouteAll({behavior: 'wait'});
-    await page.context().close();
+    await closePages();
   });
 });
