@@ -151,7 +151,7 @@ test('Chrome Account selection sends its independent browser pin before followin
           assert.match(String(selectionBody.browser_sha256), /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
           return route.fulfill({status: 201, json: {id: 'A'.repeat(43)}});
         }
-        if (path === '/coordination/v1/receive') return route.fulfill({json: []});
+        if (path === '/coordination/v1/receive') return route.fulfill({status: 503});
         return route.fulfill({status: 404});
       });
       await page.goto('http://account.test/');
@@ -162,22 +162,30 @@ test('Chrome Account selection sends its independent browser pin before followin
         if (fingerprints.length !== 1) throw new Error('browser_certificate_fingerprint_missing');
         const browserPin = fingerprints[0]!.value.toUpperCase();
         const api = (window as typeof window & {HostedRunnerTest: {createHostedAccountConnector: Function}}).HostedRunnerTest;
+        let report!: (state: string) => void;
+        const reported = new Promise<string>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('follow_failure_not_reported')), 3000);
+          report = state => { clearTimeout(timeout); resolve(state); };
+        });
         const connector = api.createHostedAccountConnector(window.fetch.bind(window), async runner => ({
           runner, protocol: 'inventory-v2',
           browserCertificate,
           requestScoped: async () => Response.json({mesh: []}), rtcConfig: {iceServers: []},
         }), () => {}, async (_runner: unknown, sessions: {name: string; created: number}[]) =>
-          sessions.find(session => session.name === 'exact-session' && session.created === 123) ?? null);
+          sessions.find(session => session.name === 'exact-session' && session.created === 123) ?? null,
+        (_runner: unknown, state: string) => report(state));
         if (await connector.restore() !== 'ready') throw new Error('account_restore_failed');
         const selected = await connector.selectRegistration({registrationId: 'reg-1', runnerId: 'runner-1'},
           new AbortController().signal);
         const selection = connector.selection();
+        const followState = await reported;
         connector.end();
-        return {selected, browserPin, selection};
+        return {selected, browserPin, selection, followState};
       });
       browserPin = result.browserPin;
       assert.equal(result.selected, 'accepted');
       assert.equal(result.selection.id, 'A'.repeat(43));
+      assert.equal(result.followState, 'failed');
       assert.ok(selectionBody, 'the browser performed the selection request');
       assert.equal(selectionBody.browser_sha256, result.browserPin,
         'selection uses the browser certificate fingerprint, not an SDP value');

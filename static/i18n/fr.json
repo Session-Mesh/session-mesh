@@ -271,6 +271,8 @@
   "account.runnerSelect": "Connecter ce runner",
   "account.runnerSelecting": "Demande de connexion en cours…",
   "account.runnerRequestSent": "Connexion demandée. En attente du runner.",
+  "account.runnerConnected": "Connecté à ce runner. Choisissez un autre runner pour changer.",
+  "account.runnerFollowFailed": "La connexion n’a pas pu aboutir. Vous pouvez réessayer.",
   "account.runnerCancelFollow": "Arrêter d’attendre cette connexion",
   "account.runnerFollowCancelled": "Le suivi du navigateur est arrêté. La demande au runner a déjà été envoyée ; vous pouvez réessayer.",
   "account.runnerSelectionRefused": "Ce runner a refusé la demande de connexion.",

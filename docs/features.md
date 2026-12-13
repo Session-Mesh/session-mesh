@@ -1464,8 +1464,11 @@ project editing. Existing catalogs remain readable. See [Projects](projects.md).
 **Account** opens a workspace view from the sidebar and the Sessions drawer on a phone. Local
 sessions and projects remain available without account sign-in. If the Mesh reports local account
 settings, the view links to the existing agent profiles and confirmation settings. Mesh account
-signup, remote runner registration and remote connections are unavailable; the runner control
-stays disabled and explains why.
+signup and self-service runner pairing are unavailable in the ordinary local page; the runner
+control stays disabled and explains why. An account-hosted page can list registered runners. With
+an independently provisioned browser certificate and runner pairing, it can request a direct,
+read-only connection, choose one exact session on that runner and show the result in Account.
+Cancelling or losing the connection leaves the runner available for an explicit new request.
 
 ## Phone
 

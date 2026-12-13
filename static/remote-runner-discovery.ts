@@ -87,6 +87,7 @@ export function mountRemoteRunnerDiscovery(
   let signedIn = false;
   let selection: RemoteRunnerSelection | null = null;
   let selectionAbort: AbortController | null = null;
+  let pendingRunner: RemoteRegistration | null = null;
   let active: AbortController | null = null;
   let generation = 0;
   let statusKey = '';
@@ -100,6 +101,7 @@ export function mountRemoteRunnerDiscovery(
     const pending = selectionAbort;
     if (!pending) return;
     selectionAbort = null;
+    pendingRunner = null;
     pending.abort();
     cancelFollow.hidden = true;
     show('account.runnerFollowCancelled');
@@ -117,6 +119,7 @@ export function mountRemoteRunnerDiscovery(
   async function choose(runner: RemoteRegistration) {
     if (!signedIn || !selection || selectionAbort) return;
     const controller = new AbortController(); selectionAbort = controller;
+    pendingRunner = runner;
     const current = generation;
     const buttons = [...list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]')];
     buttons.forEach(button => { button.disabled = true; });
@@ -130,19 +133,19 @@ export function mountRemoteRunnerDiscovery(
         controller.signal.addEventListener('abort', onAbort, {once: true});
       });
       const result = await Promise.race([selection(runner, controller.signal), aborted]);
-      if (current === generation && signedIn && !controller.signal.aborted)
+      if (current === generation && signedIn && !controller.signal.aborted && selectionAbort === controller)
         show(result === 'accepted' ? 'account.runnerRequestSent' :
           result === 'refused' ? 'account.runnerSelectionRefused' :
           result === 'unpaired' ? 'account.runnerFollowUnavailable' : 'account.runnerSelectionUnavailable');
       accepted = result === 'accepted';
-      if (accepted) cancelFollow.hidden = false;
+      if (accepted && selectionAbort === controller) cancelFollow.hidden = false;
     } catch {
       if (current === generation && signedIn && !controller.signal.aborted)
         show('account.runnerSelectionUnavailable');
     } finally {
       clearTimeout(timeout);
       if (onAbort) controller.signal.removeEventListener('abort', onAbort);
-      if (selectionAbort === controller && !accepted) selectionAbort = null;
+      if (selectionAbort === controller && !accepted) { selectionAbort = null; pendingRunner = null; }
       if (current === generation && signedIn) {
         if (controller.signal.aborted && statusKey !== 'account.runnerFollowCancelled') show('account.runnerSelectionUnavailable');
         if (!accepted || controller.signal.aborted) buttons.forEach(button => { button.disabled = false; });
@@ -152,7 +155,7 @@ export function mountRemoteRunnerDiscovery(
   async function load() {
     if (!signedIn) return;
     active?.abort();
-    selectionAbort?.abort(); selectionAbort = null; cancelFollow.hidden = true;
+    selectionAbort?.abort(); selectionAbort = null; pendingRunner = null; cancelFollow.hidden = true;
     const controller = new AbortController(); active = controller;
     const current = ++generation;
     refresh.disabled = true;
@@ -271,6 +274,13 @@ export function mountRemoteRunnerDiscovery(
   }
   refresh.addEventListener('click', () => { void load(); });
   return {
+    followState(runner: RemoteRegistration, state: 'connected' | 'failed') {
+      if (!signedIn || !selectionAbort || !pendingRunner || !runner ||
+          runner.registrationId !== pendingRunner.registrationId || runner.runnerId !== pendingRunner.runnerId) return;
+      selectionAbort = null; pendingRunner = null; cancelFollow.hidden = true;
+      show(state === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed');
+      list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => { button.disabled = false; });
+    },
     signedIn(select?: RemoteRunnerSelection) {
       this.signedOut();
       signedIn = true; selection = select ?? null;
@@ -280,6 +290,7 @@ export function mountRemoteRunnerDiscovery(
     signedOut() {
       cancelSessionChoice?.(); cancelSessionChoice = null;
       ++generation; active?.abort(); active = null; selectionAbort?.abort(); selectionAbort = null;
+      pendingRunner = null;
       signedIn = false; selection = null;
       cancelFollow.hidden = true;
       list.replaceChildren(); filter.value = ''; filterLabel.hidden = true;

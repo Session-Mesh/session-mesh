@@ -19,7 +19,9 @@ export async function start(host: {
   if (typeof host?.MeshUI?.start !== 'function' || typeof host.dispatchReady !== 'function')
     throw new TypeError('invalid_account_host');
   const connector = createHostedAccountConnector(fetch, host.resolveRunnerPairing,
-    connection => host.onRunnerFollow?.(connection), host.MeshUI.selectRunnerSession);
+    host.onRunnerFollow, host.MeshUI.selectRunnerSession,
+    (runner, state) => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
+      {detail: {runner, state}})));
   const listeners = new AbortController();
   let hidden = false;
   const end = () => connector.end();
