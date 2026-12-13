@@ -12,8 +12,7 @@ const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not s
 test('Chrome desktop and phone follow one independently pinned runner into output-only transport', {skip}, async () => {
   const bundle = await build({stdin: {contents: `
     export {connectPinnedRunner} from './static/browser-runner-follow.ts';
-    export {localCandidateToSignal} from './static/browser-runner-follow.ts';
-    export {candidateToSignal, sdpToDescription, descriptionToSdp, signalToCandidate} from './static/runner-signaling-v1.ts';
+    export {candidateToSignal, localCandidateToSignal, sdpToDescription, descriptionToSdp, signalToCandidate} from './static/runner-signaling-v1.ts';
   `, resolveDir: process.cwd(), sourcefile: 'runner-browser-test.ts', loader: 'ts'},
   bundle: true, write: false, format: 'iife', globalName: 'RunnerTest', target: 'es2022'});
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
@@ -37,10 +36,18 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
           let malformedCandidateRejected = false;
           try { api.localCandidateToSignal({candidate: 'candidate:5 1 udp 2122260223 192.0.2.7 5006 typ relay unknown value'}); }
           catch { malformedCandidateRejected = true; }
+          let malformedRelayBaseRejected = 0;
+          for (const candidate of [
+            'candidate:6 1 udp 2122260223 not-an-ip 5007 typ relay',
+            'candidate:7 1 udp 2122260223 192.0.2.8 99999 typ relay',
+          ]) {
+            try { api.localCandidateToSignal({candidate}); }
+            catch { malformedRelayBaseRejected++; }
+          }
           if (localCandidateCases.empty !== null || localCandidateCases.relay !== null ||
               localCandidateCases.relayWithoutRelated !== null || localCandidateCases.relayWithoutRelatedPort !== null ||
               localCandidateCases.relayWithoutRelatedAddress !== null || localCandidateCases.tcp !== null ||
-              !malformedCandidateRejected)
+              !malformedCandidateRejected || malformedRelayBaseRejected !== 2)
             throw new Error('local_candidate_filter_invalid');
           const runnerCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
           const browserCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});

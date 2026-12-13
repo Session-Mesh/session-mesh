@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from
+import {candidateToSignal, descriptionToSdp, localCandidateToSignal, parseSignalMessage, sdpToDescription, signalToCandidate} from
   '../static/runner-signaling-v1.ts';
 
 const pin = Array(32).fill('ab').join(':');
@@ -41,6 +41,18 @@ test('candidate conversion carries host and server-reflexive ICE separately', ()
     assert.equal(message.kind, 'candidate');
     assert.equal(signalToCandidate(message).candidate, line);
   }
+});
+
+test('unsupported local ICE candidates are skipped only after full candidate validation', () => {
+  for (const candidate of [
+    'candidate:1 1 udp 2122260223 192.0.2.1 5000 typ relay',
+    'candidate:2 1 udp 2122260223 192.0.2.1 5000 typ relay raddr 192.0.2.2',
+    'candidate:3 1 udp 2122260223 192.0.2.1 5000 typ relay rport 5001',
+    'candidate:4 1 tcp 2122260223 192.0.2.1 9 typ host tcptype passive',
+  ]) assert.equal(localCandidateToSignal({candidate}), null);
+  assert.throws(() => localCandidateToSignal({candidate: 'candidate:5 1 udp 2122260223 not-an-ip 5000 typ relay'}));
+  assert.throws(() => localCandidateToSignal({candidate: 'candidate:6 1 udp 2122260223 192.0.2.1 99999 typ relay'}));
+  assert.throws(() => localCandidateToSignal({candidate: 'candidate:7 1 udp 2122260223 192.0.2.1 5000 typ relay invalid value'}));
 });
 
 test('unsupported SDP, unknown fields, wrong role, embedded ICE and malformed candidates fail closed', () => {
