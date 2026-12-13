@@ -137,14 +137,21 @@ incarnation ended (a decision on it then already answers 404). Its owner routes
 |---|---|---|
 | `POST /api/forge-watch/requests/{id}/decision` | exactly `{"decision": "yes"}` or `{"decision": "no"}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for an unknown request, one already decided, or one whose session incarnation is gone; 400 `{"error": "invalid_fields"}` for any other body. |
 | `POST /api/forge-watch/grants/{id}/revoke` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not active; 400 `{"error": "invalid_fields"}`. |
+| `POST /api/forge-watch/grants/{id}/resume` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not stopped, a stopped watch no longer kept, or one whose session incarnation is gone; 409 `{"error": "limit"}` when the session or Mesh holds as many approved watches as allowed; 400 `{"error": "invalid_fields"}`. |
 
 "yes" grants the watch and starts its first read in the background; "no" refuses it, reported once to
-the agent's next `register`. A revocation stops the watch at once and is final for that session
-incarnation: its next `register` of the same request is refused, also with auto-approve.
+the agent's next `register`. A revocation stops the watch at once; the watch stays listed in Session
+Info, stopped, until the owner resumes it or the session incarnation ends. Resuming grants it again
+and starts a fresh baseline read in the background, so events of the pause are not delivered. While
+the watch is stopped, the agent's next `register` of the same request is a pending request for the
+owner, never approved automatically; "yes" resumes the watch the same way. Mesh keeps at most 128
+watch records: when the oldest stopped watches are removed to make room, Info no longer lists them,
+and only a new `register` of the agent, approved by the owner, brings them back.
 
 Session Info (`GET /api/session-info`) shows each active forge watch of the session as a row with
 `"revoke": "<grant id>"` (the id of the revoke route), and `"automatic": true` when it was granted by
-`MESH_FORGE_WATCH_AUTO_APPROVE`. Rows of other providers have neither field.
+`MESH_FORGE_WATCH_AUTO_APPROVE`. A stopped watch is a row with `"resume": "<grant id>"` (the id of the
+resume route) instead, and without `"automatic"`. Rows of other providers have none of these fields.
 
 ## Configuration
 

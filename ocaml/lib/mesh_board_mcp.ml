@@ -2098,9 +2098,8 @@ let watch_register_output (code, value) =
     let text =
       match refusal with
       | Api.Refused ->
-          "The owner refused this watch request in Mesh, or stopped the watch. A \
-           refusal is reported once: calling watch.register again asks the owner \
-           again, while a stopped watch stays refused for this session."
+          "The owner refused this watch request in Mesh. A refusal is reported \
+           once: calling watch.register again asks the owner again."
       | Api.Forge_unconfigured ->
           "Mesh has no credential for this forge host. Only the operator can add \
            one; it cannot be approved in chat."

@@ -22,7 +22,9 @@ val id : watch -> string
 (** {1 Owner decisions}
 
     One row per (incarnation, binding): a request waiting for the owner, or
-    the owner's decision. A watch exists only for a [`Granted] row. *)
+    the owner's decision. A watch is active only for a [`Granted] row.
+    [`Revoked] is a watch the owner stopped: its watch row is kept, inactive,
+    and the owner may resume it. *)
 
 type grant_state = [ `Pending | `Granted | `Refused | `Revoked ]
 
@@ -38,7 +40,7 @@ type grant = {
 type answer =
   | Awaiting_owner of grant  (** a pending request, created now or before *)
   | Allowed of grant  (** granted, by the owner or automatically *)
-  | Refused  (** a refusal (reported once, then cleared) or a revocation *)
+  | Refused  (** a refusal, reported once, then cleared *)
 
 val max_pending_per_recipient : int64
 val max_pending : int64
@@ -53,12 +55,13 @@ val request :
   now:float ->
   (answer, error) result
 (** The agent's request for a pair, in one transaction. A refused row is
-    answered [Refused] and deleted; a revoked row stays [Refused] whatever
-    [auto]. Otherwise [auto] grants an unknown or pending pair at once. A new
+    answered [Refused] and deleted. A stopped ([`Revoked]) row becomes a
+    pending request again, which [auto] never grants: the owner stopped that
+    watch. Otherwise [auto] grants an unknown or pending pair at once. A new
     pending request beyond {!max_pending_per_recipient} for the recipient or
     {!max_pending} in all is [Error Limit]; so is a new pending or granted row
     beyond {!max_grants_per_recipient} for the recipient or {!max_grants}
-    in all. Nothing is evicted. *)
+    in all, a stopped row asked again included. Nothing is evicted. *)
 
 val granted :
   t -> recipient:Mesh_mail_ids.Identity.t -> binding:string ->
@@ -73,8 +76,18 @@ val decide : t -> id:string -> allow:bool -> now:float -> (grant option, error) 
     the id is unknown or no longer pending. *)
 
 val revoke_grant : t -> id:string -> now:float -> (grant option, error) result
-(** Compare-and-set from [`Granted] to [`Revoked], revoking the grant's watch
-    in the same transaction; [None] when the id is unknown or not granted. *)
+(** Stop a watch: compare-and-set from [`Granted] to [`Revoked], making the
+    grant's watch inactive in the same transaction; [None] when the id is
+    unknown or not granted. *)
+
+val resumable : t -> id:string -> (grant option, error) result
+(** The stopped grant with this id while its inactive watch row is kept. *)
+
+val resume_grant : t -> id:string -> now:float -> (grant option, error) result
+(** Compare-and-set from [`Revoked] to [`Granted] (a manual grant) for a
+    {!resumable} id; [None] otherwise. [Error Limit] beyond
+    {!max_grants_per_recipient} or {!max_grants}. The watch stays inactive
+    until {!register} stores a fresh baseline. *)
 
 val requests : t -> (grant list, error) result
 (** The pending requests, oldest first. *)
@@ -97,8 +110,8 @@ val find :
   binding:string ->
   (watch option, error) result
 (** [Some watch] for the existing active watch of the pair's granted row,
-    [None] for a granted pair without a watch yet, and [Error Revoked] when the
-    pair is not granted or its watch was revoked. *)
+    [None] for a granted pair without an active watch yet (a resumed watch
+    included), and [Error Revoked] when the pair is not granted. *)
 
 val register :
   ?display_title:display_title ->
@@ -109,11 +122,13 @@ val register :
   (watch, error) result
 (** [binding] identifies the authorized connector and exact upstream resource.
     Repeat registration for the same recipient and binding preserves the first
-    baseline. The pair must be granted when the transaction runs, else
-    [Error Revoked]: a decision or revocation racing the baseline read can
-    never leave a watch behind a refused or revoked pair. At most 128 active
-    watches ([Error Limit]); a new watch removes the oldest revoked ones, with
-    their events and notices, so that the table never holds more than 128. *)
+    baseline. The inactive watch of a resumed grant is reactivated with
+    [baseline], so events of the pause are never delivered. The pair must be
+    granted when the transaction runs, else [Error Revoked]: a decision or stop
+    racing the baseline read can never leave an active watch behind a refused
+    or stopped pair. At most 128 active watches ([Error Limit]); a new watch
+    removes the oldest inactive ones, with their events and notices, so that
+    the table never holds more than 128. *)
 
 val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
 (** Record a complete poll atomically. Duplicate event keys retain their
@@ -121,15 +136,16 @@ val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (
 
 type display = {
   url : string;  (** the binding *)
-  grant_ref : string;  (** the grant id, what the owner revokes *)
-  auto : bool;  (** the grant was automatic *)
+  grant_ref : string;  (** the grant id, what the owner stops or resumes *)
+  auto : bool;  (** an active watch whose grant was automatic *)
+  stopped : bool;  (** stopped by the owner, can be resumed *)
   cached : display_title option;
 }
 
-val active_displays :
+val displays :
   t -> recipient:Mesh_mail_ids.Identity.t -> (display list, error) result
-(** Active watches of granted rows for this exact recipient, with their stored
-    title when there is one. *)
+(** Active watches of granted rows and kept watches the owner stopped, for
+    this exact recipient, with their stored title when there is one. *)
 
 val displays_current :
   t -> recipient:Mesh_mail_ids.Identity.t -> display list -> bool

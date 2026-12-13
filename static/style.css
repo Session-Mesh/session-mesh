@@ -738,7 +738,8 @@ dialog.update-notes .update-notes-title { margin: 0 0 4px; font-size: 17px; over
 .p-provenance summary { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .p-provenance-body { position: absolute; z-index: 7; right: 0; top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); max-height: 60dvh; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .p-provenance-automatic { font-size: 0.9em; }
-.p-provenance-stop { margin-top: 4px; }
+.p-provenance-stop, .p-provenance-resume { margin-top: 4px; }
+.p-provenance-stopped { font-size: 0.9em; }
 .p-provenance-error { display: block; margin-top: 4px; color: var(--danger); }
 .contextual-diff-panel { padding: 16px; min-width: 0; overflow-wrap: anywhere; }
 .contextual-diff-panel h2 { font-size: 16px; }

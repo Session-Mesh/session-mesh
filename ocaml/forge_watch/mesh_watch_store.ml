@@ -87,13 +87,16 @@ let migrate_v1 =
 
 (* Version 3: owner decisions per (incarnation, binding). A watch belongs to
    the grant that allowed it; titles are keyed on the grant id, so titles
-   stored under the former per-file keys are dropped. *)
+   stored under the former per-file keys are dropped. State 'revoked' is a
+   watch the owner stopped (it can be resumed); [stopped] marks a pending
+   request made again after such a stop, which auto-approve never grants. *)
 let migrate_v2 =
   "CREATE TABLE grants (id TEXT PRIMARY KEY, recipient TEXT NOT NULL, \
    recipient_key TEXT NOT NULL, binding TEXT NOT NULL, state TEXT NOT NULL \
    CHECK (state IN ('pending','granted','refused','revoked')), auto INTEGER \
-   NOT NULL DEFAULT 0, created REAL NOT NULL, decided REAL, UNIQUE \
-   (recipient_key, binding));ALTER TABLE watches ADD COLUMN grant_id \
+   NOT NULL DEFAULT 0, created REAL NOT NULL, decided REAL, stopped INTEGER \
+   NOT NULL DEFAULT 0, UNIQUE (recipient_key, binding));ALTER TABLE watches \
+   ADD COLUMN grant_id \
    TEXT;CREATE TABLE IF NOT EXISTS watch_titles (watch TEXT PRIMARY KEY \
    REFERENCES watches(id), grant_key TEXT NOT NULL, title TEXT NOT \
    NULL);DELETE FROM watch_titles;PRAGMA user_version=3"
@@ -299,17 +302,43 @@ let pair_granted db ~recipient_key ~binding =
 let finite now = if Float.is_finite now then now else raise (Failure Invalid)
 
 (* Compare-and-set from the state [grant] was read in, the decision time
-   recorded; [None] when the row is no longer in that state. *)
-let move db (grant : grant) ~state ~automatic ~now =
-  exec db "UPDATE grants SET state=?,auto=?,decided=? WHERE id=? AND state=?"
+   recorded; [None] when the row is no longer in that state. [stopped] marks
+   a pending request made again after the owner stopped the watch. *)
+let move ?(stopped = false) db (grant : grant) ~state ~automatic ~now =
+  exec db
+    "UPDATE grants SET state=?,auto=?,decided=?,stopped=? WHERE id=? AND state=?"
     [
       text (state_text state);
       Db.Data.INT (if automatic then 1L else 0L);
       Db.Data.FLOAT now;
+      Db.Data.INT (if stopped then 1L else 0L);
       text grant.grant_id;
       text (state_text grant.state);
     ];
   if Db.changes db = 1 then Some { grant with state; automatic } else None
+
+(* Whether the rows of the [rows] states are at their limit: [per_recipient]
+   for the recipient, [total] in all. *)
+let full db ~recipient_key rows ~per_recipient ~total =
+  let rows =
+    match rows with
+    | `Pending -> "SELECT count(*) FROM grants WHERE state='pending'"
+    | `Pending_or_granted ->
+        "SELECT count(*) FROM grants WHERE state IN ('pending','granted')"
+  in
+  count db (rows ^ " AND recipient_key=?") [ text recipient_key ] >= per_recipient
+  || count db rows [] >= total
+
+let grants_full db ~recipient_key =
+  full db ~recipient_key `Pending_or_granted ~per_recipient:max_grants_per_recipient
+    ~total:max_grants
+
+let pending_full db ~recipient_key =
+  full db ~recipient_key `Pending ~per_recipient:max_pending_per_recipient
+    ~total:max_pending
+
+let stopped_before db (grant : grant) =
+  count db "SELECT stopped FROM grants WHERE id=?" [ text grant.grant_id ] = 1L
 
 let request t ~recipient ~binding ~auto ~now =
   transaction t (fun db ->
@@ -323,34 +352,24 @@ let request t ~recipient ~binding ~auto ~now =
       in
       match pair_grant db ~recipient_key ~binding with
       | Some ({ state = `Granted; _ } as grant) -> Allowed grant
-      | Some { state = `Revoked; _ } -> Refused
+      | Some ({ state = `Revoked; _ } as grant) -> (
+          (* The owner stopped this watch: asking again is a request for the
+             owner, never granted automatically. *)
+          if grants_full db ~recipient_key || pending_full db ~recipient_key then
+            raise (Failure Limit);
+          match move ~stopped:true db grant ~state:`Pending ~automatic:false ~now with
+          | Some grant -> Awaiting_owner grant
+          | None -> raise (Failure Storage))
       | Some ({ state = `Refused; _ } as grant) ->
           (* A refusal is reported once; the next request asks again. *)
           exec db "DELETE FROM grants WHERE id=?" [ text grant.grant_id ];
           Refused
       | Some ({ state = `Pending; _ } as grant) ->
-          if auto then grant_auto grant else Awaiting_owner grant
+          if auto && not (stopped_before db grant) then grant_auto grant
+          else Awaiting_owner grant
       | None ->
           let state = if auto then `Granted else `Pending in
-          (* rows of the [rows] states: at most [per_recipient] for the
-             recipient, [total] in all *)
-          let full rows ~per_recipient ~total =
-            let rows =
-              match rows with
-              | `Pending -> "SELECT count(*) FROM grants WHERE state='pending'"
-              | `Pending_or_granted ->
-                  "SELECT count(*) FROM grants WHERE state IN ('pending','granted')"
-            in
-            count db (rows ^ " AND recipient_key=?") [ text recipient_key ]
-            >= per_recipient
-            || count db rows [] >= total
-          in
-          if
-            full `Pending_or_granted ~per_recipient:max_grants_per_recipient
-              ~total:max_grants
-            || ((not auto)
-               && full `Pending ~per_recipient:max_pending_per_recipient
-                    ~total:max_pending)
+          if grants_full db ~recipient_key || ((not auto) && pending_full db ~recipient_key)
           then raise (Failure Limit);
           let grant =
             {
@@ -398,6 +417,25 @@ let revoke_grant t ~id ~now =
           exec db "UPDATE watches SET active=0 WHERE grant_id=?" [ text id ];
           revoked))
 
+(* A stopped grant whose watch row is still kept: what Session Info offers to
+   resume. Once the row was evicted to make room, only a new request of the
+   agent can bring the watch back. *)
+let stopped_in db ~id =
+  Option.bind (grant_in db ~id `Revoked) (fun grant ->
+      if count db "SELECT count(*) FROM watches WHERE grant_id=? AND active=0" [ text id ] > 0L
+      then Some grant
+      else None)
+
+let resumable t ~id = transaction t (fun db -> stopped_in db ~id)
+
+let resume_grant t ~id ~now =
+  transaction t (fun db ->
+      let now = finite now in
+      Option.bind (stopped_in db ~id) (fun grant ->
+          if grants_full db ~recipient_key:(recipient_key grant.incarnation) then
+            raise (Failure Limit);
+          move db grant ~state:`Granted ~automatic:false ~now))
+
 let requests t =
   transaction t (fun db ->
       grant_where db "state='pending' ORDER BY created,rowid" [])
@@ -441,11 +479,15 @@ let watch_key ~recipient_key ~binding ~grant =
   if not (bounded 1024 binding) then raise (Failure Invalid);
   digest [ `String recipient_key; `String binding; `String grant ]
 
+(* The watch row of the pair's granted row. An inactive one was stopped by
+   the owner, and its grant resumed since: the next register reactivates it
+   with a fresh baseline. *)
 let existing db watch =
   match query db "SELECT active FROM watches WHERE id=?" [ text watch ] with
-  | [ [| Db.Data.INT 1L |] ] -> Some watch
-  | [] -> None
-  | _ -> raise (Failure Revoked)
+  | [ [| Db.Data.INT 1L |] ] -> `Active
+  | [ [| Db.Data.INT 0L |] ] -> `Stopped
+  | [] -> `Absent
+  | _ -> raise (Failure Storage)
 
 (* The granted decision for the pair, inside the caller's transaction: a
    pending, refused, revoked or purged pair has no watch. *)
@@ -458,7 +500,10 @@ let find t ~recipient ~binding =
   transaction t (fun db ->
       let recipient_key = recipient_key recipient in
       let grant = granted_key db ~recipient_key ~binding in
-      existing db (watch_key ~recipient_key ~binding ~grant))
+      let watch = watch_key ~recipient_key ~binding ~grant in
+      match existing db watch with
+      | `Active -> Some watch
+      | `Stopped | `Absent -> None)
 
 let save_title db watch = function
   | None -> exec db "DELETE FROM watch_titles WHERE watch=?" [text watch]
@@ -470,9 +515,11 @@ let save_title db watch = function
          DO UPDATE SET grant_key=excluded.grant_key,title=excluded.title"
         [ text watch; text grant; text title ]
 
-(* Rows stay bounded: revoked watches are kept for their history until the
-   table is full, then the oldest ones go, with their events, notices and
-   title, to make room for a new watch. *)
+(* Rows stay bounded: stopped watches are kept for their history, and can be
+   resumed, until the table is full; then the oldest ones go, with their
+   events, notices and title, to make room for a new watch. Their grant row
+   stays stopped: Session Info no longer offers to resume them, and a new
+   request of the agent waits for the owner. *)
 let evict_inactive db =
   let excess =
     Int64.sub (count db "SELECT count(*) FROM watches" []) (Int64.pred max_watch_count)
@@ -495,13 +542,21 @@ let register ?display_title t ~recipient ~binding ~baseline =
       let recipient_key = recipient_key recipient in
       let grant = granted_key db ~recipient_key ~binding in
       let watch = watch_key ~recipient_key ~binding ~grant in
+      let room () =
+        if count db "SELECT count(*) FROM watches WHERE active=1" [] >= max_watch_count
+        then raise (Failure Limit)
+      in
       (match existing db watch with
-      | Some _ -> ()
-      | None ->
-          if
-            count db "SELECT count(*) FROM watches WHERE active=1" []
-            >= max_watch_count
-          then raise (Failure Limit);
+      | `Active -> ()
+      | `Stopped ->
+          (* Resumed: the baseline read now hides what happened during the
+             pause; events recorded before the stop keep their state. *)
+          room ();
+          exec db "UPDATE watches SET active=1 WHERE id=?" [ text watch ];
+          insert_events db watch ~state:3L baseline;
+          save_title db watch display_title
+      | `Absent ->
+          room ();
           evict_inactive db;
           exec db
             "INSERT INTO watches(id,active,recipient,recipient_key,binding,\
@@ -527,25 +582,35 @@ type display = {
   url : string;
   grant_ref : string;
   auto : bool;
+  stopped : bool;
   cached : display_title option;
 }
 
+(* The active watches of granted rows, and the kept watches the owner
+   stopped (a stopped grant whose request was made again is a pending request
+   for the owner, not a row here). *)
 let display_query db ~recipient =
   query db
-    "SELECT w.binding,g.id,g.auto,t.grant_key,t.title FROM watches w \
-     JOIN grants g ON g.id=w.grant_id AND g.state='granted' \
+    "SELECT w.binding,g.id,g.auto,g.state,t.grant_key,t.title FROM watches w \
+     JOIN grants g ON g.id=w.grant_id AND ((g.state='granted' AND w.active=1) \
+     OR (g.state='revoked' AND w.active=0)) \
      LEFT JOIN watch_titles t ON t.watch=w.id \
-     WHERE w.active=1 AND w.recipient_key=? ORDER BY w.binding"
+     WHERE w.recipient_key=? ORDER BY w.binding"
     [ text (recipient_key recipient) ]
   |> List.map (function
-    | [| Db.Data.TEXT url; Db.Data.TEXT grant_ref; Db.Data.INT auto; Db.Data.NULL; Db.Data.NULL |] ->
-        { url; grant_ref; auto = auto = 1L; cached = None }
-    | [| Db.Data.TEXT url; Db.Data.TEXT grant_ref; Db.Data.INT auto;
-         Db.Data.TEXT grant; Db.Data.TEXT title |] ->
-        { url; grant_ref; auto = auto = 1L; cached = Some { grant; title } }
+    | [| Db.Data.TEXT url; Db.Data.TEXT grant_ref; Db.Data.INT auto; Db.Data.TEXT state;
+         title_grant; title |] ->
+        let stopped = state = "revoked" in
+        let cached =
+          match (title_grant, title) with
+          | Db.Data.NULL, Db.Data.NULL -> None
+          | Db.Data.TEXT grant, Db.Data.TEXT title -> Some { grant; title }
+          | _ -> raise (Failure Storage)
+        in
+        { url; grant_ref; auto = auto = 1L && not stopped; stopped; cached }
     | _ -> raise (Failure Storage))
 
-let active_displays t ~recipient =
+let displays t ~recipient =
   protected (fun () -> Mutex.protect t.lock (fun () -> display_query t.db ~recipient))
 
 let displays_current t ~recipient prepared =

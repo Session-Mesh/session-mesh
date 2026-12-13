@@ -326,8 +326,9 @@ with another credential.
 
 When Mesh advertises `watch`, call `watch.register` with the GitHub pull request or
 GitLab merge request URL. If the answer is `pending`, the owner must approve it in Mesh:
-call `watch.register` again later, and do not ask in chat. `refused` means the owner said no
-or stopped the watch; `forge_unconfigured` means Mesh has no credential for that host.
+call `watch.register` again later, and do not ask in chat. `refused` means the owner said no;
+`forge_unconfigured` means Mesh has no credential for that host. If the owner stops a watch,
+its notices stop; the owner can resume it, and a new `watch.register` asks the owner again.
 Existing comments form a baseline once the watch starts. New events appear in `watch.inbox`; an approved inbox wake also
 points you to `mail.inbox`, where forge notifications have their own field.
 Each notice identifies the kind of event and links to the forge. Use

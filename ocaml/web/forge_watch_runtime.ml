@@ -581,7 +581,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     match initial.mail_identity with
     | None -> (fun _ -> [])
     | Some recipient ->
-        match identity.blocking (fun () -> Store.active_displays store ~recipient) with
+        match identity.blocking (fun () -> Store.displays store ~recipient) with
         | Error _ | Ok [] -> (fun _ -> [])
         | Ok prepared ->
             fun (latest : Session_info_route.session) ->
@@ -601,9 +601,13 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
                       when saved.grant = display.grant_ref -> Some saved.title
                     | _ -> None
                   in
+                  (* an active watch can be stopped, a stopped one resumed *)
+                  let control = Some display.grant_ref in
                   Some
                     { Host.Session_info.label; url; tooltip;
-                      revoke = Some display.grant_ref; automatic = display.auto }
+                      revoke = (if display.stopped then None else control);
+                      resume = (if display.stopped then control else None);
+                      automatic = display.auto }
                 in
                 List.filter_map row prepared
   in

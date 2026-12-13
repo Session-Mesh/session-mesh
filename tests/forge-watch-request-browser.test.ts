@@ -149,7 +149,7 @@ test('forge watch requests of listed sessions are asked in a dialog and decided'
       await envelope.click();
       await note.waitFor();
       assert.equal(await note.innerText(), 'Forge watch requests are approved automatically on this server for the '
-        + 'hosts its configuration names; no prompt asks about them.');
+        + 'hosts its configuration names; no prompt asks about them, except for a watch you stopped.');
       await page.keyboard.press('Escape');
     } finally {
       try { await browser?.close(); } finally { await fixture.close(); }

@@ -886,9 +886,11 @@ function sessionInfoRows(body) {
       if (url.href !== row.url || url.username || url.password || url.port
           || !plainText(decodeURIComponent(url.pathname), 2048)) return [];
       const entry = {label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null};
-      // Forge watch rows only: the grant that "Stop watching" revokes, and whether it was approved
-      // automatically. Other connectors never set them.
+      // Forge watch rows only: the grant that "Stop watching" revokes, or that "Resume watching"
+      // resumes on a stopped row (never both), and whether it was approved automatically. Other
+      // connectors never set them.
       if (MeshPaneActions.validForgeWatchId(row.revoke)) entry.revoke = row.revoke;
+      else if (MeshPaneActions.validForgeWatchId(row.resume)) entry.resume = row.resume;
       if (row.automatic === true) entry.automatic = true;
       return [entry];
     } catch { return []; }
@@ -3229,7 +3231,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip, revoke, automatic}) => {
+    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3264,6 +3266,22 @@ class Pane {
         item.append(" ", stop);
         if (focused?.dataset?.revoke === revoke) nextFocus = stop;
       }
+      if (resume) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-stopped";
+        note.textContent = t("pane.forgeWatchStopped");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn sm p-provenance-resume";
+        button.dataset.resume = resume;
+        button.textContent = t("pane.forgeWatchResume");
+        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label}));
+        button.addEventListener("click", () => {
+          void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"));
+        });
+        item.append(" ", note, " ", button);
+        if (focused?.dataset?.resume === resume) nextFocus = button;
+      }
       return item;
     });
     this.infoLinks.setAttribute("aria-label", t("pane.connectorLinks"));
@@ -3272,18 +3290,24 @@ class Pane {
     if (focused && this.sessionInfoVisible()) (nextFocus || $("summary", this.infoDisclosure)).focus({preventScroll: true});
   }
 
-  // "Stop watching" on a forge watch row: confirmed, then the grant is revoked; Info reloads on
-  // success (the row is gone), and an error line stays under the row otherwise.
+  // "Stop watching" on a forge watch row: confirmed, then the grant is stopped; Info reloads on
+  // success (the row shows it stopped, with "Resume watching").
   async stopWatching(button, item, label, grant) {
     if (button.disabled || !confirm(t("pane.forgeWatchStopConfirm", {label}))) return;
+    await this.forgeWatchAction(button, item, grant, "revoke", t("pane.forgeWatchStopFailed"));
+  }
+
+  // Post `{}` to a grant's revoke or resume route. Info reloads on success, and on 404 (stopped or
+  // resumed elsewhere, which the reload shows); an error line stays under the row otherwise.
+  async forgeWatchAction(button, item, grant, action, failure) {
+    if (button.disabled) return;
     button.disabled = true;
     item.querySelector(".p-provenance-error")?.remove();
     let ok = false;
     try {
-      const response = await requestLocal(`/api/forge-watch/grants/${encodeURIComponent(grant)}/revoke`, {
+      const response = await requestLocal(`/api/forge-watch/grants/${encodeURIComponent(grant)}/${action}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
       });
-      // 404: the grant is no longer granted (stopped elsewhere); reloading shows that.
       ok = response.ok || response.status === 404;
     } catch { ok = false; }
     if (ok) { void this.refreshSessionInfo(); return; }
@@ -3292,7 +3316,7 @@ class Pane {
     const error = document.createElement("span");
     error.className = "p-provenance-error";
     error.setAttribute("role", "alert");
-    error.textContent = t("pane.forgeWatchStopFailed");
+    error.textContent = failure;
     item.append(error);
   }
 

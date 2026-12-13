@@ -918,13 +918,16 @@ used in any file path. Credentials are one private file per forge host under
 rules. Forge watch is enabled only when that directory is owned by the user and not
 group- or world-writable.
 
-The operator decision is an approval in the owner's browser. The decision and
-revoke routes accept only the owner's browser, with the same-origin check; a
-session token is refused, so an agent cannot approve or revoke. The other decision
-is the explicit `MESH_FORGE_WATCH_AUTO_APPROVE` setting, read at start. Mesh makes
-no forge read before an approval. An approval applies to one request and one live
-incarnation, and ends with it. A revocation from the session's Info stops polls,
-notices and wakes, and is final for that incarnation, also under auto-approve.
+The operator decision is an approval in the owner's browser. The decision, stop
+(revoke) and resume routes accept only the owner's browser, with the same-origin
+check; a session token is refused, so an agent cannot approve, stop or resume a
+watch. The other decision is the explicit `MESH_FORGE_WATCH_AUTO_APPROVE` setting,
+read at start. Mesh makes no forge read before an approval. An approval applies to
+one request and one live incarnation, and ends with it. Stopping a watch from the
+session's Info stops polls, notices and wakes at once. Only the owner can resume it,
+from Info; a new request of the agent for a stopped watch waits for the owner, also
+under auto-approve. A resumed watch takes a fresh baseline: what happened during the
+pause is not delivered.
 Pending requests are capped at 8 per session and 64 in total, and pending or approved
 requests, automatic approvals included, at 32 per session and 128 in total.
 

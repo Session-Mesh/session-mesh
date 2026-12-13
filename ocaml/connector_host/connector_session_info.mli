@@ -10,6 +10,9 @@ type row = {
   revoke : string option;
       (** What the owner may stop from the row (a forge watch grant id:
           {!Mesh_mail_ids.Hex32}, 32 lowercase hex digits); [None] for every other connector. *)
+  resume : string option;
+      (** What the owner may resume from a stopped row (a forge watch grant id, as
+          [revoke]); dropped when [revoke] is set. [None] for every other connector. *)
   automatic : bool;  (** Granted automatically; [false] for every other connector. *)
 }
 

@@ -201,6 +201,7 @@ val post_api_local_clients_unpair : Auth.browser_owner Auth.request Route.t
 
 val post_api_forge_watch_requests_id_decision : Auth.browser_owner Auth.request Route.t
 val post_api_forge_watch_grants_id_revoke : Auth.browser_owner Auth.request Route.t
+val post_api_forge_watch_grants_id_resume : Auth.browser_owner Auth.request Route.t
 
 val native_only : Route.packed list
 (** The routes above that [server.py] never had: the operator's side of the
