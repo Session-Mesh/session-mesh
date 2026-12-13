@@ -107,8 +107,9 @@ watch: a fine-grained GitHub token, or a GitLab project or group token.
    temporarily unavailable.
 
 A refusal is reported once, as `refused`. A later `watch.register` for the same request asks
-again. An agent can have 8 pending requests, and Mesh holds 64 in total; beyond that
-`watch.register` answers `limit`.
+again. An agent can have 8 pending requests, and Mesh holds 64 in total. An agent can also
+have at most 32 requests pending or approved, automatic approvals included, and Mesh holds
+128 in total. Beyond these limits `watch.register` answers `limit`.
 
 An approval lasts as long as the session incarnation. A session that uses a name again needs
 new approvals. The owner can end a watch from the session's **Info**, with **Stop watching**.
@@ -118,9 +119,9 @@ are removed.
 
 Upstream polls run in rotating batches of at most 16. Each poll has a 45-second bound,
 limiting how long a slow request can delay later batches. The pilot keeps at most 128 watch
-records and 20,000 event identities per watch. If a poll exceeds the event limit, its new
-events are not recorded and the web server logs the failure against the watch ID. Notices
-already queued remain eligible for delivery.
+records, removing the oldest stopped watches to make room, and 20,000 event identities per
+watch. If a poll exceeds the event limit, its new events are not recorded and the web server
+logs the failure against the watch ID. Notices already queued remain eligible for delivery.
 
 The session's **Info** disclosure links each active, approved watch by repository and request
 number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after
