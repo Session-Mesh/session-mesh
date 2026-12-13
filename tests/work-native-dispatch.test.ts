@@ -18,6 +18,7 @@ const LOGOUT = process.env.MESH_LOGOUT_ALL_CMD || path.join(ROOT, 'ocaml/_build/
 const TRANSCRIPTS = process.env.MESH_READ_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_read_main.exe');
 const RENAME = process.env.MESH_RENAME_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_rename_main.exe');
 const ATTACH = process.env.MESH_ATTACH_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_attach_main.exe');
+const HISTORY = process.env.MESH_HISTORY_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const QUESTION = 'N-0000a0b1';
 const REQUEST = JSON.stringify({ op: 'answer', args: { question: QUESTION, text: 'shared image answer' } });
 const READ_REQUEST = JSON.stringify({ op: 'task', args: { id: 'T-3c4d' } });
@@ -59,7 +60,7 @@ function document(result: ReturnType<typeof invoke>, status = 0): any {
   return JSON.parse(result.stdout);
 }
 
-test('the seven runner build targets contain the same native image', () => {
+test('the eight runner build targets contain the same native image', () => {
   const digest = (file: string) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   assert.equal(digest(READER), digest(WRITER));
   assert.equal(digest(READER), digest(MCP));
@@ -67,6 +68,7 @@ test('the seven runner build targets contain the same native image', () => {
   assert.equal(digest(READER), digest(TRANSCRIPTS));
   assert.equal(digest(READER), digest(RENAME));
   assert.equal(digest(READER), digest(ATTACH));
+  assert.equal(digest(READER), digest(HISTORY));
 });
 
 const MCP_INPUT = [
@@ -319,9 +321,11 @@ test('shared logout alias retains no-answer disk fallback with isolated config',
 test('work modes and unknown images never eagerly read a logout token or create config/cache', () => fixture((image, _wl, env) => {
   fs.mkdirSync(env.MESH_CONF_DIR!);
   execFileSync('mkfifo', [path.join(env.MESH_CONF_DIR!, 'token')]);
+  const historyDb = path.join(path.dirname(image), 'blocked-history.sqlite');
+  execFileSync('mkfifo', [historyDb]);
   const missing = path.join(path.dirname(image), 'uncreated-repository');
   const journal = path.join(path.dirname(image), 'unused-trace.jsonl');
-  const isolated = { ...env, WL_HOME: missing, MESH_MCP_TRACE_JOURNAL: journal };
+  const isolated = { ...env, WL_HOME: missing, MESH_MCP_TRACE_JOURNAL: journal, MESH_HISTORY_DB: historyDb };
   for (const mode of ['work-read', 'work-write']) {
     assert.equal(document(invoke(image, [mode, '--help'], '', isolated), 2).error.code, 'invalid_input');
   }
@@ -398,4 +402,52 @@ test('renamed runner selects attach explicitly and preserves config validation b
     assert.match(bad.stderr, new RegExp(key));
   }
   assert.equal(events(wl), before);
+}));
+
+for (const name of [...SUFFIXES.map(suffix => 'mesh-history' + suffix), 'mesh_history_main.exe']) {
+  test(`shared native image preserves history alias ${name} and fallback arguments`, () => fixture((image, wl, env) => {
+    const alias = path.join(path.dirname(image), name);
+    fs.linkSync(image, alias);
+    const before = events(wl);
+    const db = path.join(path.dirname(image), 'selected-history.sqlite');
+    const selected = {...env, MESH_HISTORY_DB: db};
+    const hello = document(invoke(alias, ['mesh-rename', '--help'], '{"op":"hello","req":7}\n', selected));
+    assert.equal(hello.req, 7);
+    assert.equal(hello.ok, true);
+    assert.equal(hello.protocol, 1);
+    assert.equal(hello.schema, 2);
+    assert.equal(fs.existsSync(db), true);
+    assert.equal(events(wl), before);
+  }));
+}
+
+test('renamed runner selects history without opening a database at EOF and validates HOME immediately', () => fixture((image, _wl, env) => {
+  const db = path.join(path.dirname(image), 'unopened-history.sqlite');
+  const eof = invoke(image, ['mesh-history'], '', {...env, MESH_HISTORY_DB: db});
+  assert.equal(eof.status, 0, eof.stderr);
+  assert.equal(eof.stdout, '');
+  assert.equal(fs.existsSync(db), false);
+  const missingHome: NodeJS.ProcessEnv = {...env};
+  delete missingHome.HOME;
+  delete missingHome.MESH_CACHE_DIR;
+  delete missingHome.MESH_HISTORY_DB;
+  const invalid = invoke(image, ['mesh-history'], '', missingHome);
+  assert.equal(invalid.status, 78);
+  assert.equal(invalid.stdout, '');
+  assert.equal(invalid.stderr, 'mesh-history: HOME is not set\n');
+}));
+
+test('history singleton flags reach their own frame and flow handlers', () => fixture((image, _wl, env) => {
+  const board = invoke(image, ['mesh-history', '--board-store'], '{}\n', env);
+  assert.equal(board.status, 64);
+  assert.equal(board.stderr, 'mesh-history: invalid board-store invocation or frame\n');
+  const registry = invoke(image, ['mesh-history', '--conversation-names'], '{}\n', env);
+  assert.equal(registry.status, 0, registry.stderr);
+  assert.deepEqual(JSON.parse(registry.stdout), {version: 1, error: 'invalid_request'});
+  const unavailable = invoke(image, ['mesh-history', '--flow-read'], '', env);
+  assert.equal(unavailable.status, 1);
+  assert.equal(unavailable.stderr, 'mesh-history: flow journal unavailable\n');
+  fs.mkdirSync(env.MESH_CONF_DIR!);
+  const flow = document(invoke(image, ['mesh-history', '--flow-read'], '', env));
+  assert.deepEqual(flow.events, []);
 }));
