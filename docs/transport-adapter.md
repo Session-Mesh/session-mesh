@@ -54,6 +54,12 @@ fingerprint against the independently provisioned runner pin before its own `set
 The Chromium test fixture demonstrates that browser-side check; this change does not ship a browser
 integration.
 
+Managed runner configuration may also set `allowedPrivateCidrs` to an array of at most 16 aligned
+RFC 1918 IPv4 or IPv6 ULA CIDRs, for example `10.20.0.0/16` or `fd12:3456::/48`. Omit it to
+reject loopback, private, link-local and multicast ICE destinations. The allowlist cannot enable
+loopback or link-local destinations. Remote signaling is limited to 32 ICE candidates per
+connection.
+
 Create a config file with these fields:
 
 ```json
