@@ -28,7 +28,7 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:823b6e6467811dc820d09635dd560db3753f35314033173d12251c4e2f5f8da0",
+      "substring": "generic-api-key:sha256:170e0d5c38ce005cefac1967c9471a05b5a83feb79b43ce3f9047e4b9361f920",
       "reason": "Not a secret: gitleaks minified certificate parser class/property assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
     },
     {
