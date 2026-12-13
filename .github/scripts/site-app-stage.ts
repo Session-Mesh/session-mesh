@@ -71,13 +71,17 @@ if (sourceText.split(manifestLink).length !== 2) throw new Error('site-app-stage
 sourceText = sourceText.replace(manifestLink, '<!-- PWA manifest omitted on the static preview. -->');
 if (sourceText.split(faviconLink).length !== 2) throw new Error('site-app-stage: expected one root icon link');
 sourceText = sourceText.replace(faviconLink, '<link rel="icon" href="../../assets/favicon.svg">');
+const rootStaticReference = '"/static/';
+const rootStaticReferenceCount = sourceText.split(rootStaticReference).length - 1;
+if (rootStaticReferenceCount < 1) throw new Error('site-app-stage: expected root-relative app asset references');
+sourceText = sourceText.replaceAll(rootStaticReference, '"../../static/');
 const charset = /<meta charset="utf-8">\s*/i.exec(sourceText);
 if (!charset) throw new Error('site-app-stage: static/index.html has no UTF-8 charset meta');
 const policyTag = Buffer.from(`<meta http-equiv="Content-Security-Policy" content="${APP_INDEX_CSP}">`, 'utf8');
 const renderedIndex = Buffer.concat([
   Buffer.from(sourceText.slice(0, charset.index + charset[0].length), 'utf8'),
   policyTag,
-  Buffer.from('\n', 'utf8'),
+  Buffer.from('\n<script src="../../static/preview-paths.js"></script>\n', 'utf8'),
   Buffer.from(sourceText.slice(charset.index + charset[0].length), 'utf8'),
 ]);
 const appIndex = path.join(publishRoot, 'index.html');
@@ -91,14 +95,27 @@ for (const relative of FILES) {
       const source = bytes.toString('utf8');
       const registration = 'if (capabilities.push && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});';
       if (source.split(registration).length !== 2) throw new Error('site-app-stage: app service worker registration changed');
-      return Buffer.from(source.replace(registration, '// Service worker registration is disabled in this static preview.'), 'utf8');
+      const staticImportPrefix = '`/static/';
+      const staticImportCount = source.split(staticImportPrefix).length - 1;
+      if (staticImportCount !== 6) throw new Error('site-app-stage: app static import paths changed');
+      return Buffer.from(source.replace(registration, '// Service worker registration is disabled in this static preview.')
+        .replaceAll(staticImportPrefix, '`${window.MESH_STATIC_ROOT}'), 'utf8');
+    });
+  } else if (relative === 'static/i18n.js') {
+    addFile(relative, relative, (bytes) => {
+      const source = bytes.toString('utf8');
+      const base = 'const BASE = "/static/i18n/";';
+      if (source.split(base).length !== 2) throw new Error('site-app-stage: i18n asset base changed');
+      return Buffer.from(source.replace(base, 'const BASE = window.MESH_STATIC_ROOT + "i18n/";'), 'utf8');
     });
   } else if (relative === 'static/style.css') {
     addFile(relative, relative, (bytes) => {
       const source = bytes.toString('utf8');
       const fontRule = '@font-face {\n  font-family: "Mesh Symbols";\n  src: url("/static/vendor/fonts/NotoSansSymbols2-Regular.ttf") format("truetype");\n  unicode-range: U+2190-21FF, U+2300-23FF, U+2700-27BF;\n  font-display: swap;\n}\n';
       if (source.split(fontRule).length !== 2) throw new Error('site-app-stage: app font rule changed');
-      return Buffer.from(source.replace(fontRule, ''), 'utf8');
+      const transformed = source.replace(fontRule, '');
+      if (/url\(["']?\/static\//.test(transformed)) throw new Error('site-app-stage: unrewritten root-relative CSS asset');
+      return Buffer.from(transformed, 'utf8');
     });
   } else {
     addFile(relative);
@@ -107,6 +124,9 @@ for (const relative of FILES) {
 for (const relative of TREES) addTree(relative);
 // Reuse the site's existing, separately published icon and include it in the app provenance hashes.
 addFile('site/assets/favicon.svg', 'assets/favicon.svg');
+const previewPaths = path.join(target, 'static', 'preview-paths.js');
+fs.writeFileSync(previewPaths, 'window.MESH_STATIC_ROOT = new URL("../../static/", document.baseURI).pathname;\n');
+copied.add('static/preview-paths.js');
 
 const notice = [
   'Static client artifact for review.',
