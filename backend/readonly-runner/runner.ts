@@ -50,6 +50,14 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   allowedSessions: readonly {name: string; created: number}[];
 };
 
+let managedPhase = 'config';
+const MANAGED_DIAGNOSTIC_CODES = new Set([
+  'managed_config_invalid', 'local_fingerprint_mismatch', 'remote_fingerprint_unavailable',
+  'remote_fingerprint_mismatch', 'candidate_address_refused', 'too_many_remote_candidates',
+  'candidate_before_answer', 'answer_invalid', 'answer_timeout', 'signal_sequence_invalid',
+  'data_channel_unavailable', 'pty_inventory_reply_invalid', 'session_incarnation_unavailable',
+]);
+
 function fail(code: string): never {
   throw new Error(code);
 }
@@ -348,6 +356,7 @@ function managedCandidate(line: string, foundations: Map<string, number>) {
 }
 
 async function runManaged(config: ManagedConfig): Promise<void> {
+  managedPhase = 'certificate';
   const coordination = createRunnerCoordination(config.url, config.bearer);
   const [certificatePem, privateKeyPem] = await Promise.all([
     readFile(config.certificatePath, 'utf8'), readFile(config.privateKeyPath, 'utf8'),
@@ -357,12 +366,14 @@ async function runManaged(config: ManagedConfig): Promise<void> {
   });
   const fingerprints = certificate.getFingerprints().filter(item => item.algorithm.toLowerCase() === 'sha-256');
   if (fingerprints.length !== 1 || pin(fingerprints[0]!.value) !== config.localFingerprint) fail('local_fingerprint_mismatch');
+  managedPhase = 'invitation';
   let selection: string | null = null;
   while (selection === null) {
     selection = await coordination.invite(config.runnerId, config.registrationId);
     if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
   }
   // Neither accept nor submit is replayed if its response is lost.
+  managedPhase = 'accept';
   const acceptedBrowserPin = await coordination.accept(selection);
   let remoteFingerprint: string;
   try { remoteFingerprint = resolveManagedRemoteFingerprint(config.remoteFingerprint, acceptedBrowserPin); }
@@ -374,12 +385,14 @@ async function runManaged(config: ManagedConfig): Promise<void> {
     if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') channel.close();
   };
   try {
+    managedPhase = 'offer';
     await peer.setLocalDescription(await peer.createOffer());
     const local = peer.localDescription;
     if (!local || local.type !== 'offer' || typeof local.sdp !== 'string' ||
         sdpFingerprint(local.sdp) !== config.localFingerprint) fail('local_fingerprint_mismatch');
     const wire = managedOfferSdp(local.sdp);
     if (wire.candidates.length > 32) fail('too_many_candidates');
+    managedPhase = 'submit';
     await coordination.submit(selection, 0, sdpToDescription('offer', wire.description));
     let outgoing = 1;
     const foundations = new Map<string, number>();
@@ -392,6 +405,7 @@ async function runManaged(config: ManagedConfig): Promise<void> {
     let answerReceived = false, remoteEnded = false;
     const acceptRemoteCandidate = createRemoteCandidateGuard(config.allowedPrivateCidrs);
     const deadline = Date.now() + 120_000;
+    managedPhase = 'receive';
     while (Date.now() < deadline && !remoteEnded) {
       const received = await coordination.receive(selection, after);
       for (const item of received) {
@@ -405,11 +419,13 @@ async function runManaged(config: ManagedConfig): Promise<void> {
           await peer.setRemoteDescription(answer);
           answerReceived = true;
         } else if (signal.kind === 'candidate') {
+          managedPhase = 'candidate';
           if (!answerReceived) fail('candidate_before_answer');
           const candidateResult = acceptRemoteCandidate(signal.candidate.address);
           if (candidateResult === 'too_many') fail('too_many_remote_candidates');
           if (candidateResult === 'address_refused') fail('candidate_address_refused');
           await peer.addIceCandidate(signalToCandidate(signal));
+          managedPhase = 'receive';
         } else {
           if (!answerReceived || remoteEnded) fail('end_before_answer');
           await peer.addIceCandidate(null);
@@ -420,8 +436,11 @@ async function runManaged(config: ManagedConfig): Promise<void> {
       if (!received.length) await new Promise(resolveDelay => setTimeout(resolveDelay, 200));
     }
     if (!remoteEnded) fail('answer_timeout');
+    managedPhase = 'channel';
     await waitDataChannelOpen(channel);
+    managedPhase = 'inventory';
     await observeManaged(config, channel);
+    managedPhase = 'close';
     await closeDataChannelGracefully(channel);
   } finally {
     channel.close();
@@ -505,6 +524,11 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
+  if (process.argv[2] === '--managed' && process.env.MESH_RUNNER_DIAGNOSTIC === '1') {
+    const code = error instanceof Error && MANAGED_DIAGNOSTIC_CODES.has(error.message)
+      ? error.message : 'library_error';
+    process.stderr.write(`mesh-readonly-runner: managed_diagnostic phase=${managedPhase} code=${code}\n`);
+  }
   const message = process.argv[2] === '--managed' ? 'managed_runner_failed'
     : error instanceof Error ? error.message : 'runner_failed';
   process.stderr.write(`mesh-readonly-runner: ${message}\n`);
