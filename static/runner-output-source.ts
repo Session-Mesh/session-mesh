@@ -7,14 +7,20 @@ import type {TerminalEvents, TerminalOpen, TransportRequestInit} from './transpo
 export type ExactRunnerSession = Readonly<{name: string; created: number}>;
 export type RunnerSessionChooser = (sessions: readonly ExactRunnerSession[], signal: AbortSignal) =>
   Promise<ExactRunnerSession | null>;
+export type RunnerOutputProtocol = Readonly<{
+  protocol: 'inventory-v2'; chooseSession: RunnerSessionChooser; signal: AbortSignal;
+}> | Readonly<{
+  protocol: 'legacy-exact'; session: ExactRunnerSession;
+}>;
 export type ScopedRunnerRequest = (input: string, init?: TransportRequestInit) => Promise<Response>;
 
 const MAX_QUEUED_BYTES = 8 * 1024 * 1024 + 64 * 1024;
 const MAX_FRAME_BYTES = 64 * 1024;
-const HISTORY_END = '{"v":2,"t":"history_end"}';
+const HISTORY_END_V2 = '{"v":2,"t":"history_end"}';
+const HISTORY_END_LEGACY = '{"t":"history_end"}';
 const MAX_INVENTORY_SESSIONS = 256;
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength;
-const validSession = (value: unknown): value is ExactRunnerSession => {
+export const isExactRunnerSession = (value: unknown): value is ExactRunnerSession => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   return Object.keys(row).length === 2 && Object.hasOwn(row, 'name') && Object.hasOwn(row, 'created') &&
@@ -33,7 +39,7 @@ const parseInventory = (value: string): readonly ExactRunnerSession[] => {
     throw new TypeError('runner_inventory_invalid');
   const sessions: ExactRunnerSession[] = [], seen = new Set<string>();
   for (const candidate of envelope.sessions) {
-    if (!validSession(candidate)) throw new TypeError('runner_inventory_invalid');
+  if (!isExactRunnerSession(candidate)) throw new TypeError('runner_inventory_invalid');
     const key = JSON.stringify([candidate.name, candidate.created]);
     if (seen.has(key)) throw new TypeError('runner_inventory_duplicate');
     seen.add(key); sessions.push({name: candidate.name, created: candidate.created});
@@ -42,17 +48,24 @@ const parseInventory = (value: string): readonly ExactRunnerSession[] => {
 };
 
 /** One pinned, ordered channel whose inventory and exact session choice stay peer-to-peer. */
-export function createRunnerOutputSource(channel: RTCDataChannel, chooseSession: RunnerSessionChooser,
-  requestScoped: ScopedRunnerRequest, signal: AbortSignal): ReadOnlyRemoteSource & {ready: Promise<ExactRunnerSession>} {
+export function createRunnerOutputSource(channel: RTCDataChannel, options: RunnerOutputProtocol,
+  requestScoped: ScopedRunnerRequest): ReadOnlyRemoteSource & {ready: Promise<ExactRunnerSession>} {
+  if (options.protocol !== 'legacy-exact' && options.protocol !== 'inventory-v2')
+    throw new TypeError('runner_protocol_invalid');
   if (!channel.ordered ||
       channel.maxRetransmits !== null || channel.maxPacketLifeTime !== null ||
       channel.label !== 'terminal-output') throw new TypeError('runner_channel_invalid');
   channel.binaryType = 'arraybuffer';
   let closed = false, disposed = false, attached = false, opened = false;
-  let inventoryReceived = false, session: ExactRunnerSession | null = null;
+  let inventoryReceived = false;
+  let session: ExactRunnerSession | null = options.protocol === 'legacy-exact' ? options.session : null;
   let resolveReady!: (value: ExactRunnerSession) => void, rejectReady!: (reason: unknown) => void;
   const ready = new Promise<ExactRunnerSession>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
   void ready.catch(() => {});
+  if (options.protocol === 'legacy-exact') {
+    if (!isExactRunnerSession(options.session)) throw new TypeError('runner_session_invalid');
+    resolveReady(options.session);
+  }
   let events: TerminalEvents | null = null;
   let unavailable: ((reason: string) => void) | null = null;
   let queuedBytes = 0;
@@ -68,14 +81,14 @@ export function createRunnerOutputSource(channel: RTCDataChannel, chooseSession:
   const incoming = (event: MessageEvent) => {
     if (closed) return;
     const data: unknown = event.data;
-    if (!inventoryReceived) {
+    if (options.protocol === 'inventory-v2' && !inventoryReceived) {
       inventoryReceived = true;
       if (typeof data !== 'string') { finish('unavailable'); return; }
       let sessions: readonly ExactRunnerSession[];
       try { sessions = parseInventory(data); } catch { finish('unavailable'); return; }
-      void chooseSession(sessions, signal).then(selected => {
-        if (closed || signal.aborted) throw signal.reason ?? new Error('runner_session_selection_cancelled');
-        if (!selected || !validSession(selected) || !sessions.some(row =>
+      void options.chooseSession(sessions, options.signal).then(selected => {
+        if (closed || options.signal.aborted) throw options.signal.reason ?? new Error('runner_session_selection_cancelled');
+        if (!selected || !isExactRunnerSession(selected) || !sessions.some(row =>
           row.name === selected.name && row.created === selected.created))
           throw new TypeError('runner_session_selection_invalid');
         channel.send(JSON.stringify({v: 2, t: 'select', name: selected.name, created: selected.created}));
@@ -84,13 +97,15 @@ export function createRunnerOutputSource(channel: RTCDataChannel, chooseSession:
       }).catch(() => finish('unavailable'));
       return;
     }
-    if (!session || (!(data instanceof ArrayBuffer) && data !== HISTORY_END)) { finish('unavailable'); return; }
-    const size = typeof data === 'string' ? data.length : data.byteLength;
+    const historyEnd = options.protocol === 'inventory-v2' ? HISTORY_END_V2 : HISTORY_END_LEGACY;
+    if (!session || (!(data instanceof ArrayBuffer) && data !== historyEnd)) { finish('unavailable'); return; }
+    const frame = data as ArrayBuffer | string;
+    const size = typeof frame === 'string' ? utf8Bytes(frame) : frame.byteLength;
     if (size > MAX_FRAME_BYTES || (!attached && queuedBytes + size > MAX_QUEUED_BYTES)) {
       finish('unavailable'); return;
     }
-    if (events && opened) events.frame(data);
-    else { queued.push(data); queuedBytes += size; }
+    if (events && opened) events.frame(frame);
+    else { queued.push(frame); queuedBytes += size; }
   };
   channel.addEventListener('message', incoming);
   channel.addEventListener('close', () => finish('unavailable'));

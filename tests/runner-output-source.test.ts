@@ -21,8 +21,8 @@ const channelAsRtc = (value: Channel) => value as unknown as RTCDataChannel;
 
 test('one ordered channel replays bounded history and live frames for the exact incarnation', async () => {
   const channel = new Channel(), received: string[] = [];
-  const source = createRunnerOutputSource(channelAsRtc(channel), chooseExact,
-    async () => Response.json({mesh: []}), new AbortController().signal);
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
+    chooseSession: chooseExact, signal: new AbortController().signal}, async () => Response.json({mesh: []}));
   const transport = createReadOnlyRemoteTransport(source);
   transport.onUnavailable(reason => received.push(`unavailable:${reason}`));
   channel.emit(inventory);
@@ -53,11 +53,11 @@ test('one ordered channel replays bounded history and live frames for the exact 
 
 test('unreliable channels, unknown messages and oversized pre-attachment output fail closed', async () => {
   const unreliable = new Channel(); unreliable.ordered = false;
-  assert.throws(() => createRunnerOutputSource(channelAsRtc(unreliable), chooseExact,
-    async () => new Response(), new AbortController().signal), TypeError);
+  assert.throws(() => createRunnerOutputSource(channelAsRtc(unreliable), {protocol: 'inventory-v2',
+    chooseSession: chooseExact, signal: new AbortController().signal}, async () => new Response()), TypeError);
   const unknown = new Channel();
-  const source = createRunnerOutputSource(channelAsRtc(unknown), chooseExact,
-    async () => new Response(), new AbortController().signal);
+  const source = createRunnerOutputSource(channelAsRtc(unknown), {protocol: 'inventory-v2',
+    chooseSession: chooseExact, signal: new AbortController().signal}, async () => new Response());
   const events: string[] = [];
   source.onUnavailable(reason => events.push(reason));
   unknown.emit('terminal text masquerading as control');
@@ -66,12 +66,54 @@ test('unreliable channels, unknown messages and oversized pre-attachment output 
   await assert.rejects(source.open());
 
   const overflow = new Channel();
-  const big = createRunnerOutputSource(channelAsRtc(overflow), chooseExact,
-    async () => new Response(), new AbortController().signal);
+  const big = createRunnerOutputSource(channelAsRtc(overflow), {protocol: 'inventory-v2',
+    chooseSession: chooseExact, signal: new AbortController().signal}, async () => new Response());
   overflow.emit(inventory);
   await big.ready;
   for (let i = 0; i < 130 && overflow.readyState === 'open'; i++)
     overflow.emit(new ArrayBuffer(64 * 1024));
   assert.equal(overflow.readyState, 'closed');
   await assert.rejects(big.open());
+});
+
+test('explicit legacy compatibility preserves one preselected exact session without inventory fallback', async () => {
+  const channel = new Channel();
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'legacy-exact', session},
+    async () => new Response());
+  assert.deepEqual(await source.ready, session);
+  assert.deepEqual(channel.sent, [], 'legacy mode does not request or silently fall back through v2');
+  channel.emit('{"t":"history_end"}');
+  assert.equal(channel.readyState, 'open');
+  channel.emit('{"v":2,"t":"inventory","sessions":[]}');
+  assert.equal(channel.readyState, 'closed', 'v2 inventory is not accepted in legacy mode');
+});
+
+test('v2 inventory rejects extra fields, duplicate pairs, invalid timestamps and oversized lists', async () => {
+  const invalid = [
+    {v: 2, t: 'inventory', sessions: [{...session, extra: true}]},
+    {v: 2, t: 'inventory', sessions: [session, session]},
+    {v: 2, t: 'inventory', sessions: [{name: 'bad-created', created: Number.MAX_SAFE_INTEGER + 1}]},
+    {v: 2, t: 'inventory', sessions: Array.from({length: 257}, (_, created) => ({name: `s${created}`, created: created + 1}))},
+    {v: 2, t: 'inventory', sessions: [{name: 'é'.repeat(65), created: 1}]},
+  ];
+  for (const value of invalid) {
+    const channel = new Channel();
+    const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
+      chooseSession: chooseExact, signal: new AbortController().signal}, async () => new Response());
+    channel.emit(JSON.stringify(value));
+    assert.equal(channel.readyState, 'closed');
+    await assert.rejects(source.ready);
+    assert.deepEqual(channel.sent, []);
+  }
+});
+
+test('v2 select is sent only for a pair that appears in the peer inventory', async () => {
+  const channel = new Channel();
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
+    chooseSession: async () => ({name: 'invented', created: 999}), signal: new AbortController().signal},
+  async () => new Response());
+  channel.emit(inventory);
+  await assert.rejects(source.ready);
+  assert.equal(channel.readyState, 'closed');
+  assert.deepEqual(channel.sent, []);
 });

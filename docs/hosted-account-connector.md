@@ -13,13 +13,20 @@ memory. It then offers the Account panel two callbacks:
 - `readDiscovery(signal)` sends `POST /discovery` with an empty body and that
   CSRF value. The panel parses the bounded registration list.
 - `selectRegistration({registrationId, runnerId}, signal)` first asks the host
-  for an independently provisioned `RTCCertificate`, exact session incarnation,
-  and scoped request callback for that registration. Without that pairing it
+  for an independently provisioned `RTCCertificate`, explicit protocol, and
+  scoped request callback for that registration. Without that pairing it
   refuses before creating a selection. It reads the browser certificate’s
   SHA-256 fingerprint directly from `RTCCertificate.getFingerprints()` and
   includes it as `browser_sha256` in the one `POST /coordination/v1/select`.
   The fingerprint is never read from SDP. HTTP 201 supplies an opaque selection
   ID; follow starts in the background using the same certificate.
+- In `inventory-v2`, the browser receives the bounded session list directly
+  over the pinned data channel. The Account panel shows the source runner and
+  registration and asks the user to choose one exact name and creation time,
+  or cancel. The browser sends the chosen pair back over that peer channel;
+  session names never pass through central signaling. In `legacy-exact`, the
+  administered pairing record supplies one exact session. The browser does not
+  try v2 if the legacy handshake fails.
 - The follow reads the runner’s approved fingerprint with
   `POST /coordination/v1/runner-pin` and exact body
   `{runner_id, registration_id}`. It sends/receives signaling through
@@ -29,7 +36,8 @@ memory. It then offers the Account panel two callbacks:
 
 Every request uses same-origin credentials, no-store and redirect refusal.
 `end()` forgets the CSRF value, closes any follow transport and aborts in-flight
-work. The public account module currently has no product pairing provider, so
+work. The public account module currently has no product pairing provider or
+host transport consumer, so
 the normal hosted page fails closed and cannot select a runner. A lab or
 administered host must supply a certificate already provisioned to the matching
 runner; this branch does not generate or distribute that certificate. An aborted or lost
