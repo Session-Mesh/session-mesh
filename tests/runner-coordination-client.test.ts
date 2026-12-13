@@ -8,7 +8,7 @@ const json = (value: unknown) => new Response(JSON.stringify(value), { status: 2
 describe('runner coordination client', () => {
   test('sends the four contract requests over HTTPS with the bearer in the authorization header', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
-    const replies = [json({ id: 'selection-1' }), json({ accepted: true }), json({ accepted: true }), json([{ sequence: 0, message: { text: 'hello' } }])];
+    const replies = [json({ id: 'selection-1' }), json({ status: 'accepted' }), json({ status: 'accepted' }), json([{ sequence: 0, message: { text: 'hello' } }])];
     const fetcher: FetchLike = async (input, init) => {
       calls.push({ url: String(input), init: init! });
       return replies.shift()!;
@@ -45,7 +45,7 @@ describe('runner coordination client', () => {
 
   test('uses the bounded selection and accepted-attempt deadlines', async () => {
     const timeouts: number[] = [];
-    const replies = [json({ id: null }), json({ accepted: true })];
+    const replies = [json({ id: null }), json({ status: 'accepted' })];
     const originalTimeout = AbortSignal.timeout;
     Object.defineProperty(AbortSignal, 'timeout', { configurable: true, value: (ms: number) => { timeouts.push(ms); return originalTimeout(ms); } });
     const api = createRunnerCoordination('https://coord.example', 'bearer', async (_input, init) => {

@@ -43,6 +43,18 @@ test('bundle wrapper runs from an extracted package layout', () => {
   assert.equal(result.stdout, '0.1.0\n');
 });
 
+test('managed runner reads its credential from stdin without echoing it on failure', () => {
+  const bearer = 'TEST_BEARER_MUST_NOT_BE_PRINTED';
+  const input = JSON.stringify({version: 1, url: 'https://example.test', bearer,
+    runnerId: 'runner', registrationId: 'registration', name: 'session', created: 1,
+    socketPath: '/missing/pty.sock', certificatePath: '/missing/cert.pem', privateKeyPath: '/missing/key.pem',
+    localFingerprint: Array(32).fill('00').join(':'), remoteFingerprint: Array(32).fill('11').join(':')}) + '\n';
+  const result = spawnSync(process.execPath, [RUNNER_BUNDLE, '--managed'], {input, encoding: 'utf8'});
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /managed_runner_failed/);
+  assert.equal((result.stdout + result.stderr).includes(bearer), false);
+});
+
 test('bundled runner rejects wrong, missing, and conflicting offer fingerprints before peer setup', async () => {
   await rejectsBadFingerprints();
 });
