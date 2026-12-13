@@ -629,6 +629,11 @@ let post_api_forge_watch_grants_id_revoke =
     (Parts [ Literal "/api/forge-watch/grants/"; Variable "id"; Literal "/revoke" ])
     Auth.Owner_browser
 
+let post_api_forge_watch_grants_id_resume =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/grants/"; Variable "id"; Literal "/resume" ])
+    Auth.Owner_browser
+
 let native_only =
   [
     Route.Route get_api_local_clients;
@@ -637,6 +642,7 @@ let native_only =
     Route.Route post_api_local_clients_unpair;
     Route.Route post_api_forge_watch_requests_id_decision;
     Route.Route post_api_forge_watch_grants_id_revoke;
+    Route.Route post_api_forge_watch_grants_id_resume;
   ]
 
 let get_ws_name =

@@ -725,6 +725,7 @@ let native_only_routes =
     "POST /api/local-clients/unpair";
     "POST /api/forge-watch/requests/{id}/decision";
     "POST /api/forge-watch/grants/{id}/revoke";
+    "POST /api/forge-watch/grants/{id}/resume";
   ]
 
 let test_native_only_exception () =

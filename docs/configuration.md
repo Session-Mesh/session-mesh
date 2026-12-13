@@ -112,19 +112,23 @@ have at most 32 requests pending or approved, automatic approvals included, and 
 128 in total. Beyond these limits `watch.register` answers `limit`.
 
 An approval lasts as long as the session incarnation. A session that uses a name again needs
-new approvals. The owner can end a watch from the session's **Info**, with **Stop watching**.
-This is final for that incarnation: `watch.register` then answers `refused`, polls and
-notices stop, and no wake is sent. Requests and approvals of sessions that no longer exist
-are removed.
+new approvals. The owner can stop a watch from the session's **Info**, with **Stop watching**:
+polls and notices stop, and no wake is sent. The watch stays listed in **Info**, marked
+stopped, with **Resume watching**, which starts it again at once with a fresh baseline:
+what happened during the pause is not delivered. If the agent calls `watch.register` for a
+stopped watch, the owner is asked again, even when auto-approve covers the host; an
+approval resumes the watch the same way. Requests and approvals of sessions that no longer
+exist are removed.
 
 Upstream polls run in rotating batches of at most 16. Each poll has a 45-second bound,
 limiting how long a slow request can delay later batches. The pilot keeps at most 128 watch
-records, removing the oldest stopped watches to make room, and 20,000 event identities per
+records, removing the oldest stopped watches to make room (**Info** then no longer offers to
+resume them; a new request of the agent can), and 20,000 event identities per
 watch. If a poll exceeds the event limit, its new events are not recorded and the web server
 logs the failure against the watch ID. Notices already queued remain eligible for delivery.
 
-The session's **Info** disclosure links each active, approved watch by repository and request
-number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after
+The session's **Info** disclosure links each active, approved watch, and each stopped one, by
+repository and request number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after
 a successful poll. Opening **Info** uses the local watch data.
 
 ### Approve automatically
@@ -135,11 +139,12 @@ Unset or empty keeps it off. An invalid item turns the whole setting off, and th
 Mesh reads it at start. A host still needs its file in `tokens/`.
 
 Automatic approvals are marked in **Info**, and the Mailbox panel says that forge watch
-requests are approved automatically. They stay valid if you later remove the setting. A refused
-or stopped request is not approved again automatically.
+requests are approved automatically. They stay valid if you later remove the setting. A refusal
+is reported to the agent before any automatic approval, and a request for a watch you stopped
+is never approved automatically: you decide it in the dialog.
 
 ### Removed setting
 
 `MESH_FORGE_WATCH_CONFIG` and its JSON file are removed. Mesh ignores the variable, never
 opens the path, and logs a line saying so. Move each credential to `tokens/<host>`. Watches
-that existed before the upgrade are stopped, and agents must request them again.
+that existed before the upgrade end (they cannot be resumed), and agents must request them again.

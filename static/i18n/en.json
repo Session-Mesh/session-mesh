@@ -2732,10 +2732,14 @@
   "forgeWatch.answeredElsewhere": "Forge watch request decided elsewhere; your choice changed nothing.",
   "forgeWatch.previousWithdrawn": "The previous forge watch request was decided elsewhere; its prompt was closed.",
   "forgeWatch.previousAnsweredElsewhere": "The previous forge watch request was decided elsewhere; your choice changed nothing.",
-  "mailbox.forgeWatchAutoApprove": "Forge watch requests are approved automatically on this server for the hosts its configuration names; no prompt asks about them.",
+  "mailbox.forgeWatchAutoApprove": "Forge watch requests are approved automatically on this server for the hosts its configuration names; no prompt asks about them, except for a watch you stopped.",
   "pane.forgeWatchAutomatic": "approved automatically",
   "pane.forgeWatchStop": "Stop watching",
   "pane.forgeWatchStopLabel": "Stop watching {label}",
-  "pane.forgeWatchStopConfirm": "Stop watching {label}? The agent will no longer receive its comments and status events, and cannot watch it again in this session.",
-  "pane.forgeWatchStopFailed": "Watching could not be stopped; try again."
+  "pane.forgeWatchStopConfirm": "Stop watching {label}? The agent will no longer receive its comments and status events until you resume watching it.",
+  "pane.forgeWatchStopFailed": "Watching could not be stopped; try again.",
+  "pane.forgeWatchStopped": "stopped",
+  "pane.forgeWatchResume": "Resume watching",
+  "pane.forgeWatchResumeLabel": "Resume watching {label}",
+  "pane.forgeWatchResumeFailed": "Watching could not be resumed; try again."
 }

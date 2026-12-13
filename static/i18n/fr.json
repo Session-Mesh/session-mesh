@@ -2747,10 +2747,14 @@
   "forgeWatch.answeredElsewhere": "Demande de suivi de forge décidée ailleurs ; votre choix n’a rien modifié.",
   "forgeWatch.previousWithdrawn": "La demande de suivi de forge précédente a été décidée ailleurs ; sa question a été fermée.",
   "forgeWatch.previousAnsweredElsewhere": "La demande de suivi de forge précédente a été décidée ailleurs ; votre choix n’a rien modifié.",
-  "mailbox.forgeWatchAutoApprove": "Les demandes de suivi de forge sont approuvées automatiquement sur ce serveur pour les hôtes que sa configuration nomme ; aucune question n’est posée pour elles.",
+  "mailbox.forgeWatchAutoApprove": "Les demandes de suivi de forge sont approuvées automatiquement sur ce serveur pour les hôtes que sa configuration nomme ; aucune question n’est posée pour elles, sauf pour un suivi que tu as arrêté.",
   "pane.forgeWatchAutomatic": "approuvé automatiquement",
   "pane.forgeWatchStop": "Arrêter le suivi",
   "pane.forgeWatchStopLabel": "Arrêter le suivi de {label}",
-  "pane.forgeWatchStopConfirm": "Arrêter le suivi de {label} ? L’agent ne recevra plus ses commentaires ni ses changements d’état, et ne pourra plus le suivre dans cette session.",
-  "pane.forgeWatchStopFailed": "Le suivi n’a pas pu être arrêté ; réessaie."
+  "pane.forgeWatchStopConfirm": "Arrêter le suivi de {label} ? L’agent ne recevra plus ses commentaires ni ses changements d’état, jusqu’à ce que tu reprennes le suivi.",
+  "pane.forgeWatchStopFailed": "Le suivi n’a pas pu être arrêté ; réessaie.",
+  "pane.forgeWatchStopped": "arrêté",
+  "pane.forgeWatchResume": "Reprendre le suivi",
+  "pane.forgeWatchResumeLabel": "Reprendre le suivi de {label}",
+  "pane.forgeWatchResumeFailed": "Le suivi n’a pas pu reprendre ; réessaie."
 }

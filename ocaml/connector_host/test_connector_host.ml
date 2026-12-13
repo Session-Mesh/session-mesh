@@ -105,7 +105,7 @@ let process_exchange () =
 
 let session_info () =
   let module Info = Session_info in
-  let row ?tooltip label url = Info.{ label; url; tooltip; revoke = None; automatic = false } in
+  let row ?tooltip label url = Info.{ label; url; tooltip; revoke = None; resume = None; automatic = false } in
   let first = row "Guide" "https://docs.example.test/guide" in
   let second = row ~tooltip:"<plain>" "Reference" "https://docs.example.test/reference" in
   let invalid =
@@ -139,7 +139,24 @@ let session_info () =
             row (string_of_int i) (Printf.sprintf "https://docs.example.test/%d" i)))
   in
   Alcotest.(check int) "accepts the full bounded set" 128
-    (List.length (Info.rows (Info.prepare all ()) ()))
+    (List.length (Info.rows (Info.prepare all ()) ()));
+  (* the stop and resume controls of forge watch rows: grant ids only, and
+     never both on one row *)
+  let grant = String.make 32 'a' in
+  let controls rows =
+    Info.rows (Info.prepare (Info.register Info.empty (fun () () -> rows)) ()) ()
+    |> List.map (fun (item : Info.row) -> (item.label, item.revoke, item.resume))
+  in
+  Alcotest.(check (list (triple string (option string) (option string))))
+    "a stopped row carries its resume id; an invalid id is dropped; stop wins"
+    [ ("active", Some grant, None); ("both", Some grant, None);
+      ("invalid", None, None); ("stopped", None, Some grant) ]
+    (controls
+       [ { (row "stopped" "https://docs.example.test/1") with resume = Some grant };
+         { (row "active" "https://docs.example.test/2") with revoke = Some grant };
+         { (row "invalid" "https://docs.example.test/3") with resume = Some "../x" };
+         { (row "both" "https://docs.example.test/4") with revoke = Some grant;
+           resume = Some grant } ])
 
 let () =
   if Array.length (Unix.environment ()) = 0 then (

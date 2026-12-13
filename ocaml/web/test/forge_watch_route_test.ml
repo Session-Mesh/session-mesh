@@ -510,6 +510,7 @@ let owner_post ~sw ~env ~credential ?origin address path body =
 
 let decision_path id = "/api/forge-watch/requests/" ^ id ^ "/decision"
 let revoke_path id = "/api/forge-watch/grants/" ^ id ^ "/revoke"
+let resume_path id = "/api/forge-watch/grants/" ^ id ^ "/resume"
 
 let error_code (_, body) =
   match J.from_string body |> U.member "error" with
@@ -819,11 +820,35 @@ let approval_contract () =
   expect 404 "not_found" "unknown grant" (h.owner (revoke_path (String.make 32 'e')) "{}");
   status 200 "a same-origin page may decide" (post ~origin:"http://localhost" (`Cookie h.master)
     (revoke_path grant) "{}");
-  expect 404 "not_found" "revoked once" (h.owner (revoke_path grant) "{}");
+  expect 404 "not_found" "stopped once" (h.owner (revoke_path grant) "{}");
   Alcotest.(check int) "the watch went with the grant" 0
     (List.length (ok (Store.subscriptions store)));
-  expect 403 "refused" "a revoked pair is refused" (h.agent (register_fields h.request));
-  expect 403 "refused" "and stays refused" (h.agent (register_fields h.request))
+  (* the resume route: the same gate and the same answers *)
+  status 401 "a session token cannot resume"
+    (post (`Session (issue h.master ~nonce:old_nonce)) (resume_path grant) "{}");
+  status 401 "no credential cannot resume" (post `Nothing (resume_path grant) "{}");
+  status 403 "a cross-origin page cannot resume"
+    (post ~origin:"https://evil.example" (`Cookie h.master) (resume_path grant) "{}");
+  expect 400 "invalid_fields" "resume body must be {}" (h.owner (resume_path grant) {|{"id":1}|});
+  expect 404 "not_found" "unknown stopped grant" (h.owner (resume_path (String.make 32 'e')) "{}");
+  expect 404 "not_found" "malformed grant id" (h.owner (resume_path "..") "{}");
+  Alcotest.(check int) "still stopped" 0 (List.length (ok (Store.subscriptions store)));
+  h.calls := [];
+  status 200 "a same-origin page may resume" (post ~origin:"http://localhost" (`Cookie h.master)
+    (resume_path grant) "{}");
+  expect 404 "not_found" "resumed once" (h.owner (resume_path grant) "{}");
+  await_watches clock store 1;
+  Alcotest.(check bool) "a fresh baseline was read" true (!(h.calls) <> []);
+  Alcotest.(check string) "the same watch is active again" (Store.id sub.watch)
+    (watch_id (h.agent (register_fields h.request)));
+  expect 404 "not_found" "an active grant is not resumed" (h.owner (resume_path grant) "{}");
+  (* stopped again: the agent's request goes to the owner *)
+  status 200 "stopped again" (h.owner (revoke_path grant) "{}");
+  Alcotest.(check string) "a request after a stop is pending" grant
+    (pending_id (h.agent (register_fields h.request)));
+  expect 404 "not_found" "a pending request is not resumed" (h.owner (resume_path grant) "{}");
+  status 200 "the owner refuses it" (h.owner (decision_path grant) no);
+  expect 403 "refused" "the refusal is reported once" (h.agent (register_fields h.request))
 
 (* AC-2: a failed baseline at approval keeps the grant; the agent's next
    register stores the watch. *)
@@ -888,18 +913,32 @@ let caps_and_auto_approve () =
   in
   Alcotest.(check bool) "then granted automatically" true
     (fst (agent (register_fields refused_pr)) <> 403 && granted_auto refused_pr);
-  (* a revocation beats auto-approve *)
+  (* a stop beats auto-approve: asking again waits for the owner *)
   let grant = (List.find (fun (g : Store.grant) -> g.grant_id = first) (ok (Store.grants store))).grant_id in
-  Alcotest.(check int) "revoked" 200 (fst (h.owner (revoke_path grant) "{}"));
-  Alcotest.(check (pair int string)) "a revoked pair stays refused under auto-approve" (403, "refused")
-    (let a = agent (register_fields (pr 17)) in (fst a, error_code a));
-  Alcotest.(check bool) "its watch is gone" true
+  Alcotest.(check int) "stopped" 200 (fst (h.owner (revoke_path grant) "{}"));
+  Alcotest.(check bool) "its watch is stopped" true
     (not (List.exists (fun (s : Store.subscription) -> Store.id s.watch = watch)
             (ok (Store.subscriptions store))));
+  Alcotest.(check string) "a stopped pair asked again is pending under auto-approve" grant
+    (pending_id (agent (register_fields (pr 17))));
+  Alcotest.(check string) "and stays pending" grant (pending_id (agent (register_fields (pr 17))));
+  Alcotest.(check bool) "not granted" true
+    (not (List.exists (fun (g : Store.grant) -> g.grant_id = grant) (ok (Store.grants store))));
   (* an unknown pair under auto-approve: a watch at once *)
   ignore (agent (register_fields (pr 99)));
   Alcotest.(check bool) "an unknown pair is granted automatically" true (granted_auto (pr 99));
-  Alcotest.(check int) "without a pending request" 6 (List.length (ok (Store.requests store)))
+  Alcotest.(check int) "without a pending request" 7 (List.length (ok (Store.requests store)));
+  (* the owner's approval resumes the stopped watch *)
+  Alcotest.(check int) "approved" 200 (fst (h.owner (decision_path grant) {|{"decision":"yes"}|}));
+  let active () =
+    List.exists (fun (s : Store.subscription) -> Store.id s.watch = watch)
+      (ok (Store.subscriptions store))
+  in
+  let rec wait n =
+    if not (active ()) && n > 0 then (Eio.Time.sleep (Eio.Stdenv.clock h.env) 0.01; wait (n - 1))
+  in
+  wait 500;
+  Alcotest.(check bool) "the same watch is active again" true (active ())
 
 (* AC-6, FR-015: a dead incarnation's request cannot be decided; the poll
    loop deletes its rows after a successful session list only. *)
@@ -923,6 +962,10 @@ let dead_incarnation () =
   h.listing := listed ~created:2 ~nonce:new_nonce;
   Alcotest.(check (pair int string)) "a dead incarnation's request is not decided" (404, "not_found")
     (let a = h.owner (decision_path waiting) {|{"decision":"yes"}|} in (fst a, error_code a));
+  Alcotest.(check int) "its watch can still be stopped" 200
+    (fst (h.owner (revoke_path approved) "{}"));
+  Alcotest.(check (pair int string)) "but not resumed" (404, "not_found")
+    (let a = h.owner (resume_path approved) "{}" in (fst a, error_code a));
   h.poll_once ();
   Alcotest.(check int) "its request is deleted" 0 (List.length (ok (Store.requests store)));
   Alcotest.(check int) "its grant is deleted" 0 (List.length (ok (Store.grants store)));
@@ -1004,11 +1047,12 @@ let owner_info ~sw ~env ~master address =
 
 (* A Session Info row of a forge watch: label, link, title, grant id and
    whether it was granted automatically. *)
-let info_row ?tooltip ?(automatic = false) ~revoke label url =
+let info_row ?tooltip ?(automatic = false) ?revoke ?resume label url =
   `Assoc
     ([ ("label", `String label); ("url", `String url) ]
     @ Option.to_list (Option.map (fun s -> ("tooltip", `String s)) tooltip)
-    @ [ ("revoke", `String revoke) ]
+    @ Option.to_list (Option.map (fun id -> ("revoke", `String id)) revoke)
+    @ Option.to_list (Option.map (fun id -> ("resume", `String id)) resume)
     @ if automatic then [ ("automatic", `Bool true) ] else [])
 
 (* A self-contained installation with no subscribed agent hooks. *)
@@ -1171,20 +1215,41 @@ let production_session_info binary () =
     in
     Alcotest.(check int) "a cross-origin revoke is refused" 403
       (fst (post ~origin:"https://evil.example" (revoke_path manual) "{}"));
-    Alcotest.(check int) "the owner revokes from the page" 200 (fst (post (revoke_path manual) "{}"));
-    Alcotest.(check bool) "revoking one grant preserves the unrelated watch" true
-      (rows () = `Assoc [("rows", `List [row])]);
+    Alcotest.(check int) "the owner stops from the page" 200 (fst (post (revoke_path manual) "{}"));
+    let stopped_extra = info_row ~resume:manual "team/project #42" second in
+    Alcotest.(check bool) "the stopped watch stays, to be resumed; the other is untouched" true
+      (rows () = `Assoc [("rows", `List [row; stopped_extra])]);
     Alcotest.(check int) "the owner approves a request" 200
       (fst (post (decision_path waiting) {|{"decision":"yes"}|}));
     Alcotest.(check int) "decided once" 404
       (fst (post (decision_path waiting) {|{"decision":"no"}|}));
-    Alcotest.(check int) "the automatic grant is revoked too" 200
+    Alcotest.(check int) "the automatic grant is stopped too" 200
       (fst (post (revoke_path automatic) "{}"));
-    Alcotest.(check bool) "revocation removes the row on the next read" true
-      (rows () = `Assoc [("rows", `List [])]);
+    let stopped_row = info_row ~resume:automatic "group/sub/repo #3" binding in
+    Alcotest.(check bool) "a stopped row loses its automatic mark" true
+      (rows () = `Assoc [("rows", `List [stopped_row; stopped_extra])]);
+    Alcotest.(check int) "a cross-origin resume is refused" 403
+      (fst (post ~origin:"https://evil.example" (resume_path manual) "{}"));
+    Alcotest.(check int) "the owner resumes from the page" 200 (fst (post (resume_path manual) "{}"));
+    (* without a credential the background baseline fails: store it here *)
+    with_store (fun store -> ignore (ok (Store.register store ~recipient:owner ~binding:second ~baseline:[])));
+    (* the publication yields nothing while the background read holds the
+       store; the page refreshes *)
+    let expected =
+      `Assoc [ ("rows", `List [ stopped_row; info_row ~revoke:manual "team/project #42" second ]) ]
+    in
+    let rec settle n =
+      let r = rows () in
+      if r <> expected && n > 0 then (
+        Eio.Time.sleep clock 0.02;
+        settle (n - 1))
+      else r
+    in
+    Alcotest.(check bool) "the resumed watch is active again" true (settle 100 = expected);
     with_store (fun store ->
-        Alcotest.(check bool) "the former file granted nothing" true
-          (List.for_all (fun (g : Store.grant) -> g.grant_id = waiting) (ok (Store.grants store)))))
+        Alcotest.(check (list string)) "the former file granted nothing"
+          (List.sort compare [ waiting; manual ])
+          (List.sort compare (List.map (fun (g : Store.grant) -> g.grant_id) (ok (Store.grants store))))))
 
 let watch_raw rpc action fields =
   rpc "tools/call"
@@ -1239,11 +1304,11 @@ let mcp_forge_watch binary forge () =
           result) }
   in
   let clock = Eio.Stdenv.clock env in
-  let with_server f =
+  let with_server ?auto_approve f =
     Eio.Switch.run @@ fun sw ->
     let backend, poll_once =
       Forge_watch_runtime.prepare ~sw ~clock
-        ~conf_dir:dir ~identity:measured_identity ~wake:None ~execute ()
+        ~conf_dir:dir ~identity:measured_identity ~wake:None ~execute ?auto_approve ()
       |> ok_string
     in
     let address = serve_backend ~env ~sw config backend in
@@ -1273,11 +1338,17 @@ let mcp_forge_watch binary forge () =
   in
   let label = match forge with Github -> "team/repo #17" | Gitlab -> "group/sub/repo #3" in
   let grant = ref "" in
-  let check_info message address titles =
+  let check_info ?(stopped = false) message address titles =
     let before = !calls in
     let status, body = owner_info ~sw ~env ~master address in
     Alcotest.(check int) "owner route status" 200 status;
-    let expected = List.map (fun tooltip -> info_row ?tooltip ~revoke:!grant label request) titles in
+    let expected =
+      List.map
+        (fun tooltip ->
+          if stopped then info_row ?tooltip ~resume:!grant label request
+          else info_row ?tooltip ~revoke:!grant label request)
+        titles
+    in
     Alcotest.(check bool) message true
       (J.from_string body = `Assoc [("rows", `List expected)]);
     Alcotest.(check (list string)) "owner route never contacts forge" before !calls
@@ -1398,23 +1469,45 @@ let mcp_forge_watch binary forge () =
           | [] -> Alcotest.fail "poll did not reach revocation fixture");
           Alcotest.(check int) "the watch is revoked" 0
             (List.length (ok (Store.subscriptions backend.Forge_watch_route.store)));
-          check_info "a revoked watch leaves Session Info" address [];
-          check_messages "revoked notices are not returned" [] rpc;
+          let title = [ Some "Reviewed <change>" ] in
+          check_info ~stopped:true "a stopped watch stays in Session Info, to be resumed"
+            address title;
+          check_messages "stopped notices are not returned" [] rpc;
           calls := [];
           poll ();
-          Alcotest.(check (list string)) "no poll after revocation" [] !calls;
-          let refused = watch_raw rpc "register" [ ("request", `String request) ] in
-          Alcotest.(check bool) "re-registration is refused" true
-            (U.member "isError" refused = `Bool true);
-          Alcotest.(check string) "as a structured refusal" "refused"
-            (U.member "structuredContent" refused |> U.member "error" |> U.to_string)));
-  with_server (fun _ _ address ->
+          Alcotest.(check (list string)) "no poll after a stop" [] !calls;
+          (* the owner resumes: a fresh baseline, without the pause's comment *)
+          withdraw := (fun () -> ());
+          Alcotest.(check int) "resumed from the page" 200
+            (fst (owner address (resume_path !grant) "{}"));
+          await_watches clock backend.Forge_watch_route.store 1;
+          Alcotest.(check bool) "a fresh baseline was read" true (!calls <> []);
+          check_info "the resumed watch is active again" address title;
+          Alcotest.(check string) "the same watch" watch (register rpc);
+          poll ();
+          check_messages "the comment made during the pause is not replayed" [] rpc;
+          Alcotest.(check int) "stopped again" 200
+            (fst (owner address (revoke_path !grant) "{}"));
+          check_info ~stopped:true "stopped again" address title));
+  with_server ~auto_approve:Runtime.Every_host (fun backend _ address ->
       client address (fun rpc ->
-          check_info "a revocation survives a restart" address [];
+          let title = [ Some "Reviewed <change>" ] in
+          check_info ~stopped:true "a stop survives a restart" address title;
           Alcotest.(check bool) "a new MCP still discovers watch" true (discover_watch rpc);
-          let refused = watch_raw rpc "register" [ ("request", `String request) ] in
-          Alcotest.(check string) "and the pair stays refused" "refused"
-            (U.member "structuredContent" refused |> U.member "error" |> U.to_string)))
+          let pending = watch_raw rpc "register" [ ("request", `String request) ] in
+          Alcotest.(check bool) "asking again after a stop is not an error" true
+            (U.member "isError" pending <> `Bool true);
+          Alcotest.(check string) "it is pending for the owner, even with auto-approve" !grant
+            (U.member "structuredContent" pending |> U.member "pending" |> U.member "id"
+            |> U.to_string);
+          Alcotest.(check int) "no watch while pending" 0
+            (List.length (ok (Store.subscriptions backend.Forge_watch_route.store)));
+          check_info "a pending request is not a Session Info row" address [];
+          Alcotest.(check int) "the owner approves" 200
+            (fst (owner address (decision_path !grant) {|{"decision":"yes"}|}));
+          await_watches clock backend.Forge_watch_route.store 1;
+          Alcotest.(check string) "the approval resumes the same watch" watch (register rpc);
+          check_messages "nothing of the pause is replayed" [] rpc))
 
 let () =
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in

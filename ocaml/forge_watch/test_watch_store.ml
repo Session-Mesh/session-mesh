@@ -96,7 +96,7 @@ let display_metadata () =
       assert (Sqlite3.db_close db);
       let store = ok (open_store path) in
       let rows store owner =
-        List.map (fun d -> (d.url, d.cached)) (ok (active_displays store ~recipient:owner))
+        List.map (fun d -> (d.url, d.cached)) (ok (displays store ~recipient:owner))
       in
       Alcotest.(check bool) "old active binding still visible" true
         (rows store owner = [ (binding, None) ]);
@@ -120,7 +120,7 @@ let display_metadata () =
         ok (observe store watch []);
         Alcotest.(check bool) "completed read without a usable title keeps the link alone"
           true (rows store owner = [ (binding, None) ]);
-        let prepared = ok (active_displays store ~recipient:owner) in
+        let prepared = ok (displays store ~recipient:owner) in
         let other_handle = ok (open_store path) in
         Fun.protect ~finally:(fun () -> close other_handle)
           (fun () -> ok (revoke other_handle watch));
@@ -412,8 +412,8 @@ let with_store f =
       let store = ok (open_store path) in
       Fun.protect ~finally:(fun () -> close store) (fun () -> f path store))
 
-(* Approve, register, revoke: the compare-and-set decisions and a revocation
-   that is terminal for the incarnation, whatever auto-approve says. *)
+(* Approve, register, stop: the compare-and-set decisions; a stopped watch
+   stays listed, to be resumed. *)
 let grant_lifecycle () =
   with_store (fun _ store ->
       let owner = recipient 1. in
@@ -450,8 +450,8 @@ let grant_lifecycle () =
       let watch = ok (register store ~recipient:owner ~binding ~baseline:[]) in
       Alcotest.(check bool) "find the granted watch" true
         (ok (find store ~recipient:owner ~binding) = Some watch);
-      (match ok (active_displays store ~recipient:owner) with
-      | [ { url; grant_ref; auto = false; cached = None } ]
+      (match ok (displays store ~recipient:owner) with
+      | [ { url; grant_ref; auto = false; stopped = false; cached = None } ]
         when url = binding && grant_ref = id -> ()
       | _ -> Alcotest.fail "display carries the grant id");
       Alcotest.(check bool) "an unknown grant is not revoked" true
@@ -461,18 +461,20 @@ let grant_lifecycle () =
       | _ -> Alcotest.fail "expected a revocation");
       Alcotest.(check bool) "revocation is compare-and-set" true
         (ok (revoke_grant store ~id ~now:14.) = None);
-      Alcotest.(check int) "the watch is revoked with the grant" 0
+      Alcotest.(check int) "the watch is stopped with the grant" 0
         (List.length (ok (subscriptions store)));
-      Alcotest.(check bool) "revoked watch takes no events" true
+      Alcotest.(check bool) "a stopped watch takes no events" true
         (observe store watch [ occurrence "late" ] = Error Revoked);
-      Alcotest.(check bool) "no display after revocation" true
-        (ok (active_displays store ~recipient:owner) = []);
-      Alcotest.(check bool) "revoked pair is refused" true (is_refused (ask ()));
-      Alcotest.(check bool) "revoked pair stays refused" true (is_refused (ask ()));
-      Alcotest.(check bool) "revocation beats auto-approve" true
-        (is_refused (ask ~auto:true ()));
-      Alcotest.(check bool) "no watch after revocation" true
+      (match ok (displays store ~recipient:owner) with
+      | [ { url; grant_ref; auto = false; stopped = true; _ } ]
+        when url = binding && grant_ref = id -> ()
+      | _ -> Alcotest.fail "a stopped watch stays listed, marked stopped");
+      Alcotest.(check bool) "it can be resumed" true
+        (ok (resumable store ~id) <> None);
+      Alcotest.(check bool) "no watch while stopped" true
         (register store ~recipient:owner ~binding ~baseline:[] = Error Revoked);
+      Alcotest.(check bool) "nothing to find while stopped" true
+        (find store ~recipient:owner ~binding = Error Revoked);
       let other = recipient 2. in
       Alcotest.(check bool) "a new incarnation may ask again" true
         (match ok (request store ~recipient:other ~binding ~auto:false ~now:15.) with
@@ -653,7 +655,7 @@ let migrate_v2_store () =
           Alcotest.(check int) "both watches survive the migration itself" 2
             (List.length (ok (subscriptions store)));
           Alcotest.(check bool) "no display without a grant" true
-            (ok (active_displays store ~recipient:owner) = []);
+            (ok (displays store ~recipient:owner) = []);
           ok (revoke_ungranted store);
           Alcotest.(check int) "boot reconciliation revokes them" 0
             (List.length (ok (subscriptions store)));
@@ -704,8 +706,10 @@ let grant_caps () =
          | Ok (Allowed _) -> true
          | _ -> false))
 
-(* Revoked watches are kept until the table is full; the oldest then make
-   room, with their events and notices. *)
+(* Stopped watches are kept until the table is full; the oldest then make
+   room, with their events and notices. An evicted watch can no longer be
+   resumed from Session Info; its grant row stays stopped, so the agent's new
+   request waits for the owner, and an approval brings a fresh watch. *)
 let revoked_watches_evicted () =
   with_store (fun path store ->
       let per = Int64.to_int max_grants_per_recipient in
@@ -714,15 +718,16 @@ let revoked_watches_evicted () =
         ( recipient (float_of_int (1 + (i / per))),
           Printf.sprintf "https://github.com/example/project/pull/%d" (i mod per) )
       in
-      let watches =
+      let stopped =
         List.init total (fun i ->
             let who, b = pair i in
             let w = ok (watch_of store ~recipient:who ~binding:b
                 ~baseline:[ { key = "seen"; text = "Seen" } ]) in
             let g = Option.get (ok (granted store ~recipient:who ~binding:b)) in
             ignore (ok (revoke_grant store ~id:g.grant_id ~now:11.));
-            w)
+            (w, g))
       in
+      let watches = List.map fst stopped in
       let rows sql =
         let db = Sqlite3.db_open path in
         Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) (fun () ->
@@ -741,7 +746,136 @@ let revoked_watches_evicted () =
       Alcotest.(check int) "the oldest revoked watch is gone" 0
         (rows (Printf.sprintf "SELECT count(*) FROM watches WHERE id='%s'" oldest));
       Alcotest.(check int) "with its events" 0
-        (rows (Printf.sprintf "SELECT count(*) FROM events WHERE watch='%s'" oldest)))
+        (rows (Printf.sprintf "SELECT count(*) FROM events WHERE watch='%s'" oldest));
+      let evicted = snd (List.hd stopped) and kept = snd (List.nth stopped 1) in
+      let owner = evicted.incarnation in
+      let listed g =
+        List.exists (fun d -> d.grant_ref = g.grant_id && d.stopped)
+          (ok (displays store ~recipient:owner))
+      in
+      Alcotest.(check bool) "the evicted watch leaves Session Info" false (listed evicted);
+      Alcotest.(check bool) "a kept stopped watch stays listed" true (listed kept);
+      Alcotest.(check bool) "the evicted watch cannot be resumed" true
+        (ok (resumable store ~id:evicted.grant_id) = None
+         && ok (resume_grant store ~id:evicted.grant_id ~now:12.) = None);
+      Alcotest.(check int) "its grant row stays stopped" 1
+        (rows (Printf.sprintf "SELECT count(*) FROM grants WHERE id='%s' AND state='revoked'"
+                 evicted.grant_id));
+      (match ok (request store ~recipient:owner ~binding:evicted.request ~auto:true ~now:13.) with
+      | Awaiting_owner g when g.grant_id = evicted.grant_id -> ()
+      | _ -> Alcotest.fail "a new request waits for the owner, even with auto-approve");
+      ignore (ok (decide store ~id:evicted.grant_id ~allow:true ~now:14.));
+      let fresh =
+        ok (register store ~recipient:owner ~binding:evicted.request ~baseline:[])
+      in
+      Alcotest.(check bool) "an approval brings an active watch" true
+        (List.exists (fun s -> id s.watch = id fresh) (ok (subscriptions store)));
+      Alcotest.(check int) "the table stays bounded" total
+        (rows "SELECT count(*) FROM watches"))
+
+(* The owner resumes a stopped watch: a manual grant at once, the watch
+   reactivated by the next register with a fresh baseline, so what happened
+   during the pause is not delivered. *)
+let stop_and_resume () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let grant = grant_pair store owner binding in
+      let watch = ok (register store ~recipient:owner ~binding ~baseline:[ occurrence "seen" ]) in
+      ok (observe store watch [ occurrence "seen"; occurrence "before" ]);
+      let id = grant.grant_id in
+      Alcotest.(check bool) "an active grant is not resumable" true
+        (ok (resume_grant store ~id ~now:2.) = None);
+      ignore (ok (revoke_grant store ~id ~now:3.));
+      Alcotest.(check bool) "an unknown id is not resumed" true
+        (ok (resume_grant store ~id:(String.make 32 'f') ~now:4.) = None);
+      Alcotest.(check bool) "a malformed id is not resumed" true
+        (ok (resume_grant store ~id:"../x" ~now:4.) = None);
+      (match ok (resume_grant store ~id ~now:4.) with
+      | Some { state = `Granted; automatic = false; grant_id; _ } when grant_id = id -> ()
+      | _ -> Alcotest.fail "expected a manual grant");
+      Alcotest.(check bool) "resume is compare-and-set" true
+        (ok (resume_grant store ~id ~now:5.) = None);
+      Alcotest.(check bool) "the pair is granted again" true
+        (ok (granted store ~recipient:owner ~binding) <> None);
+      Alcotest.(check bool) "no active watch before the baseline" true
+        (ok (find store ~recipient:owner ~binding) = None
+         && ok (subscriptions store) = []);
+      let resumed =
+        ok (register store ~recipient:owner ~binding
+              ~baseline:[ occurrence "seen"; occurrence "before"; occurrence "during" ])
+      in
+      Alcotest.(check string) "the same watch is reactivated" (Mesh_watch_store.id watch) (Mesh_watch_store.id resumed);
+      Alcotest.(check int) "one active watch" 1 (List.length (ok (subscriptions store)));
+      ok (observe store resumed
+            [ occurrence "seen"; occurrence "before"; occurrence "during"; occurrence "after" ]);
+      Alcotest.(check (list string)) "the pause is not replayed; earlier events stay"
+        [ "before"; "after" ]
+        (List.map (fun d -> d.event.key) (ok (pending store resumed)));
+      (match ok (displays store ~recipient:owner) with
+      | [ { stopped = false; auto = false; grant_ref; _ } ] when grant_ref = id -> ()
+      | _ -> Alcotest.fail "listed as an active, manual watch");
+      (* resuming is capped like any grant *)
+      ignore (ok (revoke_grant store ~id ~now:6.));
+      for n = 1 to Int64.to_int max_grants_per_recipient do
+        ignore (grant_pair store owner (Printf.sprintf "https://github.com/example/other/pull/%d" n))
+      done;
+      Alcotest.(check bool) "no resume beyond the grant cap" true
+        (resume_grant store ~id ~now:7. = Error Limit);
+      Alcotest.(check bool) "the watch stays resumable" true
+        (ok (resumable store ~id) <> None))
+
+(* The agent asks again for a stopped watch: a pending request for the owner,
+   never granted automatically. An approval resumes it with a fresh
+   baseline; a refusal is reported once, like any refusal. *)
+let request_after_stop () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let ask auto = ok (request store ~recipient:owner ~binding ~auto ~now:10.) in
+      let id = (grant_pair store owner binding).grant_id in
+      let watch = ok (register store ~recipient:owner ~binding ~baseline:[ occurrence "seen" ]) in
+      ignore (ok (revoke_grant store ~id ~now:11.));
+      Alcotest.(check string) "a pending request, with auto-approve on" id
+        (awaiting_id (ask true));
+      Alcotest.(check string) "still pending when asked again" id (awaiting_id (ask true));
+      Alcotest.(check (list string)) "listed for the owner" [ id ]
+        (List.map (fun g -> g.grant_id) (ok (requests store)));
+      Alcotest.(check bool) "no longer a stopped row of Session Info" true
+        (ok (displays store ~recipient:owner) = []
+         && ok (resumable store ~id) = None);
+      (match ok (decide store ~id ~allow:true ~now:12.) with
+      | Some { state = `Granted; automatic = false; _ } -> ()
+      | _ -> Alcotest.fail "the owner approves");
+      let resumed =
+        ok (register store ~recipient:owner ~binding ~baseline:[ occurrence "seen"; occurrence "during" ])
+      in
+      Alcotest.(check string) "the approval resumes the same watch" (Mesh_watch_store.id watch) (Mesh_watch_store.id resumed);
+      Alcotest.(check (list string)) "with a fresh baseline" []
+        (List.map (fun d -> d.event.key) (ok (pending store resumed)));
+      (* stopped again, asked again, refused *)
+      ignore (ok (revoke_grant store ~id ~now:13.));
+      ignore (awaiting_id (ask true));
+      ignore (ok (decide store ~id ~allow:false ~now:14.));
+      Alcotest.(check bool) "the refusal is reported" true (is_refused (ask true));
+      (match ask true with
+      | Allowed { automatic = true; _ } -> ()
+      | _ -> Alcotest.fail "then cleared, like any refusal"))
+
+(* A stopped watch asked again counts as a pending request. *)
+let request_after_stop_capped () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let id = (grant_pair store owner binding).grant_id in
+      ignore (ok (register store ~recipient:owner ~binding ~baseline:[]));
+      ignore (ok (revoke_grant store ~id ~now:2.));
+      for n = 1 to Int64.to_int max_pending_per_recipient do
+        ignore (awaiting_id (ok (request store ~recipient:owner
+          ~binding:(Printf.sprintf "https://github.com/example/other/pull/%d" n)
+          ~auto:false ~now:3.)))
+      done;
+      Alcotest.(check bool) "beyond the pending cap" true
+        (request store ~recipient:owner ~binding ~auto:true ~now:4. = Error Limit);
+      Alcotest.(check bool) "the watch stays stopped and resumable" true
+        (ok (resumable store ~id) <> None))
 
 let () =
   Alcotest.run "Forge watch store"
@@ -770,6 +904,11 @@ let () =
           Alcotest.test_case "pending caps without eviction" `Quick pending_caps;
           Alcotest.test_case "granted rows are capped" `Quick grant_caps;
           Alcotest.test_case "revoked watches make room" `Quick revoked_watches_evicted;
+          Alcotest.test_case "stop and resume" `Quick stop_and_resume;
+          Alcotest.test_case "request after a stop waits for the owner" `Quick
+            request_after_stop;
+          Alcotest.test_case "request after a stop is capped" `Quick
+            request_after_stop_capped;
           Alcotest.test_case "one row per pair across handles" `Quick one_row_per_pair;
           Alcotest.test_case "purge of absent incarnations" `Quick purge_absent_incarnations;
           Alcotest.test_case "populated version 2 store migrates" `Quick migrate_v2_store;

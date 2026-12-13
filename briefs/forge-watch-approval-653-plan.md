@@ -86,7 +86,7 @@ the old file code is deleted in 2, not before. 5 and 6 need the listing and rout
 
 | Point | Decision | Reason |
 |---|---|---|
-| Refusal semantics | Reported once then cleared; revocation terminal for the incarnation | Both plan voices: terminal refusal traps a misclick; mail "no" lets the agent ask again; revocation must hold under auto-approve |
+| Refusal semantics | Reported once then cleared; a stop is not final (owner direction after review, superseding "revocation terminal for the incarnation"): the owner can resume it, and a new request for it waits for the owner, never auto-approved | Both plan voices: terminal refusal traps a misclick; mail "no" lets the agent ask again; a stop must hold under auto-approve, and a stop may be temporary or a mistake |
 | Decided-rows cap | None (pending caps 8/64 only) | Skeptic: a long-lived session would lock itself out; decided rows each cost an owner decision |
 | Purge of absent incarnations | Only after a successful PTY host list | Skeptic: a failed list or a restart must not delete live rows |
 | One PR vs stack | One PR, commits per slice | Single issue; the slices are not independently useful to users |

@@ -190,8 +190,8 @@ let decision b owner ctx =
                   ok []))
       | _ -> error 400 "invalid_fields")
 
-(* Stop a granted watch: the grant becomes revoked and its watch is revoked in
-   the same transaction. *)
+(* Stop a granted watch: the grant becomes revoked (stopped) and its watch
+   inactive in the same transaction. The owner may resume it. *)
 let revoke b owner ctx =
   with_object ctx (fun fields ->
       match fields with
@@ -206,6 +206,33 @@ let revoke b owner ctx =
           | Ok (Some grant) ->
               b.disconnect grant;
               ok [])
+      | _ -> error 400 "invalid_fields")
+
+(* Resume a stopped watch of a live incarnation, as an approval does: the
+   grant is committed first; a fresh baseline and the reactivated watch follow
+   in the background, so events of the pause are not delivered (a failure
+   leaves the grant for the agent's next register to retry). *)
+let resume b owner ctx =
+  with_object ctx (fun fields ->
+      match fields with
+      | [] -> (
+          let id =
+            Route_handler.variable Route_registry.post_api_forge_watch_grants_id_resume
+              "id" owner
+          in
+          match b.identity.blocking (fun () -> Store.resumable b.store ~id) with
+          | Error e -> storage_error e
+          | Ok None -> not_found
+          | Ok (Some stopped) when not (b.live stopped.incarnation) -> not_found
+          | Ok (Some _) -> (
+              match mutate b (fun () -> Store.resume_grant b.store ~id ~now:(b.now ())) with
+              | Error e -> storage_error e
+              | Ok None -> not_found
+              | Ok (Some grant) ->
+                  b.connect grant;
+                  b.spawn (fun () ->
+                      ignore (watch b ~recipient:grant.incarnation ~binding:grant.request));
+                  ok []))
       | _ -> error 400 "invalid_fields")
 
 let request_json (grant : Store.grant) =
@@ -243,4 +270,6 @@ let routes backend =
       (Route_registry.post_api_forge_watch_requests_id_decision, decision backend);
     Route_handler.Native
       (Route_registry.post_api_forge_watch_grants_id_revoke, revoke backend);
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_grants_id_resume, resume backend);
   ]

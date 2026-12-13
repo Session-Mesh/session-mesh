@@ -18,7 +18,7 @@ Owner direction: reuse the existing approval mechanisms (agent-mail consent patt
 | Q | A |
 |---|---|
 | Canonical form of a request (binding)? | `https://<host>/<path>` with the host lowercased and validated as a DNS name (labels of `a-z0-9-`, no empty label, no trailing dot, no IP literal), no port, query, fragment or userinfo, path as accepted by `Forge_watch_provider.target` with a trailing `/` removed. The same string keys the request row, the grant, the watch and selects the credential file `tokens/<host>`. |
-| Lifecycle after refusal and revocation? | A refusal is reported once: the next `register` for the pair answers `refused` and clears the row, so a later `register` asks again (as agent-mail "no" drops the message). A revocation is terminal for (incarnation, binding): `register` answers `refused` and creates nothing, even with auto-approve on. A new incarnation may ask again. (Plan review, both voices: a terminal refusal with no undo traps a misclick.) |
+| Lifecycle after refusal and stop? | A refusal is reported once: the next `register` for the pair answers `refused` and clears the row, so a later `register` asks again (as agent-mail "no" drops the message). Stopping a watch (state `revoked`) is not final: the stopped watch stays listed in Session Info and the owner may resume it. A `register` for a stopped pair becomes a pending request for the owner, never granted automatically, even with auto-approve on; approving it resumes the watch, refusing it is a refusal. A resumed watch takes a fresh baseline. A new incarnation starts with nothing. (Owner direction after review: a stop may be temporary or a mistake.) |
 | Auto grants when auto-approve is later turned off? | They stay granted; the setting only affects new decisions. It is read at mesh-web start. |
 | Baseline read failure at approval? | The decision (grant) is stored first; mesh-web then tries the baseline at once; if it fails the grant stays and the agent's next `register` retries it (existing register path). |
 | Key of `watch_titles` without a per-watch token file? | The grant id. Migration deletes existing title rows. |
@@ -59,7 +59,7 @@ As an operator who trusts the agents on this machine, I want every `watch.regist
 1. **Given** `MESH_FORGE_WATCH_AUTO_APPROVE=*` and `tokens/github.com`, **When** a live session registers PR 42, **Then** it gets `{ok, watch_id}` with no pending request, and the grant is marked automatic.
 2. **Given** `MESH_FORGE_WATCH_AUTO_APPROVE=gitlab.example.org`, **When** a session registers a github.com PR, **Then** a pending request is created.
 3. **Given** auto-approve on, **When** the page reads the listing, **Then** `forgeWatch.autoApprove` is `true` and the Mailbox panel says that forge watch requests are approved automatically; Session Info marks automatic grants.
-4. **Given** a revoked pair and auto-approve on, **When** the agent registers it again, **Then** the reply is `refused`; a refusal not yet reported is reported as `refused` before any automatic grant.
+4. **Given** a stopped pair and auto-approve on, **When** the agent registers it again, **Then** the reply is `pending` and the owner decides; a refusal not yet reported is reported as `refused` before any automatic grant.
 
 ### US-4: Operator configures a credential per forge host (Priority: P0)
 As the operator, I want one private token file per forge host, so that forge watch works for every request on that host without per-request JSON.
@@ -72,28 +72,30 @@ As the operator, I want one private token file per forge host, so that forge wat
 3. **Given** a granted watch whose `tokens/github.com` is group-readable, **When** the watch polls, **Then** no forge request carries that token and the log names only the watch id.
 4. **Given** `MESH_FORGE_WATCH_CONFIG` set, **When** mesh-web starts, **Then** it logs that the variable is ignored and never opens the path.
 
-### US-5: Owner revokes a watch from Session Info (Priority: P1)
-As the owner, I want to stop a watch from the session's Info disclosure, so that a grant I no longer want ends without editing files.
+### US-5: Owner stops and resumes a watch from Session Info (Priority: P1)
+As the owner, I want to stop a watch from the session's Info disclosure, and resume it later, so that a grant I no longer want ends without editing files, and a stop made for a while or by mistake can be undone.
 **Why this priority**: makes automatic grants safe.
-**Scope**: This story does NOT cover bulk revocation or clearing a refusal.
-**Independent Test**: granted watch → Info shows a stop control → revoke → row gone, polls and notices stop, re-registration answers `refused`.
+**Scope**: This story does NOT cover bulk stopping or clearing a refusal.
+**Independent Test**: granted watch → Info shows a stop control → stop → the row is marked stopped with a resume control, polls and notices stop → resume → fresh baseline, watch active again; re-registration while stopped is pending for the owner.
 **Acceptance Scenarios**:
 1. **Given** an active granted watch for review@123.5, **When** the owner opens Info, **Then** its row shows a "Stop watching" control.
-2. **Given** that row, **When** the owner confirms the control, **Then** the grant becomes revoked, the watch is revoked, the row disappears on the next Info refresh and `watch.inbox` returns none of its notices.
-3. **Given** a revoked watch, **When** the agent registers the same URL, **Then** the reply is `refused`, also with auto-approve on.
+2. **Given** that row, **When** the owner confirms the control, **Then** the grant becomes revoked (stopped), the watch inactive, the row is marked stopped with a "Resume watching" control on the next Info refresh and `watch.inbox` returns none of its notices.
+3. **Given** a stopped watch, **When** the agent registers the same URL, **Then** the reply is `pending` for the owner, also with auto-approve on; approving it resumes the watch.
+4. **Given** a stopped watch, **When** the owner uses "Resume watching", **Then** the grant is granted again (manual), mesh-web takes a fresh baseline without a restart, and comments made during the pause are not delivered.
+5. **Given** a stopped watch removed to make room for a new watch, **When** the owner opens Info, **Then** it is no longer listed and cannot be resumed; a new `register` of the agent is pending for the owner.
 
 ## Challenges
 
 | ID | Story | Challenge | Resolution |
 |---|---|---|---|
-| C-1, C-2, C-38 | US-1, US-5 | Can an agent or a foreign web page approve or revoke? | Decision and revoke routes are `Owner_browser` (owner cookie; bearer session tokens refused) and pass the existing same-origin gate for non-GET (`auth.ml:128-190`). Request and grant ids are 128-bit random hex. |
+| C-1, C-2, C-38 | US-1, US-5 | Can an agent or a foreign web page approve, stop or resume? | Decision, revoke and resume routes are `Owner_browser` (owner cookie; bearer session tokens refused) and pass the existing same-origin gate for non-GET (`auth.ml:128-190`). Request and grant ids are 128-bit random hex. |
 | C-3 | US-1 | What does an approval apply to? | The request row, whose (incarnation, binding) never changes; another URL is another request. |
 | C-4, C-33, C-44, EC-3, EC-33 | US-1 | Incarnation binding, name reuse, dead sessions | Rows are keyed on `{id, created, agent}`; liveness is required at register, at decision (a dead incarnation's request answers 404) and at each poll. The poll loop deletes rows of dead incarnations and revokes their watches. A new creation stamp inherits nothing. |
 | C-5, C-26, C-50, EC-7, EC-18 | US-1, US-3 | Spam and caps | 8 pending per incarnation, 64 pending in total; `limit` (409) at a cap, no eviction; decided rows uncapped (each needs an owner decision or is bounded by the watch limit). Active watches keep the store limit (409 `limit` as today). |
 | C-6, C-20, C-28, C-56 | US-1, US-3, US-4 | A host token reads every repository it can | Accepted and documented: the dialog names the repository and number; SECURITY.md tells the operator to use a token restricted to the repositories agents may watch (fine-grained GitHub token, GitLab project or group token). Per-repository narrowing is out of scope. |
 | C-7, C-19 | US-1, US-2 | Forge reads before approval | None. Order: validate and canonicalize the URL → check that `tokens/<host>` exists as a regular file (no read) → look up the grant/request row → answer. The forge is read only for a granted pair. |
 | C-8, C-9, EC-11 | US-1 | Approval-time failures and ordering | The decision commits the grant; then mesh-web runs the existing register (authorize → baseline → authorize → store) in a background fiber. On failure the grant stays and the agent's next `register` retries. |
-| C-10, EC-30 | US-1 | Dedup across revoke/regrant or restart | Revoked is terminal for the incarnation, so no regrant; dedup across restarts is the existing store's events. |
+| C-10, EC-30 | US-1, US-5 | Dedup across stop/resume or restart | A resumed grant keeps its id and reactivates its own watch row; the fresh baseline is inserted without replacing earlier events, so nothing of the pause is delivered and nothing is delivered twice; dedup across restarts is the existing store's events. |
 | C-11 | US-1 | The agent knows the request id | Harmless: the decision route requires the owner browser (C-1). |
 | C-12, C-29, EC-1, EC-13, EC-19 | US-1, US-4 | Canonical URL and host as file name | Canonical binding (Clarifications). The host is validated before any file lookup, so no path separator, `..`, NUL or IP literal can reach the file name. Invalid URLs answer `invalid_request` and create nothing. |
 | C-13, C-37, EC-24 | US-1, US-4 | Renames, redirects | Unchanged: `scoped_execute` only allows the exact host and API paths of the binding. |
@@ -110,10 +112,10 @@ As the owner, I want to stop a watch from the session's Info disclosure, so that
 | C-34, C-45, C-47, EC-25, EC-31, EC-32 | US-4 | Old file and store migration | `MESH_FORGE_WATCH_CONFIG` is never opened; one log line. Store `user_version` 2 → 3 adds the grants table and deletes `watch_titles` rows; existing watches have no grant and are revoked by boot reconciliation (their notices are hidden, as for any revoked watch). A downgrade fails on the unknown version, as before. The changelog fragment says agents must request again and credentials move to `tokens/<host>`. |
 | C-35 | US-4 | Titles shared between agents | Titles are stored per watch, keyed on the grant id; a watch belongs to one incarnation. |
 | C-39, EC-28 | US-5 | Revoke vs in-flight poll | Revoke commits the grant state and `Store.revoke` in one critical section; the poll re-authorizes before delivery (existing dispatch), so at most a delivery already past its last check completes. |
-| C-42, C-43, EC-26, EC-27, EC-29 | US-5 | Which rows, failures | The control is on rows of active granted watches; it asks for confirmation; a failed or 404 revoke keeps the row and shows an error line. Revoke of an unknown or non-granted id answers 404. |
+| C-42, C-43, EC-26, EC-27, EC-29 | US-5 | Which rows, failures | "Stop watching" is on rows of active granted watches and asks for confirmation; "Resume watching" is on rows of kept stopped watches. A failed action keeps the row and shows an error line; a 404 reloads Info. Revoke of an unknown or non-granted id answers 404; resume of an unknown id, a grant that is not stopped, a stopped watch no longer kept or a dead incarnation answers 404. |
 | C-46 | US-1 | Notices and wakes | A grant allows notices and wakes (replaces `allow_notices`); the dialog says the agent will receive the request's comments and status events. |
 | C-52 | US-1 | Prior art: MCP elicitation | Divergence kept: the owner direction is to reuse Mesh's consent pattern, whose pending answer and polling the agents already know from `mail.read`; MCP clients' elicitation support varies across agents. |
-| C-53 | US-1 | Prior art: once/session/always, TTL | A grant lasts as long as the incarnation (a session-scoped grant in VS Code's terms); closed or merged requests keep being polled until revoked or the session ends, as today. |
+| C-53 | US-1 | Prior art: once/session/always, TTL | A grant lasts as long as the incarnation (a session-scoped grant in VS Code's terms); closed or merged requests keep being polled until stopped or the session ends, as today. |
 | C-54, C-55 | US-3 | Prior art: patterns, page setting | Host list only, as an environment variable like the other `MESH_*` operator settings (issue allows either); a page toggle is out of scope. |
 | C-57, C-58 | US-4 | Prior art: keyring, helpers, path | Private files, as the existing pilot; port is already rejected; self-hosted instances under a sub-path are out of scope. |
 
@@ -134,7 +136,7 @@ As the owner, I want to stop a watch from the session's Info disclosure, so that
 - **FR-010** [US-1]: The decision route MUST accept only an owner-browser request (same-origin) with body exactly `{"decision":"yes"|"no"}` (else 400), MUST change only a pending request of a live incarnation (else 404) in one transaction, and MUST store `granted` or `refused`.
 - **FR-011** [US-1]: After a `yes`, mesh-web MUST take the baseline and store the watch without a restart; if that fails, the grant MUST remain and the next `register` MUST retry it.
 - **FR-012** [US-1]: `register` on a granted pair MUST answer `{ok, watch_id}` as today.
-- **FR-013** [US-2]: `register` on a refused pair MUST answer `refused` once and clear the refusal; on a revoked pair it MUST answer `refused` and MUST NOT create a request or grant, whatever the auto-approve setting.
+- **FR-013** [US-2]: `register` on a refused pair MUST answer `refused` once and clear the refusal; on a stopped (revoked) pair it MUST turn the row into a pending request, subject to the caps, and MUST NOT grant it automatically, whatever the auto-approve setting.
 - **FR-014** [US-1]: At 8 pending requests for an incarnation or 64 in total, `register` MUST answer `limit` (409) and MUST NOT evict any row.
 - **FR-015** [US-1]: The poll loop MUST delete request and grant rows of incarnations absent from a successful PTY host session list and revoke their watches; a failed list MUST delete nothing.
 - **FR-016** [US-1]: Authorization of a forge read, a notice read and a wake MUST require a granted row for (incarnation, binding) and a live incarnation.
@@ -146,10 +148,13 @@ As the owner, I want to stop a watch from the session's Info disclosure, so that
 - **FR-020** [US-3]: Automatic grants MUST remain valid when the setting is later removed.
 - **FR-021** [US-3]: The page MUST show in the Mailbox panel that forge watch requests are approved automatically when `forgeWatch.autoApprove` is true, and Session Info MUST mark automatic grants.
 
-#### Revocation (US-5)
-- **FR-022** [US-5]: Session Info rows of granted watches MUST carry the grant id and the automatic flag, and the page MUST offer a confirmed "Stop watching" control on them.
-- **FR-023** [US-5]: The revoke route MUST accept only an owner-browser request (same-origin) for a granted id (else 404) and MUST mark the grant revoked and revoke the watch together.
-- **FR-024** [US-5]: After a revoke, `watch.inbox` MUST NOT return the watch's notices, polls MUST stop, and no wake MUST be reserved for it.
+#### Stop and resume (US-5)
+- **FR-022** [US-5]: Session Info rows of granted watches MUST carry the grant id and the automatic flag, and the page MUST offer a confirmed "Stop watching" control on them; rows of kept stopped watches MUST carry the grant id as `resume`, be marked stopped and offer a "Resume watching" control.
+- **FR-023** [US-5]: The revoke route MUST accept only an owner-browser request (same-origin) for a granted id (else 404) and MUST mark the grant revoked (stopped) and make the watch inactive together.
+- **FR-024** [US-5]: After a stop, `watch.inbox` MUST NOT return the watch's notices, polls MUST stop, and no wake MUST be reserved for it.
+- **FR-029** [US-5]: The resume route MUST accept only an owner-browser request (same-origin) with body exactly `{}` (else 400) for a stopped grant of a live incarnation whose watch row is kept (else 404), MUST move it to granted (not automatic) within the grant caps (else 409 `limit`) in one transaction, and mesh-web MUST then take a fresh baseline and reactivate the watch without a restart; events of the pause MUST NOT be delivered.
+- **FR-030** [US-5]: Approving a pending request made after a stop MUST resume the watch as FR-029 does; refusing it MUST behave as any refusal (FR-013).
+- **FR-031** [US-5]: When a stopped watch row is removed to make room, Session Info MUST no longer list it and the resume route MUST answer 404 for it; its grant row MUST stay stopped, so that a new `register` is a pending request for the owner.
 
 #### Agent and documentation surface
 - **FR-025** [US-1]: The MCP `watch` tools MUST describe the approval flow, and a `pending` answer MUST reach the agent as a structured result telling it to call `watch.register` again later and not to ask in chat.
@@ -162,16 +167,18 @@ As the owner, I want to stop a watch from the session's Info disclosure, so that
 - AC-1 [US-1 happy path]: register → pending (no forge call) → listing shows it → owner `yes` → watch stored and polled, no restart; re-register (other spelling) → same watch id; one comment → one inbox notice.
 - AC-2 [US-1, C-8]: repeated register while pending → same id; failed baseline after `yes` → grant kept, next register stores the watch.
 - AC-3 [US-2 happy path, C-16]: `no` → next register `refused`, the one after creates a new pending request; no watch; second decision → 404; invalid body → 400.
-- AC-4 [US-1, C-1]: decision and revoke routes refuse a session-token caller and a cross-origin request.
+- AC-4 [US-1, C-1]: decision, revoke and resume routes refuse a session-token caller and a cross-origin request.
 - AC-5 [US-1, C-5]: caps 8 / 64 answer 409 `limit` without eviction.
 - AC-6 [US-1, C-4]: decision for a dead incarnation → 404; poll loop removes its rows and revokes its watch; a failing session list removes nothing.
 - AC-7 [US-3 happy path]: `*` → immediate `{ok, watch_id}`, grant automatic, listing `autoApprove:true`; host list excluding the host → pending; invalid item → off.
-- AC-8 [US-3, C-25]: revoked pair stays `refused` under auto-approve; an unreported refusal is reported before any automatic grant.
+- AC-8 [US-3, C-25]: a stopped pair registered again under auto-approve is `pending` for the owner; an unreported refusal is reported before any automatic grant.
 - AC-9 [US-4 happy path]: no `tokens/` → no route; empty `tokens/` → `forge_unconfigured`; `MESH_FORGE_WATCH_CONFIG` set → log line, path never opened.
 - AC-10 [US-4, C-30]: group-readable credential → no forge request with it.
 - AC-11 [US-4, C-12]: invalid hosts (IP, `..`, trailing dot, port) → `invalid_request`, no file lookup outside `tokens/`.
 - AC-12 [US-4, C-45]: a v2 store migrates to v3; its watches are revoked at boot; titles cleared.
-- AC-13 [US-5 happy path]: Info row of a granted watch shows the control; confirmed revoke → row gone on refresh, inbox empty for it, re-register `refused`.
+- AC-13 [US-5 happy path]: Info row of a granted watch shows the control; confirmed stop → row marked stopped with "Resume watching" on refresh, inbox empty for it, re-register `pending` for the owner.
+- AC-16 [US-5, C-10]: resume → 200, fresh baseline read, same watch active again, a comment made during the pause is not delivered; unknown, active, pending or dead-incarnation id → 404; beyond the grant caps → `limit`; approving a request made after a stop resumes the watch the same way.
+- AC-17 [US-5]: a stopped watch evicted to make room leaves Info and cannot be resumed; its grant stays stopped; a new request is pending even under auto-approve, and its approval brings a new active watch.
 - AC-14 [US-1, US-2 page]: the dialog shows session, repository#number and host; refuse/approve post the decision; later defers 60 s; 404 → answered elsewhere.
 - AC-15 [US-1, C-52]: MCP `register` pending result is structured and tells the agent to retry later and not ask in chat; the real-MCP lifecycle test runs without `MESH_FORGE_WATCH_CONFIG`.
 
@@ -183,19 +190,19 @@ As the owner, I want to stop a watch from the session's Info disclosure, so that
 - EC-4 [US-1]: restart with pending rows → rows survive; same id on next register; dialog shows them again.
 - EC-6 [US-1]: listing provider failure → last value kept, as mail; a stale decision answers 404.
 - EC-9 [US-1]: same PR from two sessions → two independent requests.
-- EC-10 [US-1]: closed or merged request → still polled until revoked or the session ends.
+- EC-10 [US-1]: closed or merged request → still polled until stopped or the session ends.
 - EC-12 [US-2]: "later" or dialog closed → asked again after 60 s.
 - EC-21 [US-4]: empty, multi-line or oversized token → fail closed.
 - EC-32 [US-4]: older binary on a v3 store → storage error, as for any unknown version.
 
 ## Runnable Checks
 
-- CHECK-1 [AC-1, AC-2, AC-3, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11] (authentic-success-path, fail-closed-path): `cd ocaml && dune build @web/test/runtest` → exit 0 (forge watch route tests extended).
-- CHECK-2 [AC-12]: `cd ocaml && dune build @forge_watch/runtest` → exit 0 (store migration v2→v3 and grants tests).
+- CHECK-1 [AC-1, AC-2, AC-3, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-16] (authentic-success-path, fail-closed-path): `cd ocaml && dune build @web/test/runtest` → exit 0 (forge watch route tests extended).
+- CHECK-2 [AC-12, AC-16, AC-17]: `cd ocaml && dune build @forge_watch/runtest` → exit 0 (store migration v2→v3, grants, stop, resume and eviction tests).
 - CHECK-3 [AC-4]: `cd ocaml && dune build @server_auth/test/runtest` → exit 0 (route inventory and auth classes).
 - CHECK-4 [AC-15]: real-MCP lifecycle tests in `ocaml/web/test/forge_watch_route_test.ml` (part of CHECK-1) → exit 0 with no `MESH_FORGE_WATCH_CONFIG` in their environment.
 - CHECK-5 [AC-14]: `scripts/test-local.sh test-node tests/forge-watch-request-prompt.test.ts` and the browser test for the dialog → exit 0.
-- CHECK-6 [AC-13]: `scripts/test-local.sh test-node tests/session-info-browser.test.ts` → exit 0 (revoke control).
+- CHECK-6 [AC-13]: `scripts/test-local.sh test-node tests/session-info-browser.test.ts` → exit 0 (stop and resume controls).
 - CHECK-7 [AC-1, AC-7]: `scripts/test-local.sh test-node tests/web-front-listing-forge-watch.test.ts` → exit 0 (listing fields).
 - CHECK-8 [all]: `LANG=C.UTF-8 LANGUAGE=en scripts/test-local.sh` → exit 0; `npm run check:pane-actions` → exit 0; `node --experimental-strip-types tools/changelog/changelog.ts check` → exit 0; `node --experimental-strip-types tools/leak-guard/cli.ts worktree` → exit 0.
 
@@ -231,10 +238,13 @@ As the owner, I want to stop a watch from the session's Info disclosure, so that
 {"record":"requirement","id":"FR-026","lifecycle":"draft","external_sources":[],"depends_on":[]}
 {"record":"requirement","id":"FR-027","lifecycle":"draft","external_sources":[],"depends_on":[]}
 {"record":"requirement","id":"FR-028","lifecycle":"draft","external_sources":[],"depends_on":[]}
+{"record":"requirement","id":"FR-029","lifecycle":"draft","external_sources":[],"depends_on":[]}
+{"record":"requirement","id":"FR-030","lifecycle":"draft","external_sources":[],"depends_on":[]}
+{"record":"requirement","id":"FR-031","lifecycle":"draft","external_sources":[],"depends_on":[]}
 {"record":"acceptance-criterion","id":"AC-1","for":["FR-007","FR-009","FR-010","FR-011","FR-012","FR-006"]}
 {"record":"acceptance-criterion","id":"AC-2","for":["FR-008","FR-011"]}
 {"record":"acceptance-criterion","id":"AC-3","for":["FR-010","FR-013"]}
-{"record":"acceptance-criterion","id":"AC-4","for":["FR-010","FR-023"]}
+{"record":"acceptance-criterion","id":"AC-4","for":["FR-010","FR-023","FR-029"]}
 {"record":"acceptance-criterion","id":"AC-5","for":["FR-014"]}
 {"record":"acceptance-criterion","id":"AC-6","for":["FR-010","FR-015","FR-016"]}
 {"record":"acceptance-criterion","id":"AC-7","for":["FR-018","FR-019","FR-020","FR-009"]}
@@ -246,14 +256,16 @@ As the owner, I want to stop a watch from the session's Info disclosure, so that
 {"record":"acceptance-criterion","id":"AC-13","for":["FR-022","FR-023","FR-024","FR-021"]}
 {"record":"acceptance-criterion","id":"AC-14","for":["FR-017","FR-028"]}
 {"record":"acceptance-criterion","id":"AC-15","for":["FR-025","FR-027"]}
-{"record":"check","id":"CHECK-1","for":["AC-1","AC-2","AC-3","AC-5","AC-6","AC-7","AC-8","AC-9","AC-10","AC-11"]}
-{"record":"check","id":"CHECK-2","for":["AC-12"]}
+{"record":"acceptance-criterion","id":"AC-16","for":["FR-029","FR-030"]}
+{"record":"acceptance-criterion","id":"AC-17","for":["FR-031","FR-013"]}
+{"record":"check","id":"CHECK-1","for":["AC-1","AC-2","AC-3","AC-5","AC-6","AC-7","AC-8","AC-9","AC-10","AC-11","AC-16"]}
+{"record":"check","id":"CHECK-2","for":["AC-12","AC-16","AC-17"]}
 {"record":"check","id":"CHECK-3","for":["AC-4"]}
 {"record":"check","id":"CHECK-4","for":["AC-15"]}
 {"record":"check","id":"CHECK-5","for":["AC-14"]}
 {"record":"check","id":"CHECK-6","for":["AC-13"]}
 {"record":"check","id":"CHECK-7","for":["AC-1","AC-7"]}
-{"record":"check","id":"CHECK-8","for":["AC-1","AC-2","AC-3","AC-4","AC-5","AC-6","AC-7","AC-8","AC-9","AC-10","AC-11","AC-12","AC-13","AC-14","AC-15"]}
+{"record":"check","id":"CHECK-8","for":["AC-1","AC-2","AC-3","AC-4","AC-5","AC-6","AC-7","AC-8","AC-9","AC-10","AC-11","AC-12","AC-13","AC-14","AC-15","AC-16","AC-17"]}
 ```
 
 ## Entities
@@ -261,5 +273,5 @@ As the owner, I want to stop a watch from the session's Info disclosure, so that
 - `Binding`: the canonical `https://<host>/<path>` string of one GitHub pull request or GitLab merge request.
 - `Incarnation`: a session identified by `{id, created, agent}`; a new creation stamp is a new incarnation.
 - `Watch request`: a pending ask by one incarnation to watch one binding, with a random id.
-- `Grant`: the decided state of (incarnation, binding): `granted` (manual or automatic), `refused` or `revoked`.
+- `Grant`: the decided state of (incarnation, binding): `granted` (manual or automatic), `refused` or `revoked` (a watch the owner stopped, which can be resumed).
 - `Host credential`: the private file `<MESH_CONF_DIR>/forge-watch/tokens/<host>`.

@@ -142,11 +142,13 @@ test('native Session Info renders synthetic links, follows the pane and refreshe
   });
 
 // A forge watch row carries the grant it revokes (`revoke`) and, when the server approved it on its
-// own, `automatic: true` (docs/sessions-api.md, Session Info rows). The page shows the note and a
-// "Stop watching" button that asks first, posts `{}` to the grant's revoke route, then reloads Info;
-// a failure leaves an error line under the row. The rows and the route are the browser's own here
-// (page.route), so the page is checked against the wire contract alone.
-test('a forge watch row offers a confirmed "Stop watching" and marks automatic approval',
+// own, `automatic: true` (docs/sessions-api.md, Session Info rows); a stopped row carries the grant
+// it resumes (`resume`) instead. The page shows the note and a "Stop watching" button that asks
+// first, posts `{}` to the grant's revoke route, then reloads Info; a stopped row is marked stopped
+// with a "Resume watching" button that posts `{}` to the resume route. A failure leaves an error
+// line under the row. The rows and the routes are the browser's own here (page.route), so the page
+// is checked against the wire contract alone.
+test('a forge watch row offers a confirmed "Stop watching", then "Resume watching"',
   {skip, timeout: 60_000}, async () => {
     assert.ok(CHROMIUM, 'Chromium is required');
     const {sessionInfoFixture} = await import('./session-info-lib.ts');
@@ -155,10 +157,13 @@ test('a forge watch row offers a confirmed "Stop watching" and marks automatic a
     const grant = 'c'.repeat(32);
     const watch = {label: 'Watch example/project#42', url: 'https://github.com/example/project/pull/42',
       revoke: grant, automatic: true};
-    const plain = {label: 'Guide', url: docs + '/guide', revoke: '../not a grant', automatic: 'yes'};
+    const plain = {label: 'Guide', url: docs + '/guide', revoke: '../not a grant', automatic: 'yes',
+      resume: 'not a grant either'};
+    const stopped = {label: watch.label, url: watch.url, resume: grant};
     let rows: object[] = [watch, plain];
     let answer = 500;
     const revokes: {url: string; body: string | null; method: string; type: string | undefined}[] = [];
+    const resumes: typeof revokes = [];
     let browser;
     try {
       browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
@@ -171,7 +176,15 @@ test('a forge watch row offers a confirmed "Stop watching" and marks automatic a
         const request = route.request();
         revokes.push({url: new URL(request.url()).pathname, body: request.postData(), method: request.method(),
           type: request.headers()['content-type']});
-        if (answer === 200) rows = [plain];
+        if (answer === 200) rows = [stopped, plain];
+        await route.fulfill({status: answer, contentType: 'application/json',
+          body: answer === 200 ? '{"ok":true}' : '{"error":"storage"}'});
+      });
+      await context.route('**/api/forge-watch/grants/*/resume', async route => {
+        const request = route.request();
+        resumes.push({url: new URL(request.url()).pathname, body: request.postData(), method: request.method(),
+          type: request.headers()['content-type']});
+        if (answer === 200) rows = [{...watch, automatic: false}, plain];
         await route.fulfill({status: answer, contentType: 'application/json',
           body: answer === 200 ? '{"ok":true}' : '{"error":"storage"}'});
       });
@@ -197,7 +210,7 @@ test('a forge watch row offers a confirmed "Stop watching" and marks automatic a
 
       // Dismissed: nothing is posted.
       await stop.click();
-      assert.deepEqual(dialogs, [`Stop watching ${watch.label}? The agent will no longer receive its comments and status events, and cannot watch it again in this session.`]);
+      assert.deepEqual(dialogs, [`Stop watching ${watch.label}? The agent will no longer receive its comments and status events until you resume watching it.`]);
       await page.waitForTimeout(300);
       assert.deepEqual(revokes, []);
 
@@ -210,13 +223,37 @@ test('a forge watch row offers a confirmed "Stop watching" and marks automatic a
         type: 'application/json'}]);
       assert.equal(await stop.isEnabled(), true);
 
-      // Confirmed and accepted: Info reloads and the row is gone.
+      // Confirmed and accepted: Info reloads and the row stays, marked stopped, with "Resume watching".
       answer = 200;
       await stop.click();
-      await row.waitFor({state: 'detached'});
+      const resume = row.getByRole('button', {name: `Resume watching ${watch.label}`, exact: true});
+      await resume.waitFor();
       assert.equal(revokes.length, 2);
-      assert.equal(await links.getByRole('link', {name: 'Guide', exact: true}).count(), 1);
+      assert.equal(await resume.innerText(), 'Resume watching');
+      assert.equal(await row.getByRole('button', {name: /^Stop watching/}).count(), 0);
+      assert.match(await row.innerText(), /stopped/);
+      assert.doesNotMatch(await row.innerText(), /approved automatically/);
+      assert.equal(await other.getByRole('button').count(), 0);
       assert.equal(dialogs.length, 3);
+
+      // Resume asks nothing; refused by the server: an error line, the row stays stopped.
+      answer = 500;
+      await resume.click();
+      await row.getByRole('alert').waitFor();
+      assert.equal(await row.getByRole('alert').innerText(), 'Watching could not be resumed; try again.');
+      assert.deepEqual(resumes, [{url: `/api/forge-watch/grants/${grant}/resume`, body: '{}', method: 'POST',
+        type: 'application/json'}]);
+      assert.equal(await resume.isEnabled(), true);
+      assert.equal(dialogs.length, 3);
+
+      // Accepted: Info reloads and the row is active again, with "Stop watching".
+      answer = 200;
+      await resume.click();
+      await row.getByRole('button', {name: `Stop watching ${watch.label}`, exact: true}).waitFor();
+      assert.equal(resumes.length, 2);
+      assert.equal(await row.getByRole('button', {name: /^Resume watching/}).count(), 0);
+      assert.doesNotMatch(await row.innerText(), /stopped/);
+      assert.equal(await links.getByRole('link', {name: 'Guide', exact: true}).count(), 1);
     } finally {
       try { await browser?.close(); } finally { await fixture.close(); }
     }

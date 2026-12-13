@@ -6,6 +6,7 @@ type row = {
   url : string;
   tooltip : string option;
   revoke : string option;
+  resume : string option;
   automatic : bool;
 }
 type 'session prepared = ('session -> row list) list
@@ -56,10 +57,13 @@ let validate row =
   if display_text ~limit:1024 row.label && safe_url row.url then
     let tooltip = Option.bind row.tooltip (fun text ->
         if display_text ~limit:1024 text then Some text else None) in
-    let revoke =
-      Option.bind row.revoke (fun id ->
+    let grant_id value =
+      Option.bind value (fun id ->
           Option.map Mesh_mail_ids.Hex32.to_string (Mesh_mail_ids.Hex32.of_string id)) in
-    Some { row with tooltip; revoke }
+    let revoke = grant_id row.revoke in
+    (* a row is either active (stop) or stopped (resume), never both *)
+    let resume = if revoke = None then grant_id row.resume else None in
+    Some { row with tooltip; revoke; resume }
   else None
 
 let guarded run input =

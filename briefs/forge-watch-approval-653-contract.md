@@ -22,21 +22,26 @@ Binding for the backend, front-end and docs work. Spec: `specs/forge-watch-appro
   `{"decision":"no"}` → `200 {"ok":true}`; `404 {"error":"not_found"}` when the id is unknown,
   not pending, or its incarnation is not live; `400 {"error":"invalid_fields"}` otherwise.
 - `POST /api/forge-watch/grants/{id}/revoke`, body exactly `{}` → `200 {"ok":true}`; `404` when
-  unknown or not granted; `400` otherwise.
-- Both answers are `Cache-Control: no-store`.
+  unknown or not granted; `400` otherwise. The watch is stopped, not ended: it can be resumed.
+- `POST /api/forge-watch/grants/{id}/resume`, body exactly `{}` → `200 {"ok":true}`; `404` when
+  unknown, not stopped, its stopped watch is no longer kept, or its incarnation is not live; `409
+  {"error":"limit"}` at the grant caps; `400` otherwise. A fresh baseline follows in the background.
+- Every answer is `Cache-Control: no-store`.
 
 ## Session Info rows (`GET /api/session-info`)
 
 Row JSON: `{"label", "url", "tooltip"?}` plus, for forge watch rows only, `"revoke": "<grant id>"`
-and `"automatic": true` (key present only when true). Other connectors never set them.
+and `"automatic": true` (key present only when true), or `"resume": "<grant id>"` for a stopped
+watch. Other connectors never set them.
 
 ## Agent route (`POST /api/forge-watch/@self`, unchanged path)
 
 - `{"op":"status"}` → `200 {"available": true}` whenever the feature is on.
 - `{"op":"register","request":"<url>"}` →
   - `200 {"ok":true,"watch_id":"…"}` granted (manual or automatic);
-  - `202 {"pending":{"id":"<request id>"}}` waiting for the owner;
-  - `403 {"error":"refused"}` refused (reported once) or revoked;
+  - `202 {"pending":{"id":"<request id>"}}` waiting for the owner (also for a stopped watch, even
+    with auto-approve);
+  - `403 {"error":"refused"}` refused (reported once);
   - `409 {"error":"forge_unconfigured"}` no `tokens/<host>` file;
   - `400 {"error":"invalid_request"}` no canonical form;
   - `409 {"error":"limit"}` pending caps (8 per incarnation, 64 total) or store limit;
