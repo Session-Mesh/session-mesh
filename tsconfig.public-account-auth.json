@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
+    "lib": ["DOM", "DOM.Iterable", "ES2022"], "noEmit": true, "strict": true,
+    "exactOptionalPropertyTypes": true, "noUncheckedIndexedAccess": true,
+    "isolatedModules": true, "verbatimModuleSyntax": true, "forceConsistentCasingInFileNames": true,
+    "types": ["node"], "allowImportingTsExtensions": true, "skipLibCheck": true
+  },
+  "files": ["static/public-account-auth.ts", "tests/public-account-auth.test.ts"]
+}
