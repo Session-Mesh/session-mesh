@@ -30,6 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {GOLDEN_DIR} from './helpers/golden.ts';
+import {listingParityAlternative} from './helpers/listing-parity-variants.ts';
 import {removeScratch, REPO, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
 
@@ -558,28 +559,10 @@ async function scenario(isolated: boolean): Promise<void> {
     const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, Record<string, unknown>>;
     const recorded = golden[section]!;
     assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
-    // The first listing after the host restart reads the two lost sessions either as recovered from the restart or
-    // as stopped, whichever of the round that records them lost and the management ledger runs first: on a machine
-    // with many terminals (where the in-place answers were recorded) the ledger came second, in a PID namespace or on
-    // a CI runner it comes first (for server.py too). In place, that answer may also hold the rows recorded in the
-    // PID namespace for these two sessions; the next listing ("..., again") recovers them in both, and is compared
-    // as recorded.
-    const alternatives = (key: string, i: number, answer: Normal): Normal[] => {
-      if (isolated || key !== 'listing after a host restart' || i !== 0) return [];
-      const rows = (value: unknown): Record<string, unknown>[] =>
-        ((value as {management?: {sessions?: Record<string, unknown>[]}})?.management?.sessions ?? []);
-      const stopped = rows((golden['in a PID namespace']![key] as Normal[])[0]!.value)
-        .filter(row => row.name === 'acct1' || row.name === 'shell1');
-      if (stopped.length !== 2) return [];
-      const value = structuredClone(answer.value);
-      const sessions = rows(value);
-      for (const row of stopped) {
-        const at = sessions.findIndex(item => item.name === row.name);
-        if (at < 0) return [];
-        sessions[at] = row;
-      }
-      return [{...answer, value}];
-    };
+    // Both committed recordings are reference-server outputs. The two lost sessions may be recorded as stopped or
+    // recovered on the first answer after restart, depending on whether the management ledger or restart round
+    // records them first. Accept the exact paired rows from the other section in that answer only; all other fields,
+    // the text skeleton, the next answer and the files remain under the same exact comparisons.
     const failures: string[] = [];
     for (const key of Object.keys(recorded)) {
       if (key.startsWith('file text ')) {
@@ -598,7 +581,10 @@ async function scenario(isolated: boolean): Promise<void> {
         for (let i = 0; i < a.length; i += 1) {
           const name = `${key}${a.length > 1 ? `#${i}` : ''}`;
           const d = compareResponses(name, a[i]!, b[i]!, isolated);
-          if (d && !alternatives(key, i, a[i]!).some(other => compareResponses(name, other, b[i]!, isolated) === undefined)) failures.push(d);
+          const otherSection = isolated ? 'in place' : 'in a PID namespace';
+          const alternate = key === 'listing after a host restart' && i === 0
+            ? listingParityAlternative(a[i]!, (golden[otherSection]![key] as Normal[])[0]!, i) : undefined;
+          if (d && (!alternate || compareResponses(name, alternate, b[i]!, isolated) !== undefined)) failures.push(d);
         }
       }
     }
