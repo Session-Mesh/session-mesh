@@ -63,7 +63,8 @@ connection.
 In product mode, the authenticated `/accept` response supplies the paired browser's SHA-256 pin.
 An optional configured `remoteFingerprint` must match it. Lab mode may continue using a static
 `remoteFingerprint` with the legacy `{ "status": "accepted" }` response. If neither source provides
-a pin, or both pins differ, the runner closes before applying the answer SDP.
+a pin, or both pins differ, the runner closes before applying the answer SDP. Without a configured
+`remoteFingerprint`, the runner trusts the coordinator to supply the intended browser pin.
 
 Create a config file with these fields:
 
@@ -105,8 +106,10 @@ The runner waits for an invitation
 addressed to that registration, accepts it once, and exchanges the bounded version 1 offer,
 answer, and ICE messages through the coordinator. It then opens the same read-only PTY observation
 channel described below. Its bearer is never accepted in command-line arguments. A supervisor must
-provide the certificate and independently approved browser fingerprint before launch; the
-coordinator's signaling messages are not a source of trust for either fingerprint.
+provide the certificate and approve the browser fingerprint before launch when independent peer
+verification is required. A configured `remoteFingerprint` checks the coordinator's `/accept` value;
+without it, the authenticated coordinator is the trust source for that browser fingerprint. The
+browser must verify the runner certificate against its separately provisioned pin.
 
 Managed `--managed` connections use a version 2 direct-channel protocol. The runner reads the
 local PTY host inventory, reduces each item to its exact `{name, created}` identity, and filters it
