@@ -25,7 +25,7 @@ export const isExactRunnerSession = (value: unknown): value is ExactRunnerSessio
   const row = value as Record<string, unknown>;
   return Object.keys(row).length === 2 && Object.hasOwn(row, 'name') && Object.hasOwn(row, 'created') &&
     typeof row.name === 'string' && utf8Bytes(row.name) > 0 && utf8Bytes(row.name) <= 128 &&
-    !/[\u0000-\u001f\u007f-\u009f]/.test(row.name) && Number.isFinite(row.created) &&
+    !/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/.test(row.name) && Number.isFinite(row.created) &&
     (row.created as number) > 0;
 };
 const parseInventory = (value: string): readonly ExactRunnerSession[] => {
@@ -49,7 +49,9 @@ const parseInventory = (value: string): readonly ExactRunnerSession[] => {
 
 /** One pinned, ordered channel whose inventory and exact session choice stay peer-to-peer. */
 export function createRunnerOutputSource(channel: RTCDataChannel, options: RunnerOutputProtocol,
-  requestScoped: ScopedRunnerRequest): ReadOnlyRemoteSource & {ready: Promise<ExactRunnerSession>} {
+  requestScoped: ScopedRunnerRequest): ReadOnlyRemoteSource & {
+    ready: Promise<ExactRunnerSession>; reportUnavailable(reason: string): void;
+  } {
   if (options.protocol !== 'legacy-exact' && options.protocol !== 'inventory-v2')
     throw new TypeError('runner_protocol_invalid');
   if (!channel.ordered ||
@@ -112,6 +114,14 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
   channel.addEventListener('error', () => finish('unavailable'));
   return {
     ready,
+    reportUnavailable(reason: string) {
+      if (closed) return;
+      closed = true; queued.length = 0; queuedBytes = 0;
+      rejectReady(new Error('runner_channel_closed'));
+      if (channel.readyState !== 'closed') channel.close();
+      events?.closed({opened, code: 1006, reason: 'unavailable'});
+      unavailable?.(reason);
+    },
     async open() {
       await ready;
       if (closed || channel.readyState !== 'open') throw new Error('runner_channel_unavailable');
@@ -139,7 +149,8 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
     },
     dispose() {
       if (disposed) return;
-      disposed = true; events = null; unavailable = null; finish('disposed');
+      finish('disposed');
+      disposed = true; events = null; unavailable = null;
       channel.removeEventListener('message', incoming);
     },
   };

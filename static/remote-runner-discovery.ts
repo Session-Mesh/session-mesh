@@ -238,7 +238,7 @@ export function mountRemoteRunnerDiscovery(
         button.textContent = session.name;
         const created = doc.createElement('small');
         created.className = 'account-runner-session-created';
-        const createdLabel = new Date(session.created * 1000).toLocaleString();
+        const createdLabel = `${new Date(session.created * 1000).toLocaleString()} (${session.created})`;
         created.textContent = localized('account.runnerSessionCreated', `Created ${createdLabel}`, {created: createdLabel});
         button.setAttribute('aria-label', localized('account.runnerSessionSelect',
           `Select session ${session.name}, created ${createdLabel}, on runner ${runner.runnerId}, registration ${runner.registrationId}`,

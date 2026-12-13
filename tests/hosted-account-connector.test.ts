@@ -99,6 +99,25 @@ test('selection fails closed when the host has no independently provisioned brow
   assert.equal(selections, 0, 'no selection is created without an independently provisioned certificate');
 });
 
+test('unsupported TURN or relay-only pairing is rejected before one-shot selection', async () => {
+  for (const rtcConfig of [
+    {iceServers: [{urls: 'turn:relay.example.test'}]},
+    {iceServers: [{urls: ['stun:stun.example.test', 'turns:relay.example.test']}]},
+    {iceTransportPolicy: 'relay' as RTCIceTransportPolicy, iceServers: []},
+  ]) {
+    const calls: string[] = [];
+    const connector = createHostedAccountConnector(async path => {
+      calls.push(String(path));
+      if (path === '/session/context') return Response.json({csrf: 'csrf-1'});
+      throw new Error('unsupported pairing reached coordinator');
+    }, async actual => ({...await pairing(actual), rtcConfig} as Awaited<ReturnType<typeof pairing>> & {rtcConfig: RTCConfiguration}),
+    () => {});
+    assert.equal(await connector.restore(), 'ready');
+    assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'unpaired');
+    assert.deepEqual(calls, ['/session/context']);
+  }
+});
+
 test('selection fails closed when no host accepts the read-only transport', async () => {
   let selections = 0;
   const connector = createHostedAccountConnector(async path => {

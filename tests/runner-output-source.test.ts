@@ -25,6 +25,46 @@ test('session creation references allow fractional finite seconds and reject non
   assert.equal(isExactRunnerSession({...session, created: Number.NaN}), false);
 });
 
+test('native tab characters remain valid exact session names', () => {
+  assert.equal(isExactRunnerSession({name: 'agent\twork', created: 1}), true);
+  assert.equal(isExactRunnerSession({name: 'agent\nwork', created: 1}), false);
+});
+
+test('disposing an attached terminal emits one synchronous disposed close event', async () => {
+  const channel = new Channel(), events: string[] = [];
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'legacy-exact', session},
+    async () => new Response());
+  const transport = createReadOnlyRemoteTransport(source);
+  await transport.open();
+  transport.openTerminal({name: session.name, created: session.created, mode: 'output-only',
+    inputAck: null, rows: 24, cols: 80}, {
+    opened() { events.push('opened'); }, frame() {},
+    closed(value) { events.push(`closed:${value.reason}`); },
+  });
+  await Promise.resolve();
+  transport.dispose();
+  transport.dispose();
+  assert.deepEqual(events, ['opened', 'closed:disposed']);
+});
+
+test('peer failure reports terminal closure and unavailability before cleanup', async () => {
+  const channel = new Channel(), events: string[] = [];
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'legacy-exact', session},
+    async () => new Response());
+  const transport = createReadOnlyRemoteTransport(source);
+  transport.onUnavailable(reason => events.push(`unavailable:${reason}`));
+  await transport.open();
+  transport.openTerminal({name: session.name, created: session.created, mode: 'output-only',
+    inputAck: null, rows: 24, cols: 80}, {
+    opened() { events.push('opened'); }, frame() {},
+    closed(value) { events.push(`closed:${value.reason}`); },
+  });
+  await Promise.resolve();
+  source.reportUnavailable('runner_peer_closed');
+  transport.dispose();
+  assert.deepEqual(events, ['opened', 'closed:unavailable', 'unavailable:runner_peer_closed']);
+});
+
 test('one ordered channel replays bounded history and live frames for the exact incarnation', async () => {
   const channel = new Channel(), received: string[] = [];
   const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',

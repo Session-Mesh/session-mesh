@@ -30,6 +30,14 @@ const validId = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
 const validRunner = ({registrationId, runnerId}: RemoteRegistration): boolean =>
   /^[\x21-\x7e]{1,128}$/.test(registrationId) && /^[\x21-\x7e]{1,128}$/.test(runnerId);
+const supportedRtcConfig = (config?: RTCConfiguration): boolean => {
+  if (!config) return true;
+  if (config.iceTransportPolicy === 'relay') return false;
+  return !(config.iceServers ?? []).some(server => {
+    const urls = typeof server.urls === 'string' ? [server.urls] : server.urls;
+    return urls.some(url => /^turns?:/i.test(url));
+  });
+};
 const aborted = () => new DOMException('Aborted', 'AbortError');
 
 /**
@@ -109,6 +117,7 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
     if (!pairing || pairing.runner.registrationId !== runner.registrationId ||
         pairing.runner.runnerId !== runner.runnerId || !pairing.browserCertificate ||
         (pairing.protocol !== 'legacy-exact' && pairing.protocol !== 'inventory-v2') ||
+        !supportedRtcConfig(pairing.rtcConfig) ||
         (pairing.protocol === 'legacy-exact' ? !pairing.session : !selectRunnerSession))
       return 'unpaired';
     let browserSha256: string;
