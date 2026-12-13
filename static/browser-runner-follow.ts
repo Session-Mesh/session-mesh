@@ -5,7 +5,7 @@ import {answerPinnedRunnerOffer} from './runner-offer-answer.ts';
 import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
 import type {ExactRunnerSession, RunnerOutputProtocol, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
-import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from
+import {descriptionToSdp, localCandidateToSignal, parseSignalMessage, sdpToDescription, signalToCandidate} from
   './runner-signaling-v1.ts';
 import type {SignalMessage} from './runner-signaling-v1.ts';
 import type {MeshTransport} from './transport-contract.ts';
@@ -51,18 +51,6 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   function done() { signal.removeEventListener('abort', aborted); resolve(); }
   signal.addEventListener('abort', aborted, {once: true});
 });
-/** v1 only carries UDP host/srflx candidates. Unsupported valid candidates are omitted. */
-export const localCandidateToSignal = (candidate: RTCIceCandidateInit): SignalMessage | null => {
-  const line = candidate.candidate ?? '';
-  if (!line) return null;
-  const parts = line.replace(/^a=/, '').split(' ');
-  const grammar = /^candidate:[0-9]{1,10} 1 (udp|tcp) [0-9]{1,10} \S+ [0-9]{1,5} typ (host|srflx|prflx|relay)(?: (?:raddr|rport|generation|ufrag|network-cost|tcptype) \S+)*$/i;
-  if (parts.length >= 8 && grammar.test(line.replace(/^a=/, ''))) {
-    const type = parts[7]?.toLowerCase();
-    if (parts[2]?.toLowerCase() === 'tcp' || type === 'relay' || type === 'prflx') return null;
-  }
-  return candidateToSignal(candidate);
-};
 export const browserCertificateSha256 = (certificate: RTCCertificate): string => {
   const pins = certificate.getFingerprints().filter(row => row.algorithm?.toLowerCase() === 'sha-256');
   const pin = pins.length === 1 ? pins[0]?.value : null;

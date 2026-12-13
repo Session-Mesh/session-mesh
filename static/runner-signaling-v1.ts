@@ -195,28 +195,70 @@ export function sdpToDescription(role: Role, sdp: string): SignalMessage {
   return parseSignalMessage({version: 1, kind: 'description', role, elements});
 }
 
-export function candidateToSignal(value: RTCIceCandidateInit): SignalMessage {
-  const line = (value.candidate ?? fail()).replace(/^a=/, '');
-  const parts = line.split(' ');
+type ParsedCandidateLine = Readonly<{
+  foundation: string; transport: string; priority: number; address: string; port: number; type: string;
+  relatedAddress?: string; relatedPort?: number; generation?: number; ufrag?: string;
+  networkCost?: number; tcpType?: string;
+}>;
+
+function parseCandidateLine(value: RTCIceCandidateInit): ParsedCandidateLine {
+  const parts = (value.candidate ?? fail()).replace(/^a=/, '').split(' ');
   if (parts.length < 8 || !/^candidate:[0-9]{1,10}$/.test(parts[0] ?? '') || parts[1] !== '1' ||
-      !['udp', 'UDP'].includes(parts[2] ?? '') || parts[6] !== 'typ') fail();
-  const candidate: Record<string, unknown> = {
-    foundation: parts[0]!.slice(10), transport: parts[2], priority: Number(parts[3]),
-    address: parts[4], port: Number(parts[5]),
-  };
-  if (parts[7] === 'srflx') candidate.kind = 'srflx';
-  else if (parts[7] !== 'host') fail();
+      !['udp', 'UDP', 'tcp', 'TCP'].includes(parts[2] ?? '') || parts[6] !== 'typ' ||
+      !['host', 'srflx', 'prflx', 'relay'].includes(parts[7] ?? '')) fail();
+  const foundation = parts[0]!.slice(10), transport = parts[2]!, type = parts[7]!;
+  const priority = Number(parts[3]), address = parts[4]!, port = Number(parts[5]);
+  if (!Number.isInteger(priority) || priority < 1 || priority > 4_294_967_295 || !canonicalIp(address) ||
+      !Number.isInteger(port) || port < 1 || port > 65535) fail();
+  const attributes: Record<string, string> = {};
   for (let i = 8; i < parts.length; i += 2) {
     const key = parts[i], data = parts[i + 1];
-    if (!data || !['raddr', 'rport', 'generation', 'ufrag', 'network-cost'].includes(key ?? '') ||
-        Object.hasOwn(candidate, key!)) fail();
-    if (key === 'raddr') candidate.related_address = data;
-    else if (key === 'rport') candidate.related_port = Number(data);
-    else if (key === 'network-cost') candidate.network_cost = Number(data);
-    else if (key === 'generation') candidate.generation = Number(data);
-    else candidate.ufrag = data;
+    if (!data || !['raddr', 'rport', 'generation', 'ufrag', 'network-cost', 'tcptype'].includes(key ?? '') ||
+        Object.hasOwn(attributes, key!)) fail();
+    attributes[key!] = data!;
   }
+  const relatedAddress = attributes.raddr, relatedPort = attributes.rport === undefined ? undefined : Number(attributes.rport);
+  const generation = attributes.generation === undefined ? undefined : Number(attributes.generation);
+  const networkCost = attributes['network-cost'] === undefined ? undefined : Number(attributes['network-cost']);
+  const tcpType = attributes.tcptype;
+  if ((relatedAddress !== undefined && !canonicalIp(relatedAddress, true)) ||
+      (relatedPort !== undefined && (!Number.isInteger(relatedPort) || relatedPort < 0 || relatedPort > 65535)) ||
+      (generation !== undefined && generation !== 0) ||
+      (attributes.ufrag !== undefined && !fragment(attributes.ufrag)) ||
+      (networkCost !== undefined && (!Number.isInteger(networkCost) || networkCost < 0 || networkCost > 999)) ||
+      (tcpType !== undefined && !['active', 'passive', 'so'].includes(tcpType)) ||
+      (transport.toLowerCase() === 'tcp' && tcpType === undefined)) fail();
+  return {foundation, transport, priority, address, port, type,
+    ...(relatedAddress === undefined ? {} : {relatedAddress}), ...(relatedPort === undefined ? {} : {relatedPort}),
+    ...(generation === undefined ? {} : {generation}), ...(attributes.ufrag === undefined ? {} : {ufrag: attributes.ufrag}),
+    ...(networkCost === undefined ? {} : {networkCost}), ...(tcpType === undefined ? {} : {tcpType})};
+}
+
+function candidateLineToSignal(parsed: ParsedCandidateLine): SignalMessage {
+  if (!['udp', 'UDP'].includes(parsed.transport) || !['host', 'srflx'].includes(parsed.type) ||
+      parsed.tcpType !== undefined) fail();
+  const candidate: Record<string, unknown> = {foundation: parsed.foundation, transport: parsed.transport,
+    priority: parsed.priority, address: parsed.address, port: parsed.port};
+  if (parsed.type === 'srflx') candidate.kind = 'srflx';
+  if (parsed.relatedAddress !== undefined) candidate.related_address = parsed.relatedAddress;
+  if (parsed.relatedPort !== undefined) candidate.related_port = parsed.relatedPort;
+  if (parsed.generation !== undefined) candidate.generation = parsed.generation;
+  if (parsed.ufrag !== undefined) candidate.ufrag = parsed.ufrag;
+  if (parsed.networkCost !== undefined) candidate.network_cost = parsed.networkCost;
   return parseSignalMessage({version: 1, kind: 'candidate', candidate});
+}
+
+export function candidateToSignal(value: RTCIceCandidateInit): SignalMessage {
+  return candidateLineToSignal(parseCandidateLine(value));
+}
+
+/** Validate a complete browser candidate, then omit valid candidates outside the v1 UDP profile. */
+export function localCandidateToSignal(value: RTCIceCandidateInit): SignalMessage | null {
+  const line = value.candidate ?? '';
+  if (!line) return null;
+  const parsed = parseCandidateLine(value);
+  if (!['udp', 'UDP'].includes(parsed.transport) || !['host', 'srflx'].includes(parsed.type)) return null;
+  return candidateLineToSignal(parsed);
 }
 
 export function signalToCandidate(value: unknown): RTCIceCandidateInit {
