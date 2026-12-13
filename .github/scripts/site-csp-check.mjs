@@ -15,7 +15,7 @@
 //     charset meta, policy meta). The policy is therefore the first thing a browser parses, and
 //     governs everything after the prefix, which may be anything. The prefix itself must be plain
 //     ASCII with no control character other than tab, CR and LF.
-//   - The app preview is a separate, revision-labelled artifact: its entry starts with the exact app
+//   - The app is a separate, revision-labelled artifact: its entries start with the exact app
 //     CSP derived from the reviewed static index, and its manifest checks the staged files against
 //     declared SHA-256 hashes. Unlisted app files and paths outside its narrow scope are refused.
 //   - An SVG, XML or XHTML file can be opened by a browser as a document with no policy, and its
@@ -127,7 +127,7 @@ function appManifestProblem(target, listing) {
     const hash = crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex');
     if (hash !== entry.sha256) return `manifest hash does not match: ${entry.path}`;
   }
-  if (!declared.has('app/preview/index.html')) return 'manifest does not include app/preview/index.html';
+  for (const page of APP_PAGES) if (!declared.has(page)) return `manifest does not include ${page}`;
   for (const [full, info] of listing) {
     const relative = path.relative(target, full).split(path.sep).join('/');
     if (info.isFile() && ((relative.startsWith('app/') && relative !== 'app/preview/manifest.json') || relative.startsWith('static/')) && !declared.has(relative)) {

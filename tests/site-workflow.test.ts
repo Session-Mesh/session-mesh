@@ -174,8 +174,10 @@ describe('static app artifact', () => {
     schema_version: number; source_commit: string; files: {path: string; sha256: string}[];
   } : null;
 
-  test('is published under an unlinked preview path with source revision and hashes', () => {
+  test('publishes the app entry, callback document and preview with source revision and hashes', () => {
     assert.equal(appStageResult.status, 0, appStageResult.stderr);
+    const stageSource = fs.readFileSync(STAGE_SCRIPT, 'utf8');
+    assert.match(stageSource, /grep -Fq 'href="app\/index\.html"' "\$target\/index\.html"/);
     assert.ok(manifest, 'app artifact manifest missing');
     assert.equal(manifest.schema_version, 1);
     assert.match(manifest.source_commit, /^[0-9a-f]{40,64}$/);
@@ -185,6 +187,8 @@ describe('static app artifact', () => {
     assert.ok(!manifest.files.some((file) => /readonly-runner|static\/vendor\/monaco|static\/board\.html|\.ttf$/.test(file.path)));
     assert.ok(manifest.files.some((file) => file.path === 'assets/favicon.svg'));
     assert.ok(manifest.files.some((file) => file.path === 'static/preview-paths.js'));
+    assert.ok(manifest.files.some((file) => file.path === 'app/index.html'));
+    assert.ok(manifest.files.some((file) => file.path === 'app/callback.html'));
     for (const file of manifest.files) {
       assert.match(file.sha256, /^[0-9a-f]{64}$/, file.path);
       const bytes = fs.readFileSync(path.join(appStaged, file.path));
@@ -203,8 +207,16 @@ describe('static app artifact', () => {
     assert.doesNotMatch(appCode, /serviceWorker\.register\(/);
     assert.doesNotMatch(appCode, /`\/static\//);
     assert.match(appCode, /Service worker registration is disabled in this static preview/);
-    assert.match(fs.readFileSync(path.join(appStaged, 'app', 'preview', 'README.txt'), 'utf8'), /connection is not enabled/);
-    assert.doesNotMatch(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), /href=["'][^"']*app\/preview/);
+    assert.match(fs.readFileSync(path.join(appStaged, 'app', 'preview', 'README.txt'), 'utf8'), /connection are not enabled/);
+    assert.match(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), /href="app\/index\.html">Explore the app preview/);
+    for (const route of ['app/index.html', 'app/callback.html']) {
+      const hosted = fs.readFileSync(path.join(appStaged, route), 'utf8');
+      assert.ok(hosted.startsWith(appPrefix), `${route} has the reviewed app policy`);
+      assert.match(hosted, /src="\.\.\/static\/preview-paths\.js"/);
+      assert.doesNotMatch(hosted, /"\/static\//);
+    }
+    assert.equal(new URL('app/callback.html', 'https://session-mesh.com/').href,
+      'https://session-mesh.com/app/callback.html');
   });
 
   test('the staged preview entry and its directly requested assets have no static 404s', async () => {
@@ -325,6 +337,12 @@ describe('site-stage.sh Content Security Policy gate (positional whitelist)', ()
       fs.rmSync(root, {recursive: true, force: true});
     }
   }
+
+  test('refuses a linked app entry when app staging is unavailable', () => {
+    const linked = stageWith({'index.html': `${HEAD}\n<a href="app/index.html">Explore the app preview</a>`});
+    assert.notEqual(linked.status, 0);
+    assert.match(linked.stderr, /linked app entry or callback is missing/);
+  });
 
   function refused(files: Record<string, string | Buffer>, pattern: RegExp): void {
     const run = stageWith({...HOME, ...files});
@@ -500,10 +518,13 @@ describe('site-csp-check.mjs app artifact gate', () => {
         ? reviewedSource.slice(0, reviewedSource.indexOf('>', reviewedSource.indexOf('<meta http-equiv="Content-Security-Policy"')) + 1)
         : source.slice(0, charset.index + charset[0].length) + `<meta http-equiv="Content-Security-Policy" content="${APP_CSP}">`;
       fs.writeFileSync(path.join(target, 'app', 'preview', 'index.html'), `${prefix}\n<title>App review</title>`);
+      fs.writeFileSync(path.join(target, 'app', 'index.html'), `${prefix}\n<title>App entry</title>`);
+      fs.writeFileSync(path.join(target, 'app', 'callback.html'), `${prefix}\n<title>App callback</title>`);
       const manifest: Record<string, unknown> = {
         schema_version: 1,
         source_commit: 'b'.repeat(40),
-        files: ['app/preview/index.html', 'static/app.js', 'assets/favicon.svg'].map((file) => ({
+        files: ['app/preview/index.html', 'app/index.html', 'app/callback.html',
+          'static/app.js', 'assets/favicon.svg'].map((file) => ({
           path: file,
           sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(target, file))).digest('hex'),
         })),
@@ -564,6 +585,17 @@ describe('site-csp-check.mjs app artifact gate', () => {
       entry.sha256 = crypto.createHash('sha256').update(changed).digest('hex');
     });
     assert.match(cspMismatch.stderr, /app\/preview\/index\.html does not start with the head/);
+    for (const page of ['app/index.html', 'app/callback.html']) {
+      const weakenedPage = artifact(({target, manifest}) => {
+        const file = path.join(target, page);
+        const changed = fs.readFileSync(file, 'utf8').replace(APP_CSP, APP_CSP.replace("worker-src 'none'", "worker-src 'self'"));
+        fs.writeFileSync(file, changed);
+        const entry = (manifest.files as {path: string; sha256: string}[]).find((item) => item.path === page);
+        assert.ok(entry);
+        entry.sha256 = crypto.createHash('sha256').update(changed).digest('hex');
+      });
+      assert.match(weakenedPage.stderr, /does not start with the head/, page);
+    }
     for (const [pathName, expected] of [['../escape.js', /invalid path or hash/], ['static/app.js', /duplicate path/]] as const) {
       const duplicate = artifact(({manifest}) => (manifest.files as {path: string; sha256: string}[]).push({path: pathName, sha256: '0'.repeat(64)}));
       assert.match(duplicate.stderr, expected);
@@ -581,6 +613,25 @@ describe('site-csp-check.mjs app artifact gate', () => {
     assert.match(wrongSource.stderr, /manifest source commit does not match the workflow revision/);
     const badArtwork = artifact(({target}) => fs.writeFileSync(path.join(target, 'assets', 'favicon.svg'), '<svg><script>1</script></svg>'));
     assert.match(badArtwork.stderr, /favicon\.svg differs from the file of main/);
+  });
+
+  test('requires the app manifest even if only the hosted entry is staged', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'site-hosted-without-manifest-'));
+    try {
+      const referenceSite = path.join(root, 'reference', 'site');
+      const target = path.join(root, 'target');
+      fs.mkdirSync(path.join(root, 'reference', 'static'), {recursive: true});
+      fs.mkdirSync(path.join(target, 'app'), {recursive: true});
+      fs.mkdirSync(referenceSite, {recursive: true});
+      fs.writeFileSync(path.join(referenceSite, 'index.html'), REFERENCE_HOME);
+      fs.copyFileSync(path.join(ROOT, 'static', 'index.html'), path.join(root, 'reference', 'static', 'index.html'));
+      fs.writeFileSync(path.join(target, 'app', 'index.html'), 'unverified entry');
+      const run = spawnSync('node', [CSP_CHECK, path.join(referenceSite, 'index.html'), target, referenceSite], {encoding: 'utf8'});
+      assert.notEqual(run.status, 0);
+      assert.match(run.stderr, /manifest is missing or invalid JSON/);
+    } finally {
+      fs.rmSync(root, {recursive: true, force: true});
+    }
   });
 });
 

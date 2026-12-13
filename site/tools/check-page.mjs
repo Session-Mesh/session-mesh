@@ -30,6 +30,8 @@ import { execFileSync } from "node:child_process";
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = join(SITE, "..");
+// site-app-stage.ts generates this exact route after the showcase's source checks.
+const GENERATED_SITE_ROUTES = new Set(["app/index.html"]);
 const failures = [];
 const fail = (message) => failures.push(message);
 
@@ -50,7 +52,7 @@ function checkLinks(html, label) {
     fail(`${label}: link "#${target}" names no element`);
   }
   for (const [, path] of html.matchAll(/(?:href|src)="(?!https?:|#|data:|mailto:)([^"]+)"/g)) {
-    if (!existsSync(join(SITE, path))) fail(`${label}: file "${path}" does not exist`);
+    if (!GENERATED_SITE_ROUTES.has(path) && !existsSync(join(SITE, path))) fail(`${label}: file "${path}" does not exist`);
   }
 }
 

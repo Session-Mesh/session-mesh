@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-# Copy the publishable showcase and the explicitly allowlisted app preview into <directory>: site/
+# Copy the publishable showcase and the explicitly allowlisted app pages into <directory>: site/
 # except site/tools/ and site/README.md, plus the browser client stage. Used by
 # .github/workflows/site.yml and site-preview.yml; tests/site-workflow.test.ts runs it. It refuses a
 # staged showcase page that does not start with the reference policy prefix, client HTML with a policy
@@ -28,10 +28,16 @@ mkdir -p "$target"
 find "$root/site" -mindepth 1 -maxdepth 1 ! -name tools ! -name README.md -exec cp -a {} "$target"/ \;
 test -f "$target/index.html"
 
-# Publish a reviewable copy of the client and its runtime assets beside the showcase. The app
-# preview is deliberately unlinked: the static site does not provide the app's API.
+# Publish a reviewable copy of the client and its runtime assets beside the showcase. The site
+# links to an interface preview; Account and server connectivity remain disabled.
 if [ -f "$root/.github/scripts/site-app-stage.ts" ]; then
   node --experimental-strip-types "$root/.github/scripts/site-app-stage.ts" "$root" "$target" "${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}"
+fi
+if grep -Fq 'href="app/index.html"' "$target/index.html"; then
+  if [ ! -f "$target/app/index.html" ] || [ ! -f "$target/app/callback.html" ]; then
+    echo 'site-stage: linked app entry or callback is missing' >&2
+    exit 1
+  fi
 fi
 
 # Every published page starts with the head of the home page up to its policy tag (the policy is a
