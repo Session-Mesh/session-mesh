@@ -64,6 +64,7 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       });
       assert.equal(await page.locator('.account-remote-placeholder:visible').count(), 0);
       assert.match(await card.innerText(), /Connection status is not available yet/);
+      assert.equal(await card.getByLabel('Show runner').locator('option').first().textContent(), 'All runners');
       assert.equal(requests, 1);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await card.getByRole('button', {name: 'Connect runner runner-alpha'}).click();
