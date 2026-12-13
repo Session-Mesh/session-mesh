@@ -16,7 +16,7 @@ on:
       - static/**
       - .github/workflows/site.yml
       - .github/scripts/site-stage.sh
-      - .github/scripts/site-app-stage.mjs
+      - .github/scripts/site-app-stage.ts
       - .github/scripts/site-csp-check.mjs
   workflow_dispatch:
 
