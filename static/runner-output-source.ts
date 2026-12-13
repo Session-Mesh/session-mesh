@@ -5,20 +5,54 @@ import type {ReadOnlyRemoteSource} from './readonly-remote-transport.ts';
 import type {TerminalEvents, TerminalOpen, TransportRequestInit} from './transport-contract.ts';
 
 export type ExactRunnerSession = Readonly<{name: string; created: number}>;
+export type RunnerSessionChooser = (sessions: readonly ExactRunnerSession[], signal: AbortSignal) =>
+  Promise<ExactRunnerSession | null>;
 export type ScopedRunnerRequest = (input: string, init?: TransportRequestInit) => Promise<Response>;
 
 const MAX_QUEUED_BYTES = 8 * 1024 * 1024 + 64 * 1024;
 const MAX_FRAME_BYTES = 64 * 1024;
-const HISTORY_END = '{"t":"history_end"}';
+const HISTORY_END = '{"v":2,"t":"history_end"}';
+const MAX_INVENTORY_SESSIONS = 256;
+const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength;
+const validSession = (value: unknown): value is ExactRunnerSession => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return Object.keys(row).length === 2 && Object.hasOwn(row, 'name') && Object.hasOwn(row, 'created') &&
+    typeof row.name === 'string' && utf8Bytes(row.name) > 0 && utf8Bytes(row.name) <= 128 &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(row.name) && Number.isSafeInteger(row.created) &&
+    (row.created as number) > 0;
+};
+const parseInventory = (value: string): readonly ExactRunnerSession[] => {
+  if (utf8Bytes(value) > MAX_FRAME_BYTES) throw new TypeError('runner_inventory_too_large');
+  let parsed: unknown;
+  try { parsed = JSON.parse(value); } catch { throw new TypeError('runner_inventory_invalid'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('runner_inventory_invalid');
+  const envelope = parsed as Record<string, unknown>;
+  if (Object.keys(envelope).length !== 3 || envelope.v !== 2 || envelope.t !== 'inventory' ||
+      !Array.isArray(envelope.sessions) || envelope.sessions.length > MAX_INVENTORY_SESSIONS)
+    throw new TypeError('runner_inventory_invalid');
+  const sessions: ExactRunnerSession[] = [], seen = new Set<string>();
+  for (const candidate of envelope.sessions) {
+    if (!validSession(candidate)) throw new TypeError('runner_inventory_invalid');
+    const key = JSON.stringify([candidate.name, candidate.created]);
+    if (seen.has(key)) throw new TypeError('runner_inventory_duplicate');
+    seen.add(key); sessions.push({name: candidate.name, created: candidate.created});
+  }
+  return sessions;
+};
 
-/** One already authenticated, ordered output channel and one exact session incarnation. */
-export function createRunnerOutputSource(channel: RTCDataChannel, session: ExactRunnerSession,
-  requestScoped: ScopedRunnerRequest): ReadOnlyRemoteSource {
-  if (!session.name || !Number.isFinite(session.created) || session.created <= 0 || !channel.ordered ||
+/** One pinned, ordered channel whose inventory and exact session choice stay peer-to-peer. */
+export function createRunnerOutputSource(channel: RTCDataChannel, chooseSession: RunnerSessionChooser,
+  requestScoped: ScopedRunnerRequest, signal: AbortSignal): ReadOnlyRemoteSource & {ready: Promise<ExactRunnerSession>} {
+  if (!channel.ordered ||
       channel.maxRetransmits !== null || channel.maxPacketLifeTime !== null ||
       channel.label !== 'terminal-output') throw new TypeError('runner_channel_invalid');
   channel.binaryType = 'arraybuffer';
   let closed = false, disposed = false, attached = false, opened = false;
+  let inventoryReceived = false, session: ExactRunnerSession | null = null;
+  let resolveReady!: (value: ExactRunnerSession) => void, rejectReady!: (reason: unknown) => void;
+  const ready = new Promise<ExactRunnerSession>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+  void ready.catch(() => {});
   let events: TerminalEvents | null = null;
   let unavailable: ((reason: string) => void) | null = null;
   let queuedBytes = 0;
@@ -26,6 +60,7 @@ export function createRunnerOutputSource(channel: RTCDataChannel, session: Exact
   const finish = (reason: 'closed' | 'unavailable' | 'disposed') => {
     if (closed) return;
     closed = true; queued.length = 0; queuedBytes = 0;
+    rejectReady(new Error('runner_channel_closed'));
     if (channel.readyState !== 'closed') channel.close();
     if (!disposed) events?.closed({opened, code: reason === 'closed' ? 1000 : 1006, reason});
     if (!disposed && reason !== 'disposed') unavailable?.('runner_channel_closed');
@@ -33,7 +68,23 @@ export function createRunnerOutputSource(channel: RTCDataChannel, session: Exact
   const incoming = (event: MessageEvent) => {
     if (closed) return;
     const data: unknown = event.data;
-    if (!(data instanceof ArrayBuffer) && data !== HISTORY_END) { finish('unavailable'); return; }
+    if (!inventoryReceived) {
+      inventoryReceived = true;
+      if (typeof data !== 'string') { finish('unavailable'); return; }
+      let sessions: readonly ExactRunnerSession[];
+      try { sessions = parseInventory(data); } catch { finish('unavailable'); return; }
+      void chooseSession(sessions, signal).then(selected => {
+        if (closed || signal.aborted) throw signal.reason ?? new Error('runner_session_selection_cancelled');
+        if (!selected || !validSession(selected) || !sessions.some(row =>
+          row.name === selected.name && row.created === selected.created))
+          throw new TypeError('runner_session_selection_invalid');
+        channel.send(JSON.stringify({v: 2, t: 'select', name: selected.name, created: selected.created}));
+        session = {name: selected.name, created: selected.created};
+        resolveReady(session);
+      }).catch(() => finish('unavailable'));
+      return;
+    }
+    if (!session || (!(data instanceof ArrayBuffer) && data !== HISTORY_END)) { finish('unavailable'); return; }
     const size = typeof data === 'string' ? data.length : data.byteLength;
     if (size > MAX_FRAME_BYTES || (!attached && queuedBytes + size > MAX_QUEUED_BYTES)) {
       finish('unavailable'); return;
@@ -45,13 +96,17 @@ export function createRunnerOutputSource(channel: RTCDataChannel, session: Exact
   channel.addEventListener('close', () => finish('unavailable'));
   channel.addEventListener('error', () => finish('unavailable'));
   return {
-    async open() { if (closed || channel.readyState !== 'open') throw new Error('runner_channel_unavailable'); },
+    ready,
+    async open() {
+      await ready;
+      if (closed || channel.readyState !== 'open') throw new Error('runner_channel_unavailable');
+    },
     async request(input: string, init?: TransportRequestInit) {
       if (closed) throw new Error('runner_channel_unavailable');
       return requestScoped(input, init);
     },
     openTerminal(spec: TerminalOpen, terminalEvents: TerminalEvents) {
-      if (closed || attached || spec.name !== session.name || spec.created !== session.created ||
+      if (closed || attached || !session || spec.name !== session.name || spec.created !== session.created ||
           spec.mode !== 'output-only' || spec.inputAck !== null) throw new TypeError('runner_session_scope_invalid');
       attached = true; events = terminalEvents;
       queueMicrotask(() => {

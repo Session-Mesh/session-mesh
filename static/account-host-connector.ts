@@ -2,15 +2,21 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {createHostedAccountConnector} from './hosted-account-connector.ts';
+import type {ResolveHostedRunnerPairing} from './hosted-account-connector.ts';
+import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
 
 /** Entry point loaded only by an explicitly marked, account-hosted Mesh page. */
 export async function start(host: {
   MeshUI: {start: (options: unknown) => Promise<unknown>};
   dispatchReady: () => void;
+  /** Lab/admin handoff only; absent in the product until browser pairing is approved. */
+  resolveRunnerPairing?: ResolveHostedRunnerPairing;
+  onRunnerFollow?: (connection: BrowserRunnerConnection) => void;
 }) {
   if (typeof host?.MeshUI?.start !== 'function' || typeof host.dispatchReady !== 'function')
     throw new TypeError('invalid_account_host');
-  const connector = createHostedAccountConnector();
+  const connector = createHostedAccountConnector(fetch, host.resolveRunnerPairing,
+    connection => host.onRunnerFollow?.(connection));
   const listeners = new AbortController();
   let hidden = false;
   const end = () => connector.end();

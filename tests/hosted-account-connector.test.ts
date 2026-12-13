@@ -7,6 +7,11 @@ import {createHostedAccountConnector} from '../static/hosted-account-connector.t
 
 const id = 'a'.repeat(43);
 const runner = {registrationId: 'reg-1', runnerId: 'runner-1'};
+const pairing = async (actual: typeof runner) => ({runner: actual,
+  selectSession: async (sessions: readonly {name: string; created: number}[]) =>
+    sessions.find(session => session.name === 'exact' && session.created === 123) ?? null,
+  browserCertificate: {getFingerprints: () => [{algorithm: 'sha-256', value: 'AA:'.repeat(31) + 'AA'}]} as unknown as RTCCertificate,
+  requestScoped: async () => new Response()});
 
 test('hosted account uses the exact same-origin context, discovery and selection requests', async () => {
   const calls: {path: string; init: RequestInit}[] = [];
@@ -15,16 +20,17 @@ test('hosted account uses the exact same-origin context, discovery and selection
     if (path === '/session/context') return Response.json({csrf: 'csrf-1'});
     if (path === '/discovery') return Response.json([{registration_id: 'reg-1', runner_id: 'runner-1'}]);
     if (path === '/coordination/v1/select') return Response.json({id}, {status: 201});
+    if (path === '/coordination/v1/runner-pin') return Response.json({sha256: 'BB:'.repeat(31) + 'BB'});
     throw Error('unexpected path');
   };
-  const connector = createHostedAccountConnector(fetcher);
+  const connector = createHostedAccountConnector(fetcher, pairing, () => {});
   assert.equal(await connector.restore(), 'ready');
   assert.deepEqual(await (await connector.readDiscovery(new AbortController().signal)).json(),
     [{registration_id: 'reg-1', runner_id: 'runner-1'}]);
   assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'accepted');
   assert.deepEqual(connector.selection(), {id, runner});
-  assert.deepEqual(calls.map(call => call.path),
-    ['/session/context', '/discovery', '/coordination/v1/select']);
+  assert.deepEqual(calls.slice(0, 4).map(call => call.path),
+    ['/session/context', '/discovery', '/coordination/v1/runner-pin', '/coordination/v1/select']);
   for (const {init} of calls) {
     assert.equal(init.method, 'POST');
     assert.equal(init.credentials, 'same-origin');
@@ -32,17 +38,18 @@ test('hosted account uses the exact same-origin context, discovery and selection
     assert.equal(init.cache, 'no-store');
     assert.equal(init.redirect, 'error');
   }
-  assert.deepEqual(calls.map(({init}) => init.body), ['{}', '',
-    JSON.stringify({registration_id: 'reg-1', runner_id: 'runner-1'})]);
+  assert.deepEqual(calls.slice(0, 4).map(({init}) => init.body), ['{}', '',
+    JSON.stringify({runner_id: 'runner-1', registration_id: 'reg-1'}),
+    JSON.stringify({registration_id: 'reg-1', runner_id: 'runner-1', browser_sha256: 'AA:'.repeat(31) + 'AA'})]);
   assert.equal(new Headers(calls[0]?.init.headers).get('X-ID-Session-Context'), '1');
   assert.equal(new Headers(calls[0]?.init.headers).get('Content-Type'), 'application/json');
   assert.equal(new Headers(calls[1]?.init.headers).get('X-ID-CSRF'), 'csrf-1');
-  assert.equal(new Headers(calls[2]?.init.headers).get('X-ID-CSRF'), 'csrf-1');
-  assert.equal(new Headers(calls[2]?.init.headers).get('Content-Type'), 'application/json');
+  assert.equal(new Headers(calls[3]?.init.headers).get('X-ID-CSRF'), 'csrf-1');
+  assert.equal(new Headers(calls[3]?.init.headers).get('Content-Type'), 'application/json');
   connector.end();
   assert.equal(connector.selection(), null);
   assert.equal((await connector.readDiscovery(new AbortController().signal)).status, 401);
-  assert.equal(calls.length, 3, 'sign-out never probes or selects again');
+  assert.ok(calls.length <= 4, 'sign-out never probes or selects again');
 });
 
 test('denied, unavailable and malformed contexts never enable runner requests', async () => {
@@ -53,7 +60,7 @@ test('denied, unavailable and malformed contexts never enable runner requests', 
     [Response.json({csrf: ''}), 'unavailable'],
   ] as const) {
     let calls = 0;
-    const connector = createHostedAccountConnector(async () => { calls++; return response; });
+    const connector = createHostedAccountConnector(async () => { calls++; return response; }, pairing, () => {});
     assert.equal(await connector.restore(), expected);
     assert.equal((await connector.readDiscovery(new AbortController().signal)).status, 401);
     assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'refused');
@@ -68,9 +75,10 @@ test('refusal and uncertain selection are not retried or mistaken for a connecti
     let selections = 0;
     const connector = createHostedAccountConnector(async path => {
       if (path === '/session/context') return Response.json({csrf: 'csrf-1'});
+      if (path === '/coordination/v1/runner-pin') return Response.json({sha256: 'BB:'.repeat(31) + 'BB'});
       selections++;
       return response;
-    });
+    }, pairing, () => {});
     assert.equal(await connector.restore(), 'ready');
     if (response.status === 403 || response.status === 429)
       assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'refused');
@@ -78,6 +86,30 @@ test('refusal and uncertain selection are not retried or mistaken for a connecti
     assert.equal(selections, 1);
     assert.equal(connector.selection(), null);
   }
+});
+
+test('selection fails closed when the host has no independently provisioned browser pairing', async () => {
+  let selections = 0;
+  const connector = createHostedAccountConnector(async path => {
+    if (path === '/session/context') return Response.json({csrf: 'csrf-1'});
+    selections++;
+    return Response.json({id}, {status: 201});
+  });
+  assert.equal(await connector.restore(), 'ready');
+  assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'refused');
+  assert.equal(selections, 0, 'no selection is created without an independently provisioned certificate');
+});
+
+test('selection fails closed when no host accepts the read-only transport', async () => {
+  let selections = 0;
+  const connector = createHostedAccountConnector(async path => {
+    if (path === '/session/context') return Response.json({csrf: 'csrf-1'});
+    selections++;
+    return Response.json({id}, {status: 201});
+  }, pairing);
+  assert.equal(await connector.restore(), 'ready');
+  assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'refused');
+  assert.equal(selections, 0, 'selection requires a host transport consumer');
 });
 
 test('ending a session invalidates a late context or selection result', async () => {
@@ -90,14 +122,15 @@ test('ending a session invalidates a late context or selection result', async ()
   assert.equal(await restoring, 'unavailable');
   assert.equal((await lateContext.readDiscovery(new AbortController().signal)).status, 401);
 
-  let releaseSelection!: (response: Response) => void;
+  let releasePin!: (response: Response) => void;
   const lateSelection = createHostedAccountConnector(async path =>
     path === '/session/context' ? Response.json({csrf: 'csrf-1'}) :
-      new Promise<Response>(resolve => { releaseSelection = resolve; }));
+      new Promise<Response>(resolve => { releasePin = resolve; }), pairing, () => {});
   assert.equal(await lateSelection.restore(), 'ready');
   const selecting = lateSelection.selectRegistration(runner, new AbortController().signal);
+  await new Promise(resolve => setImmediate(resolve));
   lateSelection.end();
-  releaseSelection(Response.json({id}, {status: 201}));
+  releasePin(Response.json({sha256: 'BB:'.repeat(31) + 'BB'}));
   await assert.rejects(selecting, {name: 'AbortError'});
   assert.equal(lateSelection.selection(), null);
 });

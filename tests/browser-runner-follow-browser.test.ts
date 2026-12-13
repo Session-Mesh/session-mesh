@@ -38,10 +38,19 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
             if (runnerEvents.length) runnerEvents.push({sequence: runnerEvents.length, message});
             else pendingCandidates.push(message);
           };
-          channel.onopen = () => {
-            channel.send(new Uint8Array([65]).buffer);
-            channel.send('{"t":"history_end"}');
-            channel.send(new Uint8Array([66]).buffer);
+          let runnerSelection = false;
+          channel.onopen = () => channel.send(JSON.stringify({v: 2, t: 'inventory',
+            sessions: [{name: 'exact-session', created: 123}]}));
+          channel.onmessage = event => {
+            try {
+              const value = JSON.parse(String(event.data));
+              if (runnerSelection || Object.keys(value).length !== 4 || value.v !== 2 || value.t !== 'select' ||
+                  value.name !== 'exact-session' || value.created !== 123) throw new Error('runner_select_invalid');
+              runnerSelection = true;
+              channel.send(new Uint8Array([65]).buffer);
+              channel.send('{"v":2,"t":"history_end"}');
+              channel.send(new Uint8Array([66]).buffer);
+            } catch { runnerSelection = false; }
           };
           const offer = await runner.createOffer();
           await runner.setLocalDescription(offer);
@@ -55,7 +64,9 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
             let wrongPinSubmitted = false;
             try {
               await api.connectPinnedRunner({
-                selection, session, browserCertificate: browserCert, signal: new AbortController().signal,
+                selection, selectSession: async (sessions: any[]) => sessions.find(row =>
+                  row.name === session.name && row.created === session.created) ?? null,
+                browserCertificate: browserCert, signal: new AbortController().signal,
                 resolvePin: async () => Array(32).fill('00').join(':'), rtcConfig: {iceServers: []},
                 requestScoped: async () => Response.json({mesh: []}),
                 signaling: {
@@ -69,7 +80,9 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
               if (wrongPinSubmitted) throw new Error('wrong_pin_signaled');
             }
             connection = await api.connectPinnedRunner({
-              selection, session, browserCertificate: browserCert, signal: new AbortController().signal,
+              selection, selectSession: async (sessions: any[]) => sessions.find(row =>
+                row.name === session.name && row.created === session.created) ?? null,
+              browserCertificate: browserCert, signal: new AbortController().signal,
               resolvePin: async (actual: any) => actual === selection ? pin : null,
               rtcConfig: {iceServers: []},
               requestScoped: async () => Response.json({mesh: []}),
@@ -107,13 +120,15 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
             let writeRefused = false;
             try { await transport.request('/api/sessions', {method: 'POST'}); }
             catch { writeRefused = true; }
-            return {received, writeRefused, browserAnswer, browserKinds: browserEvents.map(row => row.kind),
+            return {received, writeRefused, browserAnswer, runnerSelection,
+              browserKinds: browserEvents.map(row => row.kind),
               runnerCandidates: runnerEvents.filter(row => row.message.kind === 'candidate').length};
           } finally { connection?.close(); runner.close(); }
         });
-        assert.deepEqual(result.received, ['opened', 'A', '{"t":"history_end"}', 'B']);
+        assert.deepEqual(result.received, ['opened', 'A', '{"v":2,"t":"history_end"}', 'B']);
         assert.equal(result.writeRefused, true);
         assert.equal(result.browserAnswer, true);
+        assert.equal(result.runnerSelection, true);
         assert.equal(result.browserKinds[0], 'description');
         assert.ok(result.browserKinds.includes('candidate'));
         assert.ok(result.runnerCandidates > 0);
