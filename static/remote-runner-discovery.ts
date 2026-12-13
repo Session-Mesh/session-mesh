@@ -276,8 +276,9 @@ export function mountRemoteRunnerDiscovery(
     signedIn(select?: RemoteRunnerSelection) {
       this.signedOut();
       signedIn = true; selection = select ?? null;
-      refresh.textContent = t('account.runnerRefresh');
-      filterText.textContent = t('account.runnerFilter'); host.hidden = false; void load();
+      // The panel may have mounted before the language catalog finished loading.
+      this.retranslate();
+      host.hidden = false; void load();
     },
     signedOut() {
       cancelSessionChoice?.(); cancelSessionChoice = null;
