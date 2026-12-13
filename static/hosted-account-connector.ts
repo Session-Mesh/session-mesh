@@ -22,6 +22,7 @@ export type ResolveHostedRunnerPairing = (runner: RemoteRegistration, signal: Ab
   Promise<HostedRunnerPairing | null>;
 export type HostedRunnerSessionSelection = (runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
   signal: AbortSignal) => Promise<ExactRunnerSession | null>;
+export type HostedRunnerFollowState = 'connected' | 'failed';
 
 const validCsrf = (value: unknown): value is string =>
   typeof value === 'string' && /^[\x21-\x7e]{1,1024}$/.test(value);
@@ -39,7 +40,8 @@ const aborted = () => new DOMException('Aborted', 'AbortError');
 export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
   resolvePairing?: ResolveHostedRunnerPairing,
   onFollow?: (connection: BrowserRunnerConnection) => void,
-  selectRunnerSession?: HostedRunnerSessionSelection) {
+  selectRunnerSession?: HostedRunnerSessionSelection,
+  onFollowState?: (runner: RemoteRegistration, state: HostedRunnerFollowState) => void) {
   let csrf: string | null = null;
   let lifetime = new AbortController();
   let generation = 0;
@@ -143,11 +145,12 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
       ...(pairing.rtcConfig ? {rtcConfig: pairing.rtcConfig} : {})}).then(connection => {
       if (current !== generation || linked.aborted) { connection.close(); return; }
       follow?.close(); follow = connection;
-      try { onFollow(connection); }
-      catch { connection.close(); follow = null; }
+      try { onFollow(connection); onFollowState?.(runner, 'connected'); }
+      catch { connection.close(); follow = null; onFollowState?.(runner, 'failed'); }
     }).catch(() => {
-      // The panel keeps the accepted selection visible. A future explicit
-      // selection starts a fresh attempt; uncertain sequences are never replayed.
+      // The one-shot selection is never replayed. A later selection requires
+      // another explicit user action after the panel reports this failure.
+      if (current === generation && !linked.aborted) onFollowState?.(runner, 'failed');
     });
     return 'accepted';
   };

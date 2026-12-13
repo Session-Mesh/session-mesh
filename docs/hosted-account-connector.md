@@ -32,7 +32,9 @@ memory. It then offers the Account panel two callbacks:
   `{runner_id, registration_id}`. It sends/receives signaling through
   `POST /coordination/v1/submit` and `/coordination/v1/receive`, scoped to the
   selected ID, with cookies and `X-ID-CSRF`. It opens only the output-only
-  WebRTC transport and exact session incarnation.
+  WebRTC transport and exact session incarnation. The runner fingerprint comes
+  from the coordinator, so this pilot trusts the coordinator and hosting origin
+  for peer identity and browser code.
 
 Every request uses same-origin credentials, no-store and redirect refusal.
 `end()` forgets the CSRF value, closes any follow transport and aborts in-flight
@@ -43,11 +45,13 @@ administered host must supply a certificate already provisioned to the matching
 runner; this branch does not generate or distribute that certificate. An aborted or lost
 selection response has an uncertain outcome: the connector never retries it.
 The host must not turn that outcome into a connected terminal or silently
-repeat the mutation. A refused selection also grants nothing.
+repeat the mutation. A refused selection also grants nothing. Once a selected
+follow succeeds or fails, the Account panel shows that result and offers an
+explicit new request after failure.
 
 Conformance vectors in `tests/hosted-account-connector.test.ts` and
 `tests/hosted-runner-signaling.test.ts` cover exact request shapes, denied and
 unavailable context, malformed responses, pin refusal, selection refusal,
 uncertain outcomes, sign-out and late responses. A real Chrome test covers the
-read-only follow on desktop and phone; the private host’s HTTPS bearer
-integration remains a separate validation.
+read-only follow on desktop and phone; hosted HTTPS bearer integration remains
+a separate validation.

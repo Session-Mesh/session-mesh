@@ -86,6 +86,26 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       await card.getByText('Browser follow stopped. The runner request was already sent; you can try again.').waitFor();
       assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), false,
         'failed or cancelled follow offers a retry');
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
+        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'failed'}})));
+      assert.match(await card.innerText(), /Browser follow stopped/,
+        'a cancelled attempt cannot replace the panel with a late failure');
+      await card.getByRole('button', {name: 'Connect runner runner-alpha'}).click();
+      await sessionDialog.getByRole('button', {name: /Select session beta-session, created .* on runner runner-alpha, registration registration-1/}).click();
+      await card.getByText('Connection requested. Waiting for the runner.').waitFor();
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
+        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'failed'}})));
+      await card.getByText('The connection could not be completed. You can try again.').waitFor();
+      assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), false);
+      assert.equal(await cancelFollow.isHidden(), true);
+      await card.getByRole('button', {name: 'Connect runner runner-alpha'}).click();
+      await sessionDialog.getByRole('button', {name: /Select session beta-session, created .* on runner runner-alpha, registration registration-1/}).click();
+      await card.getByText('Connection requested. Waiting for the runner.').waitFor();
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
+        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'connected'}})));
+      await card.getByText('Connected to this runner. Choose another runner to switch.').waitFor();
+      assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), false);
+      assert.equal(await cancelFollow.isHidden(), true);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.MESH_REMOTE_SCREENSHOT_DIR) {
         await card.scrollIntoViewIfNeeded();
