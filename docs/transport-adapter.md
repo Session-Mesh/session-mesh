@@ -98,7 +98,7 @@ the Linux and macOS bundles and uses their bundled Node runtime.
 
 For a managed connection, launch `mesh-readonly-runner --managed` and send one JSON object on
 standard input. It accepts `version: 1`, the HTTPS `url`, an in-memory runner `bearer`, the exact
-`runnerId` and `registrationId`, the session `name` and `created` value, `socketPath`, both
+`runnerId` and `registrationId`, `socketPath`, both
 independently provisioned `localFingerprint` and `remoteFingerprint` values, and the runner's
 `certificatePath` and `privateKeyPath`. `iceServers` and an exact `allowedSessions` scope are optional.
 The runner waits for an invitation

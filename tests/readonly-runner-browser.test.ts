@@ -46,7 +46,7 @@ test('bundle wrapper runs from an extracted package layout', () => {
 test('managed runner reads its credential from stdin without echoing it on failure', () => {
   const bearer = 'TEST_BEARER_MUST_NOT_BE_PRINTED';
   const input = JSON.stringify({version: 1, url: 'https://example.test', bearer,
-    runnerId: 'runner', registrationId: 'registration', name: 'session', created: 1,
+    runnerId: 'runner', registrationId: 'registration', allowedSessions: [{name: 'session', created: 1}],
     socketPath: '/missing/pty.sock', certificatePath: '/missing/cert.pem', privateKeyPath: '/missing/key.pem',
     localFingerprint: Array(32).fill('00').join(':'), remoteFingerprint: Array(32).fill('11').join(':')}) + '\n';
   const result = spawnSync(process.execPath, [RUNNER_BUNDLE, '--managed'], {input, encoding: 'utf8'});

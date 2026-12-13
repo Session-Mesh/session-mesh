@@ -40,7 +40,7 @@ type RunnerConfig = {
   iceServers?: RTCIceServer[];
 };
 
-type ManagedConfig = Omit<RunnerConfig, 'remoteFingerprint'> & {
+type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'> & {
   remoteFingerprint?: string;
   url: string;
   bearer: string;
@@ -285,15 +285,13 @@ async function loadConfig(configPath: string): Promise<RunnerConfig> {
 
 function managedConfig(value: unknown): ManagedConfig {
   const row = asObject(value);
-  const allowed = new Set(['version', 'url', 'bearer', 'runnerId', 'registrationId', 'name', 'created',
+  const allowed = new Set(['version', 'url', 'bearer', 'runnerId', 'registrationId',
     'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers',
     'allowedPrivateCidrs', 'allowedSessions']);
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   if (typeof row.url !== 'string' || typeof row.bearer !== 'string' || row.bearer.length < 1 ||
       row.bearer.length > 4096 || /[\r\n]/.test(row.bearer) || !id(row.runnerId) || !id(row.registrationId) ||
-      typeof row.name !== 'string' || row.name.length === 0 || Buffer.byteLength(row.name) > 128 ||
-      typeof row.created !== 'number' || !Number.isFinite(row.created) || row.created <= 0 ||
       typeof row.socketPath !== 'string' || !isAbsolute(row.socketPath) ||
       typeof row.certificatePath !== 'string' || !isAbsolute(row.certificatePath) ||
       typeof row.privateKeyPath !== 'string' || !isAbsolute(row.privateKeyPath) ||
@@ -313,7 +311,7 @@ function managedConfig(value: unknown): ManagedConfig {
   }
   return {
     version: 1, url: url.origin, bearer: row.bearer, runnerId: row.runnerId as string,
-    registrationId: row.registrationId as string, name: row.name, created: row.created,
+    registrationId: row.registrationId as string,
     socketPath: row.socketPath, localFingerprint: pin(row.localFingerprint),
     ...(row.remoteFingerprint === undefined ? {} : {remoteFingerprint: pin(row.remoteFingerprint)}),
     certificatePath: row.certificatePath,
