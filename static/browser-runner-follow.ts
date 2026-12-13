@@ -87,6 +87,8 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   let closed = false, answerSent = false, draining = false;
   let localCandidates = 0, remoteCandidates = 0;
   const outgoing: SignalMessage[] = [];
+  let resolveLocalEnd!: () => void;
+  const localEndSubmitted = new Promise<void>(resolve => { resolveLocalEnd = resolve; });
   let resolveChannel!: (channel: RTCDataChannel) => void, rejectChannel!: (error: unknown) => void;
   let readyChannel: RTCDataChannel | null = null;
   const channelReady = new Promise<RTCDataChannel>((resolve, reject) => {
@@ -98,14 +100,14 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   const close = (reason: unknown = new Error('runner_connection_closed')) => {
     if (closed) return;
     closed = true; clearTimeout(timer); lifetime.abort(); outgoing.length = 0;
-    transport?.dispose(); source?.dispose(); peer.close();
-    rejectChannel(reason);
+    try { try { transport?.dispose(); } finally { source?.dispose(); } }
+    finally { peer.close(); rejectChannel(reason); }
   };
   const fail = (error: unknown) => { if (!closed) close(error); };
   const failPeer = (error: unknown) => {
     if (closed) return;
-    source?.reportUnavailable('runner_peer_closed');
-    close(error);
+    try { source?.reportUnavailable('runner_peer_closed'); }
+    finally { close(error); }
   };
   linked.addEventListener('abort', () => fail(linked.reason), {once: true});
   peer.addEventListener('connectionstatechange', () => {
@@ -134,6 +136,7 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
         // A lost submission response is uncertain. Never re-send this sequence.
         await withAbort(signaling.submit(sent, message, linked), linked);
         sent++;
+        if (message.kind === 'end') resolveLocalEnd();
       }
     } catch (error) { fail(error); }
     finally { draining = false; if (outgoing.length && !closed) void drain(); }
@@ -141,10 +144,10 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   peer.addEventListener('icecandidate', event => {
     if (closed) return;
     try {
-      if (event.candidate && ++localCandidates > 32) throw new TypeError('runner_ice_limit');
       if (event.candidate) {
         const message = localCandidateToSignal(event.candidate.toJSON());
         if (!message) return;
+        if (++localCandidates > 32) throw new TypeError('runner_ice_limit');
         outgoing.push(message);
       } else outgoing.push({version: 1, kind: 'end'});
       if (outgoing.length > 33) throw new TypeError('runner_ice_limit');
@@ -188,6 +191,7 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
     const activeSource = source as ReturnType<typeof createRunnerOutputSource> | null;
     if (closed || channel.readyState !== 'open' || !activeSource) throw new Error('runner_channel_unavailable');
     const session = await withAbort(activeSource.ready, linked);
+    await withAbort(localEndSubmitted, linked);
     transport = createReadOnlyRemoteTransport(activeSource);
     clearTimeout(timer);
     return {transport, session, close: () => close()};

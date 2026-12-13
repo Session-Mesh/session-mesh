@@ -27,7 +27,9 @@ test('session creation references allow fractional finite seconds and reject non
 
 test('native tab characters remain valid exact session names', () => {
   assert.equal(isExactRunnerSession({name: 'agent\twork', created: 1}), true);
-  assert.equal(isExactRunnerSession({name: 'agent\nwork', created: 1}), false);
+  assert.equal(isExactRunnerSession({name: 'agent\u0085work', created: 1}), true);
+  assert.equal(isExactRunnerSession({name: 'agent\nwork', created: 1}), true);
+  assert.equal(isExactRunnerSession({name: 'agent\u0000work', created: 1}), false);
 });
 
 test('disposing an attached terminal emits one synchronous disposed close event', async () => {
@@ -72,9 +74,10 @@ test('one ordered channel replays bounded history and live frames for the exact 
   const transport = createReadOnlyRemoteTransport(source);
   transport.onUnavailable(reason => received.push(`unavailable:${reason}`));
   channel.emit(inventory);
+  await Promise.resolve();
+  channel.emit(new Uint8Array([65]).buffer);
   assert.deepEqual(await source.ready, session);
   assert.deepEqual(channel.sent, [JSON.stringify({v: 2, t: 'select', ...session})]);
-  channel.emit(new Uint8Array([65]).buffer);
   channel.emit('{"v":2,"t":"history_end"}');
   await transport.open();
   assert.equal((await transport.request('/api/sessions')).status, 200);
@@ -89,7 +92,7 @@ test('one ordered channel replays bounded history and live frames for the exact 
   assert.deepEqual(received, [], 'callbacks do not fire inside openTerminal');
   await Promise.resolve();
   channel.emit(new Uint8Array([66]).buffer);
-  assert.deepEqual(received, ['open', 'A', '{"v":2,"t":"history_end"}', 'B']);
+  assert.deepEqual(received, ['open', 'A', '{"t":"history_end"}', 'B']);
   assert.throws(() => attached.send('input'), /remote_terminal_input_refused/);
   await assert.rejects(transport.request('/api/sessions', {method: 'POST'}), /remote_write_refused/);
   channel.close();
@@ -115,11 +118,40 @@ test('unreliable channels, unknown messages and oversized pre-attachment output 
   const big = createRunnerOutputSource(channelAsRtc(overflow), {protocol: 'inventory-v2',
     chooseSession: chooseExact, signal: new AbortController().signal}, async () => new Response());
   overflow.emit(inventory);
+  await Promise.resolve();
+  overflow.emit(new ArrayBuffer(64 * 1024));
   await big.ready;
   for (let i = 0; i < 130 && overflow.readyState === 'open'; i++)
     overflow.emit(new ArrayBuffer(64 * 1024));
   assert.equal(overflow.readyState, 'closed');
   await assert.rejects(big.open());
+});
+
+test('v2 selection becomes ready only after the first accepted frame', async () => {
+  const channel = new Channel();
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
+    chooseSession: chooseExact, signal: new AbortController().signal}, async () => new Response());
+  let ready = false;
+  void source.ready.then(() => { ready = true; });
+  channel.emit(inventory);
+  await Promise.resolve();
+  assert.equal(ready, false);
+  channel.emit(new Uint8Array([1]).buffer);
+  await source.ready;
+  assert.equal(ready, true);
+  source.dispose();
+});
+
+test('terminal close callback failure still cleans up the source', async () => {
+  const channel = new Channel();
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'legacy-exact', session},
+    async () => new Response());
+  source.openTerminal({name: session.name, created: session.created, mode: 'output-only',
+    inputAck: null, rows: 24, cols: 80}, {opened() {}, frame() {}, closed() { throw new Error('terminal failure'); }});
+  await Promise.resolve();
+  assert.throws(() => source.dispose(), /terminal failure/);
+  assert.equal(channel.readyState, 'closed');
+  assert.doesNotThrow(() => source.dispose());
 });
 
 test('explicit legacy compatibility preserves one preselected exact session without inventory fallback', async () => {

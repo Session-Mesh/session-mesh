@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import type {ReadOnlyRemoteSource} from './readonly-remote-transport.ts';
+import {HISTORY_END_FRAME} from './transport-contract.ts';
 import type {TerminalEvents, TerminalOpen, TransportRequestInit} from './transport-contract.ts';
 
 export type ExactRunnerSession = Readonly<{name: string; created: number}>;
@@ -17,7 +18,6 @@ export type ScopedRunnerRequest = (input: string, init?: TransportRequestInit) =
 const MAX_QUEUED_BYTES = 8 * 1024 * 1024 + 64 * 1024;
 const MAX_FRAME_BYTES = 64 * 1024;
 const HISTORY_END_V2 = '{"v":2,"t":"history_end"}';
-const HISTORY_END_LEGACY = '{"t":"history_end"}';
 const MAX_INVENTORY_SESSIONS = 256;
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength;
 export const isExactRunnerSession = (value: unknown): value is ExactRunnerSession => {
@@ -25,7 +25,7 @@ export const isExactRunnerSession = (value: unknown): value is ExactRunnerSessio
   const row = value as Record<string, unknown>;
   return Object.keys(row).length === 2 && Object.hasOwn(row, 'name') && Object.hasOwn(row, 'created') &&
     typeof row.name === 'string' && utf8Bytes(row.name) > 0 && utf8Bytes(row.name) <= 128 &&
-    !/[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/.test(row.name) && Number.isFinite(row.created) &&
+    !row.name.includes('\u0000') && Number.isFinite(row.created) &&
     (row.created as number) > 0;
 };
 const parseInventory = (value: string): readonly ExactRunnerSession[] => {
@@ -39,7 +39,7 @@ const parseInventory = (value: string): readonly ExactRunnerSession[] => {
     throw new TypeError('runner_inventory_invalid');
   const sessions: ExactRunnerSession[] = [], seen = new Set<string>();
   for (const candidate of envelope.sessions) {
-  if (!isExactRunnerSession(candidate)) throw new TypeError('runner_inventory_invalid');
+    if (!isExactRunnerSession(candidate)) throw new TypeError('runner_inventory_invalid');
     const key = JSON.stringify([candidate.name, candidate.created]);
     if (seen.has(key)) throw new TypeError('runner_inventory_duplicate');
     seen.add(key); sessions.push({name: candidate.name, created: candidate.created});
@@ -77,8 +77,11 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
     closed = true; queued.length = 0; queuedBytes = 0;
     rejectReady(new Error('runner_channel_closed'));
     if (channel.readyState !== 'closed') channel.close();
-    if (!disposed) events?.closed({opened, code: reason === 'closed' ? 1000 : 1006, reason});
-    if (!disposed && reason !== 'disposed') unavailable?.('runner_channel_closed');
+    try { if (!disposed) events?.closed({opened, code: reason === 'closed' ? 1000 : 1006, reason}); }
+    finally {
+      channel.removeEventListener('message', incoming);
+      if (!disposed && reason !== 'disposed') unavailable?.('runner_channel_closed');
+    }
   };
   const incoming = (event: MessageEvent) => {
     if (closed) return;
@@ -95,17 +98,17 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
           throw new TypeError('runner_session_selection_invalid');
         channel.send(JSON.stringify({v: 2, t: 'select', name: selected.name, created: selected.created}));
         session = {name: selected.name, created: selected.created};
-        resolveReady(session);
       }).catch(() => finish('unavailable'));
       return;
     }
-    const historyEnd = options.protocol === 'inventory-v2' ? HISTORY_END_V2 : HISTORY_END_LEGACY;
+    const historyEnd = options.protocol === 'inventory-v2' ? HISTORY_END_V2 : HISTORY_END_FRAME;
     if (!session || (!(data instanceof ArrayBuffer) && data !== historyEnd)) { finish('unavailable'); return; }
-    const frame = data as ArrayBuffer | string;
+    const frame = data === HISTORY_END_V2 ? HISTORY_END_FRAME : data as ArrayBuffer | string;
     const size = typeof frame === 'string' ? utf8Bytes(frame) : frame.byteLength;
     if (size > MAX_FRAME_BYTES || (!attached && queuedBytes + size > MAX_QUEUED_BYTES)) {
       finish('unavailable'); return;
     }
+    if (options.protocol === 'inventory-v2') resolveReady(session);
     if (events && opened) events.frame(frame);
     else { queued.push(frame); queuedBytes += size; }
   };
@@ -119,8 +122,8 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
       closed = true; queued.length = 0; queuedBytes = 0;
       rejectReady(new Error('runner_channel_closed'));
       if (channel.readyState !== 'closed') channel.close();
-      events?.closed({opened, code: 1006, reason: 'unavailable'});
-      unavailable?.(reason);
+      try { events?.closed({opened, code: 1006, reason: 'unavailable'}); }
+      finally { channel.removeEventListener('message', incoming); unavailable?.(reason); }
     },
     async open() {
       await ready;
@@ -149,9 +152,11 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
     },
     dispose() {
       if (disposed) return;
-      finish('disposed');
-      disposed = true; events = null; unavailable = null;
-      channel.removeEventListener('message', incoming);
+      try { finish('disposed'); }
+      finally {
+        disposed = true; events = null; unavailable = null;
+        channel.removeEventListener('message', incoming);
+      }
     },
   };
 }

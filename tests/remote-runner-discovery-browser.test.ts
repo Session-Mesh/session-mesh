@@ -238,14 +238,15 @@ test('remote registration discovery keeps honest states on desktop and phone', {
           complete('accepted');
           await new Promise(resolve => setTimeout(resolve, 0));
           const cancelled = {aborted: signal.aborted, hidden: host.hidden,
-            text: host.querySelector('button[data-i18n="account.runnerRefresh"]')?.textContent};
+            text: host.querySelector('button[data-i18n="account.runnerRefresh"]')?.textContent,
+            status: host.querySelector('[role="status"]')?.textContent};
           host.remove();
           return {refused, cancelled};
         });
         assert.match(selectionStates.refused.text ?? '', /account\.runnerSelectionRefused/);
         assert.equal(selectionStates.refused.retryable, true);
         assert.deepEqual(selectionStates.cancelled,
-          {aborted: true, hidden: true, text: 'account.runnerRefresh'});
+          {aborted: true, hidden: true, text: 'account.runnerRefresh', status: ''});
       }
       await page.close();
     }

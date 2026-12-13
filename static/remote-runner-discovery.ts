@@ -92,11 +92,7 @@ export function mountRemoteRunnerDiscovery(
   let generation = 0;
   let statusKey = '';
   let cancelSessionChoice: (() => void) | null = null;
-  const localized = (key: string, fallback: string, params?: Record<string, unknown>) => {
-    const value = t(key, params);
-    return value === key ? fallback : value;
-  };
-  cancelFollow.textContent = localized('account.runnerCancelFollow', 'Stop waiting for this connection');
+  cancelFollow.textContent = t('account.runnerCancelFollow');
   cancelFollow.addEventListener('click', () => {
     const pending = selectionAbort;
     if (!pending) return;
@@ -107,10 +103,7 @@ export function mountRemoteRunnerDiscovery(
     show('account.runnerFollowCancelled');
     list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => { button.disabled = false; });
   });
-  const statusFallback: Record<string, string> = {
-    'account.runnerFollowCancelled': 'Browser follow stopped. The runner request was already sent; you can try again.',
-  };
-  const show = (key: string) => { statusKey = key; status.textContent = localized(key, statusFallback[key] ?? key); };
+  const show = (key: string) => { statusKey = key; status.textContent = t(key); };
   const filterRows = () => {
     for (const item of list.querySelectorAll<HTMLLIElement>('li[data-runner-id]'))
       item.hidden = filter.value !== '' && item.dataset.runnerId !== filter.value;
@@ -239,9 +232,8 @@ export function mountRemoteRunnerDiscovery(
         const created = doc.createElement('small');
         created.className = 'account-runner-session-created';
         const createdLabel = `${new Date(session.created * 1000).toLocaleString()} (${session.created})`;
-        created.textContent = localized('account.runnerSessionCreated', `Created ${createdLabel}`, {created: createdLabel});
-        button.setAttribute('aria-label', localized('account.runnerSessionSelect',
-          `Select session ${session.name}, created ${createdLabel}, on runner ${runner.runnerId}, registration ${runner.registrationId}`,
+        created.textContent = t('account.runnerSessionCreated', {created: createdLabel});
+        button.setAttribute('aria-label', t('account.runnerSessionSelect',
           {runner: runner.runnerId, registration: runner.registrationId, session: session.name, created: createdLabel}));
         button.append(doc.createElement('br'), created);
         button.addEventListener('click', () => finish({name: session.name, created: session.created}));
@@ -299,7 +291,7 @@ export function mountRemoteRunnerDiscovery(
     retranslate() {
       if (!signedIn) return;
       refresh.textContent = t('account.runnerRefresh');
-      cancelFollow.textContent = localized('account.runnerCancelFollow', 'Stop waiting for this connection');
+      cancelFollow.textContent = t('account.runnerCancelFollow');
       filterText.textContent = t('account.runnerFilter');
       filter.options[0]!.textContent = t('account.runnerAll');
       if (statusKey) status.textContent = t(statusKey);

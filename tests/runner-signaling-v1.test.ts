@@ -44,6 +44,13 @@ test('candidate conversion carries host and server-reflexive ICE separately', ()
 });
 
 test('unsupported local ICE candidates are skipped only after full candidate validation', () => {
+  const withNetworkId = localCandidateToSignal({candidate:
+    'candidate:1 1 udp 2113937151 192.0.2.10 54321 typ host generation 0 ufrag abcd network-id 1'});
+  assert.equal(withNetworkId?.kind, 'candidate');
+  assert.equal(JSON.stringify(withNetworkId).includes('network-id'), false);
+  for (const suffix of ['network-id 65536', 'network-id 1 network-id 2'])
+    assert.throws(() => localCandidateToSignal({candidate:
+      `candidate:1 1 udp 2113937151 192.0.2.10 54321 typ host ${suffix}`}));
   for (const candidate of [
     'candidate:1 1 udp 2122260223 192.0.2.1 5000 typ relay',
     'candidate:2 1 udp 2122260223 192.0.2.1 5000 typ relay raddr 192.0.2.2',
