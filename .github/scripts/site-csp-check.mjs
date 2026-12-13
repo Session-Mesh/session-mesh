@@ -15,9 +15,9 @@
 //     charset meta, policy meta). The policy is therefore the first thing a browser parses, and
 //     governs everything after the prefix, which may be anything. The prefix itself must be plain
 //     ASCII with no control character other than tab, CR and LF.
-//   - The app preview is a separate, source-bound artifact: its entry starts with the exact app CSP
-//     derived from the reviewed static index, and its manifest binds every app file to the workflow
-//     revision and SHA-256. Unlisted app files and paths outside its narrow scope are refused.
+//   - The app preview is a separate, revision-labelled artifact: its entry starts with the exact app
+//     CSP derived from the reviewed static index, and its manifest checks the staged files against
+//     declared SHA-256 hashes. Unlisted app files and paths outside its narrow scope are refused.
 //   - An SVG, XML or XHTML file can be opened by a browser as a document with no policy, and its
 //     content cannot be vetted reliably, so it is accepted only if it is byte-identical to the file at
 //     the same path of the reference site/. A new or changed one is refused.
@@ -127,7 +127,7 @@ function appManifestProblem(target, listing) {
   if (!declared.has('app/preview/index.html')) return 'manifest does not include app/preview/index.html';
   for (const [full, info] of listing) {
     const relative = path.relative(target, full).split(path.sep).join('/');
-    if (info.isFile() && (relative.startsWith('app/preview/') && relative !== 'app/preview/manifest.json' || relative.startsWith('static/')) && !declared.has(relative)) {
+    if (info.isFile() && ((relative.startsWith('app/') && relative !== 'app/preview/manifest.json') || relative.startsWith('static/')) && !declared.has(relative)) {
       return `manifest omits app artifact file: ${relative}`;
     }
   }
