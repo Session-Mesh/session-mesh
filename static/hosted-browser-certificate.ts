@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {browserCertificateSha256} from './browser-runner-follow.ts';
+import type {RemoteRegistration} from './remote-runner-discovery.ts';
 
 const DATABASE = 'session-mesh-hosted-account';
 const STORE = 'browser-certificates';
@@ -19,6 +20,30 @@ export type HostedBrowserCertificateStoreOptions = Readonly<{
 
 export type HostedBrowserCertificateStore = Readonly<{
   loadOrCreate(): Promise<RTCCertificate>;
+  loadExisting(): Promise<RTCCertificate>;
+}>;
+
+export type HostedRunnerCertificateStoreOptions = Readonly<{
+  /** Stable opaque account subject supplied by the authenticated embedding host. */
+  accountNamespace: string;
+  runner: RemoteRegistration;
+  /** Explicit opt-in; omitted means certificate access is disabled. */
+  enabled?: boolean;
+  indexedDB?: IDBFactory;
+  now?: () => number;
+  generateCertificate?: () => Promise<RTCCertificate>;
+}>;
+
+export type HostedRunnerCertificate = Readonly<{
+  browserCertificate: RTCCertificate;
+  browserSha256: string;
+}>;
+
+export type HostedRunnerCertificateStore = Readonly<{
+  /** Explicitly create or reuse this account/runner's certificate; returns only its pin. */
+  prepare(): Promise<Readonly<{browserSha256: string}> | null>;
+  /** Load an existing certificate and its pin without generating or authorizing anything. */
+  load(): Promise<HostedRunnerCertificate | null>;
 }>;
 
 const unavailable = () => new Error('hosted_browser_certificate_unavailable');
@@ -131,5 +156,75 @@ export function createHostedBrowserCertificateStore(
     } finally { database.close(); }
   }
 
-  return Object.freeze({loadOrCreate});
+  async function loadExisting(): Promise<RTCCertificate> {
+    if (!factory || typeof factory.open !== 'function') throw unavailable();
+    let database: IDBDatabase;
+    try { database = await open(factory, name); }
+    catch { throw unavailable(); }
+    try {
+      let existing: unknown;
+      try { existing = await read(database); }
+      catch { throw unavailable(); }
+      const reusable = certificate(existing, now());
+      if (!reusable) throw unavailable();
+      return reusable;
+    } finally { database.close(); }
+  }
+
+  return Object.freeze({loadOrCreate, loadExisting});
+}
+
+const RUNNER_ID = /^[\x21-\x7e]{1,128}$/;
+const validRunner = (runner: RemoteRegistration) => RUNNER_ID.test(runner.registrationId) &&
+  RUNNER_ID.test(runner.runnerId);
+const validAccountNamespace = (value: string) => value.length > 0 && value.length <= 256 &&
+  !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+
+async function runnerDatabaseName(accountNamespace: string, runner: RemoteRegistration): Promise<string> {
+  if (!globalThis.crypto?.subtle) throw unavailable();
+  const material = new TextEncoder().encode(JSON.stringify([
+    'session-mesh-hosted-runner-certificate-v1', accountNamespace,
+    runner.registrationId, runner.runnerId,
+  ]));
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', material));
+  const hex = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return `session-mesh-runner-${hex}`;
+}
+
+/**
+ * Prepare or load one origin-bound certificate in a database scoped by the
+ * opaque account namespace and exact runner identity. This API never approves
+ * a runner or constructs a follow pairing.
+ */
+export function createHostedRunnerCertificateStore(
+  options: HostedRunnerCertificateStoreOptions,
+): HostedRunnerCertificateStore {
+  if (!validAccountNamespace(options.accountNamespace) || !validRunner(options.runner)) throw unavailable();
+  const now = options.now ?? Date.now;
+  const certificateStore = async () => createHostedBrowserCertificateStore({
+    databaseName: await runnerDatabaseName(options.accountNamespace, options.runner),
+    ...(options.indexedDB ? {indexedDB: options.indexedDB} : {}),
+    ...(options.generateCertificate ? {generateCertificate: options.generateCertificate} : {}),
+    now,
+  });
+
+  async function prepare() {
+    if (options.enabled !== true) return null;
+    try {
+      const store = await certificateStore();
+      const certificate = await store.loadOrCreate();
+      return {browserSha256: browserCertificateSha256(certificate)};
+    } catch { return null; }
+  }
+
+  async function load() {
+    if (options.enabled !== true) return null;
+    try {
+      const store = await certificateStore();
+      const browserCertificate = await store.loadExisting();
+      return {browserCertificate, browserSha256: browserCertificateSha256(browserCertificate)};
+    } catch { return null; }
+  }
+
+  return Object.freeze({prepare, load});
 }

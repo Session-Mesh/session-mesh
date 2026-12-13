@@ -14,6 +14,7 @@ const skip = !executable && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM n
 async function browserPage<T>(run: (page: import('playwright-core').Page) => Promise<T>): Promise<T> {
   const bundle = await build({stdin: {contents: `
     export {createHostedBrowserCertificateStore} from './static/hosted-browser-certificate.ts';
+    export {createHostedRunnerCertificateStore} from './static/hosted-browser-certificate.ts';
   `, resolveDir: process.cwd(), sourcefile: 'hosted-browser-certificate-test.ts', loader: 'ts'},
   bundle: true, write: false, format: 'iife', globalName: 'HostedBrowserCertificateTest', target: 'es2022'});
   const server = createServer((_request, response) => {
@@ -137,5 +138,64 @@ test('hosted browser certificate fails closed when IndexedDB is unavailable', {s
     });
     assert.equal(result.error, 'hosted_browser_certificate_unavailable');
     assert.equal(result.generated, 0, 'do not fall back to an ephemeral unpersisted certificate');
+  });
+});
+
+test('hosted runner certificates are isolated by account and runner without granting follow authority', {skip}, async () => {
+  await browserPage(async page => {
+    const result = await page.evaluate(async () => {
+      const api = (window as Window & {HostedBrowserCertificateTest: {
+        createHostedRunnerCertificateStore: Function;
+      }}).HostedBrowserCertificateTest;
+      const runner = {registrationId: 'reg-a', runnerId: 'runner-a'};
+      const secondRunner = {registrationId: 'reg-b', runnerId: 'runner-b'};
+      const storeA = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-a', runner, enabled: true});
+      const absent = await storeA.load();
+      let generatedWithoutExistingCertificate = 0;
+      const missing = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-a', runner, enabled: true,
+        generateCertificate: async () => {
+          generatedWithoutExistingCertificate++;
+          return RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+        }});
+      const absentWithGenerator = await missing.load();
+      const preparedA = await storeA.prepare();
+      const preparedAAgain = await storeA.prepare();
+      const loadedA = await storeA.load();
+      const storeB = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-a',
+        runner: secondRunner, enabled: true});
+      const preparedB = await storeB.prepare();
+      const otherAccount = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-b',
+        runner, enabled: true});
+      const preparedOtherAccount = await otherAccount.prepare();
+      const disabled = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-c', runner});
+      const disabledPreparation = await disabled.prepare();
+      const disabledLoad = await disabled.load();
+      return {absent, absentWithGenerator, generatedWithoutExistingCertificate, preparedA, preparedAAgain,
+        loadedA: loadedA && {browserSha256: loadedA.browserSha256,
+          isCertificate: loadedA.browserCertificate instanceof RTCCertificate},
+        preparedB, preparedOtherAccount, disabledPreparation, disabledLoad};
+    });
+    assert.equal(result.absent, null);
+    assert.equal(result.absentWithGenerator, null);
+    assert.equal(result.generatedWithoutExistingCertificate, 0, 'load never creates a certificate');
+    assert.ok(result.preparedA?.browserSha256);
+    assert.equal(result.preparedAAgain?.browserSha256, result.preparedA?.browserSha256);
+    assert.equal(result.loadedA?.browserSha256?.toUpperCase(), result.preparedA?.browserSha256?.toUpperCase());
+    assert.equal(result.loadedA?.isCertificate, true);
+    assert.ok(result.preparedB?.browserSha256);
+    assert.ok(result.preparedOtherAccount?.browserSha256);
+    assert.notEqual(result.preparedA?.browserSha256, result.preparedB?.browserSha256);
+    assert.notEqual(result.preparedA?.browserSha256, result.preparedOtherAccount?.browserSha256);
+    assert.equal(result.disabledPreparation, null);
+    assert.equal(result.disabledLoad, null);
+    await page.reload();
+    const persisted = await page.evaluate(async () => {
+      const api = (window as Window & {HostedBrowserCertificateTest: {createHostedRunnerCertificateStore: Function}})
+        .HostedBrowserCertificateTest;
+      const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-a', enabled: true,
+        runner: {registrationId: 'reg-a', runnerId: 'runner-a'}});
+      return store.load();
+    });
+    assert.equal(persisted?.browserSha256?.toUpperCase(), result.preparedA?.browserSha256?.toUpperCase());
   });
 });

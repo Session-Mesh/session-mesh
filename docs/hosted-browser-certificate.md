@@ -13,11 +13,15 @@ private key. Clearing that origin's site data removes the record and creates a
 new fingerprint. The certificate remains usable only on the origin that created
 it.
 
-This is a persistence primitive for a future embedding host, not a pairing
-provider. The regular
-hosted page still has no product `resolveRunnerPairing` provider or
-`requestScoped` runner adapter, and this module is not wired into the Account
-selection flow.
+`createHostedRunnerCertificateStore` is an opt-in storage primitive. It is
+disabled unless the embedding host explicitly sets `enabled: true`. It hashes
+the authenticated account's stable opaque namespace together with the exact
+registration and runner IDs into a separate origin-local database. `prepare`
+creates or reuses the certificate and returns only its SHA-256 pin. An
+administrator can provision that pin through a separate process. `load` returns
+the existing local certificate and pin without generating a certificate.
+Neither method approves a browser, creates a pairing, or starts a connection;
+the Account page remains unable to follow a runner.
 
 Because the default namespace is shared by the origin, different signed-in
 accounts reuse one certificate and become linkable; account-isolated identities
@@ -29,6 +33,10 @@ A future runner-side contract must let the operator approve a browser
 fingerprint locally and persist the approval against the exact account,
 registration ID, and runner ID. It needs expiry and revocation behavior, and the
 runner must reject an unapproved browser fingerprint before applying its SDP.
+The managed runner does not yet expose an authenticated browser-approval UI or
+API. No product Account binding or pairing resolver is enabled until a
+browser-verifiable runner-local approval contract exists and is independently
+reviewed.
 The managed runner currently accepts an invitation through the coordinator;
 the runner's configured remote fingerprint is optional, so coordinator approval
 alone is not local operator consent.
