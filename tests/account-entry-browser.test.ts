@@ -214,6 +214,43 @@ test('hosted account module is lazy and never falls back to local polling on des
       && document.querySelector('#transport-unavailable')?.hidden === true);
     assert.equal(await retry.locator('#transport-unavailable').isHidden(), true);
     assert.equal(await retry.locator('#transport-status').isHidden(), true);
+
+    const importRetry = await browser.newPage({locale: 'en-US', viewport: {width: 390, height: 844},
+      isMobile: true, hasTouch: true, deviceScaleFactor: 2});
+    const retryPath = '/static/account-host-import-retry.js';
+    const moduleRequests: string[] = [];
+    await hostedAccountModule(importRetry, mesh.base, retryPath);
+    await importRetry.route(mesh.base + retryPath + '**', async route => {
+      moduleRequests.push(route.request().url());
+      if (moduleRequests.length === 1) {
+        await route.fulfill({status: 503, contentType: 'text/javascript', body: 'temporarily unavailable'});
+        return;
+      }
+      await route.fulfill({status: 200, contentType: 'text/javascript', body:
+        'globalThis.hostModuleEvaluations = (globalThis.hostModuleEvaluations || 0) + 1; ' +
+        'export async function start({dispatchReady}) { ' +
+        'globalThis.hostStarts = (globalThis.hostStarts || 0) + 1; dispatchReady(); }'});
+    });
+    await importRetry.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()));
+    await importRetry.locator('#btn-menu').tap();
+    await importRetry.locator('#btn-account').tap();
+    await importRetry.locator('#transport-unavailable').waitFor({state: 'visible'});
+    assert.equal(moduleRequests.length, 1, 'the first module fetch failed with 503');
+    await importRetry.locator('#btn-menu').tap();
+    await importRetry.locator('#btn-account').tap();
+    await importRetry.waitForFunction(() => globalThis.hostModuleEvaluations === 1 && globalThis.hostStarts === 1
+      && document.querySelector('#transport-unavailable')?.hidden === true);
+    assert.equal(new URL(moduleRequests[0]!).search, '');
+    assert.equal(new URL(moduleRequests[1]!).search, '?mesh-account-retry=1');
+    await importRetry.evaluate(() => document.getElementById('btn-account')?.dispatchEvent(
+      new MouseEvent('click', {bubbles: true})));
+    await importRetry.waitForFunction(() => document.querySelector('#transport-unavailable')?.hidden === true);
+    assert.equal(moduleRequests.length, 2, 'successful module load is reused on later Account opens');
+    assert.equal(await importRetry.evaluate(() => (globalThis as any).hostModuleEvaluations), 1,
+      'the successful module instance evaluates once');
+    assert.equal(await importRetry.evaluate(() => (globalThis as any).hostStarts), 1,
+      'the hosted module starts once');
+    await importRetry.close();
   } finally {
     await browser?.close();
     await mesh.stop();

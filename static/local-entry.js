@@ -25,25 +25,38 @@ if (!hostModuleMarker) {
   const unavailable = document.getElementById("transport-unavailable");
   const status = document.getElementById("transport-status");
   let hostStart;
+  let hostModule;
+  let moduleAttempt = 0;
   const showUnavailable = () => {
     status.hidden = true;
     unavailable.hidden = false;
   };
-  const moduleUrl = () => {
+  const moduleUrl = attempt => {
     const value = hostModuleMarker.content.trim();
     if (!value.startsWith("/static/") || value.startsWith("//") || /[?#\\]/.test(value))
       throw new TypeError("invalid-account-host-module");
     const url = new URL(value, location.href);
     if (url.origin !== location.origin || url.pathname !== value)
       throw new TypeError("invalid-account-host-module");
+    // A failed module fetch is cached by URL for the lifetime of the document.
+    // Retry a failed load under a fresh same-origin URL, but retain a successful
+    // import promise so the module is evaluated once and start() is not duplicated.
+    if (attempt > 0) url.searchParams.set("mesh-account-retry", String(attempt));
     return url.href;
+  };
+  const loadHostModule = () => {
+    if (!hostModule) {
+      const pending = import(moduleUrl(moduleAttempt++));
+      hostModule = pending.catch(error => { hostModule = undefined; throw error; });
+    }
+    return hostModule;
   };
   const startHostModule = () => {
     if (hostStart) return hostStart;
     let active = true;
     hostStart = (async () => {
       try {
-        const module = await import(moduleUrl());
+        const module = await loadHostModule();
         if (typeof module.start !== "function") throw new TypeError("account-host-module-start");
         await module.start({MeshUI, dispatchReady: () => {
           if (!active) return;
