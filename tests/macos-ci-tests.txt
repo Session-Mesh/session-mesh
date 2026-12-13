@@ -323,3 +323,5 @@ tests/managed-v1-pty-writer.test.ts
 tests/managed-v1-pty-writer-native.test.ts
 tests/runner-output-source.test.ts
 tests/runner-follow-guard.test.ts
+tests/fixture-cleanup.test.ts
+tests/listing-parity-variants.test.ts

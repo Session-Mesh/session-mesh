@@ -42,6 +42,15 @@ const TERMINAL_TEXT = (marker: string): boolean => {
 const CONNECTED = (id: string): boolean => active?.id === id && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN;
 const BOUND = (): boolean => active.conn.terminal.isBound(active.conn.name, active.conn.created)
   && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining;
+// FakeAttach intentionally provides a limited stream, so its v1 ACK confirmation,
+// rather than a full terminal binding, admits this fixture's deliberate input.
+const ACK_READY = (id: string): boolean => {
+  (window as any).__ackReadyObserved = true;
+  const c = active?.conn;
+  return active?.id === id && c?.terminal?.isOpen() && active.inputAck?.attached
+    && active.inputAck.state === 'ready' && active.inputAck.pendingBytes === 0
+    && !c.replayPending && !c.replaying && !c.draining;
+};
 
 describe('pane actions in the real app', {skip}, () => {
   let mesh: TerminalMesh;
@@ -76,10 +85,6 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.locator('.pane.active .xterm-helper-textarea').evaluate(element => (element as HTMLElement).focus());
     await tab.keyboard.type(text);
     await tab.keyboard.press('Enter');
-  }
-  async function waitForInputReady(tab: Page): Promise<void> {
-    await tab.waitForFunction(() => active?.inputAck?.attached && active.inputAck.state === 'ready' &&
-      !active.conn.v2AwaitingCapability && active.inputAck.pendingBytes === 0);
   }
 
   for (const phone of [false, true]) {
@@ -138,7 +143,7 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.waitForFunction(() => data?.mesh?.some((session: any) => session.id === 'leased-input'));
     await tab.locator('#list .item[data-id="leased-input"]').click();
     await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
-    await waitForInputReady(tab);
+    await tab.waitForFunction(ACK_READY, 'leased-input');
     await tab.waitForFunction(BOUND);
     assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
     await typeTerminal(tab, 'ordered');
@@ -155,11 +160,53 @@ describe('pane actions in the real app', {skip}, () => {
     const enclosed = relevant.slice(acquired + 1, -1);
     assert.ok(Buffer.concat(enclosed.filter(([kind]) => kind === 'I').map(([, payload]) => (payload as Buffer).subarray(4))).includes('ordered'));
     assert.ok(enclosed.length > 0 && enclosed.every(([kind]) => kind === 'I'), JSON.stringify(relevant));
+    // Hold the real ACK confirmation and following replay frames on reload.
+    // OPEN alone must not release the readiness gate or send the next text.
+    await tab.addInitScript(() => {
+      const state = window as any;
+      state.__heldAckFrames = [];
+      state.__ackReadyObserved = false;
+      const descriptor = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')!;
+      Object.defineProperty(WebSocket.prototype, 'onmessage', {
+        configurable: true, get: descriptor.get,
+        set: function(handler) {
+          if (!new URL(this.url).pathname.endsWith('/leased-input') || typeof handler !== 'function')
+            return descriptor.set!.call(this, handler);
+          const socket = this;
+          let holding = false, released = false;
+          state.__releaseAckFrames = () => {
+            released = true;
+            holding = false;
+            for (const event of state.__heldAckFrames.splice(0)) handler.call(socket, event);
+          };
+          descriptor.set!.call(this, (event: MessageEvent) => {
+            let frame: {t?: string} | undefined;
+            if (typeof event.data === 'string') { try { frame = JSON.parse(event.data); } catch {} }
+            if (!released && (holding || frame?.t === 'input_capability')) {
+              holding = true;
+              state.__heldAckFrames.push(event);
+              return;
+            }
+            handler.call(socket, event);
+          });
+        },
+      });
+    });
     await tab.reload({waitUntil: 'domcontentloaded'});
     await tab.waitForFunction(CONNECTED, 'leased-input');
-    await waitForInputReady(tab);
-    await tab.waitForFunction(BOUND);
     assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
+    await tab.waitForFunction(() => (window as any).__heldAckFrames.length > 0);
+    let ready = false;
+    const readiness = tab.waitForFunction(ACK_READY, 'leased-input').then(() => { ready = true; });
+    // If an assertion fails, afterEach closes the context and rejects this wait.
+    // Observe that rejection immediately; the successful path still awaits it.
+    void readiness.catch(() => undefined);
+    await tab.waitForFunction(() => (window as any).__ackReadyObserved === true);
+    assert.equal(ready, false, 'an open stream without ACK confirmation cannot admit fixture input');
+    assert.equal(host.attachments.at(-1)!.some(([kind]) => kind === 'I'), false);
+    await tab.evaluate(() => (window as any).__releaseAckFrames());
+    await readiness;
+    await tab.waitForFunction(BOUND);
     const resumedAttachment = host.attachments.at(-1)!;
     const resumedFramesOf = () => resumedAttachment.filter(([kind]) => 'HI'.includes(kind))
       .map(([kind, payload]) => [kind, kind === 'H' ? JSON.parse(payload.toString('utf8')) : payload] as [string, any]);
