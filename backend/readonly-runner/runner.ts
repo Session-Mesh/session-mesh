@@ -8,6 +8,7 @@ import {closeDataChannelGracefully} from './channel-lifecycle.ts';
 import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
+import {createRemoteCandidateGuard, validatePrivateCandidateCidrs} from '../../static/runner-candidate-policy.ts';
 import {
   HashAlgorithm, RTCCertificate, RTCPeerConnection, SignatureAlgorithm,
   type RTCDataChannel, type RTCIceServer, type RTCSessionDescriptionInit,
@@ -41,6 +42,7 @@ type ManagedConfig = RunnerConfig & {
   bearer: string;
   runnerId: string;
   registrationId: string;
+  allowedPrivateCidrs: readonly string[];
 };
 
 function fail(code: string): never {
@@ -210,7 +212,8 @@ async function loadConfig(configPath: string): Promise<RunnerConfig> {
 function managedConfig(value: unknown): ManagedConfig {
   const row = asObject(value);
   const allowed = new Set(['version', 'url', 'bearer', 'runnerId', 'registrationId', 'name', 'created',
-    'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers']);
+    'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers',
+    'allowedPrivateCidrs']);
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   if (typeof row.url !== 'string' || typeof row.bearer !== 'string' || row.bearer.length < 1 ||
@@ -225,12 +228,16 @@ function managedConfig(value: unknown): ManagedConfig {
   try { url = new URL(row.url); } catch { return fail('managed_config_invalid'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
       url.pathname !== '/') fail('managed_config_invalid');
+  let allowedPrivateCidrs: readonly string[];
+  try { allowedPrivateCidrs = validatePrivateCandidateCidrs(row.allowedPrivateCidrs); }
+  catch { return fail('managed_config_invalid'); }
   return {
     version: 1, url: url.origin, bearer: row.bearer, runnerId: row.runnerId as string,
     registrationId: row.registrationId as string, name: row.name, created: row.created,
     socketPath: row.socketPath, localFingerprint: pin(row.localFingerprint),
     remoteFingerprint: pin(row.remoteFingerprint), certificatePath: row.certificatePath,
-    privateKeyPath: row.privateKeyPath, ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
+    privateKeyPath: row.privateKeyPath, allowedPrivateCidrs,
+    ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
   };
 }
 
@@ -301,10 +308,12 @@ async function runManaged(config: ManagedConfig): Promise<void> {
 
     let after = -1;
     let answerReceived = false, remoteEnded = false;
+    const acceptRemoteCandidate = createRemoteCandidateGuard(config.allowedPrivateCidrs);
     const deadline = Date.now() + 120_000;
     while (Date.now() < deadline && !remoteEnded) {
       const received = await coordination.receive(selection, after);
       for (const item of received) {
+        if (remoteEnded) fail('signal_after_end');
         if (item.sequence !== after + 1) fail('signal_sequence_invalid');
         const signal = parseSignalMessage(item.message);
         if (signal.kind === 'description') {
@@ -315,6 +324,9 @@ async function runManaged(config: ManagedConfig): Promise<void> {
           answerReceived = true;
         } else if (signal.kind === 'candidate') {
           if (!answerReceived) fail('candidate_before_answer');
+          const candidateResult = acceptRemoteCandidate(signal.candidate.address);
+          if (candidateResult === 'too_many') fail('too_many_remote_candidates');
+          if (candidateResult === 'address_refused') fail('candidate_address_refused');
           await peer.addIceCandidate(signalToCandidate(signal));
         } else {
           if (!answerReceived || remoteEnded) fail('end_before_answer');
