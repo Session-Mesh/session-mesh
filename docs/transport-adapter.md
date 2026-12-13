@@ -100,12 +100,25 @@ For a managed connection, launch `mesh-readonly-runner --managed` and send one J
 standard input. It accepts `version: 1`, the HTTPS `url`, an in-memory runner `bearer`, the exact
 `runnerId` and `registrationId`, the session `name` and `created` value, `socketPath`, both
 independently provisioned `localFingerprint` and `remoteFingerprint` values, and the runner's
-`certificatePath` and `privateKeyPath`. `iceServers` is optional. The runner waits for an invitation
+`certificatePath` and `privateKeyPath`. `iceServers` and an exact `allowedSessions` scope are optional.
+The runner waits for an invitation
 addressed to that registration, accepts it once, and exchanges the bounded version 1 offer,
 answer, and ICE messages through the coordinator. It then opens the same read-only PTY observation
-channel described above. Its bearer is never accepted in command-line arguments. A supervisor must
+channel described below. Its bearer is never accepted in command-line arguments. A supervisor must
 provide the certificate and independently approved browser fingerprint before launch; the
 coordinator's signaling messages are not a source of trust for either fingerprint.
+
+Managed `--managed` connections use a version 2 direct-channel protocol. The runner reads the
+local PTY host inventory, reduces each item to its exact `{name, created}` identity, and filters it
+through the supervisor-provided `allowedSessions` list. A missing or empty scope exposes no
+sessions. The bounded inventory frame is `{v:2,t:"inventory",sessions:[...]}` (at most 256
+identities and 64 KiB); the browser may send exactly one `{v:2,t:"select",name,created}` identity
+from that list. Before attaching, the runner re-reads the local inventory and confirms the same
+incarnation is still present and allowed. It then streams only binary PTY output, followed by
+`{"v":2,"t":"history_end"}`. Other browser data-channel messages close the channel and never
+reach the PTY. The signaling service handles runner and registration identifiers only; session
+names and creation times remain on the pinned direct channel. The manual `--config` mode retains
+its original output-only framing.
 
 ## Starting the interface with an adapter
 
