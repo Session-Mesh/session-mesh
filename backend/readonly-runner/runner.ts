@@ -6,7 +6,7 @@ import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
 import {createInventoryEnvelope, MAX_INVENTORY_ITEMS, parseAllowedSessions,
   parseLocalInventory, parseSelection, type SessionIdentity} from './managed-inventory.ts';
-import {closeDataChannelGracefully} from './channel-lifecycle.ts';
+import {closeDataChannelGracefully, completedManagedObservation} from './channel-lifecycle.ts';
 import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
@@ -146,13 +146,17 @@ async function sendHistoryEnd(channel: RTCDataChannel, marker = HISTORY_END_FRAM
 }
 
 async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPath'>, channel: RTCDataChannel,
-  historyMarker = HISTORY_END_FRAME): Promise<void> {
+  historyMarker = HISTORY_END_FRAME, managed = false): Promise<void> {
   const socket = await connectedSocket(config.socketPath);
+  let channelClosed = false, historySent = false;
   try {
     const reader = new PtyFrameReader(socket, {controlFrameBytes: MAX_CONTROL_FRAME_BYTES,
       dataFrameBytes: MAX_DATA_FRAME_BYTES, bufferedBytes: MAX_BUFFERED_PTY_BYTES,
       pauseAtBytes: PAUSE_PTY_AT_BYTES});
-    channel.onclose = () => reader.abort(new Error('data_channel_closed'));
+    channel.onclose = () => {
+      channelClosed = true;
+      reader.abort(new Error('data_channel_closed'));
+    };
     const next = (): Promise<PtyFrame> => reader.next();
     const request = Buffer.from(JSON.stringify({op: 'observe', name: config.name, created: config.created, replay: 'snapshot'}));
     await sendSocket(socket, encodeFrame('C', request));
@@ -172,12 +176,16 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
       await sendBounded(channel, replay.payload);
     }
     await sendHistoryEnd(channel, historyMarker);
+    historySent = true;
     for (;;) {
       const frame = await next();
       if (frame.kind === 'D') await sendBounded(channel, frame.payload);
       else if (frame.kind === 'X') return;
       else fail('pty_output_frame_invalid');
     }
+  } catch (error) {
+    if (managed && completedManagedObservation(error, channelClosed, historySent)) return;
+    throw error;
   } finally {
     socket.destroy();
   }
@@ -259,7 +267,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel): P
       !config.allowedSessions.some(allowed => allowed.name === selected.name && allowed.created === selected.created))
     fail('session_incarnation_unavailable');
   managedPhase = 'observe';
-  await observe({...config, name: selected.name, created: selected.created}, channel, '{"v":2,"t":"history_end"}');
+  await observe({...config, name: selected.name, created: selected.created}, channel, '{"v":2,"t":"history_end"}', true);
 }
 
 async function readLine(stream: NodeJS.ReadableStream, maxBytes: number): Promise<string> {
