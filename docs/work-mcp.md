@@ -4,14 +4,16 @@
 
 Each server keeps its own tool set: `work-mcp` exposes 19 work tools, and `mesh-read` exposes two transcript tools.
 
-The public command, Dune build path and platform-suffixed release asset names remain available.
+The public command name and Dune path remain available. Release assets are the canonical
+`mesh-runner` and `mesh-client` images; the installer creates hardlink aliases for the public names.
 The invoked name selects `work-mcp` mode, which ignores command-line arguments and reads JSON-RPC on
 standard input until EOF, then exits normally. A renamed image can select it explicitly with
-`PATH_TO_IMAGE work-mcp`. In bundles, the Runner image also appears under `work-read`, `work-write`,
+`PATH_TO_IMAGE work-mcp`. In bundles, `mesh-runner` also appears under `work-read`, `work-write`,
 `mesh-logout-all`, `mesh-read`, `mesh-rename`, `mesh-attach`, `mesh-history`, `mesh-board-mcp`,
-`mesh-platform`, `mesh-open`, `mesh-profile`, `mesh-ptyhost` and `mesh-web`; their names,
-arguments and process lifetimes remain distinct. `mesh-event` is the separate client image.
-Source installs and standalone release assets may retain separate copies of the Runner image.
+`mesh-platform`, `mesh-open`, `mesh-profile`, `libexec/mesh-ptyhost` and `libexec/mesh-web`; their
+names, arguments and process lifetimes remain distinct. `mesh-client` is the separate client image,
+with `mesh-event` as its alias. Source bootstrap and native installation use the same canonical
+pair and materialize their aliases as hardlinks.
 
 The server is an independent command and server from `mesh-board-mcp` and does not talk to the Mesh: no port, no HTTP, no network. The web server registers it with the agents it starts (see "Registration"); the [agent guide](agent-guide.md) tells those agents when and how to use it.
 

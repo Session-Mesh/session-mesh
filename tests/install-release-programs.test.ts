@@ -18,6 +18,47 @@ const fetched = (calls: string) =>
   calls.split('\n').filter((line) => line.startsWith('curl ') && line.includes(DOWNLOAD)).map((line) => line.split('/').pop()).sort();
 
 describe('a release without a bundle for this platform', () => {
+  test('a canonical native release downloads two assets and creates legacy hardlinks locally', () => {
+    const fx = fixture();
+    publish(fx, 'v1.0.0', {platforms: ['linux-arm64', 'macos-arm64'], programs: PROGRAM_PLATFORMS, programFormat: 'canonical'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'));
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(fetched(result.calls), ['mesh-runner-linux-x86_64', 'mesh-client-linux-x86_64', 'session-mesh-v1.0.0.tar.gz'].sort());
+    const bin = path.join(fx.share, 'releases/v1.0.0/bin');
+    assert.deepEqual(fs.readdirSync(bin).sort(), [...PROGRAMS, 'mesh-runner', 'mesh-client'].sort());
+    const runner = fs.statSync(path.join(bin, 'mesh-runner'));
+    for (const program of PROGRAMS.filter((name) => name !== 'mesh-event')) {
+      const stat = fs.statSync(path.join(bin, program));
+      assert.equal(stat.ino, runner.ino, `${program} is a local Runner hardlink`);
+      assert.equal(stat.dev, runner.dev);
+    }
+    const client = fs.statSync(path.join(bin, 'mesh-client'));
+    const event = fs.statSync(path.join(bin, 'mesh-event'));
+    assert.equal(event.ino, client.ino, 'mesh-event is a local Client hardlink');
+    assert.notEqual(client.ino, runner.ino, 'the canonical images are distinct');
+    assert.equal(fs.readlinkSync(path.join(fx.share, 'releases/v1.0.0/app/bin/mesh-board-mcp')), '../../bin/mesh-board-mcp');
+    assert.equal(fs.realpathSync(path.join(fx.share, 'releases/v1.0.0/app/bin/mesh-board-mcp')), path.join(bin, 'mesh-board-mcp'));
+  });
+
+  test('a corrupt canonical binary fails checksum verification before installation', () => {
+    const fx = fixture();
+    publish(fx, 'v1.0.0', {platforms: [], programs: PROGRAM_PLATFORMS, programFormat: 'canonical', tamper: 'mesh-client-linux-x86_64'});
+    const result = run(fx, downloaded(fx, 'v1.0.0'));
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.stderr, /the SHA-256 of mesh-client-linux-x86_64 is .*Nothing was installed/);
+    assert.deepEqual(releases(fx), []);
+  });
+
+  test('a partial canonical pair refuses before downloads, even when historical assets are stamped too', () => {
+    const fx = fixture();
+    publish(fx, 'v1.0.0', {platforms: [], programs: PROGRAM_PLATFORMS, programFormat: 'canonical', omitCanonical: 'mesh-client', includeLegacyFallback: true});
+    const result = run(fx, downloaded(fx, 'v1.0.0'));
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.stderr, /incomplete native asset pair.*refusing to fall back to historical assets/);
+    assert.deepEqual(fetched(result.calls), []);
+    assert.deepEqual(releases(fx), []);
+  });
+
   test('installs the native programs and checked code, and runs the native web server', () => {
     const fx = fixture();
     publish(fx, 'v1.0.0', {platforms: ['linux-arm64', 'macos-arm64'], programs: PROGRAM_PLATFORMS});
@@ -187,11 +228,13 @@ describe('the choice between the bundle and the native programs, per platform', 
   };
   const sums = (names: string[]) => names.map((name, index) => `${String(index).padStart(64, 'a')}  ${name}`).join('\n');
   const allPrograms = (platforms: string[]) => platforms.flatMap((platform) => PROGRAMS.map((program) => `${program}-${platform}`));
+  const canonicalPrograms = (platforms: string[]) => platforms.flatMap((platform) => ['mesh-runner', 'mesh-client'].map((program) => `${program}-${platform}`));
   const RELEASES: Record<string, string[]> = {
     full: [...PLATFORMS.map((platform) => `mesh-${platform}.tar.gz`), 'session-mesh-v1.0.0.tar.gz', ...allPrograms(PROGRAM_PLATFORMS)],
     'programs only': ['session-mesh-v1.0.0.tar.gz', ...allPrograms(PROGRAM_PLATFORMS)],
     'Linux bundles, all programs': ['mesh-linux-x86_64.tar.gz', 'mesh-linux-arm64.tar.gz', 'session-mesh-v1.0.0.tar.gz', ...allPrograms(PROGRAM_PLATFORMS)],
     'programs without the code archive': allPrograms(PROGRAM_PLATFORMS),
+    'canonical programs only': ['session-mesh-v1.0.0.tar.gz', ...canonicalPrograms(PROGRAM_PLATFORMS)],
   };
   // The floors as install.sh defines them, and stand-ins for sw_vers and getconf: `version` is the
   // macOS (Darwin) or glibc (Linux) version they report; 'none' makes getconf fail, as on musl.
@@ -202,7 +245,7 @@ describe('the choice between the bundle and the native programs, per platform', 
       `uname() { echo '${machine}'; }`, `sw_vers() { echo '${version}'; }`, facts,
       `SYSTEM='${system}' MESH_RELEASE_TAG=v1.0.0`, "RELEASE_SUM_PATTERN='^[0-9a-f]{64}  [A-Za-z0-9._-]+$'", ...floors,
       `MESH_RELEASE_SUMS='${sums(assets)}'`, `RELEASE_PROGRAMS=(${PROGRAMS.join(' ')})`,
-      ...['sums_hash', 'bundle_asset', 'code_asset', 'release_platforms', 'release_has_programs', 'stamped_platforms', 'version_key',
+      ...['sums_hash', 'bundle_asset', 'code_asset', 'release_platforms', 'release_program_format', 'release_has_programs', 'stamped_platforms', 'version_key',
         'version_at_least', 'machine_floors', 'release_kind'].map(fn),
       'release_kind', 'echo "$RELEASE_KIND $RELEASE_PLATFORM"'].join('\n');
     const result = spawnSync(process.env.MESH_BASH32 || 'bash', ['-c', script], {encoding: 'utf8'});
@@ -218,6 +261,7 @@ describe('the choice between the bundle and the native programs, per platform', 
     ['Linux', 'x86_64', 'programs only', 'programs linux-x86_64'],
     ['Linux', 'aarch64', 'programs only', 'programs linux-aarch64'],
     ['Darwin', 'arm64', 'programs only', 'programs macos-arm64'],
+    ['Linux', 'x86_64', 'canonical programs only', 'programs linux-x86_64'],
     ['Darwin', 'x86_64', 'programs only', 'REFUSED: release v1.0.0 has neither a bundle for macos-x86_64 nor native programs for this machine'],
     ['Linux', 'x86_64', 'programs without the code archive', 'REFUSED: release v1.0.0 has neither a bundle for linux-x86_64 nor native programs for linux-x86_64'],
     ['Linux', 'riscv64', 'full', 'REFUSED: there is no prebuilt bundle or native program for Linux riscv64'],

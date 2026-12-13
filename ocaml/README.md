@@ -3,14 +3,14 @@
 This directory is the opam package `session_mesh`. It builds the following local programs for the release bundles and native release assets.
 The project-tracking commands `work-mcp`, `work-read` and `work-write` have their own sections.
 
-The 17 public Dune command names comprise 16 Runner aliases and the separate `mesh-event` client.
-The 14 Runner paths shipped in a bundle—`mesh-board-mcp`, `mesh-read`, `mesh-platform`,
-`mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`,
-`work-write`, `mesh-attach`, `mesh-rename`, `mesh-ptyhost` and `mesh-web`—use one linked native
-image, including the two `libexec/` targets. `mesh-event` keeps its own client image. The other
-two public Runner helpers, `mesh-sessions` and `mesh-claude-wake`, remain unbundled. The checkout-only
-`demo-maintain` Runner alias is not installed. Dune preserves the public command paths and bundles
-hardlink all 14 Runner paths, so the 15 native bundle paths contain exactly two images.
+The 19 public Dune command names comprise the canonical `mesh-runner` and `mesh-client` images,
+sixteen legacy Runner aliases and the separate `mesh-event` Client alias. Bundles ship all seventeen
+native paths as hardlinks to exactly two images: the canonical pair, fourteen Runner aliases
+(`mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`,
+`mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-attach`, `mesh-rename`,
+`libexec/mesh-ptyhost` and `libexec/mesh-web`) and `mesh-event`. The other two source-install
+Runner helpers, `mesh-sessions` and `mesh-claude-wake`, remain outside bundles. The checkout-only
+`demo-maintain` Runner alias is not installed. `bin/mesh-ptyhost` and `bin/mesh-web` remain wrappers.
 
 | Program | What it is | Used by |
 |---|---|---|
@@ -365,9 +365,8 @@ Projects view: one subcommand per run (`products`, `projects`, `project`, `task`
 `sessions-of`), one bounded JSON document on standard output. It is read-only (no write, no lock,
 no repository creation) and reuses the text cleaning, renderers and question fold of `work_mcp`.
 The server starts it through `POST /api/work/v1`. It is built and installed with the package
-(`public_name work-read`, like `work-mcp`), and a release ships both: `bin/work-read` and
-`bin/work-mcp` of a bundle, and the release assets `work-read-<platform>` and
-`work-mcp-<platform>`. See
+(`public_name work-read`, like `work-mcp`), and a release ships the canonical `mesh-runner` image;
+the bundle and native installer provide `work-read` and `work-mcp` as hardlink aliases. See
 [docs/work-read.md](../docs/work-read.md); tests: `dune runtest work_read`.
 By hand: `WL_HOME=/tmp/demo ./_build/default/work_read/bin/work_read_main.exe products`.
 

@@ -275,7 +275,7 @@ check_stamp_in_sums() {
 # The bundle archive of a platform, as scripts/build-bundle.sh names it: one top directory
 # mesh-<os>-<arch>/ with the launcher, the code (app/), the wrappers and native programs (bin/,
 # libexec/), the Node runtime (runtime/) and bundle.json, which records the SHA-256 of
-# the fifteen native programs.
+# the native program images and their aliases.
 bundle_asset() { printf 'mesh-%s.tar.gz' "$1"; }
 BUNDLE_FILES=(mesh env.sh bundle.json app/install.sh bin/mesh-ptyhost
   libexec/mesh-ptyhost bin/mesh-board-mcp bin/mesh-read bin/mesh-platform bin/mesh-history bin/mesh-logout-all bin/mesh-open bin/mesh-profile
@@ -284,8 +284,14 @@ BUNDLE_NATIVE='^ *"((bin|libexec)/(mesh|work)-[a-z-]+)": "([0-9a-f]{64})",?$'
 
 # 0 when directory $1 holds a bundle whose native programs have the hashes of its bundle.json.
 bundle_intact() {
-  local dir=$1 file line count=0 actual
+  local dir=$1 file line count=0 actual canonical=0 expected=15
   for file in "${BUNDLE_FILES[@]}"; do [[ -f $dir/$file ]] || return 1; done
+  if [[ -e $dir/bin/mesh-runner || -L $dir/bin/mesh-runner || -e $dir/bin/mesh-client || -L $dir/bin/mesh-client ]]; then
+    [[ -f $dir/bin/mesh-runner && ! -L $dir/bin/mesh-runner && -x $dir/bin/mesh-runner \
+      && -f $dir/bin/mesh-client && ! -L $dir/bin/mesh-client && -x $dir/bin/mesh-client ]] || return 1
+    [[ ! $dir/bin/mesh-runner -ef $dir/bin/mesh-client ]] || return 1
+    canonical=1 expected=17
+  fi
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line =~ $BUNDLE_NATIVE ]] || continue
     file=${BASH_REMATCH[1]}
@@ -293,7 +299,16 @@ bundle_intact() {
     [[ $actual == "${BASH_REMATCH[4]}" ]] || return 1
     count=$((count + 1))
   done < "$dir/bundle.json"
-  ((count == 15))
+  if ((canonical)); then
+    for file in mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-attach mesh-rename; do
+      [[ ! -L $dir/bin/$file && $dir/bin/$file -ef $dir/bin/mesh-runner ]] || return 1
+    done
+    for file in mesh-ptyhost mesh-web; do
+      [[ ! -L $dir/libexec/$file && $dir/libexec/$file -ef $dir/bin/mesh-runner ]] || return 1
+    done
+    [[ ! -L $dir/bin/mesh-event && $dir/bin/mesh-event -ef $dir/bin/mesh-client ]] || return 1
+  fi
+  ((count == expected))
 }
 
 # Bundle: builds the release in a staging directory: the archive is checked before it is unpacked,
@@ -330,8 +345,9 @@ check_installed_bundle() {
 }
 
 # Native programs (a release without a bundle for this platform): the code archive
-# session-mesh-<tag>.tar.gz and the fifteen programs <program>-<os>-<arch>, each checked against the
-# stamp before anything is unpacked, laid out as releases/<tag>/app (the code) and
+# session-mesh-<tag>.tar.gz and either the canonical pair mesh-runner/client-<os>-<arch> or, for a
+# historical release, its fifteen legacy programs; each is checked against the stamp before
+# anything is unpacked. They are laid out as releases/<tag>/app (the code) and
 # releases/<tag>/bin (the programs); app/bin/mesh-board-mcp links to the release's own, where the
 # agents' board configuration looks for it, app/bin/work-mcp likewise for the agents' tracker, and
 # app/bin/mesh-platform, app/bin/work-read and app/bin/work-write where the web server looks for them, and
@@ -340,21 +356,32 @@ check_installed_bundle() {
 # web server is the release's mesh-web (pair mode); standalone mode runs this machine's Python.
 RELEASE_PROGRAMS=(mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web
   mesh-attach mesh-event mesh-rename)
+CANONICAL_PROGRAMS=(mesh-runner mesh-client)
 code_asset() { printf 'session-mesh-%s.tar.gz' "$MESH_RELEASE_TAG"; }
 stage_programs() {
-  local tag=$MESH_RELEASE_TAG program release
+  local tag=$MESH_RELEASE_TAG program release format
+  format=$(release_program_format "$1") || stage_abort "release $tag has an incomplete native asset pair for $1; refusing to fall back to historical assets."
   STAGE=$(mktemp -d "$RELEASES/.stage-$tag.XXXXXXXX") || refuse "cannot write in $RELEASES"
   release=$STAGE/release
   { chmod 755 "$STAGE" && mkdir -m 755 "$release" "$release/bin"; } || stage_abort "cannot prepare $STAGE."
   step "Release $tag ($1, native programs and code; no bundle for this platform)"
   stage_asset "$(code_asset)" "$STAGE/code.tar.gz"
+  if [[ $format == canonical ]]; then
+    local program
+    for program in "${CANONICAL_PROGRAMS[@]}"; do
+      stage_asset "$program-$1" "$release/bin/$program"
+      chmod 0755 "$release/bin/$program" || stage_abort "cannot set the mode of $program."
+    done
+  else
   for program in "${RELEASE_PROGRAMS[@]}"; do
     stage_asset "$program-$1" "$release/bin/$program"
     chmod 0755 "$release/bin/$program" || stage_abort "cannot set the mode of $program."
   done
+  fi
   { tar -xzf "$STAGE/code.tar.gz" -C "$STAGE" && [[ -d $STAGE/session-mesh-$tag ]]; } \
     || stage_abort "the code archive does not hold session-mesh-$tag/."
   { mv -- "$STAGE/session-mesh-$tag" "$release/app" && mkdir -p "$release/app/bin" \
+    && if [[ $format == canonical ]]; then bash "$release/app/scripts/bundle-native-aliases.sh" "$release/bin" native; fi \
     && ln -s ../../bin/mesh-board-mcp "$release/app/bin/mesh-board-mcp" \
     && ln -s ../../bin/mesh-platform "$release/app/bin/mesh-platform" \
     && ln -s ../../bin/mesh-profile "$release/app/bin/mesh-profile" \
@@ -372,7 +399,7 @@ stage_programs() {
   mv -- "$release" "$RELEASES/$tag" || stage_abort "cannot rename $release to $RELEASES/$tag."
   rm -rf -- "$STAGE"
   STAGE=''
-  echo "installed, SHA-256 verified: $RELEASES/$tag (the code and ${RELEASE_PROGRAMS[*]} for $1)"
+  echo "installed, SHA-256 verified: $RELEASES/$tag (the code and $format native programs for $1)"
 }
 
 # Code directory $1's files' SHA-256 and links' targets, sorted, without the __pycache__ of Python.
@@ -388,12 +415,31 @@ code_manifest() {
 # Native programs already on disk are reused when each still has its stamped hash and the code
 # still matches the manifest recorded when it was unpacked (app.manifest).
 check_installed_programs() {
-  local dir=$RELEASES/$MESH_RELEASE_TAG program actual manifest
-  for program in "${RELEASE_PROGRAMS[@]}"; do
+  local dir=$RELEASES/$MESH_RELEASE_TAG program actual manifest format
+  format=$(release_program_format "$1") || refuse "$dir is an incomplete canonical native asset pair."
+  local -a installed_programs=()
+  if [[ $format == canonical ]]; then installed_programs=("${CANONICAL_PROGRAMS[@]}"); else installed_programs=("${RELEASE_PROGRAMS[@]}"); fi
+  if [[ $format == canonical ]]; then
+    [[ -f $dir/bin/mesh-runner && ! -L $dir/bin/mesh-runner && -x $dir/bin/mesh-runner \
+      && -f $dir/bin/mesh-client && ! -L $dir/bin/mesh-client && -x $dir/bin/mesh-client \
+      && ! $dir/bin/mesh-runner -ef $dir/bin/mesh-client ]] \
+      || refuse "$dir is incomplete or was modified (canonical images are not distinct executable files)."
+  fi
+  for program in "${installed_programs[@]}"; do
     actual=$(file_sha256 "$dir/bin/$program" 2>/dev/null || true)
     [[ -n $actual && $actual == "$(sums_hash "$MESH_RELEASE_SUMS" "$program-$1")" ]] \
       || refuse "$dir is incomplete or was modified ($program); if no service runs from it, remove it (rm -rf -- '$dir') and rerun"
   done
+  if [[ $format == canonical ]]; then
+    local alias
+    for alias in "${RELEASE_PROGRAMS[@]}"; do
+      [[ $alias == mesh-event ]] && continue
+      [[ -f $dir/bin/$alias && ! -L $dir/bin/$alias && $dir/bin/$alias -ef $dir/bin/mesh-runner ]] \
+        || refuse "$dir is incomplete or was modified ($alias is not a Runner hardlink)."
+    done
+    [[ -f $dir/bin/mesh-event && ! -L $dir/bin/mesh-event && $dir/bin/mesh-event -ef $dir/bin/mesh-client ]] \
+      || refuse "$dir is incomplete or was modified (mesh-event is not a Client hardlink)."
+  fi
   manifest=$(code_manifest "$dir/app" 2>/dev/null) || manifest=''
   [[ -f $dir/app.manifest && -n $manifest && $manifest == "$(cat -- "$dir/app.manifest")" ]] \
     || refuse "$dir is incomplete or was modified (its code, app/, differs from app.manifest); if no service runs from it, remove it (rm -rf -- '$dir') and rerun"
@@ -412,11 +458,37 @@ release_platforms() {
   esac
 }
 
-# 0 when this installer records the code archive and the fifteen programs of platform $1.
+# 0 when this installer records the code archive and either a complete canonical pair or a complete
+# historical set of platform $1. Partial canonical metadata returns true so staging refuses it.
 release_has_programs() {
-  local program
+  local status
   [[ -n $1 && -n $(sums_hash "$MESH_RELEASE_SUMS" "$(code_asset)") ]] || return 1
-  for program in "${RELEASE_PROGRAMS[@]}"; do [[ -n $(sums_hash "$MESH_RELEASE_SUMS" "$program-$1") ]] || return 1; done
+  if release_program_format "$1" >/dev/null; then return 0; else status=$?; fi
+  ((status == 2))
+}
+
+# Prints canonical or legacy according to the authenticated checksum names this installer carries.
+# Return 2 for a partial or mixed canonical set: that must never downgrade to historical assets.
+release_program_format() {
+  local target=$1 runner client program legacy=0 canonical=0
+  runner=$(sums_hash "$MESH_RELEASE_SUMS" "mesh-runner-$target")
+  client=$(sums_hash "$MESH_RELEASE_SUMS" "mesh-client-$target")
+  [[ -n $runner ]] && canonical=$((canonical + 1))
+  [[ -n $client ]] && canonical=$((canonical + 1))
+  if ((canonical)); then
+    ((canonical == 2)) || return 2
+    for program in "${RELEASE_PROGRAMS[@]}"; do
+      [[ -z $(sums_hash "$MESH_RELEASE_SUMS" "$program-$target") ]] || return 2
+    done
+    printf 'canonical\n'
+    return 0
+  fi
+  for program in "${RELEASE_PROGRAMS[@]}"; do
+    [[ -n $(sums_hash "$MESH_RELEASE_SUMS" "$program-$target") ]] || return 1
+    legacy=$((legacy + 1))
+  done
+  ((legacy == ${#RELEASE_PROGRAMS[@]})) || return 1
+  printf 'legacy\n'
 }
 
 # The platforms this installer records bundles (mesh-<platform>.tar.gz) and native programs
@@ -426,6 +498,7 @@ stamped_platforms() {
   while IFS= read -r line; do
     name=${line#*  }
     if [[ $name == mesh-*.tar.gz ]]; then name=${name#mesh-}; bundles="$bundles${bundles:+, }${name%.tar.gz}"; fi
+    if [[ $name == mesh-runner-* ]]; then programs="$programs${programs:+, }${name#mesh-runner-}"; fi
     if [[ $name == mesh-ptyhost-* ]]; then programs="$programs${programs:+, }${name#mesh-ptyhost-}"; fi
   done <<< "$MESH_RELEASE_SUMS"
   printf 'bundles: %s; native programs: %s' "${bundles:-none}" "${programs:-none}"

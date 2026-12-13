@@ -29,8 +29,10 @@ const EXTRA_RUNNER_TARGETS = [
   ['mesh-sessions', 'MESH_SESSIONS_CMD', 'mesh_sessions/bin/mesh_sessions_main.exe'],
   ['mesh-web', 'MESH_WEB_CMD', 'web/mesh_web_main.exe'],
   ['mesh-demo-maintain', 'MESH_DEMO_MAINTAIN_CMD', 'bin/mesh_demo_maintain_main.exe'],
+  ['mesh-runner', 'MESH_RUNNER_CMD', 'runner/bin/mesh_runner_main.exe'],
 ].map(([name, env, target]) => ({name, image: process.env[env] || path.join(ROOT, 'ocaml/_build/default', target)}));
 const CLIENT = process.env.MESH_EVENT_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_event_main.exe');
+const CANONICAL_CLIENT = process.env.MESH_CLIENT_CMD || path.join(ROOT, 'ocaml/_build/default/client/bin/mesh_client_main.exe');
 const QUESTION = 'N-0000a0b1';
 const REQUEST = JSON.stringify({ op: 'answer', args: { question: QUESTION, text: 'shared image answer' } });
 const READ_REQUEST = JSON.stringify({ op: 'task', args: { id: 'T-3c4d' } });
@@ -83,6 +85,7 @@ test('all public build targets use exactly one Runner image and one Client image
   assert.equal(digest(READER), digest(HISTORY));
   for (const target of EXTRA_RUNNER_TARGETS) assert.equal(digest(target.image), digest(READER), target.name);
   assert.notEqual(digest(CLIENT), digest(READER), 'Client remains independent from local-machine code');
+  assert.equal(digest(CANONICAL_CLIENT), digest(CLIENT), 'canonical Client and legacy event alias agree');
 });
 
 const MCP_INPUT = [

@@ -3,8 +3,7 @@
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 # Smoke check of a built release binary set before it is uploaded.
-#   release-smoke.sh <directory holding mesh-ptyhost, mesh-platform, mesh-read, mesh-board-mcp, mesh-history,
-#                     mesh-logout-all, mesh-open, mesh-profile, work-read, work-mcp, work-write, mesh-web>
+#   release-smoke.sh <directory holding mesh-runner and mesh-client>
 # - mesh-ptyhost is started on a private runtime directory and answers a `list`
 #   request on its socket (one frame: kind C, 4-byte big-endian length, JSON);
 # - mesh-platform prints its platform facts;
@@ -33,6 +32,9 @@ if ! grep -Eq '\[-[0-9A-Za-z]*U' <<<"$nc_help"; then
   exit 2
 fi
 bin="$(cd "$1" && pwd -P)"
+# Release assets carry only the canonical pair. Build jobs make their private smoke aliases here;
+# this directory is not the directory passed to release-assets.sh name.
+bash "$(dirname "$0")/bundle-native-aliases.sh" "$bin" native
 # A short path: a Unix socket path is limited to about 100 bytes. Canonical (pwd -P): on macOS
 # /tmp is a symlink to /private/tmp, and the host refuses a runtime directory whose path is not
 # canonical.
