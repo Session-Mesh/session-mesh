@@ -17,7 +17,7 @@ const root = path.resolve(rootArg);
 const target = path.resolve(targetArg);
 
 const FILES: string[] = [
-  'static/app.js', 'static/board.html', 'static/board-local.css', 'static/claude-config-notice.js',
+  'static/app.js', 'static/claude-config-notice.js',
   'static/backend-account-panel.css',
   'static/config-fallback.js', 'static/demo-catalog.js', 'static/demo-view.css',
   'static/demo-view.js', 'static/diff-view.js', 'static/flow-view.js',
@@ -28,18 +28,12 @@ const FILES: string[] = [
   'static/style.css', 'static/terminal-links.js', 'static/themes.css',
   'static/themes.js', 'static/update-notice.js', 'static/work-view.js', 'static/workspace-spec.js',
   'static/vendor/addon-fit.min.js', 'static/vendor/xterm.css', 'static/vendor/xterm.min.js',
-  'static/vendor/fonts/Excalifont-Regular.woff2', 'static/vendor/fonts/NotoSansSymbols2-Regular.ttf',
-  'static/vendor/board-7159781822abec77.js', 'static/vendor/board-7159781822abec77.js.LEGAL.txt',
-  'static/vendor/board-X5F2MJBX.css',
-  'static/vendor/excalidraw-assets/Assistant-Bold.woff2',
-  'static/vendor/excalidraw-assets/Assistant-Medium.woff2',
-  'static/vendor/excalidraw-assets/Assistant-Regular.woff2',
-  'static/vendor/excalidraw-assets/Assistant-SemiBold.woff2',
+  'static/vendor/fonts/Excalifont-Regular.woff2',
 ];
-const TREES: string[] = ['static/icons', 'static/i18n', 'static/vendor/excalidraw-assets/locales'];
-// Matches Static_policy.index_csp except worker-src is closed on this static artifact. The app bundle
+const TREES: string[] = ['static/icons', 'static/i18n'];
+// Matches Static_policy.index_csp except worker-src is closed and frame-ancestors omitted for a meta tag. The app bundle
 // also has its root-scoped service worker registration removed below.
-const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
 const publishRoot = path.join(target, 'app', 'preview');
 const copied = new Set<string>();
 
@@ -71,9 +65,12 @@ function addTree(relative: string): void {
 const sourceIndexPath = path.join(root, 'static/index.html');
 const sourceIndex = fs.readFileSync(sourceIndexPath);
 const manifestLink = '<link rel="manifest" href="/manifest.webmanifest">';
+const faviconLink = '<link rel="icon" href="/favicon.svg">';
 let sourceText = sourceIndex.toString('utf8');
 if (sourceText.split(manifestLink).length !== 2) throw new Error('site-app-stage: expected one app manifest link');
 sourceText = sourceText.replace(manifestLink, '<!-- PWA manifest omitted on the static preview. -->');
+if (sourceText.split(faviconLink).length !== 2) throw new Error('site-app-stage: expected one root icon link');
+sourceText = sourceText.replace(faviconLink, '<link rel="icon" href="../../assets/favicon.svg">');
 const charset = /<meta charset="utf-8">\s*/i.exec(sourceText);
 if (!charset) throw new Error('site-app-stage: static/index.html has no UTF-8 charset meta');
 const policyTag = Buffer.from(`<meta http-equiv="Content-Security-Policy" content="${APP_INDEX_CSP}">`, 'utf8');
@@ -96,18 +93,20 @@ for (const relative of FILES) {
       if (source.split(registration).length !== 2) throw new Error('site-app-stage: app service worker registration changed');
       return Buffer.from(source.replace(registration, '// Service worker registration is disabled in this static preview.'), 'utf8');
     });
+  } else if (relative === 'static/style.css') {
+    addFile(relative, relative, (bytes) => {
+      const source = bytes.toString('utf8');
+      const fontRule = '@font-face {\n  font-family: "Mesh Symbols";\n  src: url("/static/vendor/fonts/NotoSansSymbols2-Regular.ttf") format("truetype");\n  unicode-range: U+2190-21FF, U+2300-23FF, U+2700-27BF;\n  font-display: swap;\n}\n';
+      if (source.split(fontRule).length !== 2) throw new Error('site-app-stage: app font rule changed');
+      return Buffer.from(source.replace(fontRule, ''), 'utf8');
+    });
   } else {
     addFile(relative);
   }
 }
-addFile('static/vendor/THIRD_PARTY.md', 'app/preview/THIRD_PARTY.txt');
 for (const relative of TREES) addTree(relative);
-// The app's root icon is the existing site icon. Reuse it byte-for-byte so the SVG publication gate
-// continues to accept only artwork already reviewed with the site.
-const faviconSource = path.join(root, 'site/assets/favicon.svg');
-const faviconDestination = path.join(target, 'favicon.svg');
-fs.copyFileSync(faviconSource, faviconDestination);
-copied.add('favicon.svg');
+// Reuse the site's existing, separately published icon and include it in the app provenance hashes.
+addFile('site/assets/favicon.svg', 'assets/favicon.svg');
 
 const notice = [
   'Static client artifact for review.',
