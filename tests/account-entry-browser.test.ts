@@ -44,6 +44,18 @@ async function localProfilesFixture(page: Page, base: string): Promise<string[]>
   return requests;
 }
 
+async function hostedAccountModule(page: Page, base: string, marker: string, moduleSource?: string): Promise<void> {
+  await page.route(base + '/login**', async route => {
+    const response = await route.fetch();
+    const html = await response.text();
+    await route.fulfill({response, body: html.replace('</head>',
+      `<meta name="mesh-account-host-module" content="${marker}"></head>`)});
+  });
+  if (moduleSource !== undefined) await page.route(base + marker, route => route.fulfill({
+    status: 200, contentType: 'text/javascript', body: moduleSource,
+  }));
+}
+
 test('Account entry keeps local use and links to discovered local profiles on desktop and phone', {skip}, async () => {
   const mesh = await startMesh('account-entry-');
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
@@ -146,6 +158,64 @@ test('Account entry keeps local use and links to discovered local profiles on de
     assert.deepEqual(phoneRemoteRequests, []);
   } finally {
     await browser.close();
+    await mesh.stop();
+  }
+});
+
+test('hosted account module is lazy and never falls back to local polling on desktop and phone', {skip}, async () => {
+  const mesh = await startMesh('hosted-account-entry-');
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+    const desktop = await browser.newPage({locale: 'en-US', viewport: {width: 1360, height: 900}});
+    const desktopRequests: string[] = [];
+    desktop.on('request', request => {
+      const url = new URL(request.url());
+      if (url.origin === mesh.base && (/^\/api\//.test(url.pathname) || url.pathname === '/ws'))
+        desktopRequests.push(request.method() + ' ' + url.pathname);
+    });
+    const modulePath = '/static/account-host-test.js';
+    await hostedAccountModule(desktop, mesh.base, modulePath,
+      'export async function start({MeshUI, dispatchReady}) { globalThis.hostStarted = typeof MeshUI.start === "function"; dispatchReady(); }');
+    await desktop.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()));
+    await desktop.locator('#btn-account').click();
+    await desktop.waitForFunction(() => globalThis.hostStarted === true
+      && !document.querySelector('#transport-status')?.hidden);
+    assert.equal(await desktop.locator('#transport-status').getAttribute('data-state'), 'connected');
+    assert.equal(await desktop.locator('[popovertarget="logout-pop"]').isHidden(), true);
+    assert.deepEqual(desktopRequests, [], 'host module startup never starts local listing or polling');
+
+    const phone = await browser.newPage({locale: 'en-US', viewport: {width: 390, height: 844},
+      isMobile: true, hasTouch: true, deviceScaleFactor: 2});
+    const phoneRequests: string[] = [];
+    phone.on('request', request => {
+      const url = new URL(request.url());
+      if (url.origin === mesh.base && (/^\/api\//.test(url.pathname) || url.pathname === '/ws'))
+        phoneRequests.push(request.method() + ' ' + url.pathname);
+    });
+    await hostedAccountModule(phone, mesh.base, '/static/account-host-missing.js');
+    await phone.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()));
+    await phone.locator('#btn-menu').tap();
+    await phone.locator('#btn-account').tap();
+    await phone.locator('#transport-unavailable').waitFor({state: 'visible'});
+    assert.deepEqual(phoneRequests, [], 'module import failure never falls back to local polling');
+
+    const retry = await browser.newPage({locale: 'en-US', viewport: {width: 390, height: 844},
+      isMobile: true, hasTouch: true, deviceScaleFactor: 2});
+    await hostedAccountModule(retry, mesh.base, '/static/account-host-retry.js',
+      'let attempts = 0; export async function start() { attempts++; globalThis.hostAttempts = attempts; if (attempts === 1) throw Error("temporary"); }');
+    await retry.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()));
+    await retry.locator('#btn-menu').tap();
+    await retry.locator('#btn-account').tap();
+    await retry.locator('#transport-unavailable').waitFor({state: 'visible'});
+    await retry.locator('#btn-menu').tap();
+    await retry.locator('#btn-account').tap();
+    await retry.waitForFunction(() => globalThis.hostAttempts === 2
+      && document.querySelector('#transport-unavailable')?.hidden === true);
+    assert.equal(await retry.locator('#transport-unavailable').isHidden(), true);
+    assert.equal(await retry.locator('#transport-status').isHidden(), true);
+  } finally {
+    await browser?.close();
     await mesh.stop();
   }
 });

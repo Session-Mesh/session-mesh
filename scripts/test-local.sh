@@ -146,6 +146,7 @@ frontend_checks() {
   npm run check
   npm run check:folder-state
   npm run check:flow
+  npm run check:account-host
   npm run check:pane-actions
   npm run check:workspace-spec
   npm run check:ptyhost-lifecycle

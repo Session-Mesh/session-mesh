@@ -133,6 +133,10 @@ const ALLOWED: Allowed[] = [
     reason: 'the push service worker: a local-only capability (capabilities.push), outside the page'},
   {file: 'static/board-src.mjs', fn: null, count: 3,
     reason: 'the whiteboard runs in its own frame document, loaded as a document (capabilities.documents)'},
+  {file: 'static/hosted-account-connector.ts', fn: null, count: 2,
+    reason: 'the explicit hosted Account connector uses same-origin POST for login context and runner discovery'},
+  {file: 'static/account-host-connector.js', fn: null, count: 1,
+    reason: 'the built hosted Account connector contains the same opt-in fetch boundary'},
 ];
 
 function sources(dir: string): string[] {
