@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {runnerRegistrationKey} from './multi-runner-listing.ts';
+import type {ExactRunnerSession} from './runner-output-source.ts';
 
 export type RemoteRegistration = Readonly<{registrationId: string; runnerId: string}>;
 export type RemoteDiscoveryResult =
@@ -51,9 +52,9 @@ export async function discoverRemoteRegistrations(
   }
 }
 
-export type RemoteDiscoveryTranslate = (key: string) => string;
+export type RemoteDiscoveryTranslate = (key: string, params?: Record<string, unknown>) => string;
 export type RemoteRunnerSelection = (runner: RemoteRegistration, signal: AbortSignal) =>
-  Promise<'accepted' | 'refused' | 'unavailable'>;
+  Promise<'accepted' | 'refused' | 'unavailable' | 'unpaired'>;
 
 /** A deliberately modest view: registration does not imply a live or paired runner. */
 export function mountRemoteRunnerDiscovery(
@@ -86,6 +87,7 @@ export function mountRemoteRunnerDiscovery(
   let active: AbortController | null = null;
   let generation = 0;
   let statusKey = '';
+  let cancelSessionChoice: (() => void) | null = null;
   const show = (key: string) => { statusKey = key; status.textContent = t(key); };
   const filterRows = () => {
     for (const item of list.querySelectorAll<HTMLLIElement>('li[data-runner-id]'))
@@ -109,7 +111,8 @@ export function mountRemoteRunnerDiscovery(
       const result = await Promise.race([selection(runner, controller.signal), aborted]);
       if (current === generation && signedIn && !controller.signal.aborted)
         show(result === 'accepted' ? 'account.runnerRequestSent' :
-          result === 'refused' ? 'account.runnerSelectionRefused' : 'account.runnerSelectionUnavailable');
+          result === 'refused' ? 'account.runnerSelectionRefused' :
+          result === 'unpaired' ? 'account.runnerFollowUnavailable' : 'account.runnerSelectionUnavailable');
     } catch {
       if (current === generation && signedIn && !controller.signal.aborted)
         show('account.runnerSelectionUnavailable');
@@ -185,6 +188,58 @@ export function mountRemoteRunnerDiscovery(
       if (current === generation) { active = null; refresh.disabled = false; }
     }
   }
+  function selectRunnerSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[], signal: AbortSignal) {
+    cancelSessionChoice?.();
+    if (!signedIn || signal.aborted || sessions.length > 256) return Promise.resolve(null);
+    const dialog = doc.createElement('dialog');
+    dialog.className = 'account-runner-session-dialog';
+    const heading = doc.createElement('h2');
+    heading.textContent = t('account.runnerSessionTitle');
+    const source = doc.createElement('p');
+    source.textContent = t('account.runnerSessionSource', {runner: runner.runnerId,
+      registration: runner.registrationId});
+    const list = doc.createElement('ul');
+    const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.className = 'btn';
+    cancel.textContent = t('account.runnerSessionCancel');
+    let finish: (value: ExactRunnerSession | null) => void = () => {};
+    if (!sessions.length) {
+      const empty = doc.createElement('p'); empty.textContent = t('account.runnerSessionEmpty');
+      dialog.append(heading, source, empty, cancel);
+    } else {
+      for (const session of sessions) {
+        const item = doc.createElement('li');
+        const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn';
+        button.textContent = session.name;
+        button.setAttribute('aria-label', t('account.runnerSessionSelect', {runner: runner.runnerId,
+          registration: runner.registrationId, session: session.name}));
+        button.addEventListener('click', () => finish({name: session.name, created: session.created}));
+        item.append(button); list.append(item);
+      }
+      dialog.append(heading, source, list, cancel);
+    }
+    host.append(dialog);
+    return new Promise<ExactRunnerSession | null>(resolve => {
+      let settled = false;
+      finish = (value: ExactRunnerSession | null) => {
+        if (settled) return;
+        settled = true; signal.removeEventListener('abort', onAbort);
+        dialog.removeEventListener('close', onClose);
+        if (dialog.open) dialog.close();
+        dialog.remove();
+        if (cancelSessionChoice === cancelChoice) cancelSessionChoice = null;
+        resolve(value);
+      };
+      const onClose = () => finish(null);
+      const onAbort = () => finish(null);
+      const cancelChoice = () => finish(null);
+      cancelSessionChoice = cancelChoice;
+      cancel.addEventListener('click', cancelChoice);
+      dialog.addEventListener('close', onClose);
+      signal.addEventListener('abort', onAbort, {once: true});
+      try { dialog.showModal(); }
+      catch { finish(null); }
+    });
+  }
   refresh.addEventListener('click', () => { void load(); });
   return {
     signedIn(select?: RemoteRunnerSelection) {
@@ -194,6 +249,7 @@ export function mountRemoteRunnerDiscovery(
       filterText.textContent = t('account.runnerFilter'); host.hidden = false; void load();
     },
     signedOut() {
+      cancelSessionChoice?.(); cancelSessionChoice = null;
       ++generation; active?.abort(); active = null; selectionAbort?.abort(); selectionAbort = null;
       signedIn = false; selection = null;
       list.replaceChildren(); filter.value = ''; filterLabel.hidden = true;
@@ -214,7 +270,10 @@ export function mountRemoteRunnerDiscovery(
         button.setAttribute('aria-label', `${t('account.runnerSelect')} ${button.dataset.runnerId}` +
           ((counts.get(button.dataset.runnerId!) ?? 0) > 1 ? ` ${button.dataset.runnerSelect}` : ''));
       }
+      const dialogHeading = host.querySelector<HTMLHeadingElement>('.account-runner-session-dialog h2');
+      if (dialogHeading) dialogHeading.textContent = t('account.runnerSessionTitle');
     },
+    selectRunnerSession,
     dispose() { this.signedOut(); refresh.remove(); },
   };
 }

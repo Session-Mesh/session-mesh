@@ -4,7 +4,7 @@
 import {answerPinnedRunnerOffer} from './runner-offer-answer.ts';
 import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
-import type {ExactRunnerSession, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
+import type {ExactRunnerSession, RunnerOutputProtocol, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from
   './runner-signaling-v1.ts';
 import type {SignalMessage} from './runner-signaling-v1.ts';
@@ -17,8 +17,12 @@ export type ScopedSignaling = Readonly<{
   submit(sequence: number, message: SignalMessage, signal: AbortSignal): Promise<void>;
 }>;
 export type BrowserFollowOptions = Readonly<{
+  protocol: RunnerOutputProtocol['protocol'];
   selection: RunnerSelection;
-  selectSession: RunnerSessionChooser;
+  /** Required only for the explicit compatibility protocol. */
+  session?: ExactRunnerSession;
+  /** Required only for the explicit inventory protocol. */
+  selectSession?: RunnerSessionChooser;
   /** Resolved from an independent, administrated pairing record for this exact registration. */
   resolvePin: (selection: RunnerSelection, signal: AbortSignal) => Promise<string | null>;
   /** Its SHA-256 fingerprint has already been provisioned to the runner independently of signaling. */
@@ -32,6 +36,7 @@ export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; sessio
 
 const PIN = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
 const MAX_ATTEMPT_MS = 115_000;
+const validRegistration = (value: string) => /^[\x21-\x7e]{1,128}$/.test(value);
 const withAbort = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((resolve, reject) => {
   if (signal.aborted) { reject(signal.reason); return; }
   const abort = () => { signal.removeEventListener('abort', abort); reject(signal.reason); };
@@ -62,7 +67,10 @@ const sdpPin = (sdp: string) => {
 /** Follow one approved selection. No credential, pin, SDP or replay is inferred from discovery. */
 export async function connectPinnedRunner(options: BrowserFollowOptions): Promise<BrowserRunnerConnection> {
   const {selection, signaling, signal, requestScoped} = options;
-  if (!/^[A-Za-z0-9_-]{43}$/.test(selection.id) || !selection.registrationId || !selection.runnerId || signal.aborted) {
+  if ((options.protocol !== 'legacy-exact' && options.protocol !== 'inventory-v2') ||
+      !/^[A-Za-z0-9_-]{43}$/.test(selection.id) || !validRegistration(selection.registrationId) ||
+      !validRegistration(selection.runnerId) ||
+      signal.aborted || (options.protocol === 'legacy-exact' ? !options.session : !options.selectSession)) {
     throw new TypeError('runner_selection_invalid');
   }
   const lifetime = new AbortController(), deadline = new AbortController();
@@ -100,7 +108,12 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   });
   peer.addEventListener('datachannel', event => {
     if (source || event.channel.label !== 'terminal-output') { event.channel.close(); fail(new Error('runner_channel_invalid')); return; }
-    try { source = createRunnerOutputSource(event.channel, options.selectSession, requestScoped, linked); }
+    try {
+      const outputProtocol: RunnerOutputProtocol = options.protocol === 'legacy-exact'
+        ? {protocol: 'legacy-exact', session: options.session!}
+        : {protocol: 'inventory-v2', chooseSession: options.selectSession!, signal: linked};
+      source = createRunnerOutputSource(event.channel, outputProtocol, requestScoped);
+    }
     catch (error) { event.channel.close(); fail(error); return; }
     const ready = () => { readyChannel = event.channel; if (answerSent) resolveChannel(event.channel); };
     if (event.channel.readyState === 'open') ready();

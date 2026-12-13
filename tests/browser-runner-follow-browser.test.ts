@@ -64,7 +64,7 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
             let wrongPinSubmitted = false;
             try {
               await api.connectPinnedRunner({
-                selection, selectSession: async (sessions: any[]) => sessions.find(row =>
+                protocol: 'inventory-v2', selection, selectSession: async (sessions: any[]) => sessions.find(row =>
                   row.name === session.name && row.created === session.created) ?? null,
                 browserCertificate: browserCert, signal: new AbortController().signal,
                 resolvePin: async () => Array(32).fill('00').join(':'), rtcConfig: {iceServers: []},
@@ -80,7 +80,7 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
               if (wrongPinSubmitted) throw new Error('wrong_pin_signaled');
             }
             connection = await api.connectPinnedRunner({
-              selection, selectSession: async (sessions: any[]) => sessions.find(row =>
+              protocol: 'inventory-v2', selection, selectSession: async (sessions: any[]) => sessions.find(row =>
                 row.name === session.name && row.created === session.created) ?? null,
               browserCertificate: browserCert, signal: new AbortController().signal,
               resolvePin: async (actual: any) => actual === selection ? pin : null,

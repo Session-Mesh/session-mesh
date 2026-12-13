@@ -61,8 +61,8 @@ test('hosted account connector reaches the Account panel on desktop and phone', 
       assert.notEqual(await page.locator('#transport-status').getAttribute('data-state'), 'connected',
         'session restoration must not claim a connected terminal');
       await card.getByRole('button', {name: 'Connect runner runner-1'}).click();
-      await card.getByText('Connection requested. Waiting for the runner.').waitFor();
-      assert.equal(selections, 1);
+      await card.getByText('Browser pairing is unavailable. This runner needs an independently provisioned browser certificate.').waitFor();
+      assert.equal(selections, 0, 'missing browser pairing refuses before selection');
       if (width === 1360) {
         await Promise.all([page.waitForNavigation(), page.evaluate(() =>
           window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})))]);
@@ -163,11 +163,11 @@ test('Chrome Account selection sends its independent browser pin before followin
         const browserPin = fingerprints[0]!.value.toUpperCase();
         const api = (window as typeof window & {HostedRunnerTest: {createHostedAccountConnector: Function}}).HostedRunnerTest;
         const connector = api.createHostedAccountConnector(window.fetch.bind(window), async runner => ({
-          runner, selectSession: async (sessions: {name: string; created: number}[]) =>
-            sessions.find(session => session.name === 'exact-session' && session.created === 123) ?? null,
+          runner, protocol: 'inventory-v2',
           browserCertificate,
           requestScoped: async () => Response.json({mesh: []}), rtcConfig: {iceServers: []},
-        }), () => {});
+        }), () => {}, async (_runner: unknown, sessions: {name: string; created: number}[]) =>
+          sessions.find(session => session.name === 'exact-session' && session.created === 123) ?? null);
         if (await connector.restore() !== 'ready') throw new Error('account_restore_failed');
         const selected = await connector.selectRegistration({registrationId: 'reg-1', runnerId: 'runner-1'},
           new AbortController().signal);

@@ -25,10 +25,13 @@ status area. A restored account session or a pending runner selection does not
 make a terminal transport connected. The public `account-host-connector.js`
 restores the account session and enables discovery in the Account panel. The
 optional `resolveRunnerPairing(runner, signal)` callback returns an independently
-provisioned `RTCCertificate`, exact session incarnation and scoped request
-callback. `onRunnerFollow(connection)` receives the read-only transport after
-its WebRTC channel opens. The product page does not provide either callback yet,
-so runner selection fails closed; an administered lab may provide them from an
+provisioned `RTCCertificate`, explicit protocol and scoped request callback.
+For `legacy-exact`, the record also contains the exact session incarnation. For
+`inventory-v2`, the Account panel shows the direct peer inventory and asks the
+user to choose a session or cancel. `onRunnerFollow(connection)` receives the
+read-only transport and selected session after its WebRTC channel opens. The
+product page does not provide a pairing record or transport consumer yet, so
+runner selection fails closed; an administered lab may provide those from an
 out-of-band pairing record. `dispatchReady()` remains the host's responsibility
 after it attaches the transport. Hosted packages provide the module at the
 marked public same-origin path.

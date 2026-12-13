@@ -12008,7 +12008,8 @@ function transportUnavailable() {
   $("#transport-unavailable").hidden = false;
   disposeLocalPage();
 }
-globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions });
+globalThis.MeshUI = Object.freeze({ start, startLocalMesh, forgetKnownSessions,
+  selectRunnerSession: (runner, sessions, signal) => remoteRunnerDiscovery.selectRunnerSession(runner, sessions, signal) });
 window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
   else disposeLocalPage();

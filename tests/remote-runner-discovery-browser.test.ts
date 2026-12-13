@@ -11,10 +11,13 @@ const chrome = process.env.MESH_CHROMIUM ?? '';
 const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 declare const MeshI18n: {loaded: boolean};
 declare const meshTransportOpen: boolean;
+declare const MeshUI: {selectRunnerSession: (runner: {registrationId: string; runnerId: string},
+  sessions: readonly {name: string; created: number}[], signal: AbortSignal) =>
+  Promise<{name: string; created: number} | null>};
 declare const MeshPaneActions: {mountRemoteRunnerDiscovery: (
   host: HTMLElement, t: (key: string) => string, read: (signal: AbortSignal) => Promise<Response>, timeoutMs: number,
 ) => {signedIn: (select?: (runner: {registrationId: string; runnerId: string}, signal: AbortSignal) =>
-  Promise<'accepted' | 'refused' | 'unavailable'>) => void; signedOut: () => void}};
+  Promise<'accepted' | 'refused' | 'unavailable' | 'unpaired'>) => void; signedOut: () => void}};
 
 test('remote registration discovery keeps honest states on desktop and phone', {skip}, async () => {
   const mesh = await startMesh('remote-registration-');
@@ -47,9 +50,12 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-login-ready',
         {detail: {readDiscovery: (signal: AbortSignal) => fetch('/discovery', {method: 'POST',
           credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {'X-ID-CSRF': 'test-csrf'}, signal}),
-        selectRegistration: async (runner: {registrationId: string; runnerId: string}) => {
+        selectRegistration: async (runner: {registrationId: string; runnerId: string}, signal: AbortSignal) => {
           Reflect.set(window, '__selectedRunner', runner);
-          return 'accepted' as const;
+          const chosen = await MeshUI.selectRunnerSession(runner,
+            [{name: 'alpha-session', created: 101}, {name: 'beta-session', created: 202}], signal);
+          Reflect.set(window, '__selectedSession', chosen);
+          return chosen ? 'accepted' as const : 'unavailable' as const;
         }}})));
       await card.getByText('runner-alpha').waitFor({state: 'visible', timeout: 3000}).catch(async error => {
         throw new Error(`${error}; card=${JSON.stringify(await card.innerText())}; requests=${requests}; hidden=${await card.isHidden()}`);
@@ -59,9 +65,14 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       assert.equal(requests, 1);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await card.getByRole('button', {name: 'Connect runner runner-alpha'}).click();
+      const sessionDialog = page.locator('.account-runner-session-dialog');
+      await sessionDialog.getByText('Sessions reported by runner-alpha, registration registration-1').waitFor();
+      await sessionDialog.getByRole('button', {name: 'Select session beta-session on runner runner-alpha, registration registration-1'}).click();
       await card.getByText('Connection requested. Waiting for the runner.').waitFor();
       assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedRunner')),
         {registrationId: 'registration-1', runnerId: 'runner-alpha'});
+      assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedSession')),
+        {name: 'beta-session', created: 202});
       assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), true);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.MESH_REMOTE_SCREENSHOT_DIR) {
@@ -93,12 +104,27 @@ test('remote registration discovery keeps honest states on desktop and phone', {
         await page.screenshot({path: `${process.env.MESH_REMOTE_SCREENSHOT_DIR}/filtered-${width}.png`,
           fullPage: true, animations: 'disabled'});
       await card.locator('li:visible').last().getByRole('button', {name: 'Connect runner runner-beta'}).click();
+      await sessionDialog.getByRole('button', {name: 'Select session alpha-session on runner runner-beta, registration registration-3'}).click();
       assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedRunner')),
         {registrationId: 'registration-3', runnerId: 'runner-beta'});
+      assert.deepEqual(await page.evaluate(() => Reflect.get(window, '__selectedSession')),
+        {name: 'alpha-session', created: 101});
       await card.getByRole('button', {name: 'Refresh registrations'}).click();
       await card.locator('li:visible').nth(1).waitFor({state: 'visible'});
       assert.equal(await filter.inputValue(), 'runner-beta', 'refresh preserves a still-valid filter');
       assert.equal(await card.locator('li:visible').count(), 2);
+      if (width === 1360) {
+        await page.evaluate(() => {
+          const runner = {registrationId: 'registration-1', runnerId: 'runner-alpha'};
+          Reflect.set(window, '__cancelSessionResult', 'pending');
+          void MeshUI.selectRunnerSession(runner, [{name: 'cancel-me', created: 303}],
+            new AbortController().signal).then(value => Reflect.set(window, '__cancelSessionResult', value));
+        });
+        await card.locator('.account-runner-session-dialog').getByRole('button', {name: 'Cancel', exact: true}).click();
+        await page.waitForFunction(() => Reflect.get(window, '__cancelSessionResult') === null);
+        assert.equal(await page.evaluate(() => Reflect.get(window, '__cancelSessionResult')), null,
+          'Cancel returns no session selection');
+      }
       response = 'denied';
       await card.getByRole('button', {name: 'Refresh registrations'}).click();
       await card.getByText('Your account session has expired. Sign in again.').waitFor();

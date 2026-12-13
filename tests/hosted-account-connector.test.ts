@@ -8,8 +8,7 @@ import {createHostedAccountConnector} from '../static/hosted-account-connector.t
 const id = 'a'.repeat(43);
 const runner = {registrationId: 'reg-1', runnerId: 'runner-1'};
 const pairing = async (actual: typeof runner) => ({runner: actual,
-  selectSession: async (sessions: readonly {name: string; created: number}[]) =>
-    sessions.find(session => session.name === 'exact' && session.created === 123) ?? null,
+  protocol: 'legacy-exact' as const, session: {name: 'exact', created: 123},
   browserCertificate: {getFingerprints: () => [{algorithm: 'sha-256', value: 'AA:'.repeat(31) + 'AA'}]} as unknown as RTCCertificate,
   requestScoped: async () => new Response()});
 
@@ -63,7 +62,7 @@ test('denied, unavailable and malformed contexts never enable runner requests', 
     const connector = createHostedAccountConnector(async () => { calls++; return response; }, pairing, () => {});
     assert.equal(await connector.restore(), expected);
     assert.equal((await connector.readDiscovery(new AbortController().signal)).status, 401);
-    assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'refused');
+    assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'unavailable');
     assert.equal(calls, 1);
   }
 });
@@ -96,7 +95,7 @@ test('selection fails closed when the host has no independently provisioned brow
     return Response.json({id}, {status: 201});
   });
   assert.equal(await connector.restore(), 'ready');
-  assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'refused');
+  assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'unpaired');
   assert.equal(selections, 0, 'no selection is created without an independently provisioned certificate');
 });
 
@@ -108,7 +107,7 @@ test('selection fails closed when no host accepts the read-only transport', asyn
     return Response.json({id}, {status: 201});
   }, pairing);
   assert.equal(await connector.restore(), 'ready');
-  assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'refused');
+  assert.equal(await connector.selectRegistration(runner, new AbortController().signal), 'unavailable');
   assert.equal(selections, 0, 'selection requires a host transport consumer');
 });
 
