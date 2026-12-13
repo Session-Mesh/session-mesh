@@ -14,5 +14,5 @@
     "target": "ES2022",
     "verbatimModuleSyntax": true
   },
-  "files": ["static/account-host-connector.ts"]
+  "files": ["static/account-host-connector.ts", "static/hosted-browser-certificate.ts"]
 }

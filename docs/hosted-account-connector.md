@@ -59,3 +59,7 @@ unavailable context, malformed responses, pin refusal, selection refusal,
 uncertain outcomes, sign-out and late responses. A real Chrome test covers the
 read-only follow on desktop and phone; hosted HTTPS bearer integration remains
 a separate validation.
+
+The host module also exports a persistent browser certificate primitive for a
+future pairing integration. Its scope and the missing local runner consent
+contract are documented in [Hosted browser certificate prerequisite](hosted-browser-certificate.md).
