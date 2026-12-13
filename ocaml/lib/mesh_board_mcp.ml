@@ -2178,7 +2178,8 @@ let watch_group client =
       ~description:
         "Ask to watch a GitHub pull request or GitLab merge request, by its \
          https URL. The owner approves or refuses the request in Mesh (the \
-         operator may approve every request automatically). While the owner \
+         operator may approve requests for chosen forge hosts automatically, \
+         never a watch the owner stopped). While the owner \
          has not decided, the answer is pending: call watch.register again \
          later with the same URL to learn the decision, and do not ask the \
          owner in chat. Once approved, the answer is the watch id and the \
