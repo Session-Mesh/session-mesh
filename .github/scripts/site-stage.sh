@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-# Copy the publishable part of the showcase site into <directory>: everything in site/ except the
-# maintenance tools (site/tools/) and the maintainers' README (site/README.md). Used by
+# Copy the publishable showcase and the explicitly allowlisted app preview into <directory>: site/
+# except site/tools/ and site/README.md, plus the browser client stage. Used by
 # .github/workflows/site.yml and site-preview.yml; tests/site-workflow.test.ts runs it. It refuses a
-# staged page that does not start with the Content Security Policy head of the reference home page and
-# any SVG, XML or XHTML file that is not byte-identical to the reference one (see site-csp-check.mjs).
+# staged showcase page that does not start with the reference policy prefix, client HTML with a policy
+# different from main, or SVG/XML/XHTML that differs from its reviewed artwork (see site-csp-check.mjs).
 # The reference is the checkout given as the optional second argument (a preview passes the checkout of
 # main, so a pull request cannot weaken its own policy); without it, this checkout (site.yml, after a merge).
 #   bash .github/scripts/site-stage.sh "$RUNNER_TEMP/site-stage" [<checkout of main>]
@@ -27,6 +27,12 @@ fi
 mkdir -p "$target"
 find "$root/site" -mindepth 1 -maxdepth 1 ! -name tools ! -name README.md -exec cp -a {} "$target"/ \;
 test -f "$target/index.html"
+
+# Publish a reviewable copy of the client and its runtime assets beside the showcase. The app
+# preview is deliberately unlinked: the static site does not provide the app's API.
+if [ -f "$root/.github/scripts/site-app-stage.mjs" ]; then
+  node "$root/.github/scripts/site-app-stage.mjs" "$root" "$target" "${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}"
+fi
 
 # Every published page starts with the head of the home page up to its policy tag (the policy is a
 # per-page <meta> tag, so the browser must read it first), and nothing else that could run a script

@@ -1,6 +1,6 @@
-# Publishes the static showcase site (site/) to GitHub Pages at https://session-mesh.com/.
-# A push to main that touches site/ (or this workflow, or the staging script) builds and deploys it;
-# a manual run does the same. The build job has a read-only token and stages the publishable files
+# Publishes the static showcase and an unlinked, review-only copy of the browser client to GitHub Pages
+# at https://session-mesh.com/. A push to main that touches site/ or static/ (or this workflow, or a
+# staging script) builds and deploys it; a manual run does the same. The build job has a read-only token and stages the publishable files
 # (not site/tools, not site/README.md) with a CNAME file for the custom domain; only the deploy job
 # gets `pages: write` and `id-token: write`, and it runs in the `github-pages` environment. No
 # secret is used anywhere. Every third-party action is pinned by full commit SHA (tag in the
@@ -13,8 +13,10 @@ on:
     branches: [main]
     paths:
       - site/**
+      - static/**
       - .github/workflows/site.yml
       - .github/scripts/site-stage.sh
+      - .github/scripts/site-app-stage.mjs
       - .github/scripts/site-csp-check.mjs
   workflow_dispatch:
 
