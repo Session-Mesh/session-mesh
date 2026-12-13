@@ -1194,6 +1194,28 @@ let test_raw_targets_match_aiohttp () =
     \  stricter (dot segment under /static): %d\n"
     !agree !in_variable !static_dots
 
+(* Route.variable: the decoded value of a named variable of a matching target *)
+let test_route_variable () =
+  let route = Route_registry.post_api_agent_mail_consent_request_id_decision in
+  let variable target =
+    match Request_target.parse target with
+    | Ok t -> Route.variable route "request_id" t
+    | Error _ -> Alcotest.fail ("unparsed target " ^ target)
+  in
+  let check name expected target =
+    Alcotest.(check (option string)) name expected (variable target)
+  in
+  check "plain" (Some "abc123") "/api/agent-mail/consent/abc123/decision";
+  check "decoded" (Some "abc") "/api/agent-mail/consent/a%62c/decision";
+  check "escaped percent" (Some "a%2Fb") "/api/agent-mail/consent/a%252Fb/decision";
+  check "with a query" (Some "abc") "/api/agent-mail/consent/abc/decision?x=1";
+  check "encoded slash: no match" None "/api/agent-mail/consent/a%2Fb/decision";
+  check "empty: no match" None "/api/agent-mail/consent//decision";
+  check "other path" None "/api/agent-mail/consent/abc/revoke";
+  Alcotest.(check (option string)) "unknown variable" None
+    (Result.to_option (Request_target.parse "/api/agent-mail/consent/abc/decision")
+    |> Fun.flip Option.bind (Route.variable route "id"))
+
 let () =
   Random.self_init ();
   Alcotest.run "server_auth"
@@ -1238,5 +1260,6 @@ let () =
             test_registry_agrees_with_admission;
           Alcotest.test_case "lookup" `Quick test_lookup_order_and_head;
           Alcotest.test_case "dispatch" `Quick test_dispatch;
+          Alcotest.test_case "path variables" `Quick test_route_variable;
         ] );
     ]

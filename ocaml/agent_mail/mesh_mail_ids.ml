@@ -17,6 +17,16 @@ module Hex32 = struct
   let to_string s = s
   let equal = String.equal
   let compare = String.compare
+
+  let random () =
+    let raw =
+      In_channel.with_open_bin "/dev/urandom" (fun ic ->
+          really_input_string ic 16)
+    in
+    String.concat ""
+      (List.map
+         (fun c -> Printf.sprintf "%02x" (Char.code c))
+         (List.of_seq (String.to_seq raw)))
 end
 
 module Name = struct

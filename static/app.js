@@ -6928,37 +6928,50 @@ document.addEventListener("click", event => {
   accountSwitchPane = pane;
   void accountSwitchPicker.open(badge);
 });
-const agentMailConsentDialog = $("#dlg-agent-mail-consent");
+// The owner approval prompts: one dialog and one gate each, wired alike. `keys` names the
+// catalog keys of what became of a request (previousWithdrawn, previousAnsweredElsewhere,
+// withdrawn, answeredElsewhere) and `decision(id)` is the route a decision is posted to.
+function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision}) {
+  const prompt = createPrompt(dialog, {
+    blocked: () => document.querySelector("dialog:modal") !== null,
+    describe,
+    // The next prompt opens over #flash, which the modal dialog makes inert: what became of the
+    // previous request is said again inside the dialog, in its status line.
+    notice: (notice) => {
+      status.textContent = notice === "withdrawn" ? t(keys.previousWithdrawn)
+        : notice === "answeredElsewhere" ? t(keys.previousAnsweredElsewhere) : "";
+    },
+    withdrawn: () => flash(t(keys.withdrawn), 4000),
+  });
+  return createGate({
+    choose: prompt.choose,
+    withdraw: prompt.withdraw,
+    answeredElsewhere: () => flash(t(keys.answeredElsewhere)),
+    decide: async (id, answer) => {
+      try {
+        const response = await requestLocal(decision(id), {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ decision: answer }),
+        });
+        return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
+      } catch { return "retry"; }
+    },
+  });
+}
 const agentMailConsentDescription = $("#agent-mail-consent-description");
-const agentMailConsentStatus = $("#agent-mail-consent-status");
-const agentMailConsentPrompt = MeshPaneActions.createAgentMailConsentPrompt(agentMailConsentDialog, {
-  blocked: () => document.querySelector("dialog:modal") !== null,
+const agentMailConsentGate = ownerApproval({
+  prompt: MeshPaneActions.createAgentMailConsentPrompt, gate: MeshPaneActions.createAgentMailConsentGate,
+  dialog: $("#dlg-agent-mail-consent"), status: $("#agent-mail-consent-status"),
+  keys: {
+    previousWithdrawn: "agentMail.previousWithdrawn", previousAnsweredElsewhere: "agentMail.previousAnsweredElsewhere",
+    withdrawn: "agentMail.withdrawn", answeredElsewhere: "agentMail.answeredElsewhere",
+  },
   describe: (request) => {
     const started = new Date(request.source.created * 1000).toLocaleString(MeshI18n.locale());
     agentMailConsentDescription.textContent = t("agentMail.consentDescription",
       { source: request.source.id, agent: request.source.agent, started, target: request.target.id });
   },
-  // The next prompt opens over #flash, which the modal dialog makes inert: what became of the
-  // previous request is said again inside the dialog, in its status line.
-  notice: (notice) => {
-    agentMailConsentStatus.textContent = notice === "withdrawn" ? t("agentMail.previousWithdrawn")
-      : notice === "answeredElsewhere" ? t("agentMail.previousAnsweredElsewhere") : "";
-  },
-  withdrawn: () => flash(t("agentMail.withdrawn"), 4000),
-});
-const agentMailConsentGate = MeshPaneActions.createAgentMailConsentGate({
-  choose: agentMailConsentPrompt.choose,
-  withdraw: agentMailConsentPrompt.withdraw,
-  answeredElsewhere: () => flash(t("agentMail.answeredElsewhere")),
-  decide: async (id, decision) => {
-    try {
-      const response = await requestLocal(`/api/agent-mail/consent/${encodeURIComponent(id)}/decision`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
-      });
-      return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
-    } catch { return "retry"; }
-  },
+  decision: (id) => `/api/agent-mail/consent/${encodeURIComponent(id)}/decision`,
 });
 
 const mailboxPanel = MeshPaneActions.createMailboxPanel({

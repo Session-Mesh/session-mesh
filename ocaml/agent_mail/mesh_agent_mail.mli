@@ -140,7 +140,7 @@ type env = {
 }
 
 val default_token : unit -> Hex32.t
-(** 16 bytes of [/dev/urandom]. *)
+(** {!Hex32.random}. *)
 
 type t
 (** A mailbox: its file, a mutex and the pruning hold. One per process. *)

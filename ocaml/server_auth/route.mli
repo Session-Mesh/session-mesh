@@ -56,6 +56,13 @@ val matches : pattern -> Request_target.t -> bool
       [/static/a/../app.js], which aiohttp normalises and resolves to the
       static route). *)
 
+val variable : _ t -> string -> Request_target.t -> string option
+(** The decoded value of the pattern's variable [name] in a target the route
+    {!matches}, for example the [request_id] of
+    ["/api/agent-mail/consent/{request_id}/decision"];
+    [None] when the target does not match or the pattern has no such variable.
+    The value never holds a ['/'] (an encoded slash does not match). *)
+
 val accepts : _ t -> Http_method.t -> bool
 (** The method is the route's, or HEAD on a GET route that answers HEAD. *)
 

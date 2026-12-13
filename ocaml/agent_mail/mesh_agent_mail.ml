@@ -112,20 +112,7 @@ type env = {
   offers : unit -> Identity.t list option;
 }
 
-let default_token () =
-  let ic = open_in_bin "/dev/urandom" in
-  let raw =
-    Fun.protect
-      ~finally:(fun () -> close_in ic)
-      (fun () -> really_input_string ic 16)
-  in
-  let hex =
-    String.concat ""
-      (List.map
-         (fun c -> Printf.sprintf "%02x" (Char.code c))
-         (List.of_seq (String.to_seq raw)))
-  in
-  match Hex32.of_string hex with Some h -> h | None -> assert false
+let default_token = Hex32.random
 
 type t = { env : env; mutex : Mutex.t; mutable pruning_held : bool }
 

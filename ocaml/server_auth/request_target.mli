@@ -28,6 +28,10 @@ val parse : string -> (t, [> `Bad_target ]) result
     {violates} [Error `Bad_target]. aiohttp accepts several of these (it keeps
     [%zz] and [%e9] encoded, and decodes [%00]); refusing them is stricter. *)
 
+val decode : string -> (string * string, [> `Bad_target ]) result
+(** A percent-encoded path, decoded, and its {!path_safe} form; [Error] for an
+    escape that is not two hexadecimal digits. *)
+
 val path : t -> string
 (** The decoded path, [request.path]. *)
 
