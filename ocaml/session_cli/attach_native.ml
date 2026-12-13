@@ -7,8 +7,6 @@
 
 (* mesh-attach: use a mesh terminal from any local terminal (see Attach_cli). *)
 
-open Mesh_session_cli
-
 let getenv name =
   match Sys.getenv_opt name with
   (* pathlib expands a present but empty HOME to the root directory. *)
@@ -22,7 +20,7 @@ let die message =
 let terminal_size () =
   match Terminal.size Unix.stdout with Some size -> size | None -> (40, 120)
 
-let () =
+let run args =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   (* meshpaths.py is imported first: a bad directory variable ends the run before anything else. *)
   let conf =
@@ -97,10 +95,10 @@ let () =
           flush stderr);
     }
   in
-  let status = Attach_cli.run env (List.tl (Array.to_list Sys.argv)) in
+  let status = Attach_cli.run env args in
   if status = 130 then begin
     (* Python dies of the SIGINT it was interrupted by. *)
     Sys.set_signal Sys.sigint Sys.Signal_default;
     Unix.kill (Unix.getpid ()) Sys.sigint
   end;
-  exit status
+  status
