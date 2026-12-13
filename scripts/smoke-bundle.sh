@@ -14,11 +14,11 @@ tar -xzf "$archive" -C "$scratch"
 launcher=$(find "$scratch" -maxdepth 3 -type f -name mesh -print)
 [ -n "$launcher" ] && [ "$(printf '%s\n' "$launcher" | wc -l | tr -d ' ')" = 1 ]
 bundle=$(dirname "$launcher")
-# The seven public commands share the transformed native image while preserving
+# The eight public commands share the transformed native image while preserving
 # argv[0]. Check the extracted archive only; do not invoke logout here.
 reader="$bundle/bin/work-read"
 [ -x "$reader" ] || { echo "smoke-bundle: $reader is missing or not executable" >&2; exit 1; }
-for name in work-write work-mcp mesh-logout-all mesh-read mesh-rename mesh-attach; do
+for name in work-write work-mcp mesh-logout-all mesh-read mesh-rename mesh-attach mesh-history; do
   alias="$bundle/bin/$name"
   [ -x "$alias" ] || { echo "smoke-bundle: $alias is missing or not executable" >&2; exit 1; }
   cmp -s "$reader" "$alias" || { echo "smoke-bundle: $alias differs from work-read" >&2; exit 1; }
@@ -27,7 +27,7 @@ done
 mkdir -p "$scratch/home" "$scratch/run" "$scratch/work"
 chmod 700 "$scratch/home" "$scratch/run"
 bash "$(dirname "$0")/smoke-profile.sh" "$bundle/bin/mesh-profile" "$scratch"
-# mesh-history and mesh-web carry their own pinned SQLite, and mesh-web its own pinned GMP: on Linux
+# The runner image and mesh-web carry pinned SQLite; mesh-web also carries pinned GMP: on Linux
 # neither may need a libsqlite3 or libgmp shared library (readelf -d, which must succeed; when
 # binutils is missing, the first such name found by searching the whole binary). mesh-history must
 # then pass the History probe whatever the system's SQLite is, and mesh-web its own probe, through

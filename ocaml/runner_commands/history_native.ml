@@ -6,7 +6,7 @@
 (******************************************************************************)
 
 (* mesh-history: the History index helper, driven over stdin/stdout by
-   server.py. The database path is MESH_HISTORY_DB, else history.sqlite in
+   the web server. The database path is MESH_HISTORY_DB, else history.sqlite in
    MESH_CACHE_DIR, else ~/.cache/session-mesh. See Mesh_history_protocol. *)
 
 let cache_dir () =
@@ -118,10 +118,10 @@ let serve_board () =
       exit 64
   | Mesh_conversation_store.Parent_exited -> exit 75
 
-let () =
-  match Array.to_list Sys.argv with
-  | [ _; "--board-store" ] -> serve_board ()
-  | [ _; "--conversation-names" ] -> serve_registry ()
-  | [ _; "--flow-read" ] -> Mesh_flow_cli.run "read"
-  | [ _; "--flow-write" ] -> Mesh_flow_cli.run "write"
+let run args =
+  match args with
+  | [ "--board-store" ] -> serve_board ()
+  | [ "--conversation-names" ] -> serve_registry ()
+  | [ "--flow-read" ] -> Mesh_flow_cli.run "read"
+  | [ "--flow-write" ] -> Mesh_flow_cli.run "write"
   | _ -> serve_history ()

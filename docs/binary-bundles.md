@@ -30,10 +30,10 @@ The installer checks a bundle against its `bundle.json` before it uses it: a bun
 programs do not match is refused.
 
 `bin/work-read`, `bin/work-write`, `bin/work-mcp`, `bin/mesh-logout-all`, `bin/mesh-read`,
-`bin/mesh-rename` and `bin/mesh-attach` are hardlinks to one
+`bin/mesh-rename`, `bin/mesh-attach` and `bin/mesh-history` are hardlinks to one
 native image after the bundle's native transformations. Their command names, arguments and separate
 process lifetimes remain the same. The bundle records a hash for each name; its fifteen native
-command paths contain nine distinct program images. The separate native release assets keep all seven filenames for
+command paths contain eight distinct program images. The separate native release assets keep all eight filenames for
 compatibility, and source installation may copy the image separately under each command name.
 
 ## Run an extracted bundle
@@ -127,7 +127,7 @@ its directory. Release builds set
 (`scripts/build-sqlite.sh` refuses a non-empty directory it did not create, and never deletes
 anything else), and `MESH_GMP_PREFIX` likewise to one dedicated to the pinned, static GMP that
 `mesh-web` carries (`scripts/build-gmp.sh`, for zarith, which its HTTPS client needs);
-`scripts/smoke-bundle.sh` checks that the seven command paths are executable, byte-identical hardlinks
+`scripts/smoke-bundle.sh` checks that the eight command paths are executable, byte-identical hardlinks
 without invoking them during that check. It then runs the History probe on the extracted `bin/mesh-history`, checks that
 `bin/mesh-web` starts and refuses to serve without its static directory or with an invalid port
 (`scripts/smoke-web.sh`), and, on Linux, fails if either needs a `libsqlite3` or `libgmp` shared library. On Linux the build copies
