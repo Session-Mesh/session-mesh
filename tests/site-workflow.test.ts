@@ -184,6 +184,7 @@ describe('static app artifact', () => {
     assert.ok(!manifest.files.some((file) => file.path === 'static/sw.js' || file.path === 'manifest.webmanifest'));
     assert.ok(!manifest.files.some((file) => /readonly-runner|static\/vendor\/monaco|static\/board\.html|\.ttf$/.test(file.path)));
     assert.ok(manifest.files.some((file) => file.path === 'assets/favicon.svg'));
+    assert.ok(manifest.files.some((file) => file.path === 'static/preview-paths.js'));
     for (const file of manifest.files) {
       assert.match(file.sha256, /^[0-9a-f]{64}$/, file.path);
       const bytes = fs.readFileSync(path.join(appStaged, file.path));
@@ -196,9 +197,11 @@ describe('static app artifact', () => {
     const appPrefix = appSource.slice(0, appCharset.index + appCharset[0].length)
       + '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' blob:; media-src \'self\' blob:; connect-src \'self\'; frame-src \'self\'; worker-src \'none\'; object-src \'none\'; base-uri \'none\'; form-action \'self\'">';
     assert.ok(page.startsWith(appPrefix), 'app page must begin with the independent reviewed CSP prefix');
+    assert.doesNotMatch(page, /"\/static\//);
     assert.doesNotMatch(page, /rel="manifest"|manifest\.webmanifest/);
     const appCode = fs.readFileSync(path.join(appStaged, 'static', 'app.js'), 'utf8');
     assert.doesNotMatch(appCode, /serviceWorker\.register\(/);
+    assert.doesNotMatch(appCode, /`\/static\//);
     assert.match(appCode, /Service worker registration is disabled in this static preview/);
     assert.match(fs.readFileSync(path.join(appStaged, 'app', 'preview', 'README.txt'), 'utf8'), /connection is not enabled/);
     assert.doesNotMatch(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), /href=["'][^"']*app\/preview/);
@@ -207,13 +210,22 @@ describe('static app artifact', () => {
   test('the staged preview entry and its directly requested assets have no static 404s', async () => {
     assert.ok(manifest, 'app artifact manifest missing');
     const index = fs.readFileSync(path.join(appStaged, 'app', 'preview', 'index.html'), 'utf8');
-    const direct = [...index.matchAll(/(?:src|href)="(\/[^"?#]+)(?:[?#][^"]*)?"/g)].map((match) => match[1]);
-    const dynamic = ['/static/projects.js', '/static/work-view.js', '/static/flow-view.js', '/assets/favicon.svg'];
-    const routes = [...new Set(['/app/preview/index.html', '/app/preview/manifest.json', ...direct, ...dynamic,
-      ...manifest.files.map((file) => `/${file.path}`)])];
+    const prefix = '/pr-73';
+    const appPath = `${prefix}/app/preview/index.html`;
+    const appUrl = new URL(appPath, 'http://127.0.0.1');
+    const direct = [...index.matchAll(/(?:src|href)="([^"?#]+)(?:[?#][^"]*)?"/g)]
+      .map((match) => new URL(match[1], appUrl).pathname)
+      .filter((pathname) => pathname.startsWith(`${prefix}/`));
+    const dynamic = ['projects.js', 'work-view.js', 'flow-view.js'].map((name) => `${prefix}/static/${name}`);
+    const routes = [...new Set([appPath, `${prefix}/app/preview/manifest.json`, ...direct, ...dynamic,
+      ...manifest.files.map((file) => `${prefix}/${file.path}`)])];
     const server = createServer((request, response) => {
       const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
-      const file = path.resolve(appStaged, `.${pathname}`);
+      if (!pathname.startsWith(`${prefix}/`)) {
+        response.writeHead(400).end();
+        return;
+      }
+      const file = path.resolve(appStaged, `.${pathname.slice(prefix.length)}`);
       if (!file.startsWith(`${path.resolve(appStaged)}${path.sep}`)) {
         response.writeHead(400).end();
       } else if (fs.existsSync(file) && fs.statSync(file).isFile()) {
