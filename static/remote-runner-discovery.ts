@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {runnerRegistrationKey} from './multi-runner-listing.ts';
+
 export type RemoteRegistration = Readonly<{registrationId: string; runnerId: string}>;
 export type RemoteDiscoveryResult =
   | Readonly<{kind: 'ready'; registrations: readonly RemoteRegistration[]}>
@@ -51,7 +53,7 @@ export async function discoverRemoteRegistrations(
 
 export type RemoteDiscoveryTranslate = (key: string) => string;
 export type RemoteRunnerSelection = (runner: RemoteRegistration, signal: AbortSignal) =>
-  Promise<'accepted' | 'refused'>;
+  Promise<'accepted' | 'refused' | 'unavailable'>;
 
 /** A deliberately modest view: registration does not imply a live or paired runner. */
 export function mountRemoteRunnerDiscovery(
@@ -65,11 +67,18 @@ export function mountRemoteRunnerDiscovery(
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
   const list = doc.createElement('ul');
+  const filterLabel = doc.createElement('label');
+  filterLabel.className = 'account-runner-filter';
+  filterLabel.hidden = true;
+  const filterText = doc.createElement('span');
+  const filter = doc.createElement('select');
+  filter.append(doc.createElement('option'));
+  filterLabel.append(filterText, filter);
   const refresh = doc.createElement('button');
   refresh.type = 'button'; refresh.className = 'btn';
   refresh.setAttribute('data-i18n', 'account.runnerRefresh');
   refresh.textContent = '';
-  host.replaceChildren(status, list, refresh);
+  host.replaceChildren(status, filterLabel, list, refresh);
   host.hidden = true;
   let signedIn = false;
   let selection: RemoteRunnerSelection | null = null;
@@ -78,6 +87,11 @@ export function mountRemoteRunnerDiscovery(
   let generation = 0;
   let statusKey = '';
   const show = (key: string) => { statusKey = key; status.textContent = t(key); };
+  const filterRows = () => {
+    for (const item of list.querySelectorAll<HTMLLIElement>('li[data-runner-id]'))
+      item.hidden = filter.value !== '' && item.dataset.runnerId !== filter.value;
+  };
+  filter.addEventListener('change', filterRows);
   async function choose(runner: RemoteRegistration) {
     if (!signedIn || !selection || selectionAbort) return;
     const controller = new AbortController(); selectionAbort = controller;
@@ -116,6 +130,8 @@ export function mountRemoteRunnerDiscovery(
     const controller = new AbortController(); active = controller;
     const current = ++generation;
     refresh.disabled = true;
+    const previousFilter = filter.value;
+    filterLabel.hidden = true;
     list.replaceChildren(); show('account.runnerLoading');
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -123,20 +139,45 @@ export function mountRemoteRunnerDiscovery(
       if (current !== generation) return;
       if (controller.signal.aborted) { show('account.runnerUnavailable'); return; }
       if (result.kind === 'ready') {
+        const runnerIds = [...new Set(result.registrations.map(runner => runner.runnerId))].sort();
+        const registrationsPerRunner = new Map<string, number>();
+        for (const runner of result.registrations)
+          registrationsPerRunner.set(runner.runnerId, (registrationsPerRunner.get(runner.runnerId) ?? 0) + 1);
+        filter.replaceChildren();
+        const all = doc.createElement('option'); all.value = ''; all.textContent = t('account.runnerAll');
+        filter.append(all);
+        if (runnerIds.length > 1) for (const runnerId of runnerIds) {
+          const option = doc.createElement('option'); option.value = runnerId; option.textContent = runnerId;
+          filter.append(option);
+        }
+        filter.value = runnerIds.includes(previousFilter) ? previousFilter : '';
+        filterLabel.hidden = runnerIds.length < 2;
         for (const runner of result.registrations) {
           const item = doc.createElement('li');
-          const label = doc.createElement('span'); label.textContent = runner.runnerId; item.append(label);
+          item.dataset.runnerId = runner.runnerId;
+          item.dataset.runnerSource = runnerRegistrationKey(runner);
+          const label = doc.createElement('span');
+          label.textContent = runner.runnerId;
+          if ((registrationsPerRunner.get(runner.runnerId) ?? 0) > 1) {
+            const registration = doc.createElement('small');
+            registration.className = 'account-runner-registration';
+            registration.textContent = runner.registrationId;
+            label.append(registration);
+          }
+          item.append(label);
           if (selection) {
             const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn';
             button.dataset.runnerSelect = runner.registrationId;
             button.dataset.runnerId = runner.runnerId;
             button.textContent = t('account.runnerSelect');
-            button.setAttribute('aria-label', `${t('account.runnerSelect')} ${runner.runnerId}`);
+            button.setAttribute('aria-label', `${t('account.runnerSelect')} ${runner.runnerId}` +
+              ((registrationsPerRunner.get(runner.runnerId) ?? 0) > 1 ? ` ${runner.registrationId}` : ''));
             button.addEventListener('click', () => { void choose(runner); });
             item.append(button);
           }
           list.append(item);
         }
+        filterRows();
         show(result.registrations.length ? 'account.runnerRegistered' : 'account.runnerEmpty');
       } else show(result.kind === 'unauthorized' ? 'account.runnerExpired' : 'account.runnerUnavailable');
     } finally {
@@ -149,20 +190,29 @@ export function mountRemoteRunnerDiscovery(
     signedIn(select?: RemoteRunnerSelection) {
       this.signedOut();
       signedIn = true; selection = select ?? null;
-      refresh.textContent = t('account.runnerRefresh'); host.hidden = false; void load();
+      refresh.textContent = t('account.runnerRefresh');
+      filterText.textContent = t('account.runnerFilter'); host.hidden = false; void load();
     },
     signedOut() {
       ++generation; active?.abort(); active = null; selectionAbort?.abort(); selectionAbort = null;
       signedIn = false; selection = null;
-      list.replaceChildren(); statusKey = ''; status.textContent = ''; refresh.disabled = false; host.hidden = true;
+      list.replaceChildren(); filter.value = ''; filterLabel.hidden = true;
+      statusKey = ''; status.textContent = ''; refresh.disabled = false; host.hidden = true;
     },
     retranslate() {
       if (!signedIn) return;
       refresh.textContent = t('account.runnerRefresh');
+      filterText.textContent = t('account.runnerFilter');
+      filter.options[0]!.textContent = t('account.runnerAll');
       if (statusKey) status.textContent = t(statusKey);
-      for (const button of list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]')) {
+      const buttons = [...list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]')];
+      const counts = new Map<string, number>();
+      for (const button of buttons)
+        counts.set(button.dataset.runnerId!, (counts.get(button.dataset.runnerId!) ?? 0) + 1);
+      for (const button of buttons) {
         button.textContent = t('account.runnerSelect');
-        button.setAttribute('aria-label', `${t('account.runnerSelect')} ${button.dataset.runnerId}`);
+        button.setAttribute('aria-label', `${t('account.runnerSelect')} ${button.dataset.runnerId}` +
+          ((counts.get(button.dataset.runnerId!) ?? 0) > 1 ? ` ${button.dataset.runnerSelect}` : ''));
       }
     },
     dispose() { this.signedOut(); refresh.remove(); },

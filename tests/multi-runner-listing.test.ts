@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {reconcileMultiRunnerListing} from '../static/multi-runner-listing.ts';
+import {reconcileMultiRunnerListing, runnerRegistrationKey} from '../static/multi-runner-listing.ts';
 
 const a = {source: 'runner-a', name: 'agent', created: 12};
 const b = {source: 'runner-b', name: 'agent', created: 12};
@@ -19,6 +19,11 @@ test('identical session names and creation times keep distinct stable row identi
   assert.deepEqual(new Set(first.visible.map(row => row.id)), new Set(reversed.visible.map(row => row.id)));
   assert.deepEqual(reversed.shown, reversed.visible);
   assert.deepEqual(reversed.ended, []);
+});
+
+test('one runner with two registrations keeps two exact display identities', () => {
+  assert.notEqual(runnerRegistrationKey({registrationId: 'reg-1', runnerId: 'runner-a'}),
+    runnerRegistrationKey({registrationId: 'reg-2', runnerId: 'runner-a'}));
 });
 
 test('runner filter changes presentation without ending another runner session', () => {

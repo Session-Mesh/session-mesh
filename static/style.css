@@ -836,8 +836,12 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 .account-remote .btn:disabled { opacity: .55; cursor: not-allowed; }
 .account-remote-connected .account-card-mark { border-color: #365543; color: var(--accent); }
 #account-remote-discovery ul { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+#account-remote-discovery .account-runner-filter { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; }
+#account-remote-discovery .account-runner-filter[hidden], #account-remote-discovery li[hidden] { display: none; }
+#account-remote-discovery .account-runner-filter select { min-width: 0; max-width: 100%; padding: 8px 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 7px; }
 #account-remote-discovery li { min-width: 0; overflow-wrap: anywhere; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
 #account-remote-discovery li span { min-width: 0; }
+#account-remote-discovery .account-runner-registration { display: block; color: var(--mute); font-size: 11px; margin-top: 3px; }
 #account-remote-discovery li button { flex: none; }
 @media (max-width: 600px) { #account-remote-discovery li { flex-wrap: wrap; } }
 #account-remote-discovery li::before { content: '◇'; margin-right: 10px; color: var(--accent); }
