@@ -667,6 +667,82 @@ let migrate_v2_store () =
           Alcotest.(check int) "a granted watch survives reconciliation" 1
             (List.length (ok (subscriptions store)))))
 
+(* Granted rows are capped like pending ones: auto-approve stores a grant
+   before any forge read, so a run of failing baselines cannot grow the
+   table without bound. *)
+let grant_caps () =
+  with_store (fun _ store ->
+      let ask stamp n =
+        request store ~recipient:(recipient stamp)
+          ~binding:(Printf.sprintf "https://github.com/example/project/pull/%d" n)
+          ~auto:true ~now:10.
+      in
+      let per = Int64.to_int max_grants_per_recipient in
+      for n = 1 to per do
+        match ask 1. n with Ok (Allowed _) -> () | _ -> Alcotest.fail "granted"
+      done;
+      Alcotest.(check bool) "one more automatic grant for the incarnation" true
+        (ask 1. (per + 1) = Error Limit);
+      (match ask 1. 1 with
+      | Ok (Allowed _) -> ()
+      | _ -> Alcotest.fail "an existing grant still answers");
+      let incarnations = Int64.to_int max_grants / per in
+      for stamp = 2 to incarnations do
+        for n = 1 to per do ignore (ok (ask (float_of_int stamp) n)) done
+      done;
+      Alcotest.(check bool) "one more grant in all" true
+        (ask (float_of_int (incarnations + 1)) 1 = Error Limit);
+      Alcotest.(check bool) "nor a pending request" true
+        (request store ~recipient:(recipient (float_of_int (incarnations + 1)))
+           ~binding ~auto:false ~now:10.
+         = Error Limit);
+      let first = Option.get (ok (granted store ~recipient:(recipient 1.)
+          ~binding:"https://github.com/example/project/pull/1")) in
+      ignore (ok (revoke_grant store ~id:first.grant_id ~now:11.));
+      Alcotest.(check bool) "a revocation frees a place" true
+        (match ask (float_of_int (incarnations + 1)) 1 with
+         | Ok (Allowed _) -> true
+         | _ -> false))
+
+(* Revoked watches are kept until the table is full; the oldest then make
+   room, with their events and notices. *)
+let revoked_watches_evicted () =
+  with_store (fun path store ->
+      let per = Int64.to_int max_grants_per_recipient in
+      let total = 128 in
+      let pair i =
+        ( recipient (float_of_int (1 + (i / per))),
+          Printf.sprintf "https://github.com/example/project/pull/%d" (i mod per) )
+      in
+      let watches =
+        List.init total (fun i ->
+            let who, b = pair i in
+            let w = ok (watch_of store ~recipient:who ~binding:b
+                ~baseline:[ { key = "seen"; text = "Seen" } ]) in
+            let g = Option.get (ok (granted store ~recipient:who ~binding:b)) in
+            ignore (ok (revoke_grant store ~id:g.grant_id ~now:11.));
+            w)
+      in
+      let rows sql =
+        let db = Sqlite3.db_open path in
+        Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) (fun () ->
+            let n = ref 0 in
+            ignore (Sqlite3.exec_no_headers db sql ~cb:(fun r ->
+                n := int_of_string (Option.get r.(0))));
+            !n)
+      in
+      Alcotest.(check int) "all revoked watches kept" total
+        (rows "SELECT count(*) FROM watches");
+      let who = recipient 99. in
+      ignore (ok (watch_of store ~recipient:who ~binding ~baseline:[]));
+      Alcotest.(check int) "the table stays bounded" total
+        (rows "SELECT count(*) FROM watches");
+      let oldest = id (List.hd watches) in
+      Alcotest.(check int) "the oldest revoked watch is gone" 0
+        (rows (Printf.sprintf "SELECT count(*) FROM watches WHERE id='%s'" oldest));
+      Alcotest.(check int) "with its events" 0
+        (rows (Printf.sprintf "SELECT count(*) FROM events WHERE watch='%s'" oldest)))
+
 let () =
   Alcotest.run "Forge watch store"
     [
@@ -692,6 +768,8 @@ let () =
           Alcotest.test_case "a refusal is reported once" `Quick refusal_reported_once;
           Alcotest.test_case "auto-approve" `Quick auto_approve;
           Alcotest.test_case "pending caps without eviction" `Quick pending_caps;
+          Alcotest.test_case "granted rows are capped" `Quick grant_caps;
+          Alcotest.test_case "revoked watches make room" `Quick revoked_watches_evicted;
           Alcotest.test_case "one row per pair across handles" `Quick one_row_per_pair;
           Alcotest.test_case "purge of absent incarnations" `Quick purge_absent_incarnations;
           Alcotest.test_case "populated version 2 store migrates" `Quick migrate_v2_store;

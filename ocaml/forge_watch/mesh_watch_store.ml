@@ -221,6 +221,11 @@ type answer = Awaiting_owner of grant | Allowed of grant | Refused
 let max_pending_per_recipient = 8L
 let max_pending = 64L
 
+(* Granted rows are bounded too: under auto-approve a grant is stored before
+   any forge read, and it stays when the baseline read fails. *)
+let max_grants_per_recipient = 32L
+let max_grants = 128L
+
 let state_text = function
   | `Pending -> "pending"
   | `Granted -> "granted"
@@ -327,17 +332,26 @@ let request t ~recipient ~binding ~auto ~now =
           if auto then grant_auto grant else Awaiting_owner grant
       | None ->
           let state = if auto then `Granted else `Pending in
-          if not auto then begin
-            if
-              count db
-                "SELECT count(*) FROM grants WHERE state='pending' AND \
-                 recipient_key=?"
-                [ text recipient_key ]
-              >= max_pending_per_recipient
-              || count db "SELECT count(*) FROM grants WHERE state='pending'" []
-                 >= max_pending
-            then raise (Failure Limit)
-          end;
+          (* rows of the [rows] states: at most [per_recipient] for the
+             recipient, [total] in all *)
+          let full rows ~per_recipient ~total =
+            let rows =
+              match rows with
+              | `Pending -> "SELECT count(*) FROM grants WHERE state='pending'"
+              | `Pending_or_granted ->
+                  "SELECT count(*) FROM grants WHERE state IN ('pending','granted')"
+            in
+            count db (rows ^ " AND recipient_key=?") [ text recipient_key ]
+            >= per_recipient
+            || count db rows [] >= total
+          in
+          if
+            full `Pending_or_granted ~per_recipient:max_grants_per_recipient
+              ~total:max_grants
+            || ((not auto)
+               && full `Pending ~per_recipient:max_pending_per_recipient
+                    ~total:max_pending)
+          then raise (Failure Limit);
           let grant =
             {
               grant_id = fresh_id ();
@@ -456,6 +470,25 @@ let save_title db watch = function
          DO UPDATE SET grant_key=excluded.grant_key,title=excluded.title"
         [ text watch; text grant; text title ]
 
+(* Rows stay bounded: revoked watches are kept for their history until the
+   table is full, then the oldest ones go, with their events, notices and
+   title, to make room for a new watch. *)
+let evict_inactive db =
+  let excess =
+    Int64.sub (count db "SELECT count(*) FROM watches" []) (Int64.pred max_watch_count)
+  in
+  if excess > 0L then
+    query db "SELECT id FROM watches WHERE active=0 ORDER BY rowid LIMIT ?"
+      [ Db.Data.INT excess ]
+    |> List.iter (function
+      | [| Db.Data.TEXT watch |] ->
+          List.iter
+            (fun table ->
+              exec db (Printf.sprintf "DELETE FROM %s WHERE watch=?" table) [ text watch ])
+            [ "notices"; "events"; "watch_titles" ];
+          exec db "DELETE FROM watches WHERE id=?" [ text watch ]
+      | _ -> raise (Failure Storage))
+
 let register ?display_title t ~recipient ~binding ~baseline =
   transaction t (fun db ->
       let recipient_json = Mesh_mail_ids.Identity.to_json recipient in
@@ -469,6 +502,7 @@ let register ?display_title t ~recipient ~binding ~baseline =
             count db "SELECT count(*) FROM watches WHERE active=1" []
             >= max_watch_count
           then raise (Failure Limit);
+          evict_inactive db;
           exec db
             "INSERT INTO watches(id,active,recipient,recipient_key,binding,\
              grant_id) VALUES(?,1,?,?,?,?)"

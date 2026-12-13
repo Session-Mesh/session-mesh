@@ -925,7 +925,8 @@ is the explicit `MESH_FORGE_WATCH_AUTO_APPROVE` setting, read at start. Mesh mak
 no forge read before an approval. An approval applies to one request and one live
 incarnation, and ends with it. A revocation from the session's Info stops polls,
 notices and wakes, and is final for that incarnation, also under auto-approve.
-Pending requests are capped at 8 per session and 64 in total.
+Pending requests are capped at 8 per session and 64 in total, and pending or approved
+requests, automatic approvals included, at 32 per session and 128 in total.
 
 A host token reads every repository it can reach, and the approval does not narrow
 it. Use a token restricted to the repositories agents may watch: a fine-grained

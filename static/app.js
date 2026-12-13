@@ -7041,7 +7041,7 @@ function considerForgeWatch(next) {
     next.mesh.filter((row) => row?.kind === "mesh")));
 }
 
-const mailboxPanel =MeshPaneActions.createMailboxPanel({
+const mailboxPanel = MeshPaneActions.createMailboxPanel({
   dialog: $("#dlg-mailbox"), session: $("#mailbox-session"), body: $("#mailbox-body"),
 }, {
   t, locale: () => MeshI18n.locale(),

@@ -42,6 +42,8 @@ type answer =
 
 val max_pending_per_recipient : int64
 val max_pending : int64
+val max_grants_per_recipient : int64
+val max_grants : int64
 
 val request :
   t ->
@@ -54,7 +56,9 @@ val request :
     answered [Refused] and deleted; a revoked row stays [Refused] whatever
     [auto]. Otherwise [auto] grants an unknown or pending pair at once. A new
     pending request beyond {!max_pending_per_recipient} for the recipient or
-    {!max_pending} in all is [Error Limit]; nothing is evicted. *)
+    {!max_pending} in all is [Error Limit]; so is a new pending or granted row
+    beyond {!max_grants_per_recipient} for the recipient or {!max_grants}
+    in all. Nothing is evicted. *)
 
 val granted :
   t -> recipient:Mesh_mail_ids.Identity.t -> binding:string ->
@@ -108,7 +112,8 @@ val register :
     baseline. The pair must be granted when the transaction runs, else
     [Error Revoked]: a decision or revocation racing the baseline read can
     never leave a watch behind a refused or revoked pair. At most 128 active
-    watches ([Error Limit]). *)
+    watches ([Error Limit]); a new watch removes the oldest revoked ones, with
+    their events and notices, so that the table never holds more than 128. *)
 
 val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
 (** Record a complete poll atomically. Duplicate event keys retain their
