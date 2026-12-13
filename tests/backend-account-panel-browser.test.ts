@@ -367,6 +367,7 @@ test('a second tab cannot provision while the first response is pending', {skip}
     await page.waitForFunction(() => typeof lab.finishProvision === 'function');
     const other = await context.newPage();
     await other.goto(base + '/?lang=en');
+    await other.locator('#open').filter({hasText: catalogs.en!['backendAccounts.title']!}).waitFor();
     await other.locator('#open').click();
     await statusIs(other, 'en', 'provisionUncertain');
     assert.equal(await control(other, 'provision-account').isDisabled(), true);
