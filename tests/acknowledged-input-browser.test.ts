@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
-import {after, before, describe, test} from 'node:test';
+import {after, afterEach, before, describe, test} from 'node:test';
 import {request, waitFor} from './ptyhost-wire-lib.ts';
 import {type PaneView, recordControlMessages, settle, skip, TerminalMesh, waitForRow, withoutSince} from './terminal-browser-lib.ts';
 
@@ -26,6 +26,8 @@ declare global {
   var __heldTypingAcks: MessageEvent[];
   // eslint-disable-next-line no-var
   var __releaseTypingAck: () => void;
+  // eslint-disable-next-line no-var
+  var __legacyPreviousSocket: WebSocket | undefined;
 }
 const VIEWPORT = {width: 1200, height: 720};
 const fence = 'browser-input-owner-0123456789abcdef';
@@ -33,6 +35,7 @@ const fence = 'browser-input-owner-0123456789abcdef';
 describe('acknowledged browser input against a real PTY host', {skip}, () => {
   const mesh = new TerminalMesh({EIO_BACKEND: 'posix'});
   before(() => mesh.start());
+  afterEach(() => mesh.closePages());
   after(() => mesh.stop());
 
   test('typing with delayed acknowledgements neither moves nor resizes the terminal', async () => {
@@ -814,17 +817,34 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         await route.fulfill({response, json: listing});
       });
     }});
-    await page.locator('#list .item[data-id="legacy-reconnect"]').click();
-    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
-    assert.equal(await page.evaluate(() => active.inputAck), null);
-    assert.equal(new URL(await page.evaluate(() => localTerminalSockets.get(active.conn!.terminal).url)).searchParams.has('input_ack'), false);
-    await page.evaluate(() => active.send("printf 'LEGACY-FIRST\\n'\r"));
-    await waitForRow(page, 'LEGACY-FIRST');
-    await page.evaluate(() => localTerminalSockets.get(active.conn!.terminal).close());
-    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
-    await page.evaluate(() => active.send("printf 'LEGACY-SECOND\\n'\r"));
-    await waitForRow(page, 'LEGACY-SECOND');
-    await page.context().close();
+    try {
+      await page.locator('#list .item[data-id="legacy-reconnect"]').click();
+      await page.waitForFunction(() => {
+        const c = active?.conn;
+        return c?.name === 'legacy-reconnect' && c.terminal?.isBound(c.name, c.created) &&
+          !c.v2AwaitingCapability && !c.replaying && !c.draining && !c.replayPending;
+      });
+      const created = await page.evaluate(() => active.conn!.created);
+      assert.equal(await page.evaluate(() => active.inputAck), null);
+      assert.equal(new URL(await page.evaluate(() => localTerminalSockets.get(active.conn!.terminal).url)).searchParams.has('input_ack'), false);
+      assert.equal(await page.evaluate(() => active.sendRaw(new TextEncoder().encode("printf 'LEGACY-FIRST\\n'\r"), true)), true,
+        'the first legacy command is admitted');
+      await waitForRow(page, 'LEGACY-FIRST');
+      await page.evaluate(() => {
+        window.__legacyPreviousSocket = localTerminalSockets.get(active.conn!.terminal);
+        window.__legacyPreviousSocket!.close();
+      });
+      await page.waitForFunction(created => {
+        const c = active?.conn, socket = c && localTerminalSockets.get(c.terminal);
+        return c?.name === 'legacy-reconnect' && c.created === created &&
+          socket !== window.__legacyPreviousSocket && socket?.readyState === WebSocket.OPEN &&
+          c.terminal?.isBound(c.name, c.created) && !c.v2AwaitingCapability &&
+          !c.replaying && !c.draining && !c.replayPending;
+      }, created);
+      assert.equal(await page.evaluate(() => active.sendRaw(new TextEncoder().encode("printf 'LEGACY-SECOND\\n'\r"), true)), true,
+        'the replacement socket admits the second legacy command');
+      await waitForRow(page, 'LEGACY-SECOND');
+    } finally { await mesh.closePages(); }
   });
 
   test('real focus and SGR mouse reports ACK without a draft; blur cannot clear human input', async () => {
@@ -979,6 +999,48 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-ack')), false);
       await page.evaluate(() => active.sendRaw(new TextEncoder().encode("\x15printf 'AFTER-%s\\n' restart\r"), true));
       await waitForRow(page, 'AFTER-restart');
-    } finally { await page.context().close(); }
+    } finally { await mesh.closePages(); }
+  });
+
+  test('a failed browser body drains its listing routes before a later server restart', async () => {
+    let releaseRoute!: () => void;
+    const release = new Promise<void>(resolve => { releaseRoute = resolve; });
+    let routePending = false, routeCalls = 0;
+    const page = await mesh.signIn(VIEWPORT, undefined, undefined, {routes: async page => {
+      await page.route('**/api/sessions*', async route => {
+        routeCalls++;
+        const response = await route.fetch();
+        const controlled = new URL(route.request().url()).searchParams.has('cleanup-control');
+        if (controlled) { routePending = true; await release; }
+        await route.fulfill({response});
+        if (controlled) routePending = false;
+      });
+    }});
+    const request = page.evaluate(() => fetch('/api/sessions?cleanup-control=1').then(response => response.status))
+      .then(status => ({status}), error => ({error})); // Own cancellation when the context closes.
+    try {
+      await waitFor('the controlled listing route', 20000, () => routePending);
+      const context = page.context(), close = context.close.bind(context), unroute = page.unrouteAll.bind(page);
+      let cleanupStarted = false, closeStarted = false;
+      page.unrouteAll = async options => { cleanupStarted = true; return unroute(options); };
+      context.close = async options => { closeStarted = true; await close(options); };
+      const failure = new Error('controlled browser body failure');
+      const outcome = (async () => {
+        try { throw failure; } finally { await mesh.closePages(); }
+      })().then(() => null, error => error);
+      try {
+        await waitFor('route cleanup to start', 20000, () => cleanupStarted);
+        assert.equal(closeStarted, false, 'context stays alive while its route callback is held');
+        assert.equal(routePending, true);
+      } finally { releaseRoute(); }
+      assert.equal(await outcome, failure, 'cleanup preserves the original body failure');
+      assert.equal(routePending, false, 'the route callback completed before close');
+      assert.equal(closeStarted, true);
+      assert.equal(page.isClosed(), true);
+      await request;
+      const retiredCalls = routeCalls;
+      await mesh.restartServer();
+      assert.equal(routeCalls, retiredCalls, 'retired page cannot poll a later server incarnation');
+    } finally { releaseRoute(); }
   });
 });
