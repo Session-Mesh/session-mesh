@@ -17,6 +17,7 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {installFakeClaude, MANAGED} from './claude-wake-lib.ts';
+import {childClosed, withFixtureCleanup} from './helpers/fixture-cleanup.ts';
 import {removeScratch, scratchHome} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {exchange, parseResponse, sleep} from './web-front-lib.ts';
@@ -54,10 +55,12 @@ const alive = (pid: number): boolean => {
 /** A terminal outside the mesh: `script` gives the command a pty of its own; its session leader is the row's pid. */
 class Outside {
   readonly child: ChildProcess;
+  readonly closed: Promise<void>;
   leader = 0;
   constructor(command: string, cwd: string, home: string) {
     this.child = spawn('script', ['-qfec', command, '/dev/null'], {cwd, stdio: 'ignore', detached: true,
       env: {PATH: process.env.PATH, HOME: home, SHELL: '/bin/bash', LANG: 'C'}});
+    this.closed = childClosed(this.child);
   }
   async started(): Promise<number> {
     await waitFor('a terminal outside the mesh started', 10000, async () => {
@@ -72,6 +75,13 @@ class Outside {
     return this.leader;
   }
   kill(): void { try { process.kill(-this.child.pid!, 'SIGKILL'); } catch { /* gone */ } }
+  async stop(): Promise<void> {
+    if (this.child.exitCode === null && this.child.signalCode === null && this.child.pid !== undefined) {
+      try { process.kill(-this.child.pid, 'SIGKILL'); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+    }
+    await this.closed;
+  }
 }
 
 /** Record the adopted Codex argv and hold the original conversation's rollout open for discovery. */
@@ -399,7 +409,8 @@ test('native adoption rebuilds the MCP bridge and gives capable Claude a wake so
   const {bin, PATH, MESH_BIN_DIR} = installFakeClaude();
   const terminals: Outside[] = [];
   let front: Side | undefined;
-  try {
+  let hostReady = false;
+  await withFixtureCleanup(async () => {
     installAdoptableCodex(bin);
     const where = await scratchHome('adopt-oc-', {PATH, MESH_BIN_DIR, MESH_MESH_HISTORY_CMD: HISTORY,
       CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined});
@@ -422,6 +433,7 @@ test('native adoption rebuilds the MCP bridge and gives capable Claude a wake so
     where.env.MESH_LAUNCH_SETTINGS = settings;
     await side.startHost();
     side.where.env.MESH_TEST_TERMINAL_PARENT = String(process.pid);
+    hostReady = true;
     await side.startServer();
 
     const stale = '/old-install/mesh-board-mcp';
@@ -496,14 +508,26 @@ test('native adoption rebuilds the MCP bridge and gives capable Claude a wake so
       await waitFor('the adopted Claude receives the line on its wake socket', 5_000,
         () => fs.existsSync(received) && fs.readFileSync(received, 'utf8') === 'fixture wake\n');
     }
-  } finally {
-    for (const terminal of terminals) terminal.kill();
-    if (front) {
-      await front.stopServer().catch(() => undefined);
-      await front.stopHost().catch(() => undefined);
-      await front.endSessions();
-      removeScratch(front.where.scratch);
-    }
-    removeScratch(bin);
-  }
+  }, () => [
+    ...terminals.map(terminal => () => terminal.stop()),
+    async () => { await front?.stopServer(); },
+    async () => {
+      if (!front || !hostReady) return;
+      const side = front;
+      const sessions = await hostRequest(side.socket, {op: 'list'}) as {name: string}[];
+      // Retire through the host before killing it, so it reaps session shells on every platform.
+      await withFixtureCleanup(async () => {}, () => [
+        ...sessions.map(session => async () => {
+          assert.deepEqual(await hostRequest(side.socket, {op: 'kill', name: session.name}), {ok: true});
+        }),
+        async () => { await waitFor('the adopted fixture sessions are reaped', 20_000,
+          async () => (await hostRequest(side.socket, {op: 'list'}) as unknown[]).length === 0); },
+      ]);
+    },
+    async () => { await front?.stopHost(); },
+    // Linux additionally drains private HOME descendants; other platforms have no /proc fallback.
+    async () => { await front?.endSessions(); },
+    () => { if (front) removeScratch(front.where.scratch); },
+    () => { removeScratch(bin); },
+  ]);
 });

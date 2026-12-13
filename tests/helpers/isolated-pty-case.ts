@@ -31,6 +31,10 @@ export async function isolatedPtyCase(file: string, name: string, timeout: numbe
     MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe'),
     MESH_PTYHOST_CMD: host!,
   };
+  // Runner roles dispatch by invocation basename; standalone probes keep separate paths.
+  const commandNames: Record<string, string> = {
+    MESH_WEB_CMD: 'mesh-web', MESH_MESH_HISTORY_CMD: 'mesh-history', MESH_PTYHOST_CMD: 'mesh-ptyhost',
+  };
   const fixtureHome = '/fixture-home';
   const args = ['--unshare-all', '--as-pid-1', '--new-session', '--die-with-parent', '--clearenv',
     '--ro-bind', '/usr', '/usr', '--ro-bind', '/bin', '/bin', '--ro-bind', '/lib', '/lib',
@@ -44,7 +48,7 @@ export async function isolatedPtyCase(file: string, name: string, timeout: numbe
     args.push('--ro-bind', path.join(REPO, entry), '/fixture/' + entry);
   }
   for (const [key, program] of Object.entries(programs)) {
-    const target = '/runtime/' + key;
+    const target = '/runtime/' + (commandNames[key] ?? key);
     args.push('--ro-bind', fs.realpathSync(program), target, '--setenv', key,
       key === 'MESH_PTYHOST_CMD' ? [target, ...hostArgs].join(' ') : target);
   }
