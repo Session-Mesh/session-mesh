@@ -534,6 +534,10 @@ the runner on stdin. The local launch configuration contains registration identi
 session scopes, not the bearer, and must be readable only by the service user. The user unit has
 `Restart=no`: managed acceptance and signal submission are mutations whose outcome can be uncertain,
 so automatic restart could replay them. An operator must inspect the outcome before relaunching.
+In managed mode, the runner trusts the coordinator's authenticated `/accept` response for the
+browser certificate pin unless a locally approved `remoteFingerprint` is configured and matched.
+The hosted browser interface is delivered by the coordinator. This mode does not claim resistance
+to a compromised coordinator; its current scope is output-only observation.
 
 ### Documents that send data out
 
