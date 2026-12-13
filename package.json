@@ -23,6 +23,7 @@
     "check:folder-state": "tsc --project tsconfig.folder-state.json && node tools/build-folder-state.mjs --check && node tools/test-folder-state.mjs && node tools/test-session-activity.mjs && node --experimental-strip-types --test tests/session-activity-idle.test.ts tests/folder-suggestions-client.test.ts tests/folder-path-combobox.test.ts",
     "build:pane-actions": "node tools/build-pane-actions.mjs",
     "build:account-host": "node tools/build-account-host-connector.mjs",
+    "build:public-account": "node tools/build-public-account.mjs",
     "check:account-host": "tsc --project tsconfig.account-host.json && node tools/build-account-host-connector.mjs --check && node --experimental-strip-types --test tests/hosted-account-connector.test.ts tests/hosted-runner-signaling.test.ts tests/hosted-browser-certificate-browser.test.ts",
     "typecheck:pane-actions": "tsc --project tsconfig.pane-actions.json",
     "check:pane-actions": "tsc --project tsconfig.pane-actions.json && node tools/build-pane-actions.mjs --check && node tools/check-pane-actions-contract.mjs && npm run check:shortcuts",
@@ -63,7 +64,7 @@
     "build:projects": "node tools/build-projects.mjs",
     "typecheck:projects": "tsc --project tsconfig.projects.json",
     "check:projects": "tsc --project tsconfig.projects.json && node tools/build-projects.mjs --check && node --experimental-strip-types --test --test-concurrency=1 tests/project*.test.ts",
-    "check:public-account-auth": "tsc --project tsconfig.public-account-auth.json && node --experimental-strip-types --test tests/public-account-auth.test.ts",
+    "check:public-account-auth": "tsc --project tsconfig.public-account-auth.json && node tools/build-public-account.mjs --check && node --experimental-strip-types --test tests/public-account-auth.test.ts tests/public-account-bearer.test.ts tests/public-account-entry-browser.test.ts tests/page-persistence.test.ts",
     "check:work-view": "tsc --project tsconfig.projects.json && node tools/build-projects.mjs --check && node --experimental-strip-types --test tests/work-model.test.ts tests/work-api-client.test.ts tests/work-answer-form.test.ts tests/work-answer-options.test.ts tests/work-questions.test.ts tests/work-questions-triage.test.ts tests/work-session-questions.test.ts tests/work-questions-sync.test.ts tests/work-references.test.ts tests/work-view-state.test.ts tests/work-tree.test.ts tests/work-frise-status.test.ts tests/work-product.test.ts",
     "snapshot:projects": "node --experimental-strip-types tools/project-snapshot.ts"
   },

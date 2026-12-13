@@ -6,5 +6,7 @@
     "isolatedModules": true, "verbatimModuleSyntax": true, "forceConsistentCasingInFileNames": true,
     "types": ["node"], "allowImportingTsExtensions": true, "skipLibCheck": true
   },
-  "files": ["static/public-account-auth.ts", "tests/public-account-auth.test.ts"]
+  "files": ["static/public-account-auth.ts", "static/public-account-bearer.ts", "static/public-account-entry.ts",
+    "tests/public-account-auth.test.ts", "tests/public-account-bearer.test.ts",
+    "tests/public-account-entry-browser.test.ts", "tests/page-persistence.test.ts"]
 }

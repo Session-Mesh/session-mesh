@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import {beginPublicAccountSignIn, completePublicAccountSignIn} from './public-account-auth.ts';
+import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts';
+import {createPublicAccountBearerFetch} from './public-account-bearer.ts';
+import type {PublicAccountFetch} from './public-account-bearer.ts';
+import {authTransactionStorage} from './page-persistence.ts';
+
+declare global {
+  interface Window { MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: PublicAuthConfig }
+}
+
+const config = window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG;
+const section = document.querySelector<HTMLElement>('.account-remote');
+const signIn = document.querySelector<HTMLButtonElement>('#account-public-sign-in');
+const signOut = document.querySelector<HTMLButtonElement>('#account-public-sign-out');
+const status = document.querySelector<HTMLElement>('#account-public-auth-status');
+let token: PublicAccessToken | null = null;
+let expiry: ReturnType<typeof setTimeout> | null = null;
+let bearerFetch: PublicAccountFetch | null = null;
+
+function authBrowser() {
+  const transactionStorage = authTransactionStorage(window);
+  if (!transactionStorage) throw new Error('public_account_transaction_storage_unavailable');
+  return {location: window.location, history: window.history, transactionStorage, crypto: window.crypto};
+}
+
+function show(key: string) {
+  if (status) status.dataset.i18n = key;
+  window.dispatchEvent(new CustomEvent('mesh-public-auth-status', {detail: {key}}));
+}
+
+function signedOut(message = 'account.authSignedOut') {
+  if (expiry !== null) clearTimeout(expiry);
+  expiry = null; token = null; bearerFetch = null;
+  window.dispatchEvent(new Event('mesh-login-ended'));
+  if (signIn) signIn.hidden = false;
+  if (signOut) signOut.hidden = true;
+  show(message);
+}
+
+function signedIn(access: PublicAccessToken) {
+  token = access;
+  bearerFetch = createPublicAccountBearerFetch(config!.issuer, () => token);
+  if (signIn) signIn.hidden = true;
+  if (signOut) signOut.hidden = false;
+  show('account.authSignedIn');
+  window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
+    readDiscovery: (signal: AbortSignal) => {
+      if (!token || token.expiresAt <= Date.now() || !bearerFetch) throw new Error('public_account_token_expired');
+      return bearerFetch('/discovery', {method: 'POST', body: null, signal});
+    },
+  }}));
+  expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
+}
+
+if (config?.enabled === true && section && signIn && signOut && status) {
+  document.body.classList.add('public-account-auth-enabled');
+  section.hidden = false;
+  signIn.hidden = false;
+  status.hidden = false;
+  document.querySelectorAll<HTMLElement>('.account-remote-placeholder').forEach(element => { element.hidden = true; });
+  show('account.authSignedOut');
+  signIn.addEventListener('click', () => {
+    show('account.authStarting');
+    void Promise.resolve().then(() => beginPublicAccountSignIn(config, authBrowser()))
+      .catch(() => show('account.authFailed'));
+  });
+  signOut.addEventListener('click', () => signedOut());
+  const callback = new URL(location.href).searchParams;
+  if (['code', 'state', 'iss', 'error'].some(key => callback.has(key))) {
+    show('account.authCompleting');
+    void Promise.resolve().then(() => completePublicAccountSignIn(config, authBrowser()))
+      .then(signedIn, () => signedOut('account.authFailed'));
+  }
+}

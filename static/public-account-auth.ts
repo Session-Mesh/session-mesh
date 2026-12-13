@@ -32,9 +32,9 @@ export type PublicAccessToken = Readonly<{
 export type AuthBrowser = Readonly<{
   location: Readonly<{ href: string; assign(url: string): void }>;
   history: Readonly<{ replaceState(data: unknown, unused: string, url?: string | URL | null): void }>;
-  sessionStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  transactionStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   crypto: Pick<Crypto, 'getRandomValues' | 'subtle'>;
-  fetch: (input: string, init: RequestInit) => Promise<Response>;
+  tokenRequest?: (input: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
 }>;
 
@@ -46,20 +46,20 @@ type PendingTransaction = Readonly<{
   issuer: string;
 }>;
 
-function httpsUrl(value: string, name: string): URL {
+function httpsUrl(value: string): URL {
   let url: URL;
-  try { url = new URL(value); } catch { throw new Error(`Invalid ${name}`); }
-  if (url.protocol !== 'https:' || url.username || url.password) throw new Error(`Invalid ${name}`);
+  try { url = new URL(value); } catch { throw new Error('public_account_invalid_url'); }
+  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('public_account_insecure_url');
   return url;
 }
 
 function checkedConfig(config: PublicAuthConfig): { issuer: string; authorize: URL; token: URL; redirectUri: string } {
-  if (config.enabled !== true) throw new Error('Public account sign-in is disabled');
-  if (!config.clientId || config.clientId.trim() !== config.clientId) throw new Error('Invalid client id');
-  const issuer = httpsUrl(config.issuer, 'issuer');
-  if (issuer.pathname !== '/' || issuer.search || issuer.hash || config.issuer !== issuer.origin) throw new Error('Invalid issuer');
-  const redirect = httpsUrl(config.redirectUri, 'redirect URI');
-  if (redirect.hash || config.redirectUri !== redirect.href) throw new Error('Invalid redirect URI');
+  if (config.enabled !== true) throw new Error('public_account_auth_disabled');
+  if (!config.clientId || config.clientId.trim() !== config.clientId) throw new Error('public_account_invalid_client_id');
+  const issuer = httpsUrl(config.issuer);
+  if (issuer.pathname !== '/' || issuer.search || issuer.hash || config.issuer !== issuer.origin) throw new Error('public_account_invalid_issuer');
+  const redirect = httpsUrl(config.redirectUri);
+  if (redirect.hash || config.redirectUri !== redirect.href) throw new Error('public_account_invalid_redirect_uri');
   return { issuer: issuer.origin, authorize: new URL('/app-auth/authorize', issuer.origin),
     token: new URL('/app-auth/token', issuer.origin), redirectUri: redirect.href };
 }
@@ -87,7 +87,7 @@ export async function beginPublicAccountSignIn(config: PublicAuthConfig, browser
   const challenge = await sha256(verifier, browser.crypto);
   const pending: PendingTransaction = { state, verifier, clientId: config.clientId,
     redirectUri: checked.redirectUri, issuer: checked.issuer };
-  browser.sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  browser.transactionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
   checked.authorize.searchParams.set('client_id', config.clientId);
   checked.authorize.searchParams.set('redirect_uri', checked.redirectUri);
   checked.authorize.searchParams.set('response_type', 'code');
@@ -100,7 +100,7 @@ export async function beginPublicAccountSignIn(config: PublicAuthConfig, browser
 function uniqueParams(url: URL): Map<string, string> {
   const values = new Map<string, string>();
   for (const [key, value] of url.searchParams) {
-    if (values.has(key)) throw new Error('Ambiguous sign-in response');
+    if (values.has(key)) throw new Error('public_account_ambiguous_callback');
     values.set(key, value);
   }
   return values;
@@ -124,9 +124,9 @@ function clearResponseUrl(browser: AuthBrowser, url: URL): void {
 }
 
 function consumePending(browser: AuthBrowser): PendingTransaction | null {
-  const raw = browser.sessionStorage.getItem(PENDING_KEY);
+  const raw = browser.transactionStorage.getItem(PENDING_KEY);
   // Remove before parsing or any network request: even malformed or mismatched callbacks cannot be replayed.
-  browser.sessionStorage.removeItem(PENDING_KEY);
+  browser.transactionStorage.removeItem(PENDING_KEY);
   if (!raw) return null;
   try {
     const value: unknown = JSON.parse(raw);
@@ -157,39 +157,40 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
 
   // The pending transaction is consumed on every callback attempt, including state/issuer mismatches.
   const pending = consumePending(browser);
-  if (!pending) throw new Error('No pending sign-in');
+  if (!pending) throw new Error('public_account_no_pending_signin');
   const code = params.get('code');
   const state = params.get('state');
   const issuer = params.get('iss');
-  if (params.has('error') || params.has('error_description') || params.has('error_uri')) throw new Error('Sign-in was refused');
-  if (!code || !state || !issuer || params.has('response_type')) throw new Error('Incomplete sign-in response');
+  if (params.has('error') || params.has('error_description') || params.has('error_uri')) throw new Error('public_account_signin_refused');
+  if (!code || !state || !issuer || params.has('response_type')) throw new Error('public_account_incomplete_callback');
 
   // Remove only protocol response parameters and compare the remaining parsed URI with the registration.
-  if (uriWithoutResponseParameters(callback) !== checked.redirectUri || pending.redirectUri !== checked.redirectUri) throw new Error('Unexpected redirect URI');
-  if (state !== pending.state || pending.clientId !== config.clientId) throw new Error('Sign-in state mismatch');
-  if (issuer !== checked.issuer || pending.issuer !== checked.issuer) throw new Error('Unexpected issuer');
-  if (callback.username || callback.password) throw new Error('Unexpected redirect URI credentials');
+  if (uriWithoutResponseParameters(callback) !== checked.redirectUri || pending.redirectUri !== checked.redirectUri) throw new Error('public_account_redirect_uri_mismatch');
+  if (state !== pending.state || pending.clientId !== config.clientId) throw new Error('public_account_state_mismatch');
+  if (issuer !== checked.issuer || pending.issuer !== checked.issuer) throw new Error('public_account_issuer_mismatch');
+  if (callback.username || callback.password) throw new Error('public_account_redirect_credentials');
 
-  const response = await browser.fetch(checked.token.href, {
+  const tokenRequest = browser.tokenRequest ?? globalThis.fetch.bind(globalThis);
+  const response = await tokenRequest(checked.token.href, {
     method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ client_id: config.clientId, redirect_uri: checked.redirectUri,
       code, code_verifier: pending.verifier }),
   });
-  if (!response.ok) throw new Error('Token exchange failed');
+  if (!response.ok) throw new Error('public_account_token_exchange_failed');
   const cacheControl = response.headers.get('cache-control') ?? '';
-  if (!cacheControl.split(',').some(value => value.trim().toLowerCase() === 'no-store')) throw new Error('Token response is cacheable');
+  if (!cacheControl.split(',').some(value => value.trim().toLowerCase() === 'no-store')) throw new Error('public_account_cacheable_token_response');
   if ((response.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() !== 'application/json') {
-    throw new Error('Invalid token response content type');
+    throw new Error('public_account_invalid_token_content_type');
   }
   let body: unknown;
-  try { body = await response.json(); } catch { throw new Error('Invalid token response'); }
-  if (typeof body !== 'object' || body === null) throw new Error('Invalid token response');
+  try { body = await response.json(); } catch { throw new Error('public_account_invalid_token_response'); }
+  if (typeof body !== 'object' || body === null) throw new Error('public_account_invalid_token_response');
   const token = body as Record<string, unknown>;
   if (typeof token.access_token !== 'string' || token.access_token.length === 0 || token.token_type !== TOKEN_TYPE
     || typeof token.expires_in !== 'number' || !Number.isFinite(token.expires_in) || token.expires_in <= 0
     || token.expires_in > MAX_TOKEN_LIFETIME_SECONDS) {
-    throw new Error('Invalid token response');
+    throw new Error('public_account_invalid_token_response');
   }
   return { accessToken: token.access_token, tokenType: TOKEN_TYPE, expiresAt: (browser.now ?? Date.now)() + token.expires_in * 1000 };
 }

@@ -42,6 +42,14 @@ install.
   manually. The separate composer's explicit auto-send preference does not authorize the header flow.
   This does not attest that the service transcribed the recording accurately. Endpoint configuration
   and the current API contract are documented under [Whisper dictation](docs/operations.md#whisper-dictation).
+- **An optional public Account identity and coordination service.** A site build must explicitly
+  provide its trusted HTTPS issuer, client ID and exact registered callback URI before the Account
+  sign-in controls appear. The browser uses Authorization Code + PKCE, keeps the returned bearer only
+  in memory, and sends it without cookies only to the configured issuer's fixed account routes.
+  The current Account integration reads registered runners only; it does not offer a terminal
+  connection. The issuer and coordinator remain trusted to authenticate the account, scope its
+  bearer, enforce single-use codes and PKCE, and apply their CORS policy. This is separate from the
+  local Mesh login and does not forward the local Mesh token or cookie.
 - **GitHub and everyone who can push to the repository**, for a release install. A release is
   built and published by the repository's release workflow when a `v*` tag is pushed. The build
   attestation that the installer checks (with `gh` logged in) proves that a file was built by that

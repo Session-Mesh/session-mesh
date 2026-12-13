@@ -7,7 +7,7 @@
 // declares documents unsupported (data-mesh-documents="unsupported").
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
-import {browserStorage, memoryOnly, pageOriginRefused} from '../static/page-persistence.ts';
+import {authTransactionStorage, browserStorage, memoryOnly, pageOriginRefused} from '../static/page-persistence.ts';
 
 class RecordingStorage {
   writes: string[] = [];
@@ -52,7 +52,15 @@ describe('page persistence', () => {
     }
     assert.notEqual(browserStorage(win, 'local'), browserStorage(win, 'session'));
     assert.deepEqual([local.writes, session.writes], [[], []]);
+    assert.equal(authTransactionStorage(win), session as unknown as Storage,
+      'the PKCE transaction must survive the identity redirect even when ordinary page state is memory-only');
     assert.notEqual(browserStorage(page({meshStorage: 'memory'}).win, 'local'), browserStorage(win, 'local'), 'one store per page');
+  });
+
+  test('auth transaction storage is tab-scoped and absent without a window', () => {
+    const {win, session} = page();
+    assert.equal(authTransactionStorage(win), session as unknown as Storage);
+    assert.equal(authTransactionStorage(null), undefined);
   });
 
   test('a link to the page origin stays text only when documents are unsupported', () => {

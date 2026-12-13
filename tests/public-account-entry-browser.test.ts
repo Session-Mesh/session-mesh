@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {chromium} from 'playwright-core';
+import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+import {fileURLToPath} from 'node:url';
+
+const chrome = process.env.MESH_CHROMIUM ?? '';
+const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
+
+test('public Account sign-in stays disabled without config and is explicit on desktop and phone', {skip}, async () => {
+  const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)));
+  const server = createServer((request, response) => {
+    if (request.url === '/static/public-account-entry.js') {
+      response.writeHead(200, {'Content-Type': 'text/javascript', 'Cache-Control': 'no-store'});
+      response.end(bundle); return;
+    }
+    response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
+    response.end(`<!doctype html><meta charset="utf-8"><button id="btn-menu">Menu</button>
+      <button id="btn-mobile-actions">Actions</button><button id="btn-account">Account</button>
+      <button data-mobile-action="btn-account">Account</button>
+      <section class="account-remote"><p class="account-remote-placeholder">Remote account unavailable</p>
+      <button id="account-public-sign-in" hidden>Sign in to Mesh</button>
+      <button id="account-public-sign-out" hidden>Sign out</button><p id="account-public-auth-status" hidden></p>
+      <div id="account-remote-discovery" hidden></div></section>
+      <script>window.addEventListener('mesh-public-auth-status',e=>document.querySelector('#account-public-auth-status').textContent=e.detail.key)</script>
+      <script type="module" src="/static/public-account-entry.js"></script>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const base = `http://127.0.0.1:${address.port}`;
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.goto(base);
+      assert.equal(await page.locator('.account-remote').isVisible(), true,
+        'the pre-existing Account card remains available without public config');
+      assert.equal(await page.locator('#account-public-sign-in').isHidden(), true,
+        'no trusted config must keep public sign-in disabled');
+      assert.equal(await page.locator('#account-public-auth-status').isHidden(), true,
+        'no trusted config must not show public auth status in the legacy Account card');
+      await page.addInitScript(() => {
+        (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
+          enabled: true, issuer: 'https://identity.example.test', clientId: 'mesh-web',
+          redirectUri: 'https://app.example.test/app/callback',
+        };
+      });
+      await page.reload();
+      if (width === 390) {
+        await page.locator('#btn-menu').tap();
+        await page.locator('#btn-mobile-actions').tap();
+        await page.locator('[data-mobile-action="btn-account"]').tap();
+      } else await page.locator('#btn-account').click();
+      const signIn = page.getByRole('button', {name: 'Sign in to Mesh'});
+      await signIn.waitFor({state: 'visible'});
+      assert.equal(await page.locator('#account-public-auth-status').isVisible(), true);
+      let authorize = '';
+      await page.route('https://identity.example.test/app-auth/authorize**', async route => {
+        authorize = route.request().url();
+        await route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Sign-in test</title>'});
+      });
+      await Promise.all([page.waitForURL(/identity\.example\.test\/app-auth\/authorize/), signIn.click()]);
+      const url = new URL(authorize);
+      assert.equal(url.searchParams.get('client_id'), 'mesh-web');
+      assert.equal(url.searchParams.get('redirect_uri'), 'https://app.example.test/app/callback');
+      assert.equal(url.searchParams.get('response_type'), 'code');
+      assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+      assert.match(url.searchParams.get('state') ?? '', /^[A-Za-z0-9_-]{43}$/);
+      assert.match(url.searchParams.get('code_challenge') ?? '', /^[A-Za-z0-9_-]{43}$/);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});

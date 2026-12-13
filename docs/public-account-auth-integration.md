@@ -20,3 +20,18 @@ that fixture must verify all of the following:
 
 Only after those checks pass should a site entry point opt into the feature. Keep the token in memory and do not attach
 it to runner routes as part of this auth helper.
+
+## Public Account entry
+
+`static/public-account-entry.ts` is the opt-in site entry. It reads only the trusted build-provided
+`window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG` object (`enabled`, `issuer`, `clientId`, `redirectUri`); it never derives an
+issuer, callback, or client ID from the URL. Public sign-in controls and discovery remain inactive when that object is
+absent or disabled; the existing Account placeholder and same-origin hosted connector continue to work. The registered
+callback URI must be the exact HTTPS Pages origin and dedicated `/app/callback` path. The
+callback response must serve only the callback client and its first-party static assets, with no third-party content.
+
+After token exchange, the entry keeps the bearer token in a closure until sign-out or expiry. Its scoped fetch adapter
+allows only POSTs to `/discovery` and the four coordination routes, always with `credentials: "omit"`, CORS mode,
+`no-store`, and redirect errors. Discovery is sent with an empty body and no `Content-Type`. The Account UI currently
+uses only discovery; it does not offer connection selection until an independently approved browser pairing provider
+is wired. The existing cookie-backed same-origin Account connector remains separate.
