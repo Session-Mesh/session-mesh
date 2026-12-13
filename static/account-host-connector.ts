@@ -5,6 +5,8 @@ import {createHostedAccountConnector} from './hosted-account-connector.ts';
 import type {ResolveHostedRunnerPairing, HostedRunnerSessionSelection} from './hosted-account-connector.ts';
 import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
 
+export {createHostedBrowserCertificateStore} from './hosted-browser-certificate.ts';
+
 /** Entry point loaded only by an explicitly marked, account-hosted Mesh page. */
 export async function start(host: {
   MeshUI: {
