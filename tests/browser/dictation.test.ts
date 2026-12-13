@@ -220,7 +220,8 @@ test('pending Mesh context has no config/media/audio effects or obsolete remote 
     assert.equal(api.seen.length, 0); assert.equal(await page.evaluate(() => (window.micCalls)), 0);
     // The old device/gateway Deck entrypoint does not exist: only start (a transport adapter,
     // static/transport-contract.ts) and the local mesh entrypoints.
-    assert.deepEqual(await page.evaluate(() => (Object.keys(MeshUI))), ['start', 'startLocalMesh', 'forgetKnownSessions']);
+    assert.deepEqual(await page.evaluate(() => (Object.keys(MeshUI))),
+      ['start', 'startLocalMesh', 'forgetKnownSessions', 'selectRunnerSession']);
     assert.equal(await page.evaluate(() => (meshContext)), null);
     await page.locator('#compose-mic').dispatchEvent('pointerdown', {button: 0, pointerId: 1});
     await page.locator('#compose-mic').dispatchEvent('pointerup', {button: 0, pointerId: 1});
@@ -554,7 +555,8 @@ test('pending/disposed Mesh controllers cause no preference storage reads or wri
         Storage.prototype[name]=function(key,...args){if(key.endsWith('.dictation-auto-send'))window.preferenceEffects.push(name);return original.call(this,key,...args)}}});
     await page.locator('#dictation-auto-send').dispatchEvent('change');
     assert.equal(await page.evaluate(() => (meshContext)), null);
-    assert.deepEqual(await page.evaluate(() => (Object.keys(MeshUI))), ['start', 'startLocalMesh', 'forgetKnownSessions']);
+    assert.deepEqual(await page.evaluate(() => (Object.keys(MeshUI))),
+      ['start', 'startLocalMesh', 'forgetKnownSessions', 'selectRunnerSession']);
     await page.locator('#dictation-auto-send').dispatchEvent('change');
     assert.deepEqual(await page.evaluate(() => (window.preferenceEffects)), []);
   }, true);
