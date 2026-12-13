@@ -56,6 +56,8 @@ const MANAGED_DIAGNOSTIC_CODES = new Set([
   'remote_fingerprint_mismatch', 'candidate_address_refused', 'too_many_remote_candidates',
   'candidate_before_answer', 'answer_invalid', 'answer_timeout', 'signal_sequence_invalid',
   'data_channel_unavailable', 'pty_inventory_reply_invalid', 'session_incarnation_unavailable',
+  'pty_inventory_connect_failed', 'pty_inventory_send_failed', 'pty_inventory_read_failed',
+  'pty_inventory_timeout', 'session_inventory_channel_send_failed',
 ]);
 
 function fail(code: string): never {
@@ -182,19 +184,25 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
 }
 
 async function localInventory(socketPath: string): Promise<SessionIdentity[]> {
-  const socket = await connectedSocket(socketPath);
+  let socket: Socket;
+  try { socket = await connectedSocket(socketPath); }
+  catch { fail('pty_inventory_connect_failed'); }
   try {
     const reader = new PtyFrameReader(socket, {controlFrameBytes: 1024 * 1024, dataFrameBytes: 1,
       bufferedBytes: 1024 * 1024 + 5, pauseAtBytes: 1024 * 1024});
     const body = Buffer.from('{"op":"list"}'), head = Buffer.alloc(5);
     head.write('C', 0, 'latin1'); head.writeUInt32BE(body.length, 1);
-    await sendSocket(socket, Buffer.concat([head, body]));
+    try { await sendSocket(socket, Buffer.concat([head, body])); }
+    catch { fail('pty_inventory_send_failed'); }
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let frame: PtyFrame;
     try {
       frame = await Promise.race([reader.next(), new Promise<never>((_, reject) => {
         timeout = setTimeout(() => reject(new Error('pty_inventory_timeout')), 3000);
       })]);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'pty_inventory_timeout') throw error;
+      fail('pty_inventory_read_failed');
     } finally { if (timeout) clearTimeout(timeout); }
     if (frame.kind !== 'C') fail('pty_inventory_reply_invalid');
     let rows: unknown;
@@ -208,7 +216,8 @@ async function waitForSelection(channel: RTCDataChannel, sessions: readonly Sess
   if (channel.readyState !== 'open') fail('data_channel_unavailable');
   channel.onmessage = null;
   const envelope = createInventoryEnvelope(sessions);
-  channel.send(envelope);
+  try { channel.send(envelope); }
+  catch { fail('session_inventory_channel_send_failed'); }
   return await new Promise<SessionIdentity>((resolveSelection, rejectSelection) => {
     const timer = setTimeout(() => rejectSelection(new Error('session_selection_timeout')), 60_000);
     const finish = (error?: Error, selected?: SessionIdentity) => {
@@ -236,16 +245,20 @@ async function waitForSelection(channel: RTCDataChannel, sessions: readonly Sess
 }
 
 async function observeManaged(config: ManagedConfig, channel: RTCDataChannel): Promise<void> {
+  managedPhase = 'inventory_read';
   const current = await localInventory(config.socketPath);
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
     allowed.name === session.name && allowed.created === session.created));
+  managedPhase = 'selection';
   const selected = await waitForSelection(channel, authorized);
   channel.onmessage = () => channel.close();
   // Check the exact incarnation again immediately before attaching to its PTY.
+  managedPhase = 'inventory_recheck';
   const fresh = await localInventory(config.socketPath);
   if (!fresh.some(session => session.name === selected.name && session.created === selected.created) ||
       !config.allowedSessions.some(allowed => allowed.name === selected.name && allowed.created === selected.created))
     fail('session_incarnation_unavailable');
+  managedPhase = 'observe';
   await observe({...config, name: selected.name, created: selected.created}, channel, '{"v":2,"t":"history_end"}');
 }
 
