@@ -12,7 +12,8 @@ type InputPane = {
   inputLease?: {dirty: boolean};
   inputAck?: {state: string; pendingBytes: number; pendingHumanBytes: number; blocked?: boolean; retry(): boolean;
     binding?: {slot: number; generation: number; actorNonce: string}};
-  conn?: {terminal: object; v2AwaitingCapability?: boolean};
+  conn?: {name: string; created: number; terminal: {isBound(name: string, created: number): boolean};
+    v2AwaitingCapability?: boolean; replaying?: boolean; draining?: boolean; replayPending?: boolean};
   el: HTMLElement;
 };
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
@@ -488,10 +489,18 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     try {
       if (phone) await page.locator('#btn-menu').click();
       await page.locator(`#list .loose .item[data-id="${old}"]`).click();
+      // The ACK capability can arrive before this terminal is bound and its replay has drained.
       await page.waitForFunction(name => {
-        const conn = active?.conn as {created: number; terminal: {isBound(name: string, created: number): boolean}} | undefined;
+        const conn = active?.conn as {
+          created: number;
+          replaying?: boolean;
+          draining?: boolean;
+          replayPending?: boolean;
+          terminal: {isBound(name: string, created: number): boolean};
+        } | undefined;
         return conn?.terminal?.isBound(name, conn.created) && active.inputAck?.state === 'ready' &&
-          active.inputAck.binding && !active.conn?.v2AwaitingCapability;
+          active.inputAck.binding && !active.conn?.v2AwaitingCapability &&
+          !conn.replaying && !conn.draining && !conn.replayPending;
       }, old);
       await page.evaluate(() => active.send('unfinished command'));
       await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);
