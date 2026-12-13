@@ -4,6 +4,8 @@
 import {readFile} from 'node:fs/promises';
 import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
+import {createInventoryEnvelope, MAX_INVENTORY_ITEMS, parseAllowedSessions,
+  parseLocalInventory, parseSelection, type SessionIdentity} from './managed-inventory.ts';
 import {closeDataChannelGracefully} from './channel-lifecycle.ts';
 import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
@@ -45,6 +47,7 @@ type ManagedConfig = Omit<RunnerConfig, 'remoteFingerprint'> & {
   runnerId: string;
   registrationId: string;
   allowedPrivateCidrs: readonly string[];
+  allowedSessions: readonly {name: string; created: number}[];
 };
 
 function fail(code: string): never {
@@ -127,12 +130,13 @@ async function sendBounded(channel: RTCDataChannel, data: Buffer): Promise<void>
   }
 }
 
-async function sendHistoryEnd(channel: RTCDataChannel): Promise<void> {
+async function sendHistoryEnd(channel: RTCDataChannel, marker = HISTORY_END_FRAME): Promise<void> {
   if (channel.readyState !== 'open') fail('data_channel_unavailable');
-  channel.send(HISTORY_END_FRAME);
+  channel.send(marker);
 }
 
-async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPath'>, channel: RTCDataChannel): Promise<void> {
+async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPath'>, channel: RTCDataChannel,
+  historyMarker = HISTORY_END_FRAME): Promise<void> {
   const socket = await connectedSocket(config.socketPath);
   try {
     const reader = new PtyFrameReader(socket, {controlFrameBytes: MAX_CONTROL_FRAME_BYTES,
@@ -157,7 +161,7 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
       if (replay.kind !== 'D' || replay.payload.length !== replayBytes) fail('pty_replay_invalid');
       await sendBounded(channel, replay.payload);
     }
-    await sendHistoryEnd(channel);
+    await sendHistoryEnd(channel, historyMarker);
     for (;;) {
       const frame = await next();
       if (frame.kind === 'D') await sendBounded(channel, frame.payload);
@@ -167,6 +171,74 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
   } finally {
     socket.destroy();
   }
+}
+
+async function localInventory(socketPath: string): Promise<SessionIdentity[]> {
+  const socket = await connectedSocket(socketPath);
+  try {
+    const reader = new PtyFrameReader(socket, {controlFrameBytes: 1024 * 1024, dataFrameBytes: 1,
+      bufferedBytes: 1024 * 1024 + 5, pauseAtBytes: 1024 * 1024});
+    const body = Buffer.from('{"op":"list"}'), head = Buffer.alloc(5);
+    head.write('C', 0, 'latin1'); head.writeUInt32BE(body.length, 1);
+    await sendSocket(socket, Buffer.concat([head, body]));
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let frame: PtyFrame;
+    try {
+      frame = await Promise.race([reader.next(), new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('pty_inventory_timeout')), 3000);
+      })]);
+    } finally { if (timeout) clearTimeout(timeout); }
+    if (frame.kind !== 'C') fail('pty_inventory_reply_invalid');
+    let rows: unknown;
+    try { rows = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(frame.payload)); }
+    catch { return fail('pty_inventory_reply_invalid'); }
+    return parseLocalInventory(rows);
+  } finally { socket.destroy(); }
+}
+
+async function waitForSelection(channel: RTCDataChannel, sessions: readonly SessionIdentity[]): Promise<SessionIdentity> {
+  if (channel.readyState !== 'open') fail('data_channel_unavailable');
+  channel.onmessage = null;
+  const envelope = createInventoryEnvelope(sessions);
+  channel.send(envelope);
+  return await new Promise<SessionIdentity>((resolveSelection, rejectSelection) => {
+    const timer = setTimeout(() => rejectSelection(new Error('session_selection_timeout')), 60_000);
+    const finish = (error?: Error, selected?: SessionIdentity) => {
+      clearTimeout(timer);
+      channel.removeEventListener('message', onMessage);
+      channel.removeEventListener('close', onClose);
+      if (error) rejectSelection(error); else resolveSelection(selected!);
+    };
+    const onClose = () => finish(new Error('data_channel_closed'));
+    const onMessage = (event: MessageEvent) => {
+      if (typeof event.data !== 'string' || Buffer.byteLength(event.data, 'utf8') > 1024) {
+        finish(new Error('session_selection_invalid')); return;
+      }
+      let selected: SessionIdentity | null;
+      try { selected = parseSelection(JSON.parse(event.data), sessions); }
+      catch { selected = null; }
+      if (!selected) {
+        finish(new Error('session_selection_invalid')); return;
+      }
+      finish(undefined, selected);
+    };
+    channel.addEventListener('message', onMessage, {once: true});
+    channel.addEventListener('close', onClose, {once: true});
+  });
+}
+
+async function observeManaged(config: ManagedConfig, channel: RTCDataChannel): Promise<void> {
+  const current = await localInventory(config.socketPath);
+  const authorized = current.filter(session => config.allowedSessions.some(allowed =>
+    allowed.name === session.name && allowed.created === session.created));
+  const selected = await waitForSelection(channel, authorized);
+  channel.onmessage = () => channel.close();
+  // Check the exact incarnation again immediately before attaching to its PTY.
+  const fresh = await localInventory(config.socketPath);
+  if (!fresh.some(session => session.name === selected.name && session.created === selected.created) ||
+      !config.allowedSessions.some(allowed => allowed.name === selected.name && allowed.created === selected.created))
+    fail('session_incarnation_unavailable');
+  await observe({...config, name: selected.name, created: selected.created}, channel, '{"v":2,"t":"history_end"}');
 }
 
 async function readLine(stream: NodeJS.ReadableStream, maxBytes: number): Promise<string> {
@@ -215,7 +287,7 @@ function managedConfig(value: unknown): ManagedConfig {
   const row = asObject(value);
   const allowed = new Set(['version', 'url', 'bearer', 'runnerId', 'registrationId', 'name', 'created',
     'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers',
-    'allowedPrivateCidrs']);
+    'allowedPrivateCidrs', 'allowedSessions']);
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   if (typeof row.url !== 'string' || typeof row.bearer !== 'string' || row.bearer.length < 1 ||
@@ -233,13 +305,19 @@ function managedConfig(value: unknown): ManagedConfig {
   let allowedPrivateCidrs: readonly string[];
   try { allowedPrivateCidrs = validatePrivateCandidateCidrs(row.allowedPrivateCidrs); }
   catch { return fail('managed_config_invalid'); }
+  let allowedSessions: SessionIdentity[] = [];
+  if (row.allowedSessions !== undefined) {
+    if (!Array.isArray(row.allowedSessions) || row.allowedSessions.length > MAX_INVENTORY_ITEMS) fail('managed_config_invalid');
+    try { allowedSessions = parseAllowedSessions(row.allowedSessions); }
+    catch { fail('managed_config_invalid'); }
+  }
   return {
     version: 1, url: url.origin, bearer: row.bearer, runnerId: row.runnerId as string,
     registrationId: row.registrationId as string, name: row.name, created: row.created,
     socketPath: row.socketPath, localFingerprint: pin(row.localFingerprint),
     ...(row.remoteFingerprint === undefined ? {} : {remoteFingerprint: pin(row.remoteFingerprint)}),
     certificatePath: row.certificatePath,
-    privateKeyPath: row.privateKeyPath, allowedPrivateCidrs,
+    privateKeyPath: row.privateKeyPath, allowedPrivateCidrs, allowedSessions,
     ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
   };
 }
@@ -345,7 +423,7 @@ async function runManaged(config: ManagedConfig): Promise<void> {
     }
     if (!remoteEnded) fail('answer_timeout');
     await waitDataChannelOpen(channel);
-    await observe(config, channel);
+    await observeManaged(config, channel);
     await closeDataChannelGracefully(channel);
   } finally {
     channel.close();
