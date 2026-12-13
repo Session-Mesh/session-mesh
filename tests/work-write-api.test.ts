@@ -286,6 +286,44 @@ describe('POST /api/work/v1 write op with the real work-write', { skip }, () => 
   });
 });
 
+describe('POST /api/work/v1 with one renamed native image for both helper overrides', { skip }, () => {
+  let server: Running;
+  let scratch: string;
+  before(async () => {
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-work-shared-image-'));
+    const image = path.join(scratch, 'custom-helper');
+    fs.copyFileSync(READER, image);
+    fs.chmodSync(image, 0o755);
+    server = await start({ MESH_WORK_READ_CMD: image, MESH_WORK_WRITE_CMD: image }, gitInit);
+  });
+  after(async () => {
+    await server?.stop();
+    if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
+  });
+
+  test('the relay selects read and write intent while retaining owner-only writes', async () => {
+    const bearer = { authorization: `Bearer ${server.token}` };
+    const owner = { cookie: server.cookie, origin: server.origin };
+    const read = await post(server.origin, { op: 'task', args: { id: 'T-3c4d' } }, bearer);
+    assert.equal(read.status, 200, read.text);
+    assert.equal(read.json().task.id, 'T-3c4d');
+    const before = answerEvents(server.wl).length;
+    const beforeCommits = commits(server.wl);
+    const denied = await post(server.origin, answer(QUESTIONS[0]!, 'unauthorized'), bearer);
+    assert.equal(denied.status, 401, denied.text);
+    assert.equal(answerEvents(server.wl).length, before, 'a rejected write leaves no event');
+    assert.equal(commits(server.wl), beforeCommits);
+    const written = await post(server.origin, answer(QUESTIONS[0]!, 'shared native image'), owner);
+    assert.equal(written.status, 200, written.text);
+    assert.equal(written.json().owner_verified, true);
+    assert.equal(answerEvents(server.wl).length, before + 1);
+    assert.equal(commits(server.wl), beforeCommits + 1);
+    const task = await post(server.origin, { op: 'task', args: { id: 'T-3c4d' } }, bearer);
+    assert.equal(task.status, 200, task.text);
+    assert.equal(task.json().questions.find((q: { id: string }) => q.id === QUESTIONS[0]).owner_answered, true);
+  });
+});
+
 describe('POST /api/work/v1 write op on a tracker that is not a git repository', { skip }, () => {
   let server: Running;
   before(async () => { server = await start({}); });

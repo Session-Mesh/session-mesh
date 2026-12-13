@@ -3,6 +3,12 @@
 This directory is the opam package `session_mesh`. It builds the following local programs for the release bundles and native release assets.
 The project-tracking commands `work-mcp`, `work-read` and `work-write` have their own sections.
 
+The `work-read`, `work-write`, `work-mcp` and `mesh-logout-all` commands use one linked native image.
+Dune generates their existing build paths from that image, preserving all four public command names. Bundles
+share the final file with hardlinks; installed standalone assets may remain separate copies.
+This is a step toward consolidating runner and client executables, not the final
+two-image distribution.
+
 | Program | What it is | Used by |
 |---|---|---|
 | `mesh-ptyhost` | The PTY host, the only one: the Unix-socket protocol that the web server's PTY host client (`pty_client/`) speaks, implemented with Eio, plus a `processes` operation that serves process facts (process table, argv, working directory, terminal) to its local clients where they cannot read `/proc` themselves (macOS). | `./install.sh` finds it on `PATH` or in the opam switch, or takes `--ptyhost PATH` ([Native PTY host](../docs/install.md#native-pty-host)). |
@@ -564,6 +570,10 @@ and exits 1 without touching the file; only a mesh that does not answer leads to
 generation is read, created, repaired and raised as `cookiegen.py` did (`lib/mesh_generation.mli`).
 The library `mesh_cli` (`mesh_paths`, `mesh_generation`, `mesh_local_http`, `mesh_python_text`) is
 shared by the native command-line programs.
+
+In a release bundle, `mesh-logout-all` shares the transformed native image with `work-read`,
+`work-write` and `work-mcp`; its invoked name selects its existing logout behavior. Source installs
+and standalone release assets may still contain separate image copies.
 
 ## History index libraries (`history/`)
 

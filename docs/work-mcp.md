@@ -1,6 +1,13 @@
 # The `work-mcp` server
 
-`work-mcp` is a stdio MCP server with 19 `work_*` tools. It sits on the worklog library (`ocaml/worklog/`, data format in [worklog-format.md](worklog-format.md)) and lets an agent read and write project tracking: tasks, projects, products, the sessions that worked on them, non-blocking questions, and the attempts made on a task. Its sources are `ocaml/work_mcp/` (library `work_mcp`, executable `work-mcp`).
+`work-mcp` is a stdio MCP server with 19 `work_*` tools. It sits on the worklog library (`ocaml/worklog/`, data format in [worklog-format.md](worklog-format.md)) and lets an agent read and write project tracking: tasks, projects, products, the sessions that worked on them, non-blocking questions, and the attempts made on a task. Its library sources are `ocaml/work_mcp/`; its entry point shares the native image built by `ocaml/work_read/bin/` with `work-read` and `work-write`.
+
+The public command, Dune build path and platform-suffixed release asset names remain available.
+The invoked name selects MCP mode, which ignores command-line arguments and reads JSON-RPC on
+standard input until EOF, then exits normally. A renamed image can select it explicitly with
+`PATH_TO_IMAGE work-mcp`. Bundles hardlink `work-read`, `work-write`, `work-mcp` and
+`mesh-logout-all` after native transformations; source installs and standalone release assets may
+retain separate copies of the same image.
 
 The server is a separate program from `mesh-board-mcp` and does not talk to the Mesh: no port, no HTTP, no network. The web server registers it with the agents it starts (see "Registration"); the [agent guide](agent-guide.md) tells those agents when and how to use it.
 

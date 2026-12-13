@@ -14,6 +14,15 @@ tar -xzf "$archive" -C "$scratch"
 launcher=$(find "$scratch" -maxdepth 3 -type f -name mesh -print)
 [ -n "$launcher" ] && [ "$(printf '%s\n' "$launcher" | wc -l | tr -d ' ')" = 1 ]
 bundle=$(dirname "$launcher")
+# The four public commands share the transformed native image while preserving
+# argv[0]. Check the extracted archive only; do not invoke logout here.
+reader="$bundle/bin/work-read"
+for name in work-write work-mcp mesh-logout-all; do
+  alias="$bundle/bin/$name"
+  [ -x "$alias" ] || { echo "smoke-bundle: $alias is missing or not executable" >&2; exit 1; }
+  cmp -s "$reader" "$alias" || { echo "smoke-bundle: $alias differs from work-read" >&2; exit 1; }
+  [ "$reader" -ef "$alias" ] || { echo "smoke-bundle: $alias is not a hardlink to work-read" >&2; exit 1; }
+done
 mkdir -p "$scratch/home" "$scratch/run" "$scratch/work"
 chmod 700 "$scratch/home" "$scratch/run"
 bash "$(dirname "$0")/smoke-profile.sh" "$bundle/bin/mesh-profile" "$scratch"
@@ -277,6 +286,29 @@ try {
   const revokedJobURL = await readyDictation(); // Ready, deliberately unsettled across native logout.
   // Installation links must select the bundle's native programs, including through ~/.local/bin,
   // never a source helper run by a Python interpreter.
+  const readerImage = fs.statSync(path.join(bundle, 'bin/work-read'));
+  for (const name of ['work-write', 'work-mcp']) {
+    const alias = fs.statSync(path.join(bundle, 'bin', name));
+    assert.equal(readerImage.dev, alias.dev);
+    assert.equal(readerImage.ino, alias.ino, 'work commands share one extracted native image');
+  }
+  const workMcp = spawnSync(path.join(bundle, 'bin/work-mcp'), [], {
+    env, encoding: 'utf8', timeout: 10000,
+    input: [
+      {jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'bundle-smoke', version: '1'},
+      }},
+      {jsonrpc: '2.0', method: 'notifications/initialized'},
+      {jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}},
+    ].map(frame => JSON.stringify(frame)).join('\n') + '\n',
+  });
+  assert.ifError(workMcp.error);
+  assert.equal(workMcp.status, 0, workMcp.stderr);
+  assert.equal(workMcp.stderr, '');
+  const workFrames = workMcp.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(workFrames.map(frame => frame.id), [1, 2]);
+  assert.equal(workFrames[0].result.serverInfo.name, 'work-mcp');
+  assert.equal(workFrames[1].result.tools.length, 19);
   const commands = path.join(env.HOME, '.local', 'bin');
   fs.mkdirSync(commands, {recursive: true});
   for (const name of ['mesh-open', 'mesh-logout-all', 'mesh-event', 'mesh-attach', 'mesh-rename']) {

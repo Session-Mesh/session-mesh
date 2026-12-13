@@ -205,6 +205,18 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
   /** The request each side's decision answered (state and result). */
   const outcome = (answer: {raw: Normal[]} | undefined): {state: string; result: Record<string, unknown>}[] =>
     answer!.raw.map(r => (JSON.parse(r.body) as {request: {state: string; result: Record<string, unknown>}}).request);
+  // An approved decision waits for its action's result. Check it before waiting for a launch, so a failed
+  // action reports its public error instead of hiding it behind a later settlement timeout.
+  const completed = (step: string, answer: {raw: Normal[]} | undefined): void => {
+    assert.ok(answer, `${step}: the request was not accepted`);
+    for (const [i, request] of outcome(answer).entries()) {
+      const f = fixtures[i]!;
+      const error = typeof request.result?.error === 'string' ? request.result.error
+        .replaceAll(f.side.where.home, '<home>').replaceAll(f.side.where.scratch, '<scratch>')
+        .replace(/ms1\.[A-Za-z0-9._-]+/g, '<token>').slice(0, 200) : '';
+      assert.equal(request.state, 'completed', `${f.side.label}: ${step}${error ? `: ${error}` : ''}`);
+    }
+  };
   /** The names of the API-key variables in a live process's environment. */
   const apiKeysOf = (pid: string): string[] => fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0')
     .map(e => e.split('=')[0]!).filter(k => k === 'OPENAI_API_KEY' || k === 'CODEX_API_KEY');
@@ -212,11 +224,16 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
   /** On each side, ``session``'s fake Codex started ``count`` times, alone on its conversation and listed with it. */
   const settled = async (session: string, count: (f: Fixture) => number): Promise<void> => {
     for (const f of fixtures) {
+      const executable = fs.realpathSync(path.join(f.bin, 'real', 'codex'));
       await waitFor(`${f.side.label}: ${session} started ${count(f)} times and listed`, 20000, async () => {
         if (launches(f, session).length !== count(f)) return false;
         const sid = f.sids.get(session)!;
         const pid = Number(fs.readFileSync(`${f.log}.${session}`, 'utf8').trim());
         if (agentsOf(sid).join() !== String(pid)) return false;
+        // The script logs its launch and opens fd 3 before exec. Wait for the final fake executable, so
+        // the next action cannot observe the interpreter's argv changing underneath it.
+        try { if (fs.realpathSync(`/proc/${pid}/exe`) !== executable) return false; }
+        catch { return false; }   // the process disappeared or cannot yet be identified
         const control = await f.side.send(http('GET', `${REQUEST}?view=control`, f.side.token, session));
         return control.status === 200 && JSON.parse(control.body).control.state !== null;
       });
@@ -334,7 +351,7 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
       fs.writeFileSync(`${file}.new`, JSON.stringify({version: 1, generation: 1, entries: [entry]}), {mode: 0o600});
       fs.renameSync(`${file}.new`, file);
     }
-    await run('restart cx1', 'cx1', {action: 'restart'});
+    completed('restart cx1', await run('restart cx1', 'cx1', {action: 'restart'}));
     await settled('cx1', after(1));
     // the front carried the conversation's holder to the incarnation the stop left (the listing keeps it since)
     const identities = JSON.parse(fs.readFileSync(path.join(front.where.confDir, 'session-identities.json'), 'utf8')) as {
@@ -343,9 +360,9 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
     assert.ok(identities.entries.some(e => e.session.name === 'cx1' && e.session.created === cx1Created
       && e.id === fixtures[1]!.sids.get('cx1')), 'the holder of cx1\'s conversation is its new incarnation');
     await decide('decide restart cx1 again', 'restart cx1', {approve: true});
-    await run('restart cx1 with a model', 'cx1', {action: 'restart', model: 'gpt-5.1'});
+    completed('restart cx1 with a model', await run('restart cx1 with a model', 'cx1', {action: 'restart', model: 'gpt-5.1'}));
     await settled('cx1', after(2));
-    await run('settings cx1', 'cx1', {action: 'settings', effort: 'high'});
+    completed('settings cx1', await run('settings cx1', 'cx1', {action: 'settings', effort: 'high'}));
     await settled('cx1', after(3));
     assert.deepEqual(launchShape(fixtures[1]!, 'cx1', before[1]!), launchShape(fixtures[0]!, 'cx1', before[0]!),
       'the launches of the restarts');

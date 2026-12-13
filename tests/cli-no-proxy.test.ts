@@ -31,6 +31,7 @@ let proxyPort = 0;
 let thirdPartyPort = 0;
 let redirectStatus = 0;
 let refusalStatus = 0;
+let logoutEffects = 0;
 
 const REPLIES: Record<string, object> = {
   '/api/open': {target: 'shown'},
@@ -54,6 +55,7 @@ const mesh = http.createServer((request, response) => {
       response.end(JSON.stringify({error: 'refused'}));
       return;
     }
+    if (request.url === '/api/logout-all') logoutEffects += 1;
     response.writeHead(200, {'Content-Type': 'application/json'});
     response.end(JSON.stringify(REPLIES[request.url ?? ''] ?? {}));
   });
@@ -151,11 +153,12 @@ beforeEach(() => {
   proxyConnections = 0;
   redirectStatus = 0;
   refusalStatus = 0;
+  logoutEffects = 0;
   sessionShellPid = 1;
 });
 
 function environment(extra: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {...process.env, MESH_CONF_DIR: confDir, MESH_PORT: String(meshPort),
+  const env: NodeJS.ProcessEnv = {...process.env, HOME: scratch, MESH_CACHE_DIR: path.join(scratch, 'cache'), MESH_CONF_DIR: confDir, MESH_PORT: String(meshPort),
     XDG_RUNTIME_DIR: runtimeDir};
   for (const name of ['no_proxy', 'NO_PROXY', 'MESH_SESSION_TOKEN', 'MESH_SESSION', 'MESH_RUNTIME_DIR']) delete env[name];
   for (const name of PROXY_VARIABLES) env[name] = `http://127.0.0.1:${proxyPort}`;
@@ -297,6 +300,7 @@ describe('mesh-logout-all keeps the master token and the generation file to itse
   for (const sink of ['a closed pipe', 'a full device'] as const) {
     const skip = sink === 'a full device' && !fs.existsSync('/dev/full') && 'no /dev/full';
     test(`mesh-logout-all exits 1 when its stdout is ${sink}`, {skip}, async () => {
+      const generationBefore = generation();
       const full = sink === 'a full device' ? fs.openSync('/dev/full', 'w') : undefined;
       const result = await new Promise<{code: number | null; stderr: string}>(resolve => {
         const argv = nativeMeshCommand('mesh-logout-all');
@@ -311,8 +315,30 @@ describe('mesh-logout-all keeps the master token and the generation file to itse
       assert.match(result.stderr, /^mesh-logout-all: cannot write on stdout \(.+\)$/m);
       assert.doesNotMatch(result.stderr, /Fatal error|exception/);
       assert.ok(!result.stderr.includes(MASTER), 'the master token was printed');
+      assert.equal(logoutEffects, 1, 'revocation applied before failed stdout, without retry');
+      assert.equal(generation(), generationBefore, 'failed output does not trigger disk fallback');
+      assertDirect([{method: 'POST', url: '/api/logout-all', authorization: `Bearer ${MASTER}`}]);
     });
   }
+
+  test('mesh-logout-all exits 1 when its stderr is a closed pipe', async () => {
+    refusalStatus = 401;
+    const before = generation();
+    const result = await new Promise<{code: number | null; stdout: string}>(resolve => {
+      const argv = nativeMeshCommand('mesh-logout-all');
+      const child = spawn(argv[0], argv.slice(1), {cwd: scratch, env: environment({}),
+        stdio: ['ignore', 'pipe', 'pipe']});
+      child.stderr.destroy();
+      let stdout = '';
+      child.stdout.on('data', chunk => { stdout += chunk; });
+      child.on('close', code => resolve({code, stdout}));
+    });
+    assert.equal(result.code, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(generation(), before);
+    assert.equal(logoutEffects, 0);
+    assertDirect([{method: 'POST', url: '/api/logout-all', authorization: `Bearer ${MASTER}`}]);
+  });
 
   test('mesh-logout-all names a token that is not a file without printing anything else', async () => {
     const odd = path.join(scratch, 'conf-token-directory');

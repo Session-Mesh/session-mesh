@@ -127,6 +127,9 @@ case $(uname -s) in
     mkdir -p "$root/lib"
     # glibc and its loader are supplied by the supported target distribution.
     # Any other native dependency must travel beside the executable.
+    # First discover and copy the complete native dependency closure. Whether an executable needs
+    # an RPATH must not depend on find's order: equal aliases may be encountered on opposite
+    # sides of the first program that introduces a bundled library.
     while IFS= read -r file; do
       file "$file" | grep -q ELF || continue
       ldd "$file" > "$root/lib/.ldd"
@@ -139,7 +142,10 @@ case $(uname -s) in
         if [ -e "$destination" ]; then cmp -s "$dependency" "$destination"
         else cp -L "$dependency" "$destination"; library_licence "$dependency"; fi
       done < "$root/lib/.ldd"
-      if find "$root/lib" -type f ! -name .ldd -print | grep -q .; then
+    done < <(find "$root/bin" "$root/libexec" "$root/runtime/node/bin" -type f -perm -111 -print)
+    if find "$root/lib" -type f ! -name .ldd -print | grep -q .; then
+      while IFS= read -r file; do
+        file "$file" | grep -q ELF || continue
         command -v patchelf >/dev/null
         case "$file" in
           "$root/runtime/node/bin/"*) rpath="\$ORIGIN/../../../lib" ;;
@@ -147,12 +153,12 @@ case $(uname -s) in
         esac
         # shellcheck disable=SC2016 # Expanded by the ELF loader, not this shell.
         patchelf --set-rpath "$rpath" "$file"
-      fi
-    done < <(find "$root/bin" "$root/libexec" "$root/runtime/node/bin" -type f -perm -111 -print)
-    while IFS= read -r library; do
-      # shellcheck disable=SC2016 # Expanded by the ELF loader, not this shell.
-      patchelf --set-rpath '$ORIGIN' "$library"
-    done < <(find "$root/lib" -type f ! -name .ldd -print)
+      done < <(find "$root/bin" "$root/libexec" "$root/runtime/node/bin" -type f -perm -111 -print)
+      while IFS= read -r library; do
+        # shellcheck disable=SC2016 # Expanded by the ELF loader, not this shell.
+        patchelf --set-rpath '$ORIGIN' "$library"
+      done < <(find "$root/lib" -type f ! -name .ldd -print)
+    fi
     rm -f "$root/lib/.ldd"
     ;;
   *) echo 'bundle: unsupported build operating system' >&2; exit 1 ;;
