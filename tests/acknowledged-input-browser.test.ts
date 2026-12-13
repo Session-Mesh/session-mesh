@@ -390,8 +390,8 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(previous => active.conn?.created !== previous &&
       active.inputAck?.state === 'ready' && active.inputAck?.binding &&
       !active.conn?.v2AwaitingCapability && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN, old.created);
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
-      .some((entry: {name: string}) => entry.name === 'ack-old-draft')), true);
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
+      .some((entry: {name: string}) => entry.name === 'ack-old-draft'));
     await page.evaluate(() => active.send('CURRENT-DRAFT'));
     assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);
@@ -781,10 +781,10 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       // until the copy has been dropped.
       let hideSessions = false;
       if (unlisted) await page.route(url => url.pathname === '/api/sessions', async route => {
+        if (!hideSessions) return route.continue();
         // The server is down for a moment during the restart: fail the listing as the browser would.
         const response = await route.fetch().catch(() => null);
         if (!response) return route.abort('connectionrefused');
-        if (!hideSessions) return route.fulfill({response});
         const listing = await response.json();
         await route.fulfill({response, json: {...listing, mesh: [], management: {state: 'pending'}, full: true, complete: false}});
       });
@@ -797,6 +797,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
           (window as typeof window & {__lostInput?: {state: string}}).__lostInput!.state === 'halted', undefined, {timeout: 20000});
         assert.equal(await page.evaluate(() => listingObserved()), false, 'the copy was dropped before the session was listed');
         hideSessions = false;
+        await page.evaluate(() => refresh());
       }
       await page.waitForFunction(() => {
         const lost = (window as typeof window & {__lostInput?: {state: string; pendingBytes: number}}).__lostInput!;
