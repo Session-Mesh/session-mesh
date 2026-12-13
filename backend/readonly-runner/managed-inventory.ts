@@ -11,7 +11,7 @@ export function parseSessionIdentity(value: unknown): SessionIdentity | null {
   const row = value as Record<string, unknown>;
   if (typeof row.name !== 'string' || row.name.length === 0 ||
       Buffer.byteLength(row.name, 'utf8') > MAX_SESSION_NAME_BYTES ||
-      typeof row.created !== 'number' || !Number.isSafeInteger(row.created) || row.created <= 0) return null;
+      typeof row.created !== 'number' || !Number.isFinite(row.created) || row.created <= 0) return null;
   return {name: row.name, created: row.created};
 }
 
