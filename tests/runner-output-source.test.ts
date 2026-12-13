@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createReadOnlyRemoteTransport} from '../static/readonly-remote-transport.ts';
-import {createRunnerOutputSource} from '../static/runner-output-source.ts';
+import {createRunnerOutputSource, isExactRunnerSession} from '../static/runner-output-source.ts';
 
 class Channel extends EventTarget {
   label = 'terminal-output'; ordered = true; maxRetransmits = null; maxPacketLifeTime = null;
@@ -13,11 +13,17 @@ class Channel extends EventTarget {
   close() { if (this.readyState !== 'closed') { this.readyState = 'closed'; this.dispatchEvent(new Event('close')); } }
   emit(data: string | ArrayBuffer) { this.dispatchEvent(new MessageEvent('message', {data})); }
 }
-const session = {name: 'exact-session', created: 123};
+const session = {name: 'exact-session', created: 123.456};
 const inventory = JSON.stringify({v: 2, t: 'inventory', sessions: [session]});
 const chooseExact = async (sessions: readonly {name: string; created: number}[]) =>
   sessions.find(row => row.name === session.name && row.created === session.created) ?? null;
 const channelAsRtc = (value: Channel) => value as unknown as RTCDataChannel;
+
+test('session creation references allow fractional finite seconds and reject non-finite values', () => {
+  assert.equal(isExactRunnerSession(session), true);
+  assert.equal(isExactRunnerSession({...session, created: Number.POSITIVE_INFINITY}), false);
+  assert.equal(isExactRunnerSession({...session, created: Number.NaN}), false);
+});
 
 test('one ordered channel replays bounded history and live frames for the exact incarnation', async () => {
   const channel = new Channel(), received: string[] = [];
@@ -92,7 +98,8 @@ test('v2 inventory rejects extra fields, duplicate pairs, invalid timestamps and
   const invalid = [
     {v: 2, t: 'inventory', sessions: [{...session, extra: true}]},
     {v: 2, t: 'inventory', sessions: [session, session]},
-    {v: 2, t: 'inventory', sessions: [{name: 'bad-created', created: Number.MAX_SAFE_INTEGER + 1}]},
+    {v: 2, t: 'inventory', sessions: [{name: 'bad-created', created: 0}]},
+    {v: 2, t: 'inventory', sessions: [{name: 'bad-created', created: -0.5}]},
     {v: 2, t: 'inventory', sessions: Array.from({length: 257}, (_, created) => ({name: `s${created}`, created: created + 1}))},
     {v: 2, t: 'inventory', sessions: [{name: 'é'.repeat(65), created: 1}]},
   ];
