@@ -20,7 +20,8 @@ export async function openMobileActions(page: Page, touch = false): Promise<void
     if (!drawer || !button) return false;
     // A hit target can briefly enter the viewport before the CSS transition
     // moves it again. Let Playwright's normal click start only after it settles.
-    if (drawer.getAnimations().some(animation => animation.playState === 'running')) return false;
+    if (drawer.getAnimations({subtree: true}).some(animation =>
+      animation.effect?.target === drawer && animation.playState === 'running')) return false;
     const style = getComputedStyle(button);
     const rect = button.getBoundingClientRect();
     if (style.display === 'none' || style.visibility !== 'visible' || rect.width === 0 || rect.height === 0

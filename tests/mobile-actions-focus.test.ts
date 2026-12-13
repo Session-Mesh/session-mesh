@@ -49,17 +49,31 @@ test('mobile actions sheet: an action keeps the focus it moved, dismissal return
           void side.offsetWidth;
           side.style.transitionDuration='800ms';
           side.style.transform='';
+          const busyDot=document.createElement('span');
+          busyDot.className='dot busy';
+          busyDot.style.cssText='position:absolute;left:2px;top:2px;pointer-events:none';
+          side.append(busyDot);
         });
         await page.locator('#btn-mobile-actions').evaluate(button=>{
           button.addEventListener('click',()=>{
-            (window as Window & {__drawerTransitionRunningAtActionsClick?:boolean}).__drawerTransitionRunningAtActionsClick=
-              !!document.querySelector('#side')?.getAnimations().some(animation=>animation.playState==='running');
+            const drawer=document.querySelector('#side')!;
+            const animations=drawer.getAnimations({subtree:true}).filter(animation=>animation.playState==='running');
+            const evidence=window as Window & {
+              __drawerTransitionRunningAtActionsClick?:boolean;
+              __busyDescendantAnimationAtActionsClick?:boolean;
+            };
+            evidence.__drawerTransitionRunningAtActionsClick=animations.some(animation=>animation.effect?.target===drawer);
+            evidence.__busyDescendantAnimationAtActionsClick=animations.some(animation=>
+              animation.effect?.target===drawer.querySelector('.dot.busy'));
           },{capture:true,once:true});
         });
         await openMobileActions(page);
         assert.equal(await page.evaluate(()=>
           (window as Window & {__drawerTransitionRunningAtActionsClick?:boolean}).__drawerTransitionRunningAtActionsClick),
         false,'the Actions click lands after the drawer transform settles');
+        assert.equal(await page.evaluate(()=>
+          (window as Window & {__busyDescendantAnimationAtActionsClick?:boolean}).__busyDescendantAnimationAtActionsClick),
+        true,'an animated busy descendant does not block the Actions click');
         await page.keyboard.press('Escape');
         await dialogClosed(page);
         assert.equal(await mobileActionsReachable(page),true,'Actions is a visible hit target before activation');
