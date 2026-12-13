@@ -9,7 +9,7 @@ const selection = {id: 'A'.repeat(43), registrationId: 'reg', runnerId: 'run'};
 test('a missing independent pin fails before signaling or peer creation', async () => {
   let received = false, submitted = false;
   await assert.rejects(connectPinnedRunner({
-    selection, session: {name: 'exact', created: 123},
+    selection, selectSession: async () => ({name: 'exact', created: 123}),
     browserCertificate: null as unknown as RTCCertificate,
     signal: new AbortController().signal,
     resolvePin: async actual => { assert.equal(actual, selection); return null; },
@@ -26,7 +26,7 @@ test('a missing independent pin fails before signaling or peer creation', async 
 test('invalid selection fails before asking for a pin', async () => {
   let resolved = false;
   await assert.rejects(connectPinnedRunner({
-    selection: {...selection, id: 'short'}, session: {name: 'exact', created: 123},
+    selection: {...selection, id: 'short'}, selectSession: async () => ({name: 'exact', created: 123}),
     browserCertificate: null as unknown as RTCCertificate,
     signal: new AbortController().signal,
     resolvePin: async () => { resolved = true; return null; },

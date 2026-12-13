@@ -12,19 +12,34 @@ memory. It then offers the Account panel two callbacks:
 
 - `readDiscovery(signal)` sends `POST /discovery` with an empty body and that
   CSRF value. The panel parses the bounded registration list.
-- `selectRegistration({registrationId, runnerId}, signal)` sends one
-  `POST /coordination/v1/select` with exactly those two IDs and the CSRF value.
-  HTTP 201 with an opaque selection ID means the request is pending. The host
-  receives the ID for later signaling; the panel says only “request sent”.
+- `selectRegistration({registrationId, runnerId}, signal)` first asks the host
+  for an independently provisioned `RTCCertificate`, exact session incarnation,
+  and scoped request callback for that registration. Without that pairing it
+  refuses before creating a selection. It reads the browser certificate’s
+  SHA-256 fingerprint directly from `RTCCertificate.getFingerprints()` and
+  includes it as `browser_sha256` in the one `POST /coordination/v1/select`.
+  The fingerprint is never read from SDP. HTTP 201 supplies an opaque selection
+  ID; follow starts in the background using the same certificate.
+- The follow reads the runner’s approved fingerprint with
+  `POST /coordination/v1/runner-pin` and exact body
+  `{runner_id, registration_id}`. It sends/receives signaling through
+  `POST /coordination/v1/submit` and `/coordination/v1/receive`, scoped to the
+  selected ID, with cookies and `X-ID-CSRF`. It opens only the output-only
+  WebRTC transport and exact session incarnation.
 
 Every request uses same-origin credentials, no-store and redirect refusal.
-`end()` forgets the CSRF value and aborts in-flight reads. An aborted or lost
+`end()` forgets the CSRF value, closes any follow transport and aborts in-flight
+work. The public account module currently has no product pairing provider, so
+the normal hosted page fails closed and cannot select a runner. A lab or
+administered host must supply a certificate already provisioned to the matching
+runner; this branch does not generate or distribute that certificate. An aborted or lost
 selection response has an uncertain outcome: the connector never retries it.
 The host must not turn that outcome into a connected terminal or silently
 repeat the mutation. A refused selection also grants nothing.
 
-Conformance vectors in `tests/hosted-account-connector.test.ts` cover exact
-request shapes, denied/unavailable context, malformed context, scoped
-discovery, successful selection ID, refusal, uncertain selection, sign-out and
-late responses. Browser composition and a real runner connection require a
-separate end-to-end test against the account host.
+Conformance vectors in `tests/hosted-account-connector.test.ts` and
+`tests/hosted-runner-signaling.test.ts` cover exact request shapes, denied and
+unavailable context, malformed responses, pin refusal, selection refusal,
+uncertain outcomes, sign-out and late responses. A real Chrome test covers the
+read-only follow on desktop and phone; the private host’s HTTPS bearer
+integration remains a separate validation.

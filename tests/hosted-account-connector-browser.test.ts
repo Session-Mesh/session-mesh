@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
 import {startMesh} from './mesh-server-lib.ts';
@@ -119,5 +120,70 @@ test('a page hidden during context restoration cannot publish a stale Account ca
   } finally {
     await browser?.close();
     await mesh.stop();
+  }
+});
+
+test('Chrome Account selection sends its independent browser pin before following the runner', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {createHostedAccountConnector} from './static/hosted-account-connector.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'hosted-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'HostedRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      let browserPin = '', selectionBody: Record<string, unknown> | null = null;
+      await page.route('http://account.test/**', async route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/') return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta charset="utf-8">'});
+        if (path === '/session/context') return route.fulfill({json: {csrf: 'host-csrf'}});
+        if (path === '/coordination/v1/runner-pin') {
+          assert.deepEqual(route.request().postDataJSON(), {runner_id: 'runner-1', registration_id: 'reg-1'});
+          assert.equal(route.request().headers()['x-id-csrf'], 'host-csrf');
+          return route.fulfill({json: {sha256: 'BB:'.repeat(31) + 'BB'}});
+        }
+        if (path === '/coordination/v1/select') {
+          selectionBody = route.request().postDataJSON() as Record<string, unknown>;
+          assert.equal(route.request().headers()['x-id-csrf'], 'host-csrf');
+          assert.equal(selectionBody.registration_id, 'reg-1');
+          assert.equal(selectionBody.runner_id, 'runner-1');
+          assert.match(String(selectionBody.browser_sha256), /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+          return route.fulfill({status: 201, json: {id: 'A'.repeat(43)}});
+        }
+        if (path === '/coordination/v1/receive') return route.fulfill({json: []});
+        return route.fulfill({status: 404});
+      });
+      await page.goto('http://account.test/');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async () => {
+        const browserCertificate = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+        const fingerprints = browserCertificate.getFingerprints().filter(row => row.algorithm.toLowerCase() === 'sha-256');
+        if (fingerprints.length !== 1) throw new Error('browser_certificate_fingerprint_missing');
+        const browserPin = fingerprints[0]!.value.toUpperCase();
+        const api = (window as typeof window & {HostedRunnerTest: {createHostedAccountConnector: Function}}).HostedRunnerTest;
+        const connector = api.createHostedAccountConnector(window.fetch.bind(window), async runner => ({
+          runner, selectSession: async (sessions: {name: string; created: number}[]) =>
+            sessions.find(session => session.name === 'exact-session' && session.created === 123) ?? null,
+          browserCertificate,
+          requestScoped: async () => Response.json({mesh: []}), rtcConfig: {iceServers: []},
+        }), () => {});
+        if (await connector.restore() !== 'ready') throw new Error('account_restore_failed');
+        const selected = await connector.selectRegistration({registrationId: 'reg-1', runnerId: 'runner-1'},
+          new AbortController().signal);
+        const selection = connector.selection();
+        connector.end();
+        return {selected, browserPin, selection};
+      });
+      browserPin = result.browserPin;
+      assert.equal(result.selected, 'accepted');
+      assert.equal(result.selection.id, 'A'.repeat(43));
+      assert.ok(selectionBody, 'the browser performed the selection request');
+      assert.equal(selectionBody.browser_sha256, result.browserPin,
+        'selection uses the browser certificate fingerprint, not an SDP value');
+      await page.close();
+    }
+  } finally {
+    await browser.close();
   }
 });

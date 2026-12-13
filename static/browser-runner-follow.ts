@@ -4,7 +4,7 @@
 import {answerPinnedRunnerOffer} from './runner-offer-answer.ts';
 import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
-import type {ExactRunnerSession, ScopedRunnerRequest} from './runner-output-source.ts';
+import type {ExactRunnerSession, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from
   './runner-signaling-v1.ts';
 import type {SignalMessage} from './runner-signaling-v1.ts';
@@ -18,7 +18,7 @@ export type ScopedSignaling = Readonly<{
 }>;
 export type BrowserFollowOptions = Readonly<{
   selection: RunnerSelection;
-  session: ExactRunnerSession;
+  selectSession: RunnerSessionChooser;
   /** Resolved from an independent, administrated pairing record for this exact registration. */
   resolvePin: (selection: RunnerSelection, signal: AbortSignal) => Promise<string | null>;
   /** Its SHA-256 fingerprint has already been provisioned to the runner independently of signaling. */
@@ -28,7 +28,7 @@ export type BrowserFollowOptions = Readonly<{
   signal: AbortSignal;
   rtcConfig?: RTCConfiguration;
 }>;
-export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; close(): void}>;
+export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; session: ExactRunnerSession; close(): void}>;
 
 const PIN = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
 const MAX_ATTEMPT_MS = 115_000;
@@ -46,7 +46,7 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   function done() { signal.removeEventListener('abort', aborted); resolve(); }
   signal.addEventListener('abort', aborted, {once: true});
 });
-const certificatePin = (certificate: RTCCertificate): string => {
+export const browserCertificateSha256 = (certificate: RTCCertificate): string => {
   const pins = certificate.getFingerprints().filter(row => row.algorithm?.toLowerCase() === 'sha-256');
   const pin = pins.length === 1 ? pins[0]?.value : null;
   if (!pin || !PIN.test(pin)) throw new TypeError('browser_pin_unavailable');
@@ -61,9 +61,8 @@ const sdpPin = (sdp: string) => {
 
 /** Follow one approved selection. No credential, pin, SDP or replay is inferred from discovery. */
 export async function connectPinnedRunner(options: BrowserFollowOptions): Promise<BrowserRunnerConnection> {
-  const {selection, signaling, session, signal, requestScoped} = options;
-  if (!/^[A-Za-z0-9_-]{43}$/.test(selection.id) || !selection.registrationId || !selection.runnerId ||
-      !Number.isFinite(session.created) || session.created <= 0 || signal.aborted) {
+  const {selection, signaling, signal, requestScoped} = options;
+  if (!/^[A-Za-z0-9_-]{43}$/.test(selection.id) || !selection.registrationId || !selection.runnerId || signal.aborted) {
     throw new TypeError('runner_selection_invalid');
   }
   const lifetime = new AbortController(), deadline = new AbortController();
@@ -73,11 +72,11 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   try {
     pin = await withAbort(options.resolvePin(selection, linked), linked);
     if (!pin || !PIN.test(pin) || linked.aborted) throw new TypeError('runner_pin_unavailable');
-    ownPin = certificatePin(options.browserCertificate);
+    ownPin = browserCertificateSha256(options.browserCertificate);
     peer = new RTCPeerConnection({...options.rtcConfig, certificates: [options.browserCertificate]});
   } catch (error) { clearTimeout(timer); throw error; }
   let transport: MeshTransport | null = null, after = -1, sent = 0, offerSeen = false, remoteEnd = false;
-  let connected = false, closed = false, answerSent = false, draining = false;
+  let closed = false, answerSent = false, draining = false;
   let localCandidates = 0, remoteCandidates = 0;
   const outgoing: SignalMessage[] = [];
   let resolveChannel!: (channel: RTCDataChannel) => void, rejectChannel!: (error: unknown) => void;
@@ -101,7 +100,7 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   });
   peer.addEventListener('datachannel', event => {
     if (source || event.channel.label !== 'terminal-output') { event.channel.close(); fail(new Error('runner_channel_invalid')); return; }
-    try { source = createRunnerOutputSource(event.channel, session, requestScoped); }
+    try { source = createRunnerOutputSource(event.channel, options.selectSession, requestScoped, linked); }
     catch (error) { event.channel.close(); fail(error); return; }
     const ready = () => { readyChannel = event.channel; if (answerSent) resolveChannel(event.channel); };
     if (event.channel.readyState === 'open') ready();
@@ -165,9 +164,11 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   void poll().catch(fail);
   try {
     const channel = await channelReady;
-    if (closed || channel.readyState !== 'open' || !source) throw new Error('runner_channel_unavailable');
-    transport = createReadOnlyRemoteTransport(source);
-    connected = true; clearTimeout(timer);
-    return {transport, close: () => close()};
+    const activeSource = source as ReturnType<typeof createRunnerOutputSource> | null;
+    if (closed || channel.readyState !== 'open' || !activeSource) throw new Error('runner_channel_unavailable');
+    const session = await withAbort(activeSource.ready, linked);
+    transport = createReadOnlyRemoteTransport(activeSource);
+    clearTimeout(timer);
+    return {transport, session, close: () => close()};
   } catch (error) { fail(error); throw error; }
 }

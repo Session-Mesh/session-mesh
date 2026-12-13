@@ -2,9 +2,23 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import type {RemoteRegistration, RemoteRunnerSelection} from './remote-runner-discovery.ts';
+import {browserCertificateSha256, connectPinnedRunner} from './browser-runner-follow.ts';
+import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
+import type {RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
+import {createHostedRunnerSignaling, resolveHostedRunnerPin} from './hosted-runner-signaling.ts';
 
 export type AccountRestore = 'ready' | 'unauthorized' | 'unavailable';
 export type PendingSelection = Readonly<{id: string; runner: RemoteRegistration}>;
+export type HostedRunnerPairing = Readonly<{
+  runner: RemoteRegistration;
+  selectSession: RunnerSessionChooser;
+  /** Supplied independently from signaling and already provisioned to this runner. */
+  browserCertificate: RTCCertificate;
+  requestScoped: ScopedRunnerRequest;
+  rtcConfig?: RTCConfiguration;
+}>;
+export type ResolveHostedRunnerPairing = (runner: RemoteRegistration, signal: AbortSignal) =>
+  Promise<HostedRunnerPairing | null>;
 
 const validCsrf = (value: unknown): value is string =>
   typeof value === 'string' && /^[\x21-\x7e]{1,1024}$/.test(value);
@@ -19,11 +33,14 @@ const aborted = () => new DOMException('Aborted', 'AbortError');
  * it; the ordinary local Mesh entry never does. A selection is only a pending
  * request, not presence, association or terminal authority.
  */
-export function createHostedAccountConnector(fetcher: typeof fetch = fetch) {
+export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
+  resolvePairing?: ResolveHostedRunnerPairing,
+  onFollow?: (connection: BrowserRunnerConnection) => void) {
   let csrf: string | null = null;
   let lifetime = new AbortController();
   let generation = 0;
   let selected: PendingSelection | null = null;
+  let follow: BrowserRunnerConnection | null = null;
 
   const live = (current: number, signal: AbortSignal) => {
     if (signal.aborted || current !== generation || !csrf) throw aborted();
@@ -38,6 +55,7 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch) {
     lifetime = new AbortController();
     csrf = null;
     selected = null;
+    follow?.close(); follow = null;
   }
 
   async function restore(signal: AbortSignal = new AbortController().signal): Promise<AccountRestore> {
@@ -72,15 +90,32 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch) {
   }
 
   const selectRegistration: RemoteRunnerSelection = async (runner, signal) => {
-    if (!csrf || !validRunner(runner)) return 'refused';
+    if (!csrf || !validRunner(runner) || !resolvePairing || !onFollow) return 'refused';
     const current = generation;
     const linked = AbortSignal.any([signal, lifetime.signal]);
     live(current, linked);
+    // The browser certificate and exact session come from an independently
+    // provisioned host record. Signaling never supplies or derives this pin.
+    const pairing = await resolvePairing(runner, linked);
+    live(current, linked);
+    if (!pairing || pairing.runner.registrationId !== runner.registrationId ||
+        pairing.runner.runnerId !== runner.runnerId || !pairing.browserCertificate ||
+        typeof pairing.selectSession !== 'function')
+      return 'refused';
+    let browserSha256: string;
+    try { browserSha256 = browserCertificateSha256(pairing.browserCertificate); }
+    catch { return 'refused'; }
+    let runnerPin: string | null;
+    try { runnerPin = await resolveHostedRunnerPin(fetcher, csrf, runner, linked); }
+    catch { return 'refused'; }
+    live(current, linked);
+    if (!runnerPin) return 'refused';
     // Exactly one mutation. A timeout, broken response or abort has an
     // uncertain outcome and must never be retried by this connector.
     const response = await request('/coordination/v1/select',
       {'Content-Type': 'application/json', 'X-ID-CSRF': csrf},
-      JSON.stringify({registration_id: runner.registrationId, runner_id: runner.runnerId}), linked);
+      JSON.stringify({registration_id: runner.registrationId, runner_id: runner.runnerId,
+        browser_sha256: browserSha256}), linked);
     live(current, linked);
     if (response.status === 400 || response.status === 403 || response.status === 429) return 'refused';
     if (response.status !== 201) throw new Error('selection_unavailable');
@@ -90,8 +125,24 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch) {
       ? (value as Record<string, unknown>).id : null;
     if (!validId(id)) throw new Error('selection_unavailable');
     selected = {id, runner};
+    const signaling = createHostedRunnerSignaling(fetcher, csrf!, selected);
+    // Follow runs in the background so the Account picker can report its
+    // selection promptly; connection failure never replays the one-shot select.
+    void connectPinnedRunner({selection: {id, ...runner},
+      browserCertificate: pairing.browserCertificate, selectSession: pairing.selectSession, signaling: signaling.signaling,
+      resolvePin: async () => runnerPin, requestScoped: pairing.requestScoped, signal: linked,
+      ...(pairing.rtcConfig ? {rtcConfig: pairing.rtcConfig} : {})}).then(connection => {
+      if (current !== generation || linked.aborted) { connection.close(); return; }
+      follow?.close(); follow = connection;
+      try { onFollow(connection); }
+      catch { connection.close(); follow = null; }
+    }).catch(() => {
+      // The panel keeps the accepted selection visible. A future explicit
+      // selection starts a fresh attempt; uncertain sequences are never replayed.
+    });
     return 'accepted';
   };
 
-  return {restore, readDiscovery, selectRegistration, selection: () => selected, end};
+  return {restore, readDiscovery, selectRegistration, selection: () => selected,
+    followConnection: () => follow, end};
 }
