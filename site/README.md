@@ -21,10 +21,19 @@ The showcase is published at <https://session-mesh.com/> by GitHub Pages. `.gith
 runs on each push to `main` that touches `site/`, `static/`, a site staging script or the workflow
 itself, and on demand (Actions tab, "site", "Run workflow"). It runs the page checks, stages `site/`
 without `tools/` and `README.md`, adds a `CNAME` file (`session-mesh.com`) and deploys the result.
-It also stages the browser client under the unlinked `app/preview/` path and its explicitly selected
-runtime files under `static/`. `app/preview/manifest.json` records the source commit and SHA-256 hash
-of every staged client file except the manifest itself. The page is an artifact for review; account
-and server connection are not enabled on the static site. The workflow uses no secret and no password.
+It also stages the browser client at `app/index.html`, the reserved callback document at
+`app/callback.html`, the review artifact at `app/preview/index.html`, and explicitly selected runtime
+files under `static/`. The home page links to the app preview. `app/preview/manifest.json` records the
+source commit and SHA-256 hash of every staged client file except the manifest itself. Account and
+server connection are not enabled on the static site. The workflow uses no secret and no password.
+
+The callback uses an explicit `.html` path so a static host serves it as HTML without a directory
+redirect. For this published origin, a future registered redirect URI must be exactly
+`https://session-mesh.com/app/callback.html`. A nested pull request preview has a different origin
+and path and must never be registered as an account callback. The current app policy only
+allows same-origin connections; a central server origin must be reviewed and explicitly added to
+`connect-src` at build time after its production gate. It must not be derived from an arbitrary runtime
+URL. The pull request preview origin never holds an account session or token.
 
 One-time setup by the repository owner:
 

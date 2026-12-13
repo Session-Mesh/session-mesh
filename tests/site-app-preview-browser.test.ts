@@ -98,3 +98,24 @@ test('loads the app shell and dynamic modules within the pull-request preview pr
   assert.deepEqual(staticFailures, []);
   assert.deepEqual(escapedStaticRequests, []);
 });
+
+test('the site opens the hosted app and serves its exact callback document on desktop and phone', {skip}, async () => {
+  for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}]) {
+    const visit = await browser.newPage({viewport});
+    try {
+      await visit.goto(`${origin}${PREFIX}/index.html`, {waitUntil: 'domcontentloaded'});
+      await visit.getByRole('link', {name: 'Explore the app preview'}).click();
+      await visit.waitForURL(`${origin}${PREFIX}/app/index.html`);
+      await visit.locator('#btn-sessions').waitFor({state: 'visible', timeout: 15_000});
+      const callback = await visit.goto(`${origin}${PREFIX}/app/callback.html`, {waitUntil: 'domcontentloaded'});
+      assert.equal(callback?.status(), 200);
+      assert.match(callback?.headers()['content-type'] ?? '', /^text\/html/);
+      await visit.locator('#btn-sessions').waitFor({state: 'visible', timeout: 15_000});
+    } finally {
+      await visit.close();
+    }
+  }
+  assert.deepEqual(cspViolations, []);
+  assert.deepEqual(staticFailures, []);
+  assert.deepEqual(escapedStaticRequests, []);
+});

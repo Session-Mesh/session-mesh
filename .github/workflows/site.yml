@@ -1,4 +1,4 @@
-# Publishes the static showcase and an unlinked, review-only copy of the browser client to GitHub Pages
+# Publishes the static showcase and a disconnected browser client preview to GitHub Pages
 # at https://session-mesh.com/. A push to main that touches site/ or static/ (or this workflow, or a
 # staging script) builds and deploys it; a manual run does the same. The build job has a read-only token and stages the publishable files
 # (not site/tools, not site/README.md) with a CNAME file for the custom domain; only the deploy job

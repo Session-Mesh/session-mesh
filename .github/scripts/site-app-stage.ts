@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Stage an unlinked, static copy of the browser client for review. Keep this list narrow and
-// explicit: these are the HTML runtime entry points, the built modules they load, and the public
-// runtime dependency trees. No account-host connector or server code is published by this step.
+// Stage a static copy of the browser client for review. Keep this list narrow and explicit: these
+// are the HTML runtime entry points, the built modules they load, and public runtime dependencies.
+// No account-host configuration or server code is published by this step.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,28 +70,34 @@ if (accountEntryCount > 1) throw new Error('site-app-stage: duplicate public Acc
 if (accountEntryCount === 1) FILES.push('static/public-account-entry.js');
 const manifestLink = '<link rel="manifest" href="/manifest.webmanifest">';
 const faviconLink = '<link rel="icon" href="/favicon.svg">';
-let sourceText = sourceIndex.toString('utf8');
+const sourceText = sourceIndex.toString('utf8');
 if (sourceText.split(manifestLink).length !== 2) throw new Error('site-app-stage: expected one app manifest link');
-sourceText = sourceText.replace(manifestLink, '<!-- PWA manifest omitted on the static preview. -->');
 if (sourceText.split(faviconLink).length !== 2) throw new Error('site-app-stage: expected one root icon link');
-sourceText = sourceText.replace(faviconLink, '<link rel="icon" href="../../assets/favicon.svg">');
 const rootStaticReference = '"/static/';
-const rootStaticReferenceCount = sourceText.split(rootStaticReference).length - 1;
-if (rootStaticReferenceCount < 1) throw new Error('site-app-stage: expected root-relative app asset references');
-sourceText = sourceText.replaceAll(rootStaticReference, '"../../static/');
+if (sourceText.split(rootStaticReference).length < 2) throw new Error('site-app-stage: expected root-relative app asset references');
 const charset = /<meta charset="utf-8">\s*/i.exec(sourceText);
 if (!charset) throw new Error('site-app-stage: static/index.html has no UTF-8 charset meta');
 const policyTag = Buffer.from(`<meta http-equiv="Content-Security-Policy" content="${APP_INDEX_CSP}">`, 'utf8');
-const renderedIndex = Buffer.concat([
-  Buffer.from(sourceText.slice(0, charset.index + charset[0].length), 'utf8'),
-  policyTag,
-  Buffer.from('\n<script src="../../static/preview-paths.js"></script>\n', 'utf8'),
-  Buffer.from(sourceText.slice(charset.index + charset[0].length), 'utf8'),
-]);
-const appIndex = path.join(publishRoot, 'index.html');
-fs.mkdirSync(publishRoot, {recursive: true});
-fs.writeFileSync(appIndex, renderedIndex);
-copied.add(path.relative(target, appIndex));
+for (const [page, parent] of [
+  ['app/preview/index.html', '../../'],
+  ['app/index.html', '../'],
+  ['app/callback.html', '../'],
+] as const) {
+  const rewritten = sourceText
+    .replace(manifestLink, '<!-- PWA manifest omitted on the static site. -->')
+    .replace(faviconLink, `<link rel="icon" href="${parent}assets/favicon.svg">`)
+    .replaceAll(rootStaticReference, `"${parent}static/`);
+  const rendered = Buffer.concat([
+    Buffer.from(rewritten.slice(0, charset.index + charset[0].length), 'utf8'),
+    policyTag,
+    Buffer.from(`\n<script src="${parent}static/preview-paths.js"></script>\n`, 'utf8'),
+    Buffer.from(rewritten.slice(charset.index + charset[0].length), 'utf8'),
+  ]);
+  const destination = path.join(target, page);
+  fs.mkdirSync(path.dirname(destination), {recursive: true});
+  fs.writeFileSync(destination, rendered);
+  copied.add(page);
+}
 
 for (const relative of FILES) {
   if (relative === 'static/app.js') {
@@ -129,12 +135,12 @@ for (const relative of TREES) addTree(relative);
 // Reuse the site's existing, separately published icon and include it in the app provenance hashes.
 addFile('site/assets/favicon.svg', 'assets/favicon.svg');
 const previewPaths = path.join(target, 'static', 'preview-paths.js');
-fs.writeFileSync(previewPaths, 'window.MESH_STATIC_ROOT = new URL("../../static/", document.baseURI).pathname;\n');
+fs.writeFileSync(previewPaths, 'window.MESH_STATIC_ROOT = new URL(".", document.currentScript.src).pathname;\n');
 copied.add('static/preview-paths.js');
 
 const notice = [
   'Static client artifact for review.',
-  'This page is not linked from the showcase. Its account and server connection is not enabled on the static site.',
+  'The site links to an interface preview. Account and server connection are not enabled on the static site.',
   'The manifest lists the source checkout commit and SHA-256 hashes of every staged client file except the manifest itself.',
   '',
 ].join('\n');
