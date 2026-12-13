@@ -202,12 +202,12 @@ const SOCKET_ALLOWED: SocketAllowed[] = [
     reason: 'the local adapter: the registry entry of the handle over a local channel, for local diagnostics'},
   {file: 'static/app.js', fn: null, line: 'const localTerminalSockets = new WeakMap();', count: 1,
     reason: 'the registry of the local adapter (channel and handle to socket), read by browser tests only'},
-  {file: 'static/account-host-connector.js', fn: null, count: 4,
-    reason: 'the built Account connector checks only the output DataChannel state'},
+  {file: 'static/account-host-connector.js', fn: null, count: 5,
+    reason: 'the built Account connector checks only the output DataChannel state, including close cleanup'},
   {file: 'static/browser-runner-follow.ts', fn: null, count: 2,
     reason: 'the browser runner follow adapter checks its output DataChannel state'},
-  {file: 'static/runner-output-source.ts', fn: null, count: 2,
-    reason: 'the output-only runner source checks its DataChannel state'},
+  {file: 'static/runner-output-source.ts', fn: null, count: 3,
+    reason: 'the output-only runner source checks its DataChannel state, including explicit disposal'},
 ];
 
 function socketSites(text: string, bundle = false, html = false): {offset: number; fn: string | null; found: string; line: string}[] {
