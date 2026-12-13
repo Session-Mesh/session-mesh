@@ -135,8 +135,12 @@ const ALLOWED: Allowed[] = [
     reason: 'the whiteboard runs in its own frame document, loaded as a document (capabilities.documents)'},
   {file: 'static/hosted-account-connector.ts', fn: null, count: 2,
     reason: 'the explicit hosted Account connector uses same-origin POST for login context and runner discovery'},
-  {file: 'static/account-host-connector.js', fn: null, count: 1,
-    reason: 'the built hosted Account connector contains the same opt-in fetch boundary'},
+  {file: 'static/account-host-connector.js', fn: null, count: 2,
+    reason: 'the built hosted Account connector contains its opt-in fetch boundary and signaling type'},
+  {file: 'static/account-host-connector.ts', fn: null, count: 1,
+    reason: 'the Account entry passes same-origin fetch to the explicit hosted connector'},
+  {file: 'static/hosted-runner-signaling.ts', fn: null, count: 1,
+    reason: 'the browser signaling adapter types its injected same-origin fetch capability'},
   {file: 'static/runner-coordination-client.ts', fn: null, count: 1,
     reason: 'native read-only runner only: authenticated HTTPS signaling to the coordination service, never loaded by the UI'},
 ];
@@ -198,6 +202,12 @@ const SOCKET_ALLOWED: SocketAllowed[] = [
     reason: 'the local adapter: the registry entry of the handle over a local channel, for local diagnostics'},
   {file: 'static/app.js', fn: null, line: 'const localTerminalSockets = new WeakMap();', count: 1,
     reason: 'the registry of the local adapter (channel and handle to socket), read by browser tests only'},
+  {file: 'static/account-host-connector.js', fn: null, count: 4,
+    reason: 'the built Account connector checks only the output DataChannel state'},
+  {file: 'static/browser-runner-follow.ts', fn: null, count: 2,
+    reason: 'the browser runner follow adapter checks its output DataChannel state'},
+  {file: 'static/runner-output-source.ts', fn: null, count: 2,
+    reason: 'the output-only runner source checks its DataChannel state'},
 ];
 
 function socketSites(text: string, bundle = false, html = false): {offset: number; fn: string | null; found: string; line: string}[] {
