@@ -14,6 +14,9 @@ import {startMesh} from './mesh-server-lib.ts';
 const chrome = process.env.MESH_CHROMIUM ?? '';
 const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
+// The hosted connector and Account UI run against a local Mesh page, with account-scoped
+// context and discovery replies supplied by this test. This covers isolated browser profile
+// plumbing and selection-ID forwarding; it does not test server-side account isolation.
 type AccountFixture = {
   name: string;
   csrf: string;
@@ -56,7 +59,7 @@ async function hostedModule(): Promise<string> {
 
 async function accountContext(userDataDir: string, meshBase: string, token: string, moduleSource: string,
   fixture: AccountFixture, width: number): Promise<{context: BrowserContext; page: Page; seen: string[];
-    selectionBody: Record<string, unknown> | null; followIds: string[]}> {
+    localSockets: string[]; selectionBody: Record<string, unknown> | null; followIds: string[]}> {
   const phone = width < 600;
   const context = await chromium.launchPersistentContext(userDataDir, {
     ...chromiumLaunchOptions(chrome, ['--no-sandbox'], {headless: true}), isMobile: phone, hasTouch: phone,
@@ -66,12 +69,17 @@ async function accountContext(userDataDir: string, meshBase: string, token: stri
   await context.addInitScript(value => { window.__meshAccountFixture = value; }, fixture);
 
   const seen: string[] = [];
+  const localSockets: string[] = [];
   const followIds: string[] = [];
   let selectionBody: Record<string, unknown> | null = null;
   page.on('request', request => {
     const url = new URL(request.url());
     if (url.origin === meshBase && (/^\/api\//.test(url.pathname) || url.pathname === '/ws'))
       seen.push(request.method() + ' ' + url.pathname);
+  });
+  page.on('websocket', socket => {
+    const url = new URL(socket.url());
+    if (url.host === new URL(meshBase).host && url.pathname === '/ws') localSockets.push(url.pathname);
   });
   await page.route(meshBase + '/login**', async route => {
     const response = await route.fetch();
@@ -120,10 +128,10 @@ async function accountContext(userDataDir: string, meshBase: string, token: stri
   } else {
     await page.locator('#btn-account').click();
   }
-  return {context, page, seen, get selectionBody() { return selectionBody; }, followIds};
+  return {context, page, seen, localSockets, get selectionBody() { return selectionBody; }, followIds};
 }
 
-test('two isolated browser profiles discover and select only their own hosted runner on desktop and phone',
+test('isolated browser profiles render their synthetic hosted runner and forward its exact selection on desktop and phone',
   {skip}, async () => {
     const mesh = await startMesh('multi-account-runner-');
     const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'mesh-account-browser-profiles-'));
@@ -149,14 +157,15 @@ test('two isolated browser profiles discover and select only their own hosted ru
         const card = current.page.locator('#account-remote-discovery');
         await card.getByText(own.runnerId, {exact: true}).waitFor({state: 'visible', timeout: 5000});
         assert.equal(await card.getByText(other.runnerId, {exact: true}).count(), 0,
-          `${own.name} must not discover ${other.runnerId}`);
+          'this profile receives a fixture response containing only its assigned runner');
         await card.getByRole('button', {name: `Connect runner ${own.runnerId}`}).click();
         await card.getByText('The connection could not be completed. You can try again.').waitFor({timeout: 5000});
         assert.equal(current.selectionBody?.registration_id, own.registrationId);
         assert.equal(current.selectionBody?.runner_id, own.runnerId);
         assert.deepEqual(current.followIds, [own.selectionId],
           'the selection ID returned for this profile is the exact ID used for runner follow');
-        assert.deepEqual(current.seen, [], 'hosted Account must not call local /api/ routes or /ws');
+        assert.deepEqual(current.seen, [], 'hosted Account must not call local /api/ routes');
+        assert.deepEqual(current.localSockets, [], 'hosted Account must not open the local /ws socket');
       }
       for (const profile of profiles) await profile.context.close();
     } finally {
