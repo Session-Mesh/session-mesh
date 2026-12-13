@@ -12,6 +12,7 @@ const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not s
 test('Chrome desktop and phone follow one independently pinned runner into output-only transport', {skip}, async () => {
   const bundle = await build({stdin: {contents: `
     export {connectPinnedRunner} from './static/browser-runner-follow.ts';
+    export {localCandidateToSignal} from './static/browser-runner-follow.ts';
     export {candidateToSignal, sdpToDescription, descriptionToSdp, signalToCandidate} from './static/runner-signaling-v1.ts';
   `, resolveDir: process.cwd(), sourcefile: 'runner-browser-test.ts', loader: 'ts'},
   bundle: true, write: false, format: 'iife', globalName: 'RunnerTest', target: 'es2022'});
@@ -25,6 +26,17 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         const result = await page.evaluate(async () => {
           const api = (window as typeof window & {RunnerTest: any}).RunnerTest;
+          const localCandidateCases = {
+            empty: api.localCandidateToSignal({candidate: ''}),
+            relay: api.localCandidateToSignal({candidate: 'candidate:1 1 udp 2122260223 192.0.2.1 5000 typ relay raddr 192.0.2.2 rport 5001'}),
+            tcp: api.localCandidateToSignal({candidate: 'candidate:1 1 tcp 2122260223 192.0.2.1 9 typ host tcptype passive'}),
+          };
+          let malformedCandidateRejected = false;
+          try { api.localCandidateToSignal({candidate: 'candidate:broken'}); }
+          catch { malformedCandidateRejected = true; }
+          if (localCandidateCases.empty !== null || localCandidateCases.relay !== null ||
+              localCandidateCases.tcp !== null || !malformedCandidateRejected)
+            throw new Error('local_candidate_filter_invalid');
           const runnerCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
           const browserCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
           const pin = runnerCert.getFingerprints().find(row => row.algorithm.toLowerCase() === 'sha-256')!.value;
@@ -120,7 +132,7 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
             let writeRefused = false;
             try { await transport.request('/api/sessions', {method: 'POST'}); }
             catch { writeRefused = true; }
-            return {received, writeRefused, browserAnswer, runnerSelection,
+            return {received, writeRefused, browserAnswer, runnerSelection, malformedCandidateRejected,
               browserKinds: browserEvents.map(row => row.kind),
               runnerCandidates: runnerEvents.filter(row => row.message.kind === 'candidate').length};
           } finally { connection?.close(); runner.close(); }
@@ -129,6 +141,7 @@ test('Chrome desktop and phone follow one independently pinned runner into outpu
         assert.equal(result.writeRefused, true);
         assert.equal(result.browserAnswer, true);
         assert.equal(result.runnerSelection, true);
+        assert.equal(result.malformedCandidateRejected, true);
         assert.equal(result.browserKinds[0], 'description');
         assert.ok(result.browserKinds.includes('candidate'));
         assert.ok(result.runnerCandidates > 0);

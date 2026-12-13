@@ -36,6 +36,10 @@ memory. It then offers the Account panel two callbacks:
   from the coordinator, so this pilot trusts the coordinator and hosting origin
   for peer identity and browser code.
 
+The v1 signaling profile carries only UDP host and server-reflexive ICE candidates.
+Pairing records must not configure TURN servers or `iceTransportPolicy: 'relay'`;
+the connector rejects those configurations before creating the one-shot selection.
+
 Every request uses same-origin credentials, no-store and redirect refusal.
 `end()` forgets the CSRF value, closes any follow transport and aborts in-flight
 work. The public account module currently has no product pairing provider or

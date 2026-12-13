@@ -51,6 +51,19 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   function done() { signal.removeEventListener('abort', aborted); resolve(); }
   signal.addEventListener('abort', aborted, {once: true});
 });
+/** v1 only carries UDP host/srflx candidates. Unsupported valid candidates are omitted. */
+export const localCandidateToSignal = (candidate: RTCIceCandidateInit): SignalMessage | null => {
+  const line = candidate.candidate ?? '';
+  if (!line) return null;
+  const parts = line.replace(/^a=/, '').split(' ');
+  const grammar = /^candidate:[0-9]{1,10} 1 (udp|tcp) [0-9]{1,10} \S+ [0-9]{1,5} typ (host|srflx|prflx|relay)(?: (?:raddr|rport|generation|ufrag|network-cost|tcptype) \S+)*$/i;
+  if (parts.length >= 8 && grammar.test(line.replace(/^a=/, ''))) {
+    if (parts[7] === 'relay' && (!parts.includes('raddr') || !parts.includes('rport')))
+      return candidateToSignal(candidate);
+    if (parts[2]?.toLowerCase() === 'tcp' || parts[7] === 'relay' || parts[7] === 'prflx') return null;
+  }
+  return candidateToSignal(candidate);
+};
 export const browserCertificateSha256 = (certificate: RTCCertificate): string => {
   const pins = certificate.getFingerprints().filter(row => row.algorithm?.toLowerCase() === 'sha-256');
   const pin = pins.length === 1 ? pins[0]?.value : null;
@@ -102,9 +115,14 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
     rejectChannel(reason);
   };
   const fail = (error: unknown) => { if (!closed) close(error); };
+  const failPeer = (error: unknown) => {
+    if (closed) return;
+    source?.reportUnavailable('runner_peer_closed');
+    close(error);
+  };
   linked.addEventListener('abort', () => fail(linked.reason), {once: true});
   peer.addEventListener('connectionstatechange', () => {
-    if (peer.connectionState === 'failed' || peer.connectionState === 'closed') fail(new Error('runner_peer_closed'));
+    if (peer.connectionState === 'failed' || peer.connectionState === 'closed') failPeer(new Error('runner_peer_closed'));
   });
   peer.addEventListener('datachannel', event => {
     if (source || event.channel.label !== 'terminal-output') { event.channel.close(); fail(new Error('runner_channel_invalid')); return; }
@@ -137,8 +155,11 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
     if (closed) return;
     try {
       if (event.candidate && ++localCandidates > 32) throw new TypeError('runner_ice_limit');
-      outgoing.push(event.candidate ? candidateToSignal(event.candidate.toJSON()) :
-        {version: 1, kind: 'end'});
+      if (event.candidate) {
+        const message = localCandidateToSignal(event.candidate.toJSON());
+        if (!message) return;
+        outgoing.push(message);
+      } else outgoing.push({version: 1, kind: 'end'});
       if (outgoing.length > 33) throw new TypeError('runner_ice_limit');
       void drain();
     } catch (error) { fail(error); }
