@@ -126,7 +126,10 @@ describe('automatic size take-over between two browsers', {skip}, () => {
 
     // Desktop, phone, desktop again within the desktop's gap: its second activation takes nothing.
     await act(desk, false);
+    // Each follower must observe the host's new owner before its next activation can take.
+    await owns(desk, phone);
     await act(phone, true);
+    await owns(phone, desk);
     await desk.waitForTimeout(300);
     await act(desk, false);
     await owns(phone, desk);
