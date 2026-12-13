@@ -528,6 +528,13 @@ whose certificate matches the provisioned pin can read that output too. The runn
 `(name, created)` incarnation and sends no PTY input, resize or other operation; a stale incarnation
 is refused.
 
+The managed launcher is one-shot. Its external capability provider writes the bearer only to fd 3;
+the launcher suppresses provider stdout and stderr, then passes one bounded managed-config line to
+the runner on stdin. The local launch configuration contains registration identity and exact
+session scopes, not the bearer, and must be readable only by the service user. The user unit has
+`Restart=no`: managed acceptance and signal submission are mutations whose outcome can be uncertain,
+so automatic restart could replay them. An operator must inspect the outcome before relaunching.
+
 ### Documents that send data out
 
 **Open in the viewer only documents you trust, especially with `--tailscale`.**

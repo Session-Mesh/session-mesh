@@ -1,0 +1,16 @@
+[Unit]
+Description=session-mesh managed output-only runner
+
+[Service]
+Type=exec
+ExecStart=@NODE@ @LAUNCHER@ --runner @RUNNER@ --provider @PROVIDER@
+StandardInput=file:%h/.config/session-mesh/managed-runner.json
+Restart=no
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target
