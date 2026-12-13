@@ -60,13 +60,18 @@ case "$1 $2" in
     printf '%s\n' "$@" > "$selection"; exit 0 ;;
 esac
 case "$*" in
+  'install --switch='*' --assume-built --yes')
+    bin="$state/bin"; mkdir -p "$bin"
+    printf '%s\n' fake mesh-runner-image > "$bin/mesh-runner"
+    printf '%s\n' fake mesh-client-image > "$bin/mesh-client"
+    chmod 755 "$bin/mesh-runner" "$bin/mesh-client" ;;
   *'ocamlc -version')
     if [ "$(switch_of "$2")" = "$FAKE_NO_COMPILER" ] || grep -Fxq -- "$(switch_of "$2")" "$state/without-compiler" 2>/dev/null; then
       echo 'ocamlc: command not found' >&2; exit 127; fi
     echo 5.3.0 ;;
   'var root') echo "$FAKE_ROOT" ;;
   'pin list --switch='*' --short') for pin in $FAKE_PINS; do echo "$pin"; done ;;
-  'var --switch='*' bin') echo /fake/bin ;;
+  'var --switch='*' bin') echo "$state/bin" ;;
 esac
 `;
 // The opam root the fake reports, with a space: the printed commands must quote it.
@@ -105,6 +110,39 @@ function writeState(dir: string, state: OpamState): void {
 const NO_PYTHON = '#!/bin/sh\nexit 1\n';
 
 const lines = (file: string) => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+
+function assertSourceAliases(run: Run): void {
+  const bin = path.join(run.stateDir, 'bin');
+  const runnerNames = ['mesh-runner', 'mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform',
+    'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp',
+    'work-write', 'mesh-attach', 'mesh-rename', 'mesh-web', 'mesh-sessions', 'mesh-claude-wake'];
+  const clientNames = ['mesh-client', 'mesh-event'];
+  const names = [...runnerNames, ...clientNames];
+  assert.equal(names.length, 19);
+  assert.deepEqual(fs.readdirSync(bin).sort(), [...names].sort());
+
+  const runner = fs.lstatSync(path.join(bin, 'mesh-runner'));
+  const client = fs.lstatSync(path.join(bin, 'mesh-client'));
+  assert.ok(runner.isFile() && (runner.mode & 0o111) !== 0);
+  assert.ok(client.isFile() && (client.mode & 0o111) !== 0);
+  assert.ok(!runner.isSymbolicLink() && !client.isSymbolicLink());
+  assert.notEqual(runner.ino, client.ino);
+  assert.notDeepEqual(fs.readFileSync(path.join(bin, 'mesh-runner')),
+    fs.readFileSync(path.join(bin, 'mesh-client')));
+  for (const name of runnerNames.slice(1)) {
+    const alias = fs.lstatSync(path.join(bin, name));
+    assert.ok(alias.isFile() && !alias.isSymbolicLink() && (alias.mode & 0o111) !== 0,
+      `${name} is an executable regular file`);
+    assert.equal(alias.ino, runner.ino, `${name} is a runner hardlink`);
+  }
+  for (const name of clientNames.slice(1)) {
+    const alias = fs.lstatSync(path.join(bin, name));
+    assert.ok(alias.isFile() && !alias.isSymbolicLink() && (alias.mode & 0o111) !== 0,
+      `${name} is an executable regular file`);
+    assert.equal(alias.ino, client.ino, `${name} is a client hardlink`);
+  }
+  assert.equal(new Set(names.map((name) => fs.lstatSync(path.join(bin, name)).ino)).size, 2);
+}
 
 let runs = 0;
 
@@ -154,6 +192,7 @@ describe('scripts/bootstrap.sh modes', () => {
     assert.match(issued, /pin add .* ppx_hook git\+https:\/\/gitlab\.com\/nomadic-labs\/ppx_hook\.git#[0-9a-f]{40}\b/);
     assert.ok(issued.indexOf('ppx_hook') < issued.indexOf('--deps-only --with-test'), issued);
     assert.ok(!issued.includes('runtest'), issued);
+    assertSourceAliases(run);
   });
 
   test('the default mode installs the test dependencies and runs the tests before installing', () => {
@@ -178,6 +217,8 @@ describe('scripts/bootstrap.sh modes', () => {
       assert.equal(matching.length, 1, `Missing or duplicate forge source pin for ${name}`);
       assert.match(matching[0].slice(prefix.length), /^[a-f0-9]{40}$/);
     }
+    assert.equal(fs.existsSync(path.join(run.stateDir, 'bin')), false,
+      'dependency-only install does not materialize native images');
   });
 
   test('quint-connect comes from opam: no pin is added, and a stale ocaml-quint-connect pin is removed first', () => {
@@ -377,7 +418,7 @@ describe('scripts/bootstrap.sh modes', () => {
   test('the compiler is run from the switch bin directory, not looked up on the host PATH', () => {
     const run = bootstrap(['--install-only']);
     assert.equal(run.status, 0, run.output);
-    assert.ok(run.calls.includes('exec --switch=fake-switch -- /fake/bin/ocamlc -version'), run.calls.join('\n'));
+    assert.ok(run.calls.includes(`exec --switch=fake-switch -- ${path.join(run.stateDir, 'bin', 'ocamlc')} -version`), run.calls.join('\n'));
   });
 
   test('a former session-mesh URL with credentials is replaced but not printed', () => {
