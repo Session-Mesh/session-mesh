@@ -1,5 +1,9 @@
-(executable
- (name work_mcp_main)
- (public_name work-mcp)
- (modules work_mcp_main)
- (libraries work_mcp mesh_trace_journal))
+(rule
+ (target work_mcp_main.exe)
+ (deps ../../work_read/bin/work_read_main.exe)
+ ; Dune can expose the dependency as a sandbox symlink: link its native image.
+ (action (run ln -fL %{deps} %{target})))
+
+(install
+ (section bin)
+ (files (work_mcp_main.exe as work-mcp)))

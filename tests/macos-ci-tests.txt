@@ -228,6 +228,7 @@ tests/view-hardening.test.ts
 tests/web-front-local-extension.test.ts
 tests/web-page-panel.test.ts
 tests/wire-vectors.test.ts
+tests/work-native-dispatch.test.ts
 tests/workflow-yaml-plain-scalars.test.ts
 tests/wrapped-links.test.ts
 

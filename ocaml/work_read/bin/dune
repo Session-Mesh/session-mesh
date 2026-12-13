@@ -2,4 +2,4 @@
  (name work_read_main)
  (public_name work-read)
  (modules work_read_main)
- (libraries work_read))
+ (libraries work_read work_write work_mcp mesh_trace_journal mesh_logout_all unix))

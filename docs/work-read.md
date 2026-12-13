@@ -78,6 +78,25 @@ Status: 200 on success; 400 for a refused request (the program's `invalid_input`
 
 Packaging: a source install gets `work-read` from `dune install` in the opam switch. A release ships it on every platform: a bundle holds it as `bin/work-read`, the directory `MESH_BIN_DIR` names; a release installed from its native programs gets the asset `work-read-<platform>` as `bin/work-read`, and `install.sh` links `app/bin/work-read` to it. `scripts/release-smoke.sh` runs a request against each built program, and `scripts/smoke-bundle.sh` calls `/api/work/v1` on each extracted bundle.
 
+`work-read`, `work-write`, `work-mcp` and `mesh-logout-all` share one linked native image in a
+bundle, which dispatches by the invoked command name. The bundle hardlinks these names after
+native transformations; source installs and standalone release assets may retain separate copies.
+Each public name, Dune test path and platform-suffixed release asset keeps its own behavior and
+process lifetime. The work commands retain their arguments and exit codes. A directly renamed image
+can select a work mode explicitly: `PATH_TO_IMAGE work-read ...`,
+`PATH_TO_IMAGE work-write --request` or `PATH_TO_IMAGE work-mcp`.
+An unknown filename without a mode is refused before any request is read.
+The MCP mode keeps its stdio protocol and ignores command-line arguments; the reader and writer
+keep their strict argument parsing. Only MCP startup clears the session token from its process
+environment; the writer still refuses an agent token.
+
+The server still accepts arbitrary absolute paths in `MESH_WORK_READ_CMD` and
+`MESH_WORK_WRITE_CMD`. It executes the configured file with `work-read` or `work-write` as the
+native program's `argv[0]`, according to the already checked request, followed by `--request`.
+This changes `argv[0]` for custom native overrides that previously received their filesystem
+path; shell-script overrides keep the usual script-path `$0`. Request authorization and the
+reader and writer libraries' checks remain unchanged.
+
 ## Tests
 
 `dune runtest work_read` runs the real executable against temporary copies of the worklog fixture: every subcommand, strict arguments, the `--request` form (including a NUL, a lone surrogate, a repeated field and an oversized request), a missing repository (exit 6, nothing created), the absence of any write, the absence of paths (the session folder, the home and the data directory), text cleaning, the caps, a project of 402 tasks with 100 maximal questions of five answers each (the documents stay under the bound and are cut, never refused), the one meaning of "blocked", the columns, the scope of `resume` questions, the counts of `session-questions` (asked, about a linked task, about the project of a linked task, never twice, not a sibling task), `ids` (ids and titles only, the target of each question, titles cut, the task cap, the fair share of the bound with hostile titles, strict arguments, no write); `open-questions` (every open question reachable page after page, oldest first, without a gap or a repeat, also after an answered cursor; the text in full; the page size bounds, an unknown or ill-formed cursor; the `--request` form); and `context`: its formats, its silence outside a Mesh session, without a tracker or on bad arguments, no tracker text or token in its output, no write, no wait on a locked tracker, no ill-formed task id printed, the token emptied in the `git` it starts, and the 1.5 s cap on a read that hangs (the hanging `git` killed with it, also when SIGALRM is blocked).

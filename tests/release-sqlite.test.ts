@@ -291,11 +291,24 @@ describe('smoke-history.sh and the bundle check of mesh-history', () => {
 
   // webReadelf, when given, is what readelf prints for libexec/mesh-web (readelf for mesh-history); webServes
   // makes mesh-web exit 0 where it must refuse to start.
-  function bundle(reply: string, readelf: string, readelfExit = 0, {webReadelf = readelf, webServes = false} = {}): {status: number | null; output: string} {
+  function bundle(reply: string, readelf: string, readelfExit = 0,
+    {webReadelf = readelf, webServes = false, logoutImage = 'shared'}:
+    {webReadelf?: string; webServes?: boolean; logoutImage?: 'shared' | 'missing' | 'different' | 'copy'} = {}): {status: number | null; output: string} {
     const dir = fresh('bundle');
     const tree = path.join(dir, 'tree', 'mesh-linux-x86_64');
     tool(tree, 'mesh', '#!/bin/sh\necho DOCTOR-REACHED >&2\nexit 1\n');
     tool(path.join(tree, 'bin'), 'mesh-history', history(reply));
+    const reader = path.join(tree, 'bin', 'work-read');
+    tool(path.join(tree, 'bin'), 'work-read', '#!/bin/sh\necho UNEXPECTED-ALIAS-INVOCATION >&2\nexit 1\n');
+    for (const name of ['work-write', 'work-mcp', 'mesh-logout-all']) {
+      fs.linkSync(reader, path.join(tree, 'bin', name));
+    }
+    const logout = path.join(tree, 'bin', 'mesh-logout-all');
+    if (logoutImage !== 'shared') {
+      fs.unlinkSync(logout);
+      if (logoutImage === 'different') tool(path.join(tree, 'bin'), 'mesh-logout-all', '#!/bin/sh\nexit 2\n');
+      else if (logoutImage === 'copy') fs.copyFileSync(reader, logout);
+    }
     // libexec/mesh-web answers scripts/smoke-web.sh as the real one does, behind the repository's
     // wrapper bin/mesh-web, which sources env.sh.
     fs.copyFileSync(path.join(REPO, 'scripts/bundle/env.sh'), path.join(tree, 'env.sh'));
@@ -320,6 +333,19 @@ printf '%s\\n' '{"version":1,"ok":true,"data":{"configured":false,"registry_revi
   }
 
   const LINUX = process.platform === 'linux';
+  test('refuses missing, different and separately copied logout images before running probes', () => {
+    for (const [logoutImage, message] of [
+      ['missing', /mesh-logout-all is missing or not executable/],
+      ['different', /mesh-logout-all differs from work-read/],
+      ['copy', /mesh-logout-all is not a hardlink to work-read/],
+    ] as const) {
+      const run = bundle(GOOD, '', 0, {logoutImage});
+      assert.equal(run.status, 1, run.output);
+      assert.match(run.output, message);
+      assert.doesNotMatch(run.output, /DOCTOR-REACHED|UNEXPECTED-ALIAS-INVOCATION|mesh-history indexes and searches/);
+    }
+  });
+
   test('refuses a bundle whose mesh-history needs a libsqlite3 shared library', {skip: !LINUX}, () => {
     const run = bundle(GOOD, ' 0x0000000000000001 (NEEDED)             Shared library: [libsqlite3.so.0]');
     assert.equal(run.status, 1, run.output);

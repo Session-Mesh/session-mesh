@@ -260,7 +260,9 @@ async function send(side: Side, v: Vector, token: string): Promise<Reply> {
     ver = JSON.parse(parseResponse(got.data).body.toString('utf8')).version;
   }
   const sentAt = Math.floor(Date.now() / 1000);
-  const {data} = await exchange(side.where.port, requestOf(v, token, side, ver), {quiet: 2000});
+  // scratchHome permits the complete sessions listing to wait 60 seconds before its first byte.
+  const first = v.method === 'GET' && v.path === '/api/sessions' ? 65_000 : 2000;
+  const {data} = await exchange(side.where.port, requestOf(v, token, side, ver), {quiet: 2000, first});
   const receivedAt = Math.floor(Date.now() / 1000);
   let parsed: Parsed;
   try {
@@ -317,7 +319,7 @@ test('mesh-web answers the board writes and the opens as recorded', {timeout: 60
       key === 'seq' || key === 'at' ? 0 : typeof v === 'number' && key.endsWith('_until') ? 0 : v)
       .replaceAll(where.home, '<home>').replaceAll(where.scratch, '<scratch>'));
     const r = await send(side, {name: 'sessions', method: 'GET', path: '/api/sessions', auth: 'owner'}, token);
-    assert.equal(r.parsed?.status, 200, 'GET /api/sessions');
+    assert.equal(r.parsed?.status, 200, typeof r.shown === 'string' ? `GET /api/sessions: ${r.shown}` : 'GET /api/sessions');
     const body = JSON.parse(r.parsed!.body.toString('utf8')) as {opens: {kind: string; target?: string}[]; signals: unknown[]};
     const target = fs.realpathSync(path.join(where.home, BROADCAST_DOC));
     const document = body.opens.find(entry => entry.kind === 'file' && entry.target === target);

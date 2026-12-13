@@ -128,6 +128,7 @@ if [[ -n $ROSTER ]]; then
 fi
 [[ -f $ROOT/scripts/bundle-native-libs.sh ]] || { echo 'bundle: native library closure helper missing' >&2; exit 1; }
 bash "$ROOT/scripts/bundle-native-libs.sh" "$BUNDLE"
+bash "$ROOT/scripts/bundle-native-aliases.sh" "$BUNDLE"
 # The third-party notices: every embedded component with its licence text, or the build stops.
 SOURCE_REVISION=$(git -C "$ROOT" rev-parse HEAD)
 DIRTY=()

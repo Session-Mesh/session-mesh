@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import net from 'node:net';
+import path from 'node:path';
+import { test } from 'node:test';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const READER = process.env.MESH_WORK_READ_CMD || path.join(ROOT, 'ocaml/_build/default/work_read/bin/work_read_main.exe');
+const WRITER = process.env.MESH_WORK_WRITE_CMD || path.join(ROOT, 'ocaml/_build/default/work_write/bin/work_write_main.exe');
+const MCP = process.env.MESH_WORK_MCP_CMD || path.join(ROOT, 'ocaml/_build/default/work_mcp/bin/work_mcp_main.exe');
+const LOGOUT = process.env.MESH_LOGOUT_ALL_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_logout_all_main.exe');
+const QUESTION = 'N-0000a0b1';
+const REQUEST = JSON.stringify({ op: 'answer', args: { question: QUESTION, text: 'shared image answer' } });
+const READ_REQUEST = JSON.stringify({ op: 'task', args: { id: 'T-3c4d' } });
+const SUFFIXES = ['', '-linux-x86_64', '-linux-aarch64', '-macos-arm64'];
+
+function fixture(run: (image: string, wl: string, env: NodeJS.ProcessEnv) => void): void {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-native-dispatch-'));
+  try {
+    const image = path.join(temp, 'renamed-helper');
+    fs.copyFileSync(READER, image);
+    fs.chmodSync(image, 0o755);
+    const wl = path.join(temp, 'tracker');
+    fs.cpSync(path.join(ROOT, 'ocaml/worklog/test/fixture'), wl, { recursive: true });
+    fs.writeFileSync(path.join(wl, 'events', '2026-11.dispatch.jsonl'), JSON.stringify({
+      ts: '2026-11-09T10:02:00Z', task: 'T-3c4d', type: 'question', id: QUESTION,
+      text: 'Which image?', agent: 'codex', session: 'asking',
+    }) + '\n');
+    run(image, wl, { PATH: process.env.PATH, HOME: temp, WL_HOME: wl, WL_HOST: 'testhost',
+      MESH_CONF_DIR: path.join(temp, 'conf'), MESH_CACHE_DIR: path.join(temp, 'cache'), MESH_PORT: '1' });
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+}
+
+function events(wl: string): string {
+  return fs.readdirSync(path.join(wl, 'events')).sort()
+    .map(name => fs.readFileSync(path.join(wl, 'events', name), 'utf8')).join('');
+}
+
+function invoke(image: string, args: string[], input: string, env: NodeJS.ProcessEnv) {
+  const result = spawnSync(image, args, { input, env, encoding: 'utf8', timeout: 10_000 });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  return result;
+}
+
+function document(result: ReturnType<typeof invoke>, status = 0): any {
+  assert.equal(result.status, status, result.stdout + result.stderr);
+  assert.equal(result.stdout.trim().split('\n').length, 1, 'one JSON document');
+  return JSON.parse(result.stdout);
+}
+
+test('the reader, writer, MCP and logout build targets contain the same native image', () => {
+  const digest = (file: string) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  assert.equal(digest(READER), digest(WRITER));
+  assert.equal(digest(READER), digest(MCP));
+  assert.equal(digest(READER), digest(LOGOUT));
+});
+
+const MCP_INPUT = [
+  { jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+    protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'dispatch-test', version: '1' },
+  } },
+  { jsonrpc: '2.0', method: 'notifications/initialized' },
+  { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+].map(frame => JSON.stringify(frame)).join('\n') + '\n';
+
+function mcp(result: ReturnType<typeof invoke>): void {
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.stderr, '');
+  const frames = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(frames.map(frame => frame.id), [1, 2], 'only protocol responses before natural EOF');
+  assert.equal(frames[0].result.serverInfo.name, 'work-mcp');
+  assert.equal(frames[1].result.tools.length, 19);
+}
+
+for (const name of [...SUFFIXES.map(suffix => 'work-mcp' + suffix), 'work_mcp_main.exe']) {
+  test(`shared native image preserves MCP alias ${name}, ignored argv and natural EOF`, () => fixture((image, wl, env) => {
+    const alias = path.join(path.dirname(image), name);
+    fs.linkSync(image, alias);
+    const before = events(wl);
+    // Known MCP aliases must ignore selectors and flags just as the old entry point did.
+    mcp(invoke(alias, ['mesh-logout-all', 'work-write', '--request', '--help'], MCP_INPUT, env));
+    const empty = invoke(alias, ['work-read'], '', env);
+    assert.equal(empty.status, 0, empty.stderr);
+    assert.equal(empty.stdout, '');
+    assert.equal(empty.stderr, '');
+    assert.equal(events(wl), before);
+  }));
+}
+
+test('a renamed native image explicitly selects MCP and keeps negotiation lazy and tracing anonymous', () => fixture((image, _wl, env) => {
+  const missing = path.join(path.dirname(image), 'uncreated-repository');
+  const journal = path.join(path.dirname(image), 'mcp-trace.jsonl');
+  const token = ['dispatch', 'private', 'credential'].join('-');
+  const isolated = { ...env, WL_HOME: missing, MESH_SESSION_TOKEN: token };
+  mcp(invoke(image, ['work-mcp', 'work-write', '--help'], MCP_INPUT, isolated));
+  assert.equal(fs.existsSync(missing), false, 'negotiation does not initialize a repository');
+  assert.equal(fs.existsSync(path.join(env.HOME!, 'worklog-data')), false);
+  assert.equal(fs.existsSync(journal), false, 'tracing is opt-in');
+  mcp(invoke(image, ['work-mcp'], MCP_INPUT, { ...isolated, MESH_MCP_TRACE_JOURNAL: journal }));
+  const raw = fs.readFileSync(journal, 'utf8');
+  assert.equal(raw.includes(token), false);
+  const trace = raw.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(trace.length, 4);
+  assert.ok(trace.every(event => event.server === 'work-mcp' && event.session === null));
+  assert.equal(fs.existsSync(missing), false);
+}));
+
+test('reader and writer startup do not activate MCP repository setup or tracing', () => fixture((image, _wl, env) => {
+  const missing = path.join(path.dirname(image), 'uncreated-repository');
+  const journal = path.join(path.dirname(image), 'unused-trace.jsonl');
+  for (const mode of ['work-read', 'work-write']) {
+    const result = invoke(image, [mode, '--help'], '', { ...env, WL_HOME: missing, MESH_MCP_TRACE_JOURNAL: journal });
+    assert.equal(document(result, 2).error.code, 'invalid_input');
+    assert.equal(fs.existsSync(missing), false);
+    assert.equal(fs.existsSync(journal), false);
+  }
+}));
+
+for (const name of [...SUFFIXES.map(suffix => 'work-read' + suffix), 'work_read_main.exe']) {
+  test(`shared native image preserves reader alias ${name} without writes`, () => fixture((image, wl, env) => {
+    const alias = path.join(path.dirname(image), name);
+    fs.linkSync(image, alias);
+    const before = events(wl);
+    assert.equal(document(invoke(alias, ['--request'], READ_REQUEST, env)).task.id, 'T-3c4d');
+    assert.equal(document(invoke(alias, ['work-write', '--request'], REQUEST, env), 2).error.code, 'invalid_input');
+    assert.equal(document(invoke(alias, ['mesh-logout-all'], '', env), 2).error.code, 'invalid_input');
+    assert.equal(events(wl), before, 'a writer or logout selector cannot escape a known reader alias');
+  }));
+}
+
+for (const name of [...SUFFIXES.map(suffix => 'work-write' + suffix), 'work_write_main.exe']) {
+  test(`shared native image preserves writer alias ${name} and agent denial`, () => fixture((image, wl, env) => {
+    const alias = path.join(path.dirname(image), name);
+    fs.linkSync(image, alias);
+    const before = events(wl);
+    assert.equal(document(invoke(alias, ['--request'], REQUEST, { ...env, MESH_SESSION_TOKEN: 'agent-token' }), 9).error.code, 'agent_session');
+    assert.equal(document(invoke(alias, ['mesh-logout-all'], '', env), 2).error.code, 'invalid_input');
+    assert.equal(events(wl), before, 'an agent cannot record an answer');
+    assert.equal(document(invoke(alias, ['--request'], REQUEST, env)).owner_verified, true);
+    assert.match(events(wl), /shared image answer/);
+    const readAlias = path.join(path.dirname(image), 'work-read');
+    fs.linkSync(image, readAlias);
+    const task = document(invoke(readAlias, ['--request'], READ_REQUEST, env));
+    assert.equal(task.questions.find((q: any) => q.id === QUESTION).owner_answered, true);
+  }));
+}
+
+test('an unknown executable basename requires explicit mode and never writes by default', () => fixture((image, wl, env) => {
+  const before = events(wl);
+  const first = invoke(image, ['--request'], REQUEST, env);
+  const second = invoke(image, ['--request'], REQUEST, env);
+  assert.equal(first.status, 2);
+  assert.equal(first.stdout, '');
+  assert.match(first.stderr, /work-read.*work-write/);
+  assert.equal(second.stderr, first.stderr, 'unknown invocation failure is deterministic');
+  assert.equal(invoke(image, ['other-mode', '--request'], REQUEST, env).status, 2);
+  assert.equal(events(wl), before);
+  assert.equal(document(invoke(image, ['work-read', '--request'], READ_REQUEST, env)).task.id, 'T-3c4d');
+  assert.equal(document(invoke(image, ['work-write', '--request'], REQUEST, { ...env, MESH_SESSION_TOKEN: 'agent-token' }), 9).error.code, 'agent_session');
+  assert.equal(document(invoke(image, ['work-write', '--request'], REQUEST, { ...env, WL_AGENT: 'codex' }), 9).error.code, 'agent_session');
+  assert.equal(events(wl), before);
+  assert.equal(document(invoke(image, ['work-write', '--request'], REQUEST, env)).owner_verified, true);
+  assert.match(events(wl), /shared image answer/);
+}));
+
+for (const name of [...SUFFIXES.map(suffix => 'mesh-logout-all' + suffix), 'mesh_logout_all_main.exe']) {
+  test(`shared native image preserves logout alias ${name} and strict own parsing`, () => fixture((image, wl, env) => {
+    const alias = path.join(path.dirname(image), name);
+    fs.linkSync(image, alias);
+    const before = events(wl);
+    for (const args of [['--help'], ['work-write', '--request'], ['mesh-logout-all']]) {
+      const result = invoke(alias, args, REQUEST, env);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /^usage: mesh-logout-all/);
+    }
+    assert.equal(events(wl), before);
+    assert.equal(fs.existsSync(env.MESH_CONF_DIR!), false);
+    assert.equal(fs.existsSync(env.MESH_CACHE_DIR!), false);
+  }));
+}
+
+test('renamed logout selection preserves validation order without eager work or trace setup', () => fixture((image, _wl, env) => {
+  const missing = path.join(path.dirname(image), 'uncreated-repository');
+  const journal = path.join(path.dirname(image), 'unused-trace.jsonl');
+  const isolated = { ...env, WL_HOME: missing, MESH_MCP_TRACE_JOURNAL: journal, MESH_PORT: 'bad' };
+  const cases: [NodeJS.ProcessEnv, string[], RegExp][] = [
+    [{ MESH_CONF_DIR: 'relative' }, ['--help'], /MESH_CONF_DIR/],
+    [{ MESH_CACHE_DIR: 'relative' }, ['--help'], /MESH_CACHE_DIR/],
+    [{}, ['--help'], /^usage: mesh-logout-all/],
+    [{}, [], /unreadable token/],
+  ];
+  for (const [extra, args, message] of cases) {
+    const result = invoke(image, ['mesh-logout-all', ...args], '', { ...isolated, ...extra });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, message);
+  }
+  fs.mkdirSync(env.MESH_CONF_DIR!);
+  fs.writeFileSync(path.join(env.MESH_CONF_DIR!, 'token'), 'isolated-test-token');
+  const badPort = invoke(image, ['mesh-logout-all'], '', isolated);
+  assert.equal(badPort.status, 1);
+  assert.match(badPort.stderr, /MESH_PORT must be a port number/);
+  assert.deepEqual(fs.readdirSync(env.MESH_CONF_DIR!), ['token']);
+  assert.equal(fs.existsSync(missing), false);
+  assert.equal(fs.existsSync(journal), false);
+  assert.equal(fs.existsSync(env.MESH_CACHE_DIR!), false);
+}));
+
+test('shared logout alias retains no-answer disk fallback with isolated config', async () => {
+  const reserve = net.createServer();
+  await new Promise<void>(resolve => reserve.listen(0, '127.0.0.1', resolve));
+  const port = (reserve.address() as net.AddressInfo).port;
+  await new Promise<void>((resolve, reject) => reserve.close(error => error ? reject(error) : resolve()));
+  fixture((image, wl, env) => {
+    const alias = path.join(path.dirname(image), 'mesh-logout-all');
+    fs.linkSync(image, alias);
+    fs.mkdirSync(env.MESH_CONF_DIR!);
+    fs.writeFileSync(path.join(env.MESH_CONF_DIR!, 'token'), 'isolated-test-token');
+    fs.writeFileSync(path.join(env.MESH_CONF_DIR!, 'cookie-generation'), '5\n');
+    const before = events(wl);
+    const result = invoke(alias, [], '', { ...env, MESH_PORT: String(port),
+      WL_HOME: path.join(path.dirname(image), 'missing-work'), MESH_MCP_TRACE_JOURNAL: path.join(path.dirname(image), 'missing-journal') });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /generation raised on disk \(6\)/);
+    assert.equal(result.stderr, '');
+    assert.equal(fs.readFileSync(path.join(env.MESH_CONF_DIR!, 'cookie-generation'), 'utf8').trim(), '6');
+    assert.equal(events(wl), before);
+    assert.equal(fs.existsSync(path.join(path.dirname(image), 'missing-work')), false);
+    assert.equal(fs.existsSync(path.join(path.dirname(image), 'missing-journal')), false);
+  });
+});
+
+test('work modes and unknown images never eagerly read a logout token or create config/cache', () => fixture((image, _wl, env) => {
+  fs.mkdirSync(env.MESH_CONF_DIR!);
+  execFileSync('mkfifo', [path.join(env.MESH_CONF_DIR!, 'token')]);
+  const missing = path.join(path.dirname(image), 'uncreated-repository');
+  const journal = path.join(path.dirname(image), 'unused-trace.jsonl');
+  const isolated = { ...env, WL_HOME: missing, MESH_MCP_TRACE_JOURNAL: journal };
+  for (const mode of ['work-read', 'work-write']) {
+    assert.equal(document(invoke(image, [mode, '--help'], '', isolated), 2).error.code, 'invalid_input');
+  }
+  assert.equal(invoke(image, [], '', isolated).status, 2);
+  mcp(invoke(image, ['work-mcp', 'mesh-logout-all'], MCP_INPUT, { ...isolated, MESH_MCP_TRACE_JOURNAL: '' }));
+  assert.deepEqual(fs.readdirSync(env.MESH_CONF_DIR!), ['token']);
+  assert.equal(fs.existsSync(env.MESH_CACHE_DIR!), false);
+  assert.equal(fs.existsSync(missing), false);
+  assert.equal(fs.existsSync(journal), false);
+}));
