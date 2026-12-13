@@ -25,7 +25,7 @@ test('managed launch obtains capability on fd 3 and sends one bounded config lin
     chmodSync(runnerPath, 0o755);
     const input = {
       url: 'https://coord.example', runnerId: 'runner_1', registrationId: 'registration_1',
-      name: 'fixed-session', created: 123.5, socketPath: '/run/mesh/ptyhost.sock',
+      socketPath: '/run/mesh/ptyhost.sock',
       certificatePath: '/etc/mesh/runner.pem', privateKeyPath: '/etc/mesh/runner-key.pem',
       localFingerprint: Array(32).fill('aa').join(':'), allowedPrivateCidrs: [],
       allowedSessions: [{name: 'fixed-session', created: 123.5}, {name: 'other', created: 456}],
@@ -42,8 +42,8 @@ test('managed launch obtains capability on fd 3 and sends one bounded config lin
     assert.equal(delivered.indexOf('\n'), delivered.length - 1);
     const managed = JSON.parse(delivered);
     assert.equal(managed.bearer, BEARER);
-    assert.equal(managed.name, 'fixed-session');
-    assert.equal(managed.created, 123.5);
+    assert.equal(Object.hasOwn(managed, 'name'), false);
+    assert.equal(Object.hasOwn(managed, 'created'), false);
     assert.deepEqual(managed.allowedSessions, input.allowedSessions);
   } finally {
     rmSync(dir, {recursive: true, force: true});

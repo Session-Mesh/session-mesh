@@ -14,8 +14,6 @@ contains non-secret configuration only:
   "url": "https://coord.example",
   "runnerId": "runner_1",
   "registrationId": "registration_1",
-  "name": "session-name",
-  "created": 1764950400.25,
   "socketPath": "/run/user/1000/session-mesh/ptyhost.sock",
   "certificatePath": "/srv/session-mesh/runner.pem",
   "privateKeyPath": "/srv/session-mesh/runner-key.pem",
@@ -25,7 +23,7 @@ contains non-secret configuration only:
 }
 ```
 
-`name` and `created` identify the legacy fixed session. The optional `allowedSessions` is an exact
+The optional `allowedSessions` is an exact
 allowlist for managed inventory, with at most 256 `(name, created)` pairs; an empty list grants no
 session visibility. Never use a wildcard or generate this list from every local PTY session without
 operator approval. The runner rechecks an exact selected incarnation before observing it.

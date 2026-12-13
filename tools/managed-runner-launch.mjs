@@ -40,7 +40,7 @@ async function readLaunchConfig() {
   let config;
   try { config = JSON.parse(raw.slice(0, -1)); } catch { throw new Error('invalid_configuration'); }
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('invalid_configuration');
-  const required = ['url', 'runnerId', 'registrationId', 'name', 'created', 'socketPath',
+  const required = ['url', 'runnerId', 'registrationId', 'socketPath',
     'certificatePath', 'privateKeyPath', 'localFingerprint', 'allowedPrivateCidrs'];
   const allowed = new Set([...required, 'allowedSessions']);
   if (Object.keys(config).some(key => !allowed.has(key)) || required.some(key => config[key] === undefined)) {
@@ -96,10 +96,7 @@ async function run() {
   for (const key of ['socketPath', 'certificatePath', 'privateKeyPath']) {
     if (typeof input[key] !== 'string' || !isAbsolute(input[key])) throw new Error('invalid_configuration');
   }
-  if (!safeId(input.runnerId) || !safeId(input.registrationId) ||
-      typeof input.name !== 'string' || !input.name || Buffer.byteLength(input.name) > 128 ||
-      /[\r\n\0]/.test(input.name) || typeof input.created !== 'number' ||
-      !Number.isFinite(input.created) || input.created <= 0) throw new Error('invalid_configuration');
+  if (!safeId(input.runnerId) || !safeId(input.registrationId)) throw new Error('invalid_configuration');
   let url;
   try { url = new URL(input.url); } catch { throw new Error('invalid_configuration'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
@@ -133,8 +130,6 @@ async function run() {
     bearer: 'x'.repeat(MAX_CAPABILITY_BYTES),
     runnerId: input.runnerId,
     registrationId: input.registrationId,
-    name: input.name,
-    created: input.created,
     socketPath: input.socketPath,
     localFingerprint: fingerprint(input.localFingerprint),
     certificatePath: input.certificatePath,
