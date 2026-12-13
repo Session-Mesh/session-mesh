@@ -49,8 +49,8 @@ describe('the index of third-party components', () => {
   test('the source statement names the repository, the revision and the native programs\' source', () => {
     const text = sourceStatement({sourceUrl: 'https://example.invalid/session-mesh', revision: 'f00d', dirty: true});
     assert.match(text, /https:\/\/example\.invalid\/session-mesh\n {2}revision f00d/);
-    assert.match(text, /built from ocaml\/\nat that revision/);
-    assert.match(text, /bin\/mesh-profile/);
+    assert.match(text, /built from ocaml\/ at that revision/);
+    assert.match(text, /bin\/mesh-runner and bin\/mesh-client/);
     assert.match(text, /local changes that are not part of that revision/);
     assert.doesNotMatch(text, /runtime\/python|CPython/);
     assert.match(renderIndex([{component: 'x|y', version: '1', licence: 'MIT', files: ['f']}]), /\| x\\\|y \|/);
@@ -81,7 +81,9 @@ esac`, 0o755);
 
 describe('the OCaml packages of the native programs', () => {
   test('the profile helper is included in native dependency and licence discovery', () => {
-    assert.equal(NATIVE_TARGETS['bin/mesh_profile_main.exe'], 'mesh-profile');
+    assert.equal(NATIVE_TARGETS['runner/bin/mesh_runner_main.exe'], 'mesh-runner');
+    assert.equal(NATIVE_TARGETS['client/bin/mesh_client_main.exe'], 'mesh-client');
+    assert.equal(Object.keys(NATIVE_TARGETS).length, 2);
   });
   const withPath = <T>(fakes: string, body: () => T): T => {
     const saved = process.env.PATH;
@@ -109,10 +111,12 @@ describe('the OCaml packages of the native programs', () => {
     assert.throws(() => withPath(fakes, () => ocamlComponents(scratch(), options)), /no licence text for the OCaml package bare 1\.0/);
   });
 
-  test('mesh-web, the front server, is included in native dependency and licence discovery', () => {
-    assert.equal(NATIVE_TARGETS['web/mesh_web_main.exe'], 'mesh-web');
-    assert.equal(NATIVE_TARGETS['bin/mesh_event_main.exe'], 'mesh-event');
-    assert.equal(Object.keys(NATIVE_TARGETS).length, 15);
+  test('the canonical pair covers all native bundle paths for dependency and licence discovery', () => {
+    assert.equal(NATIVE_TARGETS['runner/bin/mesh_runner_main.exe'], 'mesh-runner');
+    assert.equal(NATIVE_TARGETS['client/bin/mesh_client_main.exe'], 'mesh-client');
+    assert.equal(Object.keys(NATIVE_TARGETS).length, 2);
+    assert.equal(Object.keys(NATIVE_TARGETS).map(key => NATIVE_TARGETS[key as keyof typeof NATIVE_TARGETS]).join(','),
+      'mesh-runner,mesh-client');
   });
 
   test('mirage-crypto ships the C files that hold the only copy of their notice, and stops the build without them', () => {
@@ -130,8 +134,8 @@ describe('the OCaml packages of the native programs', () => {
   });
 });
 
-describe('the SQLite of mesh-history and mesh-web', () => {
-  test('is a public-domain component with its version from the pin, its text copied into the bundle and the policy satisfied', () => {
+describe('the SQLite in the shared Runner image', () => {
+  test('is a public-domain component in the Runner image, with its pinned version and text', () => {
     const bundle = scratch();
     const record = sqliteComponent(bundle, path.resolve(import.meta.dirname, '..'));
     assert.deepEqual([record.component, record.version, record.licence], ['SQLite (in mesh-history and mesh-web)', '3.54.1', 'public domain']);
@@ -142,7 +146,7 @@ describe('the SQLite of mesh-history and mesh-web', () => {
   });
 });
 
-describe('the GMP of mesh-web', () => {
+describe('the GMP in the shared Runner image', () => {
   const REPO_ROOT = path.resolve(import.meta.dirname, '..');
   const read = (bundle: string) => (file: string) => fs.readFileSync(path.join(bundle, file));
 
@@ -179,11 +183,11 @@ describe('the GMP of mesh-web', () => {
     assert.equal(gmpComponent(scratch(), root).version, '7.0.1');
   });
 
-  test('the source statement names mesh-web, its SQLite and the GMP pin', () => {
+  test('the source statement names both canonical images, SQLite and the GMP pin', () => {
     const text = sourceStatement({sourceUrl: 'https://example.invalid/session-mesh', revision: 'f00d'});
-    assert.match(text, /libexec\/mesh-web are built from ocaml\//);
+    assert.match(text, /bin\/mesh-runner and bin\/mesh-client are built from ocaml\//);
     assert.match(text, /scripts\/bundle\/gmp\.sha256/);
-    assert.match(text, /bin\/mesh-history and libexec\/mesh-web contain the\nSQLite amalgamation/);
+    assert.match(text, /Runner image contains the SQLite amalgamation/);
   });
 });
 

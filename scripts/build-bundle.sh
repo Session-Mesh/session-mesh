@@ -32,9 +32,13 @@ done
 if [[ $(uname -s) == Linux ]]; then
   command -v patchelf >/dev/null || { echo 'bundle: patchelf is a Linux build dependency' >&2; exit 2; }
 fi
-for name in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web mesh-attach mesh-event mesh-rename; do
+for name in mesh-runner mesh-client; do
   [[ -f $NATIVE/$name && -x $NATIVE/$name ]] || { echo "bundle: missing executable $name" >&2; exit 2; }
 done
+if cmp -s "$NATIVE/mesh-runner" "$NATIVE/mesh-client"; then
+  echo 'bundle: mesh-runner and mesh-client native images must differ' >&2
+  exit 2
+fi
 case $(uname -s) in Linux) OS=linux ;; Darwin) OS=macos ;; *) echo 'bundle: unsupported OS' >&2; exit 2 ;; esac
 case $(uname -m) in x86_64) ARCH=x86_64 ;; arm64|aarch64) ARCH=arm64 ;; *) echo 'bundle: unsupported architecture' >&2; exit 2 ;; esac
 mkdir -p "$OUTPUT"
@@ -67,15 +71,10 @@ cp -p "$ROOT/scripts/bundle/env.sh" "$BUNDLE/env.sh"
 cp -p "$ROOT/scripts/bundle/mesh-ptyhost" "$BUNDLE/bin/mesh-ptyhost"
 cp -p "$ROOT/scripts/bundle/mesh-readonly-runner" "$BUNDLE/bin/mesh-readonly-runner"
 cp -p "$ROOT/scripts/bundle/mesh-web" "$BUNDLE/bin/mesh-web"
-cp -p "$NATIVE/mesh-ptyhost" "$BUNDLE/libexec/mesh-ptyhost"
-# mesh-web, the OCaml front server (ocaml/README.md), runs like the PTY host: bin/mesh-web sources env.sh
-# and executes libexec/mesh-web.
-cp -p "$NATIVE/mesh-web" "$BUNDLE/libexec/mesh-web"
-# mesh-profile, mesh-logout-all, mesh-open, work-read, work-mcp, work-write, mesh-attach, mesh-event and
-# mesh-rename are native: no wrapper, no Python. work-read and work-write must be in bin/: the web server
-# runs them from MESH_BIN_DIR for /api/work/v1 (docs/work-read.md); so must mesh-event, the state hook
-# the agents run from MESH_BIN_DIR.
-for name in mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-attach mesh-event mesh-rename; do cp -p "$NATIVE/$name" "$BUNDLE/bin/$name"; done
+# The two canonical native images are the only native inputs. The Runner image serves every
+# legacy Runner command; the Client image serves mesh-event. Wrappers in bin/ remain scripts.
+cp -p "$NATIVE/mesh-runner" "$BUNDLE/bin/mesh-runner"
+cp -p "$NATIVE/mesh-client" "$BUNDLE/bin/mesh-client"
 if [[ -z $NODE ]]; then
   NODE_OS=$OS
   [[ $OS != macos ]] || NODE_OS=darwin
@@ -149,7 +148,7 @@ import {writeFileSync, readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const root=process.env.MESH_BUNDLE_ROOT;
 const native={};
-for(const path of ['libexec/mesh-ptyhost','bin/mesh-board-mcp','bin/mesh-read','bin/mesh-platform','bin/mesh-history','bin/mesh-logout-all','bin/mesh-open','bin/mesh-profile',
+for(const path of ['bin/mesh-runner','bin/mesh-client','libexec/mesh-ptyhost','bin/mesh-board-mcp','bin/mesh-read','bin/mesh-platform','bin/mesh-history','bin/mesh-logout-all','bin/mesh-open','bin/mesh-profile',
     'bin/work-read','bin/work-mcp','bin/work-write','libexec/mesh-web','bin/mesh-attach','bin/mesh-event','bin/mesh-rename'])
   native[path]=createHash('sha256').update(readFileSync(`${root}/${path}`)).digest('hex');
 writeFileSync(`${root}/bundle.json`,JSON.stringify({kind:'mesh-binary-bundle',version:1,
