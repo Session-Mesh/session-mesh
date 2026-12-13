@@ -339,6 +339,10 @@ describe('account aliases', {skip: SKIP}, () => {
   });
 
   test('a folder refused at launch (the list still cached) refuses the session, without naming a folder', async () => {
+    // Earlier settings writes can invalidate the list cache. Cache the valid
+    // alias before changing only its folder permissions.
+    const offered = (await configAccounts()).accounts as {id: string}[];
+    assert.ok(offered.some(account => account.id === 'work'), 'the safe alias is cached before its folder changes');
     const before = logText();
     fs.chmodSync(workClaude, 0o770);   // accounts.json unchanged: only `prepare` sees it
     try {
