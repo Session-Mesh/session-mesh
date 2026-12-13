@@ -135,6 +135,19 @@ export class TerminalMesh {
     await this.waitUntil('mesh-web again', () => accepts({host: '127.0.0.1', port}));
   }
 
+  /** Drain fixture-owned routes before closing every page, including a failed test's pages. */
+  async closePages(): Promise<void> {
+    const results = await Promise.allSettled((this.browser?.contexts() ?? []).map(async context => {
+      try {
+        const routes = await Promise.allSettled(context.pages().map(page => page.unrouteAll({behavior: 'wait'})));
+        const errors = routes.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (errors.length) throw new AggregateError(errors.map(result => result.reason), 'fixture route cleanup failed');
+      } finally { await context.close(); }
+    }));
+    const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+    if (errors.length) throw new AggregateError(errors.map(result => result.reason), 'fixture page cleanup failed');
+  }
+
   async stop(): Promise<void> {
     await this.browser?.close();
     for (const child of this.children.reverse()) {
