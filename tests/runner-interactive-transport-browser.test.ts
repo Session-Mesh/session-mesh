@@ -61,9 +61,9 @@ test('verified interactive bridge waits for history and consent on desktop and p
         assert.equal(result.mode, 'interactive');
         assert.equal(result.history, 'blocks');
         assert.equal(result.events[0], 'opened');
-        assert.match(result.events[2]!, /"input_capability"/);
-        assert.equal(result.events[3], 'history');
-        assert.equal(result.events[4], '{"t":"history_end"}');
+        assert.equal(result.events[2], 'history');
+        assert.equal(result.events[3], '{"t":"history_end"}');
+        assert.match(result.events[4]!, /"input_capability"/);
         assert.ok(result.events.includes('native-resize:30x90'));
         assert.ok(result.events.includes('native-input:x'));
         assert.ok(result.events.some((event: string) => event.includes('"input_ack"')));

@@ -66,10 +66,10 @@ test('one verified direct channel replays history before publishing interactive 
   assert.equal(channel.state, 'open');
   assert.equal(received[0], 'opened');
   assert.deepEqual(JSON.parse(received[1] as string), {t: 'bound', ...session});
-  assert.deepEqual(JSON.parse(received[2] as string), {t: 'input_capability', created: 12,
+  assert.equal(new TextDecoder().decode(received[2] as ArrayBuffer), 'history');
+  assert.equal(received[3], historyEnd);
+  assert.deepEqual(JSON.parse(received[4] as string), {t: 'input_capability', created: 12,
     id: ackId, supported: true});
-  assert.equal(new TextDecoder().decode(received[3] as ArrayBuffer), 'history');
-  assert.equal(received[4], historyEnd);
   f.frame(new TextEncoder().encode('live').buffer);
   assert.equal(new TextDecoder().decode(received[5] as ArrayBuffer), 'live');
   await bridge.request('/api/sessions');

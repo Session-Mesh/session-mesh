@@ -178,8 +178,14 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
           events.opened();
           if (closed) return;
           uiEvents = events;
-          // Bound and capability derive from the verified selection and separately granted writer.
+          // History reaches the page before input becomes visible, even though consent has passed.
           events.frame(JSON.stringify({t: 'bound', name: session.name, created: session.created}));
+          for (const frame of buffered) {
+            if (closed) break;
+            events.frame(frame);
+          }
+          buffered.length = 0; bufferedBytes = 0;
+          if (closed) return;
           capabilityPublished = true;
           events.frame(JSON.stringify({t: 'input_capability', created: session.created,
             id: ackId, supported: true}));
@@ -190,11 +196,6 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
               uiEvents?.frame(JSON.stringify({t: 's', rows, cols, owner: 'you'}));
             });
           }
-          for (const frame of buffered) {
-            if (closed) break;
-            events.frame(frame);
-          }
-          buffered.length = 0; bufferedBytes = 0;
         } catch { close(); }
       });
       return {get state() { return closed ? 'closed' as const : opened ? 'open' as const : 'connecting' as const; },
