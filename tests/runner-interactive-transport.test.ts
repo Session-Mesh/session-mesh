@@ -155,6 +155,29 @@ test('one UI input ACK follows all bounded native chunks', async () => {
   bridge.dispose();
 });
 
+test('second rejected native chunk closes with uncertain UI input and no whole-frame ACK', async () => {
+  const f = fixture();
+  let nativeCalls = 0;
+  f.control.input = async () => ++nativeCalls === 1;
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const frames: string[] = [];
+  const channel = bridge.openTerminal(spec, {opened() {}, frame(data) {
+    if (typeof data === 'string') frames.push(data);
+  }, closed() {frames.push('closed');}});
+  await flush();
+  const payload = new Uint8Array(4 + 8193);
+  new DataView(payload.buffer).setUint32(0, 1);
+  payload.fill(120, 4);
+  channel.send(payload);
+  await flush();
+  assert.equal(nativeCalls, 2);
+  assert.equal(frames.some(frame => frame.includes('"input_ack"')), false);
+  assert.equal(channel.state, 'closed');
+  assert.ok(f.closed > 0);
+});
+
 test('abort during interactive consent closes a late grant', async () => {
   const f = fixture();
   let grant!: (value: Awaited<ReturnType<NonNullable<BrowserRunnerConnection['requestInteractive']>>>) => void;
