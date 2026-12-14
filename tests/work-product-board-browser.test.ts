@@ -237,8 +237,13 @@ async function sheetAndKept(page: Page, phone: boolean, width: number): Promise<
   assert.deepEqual([place?.product, place?.tab, place?.task], ['relay', 'frise', 'T-8b03']);
   assert.deepEqual(place?.filters?.[0]?.[1], { projects: [], statuses: ['todo', 'in_progress'], priorities: [], owners: ['ana'], tags: [], text: '' });
   for (const away of ['sessions', 'reload'] as const) {
-    if (away === 'sessions') await toSessions(page, phone); else await page.reload();
-    await toProjects(page, phone);
+    if (away === 'sessions') {
+      await toSessions(page, phone);
+      await toProjects(page, phone);
+    } else {
+      await page.reload();
+      await page.waitForFunction(() => document.body.classList.contains('projecting'));
+    }
     await page.locator('#work-root .work-detail-heading').waitFor();
     assert.equal(await tab(page, 'frise').getAttribute('aria-selected'), 'true', `the tab after ${away}`);
     assert.equal(await page.locator('#work-root .work-filter[data-filter="owners"] input[value="ana"]').isChecked(), true, `kept after ${away}`);
