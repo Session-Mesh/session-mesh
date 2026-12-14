@@ -36,6 +36,16 @@ test('a verified read-only projection sends only the exact row', async () => {
   assert.deepEqual(wire.sent, [{v: 3, t: 'inventory_snapshot_v1_result', seq: 1,
     ...selected, row}]);
   await assert.rejects(control.handle(request()), /scoped_snapshot_sequence_invalid/);
+  let writerOpen = true;
+  control.setInteractiveGranted(true, () => writerOpen);
+  await control.handle(request(2));
+  assert.deepEqual(wire.sent[1], {v: 3, t: 'inventory_snapshot_v1_result', seq: 2,
+    ...selected, row: {...row, pty_capabilities: ['acknowledged_input_v1']}});
+  writerOpen = false;
+  await control.handle(request(3));
+  assert.deepEqual(wire.sent[2], {v: 3, t: 'inventory_snapshot_v1_result', seq: 3,
+    ...selected, row});
+  control.setInteractiveGranted(false);
   control.close();
 });
 

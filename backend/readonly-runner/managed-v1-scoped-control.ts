@@ -4,6 +4,7 @@
 import {validScopedRow, type ScopedProjectResult, type ScopedSession} from './scoped-session-client.ts';
 
 const MAX_FRAME_BYTES = 16 * 1024;
+const MAX_ROW_BYTES = 8 * 1024;
 const MAX_SEQ = 0x7fffffff;
 
 type Channel = Readonly<{readyState: string; send(data: string): void; close(): void}>;
@@ -34,6 +35,8 @@ export function createManagedV1ScopedControl(channel: Channel, selected: ScopedS
   const lifetime = new AbortController();
   let active = false;
   let closed = false;
+  let interactiveGranted = false;
+  let interactiveReady: (() => boolean) | null = null;
   let nextSeq = 1;
   const abort = () => { closed = true; lifetime.abort(); };
   parentSignal.addEventListener('abort', abort, {once: true});
@@ -61,8 +64,14 @@ export function createManagedV1ScopedControl(channel: Channel, selected: ScopedS
             channel.close();
             throw new Error('scoped_snapshot_row_invalid');
           }
+          const row = interactiveGranted && interactiveReady?.() === true ?
+            {...result.row, pty_capabilities: ['acknowledged_input_v1']} : result.row;
+          if (Buffer.byteLength(JSON.stringify(row), 'utf8') > MAX_ROW_BYTES) {
+            channel.close();
+            throw new Error('scoped_snapshot_row_invalid');
+          }
           send({v: 3, t: 'inventory_snapshot_v1_result', seq: request.seq,
-            name: selected.name, created: selected.created, row: result.row});
+            name: selected.name, created: selected.created, row});
         } else {
           send({v: 3, t: 'inventory_snapshot_v1_error', seq: request.seq,
             reason: result.kind});
@@ -70,8 +79,14 @@ export function createManagedV1ScopedControl(channel: Channel, selected: ScopedS
         nextSeq++;
       } finally { active = false; }
     },
+    setInteractiveGranted(value: boolean, ready?: () => boolean) {
+      interactiveGranted = value === true && !closed;
+      interactiveReady = interactiveGranted && ready ? ready : null;
+    },
     close() {
       if (closed) return;
+      interactiveGranted = false;
+      interactiveReady = null;
       abort();
       parentSignal.removeEventListener('abort', abort);
     },

@@ -57,6 +57,8 @@ export class ManagedV1PtyWriter {
   private busy = false;
   private closed = false;
 
+  isOpen(): boolean { return !this.closed && !this.socket.destroyed; }
+
   private constructor(socket: Socket, reader: PtyFrameReader,
     actor: {slot: number; generation: number}, created: number) {
     this.socket = socket;
