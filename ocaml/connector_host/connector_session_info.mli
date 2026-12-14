@@ -14,6 +14,11 @@ type row = {
       (** What the owner may resume from a stopped row (a forge watch grant id, as
           [revoke]); dropped when [revoke] is set. [None] for every other connector. *)
   automatic : bool;  (** Granted automatically; [false] for every other connector. *)
+  not_watching_yet : bool;
+      (** An approved forge watch whose watch is not active yet: its first or
+          fresh baseline read is running, or failed and waits for the agent's
+          next request. Kept only with [revoke]; [false] for every other
+          connector. *)
 }
 
 type 'session provider = 'session -> ('session -> row list)

@@ -105,7 +105,7 @@ let process_exchange () =
 
 let session_info () =
   let module Info = Session_info in
-  let row ?tooltip label url = Info.{ label; url; tooltip; revoke = None; resume = None; automatic = false } in
+  let row ?tooltip label url = Info.{ label; url; tooltip; revoke = None; resume = None; automatic = false; not_watching_yet = false } in
   let first = row "Guide" "https://docs.example.test/guide" in
   let second = row ~tooltip:"<plain>" "Reference" "https://docs.example.test/reference" in
   let invalid =
@@ -157,6 +157,18 @@ let session_info () =
          { (row "invalid" "https://docs.example.test/3") with resume = Some "../x" };
          { (row "both" "https://docs.example.test/4") with revoke = Some grant;
            resume = Some grant } ])
+  ;
+  let not_yet rows =
+    Info.rows (Info.prepare (Info.register Info.empty (fun () () -> rows)) ()) ()
+    |> List.map (fun (item : Info.row) -> (item.label, item.not_watching_yet))
+  in
+  Alcotest.(check (list (pair string bool)))
+    "not watching yet only beside a stop control"
+    [ ("approved", true); ("other", false) ]
+    (not_yet
+       [ { (row "approved" "https://docs.example.test/5") with revoke = Some grant;
+           not_watching_yet = true };
+         { (row "other" "https://docs.example.test/6") with not_watching_yet = true } ])
 
 let () =
   if Array.length (Unix.environment ()) = 0 then (

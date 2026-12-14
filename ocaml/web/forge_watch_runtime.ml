@@ -613,7 +613,8 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
                     { Host.Session_info.label; url; tooltip;
                       revoke = (if display.stopped then None else control);
                       resume = (if display.stopped then control else None);
-                      automatic = display.auto }
+                      automatic = display.auto;
+                      not_watching_yet = not (display.stopped || display.watching) }
                 in
                 List.filter_map row prepared
   in
