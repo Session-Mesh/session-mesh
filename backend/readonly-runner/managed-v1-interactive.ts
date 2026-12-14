@@ -23,6 +23,8 @@ export type InteractiveOptions = Readonly<{
   signal: AbortSignal;
   confirm: (request: Readonly<{name: string; created: number; browserFingerprint: Uint8Array}>,
     signal: AbortSignal) => Promise<boolean>;
+  allowInteractive?: boolean;
+  scoped?: Readonly<{handle(data: unknown): Promise<void>; close(): void}>;
   openWriter?: (path: string, selected: SessionIdentity, signal: AbortSignal) => Promise<Writer>;
 }>;
 
@@ -35,7 +37,8 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
   const lifetime = new AbortController();
   let state: 'offered' | 'pending' | 'granted' | 'refused' | 'closed' = 'offered';
   let writer: Writer | null = null;
-  let inFlight = false;
+  let interactiveInFlight = false;
+  let scopedInFlight = false;
   let nextResizeSequence = 1;
   const isClosed = () => state === 'closed' || lifetime.signal.aborted || channel.readyState !== 'open';
   const close = () => {
@@ -46,6 +49,8 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
     catch { /* A faulty native writer cannot retain the channel listeners. */ }
     finally {
       writer = null;
+      try { options.scoped?.close(); }
+      catch { /* Cleanup continues if a local projector is faulty. */ }
       channel.removeEventListener('close', close);
       signal.removeEventListener('abort', onAbort);
       if (channel.onmessage === onMessage) channel.onmessage = null;
@@ -57,6 +62,7 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
     channel.send(JSON.stringify(value));
   };
   const handle = async (data: unknown) => {
+    if (options.allowInteractive === false) throw new Error('interactive_disabled');
     const control = parseInteractiveMessage(data);
     if (state === 'offered') {
       if (control.t !== 'interactive_request' || control.name !== selected.name ||
@@ -104,10 +110,20 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
   };
   const onMessage = (event: {data: string | Buffer}) => {
     if (state === 'closed') return;
-    if (inFlight) { channel.close(); close(); return; }
-    inFlight = true;
-    void handle(event.data).catch(() => { channel.close(); close(); })
-      .finally(() => { inFlight = false; });
+    let task: Promise<void>;
+    let scoped = false;
+    try {
+      const parsed = typeof event.data === 'string' ? JSON.parse(event.data) as unknown : null;
+      scoped = !!(parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+        (parsed as Record<string, unknown>).t === 'inventory_snapshot_v1_request');
+      if (scoped ? scopedInFlight : interactiveInFlight) {
+        channel.close(); close(); return;
+      }
+      if (scoped) scopedInFlight = true; else interactiveInFlight = true;
+      task = scoped && options.scoped ? options.scoped.handle(event.data) : handle(event.data);
+    } catch { task = Promise.reject(new Error('interactive_frame_invalid')); }
+    void task.catch(() => { channel.close(); close(); })
+      .finally(() => { if (scoped) scopedInFlight = false; else interactiveInFlight = false; });
   };
   channel.addEventListener('close', close);
   signal.addEventListener('abort', onAbort, {once: true});

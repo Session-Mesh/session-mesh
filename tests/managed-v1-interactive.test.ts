@@ -9,7 +9,8 @@ const selected = {name: 'one', created: 12};
 const fingerprint = Uint8Array.from({length: 32}, () => 7);
 const request = JSON.stringify({v: 3, t: 'interactive_request', ...selected});
 
-function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boolean> = async () => true) {
+function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boolean> = async () => true,
+  extra: {allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void}} = {}) {
   const listeners = new Set<() => void>();
   const sent: unknown[] = [];
   const channel = {readyState: 'open', onmessage: null as ((event: {data: unknown}) => void) | null,
@@ -25,7 +26,7 @@ function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boo
   }, close() { events.push('writer_closed'); }};
   const aborter = new AbortController();
   const control = startManagedV1Interactive({channel, selected, browserFingerprint: fingerprint,
-    socketPath: '/private/pty', signal: aborter.signal, confirm,
+    socketPath: '/private/pty', signal: aborter.signal, confirm, ...extra,
     openWriter: async (path, session) => {
       assert.equal(path, '/private/pty'); assert.deepEqual(session, selected); return writer;
     }});
@@ -60,6 +61,69 @@ test('one separate consent gates writer, native input ACK and resize ACK', async
   assert.deepEqual(f.events, ['input:1:61', 'resize:24:80']);
   f.control.close();
   assert.deepEqual(f.events, ['input:1:61', 'resize:24:80', 'writer_closed']);
+});
+
+test('one dispatcher routes scoped snapshots while interactive control is off', async () => {
+  const seen: unknown[] = [];
+  let closed = 0;
+  const f = fixture(async () => { throw new Error('TTY must not be requested'); },
+    {allowInteractive: false, scoped: {async handle(data) { seen.push(data); },
+      close() { closed++; }}});
+  const snapshot = JSON.stringify({v: 3, t: 'inventory_snapshot_v1_request', seq: 1,
+    ...selected});
+  f.receive(snapshot);
+  await until(() => seen.length === 1);
+  assert.deepEqual(seen, [snapshot]);
+  f.receive(request);
+  await until(() => f.channel.readyState === 'closed');
+  assert.equal(closed, 1);
+  assert.deepEqual(f.events, []);
+});
+
+test('snapshot and native input may finish independently on the same channel', async () => {
+  let releaseSnapshot!: () => void;
+  let releaseInput!: (accepted: boolean) => void;
+  const f = fixture(async () => true, {scoped: {
+    handle: () => new Promise(resolve => { releaseSnapshot = resolve; }), close() {},
+  }});
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  f.writer.input = async () => new Promise(resolve => { releaseInput = resolve; });
+  const snapshot = JSON.stringify({v: 3, t: 'inventory_snapshot_v1_request', seq: 1,
+    ...selected});
+  f.receive(snapshot);
+  await until(() => releaseSnapshot !== undefined);
+  f.receive(JSON.stringify({v: 3, t: 'input', seq: 1, data: 'YQ'}));
+  await until(() => releaseInput !== undefined);
+  releaseInput(true);
+  await until(() => f.sent.length === 2);
+  assert.deepEqual(f.sent[1], {v: 3, t: 'input_ack', seq: 1, accepted: true});
+  assert.equal(f.channel.readyState, 'open');
+  releaseSnapshot();
+  await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(f.channel.readyState, 'open');
+  f.control.close();
+});
+
+test('snapshot can complete while native input ACK is pending', async () => {
+  let releaseInput!: (accepted: boolean) => void;
+  let snapshotCount = 0;
+  const f = fixture(async () => true, {scoped: {
+    async handle() { snapshotCount++; }, close() {},
+  }});
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  f.writer.input = async () => new Promise(resolve => { releaseInput = resolve; });
+  f.receive(JSON.stringify({v: 3, t: 'input', seq: 1, data: 'YQ'}));
+  await until(() => releaseInput !== undefined);
+  f.receive(JSON.stringify({v: 3, t: 'inventory_snapshot_v1_request', seq: 1,
+    ...selected}));
+  await until(() => snapshotCount === 1);
+  assert.equal(f.channel.readyState, 'open');
+  releaseInput(true);
+  await until(() => f.sent.length === 2);
+  assert.deepEqual(f.sent[1], {v: 3, t: 'input_ack', seq: 1, accepted: true});
+  f.control.close();
 });
 
 test('wrong incarnation, denial and duplicate request never attach a writer', async () => {
