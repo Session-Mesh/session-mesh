@@ -1465,8 +1465,10 @@ project editing. Existing catalogs remain readable. See [Projects](projects.md).
 sessions and projects remain available without account sign-in. If the Mesh reports local account
 settings, the view links to the existing agent profiles and confirmation settings. Mesh account
 signup and self-service runner pairing are unavailable in the ordinary local page; the runner
-control stays disabled and explains why. An account-hosted page can list registered runners. With
-an independently provisioned browser certificate and runner pairing, it can request a direct,
+control stays disabled and explains why. With valid public Account configuration, the signed-out
+page explains the operator invitation, passkey enrollment, sign-in and registered-runner steps.
+An account-hosted page can list registered runners. With an independently provisioned browser
+certificate and runner pairing, it can request a direct,
 read-only connection, choose one exact session on that runner and show the result in Account.
 Cancelling or losing the connection leaves the runner available for an explicit new request.
 
