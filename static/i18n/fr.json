@@ -2749,6 +2749,7 @@
   "forgeWatch.previousAnsweredElsewhere": "La demande de suivi de forge précédente a été décidée ailleurs ; votre choix n’a rien modifié.",
   "mailbox.forgeWatchAutoApprove": "Les demandes de suivi de forge sont approuvées automatiquement sur ce serveur pour les hôtes que sa configuration nomme ; aucune question n’est posée pour elles, sauf pour un suivi que tu as arrêté.",
   "pane.forgeWatchAutomatic": "approuvé automatiquement",
+  "pane.forgeWatchNotWatchingYet": "pas encore suivi",
   "pane.forgeWatchStop": "Arrêter le suivi",
   "pane.forgeWatchStopLabel": "Arrêter le suivi de {label}",
   "pane.forgeWatchStopConfirm": "Arrêter le suivi de {label} ? L’agent ne recevra plus ses commentaires ni ses changements d’état, jusqu’à ce que tu reprennes le suivi.",

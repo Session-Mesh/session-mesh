@@ -2734,6 +2734,7 @@
   "forgeWatch.previousAnsweredElsewhere": "The previous forge watch request was decided elsewhere; your choice changed nothing.",
   "mailbox.forgeWatchAutoApprove": "Forge watch requests are approved automatically on this server for the hosts its configuration names; no prompt asks about them, except for a watch you stopped.",
   "pane.forgeWatchAutomatic": "approved automatically",
+  "pane.forgeWatchNotWatchingYet": "not watching yet",
   "pane.forgeWatchStop": "Stop watching",
   "pane.forgeWatchStopLabel": "Stop watching {label}",
   "pane.forgeWatchStopConfirm": "Stop watching {label}? The agent will no longer receive its comments and status events until you resume watching it.",

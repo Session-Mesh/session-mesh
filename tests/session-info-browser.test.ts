@@ -142,7 +142,8 @@ test('native Session Info renders synthetic links, follows the pane and refreshe
   });
 
 // A forge watch row carries the grant it revokes (`revoke`) and, when the server approved it on its
-// own, `automatic: true` (docs/sessions-api.md, Session Info rows); a stopped row carries the grant
+// own, `automatic: true`, and when its watch is not active yet, `notWatchingYet: true`, shown as "not
+// watching yet" beside the stop control (docs/sessions-api.md, Session Info rows); a stopped row carries the grant
 // it resumes (`resume`) instead. The page shows the note and a "Stop watching" button that asks
 // first, posts `{}` to the grant's revoke route, then reloads Info; a stopped row is marked stopped
 // with a "Resume watching" button that posts `{}` to the resume route. A failure leaves an error
@@ -158,9 +159,12 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
     const watch = {label: 'Watch example/project#42', url: 'https://github.com/example/project/pull/42',
       revoke: grant, automatic: true};
     const plain = {label: 'Guide', url: docs + '/guide', revoke: '../not a grant', automatic: 'yes',
-      resume: 'not a grant either'};
+      resume: 'not a grant either', notWatchingYet: true};
+    // approved, its baseline read failed: not watching yet, and it can be stopped
+    const waiting = {label: 'Watch example/project#43', url: 'https://github.com/example/project/pull/43',
+      revoke: 'd'.repeat(32), notWatchingYet: true};
     const stopped = {label: watch.label, url: watch.url, resume: grant};
-    let rows: object[] = [watch, plain];
+    let rows: object[] = [watch, plain, waiting];
     let answer = 500;
     const revokes: {url: string; body: string | null; method: string; type: string | undefined}[] = [];
     const resumes: typeof revokes = [];
@@ -207,6 +211,11 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
       const other = links.locator('li').filter({has: page.getByRole('link', {name: 'Guide', exact: true})});
       assert.equal(await other.getByRole('button').count(), 0);
       assert.doesNotMatch(await other.innerText(), /approved automatically/);
+      assert.doesNotMatch(await other.innerText(), /not watching yet/);
+      assert.doesNotMatch(await row.innerText(), /not watching yet/);
+      const pendingRow = links.locator('li').filter({has: page.getByRole('link', {name: waiting.label})});
+      assert.match(await pendingRow.innerText(), /not watching yet/);
+      assert.equal(await pendingRow.getByRole('button', {name: `Stop watching ${waiting.label}`, exact: true}).count(), 1);
 
       // Dismissed: nothing is posted.
       await stop.click();
