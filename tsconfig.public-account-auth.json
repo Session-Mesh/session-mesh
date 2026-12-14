@@ -8,6 +8,7 @@
   },
   "files": ["static/public-account-auth.ts", "static/public-account-bearer.ts", "static/public-account-selection.ts", "static/public-account-paired-selection.ts", "static/public-account-entry.ts",
     "static/public-account-callback-bootstrap.ts", "static/runner-interactive-transport.ts",
+    "static/runner-inventory-v3.ts", "static/browser-runner-follow.ts",
     "tests/public-account-auth.test.ts", "tests/public-account-bearer.test.ts",
-    "tests/public-account-selection.test.ts", "tests/public-account-paired-selection.test.ts", "tests/public-pairing-context.test.ts", "tests/public-account-entry-browser.test.ts", "tests/public-pairing-context-browser.test.ts", "tests/runner-interactive-v3.test.ts", "tests/runner-interactive-handoff.test.ts", "tests/runner-interactive-transport.test.ts", "tests/runner-interactive-transport-browser.test.ts", "tests/page-persistence.test.ts"]
+    "tests/public-account-selection.test.ts", "tests/public-account-paired-selection.test.ts", "tests/public-pairing-context.test.ts", "tests/public-account-entry-browser.test.ts", "tests/public-pairing-context-browser.test.ts", "tests/runner-interactive-v3.test.ts", "tests/runner-interactive-handoff.test.ts", "tests/runner-interactive-transport.test.ts", "tests/runner-interactive-transport-browser.test.ts", "tests/runner-inventory-v3.test.ts", "tests/page-persistence.test.ts"]
 }
