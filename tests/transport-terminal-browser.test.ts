@@ -44,6 +44,15 @@ const routes = {
 globalThis.testTransport = MeshTestTransport.createTestTransport({routes, documents: 'unsupported',
   ...(globalThis.outputOnlyTest ? {terminalMode: 'output-only'} : {}),
   ...(globalThis.historyBlocksTest ? {terminalHistory: 'blocks'} : {})});
+globalThis.bridgeCalls = [];
+const verifiedBridge = globalThis.runnerBridgeTest ? {
+  session: {name: 'zqtermsess', created: 1234},
+  transport: testTransport.transport,
+  close() { testTransport.transport.dispose(); },
+  async requestInteractive() { bridgeCalls.push('consent'); return {state: 'granted', close() {},
+    async input(bytes) { bridgeCalls.push('input:' + new TextDecoder().decode(bytes)); return true; },
+    async resize(rows, cols) { bridgeCalls.push('resize:' + rows + 'x' + cols); return true; }}; },
+} : null;
 const source = globalThis.directMarkerTest ? {
   open: () => testTransport.transport.open(),
   request: (...args) => testTransport.transport.request(...args),
@@ -56,8 +65,11 @@ const source = globalThis.directMarkerTest ? {
   onUnavailable: listener => testTransport.transport.onUnavailable(listener),
   dispose: () => testTransport.transport.dispose(),
 } : null;
-globalThis.started = MeshUI.start({transport: source ? MeshReadOnlyRemote.createReadOnlyRemoteTransport(source)
-  : testTransport.transport, storagePrefix: 'adapter'});
+globalThis.started = verifiedBridge
+  ? RunnerInteractiveBridge.prepareInteractiveRunnerTransport(verifiedBridge, new AbortController().signal)
+    .then(transport => MeshUI.start({transport, storagePrefix: 'adapter'}))
+  : MeshUI.start({transport: source ? MeshReadOnlyRemote.createReadOnlyRemoteTransport(source)
+    : testTransport.transport, storagePrefix: 'adapter'});
 globalThis.startOutcome = started.then(() => 'started', error => error?.name ?? String(error));
 `;
 
@@ -65,7 +77,8 @@ declare const testTransport: ReturnType<typeof createTestTransport>;
 declare const startOutcome: Promise<string>;
 declare const started: Promise<{refresh(): Promise<unknown>}>;
 declare global { var outputOnlyTest: boolean | undefined; var historyBlocksTest: boolean | undefined;
-  var directMarkerTest: boolean | undefined; var listingOverride: unknown; var testDirectPort: MessagePort; }
+  var directMarkerTest: boolean | undefined; var runnerBridgeTest: boolean | undefined;
+  var listingOverride: unknown; var testDirectPort: MessagePort; var bridgeCalls: string[]; }
 declare const active: {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}};
   refit(): void; sendSize(force?: boolean): void; takeSize(): boolean; redraw(): void;
   conn?: {terminal?: {state: string}}} | null;
@@ -78,6 +91,7 @@ describe('a terminal through a transport adapter', {skip}, () => {
   let browser: Browser;
   let transportScript = '';
   let readonlyScript = '';
+  let bridgeScript = '';
   const upgrades: string[] = [];
 
   before(async () => {
@@ -87,11 +101,16 @@ describe('a terminal through a transport adapter', {skip}, () => {
     const readonlyBundle = await build({entryPoints: [path.join(ROOT, 'static/readonly-remote-transport.ts')], bundle: true,
       format: 'iife', globalName: 'MeshReadOnlyRemote', target: 'es2022', write: false});
     readonlyScript = readonlyBundle.outputFiles[0]!.text;
+    const bridgeBundle = await build({entryPoints: [path.join(ROOT, 'static/runner-interactive-transport.ts')],
+      bundle: true, format: 'iife', globalName: 'RunnerInteractiveBridge', target: 'es2022', write: false});
+    bridgeScript = bridgeBundle.outputFiles[0]!.text;
     server = http.createServer((request, response) => {
       const pathname = new URL(request.url ?? '/', 'http://fixture').pathname;
-      if (pathname === '/test/transport.js' || pathname === '/test/entry.js' || pathname === '/test/readonly.js') {
+      if (pathname === '/test/transport.js' || pathname === '/test/entry.js' ||
+          pathname === '/test/readonly.js' || pathname === '/test/bridge.js') {
         response.setHeader('Content-Type', 'text/javascript');
-        response.end(pathname === '/test/entry.js' ? ENTRY : pathname === '/test/readonly.js' ? readonlyScript : transportScript);
+        response.end(pathname === '/test/entry.js' ? ENTRY : pathname === '/test/readonly.js' ? readonlyScript :
+          pathname === '/test/bridge.js' ? bridgeScript : transportScript);
         return;
       }
       const file = pathname === '/' || pathname === '/local' ? path.join(STATIC, 'index.html')
@@ -102,7 +121,7 @@ describe('a terminal through a transport adapter', {skip}, () => {
       let body: string | Buffer = fs.readFileSync(file);
       if (pathname === '/') {
         body = body.toString('utf8').replace(/<!-- mesh:local-entry:start -->[^]*<!-- mesh:local-entry:end -->/,
-          '<script src="/test/transport.js"></script><script src="/test/readonly.js"></script><script src="/test/entry.js"></script>');
+          '<script src="/test/transport.js"></script><script src="/test/readonly.js"></script><script src="/test/bridge.js"></script><script src="/test/entry.js"></script>');
       }
       response.setHeader('Content-Type', file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.css') ? 'text/css'
         : file.endsWith('.json') ? 'application/json' : file.endsWith('.svg') ? 'image/svg+xml'
@@ -441,6 +460,43 @@ describe('a terminal through a transport adapter', {skip}, () => {
         await page.waitForFunction(() => document.querySelector('.pane.active .conn')?.textContent === 'Connection: connected');
         assert.deepEqual(errors, []);
       } finally { await context.close(); }
+    });
+
+    test(`${layout.name}: verified bridge starts the existing UI after history and consent`,
+      {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      try {
+        await page.addInitScript(() => {
+          globalThis.runnerBridgeTest = true;
+          globalThis.listingOverride = {
+            mesh: [{kind: 'mesh', id: 'zqtermsess', name: 'zqtermsess', created: 1234,
+              pty_capabilities: ['acknowledged_input_v1']}], external: [],
+            management: {state: 'observed'},
+            transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'opaque-scope'}},
+          };
+        });
+        await page.goto(origin);
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        assert.equal(await page.evaluate(() => bridgeCalls.length), 0);
+        assert.equal(await page.evaluate(() => testTransport.terminals[0]!.spec.mode), 'output-only');
+        await page.evaluate(() => {
+          const terminal = testTransport.terminals[0]!;
+          terminal.open();
+          terminal.frame([...new TextEncoder().encode('VERIFIEDBRIDGEHISTORY')]);
+          terminal.historyEnd();
+        });
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        assert.equal(await page.evaluate(() => bridgeCalls.filter(item => item === 'consent').length), 1);
+        await page.evaluate(() => openSession('zqtermsess'));
+        await shows(page, 'VERIFIEDBRIDGEHISTORY');
+        await page.waitForFunction(() => document.querySelector('.pane.active .conn')?.textContent === 'Connection: connected');
+        await type(page, 'x');
+        await page.waitForFunction(() => bridgeCalls.some(item => item === 'input:x'));
+        assert.deepEqual(errors, []);
+      } finally {await context.close();}
     });
 
     test(`${layout.name}: output-only history whose marker never comes ends at the bound, live output kept`, {timeout: 60_000}, async () => {
