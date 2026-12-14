@@ -59,10 +59,12 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           for (const message of pendingCandidates) runnerEvents.push({sequence: runnerEvents.length, message});
           const selection = {id: 'A'.repeat(43), registrationId: 'reg', runnerId: 'run'};
           const account = 'équipe';
+          const invitationChallenge = mode === 'reconnect'
+            ? Uint8Array.from(challenge, byte => byte ^ 0xff) : challenge;
           const invitation = api.verifyBrowserInvitation(account, selection.registrationId, selection.runnerId,
             JSON.stringify({version: 1, runner_public_key: api.encodeBase64url32(
               mode === 'foreign_runner' ? advertisedKey : runnerKey),
-              pairing_challenge: api.encodeBase64url32(challenge)}));
+              pairing_challenge: api.encodeBase64url32(invitationChallenge)}));
           let selectionPosts = 0;
           const pending = await api.selectBrowserInvitation(invitation, async (path: string, init: RequestInit) => {
             if (path !== '/coordination/v1/select' || init.method !== 'POST' ||

@@ -38,12 +38,14 @@ test('invalid QR, substituted tuple, malformed and oversized select replies fail
   for (const body of [JSON.stringify({id: 'A'.repeat(43), browser_sha256: 'pin'}),
     JSON.stringify({id: 'A'.repeat(43), padding: 'x'.repeat(300)}),
     JSON.stringify({id: 'invalid'})]) {
-    await assert.rejects(selectBrowserInvitation(invitation, async () =>
-      new Response(body, {status: 201}), signal));
+    await assert.rejects(selectBrowserInvitation(
+      verifyBrowserInvitation('account', 'registration', 'runner', qr),
+      async () => new Response(body, {status: 201}), signal), /browser_selection_invalid/);
   }
   const aborted = new AbortController(); aborted.abort();
   let called = false;
-  await assert.rejects(selectBrowserInvitation(invitation, async () => {
+  await assert.rejects(selectBrowserInvitation(
+    verifyBrowserInvitation('account', 'registration', 'runner', qr), async () => {
     called = true; return Response.json({id: 'A'.repeat(43)}, {status: 201});
   }, aborted.signal));
   assert.equal(called, false);
