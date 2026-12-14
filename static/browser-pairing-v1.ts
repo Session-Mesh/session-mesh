@@ -3,6 +3,10 @@
 
 import {encodePairingReadyFrame, parseSignedEnvelope, verifyPairingEvidence} from './local-pairing-v1.ts';
 import type {ApprovalInput, PairingExpectation} from './local-pairing-v1.ts';
+import {createRunnerOutputSource} from './runner-output-source.ts';
+import type {RunnerOutputChannel, RunnerOutputProtocol, ScopedRunnerRequest} from './runner-output-source.ts';
+
+const encoder = new TextEncoder();
 
 type TextChannel = {
   readonly readyState: string;
@@ -29,9 +33,44 @@ export type BrowserPairingInput = Readonly<{
 export type BrowserPairingHandoff = Readonly<{
   approval: ApprovalInput;
   approvalEnvelope: string;
-  /** Install the next protocol handler once; no terminal frame is released before this call. */
-  handoff(next: (event: {data: unknown}) => void): void;
+  /** Attach one output source through a single listener after the signed proof. */
+  attachOutput(options: RunnerOutputProtocol, requestScoped: ScopedRunnerRequest):
+    ReturnType<typeof createRunnerOutputSource>;
 }>;
+
+/** Forward only proof-gated frames. The output source never listens to the raw channel. */
+function outputBridge(channel: TextChannel): RunnerOutputChannel & {deliver(data: unknown): void} {
+  const raw = channel as unknown as RunnerOutputChannel;
+  if (typeof raw.addEventListener !== 'function' || typeof raw.removeEventListener !== 'function' ||
+      raw.label !== 'terminal-output' || !raw.ordered ||
+      raw.maxRetransmits !== null || raw.maxPacketLifeTime !== null) {
+    channel.close(); throw new Error('browser_pairing_channel_invalid');
+  }
+  const messages = new EventTarget();
+  function addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+  function addEventListener(type: 'close' | 'error', listener: (event: Event) => void): void;
+  function addEventListener(type: 'message' | 'close' | 'error',
+    listener: ((event: Event) => void) | ((event: MessageEvent) => void)) {
+    if (type === 'message') messages.addEventListener(type, listener as EventListener);
+    else raw.addEventListener(type, listener as (event: Event) => void);
+  }
+  return {
+    get ordered() { return raw.ordered; },
+    get maxRetransmits() { return raw.maxRetransmits; },
+    get maxPacketLifeTime() { return raw.maxPacketLifeTime; },
+    get label() { return raw.label; },
+    get readyState() { return raw.readyState; },
+    get binaryType() { return raw.binaryType; },
+    set binaryType(value) { raw.binaryType = value; },
+    send(data) { raw.send(data); },
+    close() { raw.close(); },
+    addEventListener,
+    removeEventListener(type: 'message', listener: (event: MessageEvent) => void) {
+      messages.removeEventListener(type, listener as EventListener);
+    },
+    deliver(data) { messages.dispatchEvent(new MessageEvent('message', {data})); },
+  };
+}
 
 /** Prove the paired runner before handing its data channel to inventory or PTY. */
 export function awaitBrowserPairingProof(input: BrowserPairingInput): Promise<BrowserPairingHandoff> {
@@ -39,6 +78,12 @@ export function awaitBrowserPairingProof(input: BrowserPairingInput): Promise<Br
   const timeoutMs = input.timeoutMs ?? 60_000;
   if (channel.readyState !== 'open' || signal?.aborted || channel.onmessage || channel.onclose || channel.onerror ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) {
+    channel.close();
+    return Promise.reject(new Error('browser_pairing_invalid'));
+  }
+  if (input.retainedApproval !== undefined &&
+      (typeof input.retainedApproval !== 'string' ||
+        input.retainedApproval.length > 2048 || encoder.encode(input.retainedApproval).length > 2048)) {
     channel.close();
     return Promise.reject(new Error('browser_pairing_invalid'));
   }
@@ -83,6 +128,8 @@ export function awaitBrowserPairingProof(input: BrowserPairingInput): Promise<Br
       if (typeof event.data !== 'string' || event.data.length > 65_536) {
         fail('browser_pairing_frame_invalid'); return;
       }
+      const frameBytes = encoder.encode(event.data).length;
+      if (frameBytes > 65_536) { fail('browser_pairing_frame_invalid'); return; }
       try {
         const value: unknown = JSON.parse(event.data);
         if (value && typeof value === 'object' && !Array.isArray(value) &&
@@ -92,7 +139,7 @@ export function awaitBrowserPairingProof(input: BrowserPairingInput): Promise<Br
         }
       } catch { /* The next protocol validates its own frame. */ }
       if (!handedOff) {
-        queuedBytes += event.data.length;
+        queuedBytes += frameBytes;
         if (queued.length >= 4 || queuedBytes > 65_536) {
           fail('browser_pairing_handoff_overflow'); return;
         }
@@ -130,8 +177,7 @@ export function awaitBrowserPairingProof(input: BrowserPairingInput): Promise<Br
         try { channel.send(encodePairingReadyFrame(pinned.attemptNonce)); }
         catch { fail('browser_pairing_ready_failed'); return; }
         cleanupPending();
-        resolve(Object.freeze({approval, approvalEnvelope: approvalText,
-          handoff(next: (event: {data: unknown}) => void) {
+        const handoff = (next: (event: {data: unknown}) => void) => {
             if (state !== 'ready' || handedOff || typeof next !== 'function' || channel.readyState !== 'open') {
               fail('browser_pairing_handoff_invalid');
               throw new Error('browser_pairing_handoff_invalid');
@@ -148,6 +194,21 @@ export function awaitBrowserPairingProof(input: BrowserPairingInput): Promise<Br
               fail('browser_pairing_next_failed');
               throw error;
             } finally { queued.length = 0; queuedBytes = 0; }
+          };
+        resolve(Object.freeze({approval, approvalEnvelope: approvalText,
+          attachOutput(options: RunnerOutputProtocol, requestScoped: ScopedRunnerRequest) {
+            let source: ReturnType<typeof createRunnerOutputSource> | null = null;
+            try {
+              const bridge = outputBridge(channel);
+              source = createRunnerOutputSource(bridge, options, requestScoped);
+              handoff(event => bridge.deliver(event.data));
+              if (channel.readyState !== 'open') throw new Error('browser_pairing_handoff_invalid');
+              return source;
+            } catch (error) {
+              source?.dispose();
+              channel.close();
+              throw error;
+            }
           }}));
       }).catch(() => fail('browser_pairing_proof_invalid'));
     };

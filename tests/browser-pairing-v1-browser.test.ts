@@ -34,8 +34,17 @@ test('Chrome desktop and phone gate runner frames until signed pairing ready', {
             input: value.input, signature: value.signature});
           const channel = {readyState: 'open', onmessage: null as null | ((event: {data: unknown}) => void),
             onclose: null as null | (() => void), onerror: null as null | (() => void), sent: [] as string[],
-            send(value: string) { this.sent.push(value); },
-            close() { this.readyState = 'closed'; this.onclose?.(); },
+            ordered: true, maxRetransmits: null, maxPacketLifeTime: null, label: 'terminal-output',
+            binaryType: 'arraybuffer', events: new EventTarget(),
+            send(value: string) {
+              this.sent.push(value);
+              if (JSON.parse(value).kind === 'pairing_ready_v1')
+                this.receive('{"v":2,"t":"inventory","sessions":[{"name":"shell","created":42}]}');
+              else queueMicrotask(() => this.receive('{"v":2,"t":"history_end"}'));
+            },
+            addEventListener(type: string, listener: EventListener) { this.events.addEventListener(type, listener); },
+            removeEventListener(type: string, listener: EventListener) { this.events.removeEventListener(type, listener); },
+            close() { this.readyState = 'closed'; this.onclose?.(); this.events.dispatchEvent(new Event('close')); },
             receive(value: unknown) { this.onmessage?.({data: value}); }};
           const expected = {runnerPublicKey: Uint8Array.from(data.runner_key_bytes), account: data.context.account,
             registration: data.context.registration, runner: data.context.runner,
@@ -49,15 +58,16 @@ test('Chrome desktop and phone gate runner frames until signed pairing ready', {
           const before = channel.sent.length;
           channel.receive(envelope('pairing_attestation_v1', data.attestation));
           const ready = await pending;
-          const received: unknown[] = [];
-          channel.receive('{"v":2,"t":"inventory","sessions":[]}');
-          ready.handoff((event: {data: unknown}) => received.push(event.data));
-          return {before, sent: channel.sent.map((text: string) => JSON.parse(text)), received,
-            approval: ready.approval.account};
+          const source = ready.attachOutput({protocol: 'inventory-v2',
+            chooseSession: async (sessions: any[]) => sessions[0], signal: new AbortController().signal},
+          async () => new Response(null, {status: 200}));
+          const session = await source.ready;
+          return {before, sent: channel.sent.map((text: string) => JSON.parse(text)),
+            session, approval: ready.approval.account};
         }, vectors);
         assert.deepEqual(result, {before: 0, sent: [{kind: 'pairing_ready_v1',
-          attempt_nonce: vectors.context.attempt_nonce}],
-        received: ['{"v":2,"t":"inventory","sessions":[]}'], approval: vectors.context.account});
+          attempt_nonce: vectors.context.attempt_nonce}, {v: 2, t: 'select', name: 'shell', created: 42}],
+        session: {name: 'shell', created: 42}, approval: vectors.context.account});
       } finally { await page.close(); }
     }
   } finally { await browser.close(); }
