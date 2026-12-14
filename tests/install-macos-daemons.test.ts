@@ -147,6 +147,17 @@ describe('install.sh on macOS: boot-time daemons (--at-boot)', () => {
       assert.match(run.output, /restart  : sudo launchctl kickstart -k system\/io\.session-mesh\.web/);
     });
 
+  test('the web-job warning is given on the first install only, not on a rerun', terminal, () => {
+    const fx = fixture();
+    const warning = /boot-time daemons \(--at-boot\) use the web job/;
+    const first = atBoot(fx);
+    assert.equal(first.status, 0, first.output);
+    assert.match(first.output, warning);
+    const rerun = atBoot(fx);
+    assert.equal(rerun.status, 0, rerun.output);
+    assert.doesNotMatch(rerun.output, warning);
+  });
+
   test('a rerun of installed daemons needs --at-boot; --at-boot over installed agents is refused', () => {
     const daemons = fixture();
     fs.writeFileSync(daemonFile(daemons, PTY), '');
