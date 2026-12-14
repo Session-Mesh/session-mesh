@@ -90,8 +90,8 @@ test('native resize contention preserves the verified channel and allows a later
   assert.equal(await denied, false);
   assert.equal(item.closed, 0);
   const retry = item.control.resize(25, 81);
-  assert.deepEqual(last(item.sent), {v: 3, t: 'resize', seq: 1, rows: 25, cols: 81});
-  item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
+  assert.deepEqual(last(item.sent), {v: 3, t: 'resize', seq: 2, rows: 25, cols: 81});
+  item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 2,
     rows: 25, cols: 81, accepted: true}));
   assert.equal(await retry, true);
   item.control.close();
