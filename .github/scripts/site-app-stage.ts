@@ -3,7 +3,7 @@
 
 // Stage a static copy of the browser client for review. Keep this list narrow and explicit: these
 // are the HTML runtime entry points, the built modules they load, and public runtime dependencies.
-// No account-host configuration or server code is published by this step.
+// The optional public Account setting contains only the approved issuer and callback URL.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,6 +34,24 @@ const TREES: string[] = ['static/icons', 'static/i18n'];
 // Matches Static_policy.index_csp except worker-src is closed and frame-ancestors omitted for a meta tag. The app bundle
 // also has its root-scoped service worker registration removed below.
 const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
+const accountIssuer = process.env.MESH_SITE_ACCOUNT_ISSUER ?? '';
+const siteUrl = process.env.SITE_URL ?? '';
+function canonicalHttpsOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === value && !url.username && !url.password;
+  } catch { return false; }
+}
+function canonicalHttpsBase(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.href === value && url.pathname.endsWith('/')
+      && !url.username && !url.password && !url.search && !url.hash;
+  } catch { return false; }
+}
+if (accountIssuer && (!canonicalHttpsOrigin(accountIssuer) || !canonicalHttpsBase(siteUrl))) {
+  throw new Error('site-app-stage: Account publication requires a canonical HTTPS issuer and site URL');
+}
 const publishRoot = path.join(target, 'app', 'preview');
 const copied = new Set<string>();
 
@@ -67,6 +85,7 @@ const sourceIndex = fs.readFileSync(sourceIndexPath);
 const accountEntry = '<script type="module" src="/static/public-account-entry.js"></script>';
 const accountEntryCount = sourceIndex.toString('utf8').split(accountEntry).length - 1;
 if (accountEntryCount > 1) throw new Error('site-app-stage: duplicate public Account entry');
+if (accountIssuer && accountEntryCount !== 1) throw new Error('site-app-stage: Account entry is missing');
 if (accountEntryCount === 1) {
   FILES.push('static/public-account-entry.js', 'static/public-account-callback-bootstrap.js');
 }
@@ -79,12 +98,16 @@ const rootStaticReference = '"/static/';
 if (sourceText.split(rootStaticReference).length < 2) throw new Error('site-app-stage: expected root-relative app asset references');
 const charset = /<meta charset="utf-8">\s*/i.exec(sourceText);
 if (!charset) throw new Error('site-app-stage: static/index.html has no UTF-8 charset meta');
-const policyTag = Buffer.from(`<meta http-equiv="Content-Security-Policy" content="${APP_INDEX_CSP}">`, 'utf8');
 for (const [page, parent] of [
   ['app/preview/index.html', '../../'],
   ['app/index.html', '../'],
   ['app/callback.html', '../'],
 ] as const) {
+  const connected = Boolean(accountIssuer) && page !== 'app/preview/index.html';
+  const csp = connected
+    ? APP_INDEX_CSP.replace("connect-src 'self';", `connect-src 'self' ${accountIssuer};`)
+    : APP_INDEX_CSP;
+  const policyTag = Buffer.from(`<meta http-equiv="Content-Security-Policy" content="${csp}">`, 'utf8');
   const rewritten = sourceText
     .replace(manifestLink, '<!-- PWA manifest omitted on the static site. -->')
     .replace(faviconLink, `<link rel="icon" href="${parent}assets/favicon.svg">`)
@@ -94,6 +117,7 @@ for (const [page, parent] of [
     policyTag,
     Buffer.from(page === 'app/callback.html' && accountEntryCount === 1
       ? `\n<script src="${parent}static/public-account-callback-bootstrap.js"></script>` : '', 'utf8'),
+    Buffer.from(connected ? `\n<script src="${parent}static/public-account-config.js"></script>` : '', 'utf8'),
     Buffer.from(`\n<script src="${parent}static/preview-paths.js"></script>\n`, 'utf8'),
     Buffer.from(rewritten.slice(charset.index + charset[0].length), 'utf8'),
   ]);
@@ -101,6 +125,15 @@ for (const [page, parent] of [
   fs.mkdirSync(path.dirname(destination), {recursive: true});
   fs.writeFileSync(destination, rendered);
   copied.add(page);
+}
+
+if (accountIssuer) {
+  const redirectUri = new URL('app/callback.html', siteUrl).href;
+  const config = {enabled: true, issuer: accountIssuer, clientId: 'mesh-web', redirectUri};
+  const configPath = path.join(target, 'static', 'public-account-config.js');
+  fs.mkdirSync(path.dirname(configPath), {recursive: true});
+  fs.writeFileSync(configPath, `window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = Object.freeze(${JSON.stringify(config)});\n`);
+  copied.add('static/public-account-config.js');
 }
 
 for (const relative of FILES) {
@@ -144,7 +177,9 @@ copied.add('static/preview-paths.js');
 
 const notice = [
   'Static client artifact for review.',
-  'The site links to an interface preview. Account and server connection are not enabled on the static site.',
+  accountIssuer
+    ? 'The site links to the app with an optional Account sign-in. Runner pairing and session access require separate validation.'
+    : 'The site links to an interface preview. Account and server connection are not enabled on the static site.',
   'The manifest lists the source checkout commit and SHA-256 hashes of every staged client file except the manifest itself.',
   '',
 ].join('\n');

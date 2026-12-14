@@ -1,4 +1,5 @@
-# Publishes the static showcase and a disconnected browser client preview to GitHub Pages
+# Publishes the static showcase and browser client to GitHub Pages. Public Account
+# sign-in stays disabled unless both independently controlled issuer variables are set.
 # at https://session-mesh.com/. A push to main that touches site/ or static/ (or this workflow, or a
 # staging script) builds and deploys it; a manual run does the same. The build job has a read-only token and stages the publishable files
 # (not site/tools, not site/README.md) with a CNAME file for the custom domain; only the deploy job
@@ -59,6 +60,9 @@ jobs:
           node site/tools/changelog-to-history.mjs --check
           node site/tools/check-page.mjs
       - name: Stage the publishable files (not site/tools, not site/README.md)
+        env:
+          MESH_SITE_ACCOUNT_ISSUER: ${{ vars.MESH_SITE_ACCOUNT_ISSUER }}
+          MESH_SITE_APPROVED_ACCOUNT_ISSUER: ${{ vars.MESH_SITE_APPROVED_ACCOUNT_ISSUER }}
         run: bash .github/scripts/site-stage.sh "$RUNNER_TEMP/site-stage"
       - name: Write the CNAME file
         run: echo session-mesh.com > "$RUNNER_TEMP/site-stage/CNAME"
