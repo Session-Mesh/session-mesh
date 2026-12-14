@@ -115,6 +115,11 @@ test('creates a private Ed25519 identity, persists first approval, and recovers 
   assert.equal(directoryInfo.mode & 0o777, 0o700);
   assert.equal(stateInfo.mode & 0o777, 0o600);
   const restarted = await createLocalPairingProvider(f.options);
+  const approvedRequest = {registration: 'registration-1', runner: 'runner-1',
+    browserFingerprint: Uint8Array.from(fingerprint)};
+  assert.equal(await restarted.hasActiveApproval(approvedRequest), true);
+  assert.equal(await restarted.hasActiveApproval({...approvedRequest, runner: 'other-runner'}), false);
+  assert.equal(await restarted.hasActiveApproval({...approvedRequest, browserFingerprint: new Uint8Array(32)}), false);
   assert.equal(await restarted.authorize(firstRequest), null, 'a challenge from before restart cannot be replayed');
   const existing = await restarted.authorize({...request(), pairingChallenge: undefined});
   assert.ok(existing);
@@ -122,6 +127,8 @@ test('creates a private Ed25519 identity, persists first approval, and recovers 
   assert.deepEqual(existing.runnerPublicKey, decision.runnerPublicKey);
   assert.equal(await verifySignedEnvelope(parseSignedEnvelope(existing.approvalEnvelope), existing.runnerPublicKey), true);
   assert.equal(f.confirmations(), 1);
+  f.setNow(1_800_000_000 + 8 * 86400);
+  assert.equal(await restarted.hasActiveApproval(approvedRequest), false, 'expired approval cannot be preloaded');
 });
 
 test('local invitation encodes only the persistent key and a tuple-bound five-minute challenge', async t => {
