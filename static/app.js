@@ -892,6 +892,8 @@ function sessionInfoRows(body) {
       if (MeshPaneActions.validForgeWatchId(row.revoke)) entry.revoke = row.revoke;
       else if (MeshPaneActions.validForgeWatchId(row.resume)) entry.resume = row.resume;
       if (row.automatic === true) entry.automatic = true;
+      // An approved forge watch that is not active yet (its baseline read is running or failed).
+      if (entry.revoke && row.notWatchingYet === true) entry.notWatchingYet = true;
       return [entry];
     } catch { return []; }
   });
@@ -3231,7 +3233,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic}) => {
+    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic, notWatchingYet}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3253,6 +3255,12 @@ class Pane {
         const note = document.createElement("span");
         note.className = "mute p-provenance-automatic";
         note.textContent = t("pane.forgeWatchAutomatic");
+        item.append(" ", note);
+      }
+      if (notWatchingYet) {
+        const note = document.createElement("span");
+        note.className = "mute p-provenance-not-watching";
+        note.textContent = t("pane.forgeWatchNotWatchingYet");
         item.append(" ", note);
       }
       if (revoke) {

@@ -128,7 +128,7 @@ watch. If a poll exceeds the event limit, its new events are not recorded and th
 logs the failure against the watch ID. Notices already queued remain eligible for delivery.
 
 The session's **Info** disclosure links each approved watch, also while its first read is pending
-or after it failed, and each stopped one, by repository and request number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after
+or after it failed (marked "not watching yet"), and each stopped one, by repository and request number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after
 a successful poll. Opening **Info** uses the local watch data.
 
 ### Approve automatically
