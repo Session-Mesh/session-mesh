@@ -16,8 +16,9 @@ test('bearer transport scopes requests to fixed account routes without cookies',
   }, () => 10_000);
   await request('/discovery', {method: 'POST', body: null});
   await request('/coordination/v1/select', {method: 'POST', body: JSON.stringify({registration_id: 'g', runner_id: 'r'})});
+  await request('/coordination/v1/pairing-context', {method: 'POST', body: JSON.stringify({registration_id: 'g', runner_id: 'r'})});
   assert.deepEqual(calls.map(call => new URL(call.url).pathname), [
-    '/discovery', '/coordination/v1/select',
+    '/discovery', '/coordination/v1/select', '/coordination/v1/pairing-context',
   ]);
   for (const actual of calls) {
     assert.equal(actual.method, 'POST');

@@ -6,6 +6,7 @@ const ROUTES = new Set([
   '/coordination/v1/select',
   '/coordination/v1/submit',
   '/coordination/v1/receive',
+  '/coordination/v1/pairing-context',
 ]);
 
 export type BearerToken = Readonly<{accessToken: string; expiresAt: number}>;
