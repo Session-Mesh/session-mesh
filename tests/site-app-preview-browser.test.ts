@@ -119,3 +119,33 @@ test('the site opens the hosted app and serves its exact callback document on de
   assert.deepEqual(staticFailures, []);
   assert.deepEqual(escapedStaticRequests, []);
 });
+
+test('the staged callback consumes its fragment before ordinary app scripts on desktop and phone', {skip}, async () => {
+  const callbackHtml = fs.readFileSync(path.join(staged, 'app', 'callback.html'), 'utf8');
+  const bootstrap = callbackHtml.indexOf('public-account-callback-bootstrap.js');
+  const paths = callbackHtml.indexOf('preview-paths.js');
+  const themes = callbackHtml.indexOf('themes.js');
+  assert.ok(bootstrap > 0 && bootstrap < paths && paths < themes);
+  const themeSource = fs.readFileSync(path.join(staged, 'static', 'themes.js'), 'utf8');
+  for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}]) {
+    const visit = await browser.newPage({viewport});
+    try {
+      await visit.route('**/static/themes.js', route => route.fulfill({
+        contentType: 'text/javascript', body: `window.MESH_THEMES_SAW_FRAGMENT = location.hash;\n${themeSource}`,
+      }));
+      await visit.goto(`${origin}${PREFIX}/app/callback.html#code=once&state=nonce&iss=issuer`,
+        {waitUntil: 'domcontentloaded'});
+      await visit.locator('#btn-sessions').waitFor({state: 'visible', timeout: 15_000});
+      assert.equal(new URL(visit.url()).hash, '');
+      assert.equal(await visit.evaluate(() => (window as Window & {MESH_THEMES_SAW_FRAGMENT?: string})
+        .MESH_THEMES_SAW_FRAGMENT), '');
+      assert.equal(await visit.evaluate(() => (window as Window & {MESH_TAKE_PUBLIC_CALLBACK?: () => string | null})
+        .MESH_TAKE_PUBLIC_CALLBACK?.()), null, 'the callback can be consumed only once');
+    } finally {
+      await visit.close();
+    }
+  }
+  assert.deepEqual(cspViolations, []);
+  assert.deepEqual(staticFailures, []);
+  assert.deepEqual(escapedStaticRequests, []);
+});
