@@ -450,16 +450,16 @@ let grant_lifecycle () =
       | Allowed { grant_id; state = `Granted; _ } when grant_id = id -> ()
       | _ -> Alcotest.fail "a granted pair is allowed");
       (match ok (displays store ~recipient:owner) with
-      | [ { url; grant_ref; stopped = false; cached = None; _ } ]
+      | [ { url; grant_ref; stopped = false; watching = false; cached = None; _ } ]
         when url = binding && grant_ref = id -> ()
-      | _ -> Alcotest.fail "a grant whose baseline is not stored yet is listed, to be stopped");
+      | _ -> Alcotest.fail "a grant whose baseline is not stored yet is listed, not watching yet");
       let watch = ok (register store ~recipient:owner ~binding ~baseline:[]) in
       Alcotest.(check bool) "find the granted watch" true
         (ok (find store ~recipient:owner ~binding) = `Watching watch);
       (match ok (displays store ~recipient:owner) with
-      | [ { url; grant_ref; auto = false; stopped = false; cached = None } ]
+      | [ { url; grant_ref; auto = false; stopped = false; watching = true; cached = None } ]
         when url = binding && grant_ref = id -> ()
-      | _ -> Alcotest.fail "display carries the grant id");
+      | _ -> Alcotest.fail "display carries the grant id, watching");
       Alcotest.(check bool) "an unknown grant is not revoked" true
         (ok (revoke_grant store ~id:(String.make 32 'f') ~now:13.) = None);
       (match ok (revoke_grant store ~id ~now:13.) with
@@ -827,6 +827,37 @@ let resumed_watch_kept () =
                w.grant_id='%s' AND w.active=1"
               resumed.grant_id)))
 
+(* A grant whose baseline read failed stays listed, to be stopped, and is
+   marked not watching yet until a register stores the watch. *)
+let failed_baseline_listed () =
+  let module Dispatch = Mesh_watch_dispatch in
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let hooks read : Dispatch.hooks =
+        {
+          blocking = (fun f -> f ());
+          authorize = (fun ~recipient:_ ~binding:_ -> true);
+          read;
+          deliver = (fun _ _ -> Dispatch.Unknown);
+          receipt = (fun _ _ -> Dispatch.Unknown);
+        }
+      in
+      let id = (grant_pair store owner binding).grant_id in
+      (match Dispatch.register (hooks (fun ~recipient:_ ~binding:_ -> Error ())) store
+               ~recipient:owner ~binding with
+      | Error Forge_failed -> ()
+      | _ -> Alcotest.fail "the baseline read fails");
+      (match ok (displays store ~recipient:owner) with
+      | [ { grant_ref; stopped = false; watching = false; _ } ] when grant_ref = id -> ()
+      | _ -> Alcotest.fail "the failed-baseline grant is listed, not watching yet");
+      ignore (ok (Dispatch.register
+                    (hooks (fun ~recipient:_ ~binding:_ ->
+                         Ok { Dispatch.events = []; display_title = None }))
+                    store ~recipient:owner ~binding));
+      (match ok (displays store ~recipient:owner) with
+      | [ { grant_ref; watching = true; _ } ] when grant_ref = id -> ()
+      | _ -> Alcotest.fail "watching once the retry stored the watch"))
+
 (* The owner resumes a stopped watch: a manual grant at once, the watch
    reactivated by the next register with a fresh baseline, so what happened
    during the pause is not delivered. *)
@@ -857,8 +888,8 @@ let stop_and_resume () =
           | `Watching _ -> false)
          && ok (subscriptions store) = []);
       (match ok (displays store ~recipient:owner) with
-      | [ { stopped = false; grant_ref; _ } ] when grant_ref = id -> ()
-      | _ -> Alcotest.fail "listed while its baseline is read, the owner can stop it");
+      | [ { stopped = false; watching = false; grant_ref; _ } ] when grant_ref = id -> ()
+      | _ -> Alcotest.fail "listed while its baseline is read, not watching yet");
       let resumed =
         ok (register store ~recipient:owner ~binding
               ~baseline:[ occurrence "seen"; occurrence "before"; occurrence "during" ])
@@ -871,7 +902,7 @@ let stop_and_resume () =
         [ "before"; "after" ]
         (List.map (fun d -> d.event.key) (ok (pending store resumed)));
       (match ok (displays store ~recipient:owner) with
-      | [ { stopped = false; auto = false; grant_ref; _ } ] when grant_ref = id -> ()
+      | [ { stopped = false; auto = false; watching = true; grant_ref; _ } ] when grant_ref = id -> ()
       | _ -> Alcotest.fail "listed as an active, manual watch");
       (* resuming is capped like any grant *)
       ignore (ok (revoke_grant store ~id ~now:6.));
@@ -1084,6 +1115,8 @@ let () =
           Alcotest.test_case "granted rows are capped" `Quick grant_caps;
           Alcotest.test_case "revoked watches make room" `Quick revoked_watches_evicted;
           Alcotest.test_case "a resumed watch is not evicted" `Quick resumed_watch_kept;
+          Alcotest.test_case "a failed baseline is listed, not watching yet" `Quick
+            failed_baseline_listed;
           Alcotest.test_case "stop and resume" `Quick stop_and_resume;
           Alcotest.test_case "an earlier activation commits nothing" `Quick stale_activation;
           Alcotest.test_case "request after a stop waits for the owner" `Quick

@@ -682,6 +682,7 @@ type display = {
   grant_ref : string;
   auto : bool;
   stopped : bool;
+  watching : bool;
   cached : display_title option;
 }
 
@@ -692,7 +693,7 @@ type display = {
    for the owner, not a row here). *)
 let display_query db ~recipient =
   query db
-    "SELECT g.binding,g.id,g.auto,g.state,t.grant_key,t.title FROM grants g \
+    "SELECT g.binding,g.id,g.auto,g.state,w.active,t.grant_key,t.title FROM grants g \
      LEFT JOIN watches w ON w.grant_id=g.id \
      LEFT JOIN watch_titles t ON t.watch=w.id \
      WHERE g.recipient_key=? AND (g.state='granted' \
@@ -700,15 +701,18 @@ let display_query db ~recipient =
     [ text (recipient_key recipient) ]
   |> List.map (function
     | [| Db.Data.TEXT url; Db.Data.TEXT grant_ref; Db.Data.INT auto; Db.Data.TEXT state;
-         title_grant; title |] ->
+         active; title_grant; title |] ->
         let stopped = state = "revoked" in
+        (* a granted row whose watch is missing or inactive: its baseline read
+           is running, or failed and waits for the agent's next register *)
+        let watching = (not stopped) && active = Db.Data.INT 1L in
         let cached =
           match (title_grant, title) with
           | Db.Data.NULL, Db.Data.NULL -> None
           | Db.Data.TEXT grant, Db.Data.TEXT title -> Some { grant; title }
           | _ -> raise (Failure Storage)
         in
-        { url; grant_ref; auto = auto = 1L && not stopped; stopped; cached }
+        { url; grant_ref; auto = auto = 1L && not stopped; stopped; watching; cached }
     | _ -> raise (Failure Storage))
 
 let displays t ~recipient =

@@ -8,6 +8,7 @@ type row = {
   revoke : string option;
   resume : string option;
   automatic : bool;
+  not_watching_yet : bool;
 }
 type 'session prepared = ('session -> row list) list
 type 'session provider = 'session -> ('session -> row list)
@@ -63,7 +64,8 @@ let validate row =
     let revoke = grant_id row.revoke in
     (* a row is either active (stop) or stopped (resume), never both *)
     let resume = if revoke = None then grant_id row.resume else None in
-    Some { row with tooltip; revoke; resume }
+    let not_watching_yet = row.not_watching_yet && revoke <> None in
+    Some { row with tooltip; revoke; resume; not_watching_yet }
   else None
 
 let guarded run input =

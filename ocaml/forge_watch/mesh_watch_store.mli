@@ -161,6 +161,9 @@ type display = {
   grant_ref : string;  (** the grant id, what the owner stops or resumes *)
   auto : bool;  (** an active watch whose grant was automatic *)
   stopped : bool;  (** stopped by the owner, can be resumed *)
+  watching : bool;
+      (** granted and its watch active; [false] for a granted row whose baseline
+          read is running or failed (not watching yet), and for a stopped row *)
   cached : display_title option;
 }
 

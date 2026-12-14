@@ -1084,15 +1084,16 @@ let owner_info ~sw ~env ~master address =
        "GET /api/session-info?session=agent&created=1 HTTP/1.1\r\n\
         Host: localhost\r\nCookie: mesh_auth=%s\r\nConnection: close\r\n\r\n" (cookie master))
 
-(* A Session Info row of a forge watch: label, link, title, grant id and
-   whether it was granted automatically. *)
-let info_row ?tooltip ?(automatic = false) ?revoke ?resume label url =
+(* A Session Info row of a forge watch: label, link, title, grant id,
+   whether it was granted automatically and whether it is not watching yet. *)
+let info_row ?tooltip ?(automatic = false) ?(not_yet = false) ?revoke ?resume label url =
   `Assoc
     ([ ("label", `String label); ("url", `String url) ]
     @ Option.to_list (Option.map (fun s -> ("tooltip", `String s)) tooltip)
     @ Option.to_list (Option.map (fun id -> ("revoke", `String id)) revoke)
     @ Option.to_list (Option.map (fun id -> ("resume", `String id)) resume)
-    @ if automatic then [ ("automatic", `Bool true) ] else [])
+    @ (if automatic then [ ("automatic", `Bool true) ] else [])
+    @ if not_yet then [ ("notWatchingYet", `Bool true) ] else [])
 
 (* A self-contained installation with no subscribed agent hooks. *)
 let install_hooks dir =
@@ -1236,10 +1237,11 @@ let production_session_info binary () =
     in
     let row = info_row ~automatic:true ~revoke:automatic "group/sub/repo #3" binding in
     let extra = info_row ~revoke:manual "team/project #42" second in
+    let not_yet = info_row ~not_yet:true ~revoke:manual "team/project #42" second in
     Alcotest.(check bool)
       "an automatic grant shows its revoke control and mark; a grant without a baseline yet \
-       can be stopped too"
-      true (rows () = `Assoc [("rows", `List [row; extra])]);
+       can be stopped too, marked not watching yet"
+      true (rows () = `Assoc [("rows", `List [row; not_yet])]);
     List.iter (fun notice ->
       set_notice (Some notice);
       Alcotest.(check bool) "same name/stamp/agent loses the forge read permission"
@@ -1247,7 +1249,7 @@ let production_session_info binary () =
       ["opencode-unreadable"; "opencode-unsupported"];
     set_notice None;
     Alcotest.(check bool) "the same watch returns when the agent is ready"
-      true (rows () = `Assoc [("rows", `List [row; extra])]);
+      true (rows () = `Assoc [("rows", `List [row; not_yet])]);
     with_store (fun store -> ignore (ok (Store.register store ~recipient:owner ~binding:second ~baseline:[])));
     Alcotest.(check bool) "two granted watches on different forges appear together" true
       (rows () = `Assoc [("rows", `List [row; extra])]);
@@ -1267,8 +1269,9 @@ let production_session_info binary () =
     Alcotest.(check int) "the automatic grant is stopped too" 200
       (fst (post (revoke_path automatic) "{}"));
     let stopped_row = info_row ~resume:automatic "group/sub/repo #3" binding in
-    (* without a credential the approved request has no baseline: listed all the same *)
-    let approved_row = info_row ~revoke:waiting "team/project #43" pending in
+    (* without a credential the approved request's baseline read fails: listed all the
+       same, with its stop control, not watching yet *)
+    let approved_row = info_row ~not_yet:true ~revoke:waiting "team/project #43" pending in
     Alcotest.(check bool) "a stopped row loses its automatic mark" true
       (rows () = `Assoc [("rows", `List [stopped_row; stopped_extra; approved_row])]);
     Alcotest.(check int) "a cross-origin resume is refused" 403
