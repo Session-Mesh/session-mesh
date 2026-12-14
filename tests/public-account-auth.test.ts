@@ -175,6 +175,16 @@ describe('callback and token exchange', () => {
     assert.equal(f.values.size, 0);
   });
 
+  test('rejects response keys in the registered callback URI before starting sign-in', async () => {
+    for (const key of ['code', 'state', 'iss', 'error', 'error_description', 'error_uri', 'response_type']) {
+      const f = fixture();
+      const invalid = {...config, redirectUri: `${config.redirectUri}?${key}=registered`};
+      await assert.rejects(beginPublicAccountSignIn(invalid, f.browser), /ambiguous_redirect_uri/);
+      assert.equal(f.assigned, '');
+      assert.equal(f.values.size, 0);
+    }
+  });
+
   test('token endpoint response must be successful, Bearer and no-store', async t => {
     for (const [label, status, body, cacheControl] of [
       ['HTTP failure', 401, {}, 'no-store'], ['cacheable', 200, { access_token: 'x', token_type: 'Bearer', expires_in: 2 }, 'private'],

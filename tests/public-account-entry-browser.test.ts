@@ -158,7 +158,8 @@ test('successful public Account callback initializes its page UI on desktop and 
         <button id="account-public-sign-in" hidden>Sign in</button><button id="account-public-sign-out" hidden>Sign out</button>
         <p id="account-public-auth-status" hidden></p></section><script>
         window.addEventListener('mesh-public-auth-status', e => document.querySelector('#account-public-auth-status').textContent = e.detail.key);
-        window.addEventListener('mesh-login-ready', () => window.loginReady = true);
+        window.addEventListener('mesh-login-ready', e => { window.loginReady = true; window.readDiscovery = e.detail.readDiscovery; });
+        window.addEventListener('mesh-login-ended', () => window.loginEnded = true);
         </script>`}));
       await page.route('https://identity.example.test/app-auth/token', async route => {
         const request = route.request();
@@ -166,6 +167,14 @@ test('successful public Account callback initializes its page UI on desktop and 
         assert.equal(request.postDataJSON().code_verifier, verifier);
         await route.fulfill({status: 200, contentType: 'application/json', headers: {'cache-control': 'no-store'},
           body: JSON.stringify({access_token: 'memory-token', token_type: 'Bearer', expires_in: 300})});
+      });
+      let discoveryCalls = 0;
+      await page.route('https://identity.example.test/discovery', async route => {
+        const headers = {'access-control-allow-origin': 'https://app.example.test',
+          'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization'};
+        if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+        discoveryCalls++;
+        await route.fulfill({status: discoveryCalls === 1 ? 503 : 401, headers});
       });
       await page.goto(`https://app.example.test/callback?code=one&state=${state}&iss=${encodeURIComponent('https://identity.example.test')}`);
       await page.addScriptTag({content: bundle, type: 'module'});
@@ -178,6 +187,17 @@ test('successful public Account callback initializes its page UI on desktop and 
       assert.equal(await page.locator('.account-remote-placeholder').isHidden(), true);
       assert.equal(await page.locator('body').evaluate(element => element.classList.contains('public-account-auth-enabled')), true);
       assert.equal(await page.evaluate(() => sessionStorage.getItem('mesh.public-account-auth.pending.v1')), null);
+      const readDiscovery = () => page.evaluate(async () => {
+        const current = window as typeof window & {readDiscovery: (signal: AbortSignal) => Promise<Response>};
+        return (await current.readDiscovery(new AbortController().signal)).status;
+      });
+      assert.equal(await readDiscovery(), 503, 'transient discovery failure keeps sign-in retryable');
+      assert.equal(await page.locator('#account-public-sign-in').isHidden(), true);
+      assert.equal(await readDiscovery(), 401, 'unauthorized discovery expires the public login');
+      await page.waitForFunction(() => (window as typeof window & {loginEnded?: boolean}).loginEnded === true);
+      assert.equal(await page.locator('#account-public-auth-status').textContent(), 'account.authExpired');
+      assert.equal(await page.locator('#account-public-sign-in').isVisible(), true);
+      assert.equal(await page.locator('#account-public-sign-out').isHidden(), true);
       await page.close();
     }
   } finally { await browser.close(); }

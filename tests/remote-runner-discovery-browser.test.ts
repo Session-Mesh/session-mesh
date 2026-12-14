@@ -11,7 +11,7 @@ import {startMesh} from './mesh-server-lib.ts';
 const chrome = process.env.MESH_CHROMIUM ?? '';
 const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
-test('same-runner replacement follow failure settles pending state on desktop and phone', {skip}, async () => {
+test('same-runner old connection failure preserves replacement and replacement failure settles on desktop and phone', {skip}, async () => {
   const bundle = await build({stdin: {contents: `
     export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
   `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
@@ -36,23 +36,40 @@ test('same-runner replacement follow failure settles pending state on desktop an
           }
           throw new Error('registration button did not load');
         };
-        panel.signedIn(async () => 'accepted');
+        const attempts: AbortSignal[] = [];
+        panel.signedIn(async (_runner: unknown, signal: AbortSignal) => { attempts.push(signal); return 'accepted'; });
         const select = await button();
         select.click();
         for (let i = 0; i < 50 && !host.textContent?.includes('account.runnerRequestSent'); i++)
           await new Promise(resolve => setTimeout(resolve, 10));
-        panel.followState(runner, 'connected');
+        panel.followState(runner, 'connected', attempts[0]);
         select.click();
         for (let i = 0; i < 50 && !host.textContent?.includes('account.runnerRequestSent'); i++)
           await new Promise(resolve => setTimeout(resolve, 10));
-        panel.followState(runner, 'failed');
-        const state = {status: host.querySelector('[role="status"]')?.textContent,
+        panel.followState(runner, 'failed', attempts[0]);
+        const pending = {status: host.querySelector('[role="status"]')?.textContent,
           cancelHidden: host.querySelector<HTMLButtonElement>('button[data-runner-cancel-follow]')!.hidden,
           retryable: !select.disabled};
+        panel.followState(runner, 'connected', attempts[1]);
+        const connected = host.querySelector('[role="status"]')?.textContent;
+        select.click();
+        for (let i = 0; i < 50 && !host.textContent?.includes('account.runnerRequestSent'); i++)
+          await new Promise(resolve => setTimeout(resolve, 10));
+        panel.followState(runner, 'failed', attempts[2]);
+        const failed = {status: host.querySelector('[role="status"]')?.textContent,
+          cancelHidden: host.querySelector<HTMLButtonElement>('button[data-runner-cancel-follow]')!.hidden,
+          retryable: !select.disabled};
+        panel.followState(runner, 'connected', attempts[2]);
+        const stale = host.querySelector('[role="status"]')?.textContent;
         panel.signedOut();
-        return state;
+        return {pending, connected, failed, stale};
       });
-      assert.deepEqual(result, {status: 'account.runnerFollowFailed', cancelHidden: true, retryable: true});
+      assert.deepEqual(result, {
+        pending: {status: 'account.runnerRequestSent', cancelHidden: false, retryable: false},
+        connected: 'account.runnerConnected',
+        failed: {status: 'account.runnerFollowFailed', cancelHidden: true, retryable: true},
+        stale: 'account.runnerFollowFailed',
+      });
       await page.close();
     }
   } finally { await browser.close(); }
