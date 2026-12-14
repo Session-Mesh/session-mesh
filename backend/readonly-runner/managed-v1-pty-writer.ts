@@ -43,6 +43,8 @@ async function write(socket: Socket, data: Buffer): Promise<void> {
 }
 
 type Pending = {resolve: (reply: Record<string, unknown>) => void; reject: (error: Error) => void};
+export type NativeResizeResult = Readonly<{accepted: boolean; rows: number; cols: number;
+  owner: 'you' | 'other' | 'none'}>;
 
 /** One native acknowledged-input actor for one selected incarnation and one DTLS channel. */
 export class ManagedV1PtyWriter {
@@ -53,6 +55,8 @@ export class ManagedV1PtyWriter {
   private pending: Pending | null = null;
   private nextResizeSequence = 1;
   private nextInputSequence = 1;
+  private lastSize: Omit<NativeResizeResult, 'accepted'> | null = null;
+  private sizeRevision = 0;
   private busy = false;
   private closed = false;
 
@@ -139,9 +143,15 @@ export class ManagedV1PtyWriter {
         if (next.kind === 'X') throw new Error('interactive_host_closed');
         if (next.kind === 'S') {
           const value = object(next.payload);
-          if (!Number.isInteger(value.rows) || !Number.isInteger(value.cols) ||
-              !['you', 'other', 'none'].includes(String(value.owner)))
+          if (Object.keys(value).length !== 3 || !Object.hasOwn(value, 'rows') ||
+              !Object.hasOwn(value, 'cols') || !Object.hasOwn(value, 'owner') ||
+              !Number.isSafeInteger(value.rows) || (value.rows as number) < 2 || (value.rows as number) > 1000 ||
+              !Number.isSafeInteger(value.cols) || (value.cols as number) < 2 || (value.cols as number) > 1000 ||
+              (value.owner !== 'you' && value.owner !== 'other' && value.owner !== 'none'))
             throw new Error('interactive_host_reply_invalid');
+          this.lastSize = {rows: value.rows as number, cols: value.cols as number,
+            owner: value.owner};
+          this.sizeRevision++;
           continue;
         }
         if (next.kind !== 'C' || !this.pending) throw new Error('interactive_host_reply_invalid');
@@ -200,7 +210,7 @@ export class ManagedV1PtyWriter {
     }
   }
 
-  async resize(rows: number, cols: number): Promise<boolean> {
+  async resize(rows: number, cols: number): Promise<NativeResizeResult> {
     if (this.busy || this.nextResizeSequence > MAX_INTERACTIVE_SEQUENCE ||
         !Number.isInteger(rows) || rows < 2 || rows > 1000 ||
         !Number.isInteger(cols) || cols < 2 || cols > 1000)
@@ -208,14 +218,20 @@ export class ManagedV1PtyWriter {
     this.busy = true;
     try {
       const seq = this.nextResizeSequence;
+      const before = this.sizeRevision;
       const reply = await this.command('R', Buffer.from(JSON.stringify({rows, cols,
         size: 'claim', resize_ack_v1: seq})));
       if (reply.resize_ack_v1 !== true || reply.seq !== seq ||
           reply.created !== this.created || reply.slot !== this.actor.slot ||
           reply.generation !== this.actor.generation || typeof reply.accepted !== 'boolean')
         { this.close(); throw new Error('interactive_host_reply_invalid'); }
+      const size = this.lastSize;
+      if (!size || (reply.accepted && (this.sizeRevision <= before || size.rows !== rows ||
+          size.cols !== cols || size.owner !== 'you'))) {
+        this.close(); throw new Error('interactive_host_reply_invalid');
+      }
       this.nextResizeSequence++;
-      return reply.accepted;
+      return {accepted: reply.accepted, rows: size.rows, cols: size.cols, owner: size.owner};
     } finally { this.busy = false; }
   }
 

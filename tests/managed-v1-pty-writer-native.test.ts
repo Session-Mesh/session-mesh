@@ -68,7 +68,8 @@ test('real PTY host ACKs exact-incarnation input and confirms size claim', async
       return rows.find(row => row.name === 'one') ?? null;
     });
     writer = await ManagedV1PtyWriter.open(socketPath, selected);
-    assert.equal(await writer.resize(24, 80), true);
+    assert.deepEqual(await writer.resize(24, 80),
+      {accepted: true, rows: 24, cols: 80, owner: 'you'});
     assert.equal(await writer.input(1, Buffer.from('native-ok\n')), true);
     const receipt = await until(async () => {
       const value = await readFile(receiptPath, 'utf8').catch(() => null);

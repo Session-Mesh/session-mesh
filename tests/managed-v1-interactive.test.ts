@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {startManagedV1Interactive} from '../backend/readonly-runner/managed-v1-interactive.ts';
+import type {NativeResizeResult} from '../backend/readonly-runner/managed-v1-pty-writer.ts';
 
 const selected = {name: 'one', created: 12};
 const fingerprint = Uint8Array.from({length: 32}, () => 7);
@@ -23,8 +24,9 @@ function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boo
   let writerOpen = true;
   const writer = {isOpen() { return writerOpen; }, async input(seq: number, bytes: Buffer) {
     events.push(`input:${seq}:${bytes.toString('hex')}`); return true;
-  }, async resize(rows: number, cols: number) {
-    events.push(`resize:${rows}:${cols}`); return true;
+  }, async resize(rows: number, cols: number): Promise<NativeResizeResult> {
+    events.push(`resize:${rows}:${cols}`);
+    return {accepted: true, rows, cols, owner: 'you'};
   }, close() { writerOpen = false; events.push('writer_closed'); }};
   const aborter = new AbortController();
   const control = startManagedV1Interactive({channel, selected, browserFingerprint: fingerprint,
@@ -63,6 +65,23 @@ test('one separate consent gates writer, native input ACK and resize ACK', async
   assert.deepEqual(f.events, ['input:1:61', 'resize:24:80']);
   f.control.close();
   assert.deepEqual(f.events, ['input:1:61', 'resize:24:80', 'writer_closed']);
+});
+
+test('a refused size claim reports actual native geometry without closing the channel', async () => {
+  const f = fixture();
+  f.writer.resize = async () => ({accepted: false, rows: 30, cols: 90, owner: 'other'});
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  f.receive(JSON.stringify({v: 3, t: 'resize', seq: 1, rows: 24, cols: 80}));
+  await until(() => f.sent.length === 2);
+  assert.deepEqual(f.sent[1], {v: 3, t: 'resize_ack', seq: 1,
+    rows: 24, cols: 80, accepted: false, actual_rows: 30, actual_cols: 90, owner: 'other'});
+  assert.equal(f.channel.readyState, 'open');
+  f.receive(JSON.stringify({v: 3, t: 'resize', seq: 2, rows: 25, cols: 81}));
+  await until(() => f.sent.length === 3);
+  assert.deepEqual(f.sent[2], {v: 3, t: 'resize_ack', seq: 2,
+    rows: 25, cols: 81, accepted: false, actual_rows: 30, actual_cols: 90, owner: 'other'});
+  f.control.close();
 });
 
 test('native writer EOF revokes interactive snapshot capability without closing the channel', async () => {
