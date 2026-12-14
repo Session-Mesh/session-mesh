@@ -24,13 +24,13 @@ test('one verified channel owns PTY output and interactive replies without dupli
   channel.emit(JSON.stringify({v: 2, t: 'inventory', sessions: [session]}));
   await Promise.resolve();
   channel.emit(new Uint8Array([65]).buffer);
-  await source.ready;
   const control = createRunnerInteractiveControl(asRtc(channel), session, new AbortController().signal);
   source.attachControl(control);
   const granted = control.request();
   channel.emit(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
   assert.equal(await granted, true);
   channel.emit('{"v":2,"t":"history_end"}');
+  await source.ready;
   source.openTerminal({name: session.name, created: session.created, mode: 'output-only',
     inputAck: null, rows: 24, cols: 80}, {opened() { output.push('opened'); },
     frame(data) { output.push(typeof data === 'string' ? data : new TextDecoder().decode(data)); },
@@ -54,6 +54,7 @@ test('v3 control reply before explicit attachment fails closed', async () => {
   channel.emit(JSON.stringify({v: 2, t: 'inventory', sessions: [session]}));
   await Promise.resolve();
   channel.emit(new Uint8Array([65]).buffer);
+  channel.emit('{"v":2,"t":"history_end"}');
   await source.ready;
   channel.emit(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
   assert.equal(channel.readyState, 'closed');
