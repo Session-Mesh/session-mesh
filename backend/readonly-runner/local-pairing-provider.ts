@@ -6,8 +6,9 @@ import {constants, lstatSync, renameSync, unlinkSync} from 'node:fs';
 import {chmod, link, lstat, mkdir, open, unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {performance} from 'node:perf_hooks';
-import {approvalActive, encodeApprovalInput, encodeAttestationInput, encodeSignedEnvelope, equalBytes, validPairingLabel,
-  parseSignedEnvelope, sha256Bytes, verifySignedEnvelope, type ApprovalInput, type AttestationInput} from
+import {approvalActive, encodeApprovalInput, encodeAttestationInput, encodeSignedEnvelope, encodeBase64url32,
+  equalBytes, validPairingLabel, parseSignedEnvelope, sha256Bytes, verifySignedEnvelope, type ApprovalInput,
+  type AttestationInput} from
   '../../static/local-pairing-v1.ts';
 
 const MAX_APPROVAL_SECONDS = 7 * 86400;
@@ -16,6 +17,8 @@ const MAX_STATE_BYTES = 256_000;
 const MAX_APPROVALS = 32;
 // Keep every consumed challenge permanently; stop pairing when this bounded journal fills.
 const MAX_CONSUMED_CHALLENGES = 1800;
+const MAX_PENDING_INVITATIONS = 32;
+const INVITATION_LIFETIME_MS = 5 * 60_000;
 const fail = (): never => { throw new Error('pairing_local_approval_invalid'); };
 
 type StoredApproval = Readonly<{
@@ -47,6 +50,8 @@ export type LocalPairingDecision = Readonly<{
   operatorConfirmed?: true; localChallenge?: Uint8Array; challengeCreatedMonotonicMs?: number;
 }>;
 export type LocalPairingProvider = Readonly<{
+  /** Locally disclose a short-lived first-pair invitation. Never send this payload to coordination. */
+  createInvitation: (registration: string, runner: string) => Promise<string>;
   authorize: (request: LocalPairingAuthorizationRequest) => Promise<LocalPairingDecision | null>;
 }>;
 export type LocalPairingProviderOptions = Readonly<{
@@ -341,6 +346,8 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
   const initialPrivateKey = createPrivateKey({key: Buffer.from(identityPkcs8, 'base64'), format: 'der', type: 'pkcs8'});
   const publicKey = createPublicKey(initialPrivateKey).export({format: 'der', type: 'spki'}).subarray(-32);
   let serialized: Promise<void> = Promise.resolve();
+  const pendingInvitations = new Map<string, Readonly<{registration: string; runner: string;
+    createdMonotonicMs: number; expiresMonotonicMs: number}>>();
   const exclusive = async <T>(action: () => Promise<T>): Promise<T> => {
     let release!: () => void;
     const prior = serialized;
@@ -362,7 +369,29 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
         statePath, identityPkcs8, options, nowSeconds, scope, attestationRequest)});
   };
 
-  return Object.freeze({authorize: async incoming => {
+  return Object.freeze({createInvitation: async (registration, runner) => exclusive(async () => {
+    if (!validateLabel(registration) || !validateLabel(runner)) return fail();
+    state = await readState(statePath);
+    if (!state || state.privateKeyPkcs8 !== identityPkcs8 ||
+        state.consumedChallenges.length >= MAX_CONSUMED_CHALLENGES) return fail();
+    const privateKey = createPrivateKey({key: Buffer.from(state.privateKeyPkcs8, 'base64'), format: 'der', type: 'pkcs8'});
+    const currentPublicKey = createPublicKey(privateKey).export({format: 'der', type: 'spki'}).subarray(-32);
+    if (!equalBytes(currentPublicKey, publicKey)) return fail();
+    const createdMonotonicMs = monotonicNowMs();
+    const expiresMonotonicMs = createdMonotonicMs + INVITATION_LIFETIME_MS;
+    if (!Number.isFinite(createdMonotonicMs) || createdMonotonicMs < 0 ||
+        !Number.isFinite(expiresMonotonicMs) || expiresMonotonicMs <= createdMonotonicMs) return fail();
+    for (const [challenge, invitation] of pendingInvitations)
+      if (createdMonotonicMs >= invitation.expiresMonotonicMs) pendingInvitations.delete(challenge);
+    if (pendingInvitations.size >= MAX_PENDING_INVITATIONS) return fail();
+    let challenge: Buffer, key: string;
+    do { challenge = randomBytes(32); key = challenge.toString('hex'); }
+    while (pendingInvitations.has(key) || state.consumedChallenges.includes(key));
+    pendingInvitations.set(key, Object.freeze({registration, runner, createdMonotonicMs,
+      expiresMonotonicMs}));
+    return JSON.stringify({version: 1, runner_public_key: encodeBase64url32(publicKey),
+      pairing_challenge: encodeBase64url32(challenge)});
+  }), authorize: async incoming => {
     // Copy caller-owned views before queuing or awaiting any I/O or consent callback.
     const request = snapshotAuthorizationRequest(incoming);
     return exclusive(async (): Promise<LocalPairingDecision | null> => {
@@ -375,6 +404,18 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
           !(request.browserFingerprint instanceof Uint8Array) || request.browserFingerprint.length !== 32) return fail();
       const challengeBytes = request.pairingChallenge;
       if (challengeBytes !== undefined && (!(challengeBytes instanceof Uint8Array) || challengeBytes.length !== 32)) return null;
+      let invitation: Readonly<{registration: string; runner: string; createdMonotonicMs: number;
+        expiresMonotonicMs: number}> | undefined;
+      if (challengeBytes) {
+        const key = hex(challengeBytes);
+        invitation = pendingInvitations.get(key);
+        // Consume an issued challenge on its first authorization attempt, including denial.
+        pendingInvitations.delete(key);
+        const receivedMonotonicMs = monotonicNowMs();
+        if (!invitation || invitation.registration !== request.registration || invitation.runner !== request.runner ||
+            !Number.isFinite(receivedMonotonicMs) || receivedMonotonicMs < invitation.createdMonotonicMs ||
+            receivedMonotonicMs >= invitation.expiresMonotonicMs) return null;
+      }
       const fingerprint = hex(request.browserFingerprint);
       const index = state.approvals.findIndex(row => row.registration === request.registration && row.runner === request.runner);
       const existing = index >= 0 ? state.approvals[index] : undefined;
@@ -421,7 +462,9 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
         runner: request.runner, browserFingerprint: Uint8Array.from(request.browserFingerprint),
         pairingChallenge: Uint8Array.from(challengeBytes!), expiresAtSeconds: expiry}));
       const ended = monotonicNowMs();
-      if (consent !== true || !Number.isFinite(ended) || ended < started || ended - started >= MAX_CHALLENGE_AGE_MS ||
+      if (consent !== true || !invitation || !Number.isFinite(ended) || ended < started ||
+          ended < invitation.createdMonotonicMs || ended >= invitation.expiresMonotonicMs ||
+          ended - invitation.createdMonotonicMs >= MAX_CHALLENGE_AGE_MS ||
           nowSeconds() >= expiry) return null;
       const lock = await acquireStateLock(statePath);
       if (!lock) return null;
@@ -440,9 +483,15 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
         const confirmedNow = nowSeconds();
         const confirmedExpiry = Math.min(expiry, confirmedNow + MAX_APPROVAL_SECONDS,
           Math.floor(confirmedCertificateExpiry / 1000));
+        const invitationLive = () => {
+          const current = monotonicNowMs();
+          return Number.isFinite(current) && current >= invitation.createdMonotonicMs &&
+            current < invitation.expiresMonotonicMs &&
+            current - invitation.createdMonotonicMs < MAX_CHALLENGE_AGE_MS;
+        };
         if (!Number.isSafeInteger(confirmedNow) || !Number.isFinite(confirmedCertificateExpiry) ||
             confirmedCertificateExpiry <= confirmedNow * 1000 || confirmedExpiry <= confirmedNow ||
-            !attemptFresh()) return null;
+            !attemptFresh() || !invitationLive()) return null;
         const approval: ApprovalInput = {runnerPublicKey: Uint8Array.from(publicKey), account,
           registration: request.registration, runner: request.runner,
           browserFingerprint: Uint8Array.from(request.browserFingerprint), pairingChallenge: Uint8Array.from(challengeBytes!),
@@ -460,14 +509,14 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
         const next: StoredState = {schema: 1, privateKeyPkcs8: refreshed.privateKeyPkcs8,
           approvals, consumedChallenges: [...refreshed.consumedChallenges, challenge]};
         const written = await writeState(statePath, next, lock,
-          () => nowSeconds() < confirmedExpiry && attemptFresh() &&
+          () => nowSeconds() < confirmedExpiry && attemptFresh() && invitationLive() &&
             certificateExpiry(options, request) >= confirmedExpiry * 1000,
           () => { published = true; });
         if (!written) return null;
         state = next;
         return decisionFor('new', request.registration, request.runner, request.browserFingerprint,
           confirmedCertificateExpiry, approvalEnvelope, {operatorConfirmed: true,
-            localChallenge: Uint8Array.from(challengeBytes!), challengeCreatedMonotonicMs: started});
+            localChallenge: Uint8Array.from(challengeBytes!), challengeCreatedMonotonicMs: invitation.createdMonotonicMs});
       } catch (error) {
         if (published) throw new Error('pairing_local_published_uncertain', {cause: error});
         throw error;

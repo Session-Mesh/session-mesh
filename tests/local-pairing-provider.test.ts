@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {createLocalPairingProvider, type LocalPairingDecision} from '../backend/readonly-runner/local-pairing-provider.ts';
-import {encodeApprovalInput, parseApprovalInput, parseSignedEnvelope, sha256Bytes, verifySignedEnvelope} from
+import {decodeBase64url32, encodeApprovalInput, parseApprovalInput, parseSignedEnvelope, sha256Bytes,
+  verifySignedEnvelope} from
   '../static/local-pairing-v1.ts';
 
 const fingerprint = Uint8Array.from({length: 32}, (_, i) => i + 1);
@@ -20,6 +21,8 @@ function fixture() {
   let now = 1_800_000_000;
   let nowSource = () => now;
   let mono = 10_000;
+  let monotonicSequence: number[] | undefined;
+  let monotonicIndex = 0;
   let certExpiryOffset = 30 * 86400;
   let approved = true;
   let confirmations = 0;
@@ -27,7 +30,8 @@ function fixture() {
   let expectedRegistration = 'registration-1';
   let onConfirm: (() => void) | undefined;
   let consentBarrier: {entered: () => void; wait: Promise<void>} | undefined;
-  const options = {statePath, account: 'local-account', nowSeconds: () => nowSource(), monotonicNowMs: () => mono,
+  const options = {statePath, account: 'local-account', nowSeconds: () => nowSource(), monotonicNowMs: () =>
+      monotonicSequence ? monotonicSequence[Math.min(monotonicIndex++, monotonicSequence.length - 1)]! : mono,
     browserCertificateExpiresMs: () => (now + certExpiryOffset) * 1000,
     confirm: async (request: {account: string; registration: string; runner: string;
       browserFingerprint: Uint8Array; pairingChallenge: Uint8Array; expiresAtSeconds: number}) => {
@@ -44,9 +48,9 @@ function fixture() {
   return {root, statePath, options, setNow: (value: number) => { now = value; nowSource = () => now; },
     setNowSequence: (values: number[]) => { let index = 0;
       nowSource = () => values[Math.min(index++, values.length - 1)]!; },
-    setMono: (value: number) => { mono = value; }, deny: () => { approved = false; },
-    setMonoSequence: (values: number[]) => { let index = 0;
-      options.monotonicNowMs = () => values[Math.min(index++, values.length - 1)]!; },
+    setMono: (value: number) => { mono = value; monotonicSequence = undefined; },
+    setMonotonicSequence: (values: number[]) => { monotonicSequence = [...values]; monotonicIndex = 0; },
+    deny: () => { approved = false; },
     allow: () => { approved = true; },
     setCertificateExpiryOffset: (seconds: number) => { certExpiryOffset = seconds; },
     expectConsent: (registration: string, value: Uint8Array) => {
@@ -68,6 +72,23 @@ const request = (pairingChallenge: Uint8Array | undefined = challenge, registrat
   ...(pairingChallenge === undefined ? {} : {pairingChallenge: Uint8Array.from(pairingChallenge)}),
 });
 
+async function invitationRequest(f: ReturnType<typeof fixture>, provider: Awaited<ReturnType<typeof createLocalPairingProvider>>,
+  value = request()) {
+  if (!value.pairingChallenge) return value;
+  const raw = JSON.parse(await provider.createInvitation(value.registration, value.runner)) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(raw).sort(), ['pairing_challenge', 'runner_public_key', 'version']);
+  assert.equal(raw.version, 1);
+  assert.equal(typeof raw.runner_public_key, 'string');
+  const pairingChallenge = decodeBase64url32(String(raw.pairing_challenge));
+  f.expectConsent(value.registration, pairingChallenge);
+  return {...value, pairingChallenge};
+}
+
+async function authorizeNew(f: ReturnType<typeof fixture>, provider: Awaited<ReturnType<typeof createLocalPairingProvider>>,
+  value = request()) {
+  return provider.authorize(await invitationRequest(f, provider, value));
+}
+
 const attestationRequest = (decision: LocalPairingDecision) => ({
   account: decision.account, registration: decision.registration, runner: decision.runner,
   browserFingerprint: Uint8Array.from(decision.browserFingerprint), approvalEnvelope: decision.approvalEnvelope,
@@ -79,11 +100,12 @@ const attestationRequest = (decision: LocalPairingDecision) => ({
 test('creates a private Ed25519 identity, persists first approval, and recovers it after restart', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
-  const decision = await provider.authorize(request());
+  const firstRequest = await invitationRequest(f, provider);
+  const decision = await provider.authorize(firstRequest);
   assert.ok(decision);
   assert.equal(decision.mode, 'new');
   assert.equal(decision.operatorConfirmed, true);
-  assert.deepEqual(decision.localChallenge, challenge);
+  assert.deepEqual(decision.localChallenge, firstRequest.pairingChallenge);
   assert.ok(decision.approvalEnvelope);
   const envelope = parseSignedEnvelope(decision.approvalEnvelope);
   assert.equal(envelope.kind, 'pairing_approval_v1');
@@ -93,13 +115,49 @@ test('creates a private Ed25519 identity, persists first approval, and recovers 
   assert.equal(directoryInfo.mode & 0o777, 0o700);
   assert.equal(stateInfo.mode & 0o777, 0o600);
   const restarted = await createLocalPairingProvider(f.options);
-  assert.equal(await restarted.authorize(request()), null, 'a persisted one-use challenge cannot be replayed');
+  assert.equal(await restarted.authorize(firstRequest), null, 'a challenge from before restart cannot be replayed');
   const existing = await restarted.authorize({...request(), pairingChallenge: undefined});
   assert.ok(existing);
   assert.equal(existing.mode, 'existing');
   assert.deepEqual(existing.runnerPublicKey, decision.runnerPublicKey);
   assert.equal(await verifySignedEnvelope(parseSignedEnvelope(existing.approvalEnvelope), existing.runnerPublicKey), true);
   assert.equal(f.confirmations(), 1);
+});
+
+test('local invitation encodes only the persistent key and a tuple-bound five-minute challenge', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  const payload = JSON.parse(await provider.createInvitation('registration-1', 'runner-1')) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(payload).sort(), ['pairing_challenge', 'runner_public_key', 'version']);
+  assert.equal(payload.version, 1);
+  assert.deepEqual(decodeBase64url32(String(payload.pairing_challenge)).length, 32);
+  const challengeBytes = decodeBase64url32(String(payload.pairing_challenge));
+  assert.equal(Buffer.from(challengeBytes).toString('base64url'), payload.pairing_challenge);
+  const wrongTuple = {...request(challengeBytes, 'other-registration'), runner: 'runner-1'};
+  assert.equal(await provider.authorize(wrongTuple), null);
+  assert.equal(await provider.authorize(request(challengeBytes)), null, 'tuple mismatch consumes this invitation');
+  assert.equal(f.confirmations(), 0);
+
+  const expiredPayload = JSON.parse(await provider.createInvitation('registration-1', 'runner-1')) as Record<string, unknown>;
+  const expiredChallenge = decodeBase64url32(String(expiredPayload.pairing_challenge));
+  f.setMono(10_000 + 5 * 60_000);
+  assert.equal(await provider.authorize(request(expiredChallenge)), null, 'challenge expires on monotonic time');
+  assert.equal(f.confirmations(), 0);
+
+  const validPayload = JSON.parse(await provider.createInvitation('registration-1', 'runner-1')) as Record<string, unknown>;
+  const validChallenge = decodeBase64url32(String(validPayload.pairing_challenge));
+  f.expectConsent('registration-1', validChallenge);
+  const decision = await provider.authorize(request(validChallenge));
+  assert.ok(decision);
+  assert.deepEqual(decision.runnerPublicKey, decodeBase64url32(String(validPayload.runner_public_key)));
+});
+
+test('pending local invitations have a fixed small bound', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  for (let i = 0; i < 32; i++) await provider.createInvitation(`registration-${i}`, 'runner-1');
+  await assert.rejects(provider.createInvitation('registration-overflow', 'runner-1'),
+    /pairing_local_approval_invalid/);
 });
 
 test('rejects state directories with attacker-writable ancestors', async t => {
@@ -139,7 +197,8 @@ test('approval parsing preserves leading BOM bytes and Buffer slice offsets', ()
 test('authorization snapshots caller-owned fingerprint and challenge before awaiting consent', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
-  const callerRequest = request();
+  const callerRequest = await invitationRequest(f, provider);
+  const issuedChallenge = Uint8Array.from(callerRequest.pairingChallenge!);
   const barrier = f.pauseAtConsent();
   const pending = provider.authorize(callerRequest);
   await barrier.entered;
@@ -151,16 +210,16 @@ test('authorization snapshots caller-owned fingerprint and challenge before awai
   const envelope = parseSignedEnvelope(decision.approvalEnvelope);
   assert.equal(envelope.kind, 'pairing_approval_v1');
   assert.deepEqual(envelope.approval.browserFingerprint, fingerprint);
-  assert.deepEqual(envelope.approval.pairingChallenge, challenge);
+  assert.deepEqual(envelope.approval.pairingChallenge, issuedChallenge);
   const stored = JSON.parse(readFileSync(f.statePath, 'utf8')) as {consumedChallenges: string[]};
-  assert.deepEqual(stored.consumedChallenges, [Buffer.from(challenge).toString('hex')]);
+  assert.deepEqual(stored.consumedChallenges, [Buffer.from(issuedChallenge).toString('hex')]);
 });
 
 test('consent, persisted approval, and decisions retain the account captured at provider creation', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
   f.duringConfirm(() => f.changeAccount('caller-mutated-account'));
-  const decision = await provider.authorize(request());
+  const decision = await authorizeNew(f, provider);
   assert.ok(decision);
   assert.equal(decision.account, 'local-account');
   const approval = parseSignedEnvelope(decision.approvalEnvelope);
@@ -178,7 +237,7 @@ test('consent, persisted approval, and decisions retain the account captured at 
 test('expired approvals renew only after a new challenge and fresh operator consent', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
-  const first = await provider.authorize(request());
+  const first = await authorizeNew(f, provider);
   assert.ok(first);
   const original = parseSignedEnvelope(first.approvalEnvelope);
   assert.equal(original.kind, 'pairing_approval_v1');
@@ -188,14 +247,14 @@ test('expired approvals renew only after a new challenge and fresh operator cons
   await assert.rejects(first.attest(attestationRequest(first)));
 
   const renewalChallenge = new Uint8Array(32).fill(0x5a);
-  f.expectConsent('registration-1', renewalChallenge);
   const lockPath = `${f.statePath}.lock`;
   writeFileSync(lockPath, JSON.stringify({pid: 2_147_483_647, nonce: 'crashed-renewal'}), {mode: 0o600});
-  assert.equal(await provider.authorize(request(renewalChallenge)), null, 'a stale lock remains fail-closed');
+  const blockedRequest = await invitationRequest(f, provider, request(renewalChallenge));
+  assert.equal(await provider.authorize(blockedRequest), null, 'a stale lock remains fail-closed');
   assert.ok(lstatSync(lockPath).isFile());
   rmSync(lockPath);
 
-  const renewed = await provider.authorize(request(renewalChallenge));
+  const renewed = await authorizeNew(f, provider, request(renewalChallenge));
   assert.ok(renewed);
   assert.equal(renewed.mode, 'new');
   assert.equal(renewed.operatorConfirmed, true);
@@ -215,7 +274,7 @@ test('expired approvals renew only after a new challenge and fresh operator cons
 test('attestation signing is typed, approval-bound, registration-bound, and expires with its approval', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
-  const first = await provider.authorize(request());
+  const first = await authorizeNew(f, provider);
   assert.ok(first);
   assert.equal('sign' in first, false);
   const input = attestationRequest(first);
@@ -229,8 +288,7 @@ test('attestation signing is typed, approval-bound, registration-bound, and expi
   assert.deepEqual(signed.attestation.browserFingerprint, approval.approval.browserFingerprint);
 
   const secondChallenge = new Uint8Array(32).fill(0x6b);
-  f.expectConsent('registration-2', secondChallenge);
-  const second = await provider.authorize(request(secondChallenge, 'registration-2'));
+  const second = await authorizeNew(f, provider, request(secondChallenge, 'registration-2'));
   assert.ok(second);
   await assert.rejects(first.attest({...input, registration: second.registration,
     approvalEnvelope: second.approvalEnvelope}), /pairing_local_approval_invalid/);
@@ -241,21 +299,36 @@ test('attestation signing is typed, approval-bound, registration-bound, and expi
   await assert.rejects(first.attest(input), /pairing_local_approval_invalid/);
 });
 
-test('denial and expired consent consume no challenge or create an approval', async t => {
+test('denial and expired invitation consume no approval and require a fresh invitation', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
   f.deny();
-  assert.equal(await provider.authorize(request()), null);
+  const deniedRequest = await invitationRequest(f, provider);
+  assert.equal(await provider.authorize(deniedRequest), null);
+  assert.equal(await provider.authorize(deniedRequest), null, 'a denied invitation is one-use');
   f.allow();
   f.duringConfirm(() => f.setMono(10_000 + 5 * 60_000));
-  const expiredConsent = await provider.authorize(request());
+  const expiredRequest = await invitationRequest(f, provider);
+  const expiredConsent = await provider.authorize(expiredRequest);
   assert.equal(expiredConsent, null);
-  f.setMono(11_000);
+  f.setMono(10_000 + 5 * 60_000);
   f.duringConfirm();
   f.allow();
-  const retry = await provider.authorize(request());
+  const retry = await authorizeNew(f, provider);
   assert.ok(retry);
   assert.equal(retry.mode, 'new');
+});
+
+test('a denied invitation is not recoverable by recreating the provider', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const original = await createLocalPairingProvider(f.options);
+  const deniedRequest = await invitationRequest(f, original);
+  f.deny();
+  assert.equal(await original.authorize(deniedRequest), null);
+  const restarted = await createLocalPairingProvider(f.options);
+  f.allow();
+  assert.equal(await restarted.authorize(deniedRequest), null);
+  assert.equal(f.confirmations(), 1, 'restarted process has no authority for the old invitation');
 });
 
 test('concurrent first starts use the identity that won create-if-absent', async t => {
@@ -263,35 +336,23 @@ test('concurrent first starts use the identity that won create-if-absent', async
   const [first, second] = await Promise.all([
     createLocalPairingProvider(f.options), createLocalPairingProvider(f.options),
   ]);
-  const decision = await first.authorize(request());
+  const decision = await authorizeNew(f, first);
   assert.ok(decision);
   const recovered = await second.authorize({...request(), pairingChallenge: undefined});
   assert.ok(recovered);
   assert.deepEqual(recovered.runnerPublicKey, decision.runnerPublicKey);
 });
 
-test('one-use challenge consumption is atomic across provider instances', async t => {
+test('an invitation is accepted only by the provider instance that issued it', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const first = await createLocalPairingProvider(f.options);
   const second = await createLocalPairingProvider(f.options);
-  let entered = 0;
-  let bothEntered!: () => void;
-  let release!: () => void;
-  const ready = new Promise<void>(resolve => { bothEntered = resolve; });
-  const wait = new Promise<void>(resolve => { release = resolve; });
-  f.options.confirm = async () => {
-    if (++entered === 2) bothEntered();
-    await wait;
-    return true;
-  };
-  const pending = Promise.all([first.authorize(request()), second.authorize(request())]);
-  await ready;
-  release();
-  const results = await pending;
+  const issued = await invitationRequest(f, first);
+  const results = await Promise.all([first.authorize(issued), second.authorize(issued)]);
   assert.equal(results.filter(Boolean).length, 1);
-  assert.equal(entered, 2);
+  assert.equal(f.confirmations(), 1);
   const restarted = await createLocalPairingProvider(f.options);
-  assert.equal(await restarted.authorize(request()), null);
+  assert.equal(await restarted.authorize(issued), null);
 });
 
 test('a crashed-owner lock fails closed until an operator removes it', async t => {
@@ -299,10 +360,11 @@ test('a crashed-owner lock fails closed until an operator removes it', async t =
   const provider = await createLocalPairingProvider(f.options);
   const lockPath = `${f.statePath}.lock`;
   writeFileSync(lockPath, JSON.stringify({pid: 2_147_483_647, nonce: 'dead-owner'}), {mode: 0o600});
-  assert.equal(await provider.authorize(request()), null);
+  const blockedRequest = await invitationRequest(f, provider);
+  assert.equal(await provider.authorize(blockedRequest), null);
   assert.ok(lstatSync(lockPath).isFile());
   rmSync(lockPath);
-  const decision = await provider.authorize(request());
+  const decision = await authorizeNew(f, provider);
   assert.ok(decision);
   assert.equal(lstatSync(lockPath, {throwIfNoEntry: false}), undefined);
 });
@@ -327,7 +389,7 @@ test('an aged lock held by another live process is never reclaimed', async t => 
     });
     const old = new Date(Date.now() - 10 * 60_000);
     utimesSync(lockPath, old, old);
-    assert.equal(await provider.authorize(request()), null);
+    assert.equal(await authorizeNew(f, provider), null);
     assert.equal(child.exitCode, null);
     assert.ok(lstatSync(lockPath).isFile());
   } finally {
@@ -345,7 +407,7 @@ test('an aged lock held by another live process is never reclaimed', async t => 
 test('expired existing approvals and changed fingerprints fail closed', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
-  const first = await provider.authorize(request());
+  const first = await authorizeNew(f, provider);
   assert.ok(first);
   f.setNow(1_800_000_000 + 7 * 86400);
   assert.equal(await provider.authorize({...request(), pairingChallenge: undefined}), null);
@@ -357,7 +419,7 @@ test('expired existing approvals and changed fingerprints fail closed', async t 
 test('rejects permissive or symbolic-link state files without exposing their contents', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
-  const decision = await provider.authorize(request());
+  const decision = await authorizeNew(f, provider);
   assert.ok(decision);
   const saved = readFileSync(f.statePath);
   chmodSync(f.statePath, 0o644);
@@ -374,12 +436,12 @@ test('authorization rechecks state permissions and identity after provider start
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
   chmodSync(f.statePath, 0o644);
-  await assert.rejects(provider.authorize(request()), /pairing_local_approval_invalid/);
+  await assert.rejects(authorizeNew(f, provider), /pairing_local_approval_invalid/);
   chmodSync(f.statePath, 0o600);
   const state = JSON.parse(readFileSync(f.statePath, 'utf8')) as {privateKeyPkcs8: string};
   state.privateKeyPkcs8 = Buffer.alloc(Buffer.from(state.privateKeyPkcs8, 'base64').length, 7).toString('base64');
   writeFileSync(f.statePath, JSON.stringify({...state, schema: 1, approvals: [], consumedChallenges: []}), {mode: 0o600});
-  await assert.rejects(provider.authorize(request()), /pairing_local_approval_invalid/);
+  await assert.rejects(authorizeNew(f, provider), /pairing_local_approval_invalid/);
 });
 
 test('state reads reject oversized files before reading their contents', async t => {
@@ -397,7 +459,7 @@ test('stored challenge retention is capped without evicting old one-use markers'
   writeFileSync(f.statePath, JSON.stringify({...state, schema: 1, privateKeyPkcs8:
     (JSON.parse(readFileSync(f.statePath, 'utf8')) as {privateKeyPkcs8: string}).privateKeyPkcs8,
   approvals: []}), {mode: 0o600});
-  await assert.rejects(provider.authorize(request()), /pairing_local_approval_invalid/);
+  await assert.rejects(authorizeNew(f, provider), /pairing_local_approval_invalid/);
   assert.equal(f.confirmations(), 0, 'capacity exhaustion must be known before operator consent');
   const after = JSON.parse(readFileSync(f.statePath, 'utf8')) as {consumedChallenges: string[]};
   assert.equal(after.consumedChallenges.length, 1800);
@@ -415,31 +477,40 @@ test('approval time and peer certificate expiry are revalidated after confirmati
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
   f.duringConfirm(() => f.setNow(1_800_000_000 + 7 * 86400));
-  assert.equal(await provider.authorize(request()), null);
+  assert.equal(await authorizeNew(f, provider), null);
   f.setNow(1_800_000_000);
   f.duringConfirm(() => f.setCertificateExpiryOffset(0));
-  assert.equal(await provider.authorize(request()), null);
+  assert.equal(await authorizeNew(f, provider), null);
   f.setCertificateExpiryOffset(30 * 86400);
   f.duringConfirm();
-  const allowed = await provider.authorize(request());
+  const allowed = await authorizeNew(f, provider);
   assert.ok(allowed);
 });
 
-test('consent expires before atomic publication without consuming the challenge', async t => {
-  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
-  f.setMonoSequence([10_000, 10_000, 10_000, 10_000 + 5 * 60_000]);
-  const provider = await createLocalPairingProvider(f.options);
-  assert.equal(await provider.authorize(request()), null);
-  const state = JSON.parse(readFileSync(f.statePath, 'utf8')) as {approvals: unknown[]; consumedChallenges: string[]};
-  assert.equal(state.approvals.length, 0);
-  assert.equal(state.consumedChallenges.length, 0);
+test('invitation expiry is rechecked after lock delay and before the durable rename', async t => {
+  for (const sequence of [
+    [309_000, 309_000, 309_000, 311_000],
+    [309_000, 309_000, 309_000, 309_000, 309_000, 309_000, 311_000],
+  ]) {
+    const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+    const provider = await createLocalPairingProvider(f.options);
+    const authorized = await invitationRequest(f, provider);
+    // The invitation expires at 310_000 ms. These samples simulate waiting at
+    // the lock and temporary-file durability boundaries after consent returns.
+    f.setMonotonicSequence(sequence);
+    assert.equal(await provider.authorize(authorized), null);
+    const saved = JSON.parse(readFileSync(f.statePath, 'utf8')) as {
+      approvals: unknown[]; consumedChallenges: string[]};
+    assert.equal(saved.approvals.length, 0);
+    assert.equal(saved.consumedChallenges.length, 0);
+  }
 });
 
 test('clock rollback during consent keeps the new approval within seven days and usable', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const provider = await createLocalPairingProvider(f.options);
   f.duringConfirm(() => f.setNow(1_800_000_000 - 1));
-  const decision = await provider.authorize(request());
+  const decision = await authorizeNew(f, provider);
   assert.ok(decision);
   const signed = parseSignedEnvelope(decision.approvalEnvelope);
   assert.equal(signed.kind, 'pairing_approval_v1');
