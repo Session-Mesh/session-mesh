@@ -67,6 +67,7 @@ type request =
   | Ping
   | Pair_request of { label : string }
   | Sessions_list
+  | Sessions_project of session
   | Output_open of { session : session; replay : replay }
   | Cancel of { target : Yojson.Safe.t }
 
@@ -75,6 +76,7 @@ let op_name = function
   | Ping -> "ping"
   | Pair_request _ -> "pair.request"
   | Sessions_list -> "sessions.list"
+  | Sessions_project _ -> "sessions.project"
   | Output_open _ -> "output.open"
   | Cancel _ -> "cancel"
 
@@ -334,6 +336,9 @@ let decode_fields (request : Envelope.request) =
   | "sessions.list" ->
       ignore (exact ~required:[] "sessions.list" fields);
       Sessions_list
+  | "sessions.project" ->
+      let fields = exact ~required:[ "session" ] "sessions.project" fields in
+      Sessions_project (session_of_json (get "session" fields))
   | "output.open" ->
       let fields =
         exact ~required:[ "session"; "replay" ] "output.open" fields
@@ -454,7 +459,7 @@ let decode_request_line limits line =
       | Error _ -> Error (request.req, error Bad_request "a key is given twice")
       | Ok _ -> (
           match decode_request request with
-          | Ok (Output_open _) when not (exact_created line) ->
+          | Ok (Output_open _ | Sessions_project _) when not (exact_created line) ->
               Error
                 ( request.req,
                   error Bad_request
@@ -475,6 +480,7 @@ let request_fields = function
           ~some:(fun f -> [ ("features", features_to_json f) ])
           features
   | Ping | Sessions_list -> []
+  | Sessions_project session -> [ ("session", session_to_json session) ]
   | Pair_request { label } -> [ ("label", `String label) ]
   | Output_open { session; replay } ->
       [
@@ -505,6 +511,7 @@ type reply =
   | Pong
   | Paired of credential
   | Sessions of row list
+  | Projected_row of Yojson.Safe.t
   | Output_end of end_reason
   | Cancel_ok
 
@@ -546,6 +553,7 @@ let reply_fields = function
   | Pong | Cancel_ok -> []
   | Paired credential -> [ ("credential", credential_to_json credential) ]
   | Sessions rows -> [ ("sessions", `List (List.map row_to_json rows)) ]
+  | Projected_row row -> [ ("row", row) ]
   | Output_end reason ->
       [
         ( "reason",
@@ -670,6 +678,33 @@ let decode_reply ~op fields =
           invalid
             "sessions.list reply: sessions must be a list of at most %d rows"
             Bounds.list_rows)
+  | "sessions.project" ->
+      let fields = exact ~required:[ "row" ] "sessions.project reply" fields in
+      let row = get "row" fields in
+      let row_fields = object_fields "sessions.project row" row in
+      let required = [ "kind"; "id"; "name"; "created" ] in
+      let optional = [ "ready"; "label"; "known_agent"; "pty_capabilities" ] in
+      ignore (exact ~required ~optional "sessions.project row" row_fields);
+      let name = text ~maximum:Bounds.session_name_bytes "sessions.project row.name"
+          (get "name" row_fields) in
+      if get "kind" row_fields <> `String "mesh" || get "id" row_fields <> `String name
+         || String.length (Yojson.Safe.to_string row) > 8192
+      then invalid "sessions.project row: malformed identity or too large";
+      ignore (created "sessions.project row.created" (get "created" row_fields));
+      (match List.assoc_opt "ready" row_fields with
+      | None | Some (`Bool _) -> ()
+      | _ -> invalid "sessions.project row.ready must be a boolean");
+      List.iter (fun key -> match List.assoc_opt key row_fields with
+        | None | Some (`String _) | Some `Null -> ()
+        | _ -> invalid "sessions.project row.%s must be text or null" key)
+        [ "label"; "known_agent" ];
+      (match List.assoc_opt "pty_capabilities" row_fields with
+      | None -> ()
+      | Some (`List capabilities) when List.for_all (function
+            | `String ("acknowledged_input_v1" | "acknowledged_input_v2") -> true
+            | _ -> false) capabilities -> ()
+      | _ -> invalid "sessions.project row.pty_capabilities malformed");
+      Projected_row row
   | "output.open" -> (
       let fields = exact ~required:[ "reason" ] "output.open reply" fields in
       match get "reason" fields with

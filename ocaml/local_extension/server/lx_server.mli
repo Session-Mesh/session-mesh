@@ -74,6 +74,14 @@ type config = {
           credentials and pairings wait for a read that succeeds) *)
   live : unit -> live list option;
       (** the PTY host's live incarnations; [None] when it does not answer *)
+  project_client_id : string option;
+      (** Only this separately approved local client may request a scoped row.
+          [None] disables [sessions.project]. *)
+  project :
+    Lx_protocol.session ->
+    (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result;
+      (** Fresh, exact-incarnation projection; called only after a current
+          [List] grant. It must not include global listing fields. *)
   observe :
     sw:Eio.Switch.t ->
     Lx_protocol.session ->

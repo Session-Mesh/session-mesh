@@ -27,4 +27,7 @@ val start :
   clock:float Eio.Time.clock_ty Eio.Resource.t ->
   Front_env.t ->
   socket_path:string ->
+  project_client_id:string option ->
+  project:(Lx_protocol.session ->
+    (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result) ->
   (Lx_server.t, string) result

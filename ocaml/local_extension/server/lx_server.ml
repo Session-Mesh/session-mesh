@@ -80,6 +80,8 @@ type config = {
   store_path : string;
   binding : unit -> string option;
   live : unit -> live list option;
+  project_client_id : string option;
+  project : P.session -> (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result;
   observe :
     sw:Eio.Switch.t ->
     P.session ->
@@ -728,6 +730,46 @@ let sessions_list t conn req client =
         in
         reply t conn req (P.Sessions rows)
 
+let sessions_project t conn req client session =
+  if Some client <> t.config.project_client_id then
+    fail t conn req P.Forbidden "scoped projection is not granted to this client"
+  else
+    match t.config.live () with
+    | None -> fail t conn req P.Unavailable "the PTY host is not available"
+    | Some live ->
+        retire t live;
+        let current live =
+          conn.state = Paired client
+          && not t.stopping
+          && Lx_grants.check t.grants ~client
+               ~live:(List.exists (fun (item : live) -> same item.session session) live)
+               session P.List = Ok ()
+          && Lx_grants.check t.grants ~client ~live:true session P.Output <> Ok ()
+          && Lx_grants.check t.grants ~client ~live:true session P.Replay <> Ok ()
+        in
+        if not (current live) then fail t conn req P.Forbidden "the incarnation is not authorized"
+        else
+          let projected =
+            try t.config.project session with
+            | Eio.Cancel.Cancelled _ as e -> raise e
+            | _ -> Error `Unavailable
+          in
+          ignore (write_line t conn ?req (fun () ->
+            let frame =
+              (* The producer may yield while projecting. Re-read the host
+                 before writing; a stale pre-projection live list must not
+                 authorize a row after the incarnation has disappeared. *)
+              if not (match t.config.live () with
+                | Some latest -> current latest
+                | None -> false) then
+                P.encode_error req P.Revoked "the incarnation is no longer authorized"
+              else match projected with
+              | Ok row -> P.encode_reply req (P.Projected_row row)
+              | Error `Unavailable -> P.encode_error req P.Unavailable "the listing is unavailable"
+              | Error `Out_of_scope -> P.encode_error req P.Forbidden "the incarnation is out of scope"
+              | Error `Too_large -> P.encode_error req P.Too_large "the projected row is too large"
+            in Some frame))
+
 let msg_replay = "replay is not granted for this session"
 
 let msg_not_paired = "this client is not paired"
@@ -1085,17 +1127,22 @@ let handle t ~sw conn line =
         match (conn.state, request) with
         | Fresh, P.Hello { versions; credential; features; client = _ } ->
             hello t conn req ~versions ~credential ~features
-        | Fresh, (P.Ping | P.Pair_request _ | P.Sessions_list | P.Output_open _ | P.Cancel _) ->
+        | Fresh, (P.Ping | P.Pair_request _ | P.Sessions_list | P.Sessions_project _ | P.Output_open _ | P.Cancel _) ->
             fail t conn req P.Unauthenticated "hello is the first request"
         | (Unpaired | Paired _), P.Hello _ ->
             fail t conn req P.Bad_request "hello was already sent"
         | (Unpaired | Paired _), P.Ping -> reply t conn req P.Pong
+        | Paired client, (P.Pair_request _ | P.Sessions_list | P.Output_open _ | P.Cancel _)
+          when Some client = t.config.project_client_id ->
+            fail t conn req P.Forbidden "this client is scoped to session projection"
         | (Unpaired | Paired _), P.Pair_request { label } ->
             pair_request t ~sw conn req ~label
         | (Unpaired | Paired _), P.Cancel { target } -> cancel t ~sw conn req target
-        | Unpaired, (P.Sessions_list | P.Output_open _) ->
+        | Unpaired, (P.Sessions_list | P.Sessions_project _ | P.Output_open _) ->
             fail t conn req P.Not_paired msg_not_paired
         | Paired client, P.Sessions_list -> sessions_list t conn req client
+        | Paired client, P.Sessions_project session ->
+            sessions_project t conn req client session
         | Paired client, P.Output_open { session; replay } ->
             output_open t ~sw conn req client session replay)
 

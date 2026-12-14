@@ -172,6 +172,13 @@ let is_error code text =
 
 let closed_requests () =
   let bad = E.Bad_request in
+  Alcotest.(check bool) "exact scoped request" true
+    (match decode {|{"op":"sessions.project","session":{"name":"a","created":1.5}}|} with
+     | Ok (P.Sessions_project { name = "a"; created = 1.5 }) -> true
+     | _ -> false);
+  Alcotest.(check bool) "scoped request rejects extra fields" true
+    (is_error bad
+      {|{"op":"sessions.project","session":{"name":"a","created":1.5},"all":true}|});
   Alcotest.(check bool)
     "unknown op" true
     (is_error E.Unknown_op {|{"op":"write","data":"x"}|});

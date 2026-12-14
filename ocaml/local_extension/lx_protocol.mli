@@ -137,13 +137,15 @@ type request =
   | Ping
   | Pair_request of { label : string }
   | Sessions_list
+  | Sessions_project of session
+      (** One exact-incarnation, read-only row for a dedicated runner client. *)
   | Output_open of { session : session; replay : replay }
   | Cancel of { target : Yojson.Safe.t }
       (** [target]: the [req] of the stream to cancel. *)
 
 val op_name : request -> string
-(** ["hello"], ["ping"], ["pair.request"], ["sessions.list"], ["output.open"] or
-    ["cancel"]. *)
+(** ["hello"], ["ping"], ["pair.request"], ["sessions.list"],
+    ["sessions.project"], ["output.open"] or ["cancel"]. *)
 
 type code =
   | Bad_request
@@ -234,6 +236,8 @@ type reply =
   | Pong
   | Paired of credential
   | Sessions of row list
+  | Projected_row of Yojson.Safe.t
+      (** The already filtered authoritative row; no global listing fields. *)
   | Output_end of end_reason  (** The final frame of an [output.open]. *)
   | Cancel_ok
 
