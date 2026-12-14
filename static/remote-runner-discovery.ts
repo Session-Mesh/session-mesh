@@ -62,6 +62,7 @@ export function mountRemoteRunnerDiscovery(
   t: RemoteDiscoveryTranslate,
   read: (signal: AbortSignal) => Promise<Response>,
   timeoutMs = 10_000,
+  selectionTimeoutMs = timeoutMs,
 ) {
   const doc = host.ownerDocument;
   const status = doc.createElement('p');
@@ -141,7 +142,7 @@ export function mountRemoteRunnerDiscovery(
     show('account.runnerSelecting');
     let onAbort: (() => void) | null = null;
     let accepted = false;
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), selectionTimeoutMs);
     try {
       const aborted = new Promise<never>((_resolve, reject) => {
         onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
