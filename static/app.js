@@ -5346,8 +5346,11 @@ async function requestPins(body, unshareAttempt) {
   if (mutationKey) pinsMutationsInFlight.set(mutationKey, (pinsMutationsInFlight.get(mutationKey) || 0) + 1);
   let failed = false;
   let notified = false;
+  // Older mobile browsers can abort fetches but do not provide AbortSignal.timeout().
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const signal = AbortSignal.timeout(10000);
+    const {signal} = controller;
     const response = await requestLocal("/api/pins", body ? {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify(body), signal} : {cache: "no-store", signal});
     if (!response.ok) throw new Error(response.status === 409 ? "limit" : "unavailable");
@@ -5387,6 +5390,7 @@ async function requestPins(body, unshareAttempt) {
     if (body && !notified) notifyPinMutation(body, false);
     throw error;
   } finally {
+    clearTimeout(timeout);
     if (mutationKey) {
       const count = pinsMutationsInFlight.get(mutationKey) || 0;
       if (count <= 1) pinsMutationsInFlight.delete(mutationKey);
