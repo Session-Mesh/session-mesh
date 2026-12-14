@@ -39,6 +39,20 @@ function contentType(file: string): string {
   } as Record<string, string>)[path.extname(file)] ?? 'application/octet-stream';
 }
 
+function trackPage(visit: Page): void {
+  visit.on('console', (message) => {
+    if (/content security policy|violates the following/i.test(message.text())) cspViolations.push(message.text());
+  });
+  visit.on('response', (response) => {
+    const pathname = new URL(response.url()).pathname;
+    if (pathname.startsWith(`${PREFIX}/static/`) && response.status() >= 400) staticFailures.push(`${pathname}: ${response.status()}`);
+  });
+  visit.on('request', (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (/\/(?:static|assets)\//.test(pathname) && !pathname.startsWith(`${PREFIX}/`)) escapedStaticRequests.push(pathname);
+  });
+}
+
 before(async () => {
   if (skip) return;
   server = http.createServer((request, response) => {
@@ -61,17 +75,7 @@ before(async () => {
   origin = `http://127.0.0.1:${address.port}`;
   browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
   page = await browser.newPage();
-  page.on('console', (message) => {
-    if (/content security policy|violates the following/i.test(message.text())) cspViolations.push(message.text());
-  });
-  page.on('response', (response) => {
-    const pathname = new URL(response.url()).pathname;
-    if (pathname.startsWith(`${PREFIX}/static/`) && response.status() >= 400) staticFailures.push(`${pathname}: ${response.status()}`);
-  });
-  page.on('request', (request) => {
-    const pathname = new URL(request.url()).pathname;
-    if (/\/(?:static|assets)\//.test(pathname) && !pathname.startsWith(`${PREFIX}/`)) escapedStaticRequests.push(pathname);
-  });
+  trackPage(page);
 });
 
 after(async () => {
@@ -102,6 +106,7 @@ test('loads the app shell and dynamic modules within the pull-request preview pr
 test('the site opens the hosted app and serves its exact callback document on desktop and phone', {skip}, async () => {
   for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}]) {
     const visit = await browser.newPage({viewport});
+    trackPage(visit);
     try {
       await visit.goto(`${origin}${PREFIX}/index.html`, {waitUntil: 'domcontentloaded'});
       await visit.getByRole('link', {name: 'Explore the app preview'}).click();
@@ -129,6 +134,7 @@ test('the staged callback consumes its fragment before ordinary app scripts on d
   const themeSource = fs.readFileSync(path.join(staged, 'static', 'themes.js'), 'utf8');
   for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}]) {
     const visit = await browser.newPage({viewport});
+    trackPage(visit);
     try {
       await visit.route('**/static/themes.js', route => route.fulfill({
         contentType: 'text/javascript', body: `window.MESH_THEMES_SAW_FRAGMENT = location.hash;\n${themeSource}`,
