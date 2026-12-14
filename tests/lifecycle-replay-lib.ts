@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
+import {removeScratch, REPO, scratchHome, setFixturePath} from './mesh-server-lib.ts';
 import {ensureReplaySocketPath} from './lifecycle-replay-path.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, http, Side} from './web-front-sides-lib.ts';
@@ -120,6 +120,7 @@ export class ReplaySide {
     const bin = path.join(where.home, '.local', 'bin');
     fs.mkdirSync(bin, {recursive: true});
     fakeClaude(bin);
+    setFixturePath(where, `${bin}:${where.env.PATH}`);
     fs.mkdirSync(this.proj, {recursive: true});
     fs.mkdirSync(path.join(where.home, '.claude', 'projects', 'proj'), {recursive: true});
     const settings = path.join(where.scratch, 'launch-settings.json');

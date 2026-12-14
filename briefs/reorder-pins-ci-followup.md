@@ -42,10 +42,13 @@ in either instrumented run or the corrected run. Its original cause remains unpr
 or settled-state assertion was changed to conceal it.
 
 Independent review found that an unbounded fixture promise could bypass teardown on the outer
-test timeout. The final implementation uses a 30-second Playwright `requestfailed` wait for the
-specific create request. A failing-wait probe confirms that cleanup runs, and the final full
-Projects file independently passes 5/5 with zero skips. Resolved-finding evidence is retained
-in `reorder-pins-ci-review-resolved.json`.
+test timeout. The checked-in implementation retains a deferred signal (Promise.withResolvers).
+Its clickAndWait helper rejects that signal after 30 seconds, awaits the click and signal together,
+and clears the timer in finally. The route still fetches and checks the real response before
+aborting its acknowledgement. The historical failing-wait probe exercised an alternative bounded
+Playwright requestfailed wait, not this helper. The separately reported full Projects file passed
+5/5 with zero skips. Resolved-finding evidence is retained in
+`reorder-pins-ci-review-resolved.json`.
 
 ## Environment qualification
 

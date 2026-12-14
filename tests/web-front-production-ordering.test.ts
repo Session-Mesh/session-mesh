@@ -54,11 +54,18 @@ class TokenPipe {
   readonly file: string;
   constructor(file: string) { this.file = file; }
 
-  /** One read served (the open waits for the reader, off the event loop), then time for that reader to close the
-   * FIFO: a writer opening while it still holds it would write a second token into the same read. */
+  /** One read served within a bound, then time for that reader to close the FIFO: a writer opening while it
+   * still holds it would write a second token into the same read. Nonblocking opens cannot strand a worker
+   * thread when a startup probe exits before reaching its next read. */
   async feed(text: string): Promise<void> {
-    const handle = await fs.promises.open(this.file, 'w');
-    try { await handle.writeFile(text); } finally { await handle.close(); }
+    let fd: number | undefined;
+    await waitFor('the token FIFO reader', 60_000, () => {
+      if (this.stopped) return true;
+      try { fd = fs.openSync(this.file, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK); return true; }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENXIO') throw error; return false; }
+    });
+    if (fd === undefined) return;
+    try { fs.writeFileSync(fd, text); } finally { fs.closeSync(fd); }
     this.reads += 1;
     await sleep(300);
   }
@@ -68,12 +75,10 @@ class TokenPipe {
     while (!this.stopped) await this.feed(text());
   }
 
-  /** Ends feedWhile: its feed waiting for a reader gets this one. */
+  /** Ends feedWhile, including a feed still waiting for its reader. */
   async stop(feeding: Promise<void>): Promise<void> {
     this.stopped = true;
-    const fd = fs.openSync(this.file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
-    try { await feeding.catch(() => undefined); } finally { fs.closeSync(fd); }
-    this.stopped = false;
+    try { await feeding; } finally { this.stopped = false; }
   }
 }
 
@@ -159,9 +164,10 @@ test('the store first, the start last, and a bounded stop, in the production com
     // authentication: served through a FIFO, each read waits for this test. A good start counts the reads up to its
     // first answer; the failing start gets one valid token fewer, then, after a pause in which nothing may begin, a
     // short one, which the authentication refuses.
+    // These startup fixtures need a stopped server, not a crash: let its accepted connections close first.
     const tokenFile = path.join(where.confDir, 'token');
     const token = fs.readFileSync(tokenFile, 'utf8');
-    await side.killServer();
+    await side.stopServer();
     fs.rmSync(tokenFile);
     assert.equal(spawnSync('mkfifo', ['-m', '600', tokenFile]).status, 0, 'mkfifo');
     const pipe = new TokenPipe(tokenFile);
@@ -184,7 +190,7 @@ test('the store first, the start last, and a bounded stop, in the production com
     fs.writeFileSync(tokenFile, token, {mode: 0o600});
     await restartServer();
     const held = await askAndClaim('cx1', {action: 'restart'});
-    await side.killServer();
+    await side.stopServer();
     approveOffline(held.id, held.claim);
     fs.rmSync(tokenFile);
     assert.equal(spawnSync('mkfifo', ['-m', '600', tokenFile]).status, 0, 'mkfifo');
@@ -215,7 +221,7 @@ test('the store first, the start last, and a bounded stop, in the production com
     // store's 5 s busy timeout): the signal is kept and the server stops by itself once the start returns, instead of
     // serving until it is killed. The token FIFO tells when the start is near: the first read comes after the store
     // is open, the last one is the authentication's, right before the start.
-    await side.killServer();
+    await side.stopServer();
     fs.rmSync(tokenFile);
     assert.equal(spawnSync('mkfifo', ['-m', '600', tokenFile]).status, 0, 'mkfifo');
     {
@@ -243,7 +249,7 @@ test('the store first, the start last, and a bounded stop, in the production com
 
     // the approved requests unreadable at the start: the start fails, one line, exit status 1
     const unreadable = await askAndClaim('cx1', {action: 'restart'});
-    await side.killServer();
+    await side.stopServer();
     approveOffline(unreadable.id, unreadable.claim);
     {
       const db = new DatabaseSync(database);

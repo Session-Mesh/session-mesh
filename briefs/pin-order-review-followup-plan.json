@@ -1,0 +1,56 @@
+{
+  "task": "pin-order-review-followup",
+  "mode": "fast",
+  "schema_version": "1.0",
+  "steps": [
+    {
+      "id": "step-1",
+      "skill": "roster-implement",
+      "inputs": [
+        "briefs/pin-order-review-followup-implementer.md"
+      ],
+      "outputs": [
+        "briefs/pin-order-review-followup-impl.md"
+      ],
+      "hook": false
+    },
+    {
+      "id": "step-2",
+      "skill": "roster-review",
+      "inputs": [
+        "briefs/pin-order-review-followup-plan.md"
+      ],
+      "outputs": [
+        "briefs/pin-order-review-followup-review.md"
+      ],
+      "hook": false
+    },
+    {
+      "id": "step-3",
+      "skill": "roster-qa",
+      "inputs": [
+        "briefs/pin-order-review-followup-plan.md"
+      ],
+      "outputs": [
+        "briefs/pin-order-review-followup-qa.md"
+      ],
+      "hook": false
+    },
+    {
+      "id": "step-4",
+      "skill": "roster-ship",
+      "inputs": [
+        "briefs/pin-order-review-followup-plan.md"
+      ],
+      "outputs": [
+        "briefs/pin-order-review-followup-ship.md"
+      ],
+      "hook": false
+    }
+  ],
+  "quality_gates": {
+    "build": "scripts/test-local.sh --preflight-only",
+    "test": "LANG=C.UTF-8 LANGUAGE=en scripts/test-local.sh",
+    "lint": "npm run lint:js"
+  }
+}
