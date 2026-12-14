@@ -10,18 +10,22 @@ import {createPublicPairedRunnerSelection} from './public-account-paired-selecti
 import type {PublicPairedRunnerBridge} from './public-account-paired-selection.ts';
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {ExactRunnerSession} from './runner-output-source.ts';
+import type {MeshTransport} from './transport-contract.ts';
 import {authTransactionStorage} from './page-persistence.ts';
 import {mountVerifiedRemotePane} from './verified-remote-pane.ts';
+import {startVerifiedPublicMesh} from './public-interactive-mesh.ts';
 
 declare global {
   interface Window {
     MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: PublicAuthConfig;
     MESH_TAKE_PUBLIC_CALLBACK?: () => string | null;
     /** Explicitly configured host bridge. Absent on the normal local page and public site by default. */
-    MESH_PUBLIC_RUNNER_PAIRING_V1?: Pick<PublicPairedRunnerBridge, 'enabled' | 'resolve'>;
+    MESH_PUBLIC_RUNNER_PAIRING_V1?: Pick<PublicPairedRunnerBridge, 'enabled' | 'resolve' | 'interactiveMesh'>;
     MeshI18n?: {t(key: string): string};
     MeshUI?: {selectRunnerSession?: (runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
-      signal: AbortSignal) => Promise<ExactRunnerSession | null>};
+      signal: AbortSignal) => Promise<ExactRunnerSession | null>;
+      start?: (options: {transport: MeshTransport; storagePrefix: string;
+        unauthenticated: null}) => Promise<{dispose(): void}>};
   }
 }
 
@@ -35,6 +39,8 @@ let expiry: ReturnType<typeof setTimeout> | null = null;
 let bearerFetch: PublicAccountFetch | null = null;
 let lifetime = new AbortController();
 let remotePane: ReturnType<typeof mountVerifiedRemotePane> | null = null;
+let interactivePage: {dispose(): void} | null = null;
+let interactiveClaimed = false;
 
 function authBrowser(href = window.location.href) {
   let transactionStorage: ReturnType<typeof authTransactionStorage>;
@@ -59,6 +65,8 @@ function show(key: string) {
 
 function signedOut(message = 'account.authSignedOut') {
   remotePane?.clear();
+  try { interactivePage?.dispose(); } catch { /* The login lifetime still closes the channel. */ }
+  interactivePage = null;
   lifetime.abort(); lifetime = new AbortController();
   if (expiry !== null) clearTimeout(expiry);
   expiry = null; token = null; bearerFetch = null;
@@ -66,6 +74,7 @@ function signedOut(message = 'account.authSignedOut') {
   if (signIn) signIn.hidden = false;
   if (signOut) signOut.hidden = true;
   show(message);
+  if (interactiveClaimed) window.location.reload(); // MeshUI.start owns one transport for this document.
 }
 
 function signedIn(access: PublicAccessToken) {
@@ -80,17 +89,25 @@ function signedIn(access: PublicAccessToken) {
   // selection unpaired until the QR/retained approval path and post-select proof exist.
   const bridge = window.MESH_PUBLIC_RUNNER_PAIRING_V1;
   const chooser = window.MeshUI?.selectRunnerSession;
-  if (bridge?.enabled === true && section && !remotePane) {
+  const dedicatedInteractive = bridge?.enabled === true && bridge.interactiveMesh === true &&
+    !!document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]');
+  if (bridge?.enabled === true && !bridge.interactiveMesh && section && !remotePane) {
     const host = document.createElement('section');
     host.id = 'account-remote-output';
     (section.parentElement ?? section).append(host);
     remotePane = mountVerifiedRemotePane(host, key => window.MeshI18n?.t?.(key) ?? key);
   }
-  const selectRegistration = bridge?.enabled === true && chooser
+  const selectRegistration = bridge?.enabled === true && chooser && (!bridge.interactiveMesh || dedicatedInteractive)
     ? createPublicPairedRunnerSelection(bearerFetch, {
       ...bridge,
       chooseSession: (runner, sessions, signal) => chooser(runner, sessions, signal),
-      attachTransport: (paired, runner) => remotePane!.attach(paired, runner),
+      attachTransport: async (paired, runner, signal, account) => {
+        if (!dedicatedInteractive) {remotePane!.attach(paired, runner); return;}
+        if (interactiveClaimed || !window.MeshUI?.start) throw new Error('public_runner_ui_unavailable');
+        interactiveClaimed = true;
+        interactivePage = await startVerifiedPublicMesh(paired, runner, account, signal,
+          options => window.MeshUI!.start!(options));
+      },
       followState: (runner, state, attemptSignal) => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
         {detail: {runner, state, attemptSignal}})),
     }, currentLifetime)

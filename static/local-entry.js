@@ -5,9 +5,11 @@
 // sign-out buttons, which only a local mesh has. Kept out of index.html so the page's
 // Content-Security-Policy (server.py, INDEX_CSP) can refuse every inline script.
 const hostModuleMarker = document.querySelector('meta[name="mesh-account-host-module"]');
+const publicRunnerMarker = !hostModuleMarker &&
+  document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]');
 // Keep the local bootstrap promise available to the other local page scripts.
-const localMesh = hostModuleMarker ? undefined : MeshUI.startLocalMesh();
-if (!hostModuleMarker) {
+const localMesh = hostModuleMarker || publicRunnerMarker ? undefined : MeshUI.startLocalMesh();
+if (!hostModuleMarker && !publicRunnerMarker) {
   for (const [id, path, ask] of [["btn-logout", "/api/logout", null],
       ["btn-logout-all", "/api/logout-all", () => MeshI18n.t("logout.allConfirm")]])
     document.getElementById(id).addEventListener("click", async () => {
@@ -18,6 +20,11 @@ if (!hostModuleMarker) {
       if (!localMeshEffectsAllowed()) return;
       location.href = "/login";
     });
+} else if (publicRunnerMarker) {
+  // The public account module starts the verified transport after pairing and
+  // separate control consent. Never start the local transport on this document.
+  document.querySelector('[popovertarget="logout-pop"]').hidden = true;
+  document.getElementById("logout-pop").hidden = true;
 } else {
   // Local sign-out routes do not end a hosted account session.
   document.querySelector('[popovertarget="logout-pop"]').hidden = true;
