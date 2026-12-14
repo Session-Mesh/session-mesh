@@ -40,6 +40,10 @@ allows only POSTs to `/discovery` and `/coordination/v1/select`, always with `cr
 uses discovery and exposes a fail-closed selection callback. Without a trusted local QR record or
 retained approval context, the callback returns `unpaired` before any request. With that preselection
 context, it sends only `{registration_id, runner_id}` and hands the pending ID to the local adapter.
+The trusted adapter must atomically consume that exact local QR record or retained approval before the POST;
+cancellation, an uncertain response, and a failed follow do not restore it. A retry requires a fresh
+local record. The selection reply is capped at 256 bytes and must contain exactly a canonical
+32-byte base64url `id`.
 This context does not prove the DTLS peer or grant session access. The adapter must verify the signed
 SDP/certificate transcript and receive `pairing_ready` before exposing inventory or PTY data. This
 entry does not call `/coordination/v1/runner-pin` or start a connection by itself.

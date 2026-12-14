@@ -54,7 +54,9 @@ install.
   token exchange. A staged-page browser test and the issuer's CORS checks are activation gates.
   The current Account integration reads registered runners and exposes a fail-closed selection
   entry. A trusted local pairing adapter must validate pairing v1 for the exact registration
-  before a pending selection can be sent. No such adapter is wired into the public page yet, so
+  and consume its local QR record or retained approval before a pending selection can be sent.
+  Cancellation and uncertain delivery never restore that record; a retry requires fresh local
+  approval. No such adapter is wired into the public page yet, so
   it sends no selection request. This path does not start signaling, a terminal connection or
   session access. The issuer and coordinator remain trusted to
   authenticate the account, scope its bearer, enforce single-use codes and PKCE, and apply their
