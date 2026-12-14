@@ -10,7 +10,8 @@ const fingerprint = Uint8Array.from({length: 32}, () => 7);
 const request = JSON.stringify({v: 3, t: 'interactive_request', ...selected});
 
 function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boolean> = async () => true,
-  extra: {allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void}} = {}) {
+  extra: {allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void;
+    setInteractiveGranted?(value: boolean, ready?: () => boolean): void}} = {}) {
   const listeners = new Set<() => void>();
   const sent: unknown[] = [];
   const channel = {readyState: 'open', onmessage: null as ((event: {data: unknown}) => void) | null,
@@ -19,11 +20,12 @@ function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boo
     send(data: string) { sent.push(JSON.parse(data)); },
     close() { this.readyState = 'closed'; for (const listener of listeners) listener(); }};
   const events: string[] = [];
-  const writer = {async input(seq: number, bytes: Buffer) {
+  let writerOpen = true;
+  const writer = {isOpen() { return writerOpen; }, async input(seq: number, bytes: Buffer) {
     events.push(`input:${seq}:${bytes.toString('hex')}`); return true;
   }, async resize(rows: number, cols: number) {
     events.push(`resize:${rows}:${cols}`); return true;
-  }, close() { events.push('writer_closed'); }};
+  }, close() { writerOpen = false; events.push('writer_closed'); }};
   const aborter = new AbortController();
   const control = startManagedV1Interactive({channel, selected, browserFingerprint: fingerprint,
     socketPath: '/private/pty', signal: aborter.signal, confirm, ...extra,
@@ -61,6 +63,23 @@ test('one separate consent gates writer, native input ACK and resize ACK', async
   assert.deepEqual(f.events, ['input:1:61', 'resize:24:80']);
   f.control.close();
   assert.deepEqual(f.events, ['input:1:61', 'resize:24:80', 'writer_closed']);
+});
+
+test('native writer EOF revokes interactive snapshot capability without closing the channel', async () => {
+  let ready: (() => boolean) | undefined;
+  const f = fixture(async () => true, {scoped: {
+    async handle() {}, close() {},
+    setInteractiveGranted(value: boolean, current?: () => boolean) {
+      ready = value ? current : undefined;
+    },
+  }});
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  assert.equal(ready?.(), true);
+  f.writer.close();
+  assert.equal(f.channel.readyState, 'open');
+  assert.equal(ready?.(), false);
+  f.control.close();
 });
 
 test('one dispatcher routes scoped snapshots while interactive control is off', async () => {

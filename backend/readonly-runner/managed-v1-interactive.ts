@@ -14,7 +14,7 @@ type Channel = {
   close(): void;
 };
 
-type Writer = Pick<ManagedV1PtyWriter, 'input' | 'resize' | 'close'>;
+type Writer = Pick<ManagedV1PtyWriter, 'input' | 'resize' | 'close' | 'isOpen'>;
 export type InteractiveOptions = Readonly<{
   channel: Channel;
   selected: SessionIdentity;
@@ -24,7 +24,8 @@ export type InteractiveOptions = Readonly<{
   confirm: (request: Readonly<{name: string; created: number; browserFingerprint: Uint8Array}>,
     signal: AbortSignal) => Promise<boolean>;
   allowInteractive?: boolean;
-  scoped?: Readonly<{handle(data: unknown): Promise<void>; close(): void}>;
+  scoped?: Readonly<{handle(data: unknown): Promise<void>; close(): void;
+    setInteractiveGranted?(value: boolean, ready?: () => boolean): void}>;
   openWriter?: (path: string, selected: SessionIdentity, signal: AbortSignal) => Promise<Writer>;
 }>;
 
@@ -45,6 +46,7 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
     if (state === 'closed') return;
     state = 'closed';
     lifetime.abort();
+    options.scoped?.setInteractiveGranted?.(false);
     try { writer?.close(); }
     catch { /* A faulty native writer cannot retain the channel listeners. */ }
     finally {
@@ -87,6 +89,7 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
       }
       if (isClosed()) { writer.close(); writer = null; return; }
       state = 'granted';
+      options.scoped?.setInteractiveGranted?.(true, () => writer?.isOpen() === true);
       send({v: 3, t: 'interactive_granted', name: selected.name, created: selected.created});
       return;
     }
