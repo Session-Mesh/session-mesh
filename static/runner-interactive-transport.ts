@@ -91,7 +91,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
     }
   } catch (error) { close(); throw error; }
 
-  let disposed = false, opened = false, nextInputSeq = 1;
+  let disposed = false, opened = false, capabilityPublished = false, nextInputSeq = 1;
   let pendingSize: {rows: number; cols: number} | null = null;
   const jobs: {bytes: number; run: () => Promise<void>}[] = [];
   let jobBytes = 0, draining = false;
@@ -137,7 +137,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
       }
       throw new TypeError('runner_control_frame_invalid');
     }
-    if (!(frame instanceof Uint8Array) || frame.byteLength < 5 || frame.byteLength > 65_540)
+    if (!capabilityPublished || !(frame instanceof Uint8Array) || frame.byteLength < 5 || frame.byteLength > 65_540)
       throw new TypeError('runner_input_frame_invalid');
     const data = frame.slice();
     const seq = new DataView(data.buffer, data.byteOffset, 4).getInt32(0, false);
@@ -180,6 +180,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
           uiEvents = events;
           // Bound and capability derive from the verified selection and separately granted writer.
           events.frame(JSON.stringify({t: 'bound', name: session.name, created: session.created}));
+          capabilityPublished = true;
           events.frame(JSON.stringify({t: 'input_capability', created: session.created,
             id: ackId, supported: true}));
           if (pendingSize) {
