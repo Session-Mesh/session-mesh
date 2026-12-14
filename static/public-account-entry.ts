@@ -5,6 +5,7 @@ import {beginPublicAccountSignIn, completePublicAccountSignIn, validatePublicAut
 import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts';
 import {createPublicAccountBearerFetch} from './public-account-bearer.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
+import {createPublicAccountSelection} from './public-account-selection.ts';
 import {authTransactionStorage} from './page-persistence.ts';
 
 declare global {
@@ -22,6 +23,7 @@ const status = document.querySelector<HTMLElement>('#account-public-auth-status'
 let token: PublicAccessToken | null = null;
 let expiry: ReturnType<typeof setTimeout> | null = null;
 let bearerFetch: PublicAccountFetch | null = null;
+let lifetime = new AbortController();
 
 function authBrowser(href = window.location.href) {
   let transactionStorage: ReturnType<typeof authTransactionStorage>;
@@ -45,6 +47,7 @@ function show(key: string) {
 }
 
 function signedOut(message = 'account.authSignedOut') {
+  lifetime.abort(); lifetime = new AbortController();
   if (expiry !== null) clearTimeout(expiry);
   expiry = null; token = null; bearerFetch = null;
   window.dispatchEvent(new Event('mesh-login-ended'));
@@ -54,21 +57,28 @@ function signedOut(message = 'account.authSignedOut') {
 }
 
 function signedIn(access: PublicAccessToken) {
+  lifetime.abort(); lifetime = new AbortController();
   token = access;
   bearerFetch = createPublicAccountBearerFetch(config!.issuer, () => token);
   if (signIn) signIn.hidden = true;
   if (signOut) signOut.hidden = false;
   show('account.authSignedIn');
+  const currentLifetime = lifetime.signal;
+  // The product has no trusted local preselection/continuation adapter yet. Keep
+  // selection unpaired until the QR/retained approval path and post-select proof exist.
+  const selectRegistration = createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
     readDiscovery: async (signal: AbortSignal) => {
       const currentToken = token, currentFetch = bearerFetch;
-      if (!currentToken || currentToken.expiresAt <= Date.now() || !currentFetch)
+      if (currentLifetime.aborted || !currentToken || currentToken.expiresAt <= Date.now() || !currentFetch)
         throw new Error('public_account_token_expired');
-      const response = await currentFetch('/discovery', {method: 'POST', body: null, signal});
-      if (response.status === 401 && !signal.aborted && token === currentToken && bearerFetch === currentFetch)
+      const requestSignal = AbortSignal.any([signal, currentLifetime]);
+      const response = await currentFetch('/discovery', {method: 'POST', body: null, signal: requestSignal});
+      if (response.status === 401 && !requestSignal.aborted && token === currentToken && bearerFetch === currentFetch)
         signedOut('account.authExpired');
       return response;
     },
+    selectRegistration,
   }}));
   expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
 }

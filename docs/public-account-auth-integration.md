@@ -35,10 +35,15 @@ callback URI must be the exact HTTPS Pages origin and dedicated `/app/callback.h
 callback response must serve only the callback client and its first-party static assets, with no third-party content.
 
 After token exchange, the entry keeps the bearer token in a closure until sign-out or expiry. Its scoped fetch adapter
-allows only POSTs to `/discovery` and the four coordination routes, always with `credentials: "omit"`, CORS mode,
+allows only POSTs to `/discovery` and `/coordination/v1/select`, always with `credentials: "omit"`, CORS mode,
 `no-store`, and redirect errors. Discovery is sent with an empty body and no `Content-Type`. The Account UI currently
-uses only discovery; it does not offer connection selection until an independently approved browser pairing provider
-is wired. The existing cookie-backed same-origin Account connector remains separate.
+uses discovery and exposes a fail-closed selection callback. Without a trusted local QR record or
+retained approval context, the callback returns `unpaired` before any request. With that preselection
+context, it sends only `{registration_id, runner_id}` and hands the pending ID to the local adapter.
+This context does not prove the DTLS peer or grant session access. The adapter must verify the signed
+SDP/certificate transcript and receive `pairing_ready` before exposing inventory or PTY data. This
+entry does not call `/coordination/v1/runner-pin` or start a connection by itself.
+The existing cookie-backed same-origin Account connector remains a separate legacy pin flow.
 
 ## Site publication gate
 

@@ -41,7 +41,7 @@ const supportedRtcConfig = (config?: RTCConfiguration): boolean => {
 const aborted = () => new DOMException('Aborted', 'AbortError');
 
 /**
- * Opt-in same-origin connector for a hosted Account document. The host starts
+ * Opt-in legacy certificate-pin connector for a hosted Account document. The host starts
  * it; the ordinary local Mesh entry never does. A selection is only a pending
  * request, not presence, association or terminal authority.
  */
@@ -49,7 +49,7 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
   resolvePairing?: ResolveHostedRunnerPairing,
   onFollow?: (connection: BrowserRunnerConnection) => void,
   selectRunnerSession?: HostedRunnerSessionSelection,
-  onFollowState?: (runner: RemoteRegistration, state: HostedRunnerFollowState, attempt: AbortSignal) => void) {
+  onFollowState?: (runner: RemoteRegistration, state: HostedRunnerFollowState, attemptSignal: AbortSignal) => void) {
   let csrf: string | null = null;
   let lifetime = new AbortController();
   let generation = 0;
@@ -128,6 +128,8 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
     catch { return 'unavailable'; }
     live(current, linked);
     if (!runnerPin) return 'unavailable';
+    // Legacy hosted selection includes browser_sha256. Public pairing-v1 selection
+    // uses a separate two-field request and never calls this path.
     // Exactly one mutation. A timeout, broken response or abort has an
     // uncertain outcome and must never be retried by this connector.
     const response = await request('/coordination/v1/select',

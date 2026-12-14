@@ -7280,7 +7280,7 @@ window.addEventListener('mesh-login-ended', () => {
 });
 window.addEventListener('mesh-runner-follow-state', event => {
   if (event.detail?.state === 'connected' || event.detail?.state === 'failed')
-    remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attempt);
+    remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attemptSignal);
 });
 
 // The listing loader returns a LoadOutcome

@@ -1,5 +1,10 @@
 # Hosted Account connector
 
+This document describes the hosted connector's legacy certificate-pin selection
+path. It is separate from the public pairing-v1 selection path, which sends only
+`{registration_id, runner_id}` after a trusted local pairing context is validated.
+The public page has no such adapter wired today.
+
 This opt-in connector runs only in an account-hosted Mesh document. The local
 entry does not import or start it. The hosting origin supplies the authenticated
 session and the same-origin routes; no cookie is read by script. It does not
@@ -35,6 +40,9 @@ memory. It then offers the Account panel two callbacks:
   WebRTC transport and exact session incarnation. The runner fingerprint comes
   from the coordinator, so this pilot trusts the coordinator and hosting origin
   for peer identity and browser code.
+- Follow-state events carry the originating selection's `AbortSignal` object.
+  The Account panel accepts a result only for that exact attempt; an event from
+  a prior same-runner connection cannot settle a replacement request.
 
 The v1 signaling profile carries only UDP host and server-reflexive ICE candidates.
 Pairing records must not configure TURN servers or `iceTransportPolicy: 'relay'`;

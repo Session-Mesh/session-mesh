@@ -3,10 +3,7 @@
 
 const ROUTES = new Set([
   '/discovery',
-  '/coordination/v1/runner-pin',
   '/coordination/v1/select',
-  '/coordination/v1/submit',
-  '/coordination/v1/receive',
 ]);
 
 export type BearerToken = Readonly<{accessToken: string; expiresAt: number}>;
