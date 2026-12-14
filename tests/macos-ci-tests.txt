@@ -297,5 +297,6 @@ tests/runner-signaling-v1.test.ts
 tests/managed-v1-proof.test.ts
 tests/managed-v1-peer.test.ts
 tests/managed-v1-pairing.test.ts
+tests/managed-v1-selection.test.ts
 tests/runner-output-source.test.ts
 tests/runner-follow-guard.test.ts

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import {createInventoryEnvelope, parseSelection, type SessionIdentity} from './managed-inventory.ts';
+import type {PairingReadyHandoff} from './managed-v1-proof.ts';
+
+type SelectionChannel = {
+  readonly readyState: string;
+  addEventListener(type: 'close', listener: () => void): void;
+  removeEventListener(type: 'close', listener: () => void): void;
+  send(data: string): void;
+  close(): void;
+};
+
+/** Publish inventory only after pairing_ready, retaining its duplicate-ready guard. */
+export async function selectManagedV1Session(channel: SelectionChannel, ready: PairingReadyHandoff,
+  sessions: readonly SessionIdentity[], timeoutMs = 60_000): Promise<SessionIdentity> {
+  if (channel.readyState !== 'open' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000)
+    { channel.close(); throw new Error('pairing_selection_invalid'); }
+  return await new Promise<SessionIdentity>((resolve, reject) => {
+    let active = true;
+    let replayComplete = false;
+    let selectedCandidate: SessionIdentity | null = null;
+    const timer = setTimeout(() => finish(new Error('session_selection_timeout')), timeoutMs);
+    const finish = (error?: Error, selected?: SessionIdentity) => {
+      if (!active) return;
+      active = false;
+      clearTimeout(timer);
+      channel.removeEventListener('close', onClose);
+      if (error) { channel.close(); reject(error); }
+      else resolve(selected!);
+    };
+    const onClose = () => finish(new Error('data_channel_closed'));
+    channel.addEventListener('close', onClose);
+    const onMessage = (event: {data: unknown}) => {
+      if (!active) { channel.close(); return; }
+      if (selectedCandidate) { finish(new Error('session_selection_invalid')); return; }
+      if (typeof event.data !== 'string' || Buffer.byteLength(event.data, 'utf8') > 1024)
+        { finish(new Error('session_selection_invalid')); return; }
+      let selected: SessionIdentity | null;
+      try { selected = parseSelection(JSON.parse(event.data), sessions); }
+      catch { selected = null; }
+      if (!selected) { finish(new Error('session_selection_invalid')); return; }
+      selectedCandidate = selected;
+      if (replayComplete) finish(undefined, selected);
+    };
+    try {
+      channel.send(createInventoryEnvelope(sessions));
+      ready.handoff(onMessage);
+      replayComplete = true;
+      if (active && channel.readyState !== 'open') finish(new Error('data_channel_closed'));
+      if (active && selectedCandidate) finish(undefined, selectedCandidate);
+    } catch { finish(new Error('session_selection_invalid')); }
+  });
+}
