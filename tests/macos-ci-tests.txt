@@ -290,6 +290,7 @@ tests/wrapped-links.test.ts
 tests/pi-native-switch-real.test.ts
 tests/pi-parallel-profiles-real.test.ts
 tests/runner-candidate-policy.test.ts
+tests/browser-local-pairing.test.ts
 tests/runner-coordination-client.test.ts
 tests/runner-peer-pin.test.ts
 tests/local-pairing-provider.test.ts
