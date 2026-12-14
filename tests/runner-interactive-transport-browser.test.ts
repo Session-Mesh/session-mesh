@@ -28,7 +28,8 @@ test('verified interactive bridge waits for history and consent on desktop and p
           const connection = {session, close() {closed++;},
             async requestInteractive() {consent++; return {state: 'granted', close() {},
               async input(bytes: Uint8Array) {events.push('native-input:' + new TextDecoder().decode(bytes)); return true;},
-              async resize(rows: number, cols: number) {events.push(`native-resize:${rows}x${cols}`); return true;}};},
+              async resize(rows: number, cols: number) {events.push(`native-resize:${rows}x${cols}`);
+                return {accepted: true, rows, cols, owner: 'you'};}};},
             transport: {async open() {}, request() {throw new Error('scoped_provider_unavailable');},
               openTerminal(spec: any, sink: any) {
                 if (spec.name !== 'selected' || spec.created !== 12 || spec.mode !== 'output-only')

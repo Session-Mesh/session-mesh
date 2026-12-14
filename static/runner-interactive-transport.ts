@@ -130,8 +130,9 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
         // The page can send an initial claim from opened() before its bound frame is delivered.
         if (!uiEvents) { pendingSize = {rows, cols}; return; }
         schedule(frame.length, async () => {
-          const accepted = await control!.resize(rows, cols);
-          uiEvents?.frame(JSON.stringify({t: 's', rows, cols, owner: accepted ? 'you' : 'other'}));
+          const actual = await control!.resize(rows, cols);
+          uiEvents?.frame(JSON.stringify({t: 's', rows: actual.rows, cols: actual.cols,
+            owner: actual.owner}));
         });
         return;
       }
@@ -196,8 +197,9 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
           if (pendingSize) {
             const {rows, cols} = pendingSize; pendingSize = null;
             schedule(64, async () => {
-              const accepted = await control!.resize(rows, cols);
-              uiEvents?.frame(JSON.stringify({t: 's', rows, cols, owner: accepted ? 'you' : 'other'}));
+              const actual = await control!.resize(rows, cols);
+              uiEvents?.frame(JSON.stringify({t: 's', rows: actual.rows, cols: actual.cols,
+                owner: actual.owner}));
             });
           }
         } catch { close(); }

@@ -6,6 +6,7 @@ import {test} from 'node:test';
 import {prepareInteractiveRunnerTransport} from '../static/runner-interactive-transport.ts';
 import {publicRunnerStoragePrefix, startVerifiedPublicMesh} from '../static/public-interactive-mesh.ts';
 import type {BrowserRunnerConnection} from '../static/browser-runner-follow.ts';
+import type {RunnerResizeResult} from '../static/runner-interactive-v3.ts';
 import type {TerminalEvents, TerminalOpen} from '../static/transport-contract.ts';
 
 const session = {name: 'selected', created: 12};
@@ -27,7 +28,8 @@ function fixture() {
   const control = {
     state: 'granted' as const, close() {controls.push('close');},
     async input(bytes: Uint8Array) {controls.push(['input', new TextDecoder().decode(bytes)]); return true;},
-    async resize(rows: number, cols: number) {controls.push(['resize', rows, cols]); return true;},
+    async resize(rows: number, cols: number): Promise<RunnerResizeResult> {controls.push(['resize', rows, cols]);
+      return {accepted: true, rows, cols, owner: 'you'};},
   };
   const transport = {
     version: 1 as const,
@@ -136,6 +138,29 @@ test('one verified direct channel replays history before publishing interactive 
     id: ackId, seq: 1, input_ack: true});
   bridge.dispose();
   assert.ok(f.closed > 0);
+});
+
+test('a refused size claim reports the native PTY geometry and keeps input available', async () => {
+  const f = fixture();
+  f.control.resize = async (rows, cols) => {f.controls.push(['resize', rows, cols]);
+    return {accepted: false, rows: 40, cols: 120, owner: 'other'};};
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const frames: string[] = [];
+  const channel = bridge.openTerminal(spec, {opened() {}, frame(data) {
+    if (typeof data === 'string') frames.push(data);
+  }, closed() {frames.push('closed');}});
+  await flush();
+  channel.send(JSON.stringify({t: 'r', rows: 24, cols: 80}));
+  await flush();
+  assert.deepEqual(f.controls[0], ['resize', 24, 80]);
+  assert.ok(frames.some(frame => frame === JSON.stringify({t: 's', rows: 40, cols: 120, owner: 'other'})));
+  assert.equal(channel.state, 'open');
+  channel.send(Uint8Array.from([0, 0, 0, 1, 120]));
+  await flush();
+  assert.ok(frames.some(frame => frame.includes('"input_ack"')));
+  bridge.dispose();
 });
 
 test('scope mismatch, premature input and abort fail closed without a second channel', async () => {
@@ -263,7 +288,7 @@ test('a frame between terminal creation and opened stays behind the bound event'
 
 test('native resize contention reports other owner without closing the PTY', async () => {
   const f = fixture();
-  f.control.resize = async () => false;
+  f.control.resize = async () => ({accepted: false, rows: 40, cols: 120, owner: 'other'});
   const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
   await flush(); f.frame(historyEnd);
   const bridge = await pending;
@@ -274,7 +299,7 @@ test('native resize contention reports other owner without closing the PTY', asy
   await flush();
   channel.send(JSON.stringify({t: 'r', rows: 25, cols: 81}));
   await flush();
-  assert.ok(frames.some(frame => frame.includes('"owner":"other"')));
+  assert.ok(frames.some(frame => frame === JSON.stringify({t: 's', rows: 40, cols: 120, owner: 'other'})));
   assert.equal(channel.state, 'open');
   bridge.dispose();
 });
@@ -290,7 +315,8 @@ test('abort during interactive consent closes a late grant', async () => {
   await flush(); f.frame(historyEnd); await flush();
   aborter.abort();
   grant({state: 'granted', close() {grantCloses++;}, async request() {return true;},
-    async input() {return true;}, async resize() {return true;}, receive() {return true;}});
+    async input() {return true;}, async resize() {return {accepted: true, rows: 24, cols: 80,
+      owner: 'you' as const};}, receive() {return true;}});
   await assert.rejects(pending, /runner_control_unavailable/);
   assert.ok(grantCloses > 0);
 });

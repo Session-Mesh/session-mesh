@@ -5,9 +5,11 @@ import {isExactRunnerSession} from './runner-output-source.ts';
 import type {ExactRunnerSession} from './runner-output-source.ts';
 
 export type InteractiveWireChannel = Pick<RTCDataChannel, 'readyState' | 'send' | 'close'>;
+export type RunnerResizeResult = {accepted: boolean; rows: number; cols: number;
+  owner: 'you' | 'other' | 'none'};
 type Pending = {kind: 'request' | 'input' | 'resize'; seq: number | null;
   size?: {rows: number; cols: number};
-  resolve(value: boolean): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>};
+  resolve(value: boolean | RunnerResizeResult): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>};
 const MAX_REPLY_FRAME = 2048;
 const MAX_REQUEST_FRAME = 12_288; // 8 KiB of input encoded as base64url plus the fixed envelope.
 const MAX_INPUT = 8192;
@@ -41,11 +43,11 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
   };
   signal.addEventListener('abort', close, {once: true});
   const send = (frame: Record<string, unknown>, kind: Pending['kind'], seq: number | null,
-    timeout: number): Promise<boolean> => {
+    timeout: number): Promise<boolean | RunnerResizeResult> => {
     if (state === 'closed' || pending || channel.readyState !== 'open') throw unavailable();
     const text = JSON.stringify(frame);
     if (size(text) > MAX_REQUEST_FRAME) throw new TypeError('runner_interactive_frame_too_large');
-    return new Promise<boolean>((resolve, reject) => {
+    return new Promise<boolean | RunnerResizeResult>((resolve, reject) => {
       const timer = setTimeout(close, timeout);
       pending = {kind, seq, resolve, reject, timer,
         ...(kind === 'resize' ? {size: {rows: frame.rows as number, cols: frame.cols as number}} : {})};
@@ -53,7 +55,7 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
       catch { close(); }
     });
   };
-  const settle = (value: boolean) => {
+  const settle = (value: boolean | RunnerResizeResult) => {
     const current = pending;
     if (!current) { close(); throw new TypeError('runner_interactive_unexpected'); }
     pending = null; clearTimeout(current.timer); current.resolve(value);
@@ -65,7 +67,7 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
       if (state !== 'idle') throw new TypeError('runner_interactive_already_requested');
       state = 'waiting';
       try { return send({v: 3, t: 'interactive_request', name: session.name, created: session.created},
-        'request', null, 90_000); }
+        'request', null, 90_000) as Promise<boolean>; }
       catch (error) { close(); throw error; }
     },
     input(data: Uint8Array): Promise<boolean> {
@@ -74,15 +76,15 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
       if (!(data instanceof Uint8Array) || data.byteLength < 1 || data.byteLength > MAX_INPUT ||
           nextInputSeq > MAX_SEQ) throw new TypeError('runner_interactive_input_invalid');
       const seq = nextInputSeq;
-      return send({v: 3, t: 'input', seq, data: encode(data)}, 'input', seq, 10_000);
+      return send({v: 3, t: 'input', seq, data: encode(data)}, 'input', seq, 10_000) as Promise<boolean>;
     },
-    resize(rows: number, cols: number): Promise<boolean> {
+    resize(rows: number, cols: number): Promise<RunnerResizeResult> {
       if (state !== 'granted') throw new TypeError('runner_interactive_not_granted');
       if (pending) throw unavailable();
       if (!dimension(rows) || !dimension(cols) || nextResizeSeq > MAX_SEQ)
         throw new TypeError('runner_interactive_size_invalid');
       const seq = nextResizeSeq;
-      return send({v: 3, t: 'resize', seq, rows, cols}, 'resize', seq, 10_000);
+      return send({v: 3, t: 'resize', seq, rows, cols}, 'resize', seq, 10_000) as Promise<RunnerResizeResult>;
     },
     /** Called only by the single DataChannel listener after proof/ready; false means this is an output frame. */
     receive(text: string): boolean {
@@ -105,14 +107,20 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
       } else if (state === 'granted' && current && current.seq !== null) {
         const expected = current.kind === 'input' ? 'input_ack' : 'resize_ack';
         const keys = current.kind === 'input' ? ['v', 't', 'seq', 'accepted'] :
-          ['v', 't', 'seq', 'rows', 'cols', 'accepted'];
+          frame.accepted === false ? ['v', 't', 'seq', 'rows', 'cols', 'accepted',
+            'actual_rows', 'actual_cols', 'owner'] : ['v', 't', 'seq', 'rows', 'cols', 'accepted'];
         if (frame.t === expected && exact(frame, keys) && frame.seq === current.seq &&
             typeof frame.accepted === 'boolean' &&
             (current.kind !== 'resize' || (dimension(frame.rows as number) && dimension(frame.cols as number) &&
-              frame.rows === current.size?.rows && frame.cols === current.size?.cols))) {
+              frame.rows === current.size?.rows && frame.cols === current.size?.cols &&
+              (frame.accepted || (dimension(frame.actual_rows as number) &&
+                dimension(frame.actual_cols as number) && ['you', 'other', 'none'].includes(frame.owner as string)))))) {
           if (current.kind === 'resize') nextResizeSeq++;
           else if (frame.accepted) nextInputSeq++;
-          settle(frame.accepted);
+          settle(current.kind === 'resize' ? {accepted: frame.accepted,
+            rows: frame.accepted ? frame.rows as number : frame.actual_rows as number,
+            cols: frame.accepted ? frame.cols as number : frame.actual_cols as number,
+            owner: frame.accepted ? 'you' : frame.owner as RunnerResizeResult['owner']} : frame.accepted);
           // A size claim can lose to another native owner without revoking the
           // selected PTY. Input rejection remains an uncertain terminal write.
           if (!frame.accepted && current.kind !== 'resize') close();
