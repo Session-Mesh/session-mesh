@@ -1645,3 +1645,17 @@ body.accounting #btn-new { display: none !important; }
 /* The migration advice must remain readable and scrollable on a phone. */
 #dlg-claude-config { width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
 #dlg-claude-config li { margin-bottom: 10px; }
+.public-runner-pairing {
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  color: var(--fg, #eee);
+  background: var(--surface, #171b22);
+  border: 1px solid var(--border, #555);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+.public-runner-pairing::backdrop { background: rgb(0 0 0 / 0.65); }
+.public-runner-pairing textarea { box-sizing: border-box; display: block; width: 100%; margin: 0.75rem 0; }
+.public-runner-pairing button { margin: 0.5rem 0.5rem 0 0; }
+.public-runner-pin { overflow-wrap: anywhere; font-family: monospace; }
