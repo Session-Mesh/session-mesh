@@ -44,10 +44,13 @@ const APP_PAGES = new Set(['app/preview/index.html', 'app/index.html', 'app/call
 const CONNECTED_PAGES = new Set(['app/index.html', 'app/callback.html']);
 const approvedIssuer = process.env.MESH_SITE_APPROVED_ACCOUNT_ISSUER ?? '';
 const siteUrl = process.env.SITE_URL ?? '';
+// Keep this host-source check aligned with site-app-stage.ts.
+const CSP_HTTPS_ORIGIN = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
 function canonicalHttpsOrigin(value) {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.origin === value && !url.username && !url.password;
+    return CSP_HTTPS_ORIGIN.test(value) && url.protocol === 'https:' && url.origin === value
+      && !url.username && !url.password;
   } catch { return false; }
 }
 function canonicalHttpsBase(value) {

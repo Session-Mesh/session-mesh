@@ -36,10 +36,13 @@ const TREES: string[] = ['static/icons', 'static/i18n'];
 const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
 const accountIssuer = process.env.MESH_SITE_ACCOUNT_ISSUER ?? '';
 const siteUrl = process.env.SITE_URL ?? '';
+// A URL origin can contain quotes or semicolons, which are not CSP host-source characters.
+const CSP_HTTPS_ORIGIN = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
 function canonicalHttpsOrigin(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.origin === value && !url.username && !url.password;
+    return CSP_HTTPS_ORIGIN.test(value) && url.protocol === 'https:' && url.origin === value
+      && !url.username && !url.password;
   } catch { return false; }
 }
 function canonicalHttpsBase(value: string): boolean {

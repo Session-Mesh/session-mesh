@@ -73,6 +73,8 @@ test('publication refuses a proposed issuer alone, mismatched approval and malfo
     [ISSUER, '', BASE], [ISSUER, 'https://other.example.test', BASE],
     ['http://issuer.example.test', 'http://issuer.example.test', BASE],
     ['https://issuer.example.test/path', 'https://issuer.example.test/path', BASE],
+    ['https://issuer.example.test"x', 'https://issuer.example.test"x', BASE],
+    ['https://issuer.example.test;x', 'https://issuer.example.test;x', BASE],
     [ISSUER, ISSUER, 'http://site.example.test/'],
   ]) {
     const artifact = staged(issuer, approved, base);
@@ -85,6 +87,17 @@ test('publication refuses a proposed issuer alone, mismatched approval and malfo
     assert.equal(fs.existsSync(path.join(off.output, 'static', 'public-account-config.js')), false);
     assert.doesNotMatch(fs.readFileSync(path.join(off.output, 'app', 'index.html'), 'utf8'), /public-account-config\.js/);
   } finally { off.remove(); }
+});
+
+test('the trusted verifier rejects an approved issuer outside CSP host-source syntax', () => {
+  const artifact = staged();
+  try {
+    assert.equal(artifact.run.status, 0, artifact.run.stderr);
+    const result = verify(artifact.output, {...artifact.env,
+      MESH_SITE_APPROVED_ACCOUNT_ISSUER: 'https://issuer.example.test"x'});
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /requires a canonical HTTPS issuer/);
+  } finally { artifact.remove(); }
 });
 
 test('the trusted verifier rejects a tampered config even if its manifest hash is rewritten', () => {
