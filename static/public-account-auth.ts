@@ -144,7 +144,6 @@ function consumePending(browser: AuthBrowser): PendingTransaction | null {
  * Access tokens exist only in the returned object and the caller's memory.
  */
 export async function completePublicAccountSignIn(config: PublicAuthConfig, browser: AuthBrowser): Promise<PublicAccessToken> {
-  const checked = checkedConfig(config);
   const callback = new URL(browser.location.href);
   let params: Map<string, string>;
   try {
@@ -154,10 +153,12 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
     finally { consumePending(browser); }
     throw error;
   }
-  clearResponseUrl(browser, callback);
-
-  // The pending transaction is consumed on every callback attempt, including state/issuer mismatches.
-  const pending = consumePending(browser);
+  // Consume the transaction even if URL replacement fails. Configuration is
+  // checked only after callback data has left the address bar.
+  let pending: PendingTransaction | null = null;
+  try { clearResponseUrl(browser, callback); }
+  finally { pending = consumePending(browser); }
+  const checked = checkedConfig(config);
   if (!pending) throw new Error('public_account_no_pending_signin');
   const code = params.get('code');
   const state = params.get('state');
