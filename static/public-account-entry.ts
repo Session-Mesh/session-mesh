@@ -11,13 +11,15 @@ import type {PublicPairedRunnerBridge} from './public-account-paired-selection.t
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {ExactRunnerSession} from './runner-output-source.ts';
 import {authTransactionStorage} from './page-persistence.ts';
+import {mountVerifiedRemotePane} from './verified-remote-pane.ts';
 
 declare global {
   interface Window {
     MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: PublicAuthConfig;
     MESH_TAKE_PUBLIC_CALLBACK?: () => string | null;
     /** Explicitly configured host bridge. Absent on the normal local page and public site by default. */
-    MESH_PUBLIC_RUNNER_PAIRING_V1?: Pick<PublicPairedRunnerBridge, 'enabled' | 'resolve' | 'attachTransport'>;
+    MESH_PUBLIC_RUNNER_PAIRING_V1?: Pick<PublicPairedRunnerBridge, 'enabled' | 'resolve'>;
+    MeshI18n?: {t(key: string): string};
     MeshUI?: {selectRunnerSession?: (runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
       signal: AbortSignal) => Promise<ExactRunnerSession | null>};
   }
@@ -32,6 +34,7 @@ let token: PublicAccessToken | null = null;
 let expiry: ReturnType<typeof setTimeout> | null = null;
 let bearerFetch: PublicAccountFetch | null = null;
 let lifetime = new AbortController();
+let remotePane: ReturnType<typeof mountVerifiedRemotePane> | null = null;
 
 function authBrowser(href = window.location.href) {
   let transactionStorage: ReturnType<typeof authTransactionStorage>;
@@ -55,6 +58,7 @@ function show(key: string) {
 }
 
 function signedOut(message = 'account.authSignedOut') {
+  remotePane?.clear();
   lifetime.abort(); lifetime = new AbortController();
   if (expiry !== null) clearTimeout(expiry);
   expiry = null; token = null; bearerFetch = null;
@@ -76,10 +80,17 @@ function signedIn(access: PublicAccessToken) {
   // selection unpaired until the QR/retained approval path and post-select proof exist.
   const bridge = window.MESH_PUBLIC_RUNNER_PAIRING_V1;
   const chooser = window.MeshUI?.selectRunnerSession;
+  if (bridge?.enabled === true && section && !remotePane) {
+    const host = document.createElement('section');
+    host.id = 'account-remote-output';
+    (section.parentElement ?? section).append(host);
+    remotePane = mountVerifiedRemotePane(host, key => window.MeshI18n?.t?.(key) ?? key);
+  }
   const selectRegistration = bridge?.enabled === true && chooser
     ? createPublicPairedRunnerSelection(bearerFetch, {
       ...bridge,
       chooseSession: (runner, sessions, signal) => chooser(runner, sessions, signal),
+      attachTransport: (paired, runner) => remotePane!.attach(paired, runner),
       followState: (runner, state, attemptSignal) => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
         {detail: {runner, state, attemptSignal}})),
     }, currentLifetime)

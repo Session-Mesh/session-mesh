@@ -3,6 +3,7 @@
 
 import type {RemoteRegistration, RemoteRunnerSelection} from './remote-runner-discovery.ts';
 import type {ExactRunnerSession, ScopedRunnerRequest} from './runner-output-source.ts';
+import type {PairingVerified} from './browser-pairing-selection-v1.ts';
 import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
 import {verifyBrowserInvitation, selectBrowserInvitation, connectBrowserSelection} from
   './browser-pairing-selection-v1.ts';
@@ -14,7 +15,6 @@ export type TrustedPublicPairing = Readonly<{
   account: string;
   localQr: string;
   browserCertificate: RTCCertificate;
-  requestScoped: ScopedRunnerRequest;
   rtcConfig?: RTCConfiguration;
 }>;
 export type PublicPairedRunnerBridge = Readonly<{
@@ -22,9 +22,14 @@ export type PublicPairedRunnerBridge = Readonly<{
   resolve(runner: RemoteRegistration, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
   chooseSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
     signal: AbortSignal): Promise<ExactRunnerSession | null>;
-  attachTransport(connection: BrowserRunnerConnection, signal: AbortSignal): Promise<void> | void;
+  attachTransport(paired: PairingVerified, runner: RemoteRegistration, signal: AbortSignal): Promise<void> | void;
   followState(runner: RemoteRegistration, state: 'connected' | 'failed', attemptSignal: AbortSignal): void;
 }>;
+
+/** Native PTY inventory/output does not provide MeshUI HTTP DTOs. */
+export const unsupportedScopedRequest: ScopedRunnerRequest = async () => {
+  throw new TypeError('remote_scoped_request_unsupported');
+};
 
 const supportedRtcConfig = (config?: RTCConfiguration): boolean => {
   if (!config) return true;
@@ -52,8 +57,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     try { trusted = await bridge.resolve(runner, linked); }
     catch { return 'unavailable'; }
     if (linked.aborted || !trusted) return linked.aborted ? 'unavailable' : 'unpaired';
-    if (!trusted.browserCertificate || typeof trusted.requestScoped !== 'function' ||
-        !supportedRtcConfig(trusted.rtcConfig)) return 'unpaired';
+    if (!trusted.browserCertificate || !supportedRtcConfig(trusted.rtcConfig)) return 'unpaired';
     let invitation;
     try { invitation = verifyBrowserInvitation(trusted.account, runner.registrationId, runner.runnerId, trusted.localQr); }
     catch { return 'unpaired'; }
@@ -64,13 +68,14 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     if (linked.aborted) return 'unavailable';
     void connectBrowserSelection(pending, {
       selectSession: (sessions, signal) => bridge.chooseSession(runner, sessions, signal),
-      browserCertificate: trusted.browserCertificate, requestScoped: trusted.requestScoped,
+      browserCertificate: trusted.browserCertificate,
+      requestScoped: unsupportedScopedRequest,
       signal: linked, ...(trusted.rtcConfig ? {rtcConfig: trusted.rtcConfig} : {}),
     }, selection => createPublicRunnerSignaling(fetcher, selection)).then(async paired => {
       const connection = paired.connection;
       if (linked.aborted) { connection.close(); return; }
       try {
-        await bridge.attachTransport(connection, linked);
+        await bridge.attachTransport(paired, runner, linked);
         if (linked.aborted) { connection.close(); return; }
         const previous = attached;
         attached = null;

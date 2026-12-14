@@ -861,6 +861,15 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 #account-remote-discovery .account-runner-session-dialog > button { margin-top: 12px; }
 @media (max-width: 600px) { #account-remote-discovery li { flex-wrap: wrap; } }
 #account-remote-discovery li::before { content: '◇'; margin-right: 10px; color: var(--accent); }
+.remote-runner-pane { min-width: 0; margin-top: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.account-grid > .remote-runner-pane { grid-column: 1 / -1; }
+.remote-runner-pane[hidden] { display: none; }
+.remote-runner-pane h2 { margin: 0; font-size: 16px; }
+.remote-pane-identity { margin: 6px 0 0; color: var(--mute); overflow-wrap: anywhere; }
+.remote-pane-status { color: var(--accent); }
+.remote-pane-output { min-width: 0; width: 100%; height: min(52vh, 480px); overflow: hidden; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--term); }
+.remote-pane-unsupported { color: var(--mute); line-height: 1.5; }
+@media (max-width: 600px) { .remote-runner-pane { padding: 12px; } .remote-pane-output { height: min(48vh, 360px); padding: 8px; } }
 .account-help { font-size: 11px; }
 body.accounting #panes, body.accounting #keys, body.accounting #line, body.accounting #explorer,
 body.accounting #projects, body.accounting #flow, body.accounting #management, body.accounting .bar { display: none !important; }

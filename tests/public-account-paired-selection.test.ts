@@ -2,12 +2,16 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createPublicPairedRunnerSelection} from '../static/public-account-paired-selection.ts';
+import {createPublicPairedRunnerSelection, unsupportedScopedRequest} from '../static/public-account-paired-selection.ts';
 import type {PublicPairedRunnerBridge} from '../static/public-account-paired-selection.ts';
 
 const runner = {registrationId: 'reg', runnerId: 'runner'};
 const qr = JSON.stringify({version: 1, runner_public_key: Buffer.alloc(32, 1).toString('base64url'),
   pairing_challenge: Buffer.alloc(32, 2).toString('base64url')});
+
+test('native inventory alone cannot return fabricated MeshUI DTOs', async () => {
+  await assert.rejects(unsupportedScopedRequest('/api/sessions'), /remote_scoped_request_unsupported/);
+});
 
 test('public pairing remains unavailable without an explicit trusted bridge', async () => {
   let posts = 0;
@@ -23,14 +27,14 @@ test('invalid local QR and relay config fail before the selection mutation', asy
   const base: PublicPairedRunnerBridge = {
     enabled: true,
     resolve: async () => ({account: 'account', localQr: '{}',
-      browserCertificate: {} as RTCCertificate, requestScoped: async () => Response.json({mesh: []})}),
+      browserCertificate: {} as RTCCertificate}),
     chooseSession: async () => null, attachTransport: () => {}, followState: () => {},
   };
   assert.equal(await createPublicPairedRunnerSelection(fetcher, base, new AbortController().signal)(runner,
     new AbortController().signal), 'unpaired');
   const relay: PublicPairedRunnerBridge = {...base,
     resolve: async () => ({account: 'account', localQr: qr,
-      browserCertificate: {} as RTCCertificate, requestScoped: async () => Response.json({mesh: []}),
+      browserCertificate: {} as RTCCertificate,
       rtcConfig: {iceTransportPolicy: 'relay'}})};
   assert.equal(await createPublicPairedRunnerSelection(fetcher, relay, new AbortController().signal)(runner,
     new AbortController().signal), 'unpaired');
@@ -44,7 +48,7 @@ test('one explicit selection reports pending; failed proof cannot attach or POST
   const bridge: PublicPairedRunnerBridge = {
     enabled: true,
     resolve: async () => ({account: 'account', localQr: qr,
-      browserCertificate: {} as RTCCertificate, requestScoped: async () => Response.json({mesh: []})}),
+      browserCertificate: {} as RTCCertificate}),
     chooseSession: async () => null,
     attachTransport: () => { attachments++; },
     followState: (_runner, state, signal) => {
