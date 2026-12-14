@@ -49,24 +49,36 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
       const finish = (value: TrustedPublicPairing | null) => {
         if (settled) return;
         settled = true;
-        signal.removeEventListener('abort', abort);
-        dialog.removeEventListener('cancel', onCancel);
-        dialog.close(); dialog.remove();
-        active = false;
+        if (value) {
+          // Keep the fingerprint available while the operator checks the runner's
+          // consent prompt. The login lifetime closes it when the attempt ends.
+          if (dialog.open) dialog.close();
+          dialog.show();
+          input.hidden = true; prepare.hidden = true; confirm.hidden = true;
+          cancel.textContent = t('common.close');
+        } else {
+          signal.removeEventListener('abort', abort);
+          dialog.removeEventListener('cancel', onCancel);
+          if (dialog.open) dialog.close(); dialog.remove(); active = false;
+        }
         resolve(value);
       };
-      const abort = () => finish(null);
-      const onCancel = (event: Event) => { event.preventDefault(); finish(null); };
+      const abort = () => { if (!settled) finish(null); else {
+        signal.removeEventListener('abort', abort);
+        dialog.removeEventListener('cancel', onCancel);
+        if (dialog.open) dialog.close(); dialog.remove(); active = false;
+      } };
+      const onCancel = (event: Event) => { event.preventDefault(); abort(); };
       signal.addEventListener('abort', abort, {once: true});
       dialog.addEventListener('cancel', onCancel);
-      cancel.addEventListener('click', () => finish(null));
+      cancel.addEventListener('click', abort);
       confirm.addEventListener('click', () => finish(prepared));
       prepare.addEventListener('click', async () => {
         if (settled || prepared) return;
         let qr: string;
         try { qr = input.value; parseLocalRunnerPairing(qr); }
         catch { error.textContent = t('account.runnerQrInvalid'); error.hidden = false; return; }
-        prepare.disabled = true;
+        prepare.disabled = true; input.disabled = true;
         try {
           const preparedCertificate = await certificateStore.prepare();
           const storedCertificate = await certificateStore.load();
@@ -77,9 +89,10 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
           if (settled || signal.aborted) return;
           prepared = {localQr: qr, browserCertificate, directScopedInventory: true};
           pin.textContent = `${t('account.runnerQrFingerprint')} ${browserCertificateSha256(browserCertificate)}`;
-          pin.hidden = false; confirm.hidden = false; input.disabled = true; error.hidden = true;
+          pin.hidden = false; confirm.hidden = false; error.hidden = true;
         } catch {
-          if (!settled) { error.textContent = t('account.runnerQrCertificateFailed'); error.hidden = false; prepare.disabled = false; }
+          if (!settled) { error.textContent = t('account.runnerQrCertificateFailed'); error.hidden = false;
+            prepare.disabled = false; input.disabled = false; }
         }
       });
       try { dialog.showModal(); }

@@ -53,8 +53,11 @@ export async function discoverRemoteRegistrations(
 }
 
 export type RemoteDiscoveryTranslate = (key: string, params?: Record<string, unknown>) => string;
-export type RemoteRunnerSelection = (runner: RemoteRegistration, signal: AbortSignal) =>
-  Promise<'accepted' | 'pending' | 'refused' | 'unavailable' | 'unpaired'>;
+export type RemoteRunnerSelection = ((runner: RemoteRegistration, signal: AbortSignal) =>
+  Promise<'accepted' | 'pending' | 'refused' | 'unavailable' | 'unpaired'>) & {
+    /** Optional trusted adapter evidence that its one-shot record was consumed. */
+    wasClaimed?: (signal: AbortSignal) => boolean;
+  };
 
 /** A deliberately modest view: registration does not imply a live or paired runner. */
 export function mountRemoteRunnerDiscovery(
@@ -176,6 +179,8 @@ export function mountRemoteRunnerDiscovery(
       clearTimeout(timeout);
       if (onAbort) controller.signal.removeEventListener('abort', onAbort);
       if (selectionAbort === controller && !accepted) {
+        if (controller.signal.aborted && selection?.wasClaimed?.(controller.signal) === false)
+          pendingSelections.delete(runnerKey);
         selectionAbort = null; selectionResolved = false; pendingRunner = null;
         earlyFollowState = null;
       }

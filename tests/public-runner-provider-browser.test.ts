@@ -13,6 +13,7 @@ const qr = JSON.stringify({version: 1, runner_public_key: 'A'.repeat(42) + 'A',
 
 test('real document config opens local QR and certificate flow on desktop and phone', {skip}, async () => {
   const bundle = await readFile(new URL('../static/public-runner-provider.js', import.meta.url), 'utf8');
+  const stylesheet = await readFile(new URL('../static/style.css', import.meta.url), 'utf8');
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
   try {
     for (const width of [1360, 390]) {
@@ -23,8 +24,12 @@ test('real document config opens local QR and certificate flow on desktop and ph
           const path = new URL(route.request().url()).pathname;
           if (path === '/static/public-runner-provider.js') return route.fulfill({status: 200,
             contentType: 'text/javascript', body: bundle});
+          if (path === '/static/style.css') return route.fulfill({status: 200,
+            contentType: 'text/css', body: stylesheet});
           return route.fulfill({status: 200, contentType: 'text/html', body: `<!doctype html>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="mesh-public-runner-app" content="v1">
+            <link rel="stylesheet" href="/static/style.css">
             <script>window.MESH_PUBLIC_RUNNER_V1_CONFIG=Object.freeze({enabled:true})</script>
             <script src="/static/public-runner-provider.js"></script>`});
         });
@@ -40,7 +45,11 @@ test('real document config opens local QR and certificate flow on desktop and ph
         assert.equal(await page.locator('.public-runner-pairing [role=alert]').isVisible(), true);
         await page.locator('.public-runner-pairing textarea').fill(qr);
         await page.getByRole('button', {name: 'account.runnerQrPrepare'}).click();
+        assert.equal(await page.locator('.public-runner-pairing textarea').isDisabled(), true,
+          'the captured QR is frozen before certificate preparation completes');
         await page.locator('.public-runner-pin').waitFor({state: 'visible'});
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false,
+          'fingerprint remains inside the phone viewport while visible');
         const firstPin = (await page.locator('.public-runner-pin').textContent()) ?? '';
         assert.match(firstPin,
           /(?:[0-9A-F]{2}:){31}[0-9A-F]{2}/);
@@ -49,9 +58,10 @@ test('real document config opens local QR and certificate flow on desktop and ph
           const value = await (window as any).pairingResult;
           return {qr: value?.localQr, scoped: value?.directScopedInventory,
             certificate: value?.browserCertificate instanceof RTCCertificate,
-            dialogGone: !document.querySelector('.public-runner-pairing')};
+            fingerprintVisible: Boolean(document.querySelector('.public-runner-pin:not([hidden])'))};
         });
-        assert.deepEqual(result, {qr, scoped: true, certificate: true, dialogGone: true});
+        assert.deepEqual(result, {qr, scoped: true, certificate: true, fingerprintVisible: true});
+        await page.getByRole('button', {name: 'common.close'}).click();
         const pins: string[] = [];
         for (const [account, runnerId] of [['A'.repeat(43), 'runner'], ['A'.repeat(42) + 'E', 'runner'],
           ['A'.repeat(43), 'other-runner']]) {
@@ -66,6 +76,7 @@ test('real document config opens local QR and certificate flow on desktop and ph
           pins.push((await page.locator('.public-runner-pin').textContent()) ?? '');
           await page.getByRole('button', {name: 'account.runnerQrContinue'}).click();
           await page.evaluate(async () => { await (window as any).pairingResult; });
+          await page.getByRole('button', {name: 'common.close'}).click();
         }
         assert.equal(pins[0], firstPin, 'same account and runner keeps its certificate');
         assert.notEqual(pins[1], firstPin, 'another account gets a distinct certificate');
