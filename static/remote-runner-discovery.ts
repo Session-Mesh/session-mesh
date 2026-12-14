@@ -96,10 +96,11 @@ export function mountRemoteRunnerDiscovery(
   let active: AbortController | null = null;
   let generation = 0;
   let statusKey = '';
+  let followStatus: 'account.runnerConnected' | 'account.runnerFollowFailed' | null = null;
   let cancelSessionChoice: (() => void) | null = null;
   const syncSelectionButtons = () => {
     list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => {
-      button.disabled = pendingSelections.has(runnerRegistrationKey({registrationId: button.dataset.runnerSelect!,
+      button.disabled = !!selectionAbort || pendingSelections.has(runnerRegistrationKey({registrationId: button.dataset.runnerSelect!,
         runnerId: button.dataset.runnerId!}));
     });
   };
@@ -130,6 +131,7 @@ export function mountRemoteRunnerDiscovery(
     // response cannot prove that the coordinator did not accept the request.
     pendingSelections.set(runnerKey, 'uncertain');
     const controller = new AbortController(); selectionAbort = controller;
+    followStatus = null;
     selectionResolved = false;
     earlyFollowState = null;
     pendingRunner = runner;
@@ -235,7 +237,7 @@ export function mountRemoteRunnerDiscovery(
             const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn';
             button.dataset.runnerSelect = runner.registrationId;
             button.dataset.runnerId = runner.runnerId;
-            button.disabled = pendingSelections.has(runnerRegistrationKey(runner));
+            button.disabled = !!selectionAbort || pendingSelections.has(runnerRegistrationKey(runner));
             button.textContent = t('account.runnerSelect');
             button.setAttribute('aria-label', `${t('account.runnerSelect')} ${runner.runnerId}` +
               ((registrationsPerRunner.get(runner.runnerId) ?? 0) > 1 ? ` ${runner.registrationId}` : ''));
@@ -245,9 +247,9 @@ export function mountRemoteRunnerDiscovery(
           list.append(item);
         }
         filterRows();
-        show(pendingSelections.size ? ([...pendingSelections.values()].includes('uncertain')
+        show(followStatus ?? (pendingSelections.size ? ([...pendingSelections.values()].includes('uncertain')
           ? 'account.runnerSelectionUncertain' : 'account.runnerSelectionPending') :
-          result.registrations.length ? 'account.runnerRegistered' : 'account.runnerEmpty');
+          result.registrations.length ? 'account.runnerRegistered' : 'account.runnerEmpty'));
       } else show(result.kind === 'unauthorized' ? 'account.runnerExpired' : 'account.runnerUnavailable');
     } finally {
       clearTimeout(timeout);
@@ -326,14 +328,18 @@ export function mountRemoteRunnerDiscovery(
       selectionAbort = null; selectionResolved = false; pendingRunner = null; cancelFollow.hidden = true;
       earlyFollowState = null;
       if (state === 'connected') { connectedRunner = runner; connectedSignal = attemptSignal; }
-      show(state === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed');
+      followStatus = state === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed';
+      show(followStatus);
       syncSelectionButtons();
     } else if (state === 'failed' && connectedRunner && sameRunner(connectedRunner) &&
         attemptSignal === connectedSignal) {
       // A previous connection may fail while a replacement is selecting.
       // That does not settle or release the replacement's reservation.
       connectedRunner = null; connectedSignal = null;
-      if (!selectionAbort) show('account.runnerFollowFailed');
+      if (!selectionAbort) {
+        followStatus = 'account.runnerFollowFailed';
+        show(followStatus);
+      }
     }
   }
   refresh.addEventListener('click', () => { void load(); });
@@ -350,6 +356,7 @@ export function mountRemoteRunnerDiscovery(
       cancelSessionChoice?.(); cancelSessionChoice = null;
       connectedRunner = null;
       connectedSignal = null;
+      followStatus = null;
       pendingSelections.clear();
       ++generation; active?.abort(); active = null; selectionAbort?.abort(); selectionAbort = null;
       selectionResolved = false;
