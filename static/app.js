@@ -7247,7 +7247,8 @@ $("#account-profiles").addEventListener("click", (event) => {
 let remoteDiscoveryRead = null;
 const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
-  signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')));
+  signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')),
+  10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000);
 whenTranslated(() => remoteRunnerDiscovery.retranslate());
 let publicAccountAuthStatusKey = 'account.authSignedOut';
 window.addEventListener('mesh-public-auth-status', event => {

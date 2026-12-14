@@ -11,6 +11,43 @@ import {startMesh} from './mesh-server-lib.ts';
 const chrome = process.env.MESH_CHROMIUM ?? '';
 const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
+test('manual pairing has its own deadline while discovery retains the short deadline', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844}});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="host"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async () => {
+        const api = (window as any).RemoteRunnerTest;
+        const host = document.querySelector<HTMLElement>('#host')!;
+        const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key,
+          async () => Response.json([{registration_id: 'reg', runner_id: 'runner'}]), 20, 200);
+        let selectionSignal: AbortSignal | undefined;
+        panel.signedIn(async (_runner: unknown, signal: AbortSignal) => {
+          selectionSignal = signal;
+          await new Promise(resolve => setTimeout(resolve, 70));
+          return signal.aborted ? 'unavailable' : 'pending';
+        });
+        for (let i = 0; i < 50 && !host.querySelector('button[data-runner-select]'); i++)
+          await new Promise(resolve => setTimeout(resolve, 5));
+        host.querySelector<HTMLButtonElement>('button[data-runner-select]')!.click();
+        await new Promise(resolve => setTimeout(resolve, 100));
+        const result = {aborted: selectionSignal?.aborted,
+          status: host.querySelector('[role="status"]')?.textContent};
+        panel.signedOut();
+        return result;
+      });
+      assert.deepEqual(result, {aborted: false, status: 'account.runnerSelectionPending'});
+      await page.close();
+    }
+  } finally {await browser.close();}
+});
+
 test('refresh keeps another runner disabled during follow and retains a settled status', {skip}, async () => {
   const bundle = await build({stdin: {contents: `
     export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
