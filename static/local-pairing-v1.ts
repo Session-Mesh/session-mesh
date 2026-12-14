@@ -4,7 +4,7 @@
 import {exact, parseJsonStrict} from './demo-view-contract.ts';
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8', {fatal: true});
+const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
 const prefix = encoder.encode('mesh-pairing\0');
 const MAX_ENVELOPE_BYTES = 2048;
 const MAX_APPROVAL_SECONDS = 7 * 86400;
@@ -101,7 +101,8 @@ class Reader {
     return value;
   }
   seconds(): number {
-    const value = new DataView(this.take(8).buffer).getBigUint64(0);
+    const bytes = this.take(8);
+    const value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getBigUint64(0);
     if (value > BigInt(Number.MAX_SAFE_INTEGER)) fail();
     return Number(value);
   }

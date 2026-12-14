@@ -3,13 +3,14 @@
 
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync,
+import {chmodSync, chownSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, utimesSync,
   writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {createLocalPairingProvider, type LocalPairingDecision} from '../backend/readonly-runner/local-pairing-provider.ts';
-import {parseSignedEnvelope, sha256Bytes, verifySignedEnvelope} from '../static/local-pairing-v1.ts';
+import {encodeApprovalInput, parseApprovalInput, parseSignedEnvelope, sha256Bytes, verifySignedEnvelope} from
+  '../static/local-pairing-v1.ts';
 
 const fingerprint = Uint8Array.from({length: 32}, (_, i) => i + 1);
 const challenge = Uint8Array.from({length: 32}, (_, i) => 255 - i);
@@ -97,6 +98,40 @@ test('creates a private Ed25519 identity, persists first approval, and recovers 
   assert.deepEqual(existing.runnerPublicKey, decision.runnerPublicKey);
   assert.equal(await verifySignedEnvelope(parseSignedEnvelope(existing.approvalEnvelope), existing.runnerPublicKey), true);
   assert.equal(f.confirmations(), 1);
+});
+
+test('rejects state directories with attacker-writable ancestors', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const writable = path.join(f.root, 'writable');
+  mkdirSync(writable);
+  chmodSync(writable, 0o777);
+  await assert.rejects(createLocalPairingProvider({...f.options,
+    statePath: path.join(writable, 'private', 'provider.json')}));
+});
+
+test('rejects persisted state owned by another user when running privileged', async t => {
+  if (typeof process.geteuid !== 'function' || process.geteuid() !== 0) {
+    t.skip('requires a privileged test process to create a foreign-owned state file');
+    return;
+  }
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  await createLocalPairingProvider(f.options);
+  chownSync(f.statePath, 12345, 12345);
+  await assert.rejects(createLocalPairingProvider(f.options));
+});
+
+test('approval parsing preserves leading BOM bytes and Buffer slice offsets', () => {
+  const approval = {runnerPublicKey: new Uint8Array(32).fill(7), account: '\uFEFFaccount',
+    registration: 'registration', runner: 'runner', browserFingerprint: new Uint8Array(32).fill(8),
+    pairingChallenge: new Uint8Array(32).fill(9), issued: 1_800_000_000, expiry: 1_800_000_100};
+  const encoded = encodeApprovalInput(approval);
+  const padded = Buffer.alloc(encoded.length + 32, 0xaa);
+  Buffer.from(encoded).copy(padded, 16);
+  const sliced = padded.subarray(16, 16 + encoded.length);
+  const parsed = parseApprovalInput(sliced);
+  assert.equal(parsed.account, '\uFEFFaccount');
+  assert.equal(parsed.issued, approval.issued);
+  assert.equal(parsed.expiry, approval.expiry);
 });
 
 test('authorization snapshots caller-owned fingerprint and challenge before awaiting consent', async t => {
@@ -364,3 +399,16 @@ test('approval time and peer certificate expiry are revalidated after confirmati
   assert.ok(allowed);
 });
 
+test('clock rollback during consent keeps the new approval within seven days and usable', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  f.duringConfirm(() => f.setNow(1_800_000_000 - 1));
+  const decision = await provider.authorize(request());
+  assert.ok(decision);
+  const signed = parseSignedEnvelope(decision.approvalEnvelope);
+  assert.equal(signed.kind, 'pairing_approval_v1');
+  assert.equal(signed.approval.expiry - signed.approval.issued, 7 * 86400);
+  assert.equal(await verifySignedEnvelope(signed, decision.runnerPublicKey), true);
+  assert.equal(parseSignedEnvelope(await decision.attest(attestationRequest(decision))).kind,
+    'pairing_attestation_v1');
+});
