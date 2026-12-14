@@ -55,6 +55,7 @@ test('real PTY host ACKs exact-incarnation input and confirms size claim', async
   const host = spawn(command!, args, {cwd: new URL('../', import.meta.url),
     env: {...process.env, HOME: home, XDG_RUNTIME_DIR: runtime,
       SHELL: shellPath, MESH_TEST_INSTANCE: '1'}, stdio: 'ignore'});
+  const hostClosed = new Promise<void>(resolve => { host.once('close', () => resolve()); });
   let writer: ManagedV1PtyWriter | null = null;
   try {
     await until(async () => {
@@ -77,7 +78,7 @@ test('real PTY host ACKs exact-incarnation input and confirms size claim', async
   } finally {
     writer?.close();
     host.kill('SIGKILL');
-    await new Promise(resolve => host.once('close', resolve));
+    await hostClosed;
     await rm(dir, {recursive: true, force: true});
   }
 });
