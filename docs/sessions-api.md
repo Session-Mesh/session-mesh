@@ -111,7 +111,9 @@ read. The count can therefore go back for one round (1, 0, 1 across three genera
 `forgeWatch` is `{"enabled": boolean, "autoApprove": boolean}`, in every answer. `enabled` is `true` when
 the web server started forge watch: the directory `<MESH_CONF_DIR>/forge-watch/tokens/` exists, is a
 directory of the server's user and is not writable by its group or others. `autoApprove` is `true` when
-`MESH_FORGE_WATCH_AUTO_APPROVE` names any host (`*`, or a comma-separated list of host names). Both are
+`MESH_FORGE_WATCH_AUTO_APPROVE` names any host (`*`, or a comma-separated list of host names). One
+invalid item in that list, such as an IP address, a port or `*` beside host names, turns
+auto-approval off for every host, the valid names included, with one line in the log. Both are
 read at the start; `MESH_FORGE_WATCH_CONFIG` is ignored, with one line in the log.
 
 `forgeWatchRequests` lists the watch requests waiting for the owner's decision, oldest first; `[]` when
@@ -137,7 +139,7 @@ incarnation ended (a decision on it then already answers 404). Its owner routes
 |---|---|---|
 | `POST /api/forge-watch/requests/{id}/decision` | exactly `{"decision": "yes"}` or `{"decision": "no"}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for an unknown request, one already decided, or one whose session incarnation is gone; 400 `{"error": "invalid_fields"}` for any other body. |
 | `POST /api/forge-watch/grants/{id}/revoke` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not active; 400 `{"error": "invalid_fields"}`. |
-| `POST /api/forge-watch/grants/{id}/resume` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not stopped, a stopped watch no longer kept, or one whose session incarnation is gone; 409 `{"error": "limit"}` when the session or Mesh holds as many approved watches as allowed; 400 `{"error": "invalid_fields"}`. |
+| `POST /api/forge-watch/grants/{id}/resume` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not stopped, a stopped watch no longer kept, or one whose session incarnation is gone; 409 `{"error": "limit"}` when the session or Mesh holds as many pending requests and approved watches, counted together, as allowed (32 per session, 128 in all); 400 `{"error": "invalid_fields"}`. |
 
 "yes" grants the watch and starts its first read in the background; "no" refuses it, reported once to
 the agent's next `register`. A revocation stops the watch at once; the watch stays listed in Session
