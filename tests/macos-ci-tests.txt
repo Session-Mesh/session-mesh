@@ -293,6 +293,7 @@ tests/runner-candidate-policy.test.ts
 tests/runner-coordination-client.test.ts
 tests/runner-peer-pin.test.ts
 tests/scoped-session-client.test.ts
+tests/managed-v1-scoped-control.test.ts
 tests/runner-offer-answer.test.ts
 tests/runner-signaling-v1.test.ts
 tests/managed-v1-proof.test.ts
