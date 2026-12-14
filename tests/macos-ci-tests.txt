@@ -300,6 +300,7 @@ tests/managed-v1-pairing.test.ts
 tests/managed-v1-selection.test.ts
 tests/managed-v1-console.test.ts
 tests/managed-v1-consent.test.ts
+tests/managed-v1-mdns-candidate.test.ts
 tests/managed-v1-answer-install.test.ts
 tests/managed-v1-runner-cli.test.ts
 tests/runner-output-source.test.ts

@@ -16,7 +16,7 @@
     "build:board": "node tools/build-board.mjs",
     "check:third-party": "node tools/check-third-party.mjs",
     "build:readonly-runner": "node tools/build-readonly-runner.mjs",
-    "check:readonly-runner": "node --check static/vendor/readonly-runner.cjs && node tools/build-readonly-runner.mjs --check && node --experimental-strip-types --test tests/managed-runner-launch.test.mjs tests/managed-v1-answer-install.test.ts tests/managed-v1-consent.test.ts tests/managed-v1-console.test.ts tests/managed-v1-pairing.test.ts tests/managed-v1-peer.test.ts tests/managed-v1-proof.test.ts tests/managed-v1-runner-cli.test.ts tests/managed-v1-selection.test.ts tests/readonly-runner-browser.test.ts tests/readonly-runner-frame-reader.test.ts tests/readonly-runner-channel-lifecycle.test.ts tests/readonly-runner-inventory.test.ts tests/runner-candidate-policy.test.ts tests/runner-coordination-client.test.ts tests/runner-signaling-v1.test.ts tests/runner-peer-pin.test.ts",
+    "check:readonly-runner": "node --check static/vendor/readonly-runner.cjs && node tools/build-readonly-runner.mjs --check && node --experimental-strip-types --test tests/managed-runner-launch.test.mjs tests/managed-v1-answer-install.test.ts tests/managed-v1-consent.test.ts tests/managed-v1-console.test.ts tests/managed-v1-mdns-candidate.test.ts tests/managed-v1-pairing.test.ts tests/managed-v1-peer.test.ts tests/managed-v1-proof.test.ts tests/managed-v1-runner-cli.test.ts tests/managed-v1-selection.test.ts tests/readonly-runner-browser.test.ts tests/readonly-runner-frame-reader.test.ts tests/readonly-runner-channel-lifecycle.test.ts tests/readonly-runner-inventory.test.ts tests/runner-candidate-policy.test.ts tests/runner-coordination-client.test.ts tests/runner-signaling-v1.test.ts tests/runner-peer-pin.test.ts",
     "check:board": "node --check static/board-src.mjs && node --check tools/build-board.mjs",
     "build:folder-state": "node tools/build-folder-state.mjs",
     "typecheck:folder-state": "tsc --project tsconfig.folder-state.json",
@@ -71,6 +71,7 @@
   "dependencies": {
     "@excalidraw/excalidraw": "0.17.6",
     "esbuild": "0.25.10",
+    "multicast-dns": "7.2.5",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
