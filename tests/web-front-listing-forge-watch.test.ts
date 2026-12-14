@@ -25,6 +25,8 @@ const PULL = `https://${HOST}/example/project/pull/42`;
 test('the native listing lists the pending forge watch requests', {timeout: 180_000}, async () => {
   const lab = await production('forge-watch-', {
     beforeServer: async where => {
+      // the first start is without auto-approve, whatever the developer's environment says
+      delete where.env.MESH_FORGE_WATCH_AUTO_APPROVE;
       const tokens = path.join(where.confDir, 'forge-watch', 'tokens');
       fs.mkdirSync(tokens, {recursive: true, mode: 0o700});
       fs.chmodSync(path.dirname(tokens), 0o700);
