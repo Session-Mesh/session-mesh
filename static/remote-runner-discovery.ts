@@ -272,8 +272,16 @@ export function mountRemoteRunnerDiscovery(
       const sameRunner = (other: RemoteRegistration) =>
         runner.registrationId === other.registrationId && runner.runnerId === other.runnerId;
       if (state === 'failed' && connectedRunner && sameRunner(connectedRunner)) {
+        // A failed replacement follow for this runner settles its pending UI,
+        // while the already established connection remains tracked.
+        if (selectionAbort && pendingRunner && sameRunner(pendingRunner)) {
+          selectionAbort = null; pendingRunner = null; cancelFollow.hidden = true;
+          show('account.runnerFollowFailed');
+          list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => { button.disabled = false; });
+          return;
+        }
         connectedRunner = null;
-        if (!selectionAbort) show('account.runnerFollowFailed');
+        show('account.runnerFollowFailed');
         return;
       }
       if (!selectionAbort || !pendingRunner || !sameRunner(pendingRunner)) return;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import {beginPublicAccountSignIn, completePublicAccountSignIn} from './public-account-auth.ts';
+import {beginPublicAccountSignIn, completePublicAccountSignIn, validatePublicAuthConfig} from './public-account-auth.ts';
 import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts';
 import {createPublicAccountBearerFetch} from './public-account-bearer.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
@@ -64,10 +64,25 @@ function signedIn(access: PublicAccessToken) {
   expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
 }
 
+const callback = new URL(location.href).searchParams;
+const isCallback = ['code', 'state', 'iss', 'error'].some(key => callback.has(key));
+const hosted = document.querySelector('meta[name="mesh-account-host-module"]');
+
+// Clear callback response values and consume pending state before checking config,
+// so an invalid opt-in cannot leave OAuth data in the address bar.
+if (isCallback && config?.enabled === true && !hosted) {
+  show('account.authCompleting');
+  void Promise.resolve().then(() => completePublicAccountSignIn(config!, authBrowser()))
+    .then(signedIn, () => validConfig ? signedOut('account.authFailed') : show('account.authFailed'));
+}
+
 // The account-hosted document owns its own login lifecycle; public bearer auth
 // must never register on the same page or emit its sign-out event.
-if (config?.enabled === true && !document.querySelector('meta[name="mesh-account-host-module"]')
-  && section && signIn && signOut && status) {
+let validConfig = false;
+if (config?.enabled === true && !hosted) {
+  try { validatePublicAuthConfig(config); validConfig = true; } catch { /* Invalid config remains unavailable. */ }
+}
+if (validConfig && !isCallback && section && signIn && signOut && status) {
   document.body.classList.add('public-account-auth-enabled');
   section.hidden = false;
   signIn.hidden = false;
@@ -76,14 +91,8 @@ if (config?.enabled === true && !document.querySelector('meta[name="mesh-account
   show('account.authSignedOut');
   signIn.addEventListener('click', () => {
     show('account.authStarting');
-    void Promise.resolve().then(() => beginPublicAccountSignIn(config, authBrowser()))
+    void Promise.resolve().then(() => beginPublicAccountSignIn(config!, authBrowser()))
       .catch(() => show('account.authFailed'));
   });
   signOut.addEventListener('click', () => signedOut());
-  const callback = new URL(location.href).searchParams;
-  if (['code', 'state', 'iss', 'error'].some(key => callback.has(key))) {
-    show('account.authCompleting');
-    void Promise.resolve().then(() => completePublicAccountSignIn(config, authBrowser()))
-      .then(signedIn, () => signedOut('account.authFailed'));
-  }
 }

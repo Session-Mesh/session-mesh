@@ -60,8 +60,18 @@ function checkedConfig(config: PublicAuthConfig): { issuer: string; authorize: U
   if (issuer.pathname !== '/' || issuer.search || issuer.hash || config.issuer !== issuer.origin) throw new Error('public_account_invalid_issuer');
   const redirect = httpsUrl(config.redirectUri);
   if (redirect.hash || config.redirectUri !== redirect.href) throw new Error('public_account_invalid_redirect_uri');
+  const queryKeys = new Set<string>();
+  for (const [key] of redirect.searchParams) {
+    if (queryKeys.has(key)) throw new Error('public_account_ambiguous_redirect_uri');
+    queryKeys.add(key);
+  }
   return { issuer: issuer.origin, authorize: new URL('/app-auth/authorize', issuer.origin),
     token: new URL('/app-auth/token', issuer.origin), redirectUri: redirect.href };
+}
+
+/** Validate before enabling sign-in controls; callback completion performs its own post-cleanup validation. */
+export function validatePublicAuthConfig(config: PublicAuthConfig): void {
+  checkedConfig(config);
 }
 
 function base64Url(bytes: Uint8Array): string {
