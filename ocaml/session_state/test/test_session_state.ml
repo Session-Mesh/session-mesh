@@ -327,6 +327,13 @@ let test_scoped_row () =
   let publish rows = S.publish t ~now:2. rows [ "home", `String "private" ] in
   assert (read () = Error `Unavailable);
   publish [row "a" 1. "A"; row "b" 1. "B"];
+  let fresh listed rows =
+    S.scoped_row_of_listing ~listed ~rows ~interactive:false ~name:"a" ~created:1. in
+  let a = row "a" 1. "A" in
+  assert (fresh false [a] = Error `Unavailable);
+  assert (fresh true [a; a] = Error `Out_of_scope);
+  assert (fresh true [row "a" 2. "A"] = Error `Out_of_scope);
+  assert (fresh true [row "b" 1. "B"; a] = read ());
   let result = Result.get_ok (read ()) in
   assert (Yojson.Safe.Util.member "label" result = `String "A");
   assert (Yojson.Safe.Util.member "cwd" result = `Null);
