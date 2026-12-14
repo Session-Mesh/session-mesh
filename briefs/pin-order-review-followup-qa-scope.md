@@ -22,4 +22,3 @@ node --experimental-strip-types tools/leak-guard/cli.ts worktree
 Use the pinned Node-compatible type-stripping runtime, the browser paired with
 Playwright, and a dedicated native build switch. Record original failures,
 explicit skips and independent review/QA; do not infer success from stale logs.
-
