@@ -25,27 +25,71 @@ test('manual pairing has its own deadline while discovery retains the short dead
       const result = await page.evaluate(async () => {
         const api = (window as any).RemoteRunnerTest;
         const host = document.querySelector<HTMLElement>('#host')!;
+        let reads = 0;
         const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key,
-          async () => Response.json([{registration_id: 'reg', runner_id: 'runner'}]), 20, 200);
+          async () => {
+            if (++reads === 1) await new Promise(resolve => setTimeout(resolve, 70));
+            return Response.json([{registration_id: 'reg', runner_id: 'runner'}]);
+          }, 20, 200);
         let selectionSignal: AbortSignal | undefined;
         panel.signedIn(async (_runner: unknown, signal: AbortSignal) => {
           selectionSignal = signal;
           await new Promise(resolve => setTimeout(resolve, 70));
           return signal.aborted ? 'unavailable' : 'pending';
         });
+        await new Promise(resolve => setTimeout(resolve, 40));
+        const discoveryTimedOut = host.querySelector('[role="status"]')?.textContent === 'account.runnerUnavailable';
+        host.querySelector<HTMLButtonElement>('button[data-i18n="account.runnerRefresh"]')!.click();
         for (let i = 0; i < 50 && !host.querySelector('button[data-runner-select]'); i++)
           await new Promise(resolve => setTimeout(resolve, 5));
         host.querySelector<HTMLButtonElement>('button[data-runner-select]')!.click();
         await new Promise(resolve => setTimeout(resolve, 100));
-        const result = {aborted: selectionSignal?.aborted,
+        const result = {discoveryTimedOut, aborted: selectionSignal?.aborted,
           status: host.querySelector('[role="status"]')?.textContent};
         panel.signedOut();
         return result;
       });
-      assert.deepEqual(result, {aborted: false, status: 'account.runnerSelectionPending'});
+      assert.deepEqual(result, {discoveryTimedOut: true, aborted: false,
+        status: 'account.runnerSelectionPending'});
       await page.close();
     }
   } finally {await browser.close();}
+});
+
+test('timed out QR input releases a reservation only when no selection was claimed', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage();
+    await page.goto('data:text/html,<div id="host"></div>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    const states = await page.evaluate(async () => {
+      const host = document.querySelector<HTMLElement>('#host')!;
+      const panel = (window as any).RemoteRunnerTest.mountRemoteRunnerDiscovery(host, (key: string) => key,
+        async () => Response.json([{registration_id: 'reg', runner_id: 'runner'}]), 100, 25);
+      const claimed = new WeakSet<AbortSignal>();
+      const select = Object.assign(async (_runner: unknown, signal: AbortSignal) => {
+        await new Promise(resolve => setTimeout(resolve, 70));
+        return signal.aborted ? 'unavailable' as const : 'pending' as const;
+      }, {wasClaimed: (signal: AbortSignal) => claimed.has(signal)});
+      panel.signedIn(select);
+      const button = () => host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+      for (let n = 0; n < 50 && !button(); n++) await new Promise(resolve => setTimeout(resolve, 5));
+      button()!.click();
+      await new Promise(resolve => setTimeout(resolve, 45));
+      const retryable = !button()!.disabled;
+      select.wasClaimed = () => true;
+      button()!.click();
+      await new Promise(resolve => setTimeout(resolve, 45));
+      const uncertain = button()!.disabled;
+      panel.signedOut();
+      return {retryable, uncertain};
+    });
+    assert.deepEqual(states, {retryable: true, uncertain: true});
+  } finally { await browser.close(); }
 });
 
 test('refresh keeps another runner disabled during follow and retains a settled status', {skip}, async () => {

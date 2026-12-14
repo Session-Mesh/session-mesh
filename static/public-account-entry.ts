@@ -134,11 +134,12 @@ function signedIn(access: PublicAccessToken) {
     }, currentLifetime)
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   const selectRegistration: typeof pairedSelection = dedicatedInteractive
-    ? async (runner, signal) => {
+    ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal) => {
       const state = await pairedSelection(runner, signal);
-      if (state === 'unavailable' && !signal.aborted && !currentLifetime.aborted) showInteractiveRecovery();
+      if (state === 'unavailable' && !currentLifetime.aborted &&
+          (!signal.aborted || pairedSelection.wasClaimed?.(signal))) showInteractiveRecovery();
       return state;
-    }
+    }, {wasClaimed: (signal: AbortSignal) => pairedSelection.wasClaimed?.(signal) ?? false})
     : pairedSelection;
   window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
     readDiscovery: async (signal: AbortSignal) => {

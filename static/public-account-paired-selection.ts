@@ -37,6 +37,26 @@ export const unsupportedScopedRequest: ScopedRunnerRequest = async () => {
   throw new TypeError('remote_scoped_request_unsupported');
 };
 
+// The QR challenge is local, one-use input. Retain only its digest across a page
+// reload; a fresh runner invitation has a distinct challenge and remains usable.
+const claimedQr = new Set<string>();
+async function claimLocalQr(source: string, signal: AbortSignal): Promise<boolean> {
+  const parsed = parseLocalRunnerPairing(source);
+  const bytes = new TextEncoder().encode(`${parsed.runnerPublicKey}:${parsed.pairingChallenge}`);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  if (signal.aborted) return false;
+  const key = `mesh-public-pairing-claimed-v1:${Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')}`;
+  if (claimedQr.has(key)) return false;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (sessionStorage.getItem(key) !== null) return false;
+      sessionStorage.setItem(key, '1');
+    }
+  } catch { return false; }
+  claimedQr.add(key);
+  return true;
+}
+
 const supportedRtcConfig = (config?: RTCConfiguration): boolean => {
   if (!config) return true;
   if (config.iceTransportPolicy === 'relay') return false;
@@ -52,12 +72,13 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
   let attached: BrowserRunnerConnection | null = null;
   let interactiveInFlight = false;
   let interactiveConsumed = false;
+  const claimedAttempts = new WeakSet<AbortSignal>();
   const report = (runner: RemoteRegistration, state: 'connected' | 'failed', signal: AbortSignal) => {
     try { bridge?.followState(runner, state, signal); }
     catch { /* A host callback cannot create an unhandled pairing task or retain a failed connection. */ }
   };
   lifetime.addEventListener('abort', () => { attached?.close(); attached = null; }, {once: true});
-  return async (runner, attemptSignal) => {
+  const select: RemoteRunnerSelection = async (runner, attemptSignal) => {
     if (!bridge?.enabled) return 'unpaired';
     if (lifetime.aborted || attemptSignal.aborted) return 'unavailable';
     if (bridge.interactiveMesh === true) {
@@ -81,7 +102,10 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     let invitation;
     try { invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr); }
     catch { return 'unpaired'; }
+    try { if (!await claimLocalQr(trusted.localQr, linked)) return 'unavailable'; }
+    catch { return 'unavailable'; }
     // The local invitation is claimed before the POST. A missing reply may have committed it.
+    claimedAttempts.add(attemptSignal);
     if (bridge.interactiveMesh === true) interactiveConsumed = true;
     let pending;
     try { pending = await selectBrowserInvitation(invitation, fetcher, linked); }
@@ -103,7 +127,12 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
         attached = null;
         previous?.close();
         attached = connection;
-        bridge.followState(runner, 'connected', attemptSignal);
+        connection.transport.onUnavailable(() => {
+          if (attached !== connection || lifetime.aborted) return;
+          attached = null;
+          report(runner, 'failed', attemptSignal);
+        });
+        report(runner, 'connected', attemptSignal);
       } catch {
         if (attached === connection) attached = null;
         connection.close();
@@ -115,4 +144,6 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     return 'pending';
     } finally { interactiveInFlight = false; }
   };
+  select.wasClaimed = signal => claimedAttempts.has(signal);
+  return select;
 }
