@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {after, afterEach, before, beforeEach, describe, test} from 'node:test';
-import {chromium, devices, type Browser, type BrowserContext, type Page} from 'playwright-core';
+import {chromium, devices, type APIResponse, type Browser, type BrowserContext, type Page} from 'playwright-core';
 import {startPinsMesh} from './helpers/pins-mesh.ts';
 import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 
@@ -130,6 +130,20 @@ async function waitForDevicePin(page: Page, agent: string, id: string): Promise<
 
 async function menuLabels(page: Page, id: string): Promise<string[]> {
   return page.evaluate(sessionId => menuEntries(sessionId).map(entry => entry.label), id);
+}
+
+// A handler may finish before the test starts waiting. Forward its fetch rejection to the
+// waiter as well as the handler, including when a later step delays attaching the waiter.
+function captureRouteResult<T>() {
+  const {promise, resolve} = Promise.withResolvers<T>();
+  void promise.catch(() => undefined);
+  return {
+    promise,
+    record(result: Promise<T>) {
+      resolve(result);
+      return result;
+    },
+  };
 }
 
 async function waitForRouteCapture<T>(capture: Promise<T>, description: string): Promise<T> {
@@ -338,15 +352,14 @@ describe('pins of every History agent', {skip}, () => {
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
     await Promise.all([page, other].map(current => current.evaluate(() => requestPins())));
 
-    let captured!: (pins: {agent: string; id: string}[]) => void, release!: () => void;
-    const snapshot = new Promise<{agent: string; id: string}[]>(resolve => { captured = resolve; });
+    let release!: () => void;
+    const snapshot = captureRouteResult<APIResponse>();
     const held = new Promise<void>(resolve => { release = resolve; });
     let holdFirstGet = true;
     await other.route('**/api/pins', async route => {
       if (route.request().method() !== 'GET' || !holdFirstGet) return route.continue();
       holdFirstGet = false;
-      const response = await route.fetch();
-      captured(((await response.json()) as {pins: {agent: string; id: string}[]}).pins);
+      const response = await snapshot.record(route.fetch());
       await held;
       await fulfillRoute(() => route.fulfill({response}));
     });
@@ -357,7 +370,8 @@ describe('pins of every History agent', {skip}, () => {
     let staleReadSettled = false;
     const reading = other.evaluate(() => requestPins()).finally(() => { staleReadSettled = true; });
     try {
-      const stalePins = await waitForRouteCapture(snapshot, 'held pin snapshot');
+      const response = await waitForRouteCapture(snapshot.promise, 'held pin snapshot');
+      const {pins: stalePins} = await response.json() as {pins: {agent: string; id: string}[]};
       assert.ok(stalePins.some(candidate => candidate.agent === pin.agent && candidate.id === pin.id),
         'the held GET captured the shared pin before unpin');
       const generation = await other.evaluate(() => pinsRequestGeneration);
@@ -400,24 +414,22 @@ describe('pins of every History agent', {skip}, () => {
         await other.evaluate(() => renderList(true));
       }
 
-      let postReceived!: () => void, releasePost!: () => void;
-      let getReceived!: () => void, releaseGet!: () => void;
-      const postCaptured = new Promise<void>(resolve => { postReceived = resolve; });
-      const getCaptured = new Promise<void>(resolve => { getReceived = resolve; });
+      let releasePost!: () => void;
+      let releaseGet!: () => void;
+      const postCaptured = captureRouteResult<APIResponse>();
+      const getCaptured = captureRouteResult<APIResponse>();
       const heldPost = new Promise<void>(resolve => { releasePost = resolve; });
       const heldGet = new Promise<void>(resolve => { releaseGet = resolve; });
       const operation = transition === 'demotion' ? 'unpin' : 'pin';
       let holdGet = true;
       await page.route('**/api/pins', async route => {
         if (route.request().method() === 'POST' && JSON.parse(route.request().postData()!).op === operation) {
-          const response = await route.fetch();
-          postReceived();
+          const response = await postCaptured.record(route.fetch());
           await heldPost;
           await fulfillRoute(() => route.fulfill({response}));
         } else if (route.request().method() === 'GET' && holdGet) {
           holdGet = false;
-          const response = await route.fetch();
-          getReceived();
+          const response = await getCaptured.record(route.fetch());
           await heldGet;
           await fulfillRoute(() => route.fulfill({response}));
         } else await route.continue();
@@ -425,14 +437,14 @@ describe('pins of every History agent', {skip}, () => {
       try {
         await page.evaluate(([agent, id, scope]) => { void setPinScope(agent!, id!, scope!); },
           [pin.agent, pin.id, transition === 'demotion' ? 'device' : 'shared']);
-        await waitForRouteCapture(postCaptured, 'held pin mutation');
+        await waitForRouteCapture(postCaptured.promise, 'held pin mutation');
         const previousGeneration = await page.evaluate(() => pinsRequestGeneration);
         const otherPin = {agent: 'codex', id: 'e32aab9e-0863-47bb-b659-106fe5f74db2', label: 'other tab change'};
         await other.evaluate(row => addPin(row.agent, row.id, row.label, false, 'shared'), otherPin);
         await other.evaluate(() => pinQueue);
         await page.waitForFunction(previous => pinsRequestGeneration > previous, previousGeneration);
         releasePost();
-        await waitForRouteCapture(getCaptured, 'authoritative pins read'); // the stale write response must trigger an authoritative read before this resolves
+        await waitForRouteCapture(getCaptured.promise, 'authoritative pins read'); // the stale write response must trigger an authoritative read before this resolves
         const local = await page.evaluate(id => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')
           .find((row: {id: string}) => row.id === id), pin.id);
         assert.ok(local, 'the device copy is retained until the shared snapshot is reconciled');
@@ -468,19 +480,18 @@ describe('pins of every History agent', {skip}, () => {
     assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
       [{...pin, scope: 'shared'}], 'the shared pin is synchronized before starting the device-only switch');
 
-    let postCaptured!: () => void, releasePost!: () => void;
-    const postReceived = new Promise<void>(resolve => { postCaptured = resolve; });
+    let releasePost!: () => void;
+    const postReceived = captureRouteResult<APIResponse>();
     const heldPost = new Promise<void>(resolve => { releasePost = resolve; });
     await page.route('**/api/pins', async route => {
       if (route.request().method() !== 'POST') return route.continue();
-      const response = await route.fetch();
-      postCaptured();
+      const response = await postReceived.record(route.fetch());
       await heldPost;
       await fulfillRoute(() => route.fulfill({response}));
     });
     try {
       await page.evaluate(([agent, id]) => { void setPinScope(agent!, id!, 'device'); }, [pin.agent, pin.id]);
-      await waitForRouteCapture(postReceived, 'scope-switch unpin');
+      await waitForRouteCapture(postReceived.promise, 'scope-switch unpin');
       await page.evaluate(() => requestPins());
       const pendingUnshare = await page.evaluate(({agent, id}) =>
         JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]').find((row: {agent: string; id: string}) =>
@@ -546,13 +557,12 @@ describe('pins of every History agent', {skip}, () => {
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
     await Promise.all([page, other].map(current => current.evaluate(() => requestPins())));
 
-    let captured!: () => void, release!: () => void;
-    const snapshot = new Promise<void>(resolve => { captured = resolve; });
+    let release!: () => void;
+    const snapshot = captureRouteResult<APIResponse>();
     const held = new Promise<void>(resolve => { release = resolve; });
     await other.route('**/api/pins', async route => {
       if (route.request().method() !== 'GET') return route.continue();
-      const response = await route.fetch();
-      captured();
+      const response = await snapshot.record(route.fetch());
       await held;
       await fulfillRoute(() => route.fulfill({response}));
     });
@@ -563,7 +573,7 @@ describe('pins of every History agent', {skip}, () => {
       });
       await page.evaluate(([agent, id]) => removePin(agent!, id!, 'shared'), [pin.agent, pin.id]);
       await page.evaluate(() => pinQueue);
-      await waitForRouteCapture(snapshot, 'held pin snapshot');
+      await waitForRouteCapture(snapshot.promise, 'held pin snapshot');
       assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
         [{...pin, scope: 'shared'}]);
     } finally { release(); }
@@ -689,13 +699,12 @@ describe('pins of every History agent', {skip}, () => {
         await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
         await tab.evaluate(() => syncPins());
       }
-      let captured!: (pins: unknown[]) => void, release!: () => void;
-      const snapshot = new Promise<unknown[]>(resolve => { captured = resolve; });
+      let release!: () => void;
+      const snapshot = captureRouteResult<APIResponse>();
       const held = new Promise<void>(resolve => { release = resolve; });
       await tab.route('**/api/pins', async route => {
         if (route.request().method() !== (operation === 'GET' ? 'GET' : 'POST')) return route.continue();
-        const response = await route.fetch();
-        captured((await response.json()).pins);
+        const response = await snapshot.record(route.fetch());
         await held;
         await fulfillRoute(() => route.fulfill({response}));
       });
@@ -703,7 +712,8 @@ describe('pins of every History agent', {skip}, () => {
         : tab.locator('[data-pin-scope="device"]').click().then(() => tab.evaluate(() => pinQueue));
       const row = page.locator('.pinned-sessions .pin-row');
       try {
-        assert.deepEqual(await waitForRouteCapture(snapshot, 'held pin snapshot'), []);
+        const response = await waitForRouteCapture(snapshot.promise, 'held pin snapshot');
+        assert.deepEqual((await response.json()).pins, []);
         await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
         await page.evaluate(() => syncPins());
         await page.route('**/api/pins', async route => {
@@ -741,12 +751,11 @@ describe('pins of every History agent', {skip}, () => {
       await Promise.all([page, tab].map(p => p.evaluate(() => clearInterval(pinsSyncTimer))));
       // The first native unpin has committed before the second tab acts.
       async function holdPost(p: Page, result: string) {
-        const received = Promise.withResolvers<void>();
+        const received = captureRouteResult<APIResponse | null>();
         const reply = Promise.withResolvers<void>();
         await p.route('**/api/pins', async route => {
           if (route.request().method() !== 'POST') return route.continue();
-          const response = result === 'removal refused' ? null : await route.fetch();
-          received.resolve();
+          const response = await received.record(result === 'removal refused' ? Promise.resolve(null) : route.fetch());
           await reply.promise;
           if (!response) await fulfillRoute(() => route.fulfill({status: 503}));
           else if (result === 'removal reply lost') await route.abort();
@@ -868,12 +877,11 @@ describe('pins of every History agent', {skip}, () => {
     await page.evaluate(() => syncPins());
     await tab.evaluate(() => syncPins());
 
-    const received = Promise.withResolvers<void>();
+    const received = captureRouteResult<APIResponse>();
     const release = Promise.withResolvers<void>();
     await page.route('**/api/pins', async route => {
       if (route.request().method() !== 'POST') return route.continue();
-      const response = await route.fetch(); // commit the promotion, but delay its reply
-      received.resolve();
+      const response = await received.record(route.fetch()); // commit the promotion, but delay its reply
       await release.promise;
       await fulfillRoute(() => route.fulfill({response}));
     });
@@ -1121,8 +1129,7 @@ for (const outcome of ['refused', 'lost reply'] as const)
     let mutationPosts = 0;
     let postSeen!: () => void;
     const mutationSeen = new Promise<void>(resolve => { postSeen = resolve; });
-    let serverMutationSettled!: () => void;
-    const serverStateReady = new Promise<void>(resolve => { serverMutationSettled = resolve; });
+    const serverStateReady = captureRouteResult<APIResponse | null>();
     let releasePost!: () => void;
     const postGate = new Promise<void>(resolve => { releasePost = resolve; });
     await page.route('**/api/pins', async route => {
@@ -1132,8 +1139,7 @@ for (const outcome of ['refused', 'lost reply'] as const)
       } else if (method === 'POST') {
         mutationPosts++;
         postSeen();
-        if (outcome === 'lost reply') await route.fetch(); // the server applies the unpin, but its reply is lost
-        serverMutationSettled();
+        await serverStateReady.record(outcome === 'lost reply' ? route.fetch() : Promise.resolve(null));
         await postGate;
         await fulfillRoute(() => route.fulfill({status: 503, body: outcome === 'refused' ? 'temporarily unavailable' : 'reply lost'}));
       } else await route.continue();
@@ -1149,7 +1155,7 @@ for (const outcome of ['refused', 'lost reply'] as const)
     await page.evaluate(() => requestPins());
     try {
       await waitForRouteCapture(mutationSeen, 'staged unpin request');
-      await waitForRouteCapture(serverStateReady, 'staged unpin server result');
+      await waitForRouteCapture(serverStateReady.promise, 'staged unpin server result');
       await page.evaluate(() => requestPins()); // this GET races the unresolved POST
       assert.equal(await page.evaluate(() => storedDevicePins().some(pin => pin.pendingDevicePin)), true,
         'a concurrent read cannot settle the local intent while its unpin POST is still in flight');
