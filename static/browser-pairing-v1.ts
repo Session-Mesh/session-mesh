@@ -6,9 +6,9 @@ import type {ApprovalInput, PairingExpectation} from './local-pairing-v1.ts';
 
 type TextChannel = {
   readonly readyState: string;
-  onmessage: ((event: {data: unknown}) => void) | null;
-  onclose: (() => void) | null;
-  onerror: (() => void) | null;
+  onmessage: ((event: MessageEvent) => void) | null;
+  onclose: ((event: Event) => void) | null;
+  onerror: ((event: RTCErrorEvent) => void) | null;
   send(data: string): void;
   close(): void;
 };
