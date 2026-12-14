@@ -62,13 +62,13 @@ export class ManagedV1Console {
     try {
       for await (const raw of this.io.lines) {
         const command = raw.trim();
+        if (command === 'quit') break;
         if (this.pending) {
           if (command === this.pending.approveCommand || command === 'deny') {
             this.settlePending(command === this.pending.approveCommand && this.nowSeconds() < this.pending.expiry);
           }
           continue;
         }
-        if (command === 'quit') break;
         if (command !== 'invite' || !this.provider) continue;
         try {
           const invitation = await this.provider.createInvitation(this.scope.registration, this.scope.runner);

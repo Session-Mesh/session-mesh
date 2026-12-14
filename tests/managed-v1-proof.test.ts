@@ -173,6 +173,19 @@ test('abort after ready but before handoff closes and refuses the channel', asyn
   assert.throws(() => handoff.handoff(() => {}), /pairing_handoff_invalid/);
 });
 
+test('abort remains active after handoff and closes an output-only channel', async () => {
+  const abort = new AbortController(), channel = new Channel();
+  const pending = sendProofAndAwaitReady({decision: decision('new'), attemptNonce: nonce,
+    runnerFingerprint: runner, offerSdp: 'offer', answerSdp: 'answer', channel, signal: abort.signal});
+  await waitForSent(channel, 2);
+  channel.receive(encodePairingReadyFrame(nonce));
+  const handoff = await pending;
+  handoff.handoff(() => {});
+  assert.equal(channel.readyState, 'open');
+  abort.abort();
+  assert.equal(channel.readyState, 'closed');
+});
+
 test('a later frame rejected by the next protocol closes the channel', async () => {
   const channel = new Channel();
   const pending = sendProofAndAwaitReady({decision: decision('new'), attemptNonce: nonce,

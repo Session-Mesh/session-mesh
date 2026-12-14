@@ -139,7 +139,9 @@ its `I` frame; an ACK means the host accepted the bytes, not that the program pr
 `resize` accepts rows and columns from 2 to 1000 and claims size only when free or already owned
 by this writer. Its `resize_ack` follows the native size notification and an ordered host barrier.
 The browser must keep at most one control request in flight. A lost ACK is uncertain: it must
-not automatically replay input. This provisional direct channel does not yet expose the full
+not automatically replay input. Input and resize use separate sequences starting at 1. A rejected
+input keeps its sequence for a later explicit attempt; a rejected resize consumes its sequence.
+Neither operation is replayed automatically after a missing ACK. This provisional direct channel does not yet expose the full
 Mesh UI API or claim interactive `MeshTransport` support.
 
 ## Starting the interface with an adapter

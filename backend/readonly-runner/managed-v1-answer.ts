@@ -22,10 +22,15 @@ export function verifyManagedV1Answer(peer: Pick<RTCPeerConnection, 'sctpTranspo
     const stableSdp = installed.sdp.split(/\r\n|\n|\r/).filter(line =>
       !line.startsWith('a=candidate:') && line !== 'a=end-of-candidates').join('\r\n');
     const current = sdpToDescription('answer', stableSdp);
-    const stableAnswer = answer.kind === 'description' ?
-      answer.elements.filter(row => row.type !== 'fixed' || row.name !== 'end_candidates') : [];
-    if (answer.kind !== 'description' || current.kind !== 'description' ||
-        JSON.stringify(current.elements) !== JSON.stringify(stableAnswer))
+    if (answer.kind !== 'description' || current.kind !== 'description')
+      throw new Error('answer_peer_mismatch');
+    // The closed profile has one media section and unique attributes. Werift may
+    // reorder those attributes or add extmap-allow-mixed while serializing. All
+    // identity-bearing fields still have to match the approved answer exactly.
+    const stableElements = (rows: typeof answer.elements) => rows.filter(row =>
+      row.type !== 'fixed' || (row.name !== 'end_candidates' && row.name !== 'extmap_mixed'))
+      .map(row => JSON.stringify(row)).sort();
+    if (JSON.stringify(stableElements(current.elements)) !== JSON.stringify(stableElements(answer.elements)))
       throw new Error('answer_peer_mismatch');
     const fingerprints = answer.elements.filter(row => row.type === 'fingerprint');
     const fingerprint = Buffer.from(fingerprints[0]!.sha256.replaceAll(':', ''), 'hex');

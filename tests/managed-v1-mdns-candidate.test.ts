@@ -71,6 +71,15 @@ test('times out and aborts without retaining multicast sockets', async () => {
   assert.equal(aborted.socket.destroyed, true);
 });
 
+test('duplicate socket errors during shutdown cannot escape after rejection', async () => {
+  const f = fixture();
+  const pending = f.resolve();
+  f.socket.emit('error', new Error('EADDRINUSE'));
+  await assert.rejects(pending, /candidate_address_refused/);
+  assert.equal(f.socket.destroyed, true);
+  assert.doesNotThrow(() => f.socket.emit('error', new Error('EADDRINUSE')));
+});
+
 test('duplicate candidate attempts each require a fresh bounded lookup', async () => {
   const first = fixture();
   const second = fixture();

@@ -82,6 +82,21 @@ test('selected approval, connected certificate and ready permit handoff', async 
   ready.handoff(() => {});
 });
 
+test('equivalent Werift SDP reorder and optional extmap preserve the approved identity', async () => {
+  const f = fixture();
+  const approved = answerSdp.replace('a=extmap-allow-mixed\r\n', '').replace(
+    'a=ice-ufrag:abcd', 'a=mid:0\r\na=ice-ufrag:abcd').replace(
+    'a=setup:active\r\na=mid:0', 'a=setup:active');
+  Object.assign(f.peer, {currentRemoteDescription: {type: 'answer', sdp: answerSdp}});
+  const pending = completeManagedV1Pairing(pairing(f, {answerSdp: approved}));
+  for (let n = 0; f.channel.sent.length < 2 && n < 100; n++)
+    await new Promise(resolve => setTimeout(resolve, 1));
+  f.channel.receive(encodePairingReadyFrame(nonce));
+  await pending;
+  assert.equal(f.closed, false);
+  assert.deepEqual(f.channel.sent, [approval, attestation]);
+});
+
 test('wrong selected scope or consent fails before attestation and closes both transports', async () => {
   for (const overrides of [{scope: {...scope, runner: 'other'}},
     {decision: {...fixture().decision, operatorConfirmed: undefined}}]) {
