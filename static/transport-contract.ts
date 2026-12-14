@@ -158,6 +158,8 @@ export interface TransportCapabilities {
   readonly terminalMode?: TerminalMode;
   /** How each terminal channel delivers the session's history (see History above); "first-frame" when absent. */
   readonly terminalHistory?: TerminalHistory;
+  /** False when this transport cannot take PTY size ownership from another client. Defaults to true. */
+  readonly terminalSizeTakeover?: boolean;
 }
 
 /** Whether terminal channels accept UI input or expose output only. */
@@ -346,7 +348,7 @@ export function checkTransport(value: unknown): MeshTransport {
   const capabilities = candidate.capabilities as Record<string, unknown> | null | undefined;
   if (typeof capabilities !== "object" || capabilities === null) throw new TypeError("transport-invalid:capabilities");
   const documents = capabilities.documents, push = capabilities.push, terminalMode = capabilities.terminalMode,
-    terminalHistory = capabilities.terminalHistory;
+    terminalHistory = capabilities.terminalHistory, terminalSizeTakeover = capabilities.terminalSizeTakeover;
   if (typeof documents !== "string" || !DOCUMENT_MODES.includes(documents)) {
     throw new TypeError("transport-invalid:capabilities.documents");
   }
@@ -355,6 +357,8 @@ export function checkTransport(value: unknown): MeshTransport {
     throw new TypeError("transport-invalid:capabilities.terminalMode");
   if (terminalHistory !== undefined && (typeof terminalHistory !== "string" || !TERMINAL_HISTORIES.includes(terminalHistory)))
     throw new TypeError("transport-invalid:capabilities.terminalHistory");
+  if (terminalSizeTakeover !== undefined && typeof terminalSizeTakeover !== "boolean")
+    throw new TypeError("transport-invalid:capabilities.terminalSizeTakeover");
   const methods = new Map<string, (...args: unknown[]) => unknown>();
   for (const method of METHODS) {
     const read = candidate[method];
@@ -365,7 +369,8 @@ export function checkTransport(value: unknown): MeshTransport {
   return Object.freeze({
     version, capabilities: Object.freeze({documents: documents as TransportCapabilities["documents"], push,
       ...(terminalMode === undefined ? {} : {terminalMode: terminalMode as TerminalMode}),
-      ...(terminalHistory === undefined ? {} : {terminalHistory: terminalHistory as TerminalHistory})}),
+      ...(terminalHistory === undefined ? {} : {terminalHistory: terminalHistory as TerminalHistory}),
+      ...(terminalSizeTakeover === undefined ? {} : {terminalSizeTakeover: terminalSizeTakeover as boolean})}),
     open: call("open"), request: call("request"), openTerminal: call("openTerminal"),
     onUnavailable: call("onUnavailable"), dispose: call("dispose"),
   }) as MeshTransport;

@@ -127,8 +127,8 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 if (!selected || value.name !== 'shell' || value.created !== 42) throw new Error('control_scope_invalid');
                 channel.send(JSON.stringify({v: 3, t: 'interactive_granted', name: 'shell', created: 42}));
               } else if (value.t === 'input') {
-                if (value.seq !== 1) throw new Error('input_seq_invalid');
-                channel.send(JSON.stringify({v: 3, t: 'input_ack', seq: 1, accepted: true}));
+                if (value.seq !== 1 && value.seq !== 2) throw new Error('input_seq_invalid');
+                channel.send(JSON.stringify({v: 3, t: 'input_ack', seq: value.seq, accepted: true}));
               }
             } catch { earlyOutput = true; }
           };
@@ -212,7 +212,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
               const control = await connection.requestInteractive(new AbortController().signal);
               interactive = await control.input(Uint8Array.of(120));
               try { await connection.requestInteractive(new AbortController().signal); duplicateRefused = false; }
-              catch { duplicateRefused = channel.readyState === 'open' && control.state === 'granted'; }
+              catch { duplicateRefused = await control.input(Uint8Array.of(121)); }
             }
             return {result, ready, selected, earlyOutput, legacyPinCalls, selectionPosts,
               answerHasPairing: !!answerMessage.pairing_v1, browserKinds: browserEvents.map(row => row.kind),
