@@ -56,9 +56,14 @@ function signedIn(access: PublicAccessToken) {
   if (signOut) signOut.hidden = false;
   show('account.authSignedIn');
   window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
-    readDiscovery: (signal: AbortSignal) => {
-      if (!token || token.expiresAt <= Date.now() || !bearerFetch) throw new Error('public_account_token_expired');
-      return bearerFetch('/discovery', {method: 'POST', body: null, signal});
+    readDiscovery: async (signal: AbortSignal) => {
+      const currentToken = token, currentFetch = bearerFetch;
+      if (!currentToken || currentToken.expiresAt <= Date.now() || !currentFetch)
+        throw new Error('public_account_token_expired');
+      const response = await currentFetch('/discovery', {method: 'POST', body: null, signal});
+      if (response.status === 401 && !signal.aborted && token === currentToken && bearerFetch === currentFetch)
+        signedOut('account.authExpired');
+      return response;
     },
   }}));
   expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));

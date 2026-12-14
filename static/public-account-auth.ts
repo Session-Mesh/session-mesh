@@ -62,7 +62,8 @@ function checkedConfig(config: PublicAuthConfig): { issuer: string; authorize: U
   if (redirect.hash || config.redirectUri !== redirect.href) throw new Error('public_account_invalid_redirect_uri');
   const queryKeys = new Set<string>();
   for (const [key] of redirect.searchParams) {
-    if (queryKeys.has(key)) throw new Error('public_account_ambiguous_redirect_uri');
+    if (queryKeys.has(key) || RESPONSE_PARAMETERS.has(key) || key === 'response_type')
+      throw new Error('public_account_ambiguous_redirect_uri');
     queryKeys.add(key);
   }
   return { issuer: issuer.origin, authorize: new URL('/app-auth/authorize', issuer.origin),

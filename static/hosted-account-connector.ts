@@ -49,7 +49,7 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
   resolvePairing?: ResolveHostedRunnerPairing,
   onFollow?: (connection: BrowserRunnerConnection) => void,
   selectRunnerSession?: HostedRunnerSessionSelection,
-  onFollowState?: (runner: RemoteRegistration, state: HostedRunnerFollowState) => void) {
+  onFollowState?: (runner: RemoteRegistration, state: HostedRunnerFollowState, attempt: AbortSignal) => void) {
   let csrf: string | null = null;
   let lifetime = new AbortController();
   let generation = 0;
@@ -157,14 +157,14 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
       connection.transport.onUnavailable(() => {
         if (follow !== connection || current !== generation || linked.aborted) return;
         follow = null;
-        onFollowState?.(runner, 'failed');
+        onFollowState?.(runner, 'failed', signal);
       });
-      try { onFollow(connection); onFollowState?.(runner, 'connected'); }
-      catch { connection.close(); follow = null; onFollowState?.(runner, 'failed'); }
+      try { onFollow(connection); onFollowState?.(runner, 'connected', signal); }
+      catch { connection.close(); follow = null; onFollowState?.(runner, 'failed', signal); }
     }).catch(() => {
       // The one-shot selection is never replayed. A later selection requires
       // another explicit user action after the panel reports this failure.
-      if (current === generation && !linked.aborted) onFollowState?.(runner, 'failed');
+      if (current === generation && !linked.aborted) onFollowState?.(runner, 'failed', signal);
     });
     return 'accepted';
   };
