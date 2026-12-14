@@ -28,8 +28,10 @@ export function parseLocalRunnerPairing(source: string): LocalRunnerPairing {
 /** Construct the first answer's control fields; evidence and DTLS must still be verified. */
 export function newInitialPairingAnswer(pairing: LocalRunnerPairing):
   Readonly<{attempt_nonce: string; pairing_challenge: string}> {
-  if (!canonical32(pairing.runnerPublicKey) || !canonical32(pairing.pairingChallenge)) invalid();
+  const runnerPublicKey = pairing.runnerPublicKey;
+  const pairingChallenge = pairing.pairingChallenge;
+  if (!canonical32(runnerPublicKey) || !canonical32(pairingChallenge)) invalid();
   const nonce = crypto.getRandomValues(new Uint8Array(32));
   const encoded = btoa(String.fromCharCode(...nonce)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return {attempt_nonce: encoded, pairing_challenge: pairing.pairingChallenge};
+  return {attempt_nonce: encoded, pairing_challenge: pairingChallenge};
 }

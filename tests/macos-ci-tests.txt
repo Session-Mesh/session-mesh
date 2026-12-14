@@ -118,6 +118,7 @@ tests/leak-guard.test.ts
 tests/local-clients-panel.test.ts
 tests/local-extension-streams-model.test.ts
 tests/local-extension-vectors-copy.test.ts
+tests/local-pairing-record.test.ts
 tests/loopback-listener.test.ts
 tests/mailbox-panel.test.ts
 tests/mcp-trace-launch.test.ts
@@ -288,7 +289,6 @@ tests/wrapped-links.test.ts
 tests/pi-native-switch-real.test.ts
 tests/pi-parallel-profiles-real.test.ts
 tests/runner-candidate-policy.test.ts
-tests/browser-local-pairing.test.ts
 tests/runner-coordination-client.test.ts
 tests/runner-peer-pin.test.ts
 tests/runner-offer-answer.test.ts
