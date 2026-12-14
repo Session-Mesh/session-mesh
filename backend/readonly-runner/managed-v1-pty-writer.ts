@@ -51,8 +51,7 @@ export class ManagedV1PtyWriter {
   private readonly actor: Readonly<{slot: number; generation: number}>;
   private readonly created: number;
   private pending: Pending | null = null;
-  private sizeVersion = 0;
-  private lastSize: {rows: number; cols: number; owner: string} | null = null;
+  private nextResizeSequence = 1;
   private nextInputSequence = 1;
   private busy = false;
   private closed = false;
@@ -143,8 +142,6 @@ export class ManagedV1PtyWriter {
           if (!Number.isInteger(value.rows) || !Number.isInteger(value.cols) ||
               !['you', 'other', 'none'].includes(String(value.owner)))
             throw new Error('interactive_host_reply_invalid');
-          this.lastSize = {rows: value.rows as number, cols: value.cols as number, owner: value.owner as string};
-          this.sizeVersion++;
           continue;
         }
         if (next.kind !== 'C' || !this.pending) throw new Error('interactive_host_reply_invalid');
@@ -204,18 +201,21 @@ export class ManagedV1PtyWriter {
   }
 
   async resize(rows: number, cols: number): Promise<boolean> {
-    if (this.busy || !Number.isInteger(rows) || rows < 2 || rows > 1000 ||
+    if (this.busy || this.nextResizeSequence > MAX_INTERACTIVE_SEQUENCE ||
+        !Number.isInteger(rows) || rows < 2 || rows > 1000 ||
         !Number.isInteger(cols) || cols < 2 || cols > 1000)
       throw new Error('interactive_resize_invalid');
     this.busy = true;
     try {
-      const before = this.sizeVersion;
-      await write(this.socket, frame('R', Buffer.from(JSON.stringify({rows, cols, size: 'claim'}))));
-      const barrier = await this.command('I', Buffer.alloc(0));
-      if (barrier.seq !== 0 || barrier.input_ack !== false || barrier.reason !== 'invalid_frame')
+      const seq = this.nextResizeSequence;
+      const reply = await this.command('R', Buffer.from(JSON.stringify({rows, cols,
+        size: 'claim', resize_ack_v1: seq})));
+      if (reply.resize_ack_v1 !== true || reply.seq !== seq ||
+          reply.created !== this.created || reply.slot !== this.actor.slot ||
+          reply.generation !== this.actor.generation || typeof reply.accepted !== 'boolean')
         { this.close(); throw new Error('interactive_host_reply_invalid'); }
-      return this.sizeVersion > before && this.lastSize?.rows === rows &&
-        this.lastSize.cols === cols && this.lastSize.owner === 'you';
+      this.nextResizeSequence++;
+      return reply.accepted;
     } finally { this.busy = false; }
   }
 

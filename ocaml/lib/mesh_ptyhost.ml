@@ -2380,15 +2380,40 @@ let attach ?(origin = false) ?snapshot ?replay_geometry ?size_attach ?incarnatio
           Mesh_pty_output.close client
         else if not (current ()) then input ()
         else if frame.kind = 'R' then (
+          let parsed = parse frame.payload in
+          let resize_ack =
+            match input_ack, parsed with
+            | Some (Ack_v2 actor), Ok (`Assoc fields) -> (
+                match List.assoc_opt "resize_ack_v1" fields with
+                | Some (`Int seq) when seq > 0 && seq <= 0x7fff_ffff ->
+                    Some (actor, seq)
+                | _ -> None)
+            | _ -> None
+          in
+          let reply accepted =
+            Option.iter (fun ((actor : input_actor_v2), seq) ->
+              let response = `Assoc
+                [ ("resize_ack_v1", `Bool true); ("seq", `Int seq);
+                  ("accepted", `Bool accepted);
+                  ("created", `Float actor.created);
+                  ("slot", `Int actor.slot);
+                  ("generation", `Int actor.generation) ] in
+              ignore (Mesh_pty_output.enqueue client
+                (Mesh_wire.encode { kind = 'C';
+                  payload = Yojson.Basic.to_string response }))) resize_ack
+          in
           let stale_ack =
             match input_ack with
             | Some (Ack_v1 (_, created)) -> created <> s.created
             | Some (Ack_v2 actor) -> actor.created <> s.created
             | None -> false
           in
-          if Option.is_some s.switch_input_fence || stale_ack then input ()
+          if Option.is_some s.switch_input_fence || stale_ack then (
+            reply false;
+            input ())
           else (
-            (match parse frame.payload with
+            let accepted = ref false in
+            (match parsed with
             | Ok (`Assoc fields) -> (
                 try
                   let rows, cols = size fields in
@@ -2402,11 +2427,13 @@ let attach ?(origin = false) ?snapshot ?replay_geometry ?size_attach ?incarnatio
                         in
                         if decision.apply then (
                           s.resize rows cols;
+                          accepted := true;
                           observe observer env Observe.Resize);
                         s.size_owner <- decision.owner;
                         announce_size s)
                 with Invalid_argument _ | Not_found | Failure _ -> ())
             | _ -> ());
+            reply !accepted;
             input ()))
         else if frame.kind = 'I' then (
           match input_ack with
