@@ -171,7 +171,17 @@
         </section>
         <section class="account-card account-remote" aria-labelledby="account-remote-title">
           <div class="account-card-mark" aria-hidden="true">↗</div>
-          <div><h2 id="account-remote-title" data-i18n="account.remoteTitle">Mesh account and runners</h2><p class="account-remote-placeholder" data-i18n="account.remoteDescription">Remote account signup, runner registration, and remote connections are not available in this release.</p><button class="btn account-remote-placeholder" type="button" disabled aria-describedby="account-remote-help" data-i18n="account.remoteAction">Add a runner</button><p id="account-remote-help" class="account-help account-remote-placeholder" data-i18n="account.remoteHelp">This control is unavailable because this Mesh version has no remote account service.</p><button id="account-public-sign-in" class="btn" type="button" hidden data-i18n="account.authSignIn">Sign in to Mesh</button><button id="account-public-sign-out" class="btn" type="button" hidden data-i18n="account.authSignOut">Sign out</button><p id="account-public-auth-status" role="status" aria-live="polite" hidden data-i18n="account.authSignedOut"></p><div id="account-remote-discovery" hidden></div></div>
+          <div><h2 id="account-remote-title" data-i18n="account.remoteTitle">Mesh account and runners</h2><p class="account-remote-placeholder" data-i18n="account.remoteDescription">Remote account signup, runner registration, and remote connections are not available in this release.</p><button class="btn account-remote-placeholder" type="button" disabled aria-describedby="account-remote-help" data-i18n="account.remoteAction">Add a runner</button><p id="account-remote-help" class="account-help account-remote-placeholder" data-i18n="account.remoteHelp">This control is unavailable because this Mesh version has no remote account service.</p><button id="account-public-sign-in" class="btn" type="button" hidden data-i18n="account.authSignIn">Sign in to Mesh</button><button id="account-public-sign-out" class="btn" type="button" hidden data-i18n="account.authSignOut">Sign out</button><p id="account-public-auth-status" role="status" aria-live="polite" hidden data-i18n="account.authSignedOut"></p>
+            <div class="account-invitation-guide" aria-labelledby="account-invitation-title">
+              <h3 id="account-invitation-title" data-i18n="account.invitationTitle">Start with an invitation</h3>
+              <ol>
+                <li data-i18n="account.invitationStep1">Ask a Mesh operator for a one-time invitation.</li>
+                <li data-i18n="account.invitationStep2">Create your passkey using that invitation.</li>
+                <li data-i18n="account.invitationStep3">Sign in with your passkey.</li>
+                <li data-i18n="account.invitationStep4">Your registered runners then appear here.</li>
+              </ol>
+            </div>
+            <div id="account-remote-discovery" hidden></div></div>
         </section>
       </div>
     </section>

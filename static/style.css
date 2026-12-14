@@ -835,6 +835,14 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 .account-remote .account-card-mark { border-color: var(--line); color: var(--mute); }
 .account-remote .btn:disabled { opacity: .55; cursor: not-allowed; }
 .account-remote-connected .account-card-mark { border-color: #365543; color: var(--accent); }
+.account-invitation-guide { display: none; margin: 16px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+body.public-account-auth-enabled .account-invitation-guide { display: block; }
+body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .account-invitation-guide { display: none; }
+.account-invitation-guide h3 { margin: 0 0 14px; font-size: 14px; }
+.account-invitation-guide ol { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: account-step; }
+.account-invitation-guide li { display: flex; align-items: flex-start; gap: 9px; min-width: 0; color: var(--fg); font-size: 13px; line-height: 1.45; counter-increment: account-step; }
+.account-invitation-guide li::before { content: counter(account-step); display: grid; place-items: center; flex: none; width: 21px; height: 21px; border: 1px solid var(--line); border-radius: 50%; color: var(--accent); font-size: 11px; }
+@media (max-width: 600px) { .account-invitation-guide ol { grid-template-columns: minmax(0, 1fr); } }
 #account-remote-discovery ul { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
 #account-remote-discovery .account-runner-filter { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; }
 #account-remote-discovery .account-runner-filter[hidden], #account-remote-discovery li[hidden] { display: none; }
