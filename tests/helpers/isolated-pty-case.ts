@@ -12,7 +12,7 @@ import {nativePtyhost} from './native-ptyhost.ts';
 /** Linux only: the inner Node runner is PID 1. Its exit tears down every child,
  * including independent PTYs. Only the outer runner owns and removes the scratch. */
 export async function isolatedPtyCase(file: string, name: string, timeout: number,
-    body: (isolated: boolean) => Promise<void>): Promise<void> {
+    body: (isolated: boolean) => Promise<void>, options: {platform?: string} = {}): Promise<void> {
   if (process.platform !== 'linux') return body(false);
   if (process.env.MESH_PTY_CASE === name) {
     if (process.pid !== 1 || process.cwd() !== '/fixture' || !/^pid:\[\d+\]$/.test(process.env.MESH_PARENT_PID_NS ?? '') ||
@@ -30,10 +30,12 @@ export async function isolatedPtyCase(file: string, name: string, timeout: numbe
     MESH_WEB_CMD: nativeProbe('MESH_WEB_CMD'),
     MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe'),
     MESH_PTYHOST_CMD: host!,
+    ...(options.platform ? {MESH_MESH_PLATFORM_CMD: options.platform} : {}),
   };
   // Runner roles dispatch by invocation basename; standalone probes keep separate paths.
   const commandNames: Record<string, string> = {
     MESH_WEB_CMD: 'mesh-web', MESH_MESH_HISTORY_CMD: 'mesh-history', MESH_PTYHOST_CMD: 'mesh-ptyhost',
+    MESH_MESH_PLATFORM_CMD: 'mesh-platform',
   };
   const fixtureHome = '/fixture-home';
   const args = ['--unshare-all', '--as-pid-1', '--new-session', '--die-with-parent', '--clearenv',
