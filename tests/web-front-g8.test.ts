@@ -220,7 +220,7 @@ test('mesh-web answers the G8 page and app files as recorded', {timeout: 300_000
       // modification time, rounded up to the second, as an HTTP date (as aiohttp writes them)
       const stat = fs.statSync(path.join(STATIC, FILES[route]!), {bigint: true});
       assert.equal(etag, `"${stat.mtimeNs.toString(16)}-${stat.size.toString(16)}"`, `${route}: the ETag`);
-      assert.equal(lastModified, new Date(Math.ceil(Number(stat.mtimeMs) / 1000) * 1000).toUTCString(), `${route}: Last-Modified`);
+      assert.equal(lastModified, new Date(Number((stat.mtimeNs + 999_999_999n) / 1_000_000_000n) * 1000).toUTCString(), `${route}: Last-Modified`);
       assert.ok(etag && lastModified);
       ctx.validators.set(route, {etag, lastModified});
       vectors.push(...fileVectors(route, auth, etag, lastModified));
