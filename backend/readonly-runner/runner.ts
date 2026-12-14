@@ -10,7 +10,8 @@ import {closeDataChannelGracefully, completedManagedObservation} from './channel
 import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
-import {createRemoteCandidateGuard, validatePrivateCandidateCidrs} from '../../static/runner-candidate-policy.ts';
+import {createRemoteCandidateGuard, MAX_REMOTE_CANDIDATES,
+  validatePrivateCandidateCidrs} from '../../static/runner-candidate-policy.ts';
 import {resolveManagedRemoteFingerprint} from '../../static/runner-peer-pin.ts';
 import {decodeBase64url32} from '../../static/local-pairing-v1.ts';
 import {createLocalPairingProvider} from './local-pairing-provider.ts';
@@ -21,6 +22,7 @@ import {selectManagedV1Session} from './managed-v1-selection.ts';
 import {openForegroundPairingConsole} from './managed-v1-console.ts';
 import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
+import {resolveCandidateAddress} from './mdns-candidate.ts';
 import type {PairingReadyHandoff} from './managed-v1-proof.ts';
 import en from '../../static/i18n/en.json' with {type: 'json'};
 import fr from '../../static/i18n/fr.json' with {type: 'json'};
@@ -466,6 +468,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
 
     let after = -1;
     let answerReceived = false, remoteEnded = false;
+    let remoteCandidateCount = 0;
     let answerSdp: string | undefined;
     let pairing: {attemptNonce: Uint8Array; challenge?: Uint8Array} | undefined;
     const acceptRemoteCandidate = createRemoteCandidateGuard(config.allowedPrivateCidrs);
@@ -505,10 +508,16 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
         } else if (signal.kind === 'candidate') {
           managedPhase = 'candidate';
           if (!answerReceived) fail('candidate_before_answer');
-          const candidateResult = acceptRemoteCandidate(signal.candidate.address);
+          if (v1 && ++remoteCandidateCount > MAX_REMOTE_CANDIDATES) fail('too_many_remote_candidates');
+          // Resolve Chrome's UUID.local candidate exactly once, then apply the same
+          // numeric IP policy and pass that pinned address to Werift.
+          const address = v1 ? await resolveCandidateAddress(signal.candidate.address, v1.signal) :
+            signal.candidate.address;
+          const candidateResult = acceptRemoteCandidate(address);
           if (candidateResult === 'too_many') fail('too_many_remote_candidates');
           if (candidateResult === 'address_refused') fail('candidate_address_refused');
-          await peer.addIceCandidate(signalToCandidate(signal));
+          await peer.addIceCandidate(signalToCandidate({...signal,
+            candidate: {...signal.candidate, address}}));
           managedPhase = 'receive';
         } else {
           if (!answerReceived || remoteEnded) fail('end_before_answer');

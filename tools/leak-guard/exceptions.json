@@ -28,7 +28,7 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:c781f284193151aa78bc4c4c94a5d685ee8b0ad1780507a9ca456b28baa6037b",
+      "substring": "generic-api-key:sha256:7986851df0fa964c760e82a55d29163fc1b57fee331762da63d6149435701c43",
       "reason": "Not a secret: gitleaks matches a minified identifier assignment in the generated Werift bundle, not a credential. Recompute the digest when rebuilding the bundle."
     },
     {
