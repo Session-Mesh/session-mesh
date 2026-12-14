@@ -3,7 +3,7 @@
 
 import {answerPinnedRunnerOffer, runnerSdpFingerprint} from './runner-offer-answer.ts';
 import {awaitBrowserPairingProof} from './browser-pairing-v1.ts';
-import {decodeBase64url32, encodeBase64url32} from './local-pairing-v1.ts';
+import {decodeBase64url32, encodeBase64url32, validPairingLabel} from './local-pairing-v1.ts';
 import type {PairingExpectation} from './local-pairing-v1.ts';
 import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
@@ -99,7 +99,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
       !validRegistration(selection.runnerId) ||
       signal.aborted || (options.protocol === 'legacy-exact' ? !options.session : !options.selectSession) ||
       (paired && (options.protocol !== 'inventory-v2' ||
-        !/^[\x21-\x7e]{1,128}$/.test(options.pairing.account)))) {
+        !validPairingLabel(options.pairing.account)))) {
     throw new TypeError('runner_selection_invalid');
   }
   const lifetime = new AbortController(), deadline = new AbortController();
