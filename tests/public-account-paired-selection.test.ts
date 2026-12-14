@@ -21,9 +21,26 @@ test('public pairing remains unavailable without an explicit trusted bridge', as
   assert.equal(posts, 0);
 });
 
+test('a refused pairing account never opens the local QR or certificate provider', async () => {
+  let resolved = false;
+  const bridge: PublicPairedRunnerBridge = {enabled: true,
+    resolve: async () => { resolved = true; return null; },
+    chooseSession: async () => null, attachTransport: () => {}, followState: () => {}};
+  const select = createPublicPairedRunnerSelection(async path => {
+    assert.equal(path, '/coordination/v1/pairing-context');
+    return new Response(null, {status: 403});
+  }, bridge, new AbortController().signal);
+  assert.equal(await select(runner, new AbortController().signal), 'unavailable');
+  assert.equal(resolved, false);
+});
+
 test('invalid local QR and relay config fail before the selection mutation', async () => {
   let posts = 0;
-  const fetcher = async () => { posts++; throw new Error('unexpected'); };
+  const fetcher = async (path: RequestInfo | URL) => {
+    if (path === '/coordination/v1/pairing-context') return Response.json({pairing_account_id: 'A'.repeat(43)},
+      {headers: {'Cache-Control': 'no-store'}});
+    posts++; throw new Error('unexpected selection');
+  };
   const base: PublicPairedRunnerBridge = {
     enabled: true,
     resolve: async () => ({localQr: '{}',
@@ -48,16 +65,22 @@ test('invalid local QR and relay config fail before the selection mutation', asy
 test('interactive page admits one selection at a time and releases pre-mutation failures', async () => {
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
+  let markStarted!: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
   let resolutions = 0;
   const bridge: PublicPairedRunnerBridge = {
     enabled: true, interactiveMesh: true,
-    resolve: async () => { resolutions++; await pending; return null; },
+    resolve: async () => { resolutions++; markStarted(); await pending; return null; },
     chooseSession: async () => null, attachTransport: () => {}, followState: () => {},
   };
-  const select = createPublicPairedRunnerSelection(async () => { throw new Error('unexpected network'); },
+  const select = createPublicPairedRunnerSelection(async path => {
+    assert.equal(path, '/coordination/v1/pairing-context');
+    return Response.json({pairing_account_id: 'A'.repeat(43)}, {headers: {'Cache-Control': 'no-store'}});
+  },
     bridge, new AbortController().signal);
   const first = select(runner, new AbortController().signal);
   assert.equal(await select(runner, new AbortController().signal), 'unavailable');
+  await started;
   assert.equal(resolutions, 1);
   release();
   assert.equal(await first, 'unpaired');
@@ -71,8 +94,10 @@ test('one explicit selection reports pending; failed proof cannot attach or POST
   const attempt = new AbortController();
   const bridge: PublicPairedRunnerBridge = {
     enabled: true, interactiveMesh: true,
-    resolve: async () => ({localQr: qr,
-      browserCertificate: {} as RTCCertificate, directScopedInventory: true}),
+    resolve: async (_runner, account) => {
+      assert.equal(account, 'A'.repeat(43), 'trusted provider receives the exact server-scoped identity');
+      return {localQr: qr, browserCertificate: {} as RTCCertificate, directScopedInventory: true};
+    },
     chooseSession: async () => null,
     attachTransport: () => { attachments++; },
     followState: (_runner, state, signal) => {

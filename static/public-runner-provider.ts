@@ -3,7 +3,7 @@
 
 import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
 import {browserCertificateSha256} from './browser-runner-follow.ts';
-import {createHostedBrowserCertificateStore} from './hosted-browser-certificate.ts';
+import {createHostedRunnerCertificateStore} from './hosted-browser-certificate.ts';
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {TrustedPublicPairing} from './public-account-paired-selection.ts';
 
@@ -12,19 +12,21 @@ type HostWindow = Window & {
   MESH_PUBLIC_RUNNER_V1_CONFIG?: Config;
   MESH_PUBLIC_RUNNER_PAIRING_V1?: {
     enabled: true; interactiveMesh: true;
-    resolve(runner: RemoteRegistration, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
+    resolve(runner: RemoteRegistration, pairingAccount: string, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
   };
   MeshI18n?: {t(key: string): string};
 };
 
 /** Local operator text only. Neither discovery nor the coordinator may supply this record. */
 export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
-  doc: Document = document): (runner: RemoteRegistration, signal: AbortSignal) => Promise<TrustedPublicPairing | null> {
-  const certificateStore = createHostedBrowserCertificateStore();
+  doc: Document = document): (runner: RemoteRegistration, pairingAccount: string,
+    signal: AbortSignal) => Promise<TrustedPublicPairing | null> {
   const t = (key: string) => host.MeshI18n?.t(key) ?? key;
   let active = false;
-  return async (_runner, signal) => {
+  return async (runner, pairingAccount, signal) => {
     if (active || signal.aborted) return null;
+    const certificateStore = createHostedRunnerCertificateStore({accountNamespace: pairingAccount,
+      runner, enabled: true});
     active = true;
     const dialog = doc.createElement('dialog');
     dialog.className = 'public-runner-pairing';
@@ -66,7 +68,12 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
         catch { error.textContent = t('account.runnerQrInvalid'); error.hidden = false; return; }
         prepare.disabled = true;
         try {
-          const browserCertificate = await certificateStore.loadOrCreate();
+          const preparedCertificate = await certificateStore.prepare();
+          const storedCertificate = await certificateStore.load();
+          if (!preparedCertificate || !storedCertificate ||
+              preparedCertificate.browserSha256 !== storedCertificate.browserSha256)
+            throw new Error('runner_certificate_unavailable');
+          const {browserCertificate} = storedCertificate;
           if (settled || signal.aborted) return;
           prepared = {localQr: qr, browserCertificate, directScopedInventory: true};
           pin.textContent = `${t('account.runnerQrFingerprint')} ${browserCertificateSha256(browserCertificate)}`;

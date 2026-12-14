@@ -33,7 +33,7 @@ test('real document config opens local QR and certificate flow on desktop and ph
         await page.evaluate(() => {
           const bridge = (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1;
           (window as any).pairingResult = bridge.resolve({registrationId: 'reg', runnerId: 'runner'},
-            new AbortController().signal);
+            'A'.repeat(43), new AbortController().signal);
         });
         await page.locator('.public-runner-pairing textarea').fill('{bad');
         await page.getByRole('button', {name: 'account.runnerQrPrepare'}).click();
@@ -41,7 +41,8 @@ test('real document config opens local QR and certificate flow on desktop and ph
         await page.locator('.public-runner-pairing textarea').fill(qr);
         await page.getByRole('button', {name: 'account.runnerQrPrepare'}).click();
         await page.locator('.public-runner-pin').waitFor({state: 'visible'});
-        assert.match((await page.locator('.public-runner-pin').textContent()) ?? '',
+        const firstPin = (await page.locator('.public-runner-pin').textContent()) ?? '';
+        assert.match(firstPin,
           /(?:[0-9A-F]{2}:){31}[0-9A-F]{2}/);
         await page.getByRole('button', {name: 'account.runnerQrContinue'}).click();
         const result = await page.evaluate(async () => {
@@ -51,6 +52,24 @@ test('real document config opens local QR and certificate flow on desktop and ph
             dialogGone: !document.querySelector('.public-runner-pairing')};
         });
         assert.deepEqual(result, {qr, scoped: true, certificate: true, dialogGone: true});
+        const pins: string[] = [];
+        for (const [account, runnerId] of [['A'.repeat(43), 'runner'], ['A'.repeat(42) + 'E', 'runner'],
+          ['A'.repeat(43), 'other-runner']]) {
+          await page.evaluate(({account, runnerId}) => {
+            const bridge = (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1;
+            (window as any).pairingResult = bridge.resolve({registrationId: 'reg', runnerId},
+              account, new AbortController().signal);
+          }, {account, runnerId});
+          await page.locator('.public-runner-pairing textarea').fill(qr);
+          await page.getByRole('button', {name: 'account.runnerQrPrepare'}).click();
+          await page.locator('.public-runner-pin').waitFor({state: 'visible'});
+          pins.push((await page.locator('.public-runner-pin').textContent()) ?? '');
+          await page.getByRole('button', {name: 'account.runnerQrContinue'}).click();
+          await page.evaluate(async () => { await (window as any).pairingResult; });
+        }
+        assert.equal(pins[0], firstPin, 'same account and runner keeps its certificate');
+        assert.notEqual(pins[1], firstPin, 'another account gets a distinct certificate');
+        assert.notEqual(pins[2], firstPin, 'another runner gets a distinct certificate');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       } finally { await page.close(); }
     }

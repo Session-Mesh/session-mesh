@@ -24,7 +24,7 @@ export type PublicPairedRunnerBridge = Readonly<{
   enabled: true;
   /** Only a dedicated hosted document may start the full UI after local control consent. */
   interactiveMesh?: true;
-  resolve(runner: RemoteRegistration, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
+  resolve(runner: RemoteRegistration, pairingAccount: string, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
   chooseSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
     signal: AbortSignal): Promise<ExactRunnerSession | null>;
   attachTransport(paired: PairingVerified, runner: RemoteRegistration, signal: AbortSignal,
@@ -66,18 +66,18 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     }
     try {
     const linked = AbortSignal.any([lifetime, attemptSignal]);
+    let account: string;
+    try { account = await readPublicPairingAccount(fetcher, runner, linked); }
+    catch (error) { return error instanceof PairingContextDisabled ? 'unpaired' : 'unavailable'; }
+    if (linked.aborted) return 'unavailable';
     let trusted: TrustedPublicPairing | null;
-    try { trusted = await bridge.resolve(runner, linked); }
+    try { trusted = await bridge.resolve(runner, account, linked); }
     catch { return 'unavailable'; }
     if (linked.aborted || !trusted) return linked.aborted ? 'unavailable' : 'unpaired';
     if (!trusted.browserCertificate || !supportedRtcConfig(trusted.rtcConfig) ||
         (bridge.interactiveMesh === true && trusted.directScopedInventory !== true)) return 'unpaired';
     try { parseLocalRunnerPairing(trusted.localQr); }
     catch { return 'unpaired'; }
-    let account: string;
-    try { account = await readPublicPairingAccount(fetcher, runner, linked); }
-    catch (error) { return error instanceof PairingContextDisabled ? 'unpaired' : 'unavailable'; }
-    if (linked.aborted) return 'unavailable';
     let invitation;
     try { invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr); }
     catch { return 'unpaired'; }
