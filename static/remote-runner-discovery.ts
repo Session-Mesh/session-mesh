@@ -101,10 +101,11 @@ export function mountRemoteRunnerDiscovery(
   let generation = 0;
   let statusKey = '';
   let followStatus: 'account.runnerConnected' | 'account.runnerFollowFailed' | null = null;
+  let reloadRequired = false;
   let cancelSessionChoice: (() => void) | null = null;
   const syncSelectionButtons = () => {
     list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => {
-      button.disabled = !!selectionAbort || pendingSelections.has(runnerRegistrationKey({registrationId: button.dataset.runnerSelect!,
+      button.disabled = reloadRequired || !!selectionAbort || pendingSelections.has(runnerRegistrationKey({registrationId: button.dataset.runnerSelect!,
         runnerId: button.dataset.runnerId!}));
     });
   };
@@ -122,7 +123,10 @@ export function mountRemoteRunnerDiscovery(
     show('account.runnerFollowCancelled');
     syncSelectionButtons();
   });
-  const show = (key: string) => { statusKey = key; status.textContent = t(key); };
+  const show = (key: string) => {
+    statusKey = reloadRequired ? 'account.remoteRetryRequired' : key;
+    status.textContent = t(statusKey);
+  };
   const filterRows = () => {
     for (const item of list.querySelectorAll<HTMLLIElement>('li[data-runner-id]'))
       item.hidden = filter.value !== '' && item.dataset.runnerId !== filter.value;
@@ -130,7 +134,7 @@ export function mountRemoteRunnerDiscovery(
   filter.addEventListener('change', filterRows);
   async function choose(runner: RemoteRegistration) {
     const runnerKey = runnerRegistrationKey(runner);
-    if (!signedIn || !selection || selectionAbort || pendingSelections.has(runnerKey)) return;
+    if (!signedIn || !selection || reloadRequired || selectionAbort || pendingSelections.has(runnerKey)) return;
     // Reserve before the connector can issue a one-shot POST. An abort or lost
     // response cannot prove that the coordinator did not accept the request.
     pendingSelections.set(runnerKey, 'uncertain');
@@ -247,7 +251,7 @@ export function mountRemoteRunnerDiscovery(
             const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn';
             button.dataset.runnerSelect = runner.registrationId;
             button.dataset.runnerId = runner.runnerId;
-            button.disabled = !!selectionAbort || pendingSelections.has(runnerRegistrationKey(runner));
+            button.disabled = reloadRequired || !!selectionAbort || pendingSelections.has(runnerRegistrationKey(runner));
             button.textContent = t('account.runnerSelect');
             button.setAttribute('aria-label', `${t('account.runnerSelect')} ${runner.runnerId}` +
               ((registrationsPerRunner.get(runner.runnerId) ?? 0) > 1 ? ` ${runner.registrationId}` : ''));
@@ -355,6 +359,12 @@ export function mountRemoteRunnerDiscovery(
   refresh.addEventListener('click', () => { void load(); });
   return {
     followState: reportFollowState,
+    requireReload() {
+      if (!signedIn) return;
+      reloadRequired = true;
+      show('account.remoteRetryRequired');
+      syncSelectionButtons();
+    },
     signedIn(select?: RemoteRunnerSelection) {
       this.signedOut();
       signedIn = true; selection = select ?? null;
@@ -367,6 +377,7 @@ export function mountRemoteRunnerDiscovery(
       connectedRunner = null;
       connectedSignal = null;
       followStatus = null;
+      reloadRequired = false;
       pendingSelections.clear();
       ++generation; active?.abort(); active = null; selectionAbort?.abort(); selectionAbort = null;
       selectionResolved = false;

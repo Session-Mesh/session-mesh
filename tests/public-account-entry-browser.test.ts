@@ -285,6 +285,9 @@ test('hosted account shows an explicit reload after a failed one-shot connection
           })[key] ?? key};
           window.addEventListener('mesh-login-ready', event => { (window as any).MESH_TEST_LOGIN_DETAIL =
             (event as CustomEvent).detail; });
+          window.addEventListener('mesh-runner-reload-required', () => {
+            (window as any).MESH_TEST_RELOAD_REQUIRED = ((window as any).MESH_TEST_RELOAD_REQUIRED ?? 0) + 1;
+          });
         }, {enabled: true, issuer, clientId: 'mesh-web', redirectUri: callbackUri});
         const page = await context.newPage();
         let selectionPosts = 0;
@@ -323,6 +326,7 @@ test('hosted account shows an explicit reload after a failed one-shot connection
         assert.equal(outcome, 'unavailable');
         assert.equal(selectionPosts, 0);
         await page.getByText('This connection attempt ended.').waitFor({state: 'visible'});
+        assert.equal(await page.evaluate(() => (window as any).MESH_TEST_RELOAD_REQUIRED), 1);
         const reload = page.getByRole('button', {name: 'Reload to reconnect'});
         await reload.click();
         await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)

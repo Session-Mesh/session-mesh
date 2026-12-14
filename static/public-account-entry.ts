@@ -57,6 +57,7 @@ function showInteractiveRecovery() {
   notice.append(message, reload);
   section.append(notice);
   interactiveRecovery = notice;
+  window.dispatchEvent(new Event('mesh-runner-reload-required'));
 }
 
 function authBrowser(href = window.location.href) {
@@ -127,9 +128,9 @@ function signedIn(access: PublicAccessToken) {
           options => window.MeshUI!.start!(options));
       },
       followState: (runner, state, attemptSignal) => {
-        if (dedicatedInteractive && state === 'failed') showInteractiveRecovery();
         window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
           {detail: {runner, state, attemptSignal}}));
+        if (dedicatedInteractive && state === 'failed') showInteractiveRecovery();
       },
     }, currentLifetime)
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
