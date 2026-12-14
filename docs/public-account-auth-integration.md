@@ -66,3 +66,22 @@ those bytes from its own approved issuer input and checks both connected pages' 
 `/app/callback.html` permit a connection to the exact issuer; `/app/preview/index.html` remains disconnected. The
 configuration has no runner credentials or user token. Publication does not by itself enable pairing, session access,
 or the server properties listed above.
+
+## Explicit runner v1 document
+
+The runner bridge is off unless the site stage has both an approved Account issuer and
+`MESH_SITE_RUNNER_V1=1`, with a separate `MESH_SITE_APPROVED_RUNNER_V1=1` approval input.
+Only then does staging add the dedicated document marker and the first-party runner provider
+to `/app/index.html` and `/app/callback.html`. The preview and local Mesh document stay off.
+The verifier checks the marker, generated configuration, script order and manifest before publication.
+
+When enabled, the provider asks the user to paste a fresh one-time invitation displayed locally
+by the runner. It validates that record before creating or reusing an origin-bound browser WebRTC
+certificate in IndexedDB and displays its fingerprint for comparison with the runner's separate
+local consent prompt. The invitation is not read from discovery or the coordinator and is not
+stored. A new selection requires a new invitation. The verified approval envelope is not yet
+persisted by this provider, so reconnect still requires local consent. This document switch must
+remain off until the pairing-context endpoint, runner control and full product acceptance are
+qualified on the production issuer.
+The current publishing workflow does not forward either runner switch, so its public artifact
+remains off. A later deployment change must supply both values after the production gate.
