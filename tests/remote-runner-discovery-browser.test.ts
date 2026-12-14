@@ -11,6 +11,68 @@ import {startMesh} from './mesh-server-lib.ts';
 const chrome = process.env.MESH_CHROMIUM ?? '';
 const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
+test('refresh keeps another runner disabled during follow and retains a settled status', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) for (const outcome of ['connected', 'failed'] as const) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="host"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async outcome => {
+        const api = (window as typeof window & {RemoteRunnerTest: {mountRemoteRunnerDiscovery: Function}}).RemoteRunnerTest;
+        const host = document.querySelector<HTMLElement>('#host')!;
+        const runners = [{registrationId: 'reg-a', runnerId: 'runner-a'},
+          {registrationId: 'reg-b', runnerId: 'runner-b'}];
+        let release!: () => void;
+        let calls = 0;
+        let attempts = 0;
+        let attempt: AbortSignal | undefined;
+        const read = async () => {
+          calls++;
+          if (calls === 3) await new Promise<void>(resolve => { release = resolve; });
+          return Response.json(runners.map(runner => ({registration_id: runner.registrationId,
+            runner_id: runner.runnerId})));
+        };
+        const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key, read);
+        panel.signedIn(async (_runner: unknown, signal: AbortSignal) => {
+          attempts++; attempt = signal; return 'pending';
+        });
+        const button = (id: string) => host.querySelector<HTMLButtonElement>(`button[data-runner-select="${id}"]`);
+        for (let i = 0; i < 50 && !button('reg-a'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+        button('reg-a')!.click();
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerSelectionPending'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        host.querySelector<HTMLButtonElement>('button[data-i18n="account.runnerRefresh"]')!.click();
+        for (let i = 0; i < 50 && calls !== 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        for (let i = 0; i < 50 && !button('reg-b'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+        const during = {disabled: button('reg-b')!.disabled};
+        button('reg-b')!.click();
+        const ignored = attempts === 1;
+        host.querySelector<HTMLButtonElement>('button[data-i18n="account.runnerRefresh"]')!.click();
+        for (let i = 0; i < 50 && calls !== 3; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        panel.followState(runners[0], outcome, attempt);
+        release();
+        for (let i = 0; i < 50 && !button('reg-b'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent ===
+          'account.runnerLoading'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        const after = {status: host.querySelector('[role="status"]')?.textContent,
+          enabled: !button('reg-b')!.disabled};
+        panel.signedOut();
+        return {during, ignored, after};
+      }, outcome);
+      assert.deepEqual(result, {during: {disabled: true}, ignored: true,
+        after: {status: outcome === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed',
+          enabled: true}});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('same-runner old connection failure preserves replacement and replacement failure settles on desktop and phone', {skip}, async () => {
   const bundle = await build({stdin: {contents: `
     export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
