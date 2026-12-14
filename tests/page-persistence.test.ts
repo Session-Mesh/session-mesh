@@ -7,7 +7,7 @@
 // declares documents unsupported (data-mesh-documents="unsupported").
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
-import {authTransactionStorage, browserStorage, memoryOnly, pageOriginRefused} from '../static/page-persistence.ts';
+import {authTransactionStorage, browserStorage, claimOneUseRunnerInvitation, memoryOnly, pageOriginRefused} from '../static/page-persistence.ts';
 
 class RecordingStorage {
   writes: string[] = [];
@@ -61,6 +61,22 @@ describe('page persistence', () => {
     const {win, session} = page();
     assert.equal(authTransactionStorage(win), session as unknown as Storage);
     assert.equal(authTransactionStorage(null), undefined);
+  });
+
+  test('only an invitation digest survives same-tab reload, independently of remote page memory', async () => {
+    const {win, local, session} = page({meshStorage: 'memory'});
+    const digest = 'a'.repeat(64);
+    assert.equal(claimOneUseRunnerInvitation(win, digest), true);
+    assert.equal(claimOneUseRunnerInvitation(win, digest), false);
+    assert.deepEqual(local.writes, []);
+    assert.deepEqual(session.writes, [`mesh-public-pairing-claimed-v1:${digest}`]);
+    const reloadSpecifier = '../static/page-persistence.ts?runner-claim-reload-test';
+    const reloaded: typeof import('../static/page-persistence.ts') = await import(reloadSpecifier);
+    assert.equal(reloaded.claimOneUseRunnerInvitation(win, digest), false,
+      'a new module instance cannot replay the same tab claim');
+    assert.equal(claimOneUseRunnerInvitation(page({meshStorage: 'memory'}).win, digest), true,
+      'another browser storage scope has an independent claim');
+    assert.throws(() => claimOneUseRunnerInvitation(win, 'raw-qr'), /runner_invitation_digest_invalid/);
   });
 
   test('a link to the page origin stays text only when documents are unsupported', () => {

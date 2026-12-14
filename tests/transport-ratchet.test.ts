@@ -293,7 +293,7 @@ describe('transport ratchet', () => {
   test('the modules reach browser storage through page-persistence only', () => {
     const STORAGE = /(?<![\w$])(?:localStorage|sessionStorage|indexedDB)(?![\w$])/g;
     const allowed = new Map([
-      ['static/page-persistence.ts', 3],                  // local storage, plus tab-only PKCE state/verifier for an identity redirect
+      ['static/page-persistence.ts', 4],                  // local storage, tab-only PKCE and one-use QR digest
       ['static/themes.ts', 1],                            // the theme and palette the owner chose; no session data
       ['static/backend-account-panel.ts', 3],             // the provisioning journals, not opened when memoryOnly
       ['static/backend-account-provision-journal.ts', 4], // the journals, given their storage by the panel

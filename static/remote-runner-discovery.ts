@@ -145,6 +145,7 @@ export function mountRemoteRunnerDiscovery(
     show('account.runnerSelecting');
     let onAbort: (() => void) | null = null;
     let accepted = false;
+    let unclaimed = false;
     const timeout = setTimeout(() => controller.abort(), selectionTimeoutMs);
     try {
       const aborted = new Promise<never>((_resolve, reject) => {
@@ -179,14 +180,17 @@ export function mountRemoteRunnerDiscovery(
       clearTimeout(timeout);
       if (onAbort) controller.signal.removeEventListener('abort', onAbort);
       if (selectionAbort === controller && !accepted) {
-        if (controller.signal.aborted && selection?.wasClaimed?.(controller.signal) === false)
-          pendingSelections.delete(runnerKey);
+        try { unclaimed = selection?.wasClaimed?.(controller.signal) === false; }
+        catch { /* Missing claim evidence keeps the one-shot reservation. */ }
+        if (unclaimed) pendingSelections.delete(runnerKey);
         selectionAbort = null; selectionResolved = false; pendingRunner = null;
         earlyFollowState = null;
       }
       if (current === generation && signedIn) {
         if (controller.signal.aborted && statusKey !== 'account.runnerFollowCancelled')
-          show('account.runnerSelectionUncertain');
+          show(unclaimed ? 'account.runnerSelectionRetryable' : 'account.runnerSelectionUncertain');
+        else if (unclaimed && statusKey === 'account.runnerSelectionUncertain')
+          show('account.runnerSelectionRetryable');
         if (!accepted || controller.signal.aborted) syncSelectionButtons();
       }
     }

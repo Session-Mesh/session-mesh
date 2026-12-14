@@ -128,13 +128,14 @@ test('one explicit selection reports pending; failed proof cannot attach or POST
 
 test('a fresh selection wrapper cannot reuse the same local QR after a failed proof', async () => {
   let mutations = 0;
+  let account = 'A'.repeat(43);
   const freshQr = JSON.stringify({version: 1, runner_public_key: Buffer.alloc(32, 3).toString('base64url'),
     pairing_challenge: Buffer.alloc(32, 4).toString('base64url')});
   const bridge: PublicPairedRunnerBridge = {enabled: true,
     resolve: async () => ({localQr: freshQr, browserCertificate: {} as RTCCertificate}),
     chooseSession: async () => null, attachTransport: () => {}, followState: () => {}};
   const fetcher = async (path: RequestInfo | URL) => {
-    if (path === '/coordination/v1/pairing-context') return Response.json({pairing_account_id: 'A'.repeat(43)},
+    if (path === '/coordination/v1/pairing-context') return Response.json({pairing_account_id: account},
       {headers: {'Cache-Control': 'no-store'}});
     mutations++;
     return Response.json({id: 'A'.repeat(43)}, {status: 201});
@@ -142,6 +143,7 @@ test('a fresh selection wrapper cannot reuse the same local QR after a failed pr
   const first = createPublicPairedRunnerSelection(fetcher, bridge, new AbortController().signal);
   assert.equal(await first(runner, new AbortController().signal), 'pending');
   assert.equal(mutations, 1);
+  account = 'A'.repeat(42) + 'E';
   const second = createPublicPairedRunnerSelection(fetcher, bridge, new AbortController().signal);
   assert.equal(await second(runner, new AbortController().signal), 'unavailable');
   assert.equal(mutations, 1);

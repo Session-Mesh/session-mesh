@@ -11,6 +11,7 @@ import {createPublicRunnerSignaling} from './public-runner-signaling-v1.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
 import {readPublicPairingAccount, PairingContextDisabled} from './public-pairing-context.ts';
 import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
+import {claimOneUseRunnerInvitation} from './page-persistence.ts';
 
 /** All fields must come from an explicitly approved local host bridge. No discovery field supplies proof. */
 export type TrustedPublicPairing = Readonly<{
@@ -39,22 +40,13 @@ export const unsupportedScopedRequest: ScopedRunnerRequest = async () => {
 
 // The QR challenge is local, one-use input. Retain only its digest across a page
 // reload; a fresh runner invitation has a distinct challenge and remains usable.
-const claimedQr = new Set<string>();
 async function claimLocalQr(source: string, signal: AbortSignal): Promise<boolean> {
   const parsed = parseLocalRunnerPairing(source);
   const bytes = new TextEncoder().encode(`${parsed.runnerPublicKey}:${parsed.pairingChallenge}`);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   if (signal.aborted) return false;
-  const key = `mesh-public-pairing-claimed-v1:${Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')}`;
-  if (claimedQr.has(key)) return false;
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      if (sessionStorage.getItem(key) !== null) return false;
-      sessionStorage.setItem(key, '1');
-    }
-  } catch { return false; }
-  claimedQr.add(key);
-  return true;
+  const hex = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+  return claimOneUseRunnerInvitation(typeof window === 'undefined' ? undefined : window, hex);
 }
 
 const supportedRtcConfig = (config?: RTCConfiguration): boolean => {
