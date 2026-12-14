@@ -622,17 +622,29 @@ let run ?(extra_native : extra_native option)
                 config ~socket_path
                 ~project_client_id
                 ~project:(fun (session : Lx_protocol.session) ->
-                  match !sessions with
+                  (* A scoped reader needs one native incarnation, not a full
+                     application listing (which also discovers external agents,
+                     histories and projects). Keep the host result authoritative
+                     and let the pure projector enforce exact name/incarnation. *)
+                  let open Yojson.Safe.Util in
+                  let host_rows =
+                    match Host_request.request pty ~clock
+                      (`Assoc [ ("op", `String "list") ]) with
+                    | Host_request.Reply raw -> Listing_rows.valid_host_list raw
+                    | Host_request.Refused _ | Host_request.Refused_not_text
+                    | Host_request.Unreachable -> None
+                  in
+                  match host_rows with
                   | None -> Error `Unavailable
-                  | Some wiring ->
-                      (try
-                         let listing : Front_state.listing = wiring.sessions () in
-                         Mesh_session_state.Sessions_state.scoped_row_of_listing
-                           ~listed:listing.listed ~rows:listing.rows
-                           ~interactive:false ~name:session.name ~created:session.created
-                       with
-                       | Eio.Cancel.Cancelled _ as e -> raise e
-                       | _ -> Error `Unavailable))
+                  | Some raw ->
+                      let rows = List.map (fun item ->
+                        let name = member "name" item in
+                        let created = member "created" item in
+                        `Assoc [ ("kind", `String "mesh"); ("id", name);
+                          ("name", name); ("created", created) ]) raw in
+                      Mesh_session_state.Sessions_state.scoped_row_of_listing
+                        ~listed:true ~rows ~interactive:false
+                        ~name:session.name ~created:session.created)
             with
             | Ok server ->
                 Printf.printf "mesh-web: local extension on %s\n%!" socket_path;
