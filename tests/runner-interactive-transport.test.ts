@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {prepareInteractiveRunnerTransport} from '../static/runner-interactive-transport.ts';
+import type {BrowserRunnerConnection} from '../static/browser-runner-follow.ts';
+import type {TerminalEvents, TerminalOpen} from '../static/transport-contract.ts';
+
+const session = {name: 'selected', created: 12};
+const ackId = 'a'.repeat(32) + '_7_' + 'b'.repeat(32);
+const spec: TerminalOpen = {name: session.name, created: session.created, rows: 24, cols: 80,
+  inputAck: {version: 1, created: session.created, id: ackId}};
+const historyEnd = '{"t":"history_end"}';
+const flush = async () => {for (let i = 0; i < 10; i++) await Promise.resolve();};
+
+function fixture() {
+  let sourceEvents: TerminalEvents | null = null;
+  let sourceOpened = 0, requests = 0, consents = 0, closed = 0;
+  const controls: unknown[] = [];
+  const control = {
+    state: 'granted' as const, close() {controls.push('close');},
+    async input(bytes: Uint8Array) {controls.push(['input', new TextDecoder().decode(bytes)]); return true;},
+    async resize(rows: number, cols: number) {controls.push(['resize', rows, cols]); return true;},
+  };
+  const transport = {
+    version: 1 as const,
+    capabilities: {documents: 'unsupported' as const, push: false, terminalMode: 'output-only' as const,
+      terminalHistory: 'blocks' as const},
+    async open() {},
+    async request(path: string) {requests++; assert.equal(path, '/api/sessions');
+      return Response.json({mesh: [], external: []});},
+    openTerminal(actual: TerminalOpen, events: TerminalEvents) {
+      assert.deepEqual(actual, {...spec, rows: 24, cols: 80, inputAck: null, mode: 'output-only'});
+      sourceEvents = events;
+      queueMicrotask(() => {sourceOpened++; events.opened();});
+      return {get state() {return 'open' as const;}, close() {closed++; events.closed({opened: true, code: 1000, reason: 'closed'});}};
+    },
+    onUnavailable() {return () => {};}, dispose() {},
+  };
+  const connection = {session, transport, close() {closed++;},
+    async requestInteractive(_signal: AbortSignal) {consents++; return control;}} as unknown as BrowserRunnerConnection;
+  return {connection, control, controls,
+    frame(frame: string | ArrayBuffer) {sourceEvents?.frame(frame);},
+    get sourceOpened() {return sourceOpened;}, get requests() {return requests;},
+    get consents() {return consents;}, get closed() {return closed;}};
+}
+
+test('one verified direct channel replays history before publishing interactive ACK capability', async () => {
+  const f = fixture();
+  const aborter = new AbortController();
+  const preparing = prepareInteractiveRunnerTransport(f.connection, aborter.signal);
+  await flush();
+  assert.equal(f.sourceOpened, 1);
+  f.frame(new TextEncoder().encode('history').buffer);
+  assert.equal(f.consents, 0, 'control is never requested before history_end');
+  f.frame(historyEnd);
+  const bridge = await preparing;
+  assert.equal(f.consents, 1);
+  assert.equal(bridge.capabilities.terminalMode, 'interactive');
+  assert.equal(bridge.capabilities.terminalHistory, 'blocks');
+  const received: (string | ArrayBuffer)[] = [];
+  const channel = bridge.openTerminal(spec, {opened() {received.push('opened');}, frame(data) {received.push(data);},
+    closed() {received.push('closed');}});
+  await flush();
+  assert.equal(channel.state, 'open');
+  assert.equal(received[0], 'opened');
+  assert.deepEqual(JSON.parse(received[1] as string), {t: 'bound', ...session});
+  assert.deepEqual(JSON.parse(received[2] as string), {t: 'input_capability', created: 12,
+    id: ackId, supported: true});
+  assert.equal(new TextDecoder().decode(received[3] as ArrayBuffer), 'history');
+  assert.equal(received[4], historyEnd);
+  f.frame(new TextEncoder().encode('live').buffer);
+  assert.equal(new TextDecoder().decode(received[5] as ArrayBuffer), 'live');
+  await bridge.request('/api/sessions');
+  assert.equal(f.requests, 1, 'scoped data uses only the injected direct provider');
+  channel.send(JSON.stringify({t: 'h', client_id: 'a'.repeat(32) + '_1_selected_4028000000000000', dirty: true}));
+  channel.send(JSON.stringify({t: 'r', rows: 24, cols: 80}));
+  await flush();
+  assert.deepEqual(f.controls[0], ['resize', 24, 80]);
+  assert.deepEqual(JSON.parse(received[6] as string), {t: 's', rows: 24, cols: 80, owner: 'you'});
+  channel.send(Uint8Array.from([0, 0, 0, 1, 120]));
+  await flush();
+  assert.deepEqual(f.controls[1], ['input', 'x']);
+  assert.deepEqual(JSON.parse(received[7] as string), {t: 'input_ack', created: 12,
+    id: ackId, seq: 1, input_ack: true});
+  bridge.dispose();
+  assert.ok(f.closed > 0);
+});
+
+test('scope mismatch, premature input and abort fail closed without a second channel', async () => {
+  const f = fixture();
+  const aborter = new AbortController();
+  const preparing = prepareInteractiveRunnerTransport(f.connection, aborter.signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await preparing;
+  assert.throws(() => bridge.openTerminal({...spec, name: 'other'}, {opened() {}, frame() {}, closed() {}}),
+    /runner_terminal_scope_invalid/);
+  const channel = bridge.openTerminal(spec, {opened() {}, frame() {}, closed() {}});
+  assert.throws(() => channel.send(Uint8Array.from([0, 0, 0, 1, 120])), /runner_terminal_closed/);
+  await flush();
+  aborter.abort();
+  assert.equal(channel.state, 'closed');
+  assert.throws(() => bridge.openTerminal(spec, {opened() {}, frame() {}, closed() {}}),
+    /runner_terminal_scope_invalid/);
+});
+
+test('a throwing UI callback closes the verified channel', async () => {
+  const f = fixture();
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const channel = bridge.openTerminal(spec, {opened() {throw new Error('render_failed');},
+    frame() {}, closed() {}});
+  await flush();
+  assert.equal(channel.state, 'closed');
+  assert.ok(f.closed > 0);
+});
+
+test('one UI input ACK follows all bounded native chunks', async () => {
+  const f = fixture();
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const frames: string[] = [];
+  const channel = bridge.openTerminal(spec, {opened() {}, frame(data) {
+    if (typeof data === 'string') frames.push(data);
+  }, closed() {}});
+  await flush();
+  const payload = new Uint8Array(4 + 9000);
+  new DataView(payload.buffer).setUint32(0, 1);
+  payload.fill(120, 4);
+  channel.send(payload);
+  await flush();
+  const chunks = f.controls.filter((item): item is [string, string] => Array.isArray(item));
+  assert.deepEqual(chunks.map(item => item[1].length), [8192, 808]);
+  assert.equal(frames.filter(frame => frame.includes('"input_ack"')).length, 1);
+  bridge.dispose();
+});
+
+test('abort during interactive consent closes a late grant', async () => {
+  const f = fixture();
+  let grant!: (value: Awaited<ReturnType<NonNullable<BrowserRunnerConnection['requestInteractive']>>>) => void;
+  let grantCloses = 0;
+  const connection = {...f.connection,
+    requestInteractive: () => new Promise(resolve => {grant = resolve;})} as BrowserRunnerConnection;
+  const aborter = new AbortController();
+  const pending = prepareInteractiveRunnerTransport(connection, aborter.signal);
+  await flush(); f.frame(historyEnd); await flush();
+  aborter.abort();
+  grant({state: 'granted', close() {grantCloses++;}, async request() {return true;},
+    async input() {return true;}, async resize() {return true;}, receive() {return true;}});
+  await assert.rejects(pending, /runner_control_unavailable/);
+  assert.ok(grantCloses > 0);
+});
