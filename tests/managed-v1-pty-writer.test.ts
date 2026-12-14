@@ -70,7 +70,7 @@ test('writer uses exact attach, native ACK and a clean lease before the next inp
   } finally { await f.close(); }
 });
 
-test('resize claims only after native S and a refused empty-I barrier', async () => {
+test('resize succeeds only on its native correlated reply', async () => {
   const seen: string[] = [];
   const f = await fixture((kind, body, socket) => {
     seen.push(kind);
@@ -78,19 +78,40 @@ test('resize claims only after native S and a refused empty-I barrier', async ()
       pty_capabilities: ['acknowledged_input_v2'],
       input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}));
     if (kind === 'R') {
-      assert.deepEqual(JSON.parse(body.toString()), {rows: 24, cols: 80, size: 'claim'});
+      assert.deepEqual(JSON.parse(body.toString()), {rows: 24, cols: 80,
+        size: 'claim', resize_ack_v1: 1});
       socket.write(frame('S', {rows: 24, cols: 80, owner: 'you'}));
-    }
-    if (kind === 'I') {
-      assert.equal(body.length, 0);
-      socket.write(frame('C', {input_ack: false, seq: 0, reason: 'invalid_frame',
+      socket.write(frame('C', {resize_ack_v1: true, accepted: true, seq: 1,
         created: 12, slot: 1, generation: 2}));
     }
   });
   try {
     const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
     assert.equal(await writer.resize(24, 80), true);
-    assert.deepEqual(seen, ['C', 'R', 'I']);
+    assert.deepEqual(seen, ['C', 'R']);
+    writer.close();
+  } finally { await f.close(); }
+});
+
+test('an unrelated same-size notification cannot turn a refused resize into success', async () => {
+  let resizeCount = 0;
+  const f = await fixture((kind, body, socket) => {
+    if (kind === 'C') socket.write(frame('C', {ok: true,
+      pty_capabilities: ['acknowledged_input_v2'],
+      input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}));
+    if (kind === 'R') {
+      const request = JSON.parse(body.toString());
+      resizeCount++;
+      socket.write(frame('S', {rows: 24, cols: 80, owner: 'you'}));
+      socket.write(frame('C', {resize_ack_v1: true, accepted: false,
+        seq: request.resize_ack_v1, created: 12, slot: 1, generation: 2}));
+    }
+  });
+  try {
+    const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
+    assert.equal(await writer.resize(24, 80), false);
+    assert.equal(await writer.resize(24, 80), false);
+    assert.equal(resizeCount, 2);
     writer.close();
   } finally { await f.close(); }
 });

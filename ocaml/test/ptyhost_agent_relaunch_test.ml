@@ -521,6 +521,14 @@ let acknowledged_v2 () =
     expect "fenced new input refused"
       (member "reason" (v2_input resumed 2 "unadmitted")
        = `String "switch_input_fenced");
+    write_frame resumed 'R' (Yojson.Basic.to_string (`Assoc
+      [ ("rows", `Int 24); ("cols", `Int 80); ("size", `String "claim");
+        ("resize_ack_v1", `Int 1) ]));
+    let fenced_resize = Yojson.Basic.from_string (next_control resumed) in
+    expect "fenced resize has a request-specific refusal"
+      (member "resize_ack_v1" fenced_resize = `Bool true
+       && member "seq" fenced_resize = `Int 1
+       && member "accepted" fenced_resize = `Bool false);
     expect "fenced changed retry refused"
       (member "reason" (v2_input resumed 1 "changed")
        = `String "switch_input_fenced");

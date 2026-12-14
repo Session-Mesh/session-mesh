@@ -137,7 +137,9 @@ the output observer remains separate. `input` carries a positive signed 32-bit s
 8192 bytes in canonical base64url. The runner sends `input_ack` only after the PTY host answers
 its `I` frame; an ACK means the host accepted the bytes, not that the program processed them.
 `resize` accepts rows and columns from 2 to 1000 and claims size only when free or already owned
-by this writer. Its `resize_ack` follows the native size notification and an ordered host barrier.
+by this writer. Its `resize_ack` follows a request-correlated native host reply. Size notifications
+describe the current state but cannot acknowledge a particular resize; a fenced or refused request
+receives `accepted: false`.
 The browser must keep at most one control request in flight. A lost ACK is uncertain: it must
 not automatically replay input. Input and resize use separate sequences starting at 1. A rejected
 input keeps its sequence for a later explicit attempt; a rejected resize consumes its sequence.
