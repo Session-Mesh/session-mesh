@@ -226,6 +226,13 @@ test('approved runner artifact boots its real provider before Account on desktop
         await page.waitForFunction(() => Boolean((window as any).MESH_PUBLIC_RUNNER_PAIRING_V1?.enabled));
         assert.equal(await page.evaluate(() => (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.interactiveMesh), true);
         assert.equal(await page.locator('#account-public-sign-in').evaluate(element => (element as HTMLElement).hidden), false);
+        await page.evaluate(() => {
+          (window as any).runnerDialog = (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.resolve(
+            {registrationId: 'reg', runnerId: 'runner'}, 'A'.repeat(43), new AbortController().signal);
+        });
+        await page.locator('.public-runner-pairing').waitFor({state: 'visible'});
+        await page.locator('.public-runner-pairing button').last().click();
+        assert.equal(await page.evaluate(async () => await (window as any).runnerDialog), null);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       } finally { await page.close(); }
     }
