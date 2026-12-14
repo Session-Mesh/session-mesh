@@ -11,6 +11,81 @@ import {startMesh} from './mesh-server-lib.ts';
 const chrome = process.env.MESH_CHROMIUM ?? '';
 const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
+test('dedicated reload notice prevents a second selection while generic follow remains retryable', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844}});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="dedicated"></div><div id="generic"></div><div id="preflight"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const states = await page.evaluate(async () => {
+        const api = (window as any).RemoteRunnerTest;
+        const runner = {registrationId: 'reg', runnerId: 'runner'};
+        const read = async () => Response.json([{registration_id: 'reg', runner_id: 'runner'}]);
+        async function scenario(id: string, requiresReload: boolean) {
+          const host = document.querySelector<HTMLElement>(`#${id}`)!;
+          const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key, read);
+          let calls = 0;
+          let attempt: AbortSignal | undefined;
+          panel.signedIn(async (_runner: unknown, signal: AbortSignal) => {
+            calls++; attempt = signal; return 'pending';
+          });
+          const button = () => host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+          for (let n = 0; n < 100 && !button(); n++) await new Promise(resolve => setTimeout(resolve, 5));
+          button()!.click();
+          for (let n = 0; n < 100 && !attempt; n++) await new Promise(resolve => setTimeout(resolve, 5));
+          for (let n = 0; n < 100 && host.querySelector('[role="status"]')?.textContent !==
+            'account.runnerSelectionPending'; n++) await new Promise(resolve => setTimeout(resolve, 5));
+          panel.followState(runner, 'connected', attempt);
+          panel.followState(runner, 'failed', attempt);
+          if (requiresReload) panel.requireReload();
+          const failed = {status: host.querySelector('[role="status"]')?.textContent,
+            disabled: button()!.disabled};
+          host.querySelector<HTMLButtonElement>('button[data-i18n="account.runnerRefresh"]')!.click();
+          for (let n = 0; n < 100 && !button(); n++) await new Promise(resolve => setTimeout(resolve, 5));
+          const refreshed = {status: host.querySelector('[role="status"]')?.textContent,
+            disabled: button()!.disabled};
+          button()!.click();
+          await new Promise(resolve => setTimeout(resolve, 0));
+          const result = {failed, refreshed, calls};
+          panel.signedOut();
+          return result;
+        }
+        const dedicated = await scenario('dedicated', true);
+        const generic = await scenario('generic', false);
+        const preflightHost = document.querySelector<HTMLElement>('#preflight')!;
+        const preflight = api.mountRemoteRunnerDiscovery(preflightHost, (key: string) => key, read);
+        let preflightCalls = 0;
+        preflight.signedIn(Object.assign(async () => {
+          preflightCalls++;
+          preflight.requireReload();
+          return 'unavailable';
+        }, {wasClaimed: () => false}));
+        const preflightButton = () => preflightHost.querySelector<HTMLButtonElement>('button[data-runner-select]');
+        for (let n = 0; n < 100 && !preflightButton(); n++) await new Promise(resolve => setTimeout(resolve, 5));
+        preflightButton()!.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const preflightResult = {status: preflightHost.querySelector('[role="status"]')?.textContent,
+          disabled: preflightButton()!.disabled, calls: preflightCalls};
+        preflight.signedOut();
+        return {dedicated, generic, preflight: preflightResult};
+      });
+      assert.deepEqual(states, {
+        dedicated: {failed: {status: 'account.remoteRetryRequired', disabled: true},
+          refreshed: {status: 'account.remoteRetryRequired', disabled: true}, calls: 1},
+        generic: {failed: {status: 'account.runnerFollowFailed', disabled: false},
+          refreshed: {status: 'account.runnerFollowFailed', disabled: false}, calls: 2},
+        preflight: {status: 'account.remoteRetryRequired', disabled: true, calls: 1},
+      });
+      await page.close();
+    }
+  } finally {await browser.close();}
+});
+
 test('manual pairing has its own deadline while discovery retains the short deadline', {skip}, async () => {
   const bundle = await build({stdin: {contents: `
     export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
