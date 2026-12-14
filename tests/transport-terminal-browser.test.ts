@@ -81,7 +81,7 @@ declare global { var outputOnlyTest: boolean | undefined; var historyBlocksTest:
   var listingOverride: unknown; var testDirectPort: MessagePort; var bridgeCalls: string[]; }
 declare const active: {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}};
   refit(): void; sendSize(force?: boolean): void; takeSize(): boolean; redraw(): void;
-  conn?: {terminal?: {state: string}}} | null;
+  conn?: {terminal?: {state: string}; pty?: {owner: string}}} | null;
 declare function openSession(id: string): void;
 declare function histCardHtml(detail: Record<string, unknown>, live: null): string;
 
@@ -493,6 +493,16 @@ describe('a terminal through a transport adapter', {skip}, () => {
         await page.evaluate(() => openSession('zqtermsess'));
         await shows(page, 'VERIFIEDBRIDGEHISTORY');
         await page.waitForFunction(() => document.querySelector('.pane.active .conn')?.textContent === 'Connection: connected');
+        await page.evaluate(() => testTransport.terminals[0]!.frame(JSON.stringify({t: 's', rows: 40, cols: 100,
+          owner: 'other'})));
+        await page.waitForFunction(() => active?.conn?.pty?.owner === 'other');
+        assert.equal(await page.evaluate(() => meshContext?.capabilities.terminalSizeTakeover), false);
+        const beforeTake = await page.evaluate(() => bridgeCalls.filter(item => item.startsWith('resize:')).length);
+        assert.equal(await page.evaluate(() => active!.takeSize()), false,
+          'a claim-only remote transport must refuse takeover before changing page ownership');
+        assert.equal(await page.evaluate(() => active?.conn?.pty?.owner), 'other');
+        assert.equal(await page.locator('.pane.active .size-banner').isHidden(), true);
+        assert.equal(await page.evaluate(() => bridgeCalls.filter(item => item.startsWith('resize:')).length), beforeTake);
         await type(page, 'x');
         await page.waitForFunction(() => bridgeCalls.some(item => item === 'input:x'));
         assert.deepEqual(errors, []);

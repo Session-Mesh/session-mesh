@@ -160,7 +160,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
   return {
     version: 1,
     capabilities: Object.freeze({documents: 'unsupported', push: false,
-      terminalMode: 'interactive', terminalHistory: 'blocks'}),
+      terminalMode: 'interactive', terminalHistory: 'blocks', terminalSizeTakeover: false}),
     async open() { if (closed || disposed) throw new Error('runner_terminal_closed'); },
     request(input, init) {
       if (closed || disposed) throw new Error('runner_terminal_closed');

@@ -47,6 +47,7 @@ describe('transport contract v1', () => {
     Object.defineProperty(capabilities, 'push', {get: counted('push', [false, true]), enumerable: true});
     Object.defineProperty(capabilities, 'terminalMode', {get: counted('terminalMode', [undefined, 'output-only']), enumerable: true});
     Object.defineProperty(capabilities, 'terminalHistory', {get: counted('terminalHistory', [undefined, 'blocks']), enumerable: true});
+    Object.defineProperty(capabilities, 'terminalSizeTakeover', {get: counted('terminalSizeTakeover', [undefined, true]), enumerable: true});
     const calls: unknown[] = [];
     const value: Record<string, unknown> = {version: 1};
     Object.defineProperty(value, 'capabilities', {get: counted('capabilities', [capabilities, {documents: 'same-origin', push: true}]), enumerable: true});
@@ -55,7 +56,8 @@ describe('transport contract v1', () => {
       Object.defineProperty(value, method, {get: counted(method, [original, () => 'replaced']), enumerable: true});
     }
     const checked = checkTransport(value);
-    assert.deepEqual(reads, {capabilities: 1, documents: 1, push: 1, terminalMode: 1, terminalHistory: 1, open: 1, request: 1, openTerminal: 1, onUnavailable: 1, dispose: 1});
+    assert.deepEqual(reads, {capabilities: 1, documents: 1, push: 1, terminalMode: 1, terminalHistory: 1,
+      terminalSizeTakeover: 1, open: 1, request: 1, openTerminal: 1, onUnavailable: 1, dispose: 1});
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false});
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false}, 'read again: unchanged');
     (value as {version: unknown}).version = 2;
@@ -83,6 +85,8 @@ describe('transport contract v1', () => {
         /^transport-invalid:capabilities\.terminalHistory$/],
       [adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'output-only', terminalHistory: true}}),
         /^transport-invalid:capabilities\.terminalHistory$/],
+      [adapter({capabilities: {documents: 'unsupported', push: false, terminalSizeTakeover: 'no'}}),
+        /^transport-invalid:capabilities\.terminalSizeTakeover$/],
     ];
     for (const method of ['open', 'request', 'openTerminal', 'onUnavailable', 'dispose'])
       refused.push([adapter({[method]: undefined}), new RegExp(`^transport-invalid:${method}$`)]);
@@ -94,6 +98,12 @@ describe('transport contract v1', () => {
   test('an output-only transport mode is retained in the checked capabilities', () => {
     const checked = checkTransport(adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'output-only'}}));
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false, terminalMode: 'output-only'});
+  });
+
+  test('a transport can explicitly disable PTY size takeover', () => {
+    const capabilities = {documents: 'unsupported', push: false, terminalMode: 'interactive',
+      terminalSizeTakeover: false};
+    assert.deepEqual({...checkTransport(adapter({capabilities})).capabilities}, capabilities);
   });
 
   test('a history delivery is retained in the checked capabilities for both terminal modes', () => {

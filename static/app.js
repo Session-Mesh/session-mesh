@@ -69,10 +69,11 @@ const DOCUMENT_REFUSALS = Object.freeze({ "too-large": "transport.documentTooLar
 // The adapter's capabilities, read once at start into a frozen copy that every guard reads: a value the
 // adapter changes afterwards has no effect. A value other than the v1 ones reads as the closed one.
 function snapshotCapabilities(capabilities) {
-  const { documents, push, terminalMode, terminalHistory } = capabilities;
+  const { documents, push, terminalMode, terminalHistory, terminalSizeTakeover } = capabilities;
   const outputOnly = terminalMode === "output-only";
   return Object.freeze({ documents: DOCUMENT_MODES.includes(documents) ? documents : "unsupported", push: push === true,
-    ...(outputOnly ? { terminalMode } : {}), ...(terminalHistory === "blocks" ? { terminalHistory } : {}) });
+    ...(outputOnly ? { terminalMode } : {}), ...(terminalHistory === "blocks" ? { terminalHistory } : {}),
+    ...(terminalSizeTakeover === false ? { terminalSizeTakeover: false } : {}) });
 }
 // What the listing, the sessions and the documents give is kept in this browser (localStorage, sessionStorage,
 // the URL and its history) only for the local mesh: under another adapter it stays in the page's memory and is
@@ -1775,7 +1776,8 @@ class Pane {
     this.ptyFollowing = plan.follow;
     this.termEl.classList.toggle("pty-follow", plan.follow);
     this.termEl.classList.toggle("pty-tall", plan.follow && plan.term.rows > own.rows);
-    this.sizeBanner.hidden = !MeshPaneActions.showsSizeBanner(sizeTakeoverMode(), plan.banner);
+    this.sizeBanner.hidden = meshContext?.capabilities.terminalSizeTakeover === false
+      || !MeshPaneActions.showsSizeBanner(sizeTakeoverMode(), plan.banner);
     if (plan.follow && (plan.term.rows !== this.term.rows || plan.term.cols !== this.term.cols))
       this.term.resize(plan.term.cols, plan.term.rows);
     return plan.follow;
@@ -1784,7 +1786,7 @@ class Pane {
   // one takes it back. The take-over is sent before xterm fits, so the fit's own size, sent as
   // a claim, reaches the host after it.
   takeSize() {
-    if (outputOnlyTerminal()) return false;
+    if (outputOnlyTerminal() || meshContext?.capabilities.terminalSizeTakeover === false) return false;
     const c = this.conn, own = this.fitSize();
     if (localActionUnavailable() || !own || c?.initializing || c?.replaySize || !c?.terminal?.isOpen()) return false;
     if (c.terminal.limited) {

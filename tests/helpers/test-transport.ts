@@ -60,6 +60,7 @@ export interface TestTransportOptions {
   terminalMode?: 'interactive' | 'output-only';
   /** "blocks": the test sends history frames, then historyEnd() (static/transport-contract.ts, History). */
   terminalHistory?: 'first-frame' | 'blocks';
+  terminalSizeTakeover?: boolean;
   /** open() rejects: the UI must stay unavailable and send nothing. */
   openFails?: boolean;
   /** open() stays pending until the test calls releaseOpen(): nothing may happen before. */
@@ -147,6 +148,8 @@ export function createTestTransport(options: TestTransportOptions = {}) {
   const capabilities = {documents: options.documents ?? 'unsupported', push: options.push ?? false,
     ...(options.terminalMode ? {terminalMode: options.terminalMode} : {}),
     ...(options.terminalHistory ? {terminalHistory: options.terminalHistory} : {})};
+  if (options.terminalSizeTakeover !== undefined)
+    Object.assign(capabilities, {terminalSizeTakeover: options.terminalSizeTakeover});
   const terminals: TestTerminal[] = [];
   const silencers: (() => void)[] = [];   // close a channel with its "disposed" event (dispose)
 
