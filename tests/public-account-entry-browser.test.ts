@@ -134,3 +134,51 @@ test('public Account sign-in stays disabled without config and is explicit on de
     finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
   }
 });
+
+test('successful public Account callback initializes its page UI on desktop and phone', {skip}, async () => {
+  const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)), 'utf8');
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      const state = 's'.repeat(43), verifier = 'v'.repeat(43);
+      await page.addInitScript(({state, verifier}) => {
+        (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
+          enabled: true, issuer: 'https://identity.example.test', clientId: 'mesh-web',
+          redirectUri: 'https://app.example.test/callback',
+        };
+        sessionStorage.setItem('mesh.public-account-auth.pending.v1', JSON.stringify({state, verifier,
+          clientId: 'mesh-web', redirectUri: 'https://app.example.test/callback',
+          issuer: 'https://identity.example.test'}));
+      }, {state, verifier});
+      await page.route('https://app.example.test/callback**', route => route.fulfill({contentType: 'text/html', body: `<!doctype html>
+        <meta charset="utf-8"><button id="btn-account">Account</button><section class="account-remote">
+        <p class="account-remote-placeholder">Remote account unavailable</p>
+        <button id="account-public-sign-in" hidden>Sign in</button><button id="account-public-sign-out" hidden>Sign out</button>
+        <p id="account-public-auth-status" hidden></p></section><script>
+        window.addEventListener('mesh-public-auth-status', e => document.querySelector('#account-public-auth-status').textContent = e.detail.key);
+        window.addEventListener('mesh-login-ready', () => window.loginReady = true);
+        </script>`}));
+      await page.route('https://identity.example.test/app-auth/token', async route => {
+        const request = route.request();
+        assert.equal(request.method(), 'POST');
+        assert.equal(request.postDataJSON().code_verifier, verifier);
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {'cache-control': 'no-store'},
+          body: JSON.stringify({access_token: 'memory-token', token_type: 'Bearer', expires_in: 300})});
+      });
+      await page.goto(`https://app.example.test/callback?code=one&state=${state}&iss=${encodeURIComponent('https://identity.example.test')}`);
+      await page.addScriptTag({content: bundle, type: 'module'});
+      await page.waitForFunction(() => (window as typeof window & {loginReady?: boolean}).loginReady === true);
+      assert.equal(new URL(page.url()).search, '', 'callback response values are removed');
+      assert.equal(await page.locator('#account-public-auth-status').isVisible(), true);
+      assert.equal(await page.locator('#account-public-auth-status').textContent(), 'account.authSignedIn');
+      assert.equal(await page.locator('#account-public-sign-in').isHidden(), true);
+      assert.equal(await page.locator('#account-public-sign-out').isVisible(), true);
+      assert.equal(await page.locator('.account-remote-placeholder').isHidden(), true);
+      assert.equal(await page.locator('body').evaluate(element => element.classList.contains('public-account-auth-enabled')), true);
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('mesh.public-account-auth.pending.v1')), null);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
