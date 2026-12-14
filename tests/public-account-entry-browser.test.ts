@@ -138,6 +138,7 @@ test('public Account sign-in stays disabled without config and is explicit on de
 
 test('staged callback CSP permits only the exact issuer after fragment cleanup on desktop and phone', {skip}, async () => {
   const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)));
+  const bootstrap = await readFile(fileURLToPath(new URL('../static/public-account-callback-bootstrap.js', import.meta.url)));
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
   const callbackUri = 'https://app.example.test/app/callback.html';
   const allowedIssuer = 'https://identity.example.test';
@@ -161,10 +162,18 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
         if (new URL(route.request().url()).pathname === '/static/public-account-entry.js') {
           await route.fulfill({contentType: 'text/javascript', body: bundle}); return;
         }
+        if (new URL(route.request().url()).pathname === '/static/public-account-callback-bootstrap.js') {
+          await route.fulfill({contentType: 'text/javascript', body: bootstrap}); return;
+        }
+        if (new URL(route.request().url()).pathname === '/static/early-observer.js') {
+          await route.fulfill({contentType: 'text/javascript', body: 'window.MESH_EARLY_URL = location.href;'}); return;
+        }
         assert.equal(new URL(route.request().url()).pathname, '/app/callback.html');
         await route.fulfill({contentType: 'text/html', headers: {
           'Content-Security-Policy': csp, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
         }, body: `<!doctype html><meta charset="utf-8">
+          <script src="/static/public-account-callback-bootstrap.js"></script>
+          <script src="/static/early-observer.js"></script>
           <section class="account-remote"><button id="account-public-sign-in" hidden>Sign in</button>
           <button id="account-public-sign-out" hidden>Sign out</button>
           <p id="account-public-auth-status" hidden></p></section>
@@ -191,6 +200,8 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
       await page.waitForFunction(expected => (document.querySelector('#account-public-auth-status') as HTMLElement | null)?.dataset.i18n === expected,
         allowed ? 'account.authSignedIn' : 'account.authFailed');
       assert.equal(page.url(), callbackUri, 'the fragment is removed before exchange finishes');
+      assert.equal(await page.evaluate(() => (window as Window & {MESH_EARLY_URL?: string}).MESH_EARLY_URL),
+        callbackUri, 'scripts after the bootstrap never see the response fragment');
       assert.ok(appRequests.every(url => !new URL(url).search && !new URL(url).hash),
         'the static host never receives code, state or issuer in its request URL');
       assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), []);
@@ -204,7 +215,45 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
         assert.equal(tokens.length, 0, 'CSP blocks the off-list issuer before a token POST');
         assert.ok(cspFailures.length > 0, 'Chrome reports the CSP refusal');
       }
+      await page.reload();
+      await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)?.dataset.i18n === 'account.authSignedOut');
+      assert.equal(page.url(), callbackUri, 'reload cannot restore the response fragment');
+      assert.equal(tokens.length, allowed ? 1 : 0, 'reload cannot exchange a second token');
       await context.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('callback bootstrap clears a fragment even without account configuration', {skip}, async () => {
+  const bootstrap = await readFile(fileURLToPath(new URL('../static/public-account-callback-bootstrap.js', import.meta.url)));
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.route('https://app.example.test/**', async route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/static/public-account-callback-bootstrap.js') {
+          await route.fulfill({contentType: 'text/javascript', body: bootstrap}); return;
+        }
+        if (path === '/static/early-observer.js') {
+          await route.fulfill({contentType: 'text/javascript', body: 'window.MESH_EARLY_URL = location.href;'}); return;
+        }
+        await route.fulfill({contentType: 'text/html', body: `<!doctype html><meta charset="utf-8">
+          <script src="/static/public-account-callback-bootstrap.js"></script>
+          <script src="/static/early-observer.js"></script>`});
+      });
+      await page.goto('https://app.example.test/app/callback.html#code=unconfigured');
+      assert.equal(page.url(), 'https://app.example.test/app/callback.html');
+      assert.equal(await page.evaluate(() => (window as Window & {MESH_EARLY_URL?: string}).MESH_EARLY_URL),
+        'https://app.example.test/app/callback.html');
+      const first = await page.evaluate(() => (window as Window & {MESH_TAKE_PUBLIC_CALLBACK?: () => string | null})
+        .MESH_TAKE_PUBLIC_CALLBACK?.());
+      const second = await page.evaluate(() => (window as Window & {MESH_TAKE_PUBLIC_CALLBACK?: () => string | null})
+        .MESH_TAKE_PUBLIC_CALLBACK?.());
+      assert.equal(first, 'https://app.example.test/app/callback.html#code=unconfigured');
+      assert.equal(second, null, 'the captured fragment is one-shot');
+      await page.close();
     }
   } finally { await browser.close(); }
 });
