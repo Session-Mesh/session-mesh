@@ -177,14 +177,17 @@ async function sendHistoryEnd(channel: RTCDataChannel, marker = HISTORY_END_FRAM
 }
 
 async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPath'>, channel: RTCDataChannel,
-  historyMarker = HISTORY_END_FRAME, managed = false): Promise<void> {
+  historyMarker = HISTORY_END_FRAME, managed = false, signal?: AbortSignal): Promise<void> {
   const socket = await connectedSocket(config.socketPath);
   let channelClosed = false, historySent = false;
   let onChannelClose: (() => void) | null = null;
+  let unbindAbort: (() => void) | null = null;
   try {
     const reader = new PtyFrameReader(socket, {controlFrameBytes: MAX_CONTROL_FRAME_BYTES,
       dataFrameBytes: MAX_DATA_FRAME_BYTES, bufferedBytes: MAX_BUFFERED_PTY_BYTES,
       pauseAtBytes: PAUSE_PTY_AT_BYTES});
+    if (signal) unbindAbort = reader.bindAbort(signal);
+    if (signal?.aborted) throw new Error('managed_console_closed');
     onChannelClose = () => {
       channelClosed = true;
       reader.abort(new Error('data_channel_closed'));
@@ -217,9 +220,11 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
       else fail('pty_output_frame_invalid');
     }
   } catch (error) {
+    if (signal?.aborted && error instanceof Error && error.message === 'managed_console_closed') return;
     if (managed && completedManagedObservation(error, channelClosed, historySent)) return;
     throw error;
   } finally {
+    unbindAbort?.();
     if (onChannelClose) channel.removeEventListener('close', onChannelClose);
     socket.destroy();
   }
@@ -289,7 +294,7 @@ async function waitForSelection(channel: RTCDataChannel, sessions: readonly Sess
 async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   ready?: PairingReadyHandoff, interactive?: Readonly<{signal: AbortSignal;
     browserFingerprint: Uint8Array;
-    confirm: ManagedV1Context['confirmInteractive']}>): Promise<void> {
+    confirm: ManagedV1Context['confirmInteractive']}>, signal?: AbortSignal): Promise<void> {
   managedPhase = 'inventory_read';
   const current = await localInventory(config.socketPath);
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
@@ -315,7 +320,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
       confirm: interactive.confirm, allowInteractive: config.interactiveV1 === true,
       ...(scoped ? {scoped} : {})}) : null;
   try { await observe({...config, name: selected.name, created: selected.created},
-    channel, '{"v":2,"t":"history_end"}', true); }
+    channel, '{"v":2,"t":"history_end"}', true, signal); }
   finally { control?.close(); }
 }
 
@@ -603,7 +608,8 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
     managedPhase = 'inventory';
     await observeManaged(config, channel, ready,
       v1 && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint ? {signal: v1.signal,
-        browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined);
+        browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined,
+      v1?.signal);
     managedPhase = 'close';
     await closeDataChannelGracefully(channel);
   } finally {

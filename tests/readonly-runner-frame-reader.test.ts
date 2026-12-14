@@ -61,3 +61,21 @@ test('PTY frame reader resumes when a large partial next frame follows a complet
   assert.deepEqual(await secondRead, {kind: 'D', payload: Buffer.from('partial!')});
   socket.destroy();
 });
+
+test('operator quit releases a pending PTY frame read while the socket remains open', async () => {
+  const socket = new PassThrough() as unknown as Socket;
+  const reader = new PtyFrameReader(socket, {controlFrameBytes: 16, dataFrameBytes: 16,
+    bufferedBytes: 32, pauseAtBytes: 24});
+  const controller = new AbortController();
+  const unbind = reader.bindAbort(controller.signal);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const pending = reader.next();
+    controller.abort();
+    const deadline = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('quit_did_not_release_reader')), 100);
+    });
+    await assert.rejects(Promise.race([pending, deadline]), /managed_console_closed/);
+    assert.equal(socket.destroyed, false, 'no PTY or peer close is required to release the read');
+  } finally { if (timeout) clearTimeout(timeout); unbind(); socket.destroy(); }
+});
