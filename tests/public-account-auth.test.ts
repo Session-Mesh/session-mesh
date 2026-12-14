@@ -136,6 +136,21 @@ describe('callback and token exchange', () => {
     assert.equal(refused.calls.length, 0);
   });
 
+  test('invalid callback configuration still clears response data and consumes the transaction', async () => {
+    for (const invalid of [
+      {...config, issuer: 'http://identity.example'},
+      {...config, redirectUri: 'http://public.example/auth/callback'},
+      {...config, enabled: false},
+    ]) {
+      const f = await startedFixture();
+      f.callback(`code=secret&state=${f.pending()!.state}&iss=${encodeURIComponent(config.issuer)}`);
+      await assert.rejects(completePublicAccountSignIn(invalid, f.browser));
+      assert.deepEqual(f.history, ['/auth/callback']);
+      assert.equal(f.pending(), null);
+      assert.equal(f.calls.length, 0);
+    }
+  });
+
   test('preserves registered callback query bytes and rejects unregistered query parameters', async () => {
     const queryConfig: PublicAuthConfig = { ...config, redirectUri: 'https://public.example/auth/callback?next=%2Fwelcome' };
     const f = fixture();
