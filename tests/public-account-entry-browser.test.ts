@@ -150,6 +150,10 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
         isMobile: width === 390, hasTouch: width === 390});
       await context.addInitScript(config => {
         (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = config;
+        window.addEventListener('mesh-login-ready', event => {
+          (window as Window & {testReadDiscovery?: (signal: AbortSignal) => Promise<Response>}).testReadDiscovery =
+            (event as CustomEvent<{readDiscovery: (signal: AbortSignal) => Promise<Response>}>).detail.readDiscovery;
+        });
       }, {enabled: true, issuer, clientId: 'mesh-web', redirectUri: callbackUri});
       const page = await context.newPage();
       const appRequests: string[] = [];
@@ -211,6 +215,27 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
         assert.equal(JSON.parse(tokens[0]!.body).code, 'one-time-code');
         assert.equal(tokens[0]!.cookie, undefined);
         assert.deepEqual(cspFailures, []);
+        let discoveryCalls = 0;
+        await page.route(`${issuer}/discovery`, async route => {
+          if (route.request().method() === 'OPTIONS') {
+            await route.fulfill({status: 204, headers: {'access-control-allow-origin': 'https://app.example.test',
+              'access-control-allow-methods': 'GET', 'access-control-allow-headers': 'authorization'}});
+            return;
+          }
+          discoveryCalls++;
+          await route.fulfill({status: discoveryCalls === 1 ? 503 : 401,
+            headers: {'access-control-allow-origin': 'https://app.example.test'}});
+        });
+        const readDiscovery = () => page.evaluate(async () => {
+          const current = window as Window & {testReadDiscovery?: (signal: AbortSignal) => Promise<Response>};
+          return (await current.testReadDiscovery!(new AbortController().signal)).status;
+        });
+        assert.equal(await readDiscovery(), 503, 'transient discovery failure keeps sign-in retryable');
+        assert.equal(await page.locator('#account-public-sign-in').isHidden(), true);
+        assert.equal(await readDiscovery(), 401, 'unauthorized discovery expires the public login');
+        await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)?.dataset.i18n === 'account.authExpired');
+        assert.equal(await page.locator('#account-public-sign-in').isVisible(), true);
+        assert.equal(await page.locator('#account-public-sign-out').isHidden(), true);
       } else {
         assert.equal(tokens.length, 0, 'CSP blocks the off-list issuer before a token POST');
         assert.ok(cspFailures.length > 0, 'Chrome reports the CSP refusal');
