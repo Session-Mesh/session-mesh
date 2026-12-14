@@ -254,6 +254,16 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
       assert.equal(await row.getByRole('button', {name: /^Resume watching/}).count(), 0);
       assert.doesNotMatch(await row.innerText(), /stopped/);
       assert.equal(await links.getByRole('link', {name: 'Guide', exact: true}).count(), 1);
+
+      // Stopped elsewhere (404) while Info reloads the same rows: the control is usable again.
+      answer = 404;
+      await row.getByRole('button', {name: `Stop watching ${watch.label}`, exact: true}).click();
+      const deadline = Date.now() + 5_000;
+      while (revokes.length < 3 || !(await row.getByRole('button', {name: /^Stop watching/}).isEnabled())) {
+        assert.ok(Date.now() < deadline, 'the reload restores the control');
+        await page.waitForTimeout(50);
+      }
+      assert.equal(await row.getByRole('alert').count(), 0);
     } finally {
       try { await browser?.close(); } finally { await fixture.close(); }
     }
