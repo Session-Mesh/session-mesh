@@ -267,7 +267,9 @@ describe('static app artifact', () => {
       const index = fs.readFileSync(indexPath, 'utf8');
       const entry = '<script type="module" src="/static/public-account-entry.js"></script>';
       assert.match(index, /<\/body>/);
-      fs.writeFileSync(indexPath, index.replace('</body>', `${entry}\n</body>`));
+      assert.ok(index.split(entry).length <= 2, 'source index has at most one public Account entry');
+      const baseIndex = index.replace(entry, '');
+      fs.writeFileSync(indexPath, baseIndex.replace('</body>', `${entry}\n</body>`));
       fs.writeFileSync(path.join(scratch, 'static', 'public-account-entry.js'), 'export {};\n');
       const output = path.join(scratch, 'out');
       const run = spawnSync('node', ['--experimental-strip-types', path.join(ROOT, '.github/scripts/site-app-stage.ts'),
@@ -276,7 +278,7 @@ describe('static app artifact', () => {
       const files = JSON.parse(fs.readFileSync(path.join(output, 'app/preview/manifest.json'), 'utf8')).files as {path: string}[];
       assert.ok(files.some((file) => file.path === 'static/public-account-entry.js'));
       assert.ok(fs.readFileSync(path.join(output, 'app/preview/index.html'), 'utf8').includes('../../static/public-account-entry.js'));
-      fs.writeFileSync(indexPath, index.replace('</body>', `${entry}${entry}\n</body>`));
+      fs.writeFileSync(indexPath, baseIndex.replace('</body>', `${entry}${entry}\n</body>`));
       const duplicate = spawnSync('node', ['--experimental-strip-types', path.join(ROOT, '.github/scripts/site-app-stage.ts'),
         scratch, path.join(scratch, 'duplicate'), 'a'.repeat(40)], {encoding: 'utf8'});
       assert.notEqual(duplicate.status, 0);
