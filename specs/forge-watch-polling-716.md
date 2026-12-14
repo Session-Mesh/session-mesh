@@ -46,3 +46,23 @@ to pause requests to a host before exhaustion, respecting reset and Retry-After.
 4. Check deadlines on the existing minute tick, keeping local delivery,
    receipt reconciliation, purging and wakes running even between reads.
    Check the route fixtures, migration and the local suite.
+
+## Quota and cache bounds
+
+The transport retains at most 2,048 pages and 32 MiB of bodies in memory.
+A response marked no-store is never cached. The grant check still runs
+before every GET, including conditional reads. A cache miss requires a 200.
+
+Reserve 10% of the advertised quota, rounded down and clamped to 1–16
+requests. With no advertised limit, reserve one request. A secondary
+throttle with healthy primary quota follows Retry-After independently of
+the primary reset. After a quota pause or a reported limit of 100 or less,
+serialize complete reads on that API host for an hour past the pause or
+last small-limit response. This lets a watch finish instead of spending a
+whole window on first pages. A complete snapshot must fit within the
+available window after the reserve and the existing 45-second bound.
+A partial read commits no events and leaves the deadline unchanged.
+
+Order reads by earliest deadline, rotating ties. Completed watches move
+behind overdue ones. Without this ordering a quota that resets every
+hour could repeatedly serve the same subset of watches.
