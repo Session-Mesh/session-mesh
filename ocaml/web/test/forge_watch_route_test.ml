@@ -432,8 +432,22 @@ let downstream_fixture forge ~phase ~withdraw =
         `Assoc [ ("notes", `List [ event id [ ("system", `Bool false) ] ]) ]
   in
   let called = ref [] in
+  (* GitHub: every pull request of team/repo reads as #17 *)
+  let as_scripted url =
+    match forge with
+    | Gitlab -> url
+    | Github ->
+        let rec number = function
+          | (("pulls" | "issues") as kind) :: n :: rest when int_of_string_opt n <> None ->
+              kind :: "17" :: number rest
+          | part :: rest -> part :: number rest
+          | [] -> []
+        in
+        String.concat "/" (number (String.split_on_char '/' url))
+  in
   let read ~meth ~url ~headers:_ ~body:_ =
     called := url :: !called;
+    let url = as_scripted url in
     Alcotest.(check string) "only GET leaves the connector" "GET" meth;
     let merged = !phase <> Baseline in
     let title = `String (if merged then "Reviewed <change>" else "Initial title") in
@@ -874,9 +888,11 @@ let baseline_retry () =
   (* the approval reads a history whose second page fails *)
   Alcotest.(check int) "approved" 200 (fst (h.owner (decision_path id) {|{"decision":"yes"}|}));
   let rec settle n =
-    if List.exists (fun url -> String.ends_with ~suffix:"page=2" url) !(h.calls) || n = 0 then ()
+    if List.exists (fun url -> String.ends_with ~suffix:"page=2" url) !(h.calls) then ()
+    else if n = 0 then Alcotest.fail "the approval never read the failing page"
     else (Eio.Time.sleep clock 0.01; settle (n - 1))
   in
+  (* the approval itself reaches the failing page, before any retry of the agent *)
   settle 500;
   Eio.Time.sleep clock 0.05;
   Alcotest.(check int) "no watch after a failed baseline" 0
@@ -921,12 +937,11 @@ let caps_and_auto_approve () =
   Alcotest.(check int) "refused" 200 (fst (h.owner (decision_path waiting) {|{"decision":"no"}|}));
   Alcotest.(check (pair int string)) "reported before auto-approve" (403, "refused")
     (let a = agent (register_fields refused_pr) in (fst a, error_code a));
-  (* the scripted forge serves #17 only: the grant is what matters here *)
   let granted_auto pr =
     List.exists (fun (g : Store.grant) -> g.request = pr && g.automatic) (ok (Store.grants store))
   in
-  Alcotest.(check bool) "then granted automatically" true
-    (fst (agent (register_fields refused_pr)) <> 403 && granted_auto refused_pr);
+  ignore (watch_id (agent (register_fields refused_pr)));
+  Alcotest.(check bool) "then granted automatically, with a watch" true (granted_auto refused_pr);
   (* a stop beats auto-approve: asking again waits for the owner *)
   let grant = (List.find (fun (g : Store.grant) -> g.grant_id = first) (ok (Store.grants store))).grant_id in
   Alcotest.(check int) "stopped" 200 (fst (h.owner (revoke_path grant) "{}"));
@@ -940,8 +955,9 @@ let caps_and_auto_approve () =
   Alcotest.(check bool) "not granted" true
     (not (List.exists (fun (g : Store.grant) -> g.grant_id = grant) (ok (Store.grants store))));
   (* an unknown pair under auto-approve: a watch at once *)
-  ignore (agent (register_fields (pr 99)));
-  Alcotest.(check bool) "an unknown pair is granted automatically" true (granted_auto (pr 99));
+  ignore (watch_id (agent (register_fields (pr 99))));
+  Alcotest.(check bool) "an unknown pair is granted automatically, with a watch" true
+    (granted_auto (pr 99));
   Alcotest.(check int) "without a pending request" 7 (List.length (ok (Store.requests store)));
   (* the owner's approval resumes the stopped watch *)
   Alcotest.(check int) "approved" 200 (fst (h.owner (decision_path again) {|{"decision":"yes"}|}));
