@@ -266,8 +266,10 @@ the only parser of the list. An empty list is valid: nothing is built and no var
 **In CI.**
 
 1. The `native` job runs `scripts/native-probes.sh build` after the other programs. It builds every
-   target in one `dune build` call, copies each program to `native-host/probes/<VARIABLE>` with a
-   copy of the list, checks that each one is present, and prints what each one links (`ldd`).
+   target in one `dune build` call, copies each program to
+   `native-host/probes/<VARIABLE>/<target basename>` with a copy of the list, checks that each one
+   is present, and prints what each one links (`ldd`). Keeping the executable basename preserves
+   Runner/Client command dispatch; separate variable directories prevent equal basenames colliding.
 2. The probes share the cache of the other programs. The cache key also covers the list and the
    script.
 3. The job uploads the probes as the artifact `mesh-native-probes-linux-x86_64`.
@@ -278,8 +280,8 @@ the only parser of the list. An empty list is valid: nothing is built and no var
 5. `tests/native-probes.test.ts` runs in that job and resolves every listed probe. The CI therefore
    fails when a probe is missing, even when the test that uses it would skip.
 
-The browser jobs do not receive the probes. A browser test that needs a probe also
-needs the same two steps in `browser_parts`. The `ocaml` job and the macOS job build their own
+The browser jobs receive the same probe artifact and export its paths with `env` before testing.
+The `ocaml` job and the macOS job build their own
 programs and do not receive the artifact either: each builds the probes its Node tests run (today
 `MESH_LAUNCH_HELPERS_PROBE`) from a copy of the list reduced to those entries, with the same `build`
 and `env` commands, in its step "Build the launch helpers probe".
