@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {prepareInteractiveRunnerTransport} from '../static/runner-interactive-transport.ts';
+import {publicRunnerStoragePrefix, startVerifiedPublicMesh} from '../static/public-interactive-mesh.ts';
 import type {BrowserRunnerConnection} from '../static/browser-runner-follow.ts';
 import type {TerminalEvents, TerminalOpen} from '../static/transport-contract.ts';
 
@@ -13,6 +14,11 @@ const spec: TerminalOpen = {name: session.name, created: session.created, rows: 
   inputAck: {version: 1, created: session.created, id: ackId}};
 const historyEnd = '{"t":"history_end"}';
 const flush = async () => {for (let i = 0; i < 10; i++) await Promise.resolve();};
+const waitForSource = async (f: {readonly sourceOpened: number}) => {
+  for (let i = 0; i < 100 && f.sourceOpened === 0; i++)
+    await new Promise(resolve => setTimeout(resolve, 1));
+  assert.equal(f.sourceOpened, 1);
+};
 
 function fixture() {
   let sourceEvents: TerminalEvents | null = null;
@@ -45,6 +51,50 @@ function fixture() {
     get sourceOpened() {return sourceOpened;}, get requests() {return requests;},
     get consents() {return consents;}, get closed() {return closed;}};
 }
+
+test('hosted account starts Mesh only after exact proof and separate consent', async () => {
+  const f = fixture();
+  const runner = {registrationId: 'reg', runnerId: 'run'};
+  const paired = {state: 'pairing_verified' as const, selection: {...runner, id: 'A'.repeat(43)},
+    connection: f.connection};
+  let starts = 0, prefix = '';
+  let terminalMode: string | undefined;
+  const pending = startVerifiedPublicMesh(paired, runner, 'A'.repeat(43),
+    new AbortController().signal, async options => {
+      starts++;
+      prefix = options.storagePrefix;
+      terminalMode = options.transport.capabilities.terminalMode;
+      assert.equal(options.unauthenticated, null);
+      return {dispose() {options.transport.dispose();}};
+    });
+  await waitForSource(f);
+  assert.equal(starts, 0, 'MeshUI cannot start before the history marker or interactive consent');
+  f.frame(historyEnd);
+  const page = await pending;
+  assert.equal(starts, 1);
+  assert.equal(terminalMode, 'interactive');
+  assert.match(prefix, /^remote_[A-Za-z0-9_-]{43}$/);
+  assert.equal(prefix, await publicRunnerStoragePrefix('A'.repeat(43), runner));
+  assert.notEqual(prefix, await publicRunnerStoragePrefix('E'.repeat(43), runner));
+  assert.notEqual(prefix, await publicRunnerStoragePrefix('A'.repeat(43), {...runner, runnerId: 'other'}));
+  page.dispose();
+});
+
+test('hosted account refuses a foreign tuple before transport and disposes after startup failure', async () => {
+  const f = fixture();
+  const runner = {registrationId: 'reg', runnerId: 'run'};
+  const paired = {state: 'pairing_verified' as const, selection: {...runner, id: 'A'.repeat(43)},
+    connection: f.connection};
+  await assert.rejects(startVerifiedPublicMesh(paired, {...runner, runnerId: 'foreign'},
+    'A'.repeat(43), new AbortController().signal, async () => {throw new Error('must_not_start');}),
+  /public_runner_ui_scope_invalid/);
+  assert.equal(f.sourceOpened, 0);
+  const pending = startVerifiedPublicMesh(paired, runner, 'A'.repeat(43),
+    new AbortController().signal, async () => {throw new Error('ui_start_failed');});
+  await waitForSource(f); f.frame(historyEnd);
+  await assert.rejects(pending, /ui_start_failed/);
+  assert.ok(f.closed > 0);
+});
 
 test('one verified direct channel replays history before publishing interactive ACK capability', async () => {
   const f = fixture();

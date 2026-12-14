@@ -256,3 +256,30 @@ test('hosted account module is lazy and never falls back to local polling on des
     await mesh.stop();
   }
 });
+
+test('public runner document defers local Mesh startup on desktop and phone', {skip}, async () => {
+  const mesh = await startMesh('public-runner-entry-');
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      const requests: string[] = [];
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname;
+        if (path.startsWith('/api/') || path.startsWith('/ws/')) requests.push(path);
+      });
+      await page.route(mesh.base + '/login**', async route => {
+        const response = await route.fetch();
+        await route.fulfill({response, body: (await response.text()).replace('</head>',
+          '<meta name="mesh-public-runner-app" content="v1"></head>')});
+      });
+      await page.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()));
+      await page.waitForFunction(() => typeof MeshUI?.start === 'function');
+      assert.equal(await page.evaluate(() => meshContext), null);
+      assert.deepEqual(requests, [], 'the account document cannot start a local listing or socket');
+      assert.equal(await page.locator('[popovertarget="logout-pop"]').isHidden(), true);
+      await page.close();
+    }
+  } finally {await browser.close(); await mesh.stop();}
+});

@@ -22,10 +22,13 @@ export type TrustedPublicPairing = Readonly<{
 }>;
 export type PublicPairedRunnerBridge = Readonly<{
   enabled: true;
+  /** Only a dedicated hosted document may start the full UI after local control consent. */
+  interactiveMesh?: true;
   resolve(runner: RemoteRegistration, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
   chooseSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
     signal: AbortSignal): Promise<ExactRunnerSession | null>;
-  attachTransport(paired: PairingVerified, runner: RemoteRegistration, signal: AbortSignal): Promise<void> | void;
+  attachTransport(paired: PairingVerified, runner: RemoteRegistration, signal: AbortSignal,
+    pairingAccount: string): Promise<void> | void;
   followState(runner: RemoteRegistration, state: 'connected' | 'failed', attemptSignal: AbortSignal): void;
 }>;
 
@@ -47,6 +50,8 @@ const supportedRtcConfig = (config?: RTCConfiguration): boolean => {
 export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
   bridge: PublicPairedRunnerBridge | undefined, lifetime: AbortSignal): RemoteRunnerSelection {
   let attached: BrowserRunnerConnection | null = null;
+  let interactiveInFlight = false;
+  let interactiveConsumed = false;
   const report = (runner: RemoteRegistration, state: 'connected' | 'failed', signal: AbortSignal) => {
     try { bridge?.followState(runner, state, signal); }
     catch { /* A host callback cannot create an unhandled pairing task or retain a failed connection. */ }
@@ -55,12 +60,18 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
   return async (runner, attemptSignal) => {
     if (!bridge?.enabled) return 'unpaired';
     if (lifetime.aborted || attemptSignal.aborted) return 'unavailable';
+    if (bridge.interactiveMesh === true) {
+      if (interactiveInFlight || interactiveConsumed) return 'unavailable';
+      interactiveInFlight = true;
+    }
+    try {
     const linked = AbortSignal.any([lifetime, attemptSignal]);
     let trusted: TrustedPublicPairing | null;
     try { trusted = await bridge.resolve(runner, linked); }
     catch { return 'unavailable'; }
     if (linked.aborted || !trusted) return linked.aborted ? 'unavailable' : 'unpaired';
-    if (!trusted.browserCertificate || !supportedRtcConfig(trusted.rtcConfig)) return 'unpaired';
+    if (!trusted.browserCertificate || !supportedRtcConfig(trusted.rtcConfig) ||
+        (bridge.interactiveMesh === true && trusted.directScopedInventory !== true)) return 'unpaired';
     try { parseLocalRunnerPairing(trusted.localQr); }
     catch { return 'unpaired'; }
     let account: string;
@@ -71,6 +82,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     try { invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr); }
     catch { return 'unpaired'; }
     // The local invitation is claimed before the POST. A missing reply may have committed it.
+    if (bridge.interactiveMesh === true) interactiveConsumed = true;
     let pending;
     try { pending = await selectBrowserInvitation(invitation, fetcher, linked); }
     catch { return 'unavailable'; }
@@ -85,7 +97,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
       const connection = paired.connection;
       if (linked.aborted) { connection.close(); return; }
       try {
-        await bridge.attachTransport(paired, runner, linked);
+        await bridge.attachTransport(paired, runner, linked, account);
         if (linked.aborted) { connection.close(); return; }
         const previous = attached;
         attached = null;
@@ -101,5 +113,6 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
       if (!linked.aborted) report(runner, 'failed', attemptSignal);
     });
     return 'pending';
+    } finally { interactiveInFlight = false; }
   };
 }

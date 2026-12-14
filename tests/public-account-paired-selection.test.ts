@@ -38,7 +38,31 @@ test('invalid local QR and relay config fail before the selection mutation', asy
       rtcConfig: {iceTransportPolicy: 'relay'}})};
   assert.equal(await createPublicPairedRunnerSelection(fetcher, relay, new AbortController().signal)(runner,
     new AbortController().signal), 'unpaired');
+  const missingDirectProvider: PublicPairedRunnerBridge = {...base, interactiveMesh: true,
+    resolve: async () => ({localQr: qr, browserCertificate: {} as RTCCertificate})};
+  assert.equal(await createPublicPairedRunnerSelection(fetcher, missingDirectProvider,
+    new AbortController().signal)(runner, new AbortController().signal), 'unpaired');
   assert.equal(posts, 0);
+});
+
+test('interactive page admits one selection at a time and releases pre-mutation failures', async () => {
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let resolutions = 0;
+  const bridge: PublicPairedRunnerBridge = {
+    enabled: true, interactiveMesh: true,
+    resolve: async () => { resolutions++; await pending; return null; },
+    chooseSession: async () => null, attachTransport: () => {}, followState: () => {},
+  };
+  const select = createPublicPairedRunnerSelection(async () => { throw new Error('unexpected network'); },
+    bridge, new AbortController().signal);
+  const first = select(runner, new AbortController().signal);
+  assert.equal(await select(runner, new AbortController().signal), 'unavailable');
+  assert.equal(resolutions, 1);
+  release();
+  assert.equal(await first, 'unpaired');
+  assert.equal(await select(runner, new AbortController().signal), 'unpaired');
+  assert.equal(resolutions, 2);
 });
 
 test('one explicit selection reports pending; failed proof cannot attach or POST again', async () => {
@@ -46,9 +70,9 @@ test('one explicit selection reports pending; failed proof cannot attach or POST
   const states: string[] = [];
   const attempt = new AbortController();
   const bridge: PublicPairedRunnerBridge = {
-    enabled: true,
+    enabled: true, interactiveMesh: true,
     resolve: async () => ({localQr: qr,
-      browserCertificate: {} as RTCCertificate}),
+      browserCertificate: {} as RTCCertificate, directScopedInventory: true}),
     chooseSession: async () => null,
     attachTransport: () => { attachments++; },
     followState: (_runner, state, signal) => {
@@ -71,6 +95,8 @@ test('one explicit selection reports pending; failed proof cannot attach or POST
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(states, ['failed']);
   assert.equal(attachments, 0);
+  assert.equal(posts, 2);
+  assert.equal(await select(runner, new AbortController().signal), 'unavailable');
   assert.equal(posts, 2);
   await new Promise(resolve => setImmediate(resolve));
 });
