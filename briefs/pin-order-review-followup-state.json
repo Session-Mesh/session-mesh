@@ -26,6 +26,24 @@
       "outcome": "COMPLETED",
       "at": "2026-12-14T22:45:31.190Z",
       "by": "roster-implement"
+    },
+    {
+      "phase": "review",
+      "outcome": "GO",
+      "at": "2026-12-14T22:53:23.075Z",
+      "by": "roster-review"
+    },
+    {
+      "phase": "qa",
+      "outcome": "NO-GO",
+      "at": "2026-12-14T23:17:49.603Z",
+      "by": "roster-qa"
+    },
+    {
+      "phase": "implement",
+      "outcome": "COMPLETED",
+      "at": "2026-12-14T23:43:24.839Z",
+      "by": "roster-implement"
     }
   ]
 }

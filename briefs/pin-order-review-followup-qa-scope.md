@@ -22,3 +22,9 @@ node --experimental-strip-types tools/leak-guard/cli.ts worktree
 Use the pinned Node-compatible type-stripping runtime, the browser paired with
 Playwright, and a dedicated native build switch. Record original failures,
 explicit skips and independent review/QA; do not infer success from stale logs.
+
+QA loop-back: also validate tests/session-request-store-owner.test.ts. The successor uses a fresh
+listener port after SIGKILL while retaining the same configuration and SQLite store. Confirm that
+the competing process still refuses with exit 75, leaves the executing row unchanged, and the
+successor applies the restart barrier. The original bind failure and 30-run scratch proof are
+retained in the QA round-1 artifacts. No production lock or startup behavior changes.

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
-import {REPO, removeScratch, runServer, type Scratch, scratchHome} from './mesh-server-lib.ts';
+import {REPO, freePort, removeScratch, runServer, type Scratch, scratchHome} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {accepts, sleep} from './web-front-lib.ts';
 
@@ -94,6 +94,9 @@ test('mesh-web refuses a store the front owns, and the next front opens it once 
     assert.equal(state(database), 'executing', "the refused mesh-web left the front's execution alone");
     await kill(front);
     // the lock died with the front: the next owner starts and applies the restart barrier
+    // Keep the store, but use a fresh listener: TCP teardown after SIGKILL is unrelated to the store lock.
+    where.port = await freePort();
+    where.env.MESH_PORT = String(where.port);
     const next = startFront(where);
     try {
       await until('the next front could not take the store', async () => next.output().includes('mesh-web on') && await accepts(where.port), next);
@@ -128,6 +131,9 @@ test('the front refuses a store mesh-web owns, and opens it once mesh-web is gon
     assert.match(refused.output(), REFUSED);
     assert.equal(state(database), 'executing', "the refused front left mesh-web's execution alone");
     await kill(holder);
+    // The successor takes the same store without depending on reuse of the killed server's TCP port.
+    where.port = await freePort();
+    where.env.MESH_PORT = String(where.port);
     front = startFront(where);
     await until('front_all_web did not listen once mesh-web was gone', async () => front!.output().includes('mesh-web on') && await accepts(where.port), front);
     assert.equal(state(database), 'execution_unknown');
