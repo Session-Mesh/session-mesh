@@ -2699,6 +2699,9 @@
   "runnerPairing.fingerprint": "SHA-256 du navigateur",
   "runnerPairing.challenge": "Défi",
   "runnerPairing.attempt": "Tentative",
+  "runnerPairing.interactiveConsent": "Autoriser ce navigateur appairé à SAISIR du texte et REDIMENSIONNER le terminal exact ci-dessous jusqu’à la fermeture de cette connexion ? Saisissez la commande control exacte, ou deny :",
+  "runnerPairing.session": "Session",
+  "runnerPairing.incarnation": "Incarnation",
   "paneActions.header.localReaders": {
     "one": "Lue par {n} client local",
     "other": "Lue par {n} clients locaux"

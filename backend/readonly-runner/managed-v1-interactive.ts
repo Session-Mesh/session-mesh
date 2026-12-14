@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import {parseInteractiveMessage} from './managed-v1-interactive-protocol.ts';
+import type {SessionIdentity} from './managed-inventory.ts';
+import {ManagedV1PtyWriter} from './managed-v1-pty-writer.ts';
+
+type Channel = {
+  readonly readyState: string;
+  onmessage?: ((event: {data: string | Buffer}) => void) | null | undefined;
+  addEventListener(type: 'close', listener: () => void): void;
+  removeEventListener(type: 'close', listener: () => void): void;
+  send(data: string): void;
+  close(): void;
+};
+
+type Writer = Pick<ManagedV1PtyWriter, 'input' | 'resize' | 'close'>;
+export type InteractiveOptions = Readonly<{
+  channel: Channel;
+  selected: SessionIdentity;
+  browserFingerprint: Uint8Array;
+  socketPath: string;
+  signal: AbortSignal;
+  confirm: (request: Readonly<{name: string; created: number; browserFingerprint: Uint8Array}>,
+    signal: AbortSignal) => Promise<boolean>;
+  openWriter?: (path: string, selected: SessionIdentity, signal: AbortSignal) => Promise<Writer>;
+}>;
+
+/** Dormant opt-in control on the already authenticated and selected DTLS channel. */
+export function startManagedV1Interactive(options: InteractiveOptions): {close(): void} {
+  const {channel, selected, signal} = options;
+  const fingerprint = Uint8Array.from(options.browserFingerprint);
+  if (fingerprint.length !== 32 || channel.readyState !== 'open' || signal.aborted)
+    throw new Error('interactive_scope_invalid');
+  const lifetime = new AbortController();
+  let state: 'offered' | 'pending' | 'granted' | 'refused' | 'closed' = 'offered';
+  let writer: Writer | null = null;
+  let inFlight = false;
+  let nextResizeSequence = 1;
+  const isClosed = () => state === 'closed' || lifetime.signal.aborted || channel.readyState !== 'open';
+  const close = () => {
+    if (state === 'closed') return;
+    state = 'closed';
+    lifetime.abort();
+    try { writer?.close(); }
+    catch { /* A faulty native writer cannot retain the channel listeners. */ }
+    finally {
+      writer = null;
+      channel.removeEventListener('close', close);
+      signal.removeEventListener('abort', onAbort);
+      if (channel.onmessage === onMessage) channel.onmessage = null;
+    }
+  };
+  const onAbort = () => { close(); channel.close(); };
+  const send = (value: object) => {
+    if (channel.readyState !== 'open' || lifetime.signal.aborted) throw new Error('interactive_channel_closed');
+    channel.send(JSON.stringify(value));
+  };
+  const handle = async (data: unknown) => {
+    const control = parseInteractiveMessage(data);
+    if (state === 'offered') {
+      if (control.t !== 'interactive_request' || control.name !== selected.name ||
+          control.created !== selected.created) throw new Error('interactive_scope_invalid');
+      state = 'pending';
+      const approved = await options.confirm({name: selected.name, created: selected.created,
+        browserFingerprint: Uint8Array.from(fingerprint)}, lifetime.signal);
+      if (isClosed()) return;
+      if (!approved) {
+        state = 'refused';
+        send({v: 3, t: 'interactive_refused', reason: 'denied'});
+        return;
+      }
+      try {
+        writer = await (options.openWriter ?? ManagedV1PtyWriter.open)(options.socketPath,
+          selected, lifetime.signal);
+      } catch {
+        if (isClosed()) return;
+        state = 'refused';
+        send({v: 3, t: 'interactive_refused', reason: 'unavailable'});
+        return;
+      }
+      if (isClosed()) { writer.close(); writer = null; return; }
+      state = 'granted';
+      send({v: 3, t: 'interactive_granted', name: selected.name, created: selected.created});
+      return;
+    }
+    if (state !== 'granted' || !writer) throw new Error('interactive_sequence_invalid');
+    if (control.t === 'input') {
+      const accepted = await writer.input(control.seq, control.bytes);
+      if (!isClosed()) send({v: 3, t: 'input_ack', seq: control.seq, accepted});
+      return;
+    }
+    if (control.t === 'resize') {
+      if (control.seq !== nextResizeSequence) throw new Error('interactive_sequence_invalid');
+      const accepted = await writer.resize(control.rows, control.cols);
+      if (!isClosed()) {
+        nextResizeSequence++;
+        send({v: 3, t: 'resize_ack', seq: control.seq,
+          rows: control.rows, cols: control.cols, accepted});
+      }
+      return;
+    }
+    throw new Error('interactive_sequence_invalid');
+  };
+  const onMessage = (event: {data: string | Buffer}) => {
+    if (state === 'closed') return;
+    if (inFlight) { channel.close(); close(); return; }
+    inFlight = true;
+    void handle(event.data).catch(() => { channel.close(); close(); })
+      .finally(() => { inFlight = false; });
+  };
+  channel.addEventListener('close', close);
+  signal.addEventListener('abort', onAbort, {once: true});
+  channel.onmessage = onMessage;
+  if (channel.readyState !== 'open' || signal.aborted) onAbort();
+  return {close};
+}

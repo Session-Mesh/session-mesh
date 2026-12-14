@@ -28,14 +28,14 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:7986851df0fa964c760e82a55d29163fc1b57fee331762da63d6149435701c43",
-      "reason": "Not a secret: gitleaks matches a minified identifier assignment in the generated Werift bundle, not a credential. Recompute the digest when rebuilding the bundle."
+      "substring": "generic-api-key:sha256:2ca0d4e3cd40cabfaeec9114cc97f9db3cbb8a42acc47ecdab41b7a140268a27",
+      "reason": "Not a secret: gitleaks matches a minified export assignment in the generated runner bundle, not a credential. Recompute the digest when rebuilding the bundle."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:808ff2d3617748c0b0eb469ceaf00261a9bbd99818f2e01daa302b17581b8f53",
-      "reason": "Not a secret: gitleaks matches a minified identifier assignment in the generated Werift bundle, not a credential. Recompute the digest when rebuilding the bundle."
+      "substring": "generic-api-key:sha256:30fde9c6ea680a9119e61a2fa0328018d133d3a3dabf665d48d217d0b70d6a2b",
+      "reason": "Not a secret: gitleaks matches a minified ASN.1 export assignment in the generated runner bundle, not a credential. Recompute the digest when rebuilding the bundle."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
