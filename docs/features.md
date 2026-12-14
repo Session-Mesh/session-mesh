@@ -1094,7 +1094,8 @@ as a tooltip and to screen readers.
 An agent can ask to watch a specific GitHub pull request or GitLab merge request with the
 `mesh-board` watch tools. The owner approves the request in the page. New comments and status
 changes then appear in that session's watch inbox. The session's **Info** lists its watches;
-the owner can stop one there, and resume it later. See
+the owner can stop one there, and resume it later. Checks slow from once a minute to
+once an hour while a request is quiet. Closed and merged requests are checked hourly. See
 [Forge watch configuration](configuration.md#forge-watch-pilot).
 
 ## Pi sessions

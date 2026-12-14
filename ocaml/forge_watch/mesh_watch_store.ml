@@ -6,6 +6,7 @@ module Db = Sqlite3
 type error = Invalid | Storage | Limit | Revoked
 type occurrence = { key : string; text : string }
 type display_title = { grant : string; title : string }
+type activity = { closed : bool; fingerprint : string; now : float }
 type delivery = { id : string; event : occurrence }
 (* A watch handle: the watch row and the activation it was read in. A stop
    then a resume starts a new activation, and a handle of an earlier one is
@@ -125,6 +126,14 @@ let migrate_v4 =
   "ALTER TABLE watches ADD COLUMN limit_reached INTEGER NOT NULL DEFAULT \
    0;PRAGMA user_version=5"
 
+(* Version 6: an absolute deadline survives restarts. Earlier watches have
+   no fingerprint and are immediately eligible for a first observation. *)
+let migrate_v5 =
+  "ALTER TABLE watches ADD COLUMN fingerprint TEXT NOT NULL DEFAULT '';\
+   ALTER TABLE watches ADD COLUMN poll_seconds INTEGER NOT NULL DEFAULT 0;\
+   ALTER TABLE watches ADD COLUMN next_poll REAL NOT NULL DEFAULT 0;\
+   PRAGMA user_version=6"
+
 let rec migrate db =
   match query db "PRAGMA user_version" [] with
   | [ [| Db.Data.INT 0L |] ] ->
@@ -142,7 +151,10 @@ let rec migrate db =
   | [ [| Db.Data.INT 4L |] ] ->
       check (Db.exec db migrate_v4);
       migrate db
-  | [ [| Db.Data.INT 5L |] ] -> ()
+  | [ [| Db.Data.INT 5L |] ] ->
+      check (Db.exec db migrate_v5);
+      migrate db
+  | [ [| Db.Data.INT 6L |] ] -> ()
   | _ -> raise (Failure Storage)
 
 let open_store path =
@@ -722,7 +734,45 @@ let stop_at_limit_in db ~watch ~grant ~binding ~activation =
   exec db "INSERT INTO notices(id,watch,key) VALUES(?,?,?) ON CONFLICT DO NOTHING"
     [ text notice.id; text watch; text notice.event.key ]
 
-let register ?display_title ?approval t ~recipient ~binding ~baseline =
+let due t watch ~now =
+  transaction t (fun db ->
+      match
+        query db
+          "SELECT next_poll FROM watches WHERE id=? AND active=1 AND activation=?"
+          [ text watch.wid; Db.Data.INT watch.generation ]
+      with
+      | [ [| Db.Data.FLOAT deadline |] ] -> finite now >= deadline
+      | [] -> raise (Failure Revoked)
+      | _ -> raise (Failure Storage))
+
+(* Called in the same transaction as the events. A fresh baseline after
+   a pause always starts a new schedule, even if the request is unchanged. *)
+let schedule db watch ~baseline activity =
+  let fingerprint, seconds, deadline =
+    match activity with
+    | None -> ("", 0L, 0.)
+    | Some { closed; fingerprint; now } ->
+        if not (bounded 128 fingerprint) then raise (Failure Invalid);
+        let seconds =
+          if closed then 3600L
+          else if baseline then 60L
+          else
+            match
+              query db "SELECT fingerprint,poll_seconds FROM watches WHERE id=?"
+                [ text watch ]
+            with
+            | [ [| Db.Data.TEXT previous; Db.Data.INT interval |] ] ->
+                if previous = fingerprint then min 3600L (Int64.mul 2L interval)
+                else 60L
+            | _ -> raise (Failure Storage)
+        in
+        (fingerprint, seconds, finite now +. Int64.to_float seconds)
+  in
+  exec db
+    "UPDATE watches SET fingerprint=?,poll_seconds=?,next_poll=? WHERE id=?"
+    [ text fingerprint; Db.Data.INT seconds; Db.Data.FLOAT deadline; text watch ]
+
+let register ?activity ?display_title ?approval t ~recipient ~binding ~baseline =
   Result.join @@ transaction t (fun db ->
       let recipient_json = Mesh_mail_ids.Identity.to_json recipient in
       let recipient_key = recipient_key recipient in
@@ -742,7 +792,9 @@ let register ?display_title ?approval t ~recipient ~binding ~baseline =
          agent's register answers [Limit]. *)
       let record () =
         let within = insert_within_cap db watch ~state:3L baseline in
-        if within then exec db "UPDATE watches SET limit_reached=0 WHERE id=?" [ text watch ]
+        if within then (
+          schedule db watch ~baseline:true activity;
+          exec db "UPDATE watches SET limit_reached=0 WHERE id=?" [ text watch ])
         else stop_at_limit_in db ~watch ~grant ~binding ~activation;
         save_title db watch display_title;
         if within then Ok { wid = watch; generation = activation } else Error Limit
@@ -796,10 +848,11 @@ let stop_poll_at_limit db watch =
       stop_at_limit_in db ~watch:watch.wid ~grant ~binding ~activation:watch.generation
   | _ -> raise (Failure Revoked)
 
-let observe ?display_title t watch events =
+let observe ?activity ?display_title t watch events =
   Result.join @@ transaction t (fun db ->
       require_active db watch;
       if insert_within_cap db watch.wid ~state:0L events then (
+        schedule db watch.wid ~baseline:false activity;
         save_title db watch.wid display_title;
         Ok ())
       else (

@@ -75,5 +75,5 @@ let token_path ~tokens_dir host = Filename.concat tokens_dir host
 
 let poll target ~token execute =
   match Mesh_forge_reads.read target ~token execute with
-  | Ok snapshot -> Ok (snapshot.title, Mesh_forge_notices.occurrences snapshot)
+  | Ok snapshot -> Ok (snapshot.state, snapshot.title, Mesh_forge_notices.occurrences snapshot)
   | Error _ -> Error ()

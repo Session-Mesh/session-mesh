@@ -84,6 +84,53 @@ let lifecycle () =
           | Error Revoked -> ()
           | _ -> Alcotest.fail "revoked watch accepted events"))
 
+let polling_schedule () =
+  with_path (fun path ->
+      let recipient = recipient 1. and binding = "repo/pr:17" in
+      let store = ok (open_store path) in
+      let grant = grant_pair store recipient binding in
+      let start store ~now ~closed =
+        let activity = { now; closed; fingerprint = "initial" } in
+        ok (register ~activity store ~recipient ~binding ~baseline:[])
+      in
+      let check store watch deadline =
+        Alcotest.(check bool) "before deadline" false
+          (ok (due store watch ~now:(deadline -. 0.1)));
+        Alcotest.(check bool) "at deadline" true
+          (ok (due store watch ~now:deadline))
+      in
+      let watch = start store ~now:1. ~closed:false in
+      check store watch 61.;
+      ok (observe ~activity:{ now = 61.; closed = false; fingerprint = "initial" }
+            store watch []);
+      close store;
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () ->
+          check store watch 181.;
+          let now = ref 181. in
+          let poll closed fingerprint seconds =
+            let activity = { now = !now; closed; fingerprint } in
+            ok (observe ~activity store watch []);
+            now := !now +. seconds;
+            check store watch !now
+          in
+          List.iter (poll false "initial") [ 240.; 480.; 960.; 1920.; 3600.; 3600. ];
+          poll false "edited" 60.;
+          poll true "closed" 3600.;
+          poll true "closed with new comment" 3600.;
+          poll false "reopened" 60.;
+          poll false "initial" 60.;
+          poll false "initial" 120.;
+          let resume closed =
+            ignore (ok (revoke_grant store ~id:grant.grant_id ~now:!now));
+            ignore (ok (resume_grant store ~id:grant.grant_id ~now:!now));
+            start store ~now:!now ~closed
+          in
+          check store (resume false) (!now +. 60.);
+          Alcotest.(check bool) "old activation is stale" true
+            (due store watch ~now:!now = Error Revoked);
+          check store (resume true) (!now +. 3600.)))
+
 let display_metadata () =
   with_path (fun path ->
       let owner = recipient 1. and binding = "https://git.example/group/repo/pull/7" in
@@ -147,7 +194,7 @@ let dispatcher () =
               blocking = (fun f -> f ());
               authorize = (fun ~recipient:_ ~binding:_ -> !allow);
               read = (fun ~recipient:_ ~binding:_ -> Result.map
-                (fun events -> { Dispatch.events; display_title = None }) !read);
+                (fun events -> { Dispatch.events; display_title = None; activity = None }) !read);
               deliver =
                 (fun _ d ->
                   sent := d.id :: !sent;
@@ -162,7 +209,7 @@ let dispatcher () =
                  ~binding:"repo/pr:17")
           in
           let retry_read ~recipient:_ ~binding:_ =
-            Alcotest.fail "idempotent registration must not contact the forge"
+            Alcotest.fail "unexpected forge read between polls"
           in
           let retry =
             ok
@@ -186,20 +233,31 @@ let dispatcher () =
                 occurrence "new-comment";
                 occurrence "new-state";
               ];
-          ok (Dispatch.poll hooks store sub);
-          ok (Dispatch.poll hooks store sub);
+          let closed_read ~recipient ~binding =
+            Result.map
+              (fun (observation : Dispatch.observation) ->
+                { observation with
+                  activity = Some { closed = true; fingerprint = "closed"; now = 100. } })
+              (hooks.read ~recipient ~binding)
+          in
+          ok (Dispatch.poll { hooks with read = closed_read } store sub);
+          let tick () =
+            ok (Dispatch.poll ~now:(fun () -> 160.)
+                  { hooks with read = retry_read } store sub)
+          in
+          tick ();
           Alcotest.(check int)
             "two messages, no retry while uncertain" 2 (List.length !sent);
           receipt := Dispatch.Accepted;
-          ok (Dispatch.poll hooks store sub);
+          tick ();
           Alcotest.(check int)
             "reconciled" 0
             (List.length (ok (claimed store watch)));
           let read_revoked ~recipient:_ ~binding:_ =
             allow := false;
-            Ok { Dispatch.events = [ occurrence "new-after-revoke" ]; display_title = None }
+            Ok { Dispatch.events = [ occurrence "new-after-revoke" ]; display_title = None; activity = None }
           in
-          match Dispatch.poll { hooks with read = read_revoked } store sub with
+          match Dispatch.poll ~now:(fun () -> 3700.) { hooks with read = read_revoked } store sub with
           | Error Denied ->
               Alcotest.(check int)
                 "revocation in flight" 0
@@ -690,7 +748,7 @@ let migrate_v2_store () =
                     result := row.(0) :: !result));
                 !result)
           in
-          Alcotest.(check (list string)) "version 5" [ "5" ] (value "PRAGMA user_version");
+          Alcotest.(check (list string)) "version 6" [ "6" ] (value "PRAGMA user_version");
           Alcotest.(check (list string)) "titles cleared" [ "0" ]
             (value "SELECT count(*) FROM watch_titles");
           Alcotest.(check (list string)) "no grant migrated" [ "0" ]
@@ -699,6 +757,11 @@ let migrate_v2_store () =
             (List.length (ok (subscriptions store)));
           Alcotest.(check bool) "no display without a grant" true
             (ok (displays store ~recipient:owner) = []);
+          List.iter
+            (fun sub ->
+              Alcotest.(check bool) "migrated watch starts due" true
+                (ok (due store sub.watch ~now:0.)))
+            (ok (subscriptions store));
           ok (revoke_ungranted store);
           Alcotest.(check int) "boot reconciliation revokes them" 0
             (List.length (ok (subscriptions store)));
@@ -889,7 +952,7 @@ let failed_baseline_listed () =
       | _ -> Alcotest.fail "the failed-baseline grant is listed, not watching yet");
       ignore (ok (Dispatch.register
                     (hooks (fun ~recipient:_ ~binding:_ ->
-                         Ok { Dispatch.events = []; display_title = None }))
+                         Ok { Dispatch.events = []; display_title = None; activity = None }))
                     store ~recipient:owner ~binding));
       (match ok (displays store ~recipient:owner) with
       | [ { grant_ref; watching = true; _ } ] when grant_ref = id -> ()
@@ -961,7 +1024,7 @@ let stale_activation () =
       let owner = recipient 1. in
       let title t = { grant = "g"; title = t } in
       let observation ?(display_title : display_title option) events =
-        Ok { Dispatch.events; display_title }
+        Ok { Dispatch.events; display_title; activity = None }
       in
       let hooks ~read : Dispatch.hooks =
         {
@@ -1228,7 +1291,7 @@ let limit_poll () =
           blocking = (fun f -> f ());
           authorize = (fun ~recipient:_ ~binding:_ -> true);
           read = (fun ~recipient:_ ~binding:_ ->
-            Ok { Dispatch.events = !read; display_title = None });
+            Ok { Dispatch.events = !read; display_title = None; activity = None });
           deliver = (fun _ _ -> Alcotest.fail "overflow used the ordinary delivery callback");
           receipt = (fun _ _ -> Dispatch.Unknown);
         }
@@ -1374,6 +1437,7 @@ let () =
         [
           Alcotest.test_case "baseline, crash, dedup and revocation" `Quick
             lifecycle;
+          Alcotest.test_case "adaptive polling across restart and resume" `Quick polling_schedule;
           Alcotest.test_case "legacy and atomic display metadata" `Quick display_metadata;
           Alcotest.test_case "poll and reconcile through callbacks" `Quick
             dispatcher;

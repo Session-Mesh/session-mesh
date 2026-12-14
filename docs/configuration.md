@@ -123,6 +123,16 @@ same way. After a refused restart, another request keeps the row marked stopped 
 **Resume watching** while the approval dialog is pending. Requests and approvals of sessions that
 no longer exist are removed.
 
+Mesh checks open requests after one minute. Each unchanged check doubles the delay
+up to one hour. A change returns an open request to one minute. Closed and merged
+requests are checked hourly, so a comment or reopening may take an hour to appear.
+The schedule survives a restart. Checks run on the next polling pass after the delay.
+
+Mesh revalidates each page with its ETag when available. It keeps up to 32 MiB of
+response bodies in memory. A restart clears this cache. Low remaining quota pauses
+requests to that API host until the reported reset or retry time, with a one-minute
+fallback. Local delivery of queued notices continues during the pause.
+
 Upstream polls run in rotating batches of at most 16. Each poll has a 45-second bound,
 limiting how long a slow request can delay later batches. The pilot keeps at most 128 watch
 records and 20,000 forge event identities per watch. It removes the oldest eligible stopped
