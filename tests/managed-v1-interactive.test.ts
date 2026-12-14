@@ -99,6 +99,19 @@ test('one dispatcher routes scoped snapshots while interactive control is off', 
   assert.deepEqual(f.events, []);
 });
 
+test('oversized scoped frame is rejected before routing or parsing', async () => {
+  for (const padding of ['x'.repeat(16 * 1024), 'é'.repeat(8192)]) {
+    let routed = 0;
+    const f = fixture(async () => { throw new Error('TTY must not be requested'); },
+      {allowInteractive: false, scoped: {async handle() { routed++; }, close() {}}});
+    f.receive(JSON.stringify({v: 3, t: 'inventory_snapshot_v1_request', seq: 1,
+      ...selected, padding}));
+    await until(() => f.channel.readyState === 'closed');
+    assert.equal(routed, 0);
+    assert.deepEqual(f.events, []);
+  }
+});
+
 test('snapshot and native input may finish independently on the same channel', async () => {
   let releaseSnapshot!: () => void;
   let releaseInput!: (accepted: boolean) => void;

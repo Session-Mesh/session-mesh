@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import {parseInteractiveMessage} from './managed-v1-interactive-protocol.ts';
+import {MAX_INTERACTIVE_CONTROL_BYTES, parseInteractiveMessage} from './managed-v1-interactive-protocol.ts';
 import type {SessionIdentity} from './managed-inventory.ts';
 import {ManagedV1PtyWriter} from './managed-v1-pty-writer.ts';
 
@@ -116,7 +116,12 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
     let task: Promise<void>;
     let scoped = false;
     try {
-      const parsed = typeof event.data === 'string' ? JSON.parse(event.data) as unknown : null;
+      // Route only a bounded text frame; JSON.parse must not see an untrusted
+      // oversized payload before either control parser gets to enforce its cap.
+      if (typeof event.data !== 'string' || event.data.length > MAX_INTERACTIVE_CONTROL_BYTES ||
+          Buffer.byteLength(event.data, 'utf8') > MAX_INTERACTIVE_CONTROL_BYTES)
+        throw new Error('interactive_frame_invalid');
+      const parsed = JSON.parse(event.data) as unknown;
       scoped = !!(parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
         (parsed as Record<string, unknown>).t === 'inventory_snapshot_v1_request');
       if (scoped ? scopedInFlight : interactiveInFlight) {
