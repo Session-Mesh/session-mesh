@@ -9,8 +9,10 @@
 // Needs a Chromium: MESH_CHROMIUM=<path>; skipped without it (MESH_REQUIRE_BROWSER=1 makes the
 // absence a failure).
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import path from 'node:path';
 import {after, afterEach, before, beforeEach, describe, test} from 'node:test';
-import {chromium, type Browser, type BrowserContext, type Page} from 'playwright-core';
+import {chromium, devices, type Browser, type BrowserContext, type Page} from 'playwright-core';
 import {startPinsMesh} from './helpers/pins-mesh.ts';
 import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
 
@@ -284,9 +286,8 @@ describe('pins of every History agent', {skip}, () => {
       assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(p => p.agent === agent && p.id === id), samePin(pin)),
         [{...pin, scope: 'shared'}]);
       await page.evaluate(() => {
-        const originalTimeout = AbortSignal.timeout;
-        Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true,
-          value: (ms: number) => originalTimeout.call(AbortSignal, Math.max(ms, 60000))});
+        const originalTimeout = window.setTimeout;
+        window.setTimeout = (handler, ms, ...args) => originalTimeout(handler, ms === 10_000 ? 60_000 : ms, ...args);
       });
 
       let captured!: () => void, rejectCapture!: (error: unknown) => void;
@@ -349,9 +350,8 @@ describe('pins of every History agent', {skip}, () => {
       await fulfillRoute(() => route.fulfill({response}));
     });
     await other.evaluate(() => {
-      const originalTimeout = AbortSignal.timeout;
-      Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true,
-        value: (ms: number) => originalTimeout.call(AbortSignal, Math.max(ms, 60000))});
+      const originalTimeout = window.setTimeout;
+      window.setTimeout = (handler, ms, ...args) => originalTimeout(handler, ms === 10_000 ? 60_000 : ms, ...args);
     });
     let staleReadSettled = false;
     const reading = other.evaluate(() => requestPins()).finally(() => { staleReadSettled = true; });
@@ -865,12 +865,11 @@ describe('pins of every History agent', {skip}, () => {
     const ids = {shared: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff', first: CODEX_ID, second: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'};
     const result = await page.evaluate(async ids => {
       const originalFetch = window.fetch;
-      const originalTimeout = AbortSignal.timeout;
+      const originalTimeout = window.setTimeout;
       const methods: string[] = [];
       const within = <T>(promise: Promise<T>, ms: number) => Promise.race([promise,
         new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('pin action timed out')), ms))]);
-      Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true,
-        value: (ms: number) => originalTimeout.call(AbortSignal, Math.min(ms, 40))});
+      window.setTimeout = (handler, ms, ...args) => originalTimeout(handler, ms === 10_000 ? 40 : ms, ...args);
       window.fetch = async (input, init) => {
         const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href);
         if (url.pathname !== '/api/pins') return originalFetch(input, init);
@@ -902,7 +901,7 @@ describe('pins of every History agent', {skip}, () => {
           pending: storedDevicePins().filter(pin => pin.pendingDevicePin).map(({agent, id}) => ({agent, id}))};
       } finally {
         window.fetch = originalFetch;
-        Object.defineProperty(AbortSignal, 'timeout', {configurable: true, writable: true, value: originalTimeout});
+        window.setTimeout = originalTimeout;
       }
     }, ids);
     assert.deepEqual(result.methods, ['POST:true', 'GET:true', 'GET:true', 'GET:true']);
@@ -1031,6 +1030,46 @@ describe('pins of every History agent', {skip}, () => {
     await second.bringToFront();
     await second.locator('.pinned-sessions').waitFor({state: 'detached', timeout: 10000});
     assert.equal(await first.evaluate(() => pinnedSessions()[0]?.scope), 'device');
+  });
+
+  test('four pins shared from the desktop appear in the mobile Sessions drawer without AbortSignal.timeout', async () => {
+    const specs = ['claude', 'codex', 'pi', 'opencode'].map(agent => ({
+      id: `share-${agent}`, type: agent, session_id: IDS[agent]!,
+    }));
+    const {page: desktop} = await board(specs);
+    for (const spec of specs) {
+      await desktop.locator(`#list .item[data-id="${spec.id}"]`).click({button: 'right'});
+      await desktop.getByRole('menuitem', {name: 'This device only', exact: true}).click();
+      const row = desktop.locator(`.pin-row[data-pin-key="${spec.type}:${spec.session_id}"]`);
+      await row.getByRole('button', {name: 'Share with all devices', exact: true}).click();
+      await row.getByRole('button', {name: 'Keep on this device', exact: true}).waitFor();
+    }
+
+    const expected = [...specs].reverse().map(spec => ({agent: spec.type, id: spec.session_id, label: spec.id}));
+    const stored = JSON.parse(await readFile(path.join(lab.side.where.confDir, 'pinned-sessions.json'), 'utf8'));
+    assert.deepEqual(stored, expected);
+
+    const context = await browser.newContext({...devices['iPhone 13'], locale: 'en'});
+    contexts.push(context);
+    await context.addInitScript(() => { Reflect.deleteProperty(AbortSignal, 'timeout'); });
+    const phone = await context.newPage();
+    const [response] = await Promise.all([
+      phone.waitForResponse(response => new URL(response.url()).pathname === '/api/pins'
+        && response.request().method() === 'GET', {timeout: READY_TIMEOUT_MS}),
+      phone.goto(`${lab.base}/login?token=${encodeURIComponent(lab.token)}`),
+    ]);
+    assert.equal(response.status(), 200);
+    await phone.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
+    assert.equal(await phone.evaluate(() => typeof AbortSignal.timeout), 'undefined');
+    await phone.getByRole('navigation', {name: 'Mobile navigation'}).getByRole('button', {name: 'Sessions'}).tap();
+    const pins = phone.locator('#list .pinned-sessions');
+    await pins.waitFor({timeout: READY_TIMEOUT_MS});
+    assert.deepEqual(await pins.locator('.pin-row .name').allTextContents(), expected.map(pin => pin.label));
+    for (const spec of specs) {
+      const row = pins.locator(`.pin-row[data-pin-key="${spec.type}:${spec.session_id}"]`);
+      assert.equal(await row.isVisible(), true);
+      assert.match(await row.locator('.meta').innerText(), /All devices/);
+    }
   });
 });
 
