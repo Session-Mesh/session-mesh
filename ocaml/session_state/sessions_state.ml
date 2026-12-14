@@ -243,11 +243,15 @@ let round_publish t ~now ~rows ~top ~unconfirmed =
   in
   publish t ~now (live t (rows @ List.map snd t.rows)) top
 
-let scoped_row t ~interactive ~mono ~name ~created =
-  if t.top = None || t.host <> Host_ok || silent t ~mono then Error `Unavailable
+let scoped_row_of_listing ~listed ~rows ~interactive ~name ~created =
+  if not listed then Error `Unavailable
   else
-    match List.filter (fun (key, _) -> key = name) t.rows with
-    | [ (_, (`Assoc fields as row)) ] ->
+    let matches = function
+      | `Assoc fields -> List.assoc_opt "name" fields = Some (`String name)
+      | _ -> false
+    in
+    match List.filter matches rows with
+    | [ (`Assoc fields as row) ] ->
         let open Y.Util in
         let actual = match member "created" row with
           | `Float f -> f | `Int n -> float_of_int n | _ -> nan in
@@ -271,3 +275,7 @@ let scoped_row t ~interactive ~mono ~name ~created =
             | _ -> false) fields) in
           if String.length (Y.to_string safe) > 8192 then Error `Too_large else Ok safe
     | _ -> Error `Out_of_scope
+
+let scoped_row t ~interactive ~mono ~name ~created =
+  let listed = t.top <> None && t.host = Host_ok && not (silent t ~mono) in
+  scoped_row_of_listing ~listed ~rows:(List.map snd t.rows) ~interactive ~name ~created

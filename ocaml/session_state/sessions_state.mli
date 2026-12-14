@@ -148,3 +148,9 @@ val round_publish :
     must check the runner binding and current grant on every read. Set [interactive] only after explicit input consent. *)
 val scoped_row : t -> interactive:bool -> mono:float -> name:string -> created:float ->
   (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result
+
+(** Same projection over a fresh producer round. A List grant alone requires
+    [interactive:false]. An unsuccessful round never yields a row. *)
+val scoped_row_of_listing :
+  listed:bool -> rows:Yojson.Safe.t list -> interactive:bool -> name:string -> created:float ->
+  (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result
