@@ -52,6 +52,8 @@ type world = {
   observed : int ref;  (** [observe] calls *)
   ancestors : (S.peer -> int list) ref;  (** what the server reads of the requester's ancestry *)
   live_yields : bool ref;  (** the host's list takes a while: [live] yields first *)
+  project_client_id : string option ref;
+  project : (P.session -> (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result) ref;
 }
 
 (* An observation of the host double: the test pushes its events. *)
@@ -75,6 +77,8 @@ let config w =
       (fun () ->
         if !(w.live_yields) then for _ = 1 to 20 do Eio.Fiber.yield () done;
         !(w.live));
+    project_client_id = !(w.project_client_id);
+    project = (fun session -> !(w.project) session);
     observe =
       (fun ~sw:_ session ~replay ->
         incr w.observed;
@@ -143,6 +147,8 @@ let with_world f =
           observed = ref 0;
           ancestors = ref (fun _ -> []);
           live_yields = ref false;
+          project_client_id = ref None;
+          project = ref (fun _ -> Error `Unavailable);
         }
       in
       f w)
@@ -507,6 +513,52 @@ let not_found_indistinguishable () =
   w.live := None;
   send c (request ~req:6 "sessions.list" []);
   check_code "host gone" "unavailable" (frame c);
+  S.stop t
+
+let scoped_projection_requires_dedicated_list_grant () =
+  with_world @@ fun w ->
+  let credential = Lx_vectors.credential in
+  seed w [ (alpha, [ P.List ]) ];
+  let row = `Assoc [ ("kind", `String "mesh"); ("id", `String alpha.name);
+    ("name", `String alpha.name); ("created", `Float alpha.created) ] in
+  w.project := (fun session -> if session = alpha then Ok row else Error `Out_of_scope);
+  let request_row c req session =
+    send c (request ~req "sessions.project"
+      [ ("session", `Assoc [ ("name", `String session.P.name);
+          ("created", `Float session.P.created) ]) ]);
+    frame c
+  in
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = connect ~sw w in
+  request_row c 1 alpha |> check_code "before hello" "unauthenticated";
+  send c (hello ~req:2 ~credential ());
+  ignore (frame c);
+  request_row c 3 alpha |> check_code "disabled by default" "forbidden";
+  S.stop t;
+  w.project_client_id := Some credential.client_id;
+  let t = start ~sw w in
+  let c = connect ~sw w in
+  send c (hello ~credential ());
+  ignore (frame c);
+  let projected = request_row c 2 alpha in
+  Alcotest.(check bool) "exact row" true (member "row" projected = row);
+  send c (request ~req:21 "sessions.list" []);
+  check_code "dedicated client cannot list globally" "forbidden" (frame c);
+  request_row c 3 beta |> check_code "other incarnation" "forbidden";
+  w.project := (fun _ ->
+    w.live := live_of [ beta ];
+    Eio.Fiber.yield ();
+    Ok row);
+  request_row c 30 alpha |> check_code "gone while projecting" "revoked";
+  w.live := live_of [ alpha; beta ];
+  w.project := (fun _ -> Ok row);
+  Alcotest.(check bool) "extra Output grant" true
+    (S.set_grant t ~client_id:credential.client_id alpha [ P.List; P.Output ] = Ok ());
+  request_row c 31 alpha |> check_code "only List grant accepted" "forbidden";
+  Alcotest.(check bool) "revoked" true
+    (S.set_grant t ~client_id:credential.client_id alpha [] = Ok ());
+  request_row c 4 alpha |> check_code "after revoke" "forbidden";
   S.stop t
 
 (* --------------------------------------------------------------- pairing *)
@@ -2268,6 +2320,7 @@ let () =
         [
           Alcotest.test_case "unauthenticated is one answer" `Quick unauthenticated_indistinguishable;
           Alcotest.test_case "not_found is one answer" `Quick not_found_indistinguishable;
+          Alcotest.test_case "scoped row requires dedicated List grant" `Quick scoped_projection_requires_dedicated_list_grant;
         ] );
       ( "pairing",
         [

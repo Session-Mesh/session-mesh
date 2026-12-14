@@ -607,10 +607,32 @@ let run ?(extra_native : extra_native option)
       let local_extension =
         match (native_local_extension, config.local_extension) with
         | true, Some socket_path -> (
+            let project_client_id =
+              match Sys.getenv_opt "MESH_RUNNER_LOCAL_CLIENT_ID" with
+              | Some id when String.length id >= 4 && String.length id <= 64
+                  && String.starts_with ~prefix:"lx-" id
+                  && String.for_all (function
+                    | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' -> true
+                    | _ -> false) id -> Some id
+              | _ -> None
+            in
             match
               Local_extension_wiring.start ~sw ~net
                 ~clock:(clock :> float Eio.Time.clock_ty Eio.Resource.t)
                 config ~socket_path
+                ~project_client_id
+                ~project:(fun (session : Lx_protocol.session) ->
+                  match !sessions with
+                  | None -> Error `Unavailable
+                  | Some wiring ->
+                      (try
+                         let listing : Front_state.listing = wiring.sessions () in
+                         Mesh_session_state.Sessions_state.scoped_row_of_listing
+                           ~listed:listing.listed ~rows:listing.rows
+                           ~interactive:false ~name:session.name ~created:session.created
+                       with
+                       | Eio.Cancel.Cancelled _ as e -> raise e
+                       | _ -> Error `Unavailable))
             with
             | Ok server ->
                 Printf.printf "mesh-web: local extension on %s\n%!" socket_path;

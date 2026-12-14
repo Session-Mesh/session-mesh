@@ -77,12 +77,22 @@ write it, is accepted; `9007199254740993.0` or `9.007199254740993e15`, which a d
 | `ping` | none | `{}` |
 | `pair.request` | `label` (1 to 64 printable bytes) | event `pair.pending {code, expires_in}`, then `{credential}` once the operator approves |
 | `sessions.list` | none | `{sessions: [{name, created, agent, rights}]}`, at most 256 rows |
+| `sessions.project` | `session: {name, created}` | `{row}` containing one authoritative, allowlisted session row (at most 8 KiB) for the exact incarnation |
 | `output.open` | `session: {name, created}`, `replay`: `"snapshot"` or `"none"` | with the `output.admitted` feature, event `output.admitted {session, replay}` once admitted; events `output.data {seq, replay, data}`, then `{reason: "ended" \| "cancelled"}` or an error |
 | `cancel` | `target`: the `req` of a stream | `{}`, after the stream's final frame |
 
 A row of `sessions.list` holds the incarnation (`name` and `created`), the agent kind (`agent`, or
 `null`) and the client's rights. It holds nothing else of the session: no title, working directory,
 command line, process id or last message.
+
+`sessions.project` is disabled unless the server is started with an explicitly configured
+`MESH_RUNNER_LOCAL_CLIENT_ID`. That paired client is limited to this operation and `ping`; it
+must hold exactly the `list` right on the requested incarnation, without `output` or `replay`.
+The server checks the current host listing and grant again before writing the row. A failed
+producer read returns `unavailable`; an incarnation outside the grant or current listing is
+refused. The projected row contains only `kind`, `id`, `name`, `created`, and supported optional
+`ready`, `label`, and `known_agent` fields. It contains no terminal input capability under a
+read-only grant. This operation does not carry any global listing fields.
 
 ### Features
 
