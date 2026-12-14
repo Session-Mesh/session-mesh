@@ -3310,7 +3310,7 @@ class Pane {
       });
       ok = response.ok || response.status === 404;
     } catch { ok = false; }
-    if (ok) { void this.refreshSessionInfo(); return; }
+    if (ok) { void this.refreshSessionInfoAfterChange(); return; }
     button.disabled = false;
     if (!item.isConnected) return;
     const error = document.createElement("span");
@@ -3318,6 +3318,21 @@ class Pane {
     error.setAttribute("role", "alert");
     error.textContent = failure;
     item.append(error);
+  }
+
+  // After a grant was stopped or resumed: a Session Info read already in flight may predate the
+  // change, so it is abandoned and a new one starts; its rows are rendered even when unchanged, which
+  // also restores the clicked control.
+  refreshSessionInfoAfterChange() {
+    const pending = this.infoRequest;
+    if (pending) {
+      this.infoRequest = null;
+      clearTimeout(pending.timer);
+      paneTargets.release(pending.target);
+      pending.controller.abort();
+    }
+    this.infoRowsKey = undefined;
+    return this.refreshSessionInfo();
   }
 
   async refreshSessionInfo() {
