@@ -13,6 +13,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
   const bundle = await build({stdin: {contents: `
     export {connectBrowserSelection, selectBrowserInvitation, verifyBrowserInvitation}
       from './static/browser-pairing-selection-v1.ts';
+    export {createPublicPairedRunnerSelection} from './static/public-account-paired-selection.ts';
     export {candidateToSignal, sdpToDescription, descriptionToSdp, signalToCandidate} from './static/runner-signaling-v1.ts';
     export {encodeBase64url32, decodeBase64url32, encodeApprovalInput, encodeAttestationInput,
       encodeSignedEnvelope, sha256Bytes, parsePairingReadyFrame} from './static/local-pairing-v1.ts';
@@ -28,7 +29,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           contentType: 'text/html', body: '<!doctype html><title>Paired runner</title>'}));
         await page.goto('http://localhost:3000/');
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-        for (const mode of ['valid', 'reconnect', 'scoped', 'scoped_interactive',
+        for (const mode of ['valid', 'reconnect', 'scoped', 'scoped_interactive', 'public_scoped',
           'mutated_answer', 'foreign_runner', 'aborted']) {
         const result = await page.evaluate(async (mode: string) => {
           const api = (window as typeof window & {PairedTest: any}).PairedTest;
@@ -59,21 +60,23 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           };
           for (const message of pendingCandidates) runnerEvents.push({sequence: runnerEvents.length, message});
           const selection = {id: 'A'.repeat(43), registrationId: 'reg', runnerId: 'run'};
-          const account = 'équipe';
+          const account = mode === 'public_scoped' ? 'A'.repeat(43) : 'équipe';
           const invitationChallenge = mode === 'reconnect'
             ? Uint8Array.from(challenge, byte => byte ^ 0xff) : challenge;
-          const invitation = api.verifyBrowserInvitation(account, selection.registrationId, selection.runnerId,
-            JSON.stringify({version: 1, runner_public_key: api.encodeBase64url32(
+          const qr = JSON.stringify({version: 1, runner_public_key: api.encodeBase64url32(
               mode === 'foreign_runner' ? advertisedKey : runnerKey),
-              pairing_challenge: api.encodeBase64url32(invitationChallenge)}));
+              pairing_challenge: api.encodeBase64url32(invitationChallenge)});
+          const invitation = api.verifyBrowserInvitation(account, selection.registrationId, selection.runnerId, qr);
           let selectionPosts = 0;
-          const pending = await api.selectBrowserInvitation(invitation, async (path: string, init: RequestInit) => {
+          const selectRequest = async (path: string, init: RequestInit) => {
             if (path !== '/coordination/v1/select' || init.method !== 'POST' ||
                 JSON.stringify(JSON.parse(String(init.body))) !==
                 JSON.stringify({registration_id: 'reg', runner_id: 'run'})) throw new Error('selection_invalid');
             selectionPosts++;
             return Response.json({id: selection.id}, {status: 201});
-          }, new AbortController().signal);
+          };
+          const pending = mode === 'public_scoped' ? null : await api.selectBrowserInvitation(invitation,
+            selectRequest, new AbortController().signal);
           let answerMessage: any = null, ready = false, selected = false, earlyOutput = false;
           let legacyPinCalls = 0;
           const controller = new AbortController();
@@ -132,15 +135,17 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           const seen: string[] = [];
           let connection: any;
           try {
-            const paired = await api.connectBrowserSelection(pending, {
+            const options = {
               selectSession: async (sessions: any[]) => sessions[0],
               browserCertificate: browserCert, signal: controller.signal,
               resolvePin: () => { legacyPinCalls++; throw new Error('legacy_pin_called'); },
               rtcConfig: {iceServers: []}, directScopedInventory: mode.startsWith('scoped'),
               requestScoped: async () => {if (mode.startsWith('scoped')) throw new Error('legacy_request_used');
                 return Response.json({mesh: []});},
-            }, (selected: any) => {
-              if (selected !== pending.selection) throw new Error('selection_not_bound');
+            };
+            const signaling = (selected: any) => {
+              if (selected.id !== selection.id || (pending && selected !== pending.selection))
+                throw new Error('selection_not_bound');
               return {
                 async receive(after: number) { return runnerEvents.filter(row => row.sequence > after); },
                 async submit(sequence: number, message: any) {
@@ -158,7 +163,35 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                   else if (message.kind === 'end') await runner.addIceCandidate(null);
                 },
               };
-            }, mode === 'reconnect' ? approvalEnvelope : undefined);
+            };
+            let paired: any;
+            if (mode === 'public_scoped') {
+              let attached!: (value: any) => void;
+              const attachment = new Promise<any>(resolve => {attached = resolve;});
+              const fetcher = async (path: string, init: RequestInit) => {
+                if (path === '/coordination/v1/pairing-context')
+                  return Response.json({pairing_account_id: account}, {headers: {'Cache-Control': 'no-store'}});
+                if (path === '/coordination/v1/select') return selectRequest(path, init);
+                const body = JSON.parse(String(init.body));
+                const wire = signaling(selection);
+                if (path === '/coordination/v1/submit') {
+                  await wire.submit(body.sequence, body.message);
+                  return Response.json({status: 'accepted'});
+                }
+                if (path === '/coordination/v1/receive') return Response.json(await wire.receive(body.after));
+                throw new Error('unexpected_route');
+              };
+              const bridge = {enabled: true, resolve: async () => ({localQr: qr,
+                browserCertificate: browserCert, directScopedInventory: true}),
+                chooseSession: async (_runner: any, sessions: any[]) => sessions[0],
+                attachTransport: (value: any) => attached(value), followState: () => {}};
+              const state = await api.createPublicPairedRunnerSelection(fetcher, bridge,
+                controller.signal)({registrationId: 'reg', runnerId: 'run'}, controller.signal);
+              if (state !== 'pending') throw new Error('public_selection_not_pending');
+              paired = await Promise.race([attachment, new Promise((_, reject) =>
+                setTimeout(() => reject(new Error('public_attach_timeout')), 10000))]);
+            } else paired = await api.connectBrowserSelection(pending, options,
+              signaling, mode === 'reconnect' ? approvalEnvelope : undefined);
             connection = paired.connection;
             const result = await new Promise<string[]>((resolve, reject) => {
               const timer = setTimeout(() => reject(new Error('output_timeout')), 10000);
@@ -171,7 +204,8 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 }, closed() { reject(new Error('channel_closed')); },
               });
             });
-            const scoped = mode.startsWith('scoped') ? await connection.transport.request('/api/sessions').then(
+            const scoped = (mode.startsWith('scoped') || mode === 'public_scoped') ?
+              await connection.transport.request('/api/sessions').then(
               (response: Response) => response.json()) : null;
             const interactive = mode === 'scoped_interactive' ? await connection.requestInteractive(
               new AbortController().signal).then((control: any) => control.input(Uint8Array.of(120))) : null;
@@ -183,7 +217,8 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
               legacyPinCalls, selectionPosts};
           } finally { connection?.close(); runner.close(); }
         }, mode);
-        if (mode !== 'valid' && mode !== 'reconnect' && mode !== 'scoped' && mode !== 'scoped_interactive') {
+        if (mode !== 'valid' && mode !== 'reconnect' && mode !== 'scoped' &&
+            mode !== 'scoped_interactive' && mode !== 'public_scoped') {
           assert.equal(result.rejected, true, `${mode}: ${JSON.stringify(result)}`);
           assert.match(result.reason, mode === 'aborted' ? /cancelled/ : /browser_pairing_proof_invalid/,
             `${mode}: ${JSON.stringify(result)}`);
@@ -201,7 +236,8 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         assert.equal(result.legacyPinCalls, 0);
         assert.equal(result.selectionPosts, 1);
         assert.equal(result.browserKinds[0], 'description');
-        if (mode.startsWith('scoped')) assert.deepEqual(result.scoped, {mesh: [{kind: 'mesh', id: 'shell',
+        if (mode.startsWith('scoped') || mode === 'public_scoped') assert.deepEqual(result.scoped,
+          {mesh: [{kind: 'mesh', id: 'shell',
           name: 'shell', created: 42, ready: true}], external: [],
           transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'A'.repeat(43)}}});
         if (mode === 'scoped_interactive') assert.equal(result.interactive, true);

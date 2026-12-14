@@ -17,6 +17,8 @@ export type TrustedPublicPairing = Readonly<{
   localQr: string;
   browserCertificate: RTCCertificate;
   rtcConfig?: RTCConfiguration;
+  /** Explicit host opt-in after the local scoped runner provider has been qualified. */
+  directScopedInventory?: true;
 }>;
 export type PublicPairedRunnerBridge = Readonly<{
   enabled: true;
@@ -77,6 +79,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
       selectSession: (sessions, signal) => bridge.chooseSession(runner, sessions, signal),
       browserCertificate: trusted.browserCertificate,
       requestScoped: unsupportedScopedRequest,
+      directScopedInventory: trusted.directScopedInventory === true,
       signal: linked, ...(trusted.rtcConfig ? {rtcConfig: trusted.rtcConfig} : {}),
     }, selection => createPublicRunnerSignaling(fetcher, selection)).then(async paired => {
       const connection = paired.connection;
