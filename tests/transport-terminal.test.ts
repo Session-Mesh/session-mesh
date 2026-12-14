@@ -450,6 +450,24 @@ test('interactive blocks keep acknowledged human input behind the full history',
   assert.ok(f.output.join('').endsWith('FIRST;SECOND;'));
 });
 
+test('interactive blocks release held input once after an incomplete-history timeout', async () => {
+  const f = harness(['acknowledged_input_v1'], {terminalMode: 'interactive', terminalHistory: 'blocks'});
+  await f.attach();
+  const terminal = f.last();
+  const id = terminal.spec.inputAck?.version === 1 ? terminal.spec.inputAck.id : '';
+  terminal.open();
+  terminal.frame(JSON.stringify({t: 'bound', name: 'alpha', created: CREATED}));
+  terminal.frame(JSON.stringify({t: 'input_capability', created: CREATED, id, supported: true}));
+  terminal.frame(enc('PART;'));
+  assert.equal(f.pane.sendRaw(enc('held\r'), true), true);
+  assert.deepEqual(f.binary(terminal), []);
+  f.runDelay(HISTORY_END_TIMEOUT_MS);
+  assert.equal(f.pane.conn.history, 'incomplete');
+  assert.deepEqual(f.binary(terminal), [ackFrame(1, 'held\r')]);
+  terminal.historyEnd(); // A late marker must not release the input a second time.
+  assert.deepEqual(f.binary(terminal), [ackFrame(1, 'held\r')]);
+});
+
 test('output-only history in 0, 1 and N blocks, with and without live output, ends at the marker', async () => {
   for (const count of [0, 1, 3]) for (const live of [false, true]) {
     const label = `${count} blocks${live ? ' and live output' : ''}`;
