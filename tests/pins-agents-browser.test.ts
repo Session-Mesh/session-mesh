@@ -227,7 +227,8 @@ describe('pins of every History agent', {skip}, () => {
       await closeAll(page);
       const row = page.locator('.pinned-sessions .item');
       assert.equal(await row.getAttribute('data-id'), `h:${type}:${id}`);
-      assert.equal((await row.locator('.meta').innerText()).trim(), 'Guessed from the folder · check the card · This device only');
+      assert.equal((await row.locator('.meta').innerText()).trim(), 'Guessed from the folder · check the card');
+      assert.equal(await page.locator('.pinned-sessions .pin-scope').getAttribute('aria-pressed'), 'false');
       const card = await page.evaluate(([agent, sid]) => histCardHtml({agent, id: sid, cwd: '/tmp/pin project', title: 't', tin: 0, tcr: 0, tcw: 0}, null),
         [type, id]);
       assert.match(card, /derived from the newest conversation in the folder/, 'the card says the pin was guessed');
@@ -249,7 +250,7 @@ describe('pins of every History agent', {skip}, () => {
     await waitForDevicePin(page, 'claude', UUID);
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{agent: 'claude', id: UUID, label: 's', scope: 'device'}]);
     await closeAll(page);
-    assert.equal((await page.locator('.pinned-sessions .item .meta').innerText()).trim(), 'Open the card · availability to be checked · This device only');
+    assert.equal((await page.locator('.pinned-sessions .item .meta').innerText()).trim(), 'Open the card · availability to be checked');
   });
 
   test('a session without a conversation id, or with one that could not be an id, is refused', async () => {
@@ -590,7 +591,8 @@ describe('pins of every History agent', {skip}, () => {
     await page.locator('#list .item[data-id="gem"]').click({button: 'right'});
     await page.getByRole('menuitem', {name: 'Cet appareil uniquement'}).click();
     await closeAll(page);
-    assert.equal((await page.locator('.pinned-sessions .meta').innerText()).trim(), 'Ouvrir la fiche · disponibilité à vérifier · Cet appareil uniquement');
+    assert.equal((await page.locator('.pinned-sessions .meta').innerText()).trim(), 'Ouvrir la fiche · disponibilité à vérifier');
+    assert.equal(await page.getByRole('button', {name: /Partager .* entre les appareils/}).getAttribute('aria-pressed'), 'false');
   });
 
   test('device-only adds verify a previously known shared snapshot before settling', async () => {
@@ -677,7 +679,8 @@ describe('pins of every History agent', {skip}, () => {
     await page.evaluate(() => syncPins());
     const row = page.locator('.pinned-sessions .pin-row');
     assert.equal(await row.locator('.name').innerText(), local.label);
-    assert.match(await row.locator('.meta').innerText(), /Guessed from the folder.*This device only/);
+    assert.match(await row.locator('.meta').innerText(), /Guessed from the folder/);
+    assert.equal(await row.locator('.pin-scope').getAttribute('aria-pressed'), 'false');
     assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [remote]);
     await row.locator('[data-pin-scope="shared"]').click();
     await row.locator('[data-pin-scope="device"]').waitFor();
@@ -727,7 +730,7 @@ describe('pins of every History agent', {skip}, () => {
       await tab.unroute('**/api/pins');
       for (const current of [page, tab]) {
         await current.waitForFunction(() => pinnedSessions()[0]?.scope === 'shared');
-        assert.match(await current.locator('.pinned-sessions .meta').innerText(), /All devices/);
+        assert.equal(await current.locator('.pinned-sessions .pin-scope').getAttribute('aria-pressed'), 'true');
         assert.equal(await current.evaluate(() => pinnedSessions()[0]?.scope), 'shared');
       }
       assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [pin]);
@@ -826,7 +829,7 @@ describe('pins of every History agent', {skip}, () => {
     await page.reload();
     await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
     await page.evaluate(() => syncPins());
-    assert.match(await page.locator('.pinned-sessions .meta').innerText(), /This device only/);
+    assert.equal(await page.locator('.pinned-sessions .pin-scope').getAttribute('aria-pressed'), 'false');
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}]);
   });
 
@@ -973,11 +976,11 @@ describe('pins of every History agent', {skip}, () => {
       });
       await demote.click();
       await page.waitForFunction(() => document.querySelector('#flash')?.textContent === 'Could not save the pin change');
-      assert.match(await row.locator('.meta').innerText(), /All devices/);
+      assert.equal(await row.locator('.pin-scope').getAttribute('aria-pressed'), 'true');
       await page.reload();
       await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
       await page.evaluate(() => syncPins());
-      assert.match(await row.locator('.meta').innerText(), /All devices/);
+      assert.equal(await row.locator('.pin-scope').getAttribute('aria-pressed'), 'true');
       assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [shared]);
       await page.unroute('**/api/pins');
       if (action === 'retry') {
@@ -1003,9 +1006,14 @@ describe('pins of every History agent', {skip}, () => {
     await page.route('**/api/organize', async route => {
       await fulfillRoute(() => route.fulfill({json: {sessions: {renamed: {label: 'new label'}}}}));
     });
-    await page.locator('#list .loose .item[data-id="renamed"] .name').dblclick();
-    await page.locator('#list input.rename').fill('new label');
-    await page.locator('#list input.rename').press('Enter');
+    const pinnedRow = page.locator('.pinned-sessions .pin-open[data-id="renamed"]');
+    await pinnedRow.locator('.name').dblclick();
+    const editor = pinnedRow.locator('input.rename');
+    await editor.fill('new');
+    await editor.press('Space');
+    await editor.pressSequentially('label');
+    assert.equal(await editor.inputValue(), 'new label', 'Space types into the editor instead of picking up the pin');
+    await editor.press('Enter');
     await page.waitForFunction(() => pinnedSessions().some(p => p.scope === 'shared' && p.label === 'new label'));
     assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('mesh.pinnedSessions')!)), [old]);
     const remote = await page.evaluate(async () => (await fetch('/api/pins')).json());
@@ -1053,7 +1061,7 @@ describe('pins of every History agent', {skip}, () => {
     await first.evaluate(() => pinQueue);
     await second.bringToFront();
     await second.waitForFunction(() => pinnedSessions().some(p => p.id === '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22'), undefined, {timeout: 10000});
-    assert.match((await second.locator('.pinned-sessions .meta').first().innerText()).trim(), /All devices/);
+    assert.equal(await second.locator('.pinned-sessions .pin-scope').first().getAttribute('aria-pressed'), 'true');
     await second.getByRole('button', {name: 'Unpin shared', exact: true}).click();
     await second.evaluate(() => pinQueue);
     await first.bringToFront();
