@@ -6978,9 +6978,14 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }
-      if (response.status === 409) {
+      if (response.status === 409 || response.status === 404) {
         const body = await response.json().catch(() => null);
-        return body?.error === "stale-options" ? "retry" : "stale";
+        // The refusal names its cause in body.error: "stale-options" (ask again with the new revision),
+        // "lease-lost" (claim again), "request-missing" (404: expired or removed), "decision-conflict"
+        // (already decided) or "decision-invalid". Only stale-options is told apart here for now; a 404
+        // without a code is not a refusal of the request, so it stays a "retry".
+        if (body?.error === "stale-options") return "retry";
+        return response.status === 409 || body?.error === "request-missing" ? "stale" : "retry";
       }
       return "retry";
     } catch { return "retry"; }

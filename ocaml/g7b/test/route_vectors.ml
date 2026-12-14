@@ -59,10 +59,12 @@ module Env = struct
     record [ `String "existing_decision"; `String id; `Bool approve; `String claim_nonce ];
     Result.map opt (outcome (stub "existing_decision"))
 
-  let decide id ~approve ~claim_nonce ~approved_options ~options_revision =
+  let decide id ~approve ~claim_nonce ~approved_options ~options_revision :
+      ((json, [ `Missing | `Lease_lost | `Conflict | `Invalid ]) result, string) result G7b_error.r =
     record
       [ `String "decide"; `String id; `Bool approve; `String claim_nonce; str_opt_list approved_options; options_revision ];
-    Result.map (Result.map opt) (value_outcome (stub "decide"))
+    (* a recorded [null] is a decision the store did not record: the lease is not held *)
+    Result.map (Result.map (function `Null -> Error `Lease_lost | v -> Ok v)) (value_outcome (stub "decide"))
 
   let claim id ~tab_nonce ~claim_nonce =
     record [ `String "claim"; `String id; `String tab_nonce; str_opt claim_nonce ];
@@ -72,7 +74,8 @@ module Env = struct
 
   let decide_claimed id c =
     let nonce = match G7b_py.get_or_null c "claim_nonce" with `String s -> s | _ -> "" in
-    decide id ~approve:true ~claim_nonce:nonce ~approved_options:None ~options_revision:`Null
+    Result.map (Result.map Result.to_option)
+      (decide id ~approve:true ~claim_nonce:nonce ~approved_options:None ~options_revision:`Null)
 
   let new_token = Relaunch_vectors.Env.new_fence_id
   let launch_options () = ((match field !case "options_revision" with `String s -> s | _ -> ""), stored_options)

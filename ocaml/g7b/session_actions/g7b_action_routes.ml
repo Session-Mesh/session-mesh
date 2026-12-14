@@ -94,7 +94,7 @@ module type ENV = sig
     claim_nonce:string ->
     approved_options:string list option ->
     options_revision:json ->
-    (json option, string) result G7b_error.r
+    ((json, [ `Missing | `Lease_lost | `Conflict | `Invalid ]) result, string) result G7b_error.r
 
   val claim : string -> tab_nonce:string -> claim_nonce:string option -> (claim option, string) result G7b_error.r
   val claim_json : claim -> json
@@ -262,7 +262,7 @@ module Make (E : ENV) = struct
       let* item = E.existing_decision request_id ~approve ~claim_nonce in
       let* item =
         match item with
-        | Some _ -> Ok (`Item item)
+        | Some item -> Ok (`Item item)
         | None -> (
             let* current = E.status request_id in
             guard @@ fun () ->
@@ -285,13 +285,26 @@ module Make (E : ENV) = struct
                   E.decide request_id ~approve ~claim_nonce ~approved_options:options
                     ~options_revision:(G7b_py.get_or_null body "options_revision")
                 in
-                match decided with Ok item -> Ok (`Item item) | Error m -> Error (Crash ("ValueError " ^ m)))
+                match decided with
+                | Ok (Ok item) -> Ok (`Item item)
+                | Ok (Error reason) -> Ok (`Refused reason)
+                | Error m -> Error (Crash ("ValueError " ^ m)))
       in
       match item with
       | `Stale revision ->
           json_reply ~status:409 ~no_store:true (`Assoc [ ("error", `String "stale-options"); ("revision", `String revision) ])
-      | `Item None -> Error (conflict "Request missing, lease lost or incompatible decision")
-      | `Item (Some item) ->
+      | `Refused reason ->
+          (* [error] is the code a page reacts to; [message] keeps the text this refusal always carried *)
+          let status, code =
+            match reason with
+            | `Missing -> (404, "request-missing")
+            | `Lease_lost -> (409, "lease-lost")
+            | `Conflict -> (409, "decision-conflict")
+            | `Invalid -> (409, "decision-invalid")
+          in
+          json_reply ~status ~no_store:true
+            (`Assoc [ ("error", `String code); ("message", `String "Request missing, lease lost or incompatible decision") ])
+      | `Item item ->
           guard @@ fun () ->
           if not approve then json_reply (`Assoc [ ("request", public item) ])
           else

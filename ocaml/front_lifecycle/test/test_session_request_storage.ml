@@ -82,7 +82,7 @@ let legacy_writer () =
     refused "approved";
     check_state "request remains claimed" "claimed" (Db.status store id);
     check_state "native approval" "approved"
-      (Db.decide store id ~approve:true ~claim_nonce:claim.claim_nonce ~approved_options:None ~options_revision:`Null);
+      (Result.to_option (Db.decide store id ~approve:true ~claim_nonce:claim.claim_nonce ~approved_options:None ~options_revision:`Null));
     let count = ref "" in
     Sql.Rc.check (Sql.exec_not_null_no_headers old ~cb:(fun row -> count := row.(0))
                     "SELECT count(*) FROM session_requests WHERE state = 'approved'");

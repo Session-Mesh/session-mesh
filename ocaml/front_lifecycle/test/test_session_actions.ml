@@ -147,7 +147,14 @@ let claim w label id tab ?nonce () =
       compare_lists w label;
       Option.map (fun (g : SR.grant) -> SR.Lease_secret.to_string g.claim_nonce) grant
 
-let decide w label id ~approve nonce ?options ?revision () =
+let refusal_name = function
+  | `Missing -> "missing"
+  | `Lease_lost -> "lease-lost"
+  | `Conflict -> "decision-conflict"
+  | `Invalid -> "decision-invalid"
+
+(* [refused]: the reason the store must give when it declines the decision, [None] when it records it *)
+let decide w label id ~approve nonce ?options ?revision ?refused () =
   let o, v =
     SR.decide w.oracle ~now:(now w) ~id:(SR.Request_id.key id) ~approve ~claim_nonce:(SR.Lease_secret.key nonce)
       ?approved_options:options ?options_revision:revision ()
@@ -157,7 +164,8 @@ let decide w label id ~approve nonce ?options ?revision () =
     Db.decide w.db id ~approve ~claim_nonce:nonce ~approved_options:options
       ~options_revision:(match revision with Some r -> `String r | None -> `Null)
   in
-  Alcotest.check json (label ^ ": decide") (opt_view v) (opt_row db);
+  Alcotest.(check (option string)) (label ^ ": refusal") refused (match db with Ok _ -> None | Error r -> Some (refusal_name r));
+  Alcotest.check json (label ^ ": decide") (opt_view v) (opt_row (Result.to_option db));
   let o, v = SR.existing_decision w.oracle ~now:(now w) ~id:(SR.Request_id.key id) ~approve ~claim_nonce:(SR.Lease_secret.key nonce) in
   w.oracle <- o;
   Alcotest.check json (label ^ ": existing decision") (opt_view v) (opt_row (Db.existing_decision w.db id ~approve ~claim_nonce:nonce));
@@ -281,14 +289,18 @@ let against_the_machine () =
   ignore (claim w "renew, non-ASCII" restart (tab 'a') ~nonce:"\xc3\xa9" ());
   ignore (claim w "renew" restart (tab 'a') ~nonce:secret ());
   ignore (claim w "secret for a pending request" created (tab 'a') ~nonce:secret ());
-  decide w "decide with another secret" restart ~approve:true "nope" ();
+  decide w "decide on a pending request" created ~approve:true "nope" ~refused:"lease-lost" ();
+  decide w "decide on a request that is not there" "nobody" ~approve:true "nope" ~refused:"missing" ();
+  decide w "decide with another secret" restart ~approve:true "nope" ~refused:"lease-lost" ();
   decide w "approve" restart ~approve:true secret ();
   decide w "approve again" restart ~approve:true secret ();
-  decide w "reject after the approval" restart ~approve:false secret ();
+  decide w "reject after the approval" restart ~approve:false secret ~refused:"decision-conflict" ();
+  decide w "another secret after the approval" restart ~approve:true "nope" ~refused:"decision-conflict" ();
   execute w "restart runs" restart ~result:(`Assoc [ ("id", s "agent1") ]) ();
   execute w "runs once" restart ~result:(`Assoc [ ("id", s "x") ]) ();
   let c = Option.get (claim w "claim create" created (tab 'c') ()) in
-  decide w "approve a create without options" created ~approve:true c ();
+  decide w "approve a create without options" created ~approve:true c ~refused:"decision-invalid" ();
+  decide w "approve a create without a revision" created ~approve:true c ~options:[ "--x" ] ~refused:"decision-invalid" ();
   decide w "approve a create" created ~approve:true c ~options:[ "--x"; "é" ] ~revision:"r1" ();
   execute w "create fails" created ~error:"Action failed"
     ~detail:[ ("code", s "c"); ("error", s "first"); ("id", s "n") ] ();
@@ -306,7 +318,7 @@ let against_the_machine () =
   let lease = Option.get (claim w "claim late" late (tab '1') ()) in
   w.clock := !(w.clock) +. 46.;
   status w "lease expired" late;
-  decide w "decide on an expired lease" late ~approve:true lease ();
+  decide w "decide on an expired lease" late ~approve:true lease ~refused:"lease-lost" ();
   w.clock := !(w.clock) +. 900.;
   status w "approval expired" settings;
   status w "native expired" native;
@@ -361,7 +373,7 @@ let terminal_result_is_retained_when_fence_storage_is_inaccessible () =
     let id = match G7b_py.item row "id" with `String id -> id | _ -> Alcotest.fail "created request ID" in
     let claim = Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None)) in
     let terminal =
-      Option.get
+      Result.get_ok
         (Db.decide store id ~approve:false ~claim_nonce:claim.claim_nonce
            ~approved_options:None ~options_revision:`Null)
     in
@@ -1228,6 +1240,74 @@ let one_options_reading () =
   Alcotest.check json "still claimed" (`String "claimed") (G7b_py.item (Option.get (Db.status store id)) "state");
   Db.close store
 
+
+
+(* ---- the refusals of a decision: the 409 names the conflict ---- *)
+
+let decision_refusals () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let clock = ref 1_700_000_000.25 in
+  let store =
+    match Db.open_store ~clock:(fun () -> !clock) ~retain_terminal:(fun _ -> false) (Db.file conf_dir) with
+    | Ok s -> s
+    | Error _ -> Alcotest.fail "open"
+  in
+  let t =
+    Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env)) ~host:(module Host)
+      ~conf_dir ~store ~pending:(fun h ->
+        let module H = (val h : G7b_host.HOST) in
+        (module Saving_options (H) : Front_session_actions.PENDING))
+  in
+  let source = `Assoc [ ("agent", `String "codex"); ("created", `Float 1.); ("cwd", `String "/w"); ("id", `String "a1") ] in
+  let request () =
+    match
+      Db.create store ~source
+        (`Assoc [ ("action", `String "restart") ])
+        ~enabled_agent:(fun p -> p = "codex") ~resumable:(fun a -> a = "codex") ()
+    with
+    | Ok row -> (match G7b_py.item row "id" with `String i -> i | _ -> "")
+    | Error m -> Alcotest.fail m
+  in
+  let claim id c = (Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab c) ~claim_nonce:None))).claim_nonce in
+  let decide ?(approve = false) id nonce =
+    let target = "/api/session-actions/" ^ id ^ "/decision" in
+    let body = Yojson.Safe.to_string (`Assoc [ ("approve", `Bool approve); ("claim_nonce", `String nonce) ]) in
+    let r = { G7b_action_routes.meth = "POST"; query = []; headers = [ ("Host", "h") ]; body; match_info = [ ("request_id", id) ] } in
+    G7b_body.reply_json (Front_session_actions.decision t (owner_proof target) r)
+  in
+  let field name = function `Assoc l -> List.assoc_opt name l | _ -> None in
+  let check label status code reply =
+    Alcotest.(check (option json)) (label ^ ": status") (Some (`Int status)) (field "status" reply);
+    let body = Option.value (field "body" reply) ~default:`Null in
+    Alcotest.(check (option json)) (label ^ ": code") (Some (`String code)) (field "error" body);
+    Alcotest.(check bool) (label ^ ": a message for people") true
+      (match field "message" body with Some (`String m) -> m <> "" | _ -> false)
+  in
+  let nonce = String.make 24 'x' in
+  check "missing" 404 "request-missing" (decide "no-such-request" nonce);
+  (* never claimed: no lease is held *)
+  check "claimed by nobody" 409 "lease-lost" (decide (request ()) nonce);
+  (* another page holds the claim: this nonce differs *)
+  let held = request () in
+  ignore (claim held 'a');
+  check "claimed elsewhere" 409 "lease-lost" (decide held nonce);
+  (* the lease lapsed *)
+  let lapsed = request () in
+  let lapsed_nonce = claim lapsed 'b' in
+  clock := !clock +. 46.;
+  check "lease expired" 409 "lease-lost" (decide lapsed lapsed_nonce);
+  (* a rejection is recorded, then the same lease approves: it conflicts with the recorded decision *)
+  let decided = request () in
+  let decided_nonce = claim decided 'c' in
+  Alcotest.(check (option json)) "rejected" (Some (`Int 200)) (field "status" (decide decided decided_nonce));
+  check "conflicting decision" 409 "decision-conflict" (decide ~approve:true decided decided_nonce);
+  check "decided by another lease" 409 "decision-conflict" (decide decided nonce);
+  Db.close store
+
 let () =
   Alcotest.run "session_actions"
     [
@@ -1253,6 +1333,7 @@ let () =
         [
           Alcotest.test_case "one reading of the launch options" `Quick one_options_reading;
           Alcotest.test_case "replays one approved launch" `Quick decision_replays_one_approved_launch;
+          Alcotest.test_case "a refusal names its conflict" `Quick decision_refusals;
         ] );
       ("startup", [ Alcotest.test_case "recovers approved work" `Quick startup_recovers_approved_work ]);
     ]

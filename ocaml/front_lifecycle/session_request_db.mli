@@ -124,9 +124,14 @@ val decide :
   claim_nonce:string ->
   approved_options:string list option ->
   options_revision:json ->
-  json option
+  (json, [ `Missing | `Lease_lost | `Conflict | `Invalid ]) result
 (** [options_revision]: the body's value ([`Null] when absent); an approved
-    create needs a string and the options. *)
+    create needs a string and the options. [Error] names why the decision is
+    not recorded: [`Missing], no such request (or a rejection the terminal
+    budget evicted at once); [`Lease_lost], the request is not claimed by this
+    lease (pending, another nonce, or the lease expired); [`Conflict], a lease
+    already decided it, differently or another lease; [`Invalid], the lease is
+    held but an approved create lacks its options or its string revision. *)
 
 val approved : t -> json list
 

@@ -769,8 +769,8 @@ let decide t request_id ~approve ~claim_nonce ~approved_options ~options_revisio
   transaction t (fun db ->
       prune db now;
       match select db request_id with
-      | None -> None
-      | Some row when decided row ~approve ~claim_nonce -> Some (row_json row)
+      | None -> Error `Missing
+      | Some row when decided row ~approve ~claim_nonce -> Ok (row_json row)
       | Some row -> (
           let action = text row c_action in
           let create = action = Some "create" in
@@ -779,10 +779,12 @@ let decide t request_id ~approve ~claim_nonce ~approved_options ~options_revisio
             && text row c_nonce = Some claim_nonce
             && match real row c_expires with Some e -> not (e <= now) | None -> false
           in
-          if not held then None
+          if not held then
+            (* a row some lease already decided is closed to this one; any other row is claimable again *)
+            if text row c_decided <> None then Error `Conflict else Error `Lease_lost
           else
             match (approve && create, approved_options, options_revision) with
-            | true, None, _ | true, _, (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _) -> None
+            | true, None, _ | true, _, (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `List _ | `Assoc _) -> Error `Invalid
             | _ ->
                 let state =
                   if not approve then "rejected"
@@ -805,7 +807,8 @@ let decide t request_id ~approve ~claim_nonce ~approved_options ~options_revisio
                     revision; P request_id;
                   ];
                 if not approve then prune db now;
-                Option.map row_json (select db request_id)))
+                (* a rejection the terminal budget evicts at once leaves no row to answer with *)
+                Option.fold ~none:(Error `Missing) ~some:(fun row -> Ok (row_json row)) (select db request_id)))
 
 let begin_execution t request_id =
   sql_failed @@ fun () ->
