@@ -68,12 +68,12 @@ const callback = new URL(location.href).searchParams;
 const isCallback = ['code', 'state', 'iss', 'error'].some(key => callback.has(key));
 const hosted = document.querySelector('meta[name="mesh-account-host-module"]');
 
-// Clear callback response values and consume pending state before checking config,
-// so an invalid opt-in cannot leave OAuth data in the address bar.
+// Invoke callback completion immediately: it clears response values and consumes
+// pending state before validating config or reaching its first network await.
+let callbackCompletion: Promise<PublicAccessToken> | null = null;
 if (isCallback && config?.enabled === true && !hosted) {
-  show('account.authCompleting');
-  void Promise.resolve().then(() => completePublicAccountSignIn(config!, authBrowser()))
-    .then(signedIn, () => validConfig ? signedOut('account.authFailed') : show('account.authFailed'));
+  try { callbackCompletion = completePublicAccountSignIn(config, authBrowser()); }
+  catch { /* Report after config and the page controls have been checked below. */ }
 }
 
 // The account-hosted document owns its own login lifecycle; public bearer auth
@@ -82,17 +82,24 @@ let validConfig = false;
 if (config?.enabled === true && !hosted) {
   try { validatePublicAuthConfig(config); validConfig = true; } catch { /* Invalid config remains unavailable. */ }
 }
-if (validConfig && !isCallback && section && signIn && signOut && status) {
+if (validConfig && section && signIn && signOut && status) {
   document.body.classList.add('public-account-auth-enabled');
   section.hidden = false;
-  signIn.hidden = false;
+  signIn.hidden = isCallback;
   status.hidden = false;
   document.querySelectorAll<HTMLElement>('.account-remote-placeholder').forEach(element => { element.hidden = true; });
-  show('account.authSignedOut');
+  show(isCallback ? 'account.authCompleting' : 'account.authSignedOut');
   signIn.addEventListener('click', () => {
     show('account.authStarting');
     void Promise.resolve().then(() => beginPublicAccountSignIn(config!, authBrowser()))
       .catch(() => show('account.authFailed'));
   });
   signOut.addEventListener('click', () => signedOut());
+}
+
+if (isCallback && config?.enabled === true && !hosted) {
+  if (callbackCompletion) {
+    void callbackCompletion.then(signedIn, () => validConfig ? signedOut('account.authFailed') : show('account.authFailed'));
+  } else if (validConfig) signedOut('account.authFailed');
+  else show('account.authFailed');
 }
