@@ -3,6 +3,7 @@
 
 import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
 import type {LocalRunnerPairing} from './browser-local-pairing.ts';
+import {validPairingLabel} from './local-pairing-v1.ts';
 import {connectPairedRunner} from './browser-runner-follow.ts';
 import type {BrowserPairedFollowOptions, BrowserRunnerConnection, RunnerSelection, ScopedSignaling} from
   './browser-runner-follow.ts';
@@ -36,7 +37,7 @@ const localSelections = new WeakSet<SelectionPending>();
 /** Local QR and explicitly chosen account/runner tuple, before any server selection or proof. */
 export function verifyBrowserInvitation(account: string, registrationId: string,
   runnerId: string, localQr: string): InvitationVerified {
-  if (!printable(account) || !printable(registrationId) || !printable(runnerId))
+  if (!validPairingLabel(account) || !printable(registrationId) || !printable(runnerId))
     throw new TypeError('browser_invitation_invalid');
   const invitation = Object.freeze({state: 'invitation_verified' as const, account, registrationId, runnerId,
     localPairing: Object.freeze(parseLocalRunnerPairing(localQr))});
@@ -48,9 +49,11 @@ export function verifyBrowserInvitation(account: string, registrationId: string,
 export async function selectBrowserInvitation(invitation: InvitationVerified, request: AccountRequest,
   signal: AbortSignal): Promise<SelectionPending> {
   if (!localInvitations.has(invitation) || invitation?.state !== 'invitation_verified' ||
-      !printable(invitation.account) ||
+      !validPairingLabel(invitation.account) ||
       !printable(invitation.registrationId) || !printable(invitation.runnerId) || signal.aborted)
     throw new TypeError('browser_invitation_invalid');
+  // Claim before the mutation: a lost response may have committed the selection.
+  localInvitations.delete(invitation);
   const response = await request('/coordination/v1/select', {method: 'POST', signal,
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({registration_id: invitation.registrationId, runner_id: invitation.runnerId})});
@@ -94,6 +97,8 @@ export async function connectBrowserSelection(pending: SelectionPending,
       pending.invitation?.state !== 'invitation_verified' ||
       pending.selection.registrationId !== pending.invitation.registrationId ||
       pending.selection.runnerId !== pending.invitation.runnerId) throw new TypeError('browser_selection_invalid');
+  // An ID is one connection attempt, including a failed/uncertain one.
+  localSelections.delete(pending);
   const connection = await connectPairedRunner({...options, protocol: 'inventory-v2',
     selection: pending.selection, signaling: signaling(pending.selection),
     pairing: {account: pending.invitation.account,
