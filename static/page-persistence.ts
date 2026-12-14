@@ -57,6 +57,26 @@ export function authTransactionStorage(win: Window | null | undefined):
   return win?.sessionStorage;
 }
 
+// A local runner QR is one-use even if the hosted page reloads. This stores only
+// its SHA-256 digest in the current origin's tab storage, never the QR or session
+// data. It deliberately bypasses memoryOnly, which is for remote Mesh UI state.
+const claimedRunnerInvitations = new WeakMap<Window, Set<string>>();
+const claimedWithoutWindow = new Set<string>();
+export function claimOneUseRunnerInvitation(win: Window | null | undefined, digest: string): boolean {
+  if (!/^[0-9a-f]{64}$/.test(digest)) throw new TypeError('runner_invitation_digest_invalid');
+  const key = `mesh-public-pairing-claimed-v1:${digest}`;
+  const claimed = win ? (claimedRunnerInvitations.get(win) ?? new Set<string>()) : claimedWithoutWindow;
+  if (claimed.has(key)) return false;
+  if (win) {
+    const store = win.sessionStorage;
+    if (store.getItem(key) !== null) return false;
+    store.setItem(key, '1');
+  }
+  claimed.add(key);
+  if (win) claimedRunnerInvitations.set(win, claimed);
+  return true;
+}
+
 /** Whether a link to `href` must stay text: it names this page's own origin and the adapter's documents do not come from it. */
 export function pageOriginRefused(doc: Document, href: string): boolean {
   const mode = doc.documentElement.dataset.meshDocuments;

@@ -81,14 +81,28 @@ test('timed out QR input releases a reservation only when no selection was claim
       button()!.click();
       await new Promise(resolve => setTimeout(resolve, 45));
       const retryable = !button()!.disabled;
+      const retryableStatus = host.querySelector('[role="status"]')?.textContent;
       select.wasClaimed = () => true;
       button()!.click();
       await new Promise(resolve => setTimeout(resolve, 45));
       const uncertain = button()!.disabled;
+      const uncertainStatus = host.querySelector('[role="status"]')?.textContent;
       panel.signedOut();
-      return {retryable, uncertain};
+      const preflight = Object.assign(async () => 'unavailable' as const,
+        {wasClaimed: () => false});
+      panel.signedIn(preflight);
+      for (let n = 0; n < 50 && !button(); n++) await new Promise(resolve => setTimeout(resolve, 5));
+      button()!.click();
+      for (let n = 0; n < 50 && host.querySelector('[role="status"]')?.textContent !==
+        'account.runnerSelectionRetryable'; n++) await new Promise(resolve => setTimeout(resolve, 5));
+      const preflightRetryable = !button()!.disabled;
+      const preflightStatus = host.querySelector('[role="status"]')?.textContent;
+      panel.signedOut();
+      return {retryable, retryableStatus, uncertain, uncertainStatus, preflightRetryable, preflightStatus};
     });
-    assert.deepEqual(states, {retryable: true, uncertain: true});
+    assert.deepEqual(states, {retryable: true, retryableStatus: 'account.runnerSelectionRetryable',
+      uncertain: true, uncertainStatus: 'account.runnerSelectionUncertain',
+      preflightRetryable: true, preflightStatus: 'account.runnerSelectionRetryable'});
   } finally { await browser.close(); }
 });
 

@@ -297,6 +297,7 @@
   "account.runnerRequestSent": "Connexion demandée. En attente du runner.",
   "account.runnerSelectionPending": "Sélection envoyée. En attente de l’approbation locale du runner.",
   "account.runnerSelectionUncertain": "Résultat de la sélection inconnu. Déconnectez-vous avant de réessayer volontairement.",
+  "account.runnerSelectionRetryable": "La sélection n’a pas commencé. Vous pouvez réessayer avec ce runner.",
   "account.runnerConnected": "Connecté à ce runner. Choisissez un autre runner pour changer.",
   "account.runnerFollowFailed": "La connexion n’a pas pu aboutir. Vous pouvez réessayer.",
   "account.runnerCancelFollow": "Arrêter d’attendre cette connexion",
