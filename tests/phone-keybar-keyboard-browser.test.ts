@@ -61,6 +61,7 @@ describe('phone key bar: a tap never changes the soft keyboard state', {skip}, (
     for (const [key, bytes] of Object.entries(keys)) {
       await forget(page);
       await tap(page, key);
+      await page.waitForFunction(() => window.__input.length >= 1);
       assert.deepEqual(await frames(page), [bytes], `${key} reached the terminal`);
       assert.equal(await editableFocused(page), false, `${key} left the keyboard closed`);
       assert.equal(await viewportHeight(page), height);
@@ -73,6 +74,7 @@ describe('phone key bar: a tap never changes the soft keyboard state', {skip}, (
     for (const [key, bytes] of Object.entries(ARROWS)) {
       await forget(page);
       await tap(page, key);
+      await page.waitForFunction(() => window.__input.length >= 1);
       assert.deepEqual(await frames(page), [bytes], `${key} reached the terminal`);
       assert.equal(await keyboardOpen(page), true, `${key} kept the line focused`);
     }
