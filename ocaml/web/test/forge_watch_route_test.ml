@@ -852,7 +852,9 @@ let approval_contract () =
     (pending_id (h.agent (register_fields h.request)));
   expect 404 "not_found" "a pending request is not resumed" (h.owner (resume_path grant) "{}");
   status 200 "the owner refuses it" (h.owner (decision_path grant) no);
-  expect 403 "refused" "the refusal is reported once" (h.agent (register_fields h.request))
+  expect 403 "refused" "the refusal is reported once" (h.agent (register_fields h.request));
+  Alcotest.(check string) "the watch stays stopped: the next request is pending" grant
+    (pending_id (h.agent (register_fields h.request)))
 
 (* AC-2: a failed baseline at approval keeps the grant; the agent's next
    register stores the watch. *)
