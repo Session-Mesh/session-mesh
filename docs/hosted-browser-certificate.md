@@ -23,9 +23,10 @@ the existing local certificate and pin without generating a certificate.
 Neither method approves a browser, creates a pairing, or starts a connection;
 the Account page remains unable to follow a runner.
 
-Because the default namespace is shared by the origin, different signed-in
-accounts reuse one certificate and become linkable; account-isolated identities
-need a stable account-specific database namespace before pairing integration.
+The older `createHostedBrowserCertificateStore` has a default namespace shared
+by the origin, so different signed-in accounts reuse one certificate and become
+linkable. The opt-in `createHostedRunnerCertificateStore` above scopes its
+database to the account and runner instead.
 
 ## Contract still needed for pairing
 
