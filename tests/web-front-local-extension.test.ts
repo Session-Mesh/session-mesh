@@ -15,6 +15,7 @@ import test from 'node:test';
 import {removeScratch, type Scratch, scratchHome} from './mesh-server-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 import {fakePtyHost, type Front, startFront} from './web-front-lib.ts';
+import {createScopedSessionClient} from '../backend/readonly-runner/scoped-session-client.ts';
 
 const ALPHA = {name: 'alpha', created: 1764950400.25};
 const BETA = {name: 'beta', created: 1764950460.5};
@@ -36,8 +37,9 @@ async function prepare(): Promise<Where> {
 
 function host(where: Where): Promise<net.Server> {
   return fakePtyHost(path.join(where.runtime, 'session-mesh', 'ptyhost.sock'), () => [
-    {...ALPHA, pid: 10, cwd: '/x', meta: {known_agent: 'claude'}, attached: 0},
-    {...BETA, pid: 11, cwd: '/y', meta: {}, attached: 0},
+    {...ALPHA, pid: 10, cwd: '/x', activity: ALPHA.created,
+      meta: {known_agent: 'claude'}, attached: 0},
+    {...BETA, pid: 11, cwd: '/y', activity: BETA.created, meta: {}, attached: 0},
   ]);
 }
 
@@ -218,6 +220,49 @@ test('pair through the page, list granted incarnations, survive a restart, forge
     late.send(hello(credential));
     assert.equal((await late.next()).error.code, 'unauthenticated');
     late.close();
+  } finally {
+    await front.stop();
+    pty.close();
+    removeScratch(where.scratch);
+  }
+});
+
+test('dedicated runner reads only a fresh authoritative incarnation row', {timeout: 120_000}, async () => {
+  const where = await prepare();
+  const env = {...where.env, MESH_LOCAL_EXTENSION: '1'};
+  const pty = await host(where);
+  let front = await startFront(env, where.port);
+  try {
+    await extensionSocket(where, front);
+    const pair = await Client.connect(where.socket);
+    pair.send(hello());
+    assert.equal((await pair.next()).paired, false);
+    pair.send({v: 1, req: 2, op: 'pair.request', label: 'managed runner'});
+    const pending = await pair.next();
+    assert.equal(pending.event, 'pair.pending');
+    assert.equal((await page(where, 'POST', '/api/local-clients/pairing',
+      {code: pending.code, approve: true})).status, 200);
+    const credential = (await pair.next()).credential as {client_id: string; secret: string};
+    pair.close();
+    assert.equal((await page(where, 'POST', '/api/local-clients/grant',
+      {client_id: credential.client_id, session: ALPHA, rights: ['list']})).status, 200);
+    await front.stop();
+    front = await startFront({...env, MESH_RUNNER_LOCAL_CLIENT_ID: credential.client_id}, where.port);
+    await extensionSocket(where, front);
+    const reader = createScopedSessionClient(where.socket,
+      {clientId: credential.client_id, secret: credential.secret});
+    const result = await reader.project(ALPHA);
+    assert.equal(result.kind, 'row');
+    if (result.kind === 'row') {
+      assert.equal(result.row.name, ALPHA.name);
+      assert.equal(result.row.created, ALPHA.created);
+      assert.equal(result.row.kind, 'mesh');
+      assert.equal(Object.hasOwn(result.row, 'pty_capabilities'), false);
+    }
+    assert.deepEqual(await reader.project(BETA), {kind: 'out_of_scope'});
+    assert.equal((await page(where, 'POST', '/api/local-clients/grant',
+      {client_id: credential.client_id, session: ALPHA, rights: []})).status, 200);
+    assert.deepEqual(await reader.project(ALPHA), {kind: 'out_of_scope'});
   } finally {
     await front.stop();
     pty.close();

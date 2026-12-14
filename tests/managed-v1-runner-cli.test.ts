@@ -11,9 +11,11 @@ const config = {version: 1, url: 'https://example.invalid/', bearer: 'test',
   certificatePath: '/nonexistent/cert.pem', privateKeyPath: '/nonexistent/key.pem',
   allowedPrivateCidrs: [], allowedSessions: [],
   interactiveV1: true,
+  scopedLocalV1: {socketPath: '/nonexistent/extension.sock', clientId: 'lx-test',
+    secret: 'A'.repeat(43)},
   pairingV1: {account: 'account', statePath: '/nonexistent/pairing-state.json'}};
 
-async function runCli(mode: '--managed' | '--managed-v1'): Promise<{code: number | null; stderr: string}> {
+async function runCli(mode: '--managed' | '--managed-v1', value: unknown = config): Promise<{code: number | null; stderr: string}> {
   const child = spawn(process.execPath, ['static/vendor/readonly-runner.cjs', mode], {
     cwd: new URL('../', import.meta.url), stdio: ['pipe', 'ignore', 'pipe'], detached: true,
     env: {...process.env, MESH_RUNNER_DIAGNOSTIC: '1'},
@@ -21,7 +23,7 @@ async function runCli(mode: '--managed' | '--managed-v1'): Promise<{code: number
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', chunk => { stderr += String(chunk); });
-  child.stdin.end(JSON.stringify(config) + '\n');
+  child.stdin.end(JSON.stringify(value) + '\n');
   const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
   try { return await new Promise((resolve, reject) => {
     child.once('error', reject);
@@ -39,6 +41,13 @@ test('managed v1 requires a foreground controlling TTY before network or PTY', a
 
 test('legacy managed mode rejects v1 pairing configuration', async () => {
   const result = await runCli('--managed');
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /phase=config code=managed_config_invalid/);
+});
+
+test('scoped local projection requires a valid dedicated credential before TTY', async () => {
+  const invalid = {...config, scopedLocalV1: {...config.scopedLocalV1, secret: 'short'}};
+  const result = await runCli('--managed-v1', invalid);
   assert.equal(result.code, 1);
   assert.match(result.stderr, /phase=config code=managed_config_invalid/);
 });

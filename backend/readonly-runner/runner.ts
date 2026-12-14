@@ -24,6 +24,8 @@ import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
 import {resolveAllowedCandidate} from './mdns-candidate.ts';
 import {startManagedV1Interactive} from './managed-v1-interactive.ts';
+import {createScopedSessionClient} from './scoped-session-client.ts';
+import {createManagedV1ScopedControl} from './managed-v1-scoped-control.ts';
 import type {PairingReadyHandoff} from './managed-v1-proof.ts';
 import en from '../../static/i18n/en.json' with {type: 'json'};
 import fr from '../../static/i18n/fr.json' with {type: 'json'};
@@ -65,6 +67,7 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   allowedSessions: readonly {name: string; created: number}[];
   pairingV1?: Readonly<{account: string; statePath: string}>;
   interactiveV1?: boolean;
+  scopedLocalV1?: Readonly<{socketPath: string; clientId: string; secret: string}>;
 };
 
 type ManagedV1Context = Readonly<{
@@ -302,9 +305,15 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
       !config.allowedSessions.some(allowed => allowed.name === selected.name && allowed.created === selected.created))
     fail('session_incarnation_unavailable');
   managedPhase = 'observe';
-  const control = interactive && ready ? startManagedV1Interactive({channel,
-    selected, socketPath: config.socketPath, browserFingerprint: interactive.browserFingerprint,
-    signal: interactive.signal, confirm: interactive.confirm}) : null;
+  const scoped = interactive && ready && config.scopedLocalV1 ?
+    createManagedV1ScopedControl(channel, selected,
+      createScopedSessionClient(config.scopedLocalV1.socketPath, config.scopedLocalV1),
+      interactive.signal) : null;
+  const control = interactive && ready && (config.interactiveV1 || scoped) ?
+    startManagedV1Interactive({channel, selected, socketPath: config.socketPath,
+      browserFingerprint: interactive.browserFingerprint, signal: interactive.signal,
+      confirm: interactive.confirm, allowInteractive: config.interactiveV1 === true,
+      ...(scoped ? {scoped} : {})}) : null;
   try { await observe({...config, name: selected.name, created: selected.created},
     channel, '{"v":2,"t":"history_end"}', true); }
   finally { control?.close(); }
@@ -359,6 +368,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     'allowedPrivateCidrs', 'allowedSessions']);
   if (v1) allowed.add('pairingV1');
   if (v1) allowed.add('interactiveV1');
+  if (v1) allowed.add('scopedLocalV1');
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   if (typeof row.url !== 'string' || typeof row.bearer !== 'string' || row.bearer.length < 1 ||
@@ -368,6 +378,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
       typeof row.privateKeyPath !== 'string' || !isAbsolute(row.privateKeyPath) ||
       row.iceServers !== undefined && !Array.isArray(row.iceServers)) fail('managed_config_invalid');
   let pairingV1: ManagedConfig['pairingV1'];
+  let scopedLocalV1: ManagedConfig['scopedLocalV1'];
   if (v1) {
     if (row.interactiveV1 !== undefined && typeof row.interactiveV1 !== 'boolean')
       fail('managed_config_invalid');
@@ -379,6 +390,19 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
         Buffer.byteLength(raw.statePath, 'utf8') > 1024 || row.remoteFingerprint !== undefined)
       fail('managed_config_invalid');
     pairingV1 = {account: raw.account, statePath: raw.statePath};
+    if (row.scopedLocalV1 !== undefined) {
+      const local = asObject(row.scopedLocalV1);
+      if (Object.keys(local).length !== 3 || !Object.hasOwn(local, 'socketPath') ||
+          !Object.hasOwn(local, 'clientId') || !Object.hasOwn(local, 'secret') ||
+          typeof local.socketPath !== 'string' || !isAbsolute(local.socketPath) ||
+          typeof local.clientId !== 'string' || typeof local.secret !== 'string')
+        fail('managed_config_invalid');
+      try { createScopedSessionClient(local.socketPath, {clientId: local.clientId,
+        secret: local.secret}); }
+      catch { fail('managed_config_invalid'); }
+      scopedLocalV1 = {socketPath: local.socketPath, clientId: local.clientId,
+        secret: local.secret};
+    }
   }
   let url: URL;
   try { url = new URL(row.url); } catch { return fail('managed_config_invalid'); }
@@ -402,6 +426,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     privateKeyPath: row.privateKeyPath, allowedPrivateCidrs, allowedSessions,
     ...(pairingV1 ? {pairingV1} : {}),
     ...(v1 && row.interactiveV1 === true ? {interactiveV1: true} : {}),
+    ...(scopedLocalV1 ? {scopedLocalV1} : {}),
     ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
   };
 }
@@ -577,7 +602,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
     }
     managedPhase = 'inventory';
     await observeManaged(config, channel, ready,
-      v1 && config.interactiveV1 && interactiveFingerprint ? {signal: v1.signal,
+      v1 && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint ? {signal: v1.signal,
         browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined);
     managedPhase = 'close';
     await closeDataChannelGracefully(channel);
