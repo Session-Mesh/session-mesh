@@ -202,10 +202,10 @@ describe('callback and token exchange', () => {
     assert.equal(extra.calls.length, 0);
   });
 
-  test('rejects duplicate ordinary keys in the registered callback URI', async () => {
+  test('rejects registered callback URI query keys, including duplicates', async () => {
     const duplicateConfig = {...config, redirectUri: 'https://public.example/auth/callback?next=%2Fwelcome&next=%2Fother'};
     const f = fixture();
-    await assert.rejects(beginPublicAccountSignIn(duplicateConfig, f.browser), /ambiguous_redirect_uri/);
+    await assert.rejects(beginPublicAccountSignIn(duplicateConfig, f.browser), /invalid_redirect_uri/);
     assert.equal(f.assigned, '');
     assert.equal(f.values.size, 0);
   });
