@@ -25,7 +25,7 @@ const catalogFiles = () => fs.readdirSync(I18N).filter(name => /^[a-z]{2,3}(-[a-
 const loadCatalog = (code: string) => readJson(path.join(I18N, `${code}.json`)) as Catalog;
 
 // Files the scan does not apply to, with the reason.
-const GENERATED = new Set(['pane-actions.js', 'folder-state.js', 'history-state.js', 'session-activity.js',
+const GENERATED = new Set(['account-host-connector.js', 'pane-actions.js', 'folder-state.js', 'history-state.js', 'session-activity.js',
   'demo-catalog.js', 'demo-view.js', 'diff-view.js', 'workspace-spec.js', 'shortcuts.js', 'terminal-links.js', 'projects.js', 'work-view.js', 'themes.js', 'update-notice.js', 'claude-config-notice.js', 'sessions-progress.js', 'flow-view.js']);   // built from the .ts next to them
 // Sandboxed documents rendered by the server (/view, demo scenes): no network
 // (connect-src 'none'), no storage, so no catalog can reach them until the
@@ -428,13 +428,16 @@ if (only) {
     const result = scanFiles(interfaceFiles());
     const english = loadCatalog('en');
     const serverKeys = (readJson(path.join(I18N, 'server-messages.json')) as Array<{key: string}>).map(row => row.key);
+    // The local runner displays catalog text on its TTY, outside static/.
+    const runnerSource = fs.readFileSync(path.join(ROOT, 'backend', 'readonly-runner', 'runner.ts'), 'utf8');
+    const runnerKeys = [...runnerSource.matchAll(/\bstrings\[['"]([^'"]+)['"]\]/g)].map(match => match[1]);
 
     test('no displayed literal outside the catalogs', () => {
       assert.equal(result.findings.length, 0, `${result.findings.length} literal(s) outside the catalogs:\n${show(result.findings)}`);
     });
 
     test('every key named by the interface exists in English', () => {
-      const unknown = [...result.keys].filter(key => !(key in english));
+      const unknown = [...result.keys, ...runnerKeys].filter(key => !(key in english));
       assert.deepEqual(unknown, [], `unknown keys:\n${unknown.join('\n')}`);
       for (const prefix of result.prefixes) {
         assert.ok(Object.keys(english).some(key => key.startsWith(prefix)), `no key starts with ${prefix}`);
@@ -443,7 +446,8 @@ if (only) {
 
     test('every catalog key is used', () => {
       // named by a translator call, by the server table, or held in a table of keys
-      const used = (key: string) => result.keys.has(key) || serverKeys.includes(key) || result.literals?.has(key)
+      const used = (key: string) => result.keys.has(key) || serverKeys.includes(key) || runnerKeys.includes(key)
+        || result.literals?.has(key)
         || [...result.prefixes].some(prefix => prefix && key.startsWith(prefix));
       const unused = Object.keys(english).filter(key => !used(key));
       assert.deepEqual(unused, [], `unused keys:\n${unused.join('\n')}`);
