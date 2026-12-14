@@ -83,10 +83,6 @@ describe('transport contract v1', () => {
         /^transport-invalid:capabilities\.terminalHistory$/],
       [adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'output-only', terminalHistory: true}}),
         /^transport-invalid:capabilities\.terminalHistory$/],
-      // History blocks are for output-only terminals: an interactive one releases held input at its first frame.
-      [adapter({capabilities: {documents: 'unsupported', push: false, terminalHistory: 'blocks'}}), /^transport-invalid:capabilities\.terminalHistory$/],
-      [adapter({capabilities: {documents: 'unsupported', push: false, terminalMode: 'interactive', terminalHistory: 'blocks'}}),
-        /^transport-invalid:capabilities\.terminalHistory$/],
     ];
     for (const method of ['open', 'request', 'openTerminal', 'onUnavailable', 'dispose'])
       refused.push([adapter({[method]: undefined}), new RegExp(`^transport-invalid:${method}$`)]);
@@ -100,9 +96,12 @@ describe('transport contract v1', () => {
     assert.deepEqual({...checked.capabilities}, {documents: 'unsupported', push: false, terminalMode: 'output-only'});
   });
 
-  test('a history delivery is retained in the checked capabilities, blocks with output-only only', () => {
+  test('a history delivery is retained in the checked capabilities for both terminal modes', () => {
     const blocks = {documents: 'unsupported', push: false, terminalMode: 'output-only', terminalHistory: 'blocks'};
     assert.deepEqual({...checkTransport(adapter({capabilities: blocks})).capabilities}, blocks);
+    for (const capabilities of [{documents: 'unsupported', push: false, terminalHistory: 'blocks'},
+      {documents: 'unsupported', push: false, terminalMode: 'interactive', terminalHistory: 'blocks'}])
+      assert.deepEqual({...checkTransport(adapter({capabilities})).capabilities}, capabilities);
     for (const capabilities of [{documents: 'unsupported', push: false, terminalHistory: 'first-frame'},
       {documents: 'unsupported', push: false, terminalMode: 'output-only', terminalHistory: 'first-frame'}])
       assert.deepEqual({...checkTransport(adapter({capabilities})).capabilities}, capabilities);
