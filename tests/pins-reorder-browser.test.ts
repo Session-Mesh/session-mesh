@@ -666,6 +666,11 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await page.waitForFunction(id => pinnedSessions().find(pin => pin.id === id)?.scope === 'shared', pins[2]!.id);
     assert.equal(await scope.getAttribute('aria-pressed'), 'true');
     assert.notEqual(await shareBackground(), deviceBackground, 'the share icon is highlighted');
+    await page.emulateMedia({forcedColors: 'active'});
+    const shareOutline = (button: Locator) => button.locator('.pin-share-icon').evaluate(el => getComputedStyle(el).outlineStyle);
+    assert.equal(await shareOutline(scope), 'solid', 'shared scope keeps a visible outline in forced colors');
+    assert.equal(await shareOutline(row(page, 'pin Alpha').locator('.pin-scope')), 'none');
+    await page.emulateMedia({forcedColors: 'none'});
     await waitOrder(page, order);
     assert.deepEqual((await page.evaluate(() => pinnedSessions())).map(pin => [pin.id, pin.scope]),
       [[pins[2]!.id, 'shared'], [pins[0]!.id, 'device'], [pins[1]!.id, 'device']],
