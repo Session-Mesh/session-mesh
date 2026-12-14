@@ -143,3 +143,8 @@ val round_publish :
 (** The listing of a round: its rows marked [ready: true] (and
     [wake_unconfirmed] for a session named in [unconfirmed]) published with
     the sessions already known. *)
+
+(** Project one locally approved incarnation from a fresh listing. The caller
+    must check the runner binding and current grant on every read. Set [interactive] only after explicit input consent. *)
+val scoped_row : t -> interactive:bool -> mono:float -> name:string -> created:float ->
+  (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result

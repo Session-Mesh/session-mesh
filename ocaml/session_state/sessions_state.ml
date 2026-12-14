@@ -242,3 +242,32 @@ let round_publish t ~now ~rows ~top ~unconfirmed =
       rows
   in
   publish t ~now (live t (rows @ List.map snd t.rows)) top
+
+let scoped_row t ~interactive ~mono ~name ~created =
+  if t.top = None || t.host <> Host_ok || silent t ~mono then Error `Unavailable
+  else
+    match List.filter (fun (key, _) -> key = name) t.rows with
+    | [ (_, (`Assoc fields as row)) ] ->
+        let open Y.Util in
+        let actual = match member "created" row with
+          | `Float f -> f | `Int n -> float_of_int n | _ -> nan in
+        if name = "" || member "kind" row <> `String "mesh"
+           || List.length fields <> List.length (List.sort_uniq String.compare (List.map fst fields))
+           || not (Float.is_finite created) || created <= 0. || actual <> created
+           || member "name" row <> `String name || member "id" row <> `String name
+        then Error `Out_of_scope
+        else
+          let allowed = [ "kind"; "id"; "name"; "created"; "ready"; "label"; "known_agent" ] in
+          let caps =
+            match member "pty_capabilities" row with
+            | `List xs when interactive ->
+                let supported = List.filter (fun x -> List.mem x xs)
+                    [ `String "acknowledged_input_v2"; `String "acknowledged_input_v1" ] in
+                [ "pty_capabilities", `List supported ]
+            | _ -> []
+          in
+          let safe = `Assoc (caps @ List.filter (function
+            | key, (`String _ | `Int _ | `Float _ | `Bool _ | `Null) -> List.mem key allowed
+            | _ -> false) fields) in
+          if String.length (Y.to_string safe) > 8192 then Error `Too_large else Ok safe
+    | _ -> Error `Out_of_scope
