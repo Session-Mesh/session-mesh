@@ -94,19 +94,42 @@ let poll hooks store (sub : Store.subscription) =
     | Error (Denied | Storage (Store.Revoked | Store.Storage)) as failure ->
         failure
   in
-  let* pending = call (fun () -> Store.pending store watch) in
-  let* () =
-    each
-      (fun d ->
-        let* () = authorize () in
-        let* claimed = call (fun () -> Store.claim store watch d) in
-        if not claimed then Ok ()
-        else
-          match authorize () with
-          | Error e ->
-              let* () = resolve d Not_delivered in
-              Error e
-          | Ok () -> resolve d (hooks.deliver sub d))
-      pending
+  (* One bounded batch of pending events; how many were accepted. *)
+  let deliver_batch () =
+    let* pending = call (fun () -> Store.pending store watch) in
+    let accepted = ref 0 in
+    let* () =
+      each
+        (fun d ->
+          let* () = authorize () in
+          let* claimed = call (fun () -> Store.claim store watch d) in
+          if not claimed then Ok ()
+          else
+            match authorize () with
+            | Error e ->
+                let* () = resolve d Not_delivered in
+                Error e
+            | Ok () ->
+                let outcome = hooks.deliver sub d in
+                if outcome = Accepted then incr accepted;
+                resolve d outcome)
+        pending
+    in
+    Ok (pending, !accepted)
   in
-  observed
+  let* delivered = deliver_batch () in
+  match observed with
+  | Error (Storage Store.Limit) ->
+      (* The history is full: deliver what is still pending, batch after
+         batch while deliveries are accepted, then stop the watch, which
+         notifies the agent once. *)
+      let rec drain = function
+        | [], _ | _, 0 -> Ok ()
+        | _ ->
+            let* next = deliver_batch () in
+            drain next
+      in
+      let* () = drain delivered in
+      let* () = call (fun () -> Store.stop_at_limit store watch) in
+      observed
+  | _ -> observed

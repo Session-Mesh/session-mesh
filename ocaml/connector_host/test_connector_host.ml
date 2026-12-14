@@ -105,7 +105,7 @@ let process_exchange () =
 
 let session_info () =
   let module Info = Session_info in
-  let row ?tooltip label url = Info.{ label; url; tooltip; revoke = None; resume = None; automatic = false; not_watching_yet = false } in
+  let row ?tooltip label url = Info.{ label; url; tooltip; revoke = None; resume = None; automatic = false; not_watching_yet = false; limit_reached = false } in
   let first = row "Guide" "https://docs.example.test/guide" in
   let second = row ~tooltip:"<plain>" "Reference" "https://docs.example.test/reference" in
   let invalid =
@@ -169,6 +169,20 @@ let session_info () =
        [ { (row "approved" "https://docs.example.test/5") with revoke = Some grant;
            not_watching_yet = true };
          { (row "other" "https://docs.example.test/6") with not_watching_yet = true } ])
+  ;
+  let limit rows =
+    Info.rows (Info.prepare (Info.register Info.empty (fun () () -> rows)) ()) ()
+    |> List.map (fun (item : Info.row) -> (item.label, item.limit_reached))
+  in
+  Alcotest.(check (list (pair string bool)))
+    "limit reached only on a row without a stop or resume control"
+    [ ("active", false); ("full", true); ("resumable", false) ]
+    (limit
+       [ { (row "full" "https://docs.example.test/7") with limit_reached = true };
+         { (row "active" "https://docs.example.test/8") with revoke = Some grant;
+           limit_reached = true };
+         { (row "resumable" "https://docs.example.test/9") with resume = Some grant;
+           limit_reached = true } ])
 
 let () =
   if Array.length (Unix.environment ()) = 0 then (

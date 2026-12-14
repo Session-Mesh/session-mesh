@@ -9,6 +9,7 @@ type row = {
   resume : string option;
   automatic : bool;
   not_watching_yet : bool;
+  limit_reached : bool;
 }
 type 'session prepared = ('session -> row list) list
 type 'session provider = 'session -> ('session -> row list)
@@ -65,7 +66,9 @@ let validate row =
     (* a row is either active (stop) or stopped (resume), never both *)
     let resume = if revoke = None then grant_id row.resume else None in
     let not_watching_yet = row.not_watching_yet && revoke <> None in
-    Some { row with tooltip; revoke; resume; not_watching_yet }
+    (* stopped at the event limit: a stopped row that offers no control *)
+    let limit_reached = row.limit_reached && revoke = None && resume = None in
+    Some { row with tooltip; revoke; resume; not_watching_yet; limit_reached }
   else None
 
 let guarded run input =

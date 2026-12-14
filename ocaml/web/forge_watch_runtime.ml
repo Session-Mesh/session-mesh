@@ -419,7 +419,7 @@ let poll_reporter ~log =
         ->
           None
       | `Completed (Error (Watch.Storage Store.Limit)) ->
-          Some "storage limit reached; no new events recorded"
+          Some "event history limit reached; watch stopped"
       | `Completed (Error (Watch.Storage (Store.Invalid | Store.Storage))) ->
           Some "unable to record watch events"
       | `Completed (Error Watch.Forge_failed) ->
@@ -540,30 +540,19 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
   in
   let hooks = hooks ~store ~granted ~live ~connect ~identity ~connector in
   let report = poll_reporter ~log in
-  let poll (sub : Store.subscription) =
-    let outcome =
-      try
-        match
-          Eio.Time.with_timeout clock 45. (fun () ->
-              Ok (Watch.poll hooks store sub))
-        with
-        | Ok result -> `Completed result
-        | Error `Timeout -> `Timed_out
-      with
-      | Eio.Cancel.Cancelled _ as error -> raise error
-      | _ -> `Unexpected
-    in
-    report sub outcome;
-    (* An earlier notice can still wake its recipient after an upstream
-       timeout. The wake transports apply their own delivery deadlines. *)
+  (* Wake the recipient for the unread notices of [sub]: those of a granted
+     watch, or, with [~stopped_at_limit], of a watch stopped because its
+     event history is full, whose stop notice the agent must still read. *)
+  let wake_for ?(stopped_at_limit = false) (sub : Store.subscription) =
     Option.iter
       (fun wake ->
         try
           Mail_wake.connector_notice wake ~recipient:sub.recipient
             ~reserve:(fun () ->
               if
-                notice_consent ~recipient:sub.recipient ~binding:sub.binding
-                <> Some true
+                (not stopped_at_limit)
+                && notice_consent ~recipient:sub.recipient ~binding:sub.binding
+                   <> Some true
               then None
               else
                 match
@@ -581,6 +570,24 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         | Eio.Cancel.Cancelled _ as error -> raise error
         | _ -> ())
       wake
+  in
+  let poll (sub : Store.subscription) =
+    let outcome =
+      try
+        match
+          Eio.Time.with_timeout clock 45. (fun () ->
+              Ok (Watch.poll hooks store sub))
+        with
+        | Ok result -> `Completed result
+        | Error `Timeout -> `Timed_out
+      with
+      | Eio.Cancel.Cancelled _ as error -> raise error
+      | _ -> `Unexpected
+    in
+    report sub outcome;
+    (* An earlier notice can still wake its recipient after an upstream
+       timeout. The wake transports apply their own delivery deadlines. *)
+    wake_for sub
   in
   let poll_cursor = ref 0 in
   let session_info (initial : Session_info_route.session) =
@@ -607,14 +614,18 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
                       when saved.grant = display.grant_ref -> Some saved.title
                     | _ -> None
                   in
-                  (* an active watch can be stopped, a stopped one resumed *)
+                  (* an active watch can be stopped, a stopped one resumed,
+                     unless its event history is full *)
                   let control = Some display.grant_ref in
                   Some
                     { Host.Session_info.label; url; tooltip;
                       revoke = (if display.stopped then None else control);
-                      resume = (if display.stopped then control else None);
+                      resume =
+                        (if display.stopped && not display.limit_reached then control
+                         else None);
                       automatic = display.auto;
-                      not_watching_yet = not (display.stopped || display.watching) }
+                      not_watching_yet = not (display.stopped || display.watching);
+                      limit_reached = display.limit_reached }
                 in
                 List.filter_map row prepared
   in
@@ -635,7 +646,13 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     | Ok active ->
         let next_cursor, batches = poll_batches ~cursor:!poll_cursor active in
         poll_cursor := next_cursor;
-        List.iter (Eio.Fiber.List.iter poll) batches
+        List.iter (Eio.Fiber.List.iter poll) batches;
+        (* Then the watches stopped at the event limit, by this pass or by a
+           baseline read, whose notices are unread: the stop notice wakes
+           the agent as any notice does. *)
+        (match identity.blocking (fun () -> Store.limit_subscriptions store) with
+         | Ok stopped -> List.iter (wake_for ~stopped_at_limit:true) stopped
+         | Error _ -> ())
     | Error _ -> ()
   in
   let spawn f =

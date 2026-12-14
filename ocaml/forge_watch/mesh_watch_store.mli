@@ -98,7 +98,9 @@ val revoke_grant : t -> id:string -> now:float -> (grant option, error) result
     unknown or not granted. *)
 
 val resumable : t -> id:string -> (grant option, error) result
-(** The stopped grant with this id while its inactive watch row is kept. *)
+(** The stopped grant with this id while its inactive watch row is kept,
+    unless the watch stopped because its event history is full: a resume
+    would reach the same limit at once. *)
 
 val resume_grant : t -> id:string -> now:float -> (grant option, error) result
 (** Compare-and-set from [`Revoked] to [`Granted] (a manual grant) for a
@@ -150,34 +152,66 @@ val register :
     and resumed the watch never reactivates it. At most 128 active watches ([Error Limit]); a new watch
     removes the oldest stopped ones, with their events and notices, so that
     the table never holds more than 128. A resumed watch waiting for its
-    baseline is never removed; when no other row can go, [Error Limit]. *)
+    baseline is never removed; when no other row can go, [Error Limit].
+
+    A [baseline] that would take the watch's history past
+    {!max_event_count} events stops the watch in the same transaction, as
+    {!stop_at_limit} does: nothing of it is recorded, the watch row is kept
+    inactive (created for a first watch), the grant is stopped, the agent's
+    notice is recorded, and the answer is [Error Limit]. *)
+
+val max_event_count : int64
+(** The event history cap of one watch. *)
 
 val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
 (** Record a complete poll atomically, only into the activation of [watch].
-    Duplicate event keys retain their original delivery state. *)
+    Duplicate event keys retain their original delivery state. Events that
+    would take the history past {!max_event_count} record nothing and answer
+    [Error Limit]; the caller delivers what is pending, then calls
+    {!stop_at_limit}. *)
+
+val stop_at_limit : t -> watch -> (unit, error) result
+(** Stop [watch], active in its activation (else [Error Revoked]), because its
+    event history is full: the watch becomes inactive and marked so, its
+    grant [`Revoked] (stopped, as by the owner, so that a new request of the
+    agent waits for the owner and the watch is not {!resumable}), and one
+    notice for the agent, "Forge watch stopped: event history limit reached
+    for <binding>", is recorded. The notices of such a watch, this one and
+    those accepted before the stop, stay readable ({!limit_notices},
+    {!acknowledge_notice}) and may wake the agent ({!limit_subscriptions},
+    {!claim_notice_wake}) until acknowledged. *)
+
+val limit_notice_text : string -> string
+(** The text of the agent's notice for a binding stopped at the limit. *)
 
 type display = {
   url : string;  (** the binding *)
   grant_ref : string;  (** the grant id, what the owner stops or resumes *)
   auto : bool;  (** an active watch whose grant was automatic *)
-  stopped : bool;  (** stopped by the owner, can be resumed *)
+  stopped : bool;  (** stopped by the owner or at the event limit *)
   watching : bool;
       (** granted and its watch active; [false] for a granted row whose baseline
           read is running or failed (not watching yet), and for a stopped row *)
+  limit_reached : bool;
+      (** stopped because its event history is full: not resumable *)
   cached : display_title option;
 }
 
 val displays :
   t -> recipient:Mesh_mail_ids.Identity.t -> (display list, error) result
 (** Granted rows, their watch active or still waiting for a baseline read,
-    and kept watches the owner stopped, for this exact recipient, with their
-    stored title when there is one. *)
+    and kept stopped watches, for this exact recipient, with their stored
+    title when there is one. *)
 
 val displays_current :
   t -> recipient:Mesh_mail_ids.Identity.t -> display list -> bool
 (** Recheck prepared rows without waiting for another transaction. *)
 
 val subscriptions : t -> (subscription list, error) result
+
+val limit_subscriptions : t -> (subscription list, error) result
+(** The watches stopped at the event limit that still have an unacknowledged
+    notice: what a wake may still be reserved for. *)
 
 val pending : t -> watch -> (delivery list, error) result
 (** A bounded batch ready for delivery. *)
@@ -210,12 +244,22 @@ val decide_notices : t -> watch -> allow:bool -> (unit, error) result
 
 val notices :
   t -> recipient:Mesh_mail_ids.Identity.t -> (delivery list, error) result
+(** {!notices_with_binding} for the recipient's active watches, then
+    {!limit_notices}. *)
 
 val notices_with_binding :
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
   bindings:string list ->
   ((string * delivery) list, error) result
+(** Unacknowledged notices of the recipient's active, consented watches of
+    [bindings]. *)
+
+val limit_notices :
+  t -> recipient:Mesh_mail_ids.Identity.t -> (delivery list, error) result
+(** Unacknowledged notices of the recipient's watches stopped at the event
+    limit (see {!stop_at_limit}), whatever their grant: the stop notice and
+    those accepted before it. *)
 
 val acknowledge_notice :
   ?bindings:string list ->
@@ -223,7 +267,9 @@ val acknowledge_notice :
   recipient:Mesh_mail_ids.Identity.t ->
   id:string ->
   (bool, error) result
-(** Acknowledgement hides the notice while retaining its durable receipt. *)
+(** Acknowledgement hides the notice while retaining its durable receipt.
+    [bindings] restricts the active watches; a notice of a watch stopped at
+    the event limit is acknowledged whatever [bindings]. *)
 
 val wake_claim_lease_seconds : float
 (** Maximum time a durable wake reservation remains unavailable after a
@@ -233,7 +279,9 @@ val claim_notice_wake :
   t -> watch -> now:float -> ((string * string list * string) option, error) result
 (** Durably reserve a batch of approved, unread notices before attempting a
     wake. A reservation expires after {!wake_claim_lease_seconds}; the returned
-    token fences a late refusal from releasing a newer reservation. *)
+    token fences a late refusal from releasing a newer reservation. [watch]
+    is active in its activation or stopped at the event limit, else
+    [Error Revoked]. *)
 
 val defer_notice_wake :
   t -> watch -> token:string -> string list -> (unit, error) result

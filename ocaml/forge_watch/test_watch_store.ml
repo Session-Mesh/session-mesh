@@ -653,7 +653,7 @@ let migrate_v2_store () =
                     result := row.(0) :: !result));
                 !result)
           in
-          Alcotest.(check (list string)) "version 4" [ "4" ] (value "PRAGMA user_version");
+          Alcotest.(check (list string)) "version 5" [ "5" ] (value "PRAGMA user_version");
           Alcotest.(check (list string)) "titles cleared" [ "0" ]
             (value "SELECT count(*) FROM watch_titles");
           Alcotest.(check (list string)) "no grant migrated" [ "0" ]
@@ -1087,6 +1087,145 @@ let request_after_stop_capped () =
       Alcotest.(check bool) "the watch stays stopped and resumable" true
         (ok (resumable store ~id) <> None))
 
+(* ------------------------------------------------- event history limit *)
+
+(* As many events as one watch's history holds, or [~extra] more. *)
+let too_many ?(extra = 1) prefix =
+  List.init (Int64.to_int max_event_count + extra) (fun n ->
+      occurrence (Printf.sprintf "%s-%d" prefix n))
+
+let stop_text = limit_notice_text binding
+
+let texts store owner = List.map (fun d -> d.event.text) (ok (notices store ~recipient:owner))
+
+(* The row of a watch stopped at the limit: stopped, marked, not resumable. *)
+let check_limit_stopped store owner id =
+  (match ok (displays store ~recipient:owner) with
+  | [ { grant_ref; stopped = true; watching = false; limit_reached = true; auto = false; _ } ]
+    when grant_ref = id -> ()
+  | _ -> Alcotest.fail "a stopped row marked limit reached");
+  Alcotest.(check bool) "the grant is stopped, not granted" true
+    (ok (granted store ~recipient:owner ~binding) = None);
+  Alcotest.(check bool) "no active watch" true (ok (subscriptions store) = []);
+  Alcotest.(check bool) "not resumable" true
+    (ok (resumable store ~id) = None && ok (resume_grant store ~id ~now:50.) = None)
+
+(* A first watch whose baseline alone is past the cap: the register answers
+   [Limit], and the stop is recorded all the same, with an inactive watch row
+   and no event, so that Session Info shows it and the agent reads why. *)
+let limit_first_register () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let id = (grant_pair store owner binding).grant_id in
+      Alcotest.(check bool) "the register answers limit" true
+        (register store ~recipient:owner ~binding ~baseline:(too_many "base") = Error Limit);
+      check_limit_stopped store owner id;
+      Alcotest.(check (list string)) "one notice for the agent" [ stop_text ] (texts store owner);
+      let stopped =
+        match ok (limit_subscriptions store) with
+        | [ sub ] -> sub
+        | _ -> Alcotest.fail "the stopped watch may wake its agent"
+      in
+      (match ok (claim_notice_wake store stopped.watch ~now:100.) with
+      | Some (_, [ _ ], _) -> ()
+      | _ -> Alcotest.fail "a wake is reserved for the stop notice");
+      let notice = List.hd (ok (notices store ~recipient:owner)) in
+      Alcotest.(check bool) "acknowledged by the agent" true
+        (ok (acknowledge_notice ~bindings:[] store ~recipient:owner ~id:notice.id));
+      Alcotest.(check bool) "then gone, and no more wake" true
+        (texts store owner = [] && ok (limit_subscriptions store) = []);
+      (* asking again waits for the owner, auto-approve on *)
+      let again = awaiting_id (ok (request store ~recipient:owner ~binding ~auto:true ~now:2.)) in
+      (match ok (decide store ~id:again ~allow:true ~now:3.) with
+      | Some { state = `Granted; _ } -> ()
+      | _ -> Alcotest.fail "the owner approves again");
+      (* approved, the baseline is still past the cap: stopped again, notified
+         again *)
+      Alcotest.(check bool) "the same limit stops it again" true
+        (register store ~recipient:owner ~binding ~baseline:(too_many "base") = Error Limit);
+      check_limit_stopped store owner id;
+      Alcotest.(check (list string)) "one new notice" [ stop_text ] (texts store owner))
+
+(* A watch the owner stopped then resumed, whose fresh baseline goes past the
+   cap: the resume committed the grant earlier; the register stops it again,
+   so no granted pair is left with an inactive watch. *)
+let limit_resume () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let id = (grant_pair store owner binding).grant_id in
+      let watch = ok (register store ~recipient:owner ~binding ~baseline:[ occurrence "seen" ]) in
+      ok (observe store watch [ occurrence "seen"; occurrence "before" ]);
+      ignore (ok (revoke_grant store ~id ~now:2.));
+      ignore (ok (resume_grant store ~id ~now:3.));
+      Alcotest.(check bool) "the resume answers limit" true
+        (register store ~recipient:owner ~binding ~baseline:(too_many ~extra:0 "pause") = Error Limit);
+      check_limit_stopped store owner id;
+      Alcotest.(check (list string)) "the agent is told" [ stop_text ] (texts store owner);
+      (* the baseline alone is within the cap, the history with it is not:
+         nothing of it is kept, or the next baseline would not fit *)
+      let again = awaiting_id (ok (request store ~recipient:owner ~binding ~auto:true ~now:4.)) in
+      ignore (ok (decide store ~id:again ~allow:true ~now:5.));
+      let resumed =
+        ok (register store ~recipient:owner ~binding
+              ~baseline:[ occurrence "seen"; occurrence "before"; occurrence "after" ])
+      in
+      Alcotest.(check (list string)) "a baseline within the cap watches again; the pending \
+                                       event of before the stop stays" [ "before" ]
+        (List.map (fun d -> d.event.key) (ok (pending store resumed)));
+      (match ok (displays store ~recipient:owner) with
+      | [ { watching = true; stopped = false; limit_reached = false; _ } ] -> ()
+      | _ -> Alcotest.fail "watching again, no longer marked");
+      Alcotest.(check (list string)) "the unread stop notice is still readable" [ stop_text ]
+        (texts store owner))
+
+(* A poll past the cap: the events pending before it are delivered, batch
+   after batch, then the watch stops, with one notice for the agent. *)
+let limit_poll () =
+  let module Dispatch = Mesh_watch_dispatch in
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let id = (grant_pair store owner binding).grant_id in
+      let read = ref [] in
+      let hooks : Dispatch.hooks =
+        {
+          blocking = (fun f -> f ());
+          authorize = (fun ~recipient:_ ~binding:_ -> true);
+          read = (fun ~recipient:_ ~binding:_ ->
+            Ok { Dispatch.events = !read; display_title = None });
+          deliver = (fun sub d ->
+            match accept_notice store sub.watch d with
+            | Ok true -> Dispatch.Accepted
+            | _ -> Dispatch.Unknown);
+          receipt = (fun _ _ -> Dispatch.Unknown);
+        }
+      in
+      let watch = ok (Dispatch.register hooks store ~recipient:owner ~binding) in
+      ok (decide_notices store watch ~allow:true);
+      let queued = List.init 70 (fun n -> occurrence (Printf.sprintf "queued-%d" n)) in
+      ok (observe store watch queued);
+      let sub = List.hd (ok (subscriptions store)) in
+      read := too_many ~extra:0 "poll";
+      (match Dispatch.poll hooks store sub with
+      | Error (Storage Limit) -> ()
+      | _ -> Alcotest.fail "the poll answers limit");
+      check_limit_stopped store owner id;
+      (* 70 queued events (more than one batch) and the stop notice, in order *)
+      let rec read_all acc =
+        match ok (notices store ~recipient:owner) with
+        | [] -> List.rev acc
+        | page ->
+            List.iter
+              (fun d -> ignore (ok (acknowledge_notice store ~recipient:owner ~id:d.id)))
+              page;
+            read_all (List.rev_append (List.map (fun d -> d.event.text) page) acc)
+      in
+      Alcotest.(check (list string)) "the queued events, then the stop notice"
+        (List.map (fun o -> o.text) queued @ [ stop_text ])
+        (read_all []);
+      Alcotest.(check bool) "stopped once: a later stop is refused" true
+        (stop_at_limit store watch = Error Revoked
+         && Dispatch.poll hooks store sub = Error (Storage Revoked)))
+
 let () =
   Alcotest.run "Forge watch store"
     [
@@ -1126,5 +1265,13 @@ let () =
           Alcotest.test_case "one row per pair across handles" `Quick one_row_per_pair;
           Alcotest.test_case "purge of absent incarnations" `Quick purge_absent_incarnations;
           Alcotest.test_case "populated version 2 store migrates" `Quick migrate_v2_store;
+        ] );
+      ( "event history limit",
+        [
+          Alcotest.test_case "a first baseline past the cap stops the watch" `Quick
+            limit_first_register;
+          Alcotest.test_case "a resumed baseline past the cap stops it again" `Quick
+            limit_resume;
+          Alcotest.test_case "a poll past the cap delivers, then stops" `Quick limit_poll;
         ] );
     ]

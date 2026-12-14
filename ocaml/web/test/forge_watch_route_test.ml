@@ -376,18 +376,19 @@ let reports_storage_limit () =
         "limit is visible without repeating the same warning"
         [
           "mesh-web: forge watch " ^ Store.id watch
-          ^ ": storage limit reached; no new events recorded";
+          ^ ": event history limit reached; watch stopped";
         ]
         !logs;
       Alcotest.(check (list string))
-        "earlier accepted event is delivered while the poll fails"
-        [ "previous" ]
+        "earlier accepted event is delivered while the poll fails, then the \
+         agent is told the watch stopped"
+        [ "retained"; Store.limit_notice_text "scope" ]
         (List.map
-           (fun d -> d.Store.event.key)
+           (fun d -> d.Store.event.text)
            (Store.notices store ~recipient |> ok));
       Alcotest.(check int)
-        "overflowing poll left no pending events" 0
-        (List.length (Store.pending store watch |> ok))
+        "the watch is stopped" 0
+        (List.length (Store.subscriptions store |> ok))
   | _ -> Alcotest.fail "overflowing poll must report storage limit"
 
 let private_write path data =
@@ -1086,14 +1087,16 @@ let owner_info ~sw ~env ~master address =
 
 (* A Session Info row of a forge watch: label, link, title, grant id,
    whether it was granted automatically and whether it is not watching yet. *)
-let info_row ?tooltip ?(automatic = false) ?(not_yet = false) ?revoke ?resume label url =
+let info_row ?tooltip ?(automatic = false) ?(not_yet = false) ?(limit = false) ?revoke ?resume
+    label url =
   `Assoc
     ([ ("label", `String label); ("url", `String url) ]
     @ Option.to_list (Option.map (fun s -> ("tooltip", `String s)) tooltip)
     @ Option.to_list (Option.map (fun id -> ("revoke", `String id)) revoke)
     @ Option.to_list (Option.map (fun id -> ("resume", `String id)) resume)
     @ (if automatic then [ ("automatic", `Bool true) ] else [])
-    @ if not_yet then [ ("notWatchingYet", `Bool true) ] else [])
+    @ (if not_yet then [ ("notWatchingYet", `Bool true) ] else [])
+    @ if limit then [ ("limitReached", `Bool true) ] else [])
 
 (* A self-contained installation with no subscribed agent hooks. *)
 let install_hooks dir =
@@ -1556,7 +1559,37 @@ let mcp_forge_watch binary forge () =
             (fst (owner address (decision_path again) {|{"decision":"yes"}|}));
           await_watches clock backend.Forge_watch_route.store 1;
           Alcotest.(check string) "the approval resumes the same watch" watch (register rpc);
-          check_messages "nothing of the pause is replayed" [] rpc))
+          check_messages "nothing of the pause is replayed" [] rpc;
+          (* the watch's event history is full: the poll that finds it so
+             stops the watch, which the agent reads once in its inbox *)
+          let store = backend.Forge_watch_route.store in
+          let sub = List.hd (ok (Store.subscriptions store)) in
+          ok (Store.stop_at_limit store sub.watch);
+          let stop = "Forge watch stopped: event history limit reached for " ^ request in
+          check_messages "the agent reads why its watch stopped" [ stop ] rpc;
+          let status, body = owner_info ~sw ~env ~master address in
+          Alcotest.(check int) "owner route status" 200 status;
+          Alcotest.(check bool) "Session Info marks it stopped at the limit, without resume" true
+            (J.from_string body
+             = `Assoc
+                 [ ("rows",
+                    `List [ info_row ~tooltip:"Reviewed <change>" ~limit:true label request ]) ]);
+          Alcotest.(check (pair int string)) "it cannot be resumed" (404, "not_found")
+            (let answer = owner address (resume_path !grant) "{}" in
+             (fst answer, error_code answer));
+          check_messages "the stop is told once" [ stop ] rpc;
+          List.iter
+            (fun m -> ignore (watch_call rpc "ack" [ ("delivery_id", U.member "delivery_id" m) ]))
+            (inbox rpc);
+          check_messages "acknowledged" [] rpc;
+          let asked = watch_raw rpc "register" [ ("request", `String request) ] in
+          Alcotest.(check bool) "asking again waits for the owner, even with auto-approve" true
+            (U.member "isError" asked <> `Bool true
+             && String.length
+                  (U.member "structuredContent" asked |> U.member "pending" |> U.member "id"
+                  |> U.to_string)
+                = 32
+             && ok (Store.subscriptions store) = [])))
 
 let () =
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in
