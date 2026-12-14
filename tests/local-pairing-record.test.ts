@@ -40,3 +40,14 @@ test('answer control rejects malformed local bytes', () => {
   assert.throws(() => newInitialPairingAnswer({runnerPublicKey: key, pairingChallenge: 'short'}),
     /local_runner_pairing_invalid/);
 });
+
+test('answer control uses one snapshot of caller-owned pairing fields', () => {
+  let keyReads = 0, challengeReads = 0;
+  const mutable = {
+    get runnerPublicKey() { keyReads++; return keyReads === 1 ? key : 'short'; },
+    get pairingChallenge() { challengeReads++; return challengeReads === 1 ? challenge : 'short'; },
+  };
+  assert.equal(newInitialPairingAnswer(mutable).pairing_challenge, challenge);
+  assert.equal(keyReads, 1);
+  assert.equal(challengeReads, 1);
+});
