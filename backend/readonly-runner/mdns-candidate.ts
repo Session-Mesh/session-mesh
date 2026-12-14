@@ -37,7 +37,8 @@ export async function resolveCandidateAddress(address: string, signal: AbortSign
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
       socket.removeListener('response', onResponse);
-      socket.removeListener('error', onError);
+      // multicast-dns can emit a second bind error during destroy. Keep the
+      // idempotent handler until the destroyed socket is collected.
       try { socket.destroy(); } catch { /* The candidate is already rejected or pinned. */ }
       if (error || !resolved) reject(error ?? new Error('candidate_address_refused'));
       else resolve(resolved);

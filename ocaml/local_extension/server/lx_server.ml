@@ -759,15 +759,15 @@ let sessions_project t conn req client session =
               (* The producer may yield while projecting. Re-read the host
                  before writing; a stale pre-projection live list must not
                  authorize a row after the incarnation has disappeared. *)
-              if not (match t.config.live () with
-                | Some latest -> current latest
-                | None -> false) then
-                P.encode_error req P.Revoked "the incarnation is no longer authorized"
-              else match projected with
-              | Ok row -> P.encode_reply req (P.Projected_row row)
-              | Error `Unavailable -> P.encode_error req P.Unavailable "the listing is unavailable"
-              | Error `Out_of_scope -> P.encode_error req P.Forbidden "the incarnation is out of scope"
-              | Error `Too_large -> P.encode_error req P.Too_large "the projected row is too large"
+              match t.config.live () with
+              | None -> P.encode_error req P.Unavailable "the PTY host is not available"
+              | Some latest when not (current latest) ->
+                  P.encode_error req P.Revoked "the incarnation is no longer authorized"
+              | Some _ -> (match projected with
+                  | Ok row -> P.encode_reply req (P.Projected_row row)
+                  | Error `Unavailable -> P.encode_error req P.Unavailable "the listing is unavailable"
+                  | Error `Out_of_scope -> P.encode_error req P.Forbidden "the incarnation is out of scope"
+                  | Error `Too_large -> P.encode_error req P.Too_large "the projected row is too large")
             in Some frame))
 
 let msg_replay = "replay is not granted for this session"

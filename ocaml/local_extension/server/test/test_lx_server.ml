@@ -552,6 +552,12 @@ let scoped_projection_requires_dedicated_list_grant () =
     Ok row);
   request_row c 30 alpha |> check_code "gone while projecting" "revoked";
   w.live := live_of [ alpha; beta ];
+  w.project := (fun _ ->
+    w.live := None;
+    Eio.Fiber.yield ();
+    Ok row);
+  request_row c 301 alpha |> check_code "host down while projecting" "unavailable";
+  w.live := live_of [ alpha; beta ];
   w.project := (fun _ -> Ok row);
   Alcotest.(check bool) "extra Output grant" true
     (S.set_grant t ~client_id:credential.client_id alpha [ P.List; P.Output ] = Ok ());

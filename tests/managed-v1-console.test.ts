@@ -70,6 +70,16 @@ test('no foreground TTY, expiry, or lost operator input can grant consent', asyn
   await abandoned.running;
 });
 
+test('quit during consent denies the request and closes the console', async () => {
+  const f = fixture();
+  const pending = f.console.confirm(request);
+  await until(() => /approve [0-9a-f]{16}/.test(f.written));
+  f.input.write('quit\n');
+  assert.equal(await pending, false);
+  await f.running;
+  assert.equal(f.closed, true);
+});
+
 test('unanswered consent expires; stale approval cannot approve a later request', async () => {
   const f = fixture(true, () => 1.999);
   const expired = f.console.confirm({...request, expiresAtSeconds: 2});

@@ -125,7 +125,6 @@ export async function sendProofAndAwaitReady(input: PairingProofInput): Promise<
       if (handedOff || typeof next !== 'function' || channel.readyState !== 'open' || signal?.aborted) {
         channel.close(); throw new Error('pairing_handoff_invalid');
       }
-      signal?.removeEventListener('abort', onPostReadyAbort);
       handedOff = true;
       nextHandler = next;
       try {
