@@ -149,9 +149,11 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
           accepted = false; break;
         }
       }
+      // Earlier chunks may have reached the native PTY. Closing leaves MeshUI's
+      // retained input uncertain; a false ACK for the whole UI frame would lie.
+      if (!accepted) throw new Error('runner_input_uncertain');
       uiEvents?.frame(JSON.stringify({t: 'input_ack', created: session.created, id: ackId,
-        seq, input_ack: accepted}));
-      if (!accepted) throw new Error('runner_input_refused');
+        seq, input_ack: true}));
     });
     nextInputSeq++;
   };
