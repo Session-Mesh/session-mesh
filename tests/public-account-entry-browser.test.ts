@@ -20,7 +20,7 @@ test('public Account sign-in stays disabled without config and is explicit on de
       response.end(bundle); return;
     }
     response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
-    response.end(`<!doctype html><meta charset="utf-8"><button id="btn-menu">Menu</button>
+    response.end(`<!doctype html><meta charset="utf-8">${request.url === '/hosted' ? '<meta name="mesh-account-host-module" content="/static/account-host.js">' : ''}<button id="btn-menu">Menu</button>
       <button id="btn-mobile-actions">Actions</button><button id="btn-account">Account</button>
       <button data-mobile-action="btn-account">Account</button>
       <section class="account-remote"><p class="account-remote-placeholder">Remote account unavailable</p>
@@ -34,8 +34,9 @@ test('public Account sign-in stays disabled without config and is explicit on de
   const address = server.address();
   assert.ok(address && typeof address === 'object');
   const base = `http://127.0.0.1:${address.port}`;
-  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
     for (const width of [1360, 390]) {
       const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
         isMobile: width === 390, hasTouch: width === 390});
@@ -76,8 +77,32 @@ test('public Account sign-in stays disabled without config and is explicit on de
       assert.match(url.searchParams.get('code_challenge') ?? '', /^[A-Za-z0-9_-]{43}$/);
       await page.close();
     }
+    const blocked = await browser.newPage({locale: 'en-US'});
+    await blocked.addInitScript(() => {
+      (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
+        enabled: true, issuer: 'https://identity.example.test', clientId: 'mesh-web',
+        redirectUri: 'https://app.example.test/app/callback',
+      };
+      Object.defineProperty(window, 'sessionStorage', {get: () => { throw new DOMException('blocked', 'SecurityError'); }});
+    });
+    await blocked.goto(`${base}/?code=sensitive&state=sensitive&iss=https%3A%2F%2Fidentity.example.test`);
+    await blocked.waitForFunction(() => document.querySelector('#account-public-auth-status')?.textContent === 'account.authFailed');
+    assert.equal(new URL(blocked.url()).search, '', 'the failed callback leaves no code in the address bar');
+    await blocked.close();
+    const hosted = await browser.newPage({locale: 'en-US'});
+    await hosted.addInitScript(() => {
+      (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
+        enabled: true, issuer: 'https://identity.example.test', clientId: 'mesh-web',
+        redirectUri: 'https://app.example.test/app/callback',
+      };
+    });
+    await hosted.goto(`${base}/hosted`);
+    assert.equal(await hosted.locator('#account-public-sign-in').isHidden(), true,
+      'the hosted Account lifecycle cannot be replaced by the public bearer mode');
+    assert.equal(await hosted.locator('#account-public-auth-status').isHidden(), true);
+    await hosted.close();
   } finally {
-    await browser.close();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    try { await browser?.close(); }
+    finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
   }
 });

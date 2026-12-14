@@ -154,6 +154,11 @@ export function createHostedAccountConnector(fetcher: typeof fetch = fetch,
       ...(pairing.rtcConfig ? {rtcConfig: pairing.rtcConfig} : {})}).then(connection => {
       if (current !== generation || linked.aborted) { connection.close(); return; }
       follow?.close(); follow = connection;
+      connection.transport.onUnavailable(() => {
+        if (follow !== connection || current !== generation || linked.aborted) return;
+        follow = null;
+        onFollowState?.(runner, 'failed');
+      });
       try { onFollow(connection); onFollowState?.(runner, 'connected'); }
       catch { connection.close(); follow = null; onFollowState?.(runner, 'failed'); }
     }).catch(() => {

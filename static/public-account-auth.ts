@@ -150,7 +150,8 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
   try {
     params = uniqueParams(callback);
   } catch (error) {
-    clearResponseUrl(browser, callback);
+    try { clearResponseUrl(browser, callback); }
+    finally { consumePending(browser); }
     throw error;
   }
   clearResponseUrl(browser, callback);
@@ -171,6 +172,7 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
   if (callback.username || callback.password) throw new Error('public_account_redirect_credentials');
 
   const tokenRequest = browser.tokenRequest ?? globalThis.fetch.bind(globalThis);
+  const requestedAt = (browser.now ?? Date.now)();
   const response = await tokenRequest(checked.token.href, {
     method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json' },
@@ -187,10 +189,13 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
   try { body = await response.json(); } catch { throw new Error('public_account_invalid_token_response'); }
   if (typeof body !== 'object' || body === null) throw new Error('public_account_invalid_token_response');
   const token = body as Record<string, unknown>;
-  if (typeof token.access_token !== 'string' || token.access_token.length === 0 || token.token_type !== TOKEN_TYPE
+  if (typeof token.access_token !== 'string' || token.access_token.length === 0
+    || typeof token.token_type !== 'string' || token.token_type.toLowerCase() !== TOKEN_TYPE.toLowerCase()
     || typeof token.expires_in !== 'number' || !Number.isFinite(token.expires_in) || token.expires_in <= 0
     || token.expires_in > MAX_TOKEN_LIFETIME_SECONDS) {
     throw new Error('public_account_invalid_token_response');
   }
-  return { accessToken: token.access_token, tokenType: TOKEN_TYPE, expiresAt: (browser.now ?? Date.now)() + token.expires_in * 1000 };
+  const expiresAt = requestedAt + token.expires_in * 1000;
+  if (expiresAt <= (browser.now ?? Date.now)()) throw new Error('public_account_token_expired');
+  return { accessToken: token.access_token, tokenType: TOKEN_TYPE, expiresAt };
 }

@@ -88,6 +88,7 @@ export function mountRemoteRunnerDiscovery(
   let selection: RemoteRunnerSelection | null = null;
   let selectionAbort: AbortController | null = null;
   let pendingRunner: RemoteRegistration | null = null;
+  let connectedRunner: RemoteRegistration | null = null;
   let active: AbortController | null = null;
   let generation = 0;
   let statusKey = '';
@@ -267,9 +268,17 @@ export function mountRemoteRunnerDiscovery(
   refresh.addEventListener('click', () => { void load(); });
   return {
     followState(runner: RemoteRegistration, state: 'connected' | 'failed') {
-      if (!signedIn || !selectionAbort || !pendingRunner || !runner ||
-          runner.registrationId !== pendingRunner.registrationId || runner.runnerId !== pendingRunner.runnerId) return;
+      if (!signedIn || !runner) return;
+      const sameRunner = (other: RemoteRegistration) =>
+        runner.registrationId === other.registrationId && runner.runnerId === other.runnerId;
+      if (state === 'failed' && connectedRunner && sameRunner(connectedRunner)) {
+        connectedRunner = null;
+        if (!selectionAbort) show('account.runnerFollowFailed');
+        return;
+      }
+      if (!selectionAbort || !pendingRunner || !sameRunner(pendingRunner)) return;
       selectionAbort = null; pendingRunner = null; cancelFollow.hidden = true;
+      if (state === 'connected') connectedRunner = runner;
       show(state === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed');
       list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => { button.disabled = false; });
     },
@@ -282,6 +291,7 @@ export function mountRemoteRunnerDiscovery(
     },
     signedOut() {
       cancelSessionChoice?.(); cancelSessionChoice = null;
+      connectedRunner = null;
       ++generation; active?.abort(); active = null; selectionAbort?.abort(); selectionAbort = null;
       pendingRunner = null;
       signedIn = false; selection = null;

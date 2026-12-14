@@ -126,6 +126,7 @@ describe('callback and token exchange', () => {
     assert.equal(duplicate.history.length, 1);
     assert.equal(duplicate.history[0], '/auth/callback');
     assert.equal(duplicate.calls.length, 0);
+    assert.equal(duplicate.pending(), null);
 
     const refused = await startedFixture();
     const state = refused.pending()!.state;
@@ -174,6 +175,29 @@ describe('callback and token exchange', () => {
     const state = wrongContentType.pending()!.state;
     wrongContentType.callback(`code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}`);
     await assert.rejects(completePublicAccountSignIn(config, wrongContentType.browser), /invalid_token_content_type/);
+  });
+
+  test('token type is case insensitive and expiry starts before the exchange', async () => {
+    let clock = 1_000;
+    const f = fixture(async () => {
+      clock = 4_000;
+      return new Response(JSON.stringify({ access_token: 'x', token_type: 'bearer', expires_in: 2 }),
+        { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    });
+    const lateBrowser: AuthBrowser = {...f.browser, now: () => clock};
+    await beginPublicAccountSignIn(config, f.browser);
+    const state = f.pending()!.state;
+    f.callback(`code=x&state=${state}&iss=${encodeURIComponent(config.issuer)}`);
+    await assert.rejects(completePublicAccountSignIn(config, lateBrowser), /token_expired/);
+    assert.equal(f.pending(), null);
+
+    clock = 1_000;
+    const valid = fixture(async () => new Response(JSON.stringify({ access_token: 'x', token_type: 'bearer', expires_in: 2 }),
+      { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } }));
+    await beginPublicAccountSignIn(config, valid.browser);
+    valid.callback(`code=x&state=${valid.pending()!.state}&iss=${encodeURIComponent(config.issuer)}`);
+    assert.deepEqual(await completePublicAccountSignIn(config, valid.browser),
+      { accessToken: 'x', tokenType: 'Bearer', expiresAt: 3_000 });
   });
 
   test('non-HTTPS issuers and redirect URIs are rejected', async () => {
