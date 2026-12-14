@@ -7,7 +7,11 @@ type error = Invalid | Storage | Limit | Revoked
 type occurrence = { key : string; text : string }
 type display_title = { grant : string; title : string }
 type delivery = { id : string; event : occurrence }
-type watch = string
+(* A watch handle: the watch row and the activation it was read in. A stop
+   then a resume starts a new activation, and a handle of an earlier one is
+   refused as revoked. *)
+type watch = { wid : string; generation : int64 }
+type approval = int64
 
 type subscription = {
   watch : watch;
@@ -104,11 +108,16 @@ let migrate_v2 =
 (* Version 4: the id of the current request, what the owner decides. It is
    the grant id for the first request of a pair and a new one each time the
    agent asks again after a stop, so that a decision made for an earlier
-   request never applies to a later one. *)
+   request never applies to a later one. And the activation of a grant,
+   counted up each time it becomes granted, copied to its watch when the
+   watch is activated: a baseline read or a poll started before a stop and a
+   resume never commits into the resumed watch. *)
 let migrate_v3 =
   "ALTER TABLE grants ADD COLUMN request_id TEXT NOT NULL DEFAULT '';UPDATE \
    grants SET request_id=id;CREATE UNIQUE INDEX grants_request_id ON \
-   grants(request_id);PRAGMA user_version=4"
+   grants(request_id);ALTER TABLE grants ADD COLUMN activation INTEGER NOT \
+   NULL DEFAULT 0;ALTER TABLE watches ADD COLUMN activation INTEGER NOT NULL \
+   DEFAULT 0;PRAGMA user_version=4"
 
 let rec migrate db =
   match query db "PRAGMA user_version" [] with
@@ -157,7 +166,7 @@ let open_store path =
         raise e)
 
 let close t = Mutex.protect t.lock (fun () -> ignore (Db.db_close t.db))
-let id watch = watch
+let id watch = watch.wid
 
 let digest parts =
   `List parts |> Yojson.Safe.to_string |> Digestif.SHA256.digest_string
@@ -190,11 +199,15 @@ let validate_events events =
       events
   then raise (Failure Invalid)
 
+(* The handle's watch is active, in the activation the handle was read in. *)
 let require_active db watch =
-  match query db "SELECT active FROM watches WHERE id=?" [ text watch ] with
-  | [ [| Db.Data.INT 1L |] ] -> ()
+  match
+    query db "SELECT active,activation FROM watches WHERE id=?" [ text watch.wid ]
+  with
+  | [ [| Db.Data.INT 1L; Db.Data.INT generation |] ] when generation = watch.generation -> ()
   | _ -> raise (Failure Revoked)
 
+(* [watch] is the row id. *)
 let insert_events db watch ~state events =
   validate_events events;
   List.iter
@@ -335,16 +348,18 @@ let refused_after_stop = 2L
 
 (* Compare-and-set from the state [grant] was read in, the decision time
    recorded; [None] when the row is no longer in that state. [stopped] sets
-   the column; omitted, it is kept. *)
+   the column; omitted, it is kept. Each move to [`Granted] starts a new
+   activation. *)
 let move ?stopped db (grant : grant) ~state ~automatic ~now =
   exec db
-    "UPDATE grants SET state=?,auto=?,decided=?,stopped=coalesce(?,stopped) \
-     WHERE id=? AND state=?"
+    "UPDATE grants SET state=?,auto=?,decided=?,stopped=coalesce(?,stopped),\
+     activation=activation+? WHERE id=? AND state=?"
     [
       text (state_text state);
       Db.Data.INT (if automatic then 1L else 0L);
       Db.Data.FLOAT now;
       (match stopped with Some mark -> Db.Data.INT mark | None -> Db.Data.NULL);
+      Db.Data.INT (if state = `Granted then 1L else 0L);
       text grant.grant_id;
       text (state_text grant.state);
     ];
@@ -434,7 +449,7 @@ let request t ~recipient ~binding ~auto ~now =
           in
           exec db
             "INSERT INTO grants(id,recipient,recipient_key,binding,state,auto,\
-             created,decided,request_id) VALUES(?,?,?,?,?,?,?,?,?)"
+             created,decided,request_id,activation) VALUES(?,?,?,?,?,?,?,?,?,?)"
             [
               text grant.grant_id;
               text (Yojson.Safe.to_string (Mesh_mail_ids.Identity.to_json recipient));
@@ -445,6 +460,7 @@ let request t ~recipient ~binding ~auto ~now =
               Db.Data.FLOAT now;
               (if auto then Db.Data.FLOAT now else Db.Data.NULL);
               text grant.request_id;
+              Db.Data.INT (if auto then 1L else 0L);
             ];
           if auto then Allowed grant else Awaiting_owner grant)
 
@@ -537,31 +553,38 @@ let watch_key ~recipient_key ~binding ~grant =
   if not (bounded 1024 binding) then raise (Failure Invalid);
   digest [ `String recipient_key; `String binding; `String grant ]
 
-(* The watch row of the pair's granted row. An inactive one was stopped by
-   the owner, and its grant resumed since: the next register reactivates it
-   with a fresh baseline. *)
+(* The watch row of the pair's granted row, with its activation when it is
+   active. An inactive one was stopped by the owner, and its grant resumed
+   since: the next register reactivates it with a fresh baseline. *)
 let existing db watch =
-  match query db "SELECT active FROM watches WHERE id=?" [ text watch ] with
-  | [ [| Db.Data.INT 1L |] ] -> `Active
-  | [ [| Db.Data.INT 0L |] ] -> `Stopped
+  match query db "SELECT active,activation FROM watches WHERE id=?" [ text watch ] with
+  | [ [| Db.Data.INT 1L; Db.Data.INT generation |] ] -> `Active generation
+  | [ [| Db.Data.INT 0L; Db.Data.INT _ |] ] -> `Stopped
   | [] -> `Absent
   | _ -> raise (Failure Storage)
 
-(* The granted decision for the pair, inside the caller's transaction: a
-   pending, refused, revoked or purged pair has no watch. *)
+(* The granted decision for the pair and its current activation, inside the
+   caller's transaction: a pending, refused, revoked or purged pair has no
+   watch. *)
 let granted_key db ~recipient_key ~binding =
-  match pair_granted db ~recipient_key ~binding with
-  | Some grant -> grant.grant_id
-  | None -> raise (Failure Revoked)
+  match
+    query db
+      "SELECT id,activation FROM grants WHERE recipient_key=? AND binding=? AND \
+       state='granted'"
+      [ text recipient_key; text binding ]
+  with
+  | [ [| Db.Data.TEXT grant; Db.Data.INT activation |] ] -> (grant, activation)
+  | [] -> raise (Failure Revoked)
+  | _ -> raise (Failure Storage)
 
 let find t ~recipient ~binding =
   transaction t (fun db ->
       let recipient_key = recipient_key recipient in
-      let grant = granted_key db ~recipient_key ~binding in
+      let grant, activation = granted_key db ~recipient_key ~binding in
       let watch = watch_key ~recipient_key ~binding ~grant in
       match existing db watch with
-      | `Active -> Some watch
-      | `Stopped | `Absent -> None)
+      | `Active generation -> `Watching { wid = watch; generation }
+      | `Stopped | `Absent -> `Approved activation)
 
 let save_title db watch = function
   | None -> exec db "DELETE FROM watch_titles WHERE watch=?" [text watch]
@@ -604,47 +627,55 @@ let evict_inactive db =
       | _ -> raise (Failure Storage))
   end
 
-let register ?display_title t ~recipient ~binding ~baseline =
+let register ?display_title ?approval t ~recipient ~binding ~baseline =
   transaction t (fun db ->
       let recipient_json = Mesh_mail_ids.Identity.to_json recipient in
       let recipient_key = recipient_key recipient in
-      let grant = granted_key db ~recipient_key ~binding in
+      let grant, activation = granted_key db ~recipient_key ~binding in
+      (* A baseline read for an earlier activation: the owner stopped and
+         resumed the watch since, and only the read started by that resume
+         may reactivate it. *)
+      if Option.fold ~none:false ~some:(fun a -> a <> activation) approval then
+        raise (Failure Revoked);
       let watch = watch_key ~recipient_key ~binding ~grant in
       let room () =
         if count db "SELECT count(*) FROM watches WHERE active=1" [] >= max_watch_count
         then raise (Failure Limit)
       in
-      (match existing db watch with
-      | `Active -> ()
+      match existing db watch with
+      | `Active generation -> { wid = watch; generation }
       | `Stopped ->
           (* Resumed: the baseline read now hides what happened during the
              pause; events recorded before the stop keep their state. *)
           room ();
-          exec db "UPDATE watches SET active=1 WHERE id=?" [ text watch ];
+          exec db "UPDATE watches SET active=1,activation=? WHERE id=?"
+            [ Db.Data.INT activation; text watch ];
           insert_events db watch ~state:3L baseline;
-          save_title db watch display_title
+          save_title db watch display_title;
+          { wid = watch; generation = activation }
       | `Absent ->
           room ();
           evict_inactive db;
           exec db
             "INSERT INTO watches(id,active,recipient,recipient_key,binding,\
-             grant_id) VALUES(?,1,?,?,?,?)"
+             grant_id,activation) VALUES(?,1,?,?,?,?,?)"
             [
               text watch;
               text (Yojson.Safe.to_string recipient_json);
               text recipient_key;
               text binding;
               text grant;
+              Db.Data.INT activation;
             ];
           insert_events db watch ~state:3L baseline;
-          save_title db watch display_title);
-      watch)
+          save_title db watch display_title;
+          { wid = watch; generation = activation })
 
 let observe ?display_title t watch events =
   transaction t (fun db ->
       require_active db watch;
-      insert_events db watch ~state:0L events;
-      save_title db watch display_title)
+      insert_events db watch.wid ~state:0L events;
+      save_title db watch.wid display_title)
 
 type display = {
   url : string;
@@ -700,20 +731,22 @@ let delivery watch event =
 let subscriptions t =
   transaction t (fun db ->
       query db
-        "SELECT id,recipient,binding FROM watches WHERE active=1 ORDER BY rowid"
+        "SELECT id,recipient,binding,activation FROM watches WHERE active=1 ORDER BY \
+         rowid"
         []
       |> List.map (function
-        | [| Db.Data.TEXT watch; Db.Data.TEXT json; Db.Data.TEXT binding |] -> (
+        | [| Db.Data.TEXT wid; Db.Data.TEXT json; Db.Data.TEXT binding; Db.Data.INT generation |] -> (
             match
               Mesh_mail_ids.Identity.of_json (Yojson.Safe.from_string json)
             with
-            | Some recipient -> { watch; recipient; binding }
+            | Some recipient -> { watch = { wid; generation }; recipient; binding }
             | None -> raise (Failure Storage))
         | _ -> raise (Failure Storage)))
 
 let batch t watch state =
   transaction t (fun db ->
       require_active db watch;
+      let watch = watch.wid in
       query db
         "SELECT key,message FROM events WHERE watch=? AND state=? ORDER BY \
          rowid LIMIT 64"
@@ -729,6 +762,7 @@ let claimed t watch = batch t watch 1L
 let transition t watch d ~before ~after =
   transaction t (fun db ->
       require_active db watch;
+      let watch = watch.wid in
       if (delivery watch d.event).id <> d.id then false
       else (
         exec db
@@ -751,11 +785,12 @@ let resolve t watch d = function
 
 let revoke t watch =
   transaction t (fun db ->
-      exec db "UPDATE watches SET active=0 WHERE id=?" [ text watch ])
+      exec db "UPDATE watches SET active=0 WHERE id=?" [ text watch.wid ])
 
 let accept_notice t watch d =
   transaction t (fun db ->
       require_active db watch;
+      let watch = watch.wid in
       if (delivery watch d.event).id <> d.id then false
       else
         let event_key = [ text watch; text d.event.key; text d.event.text ] in
@@ -779,6 +814,7 @@ let accept_notice t watch d =
 let decide_notices t watch ~allow =
   transaction t (fun db ->
       require_active db watch;
+      let watch = watch.wid in
       exec db "UPDATE watches SET notice_consent=? WHERE id=?"
         [ Db.Data.INT (if allow then 1L else 0L); text watch ])
 
@@ -838,6 +874,7 @@ let claim_notice_wake t watch ~now =
   else
     transaction t (fun db ->
         require_active db watch;
+        let watch = watch.wid in
         match
           query db
             "SELECT n.id,n.wake_claim_generation FROM notices n JOIN \
@@ -883,6 +920,7 @@ let claim_notice_wake t watch ~now =
 let defer_notice_wake t watch ~token ids =
   transaction t (fun db ->
       require_active db watch;
+      let watch = watch.wid in
       List.iter
         (fun id ->
           exec db

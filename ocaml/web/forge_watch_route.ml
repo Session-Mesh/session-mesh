@@ -66,7 +66,8 @@ let allowed_bindings b ~recipient =
 
 (* The register path of a granted pair: the existing watch, or the baseline
    read then the watch (Store.register checks the grant again in its own
-   transaction). A grant allows notices and wakes. *)
+   transaction, in the activation read before the baseline). A grant allows
+   notices and wakes. *)
 let watch b ~recipient ~binding =
   match Watch.register b.hooks b.store ~recipient ~binding with
   | Error e -> Error e
