@@ -55,6 +55,14 @@ export class PtyFrameReader {
     this.wake = undefined;
   }
 
+  /** Quit must wake a pending read even when the PTY socket stays open. */
+  bindAbort(signal: AbortSignal): () => void {
+    const onAbort = () => this.abort(new Error('managed_console_closed'));
+    signal.addEventListener('abort', onAbort, {once: true});
+    if (signal.aborted) onAbort();
+    return () => signal.removeEventListener('abort', onAbort);
+  }
+
   async next(): Promise<PtyFrame> {
     for (;;) {
       if (this.failure) throw this.failure;
