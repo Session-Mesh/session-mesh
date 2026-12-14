@@ -132,6 +132,12 @@ test('abort during a pending projection ignores a late local reply', async () =>
         assert.match((error as NodeJS.ErrnoException).code ?? '', /^(EPIPE|ECONNRESET)$/);
       });
       abort.abort();
+      // The deliberately late fixture reply races the client's abortive close.
+      // EPIPE/ECONNRESET is an expected server-side outcome of that race.
+      socket.on('error', error => {
+        assert.ok(error instanceof Error && ['EPIPE', 'ECONNRESET'].includes(
+          (error as NodeJS.ErrnoException).code ?? ''), `unexpected late-reply socket error: ${error}`);
+      });
       setTimeout(() => { if (!socket.destroyed) send(socket, {v: 1, req: 2, ok: true, row: projected}); }, 1);
     }
   }, async path => {
