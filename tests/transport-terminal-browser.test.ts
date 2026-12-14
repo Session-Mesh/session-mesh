@@ -51,7 +51,8 @@ const verifiedBridge = globalThis.runnerBridgeTest ? {
   close() { testTransport.transport.dispose(); },
   async requestInteractive() { bridgeCalls.push('consent'); return {state: 'granted', close() {},
     async input(bytes) { bridgeCalls.push('input:' + new TextDecoder().decode(bytes)); return true; },
-    async resize(rows, cols) { bridgeCalls.push('resize:' + rows + 'x' + cols); return true; }}; },
+    async resize(rows, cols) { bridgeCalls.push('resize:' + rows + 'x' + cols);
+      return {accepted: true, rows, cols, owner: 'you'}; }}; },
 } : null;
 const source = globalThis.directMarkerTest ? {
   open: () => testTransport.transport.open(),

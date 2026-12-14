@@ -34,7 +34,7 @@ test('one verified request grants bounded input and resize only after exact nati
   assert.deepEqual(last(item.sent), {v: 3, t: 'resize', seq: 1, rows: 24, cols: 80});
   assert.equal(item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
     rows: 24, cols: 80, accepted: true})), true);
-  assert.equal(await resize, true);
+  assert.deepEqual(await resize, {accepted: true, rows: 24, cols: 80, owner: 'you'});
   assert.equal(item.control.receive('{"t":"history_end"}'), false);
   item.control.close();
   assert.equal(item.closed, 1);
@@ -86,14 +86,14 @@ test('native resize contention preserves the verified channel and allows a later
   await grant;
   const denied = item.control.resize(24, 80);
   item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
-    rows: 24, cols: 80, accepted: false}));
-  assert.equal(await denied, false);
+    rows: 24, cols: 80, accepted: false, actual_rows: 40, actual_cols: 120, owner: 'other'}));
+  assert.deepEqual(await denied, {accepted: false, rows: 40, cols: 120, owner: 'other'});
   assert.equal(item.closed, 0);
   const retry = item.control.resize(25, 81);
   assert.deepEqual(last(item.sent), {v: 3, t: 'resize', seq: 2, rows: 25, cols: 81});
   item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 2,
     rows: 25, cols: 81, accepted: true}));
-  assert.equal(await retry, true);
+  assert.deepEqual(await retry, {accepted: true, rows: 25, cols: 81, owner: 'you'});
   item.control.close();
 });
 
@@ -107,6 +107,22 @@ test('resize ACK with substituted dimensions closes without publishing a size', 
     rows: 25, cols: 80, accepted: true})), /frame_invalid/);
   await assert.rejects(pending, /unavailable/);
   assert.equal(item.closed, 1);
+});
+
+test('a refused resize without trustworthy actual geometry closes the channel', async () => {
+  for (const extra of [{actual_rows: 40, actual_cols: 120},
+    {actual_rows: 1, actual_cols: 120, owner: 'other'},
+    {actual_rows: 40, actual_cols: 120, owner: 'foreign'}]) {
+    const item = fixture();
+    const grant = item.control.request();
+    item.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
+    await grant;
+    const pending = item.control.resize(24, 80);
+    assert.throws(() => item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
+      rows: 24, cols: 80, accepted: false, ...extra})), /frame_invalid/);
+    await assert.rejects(pending, /unavailable/);
+    assert.equal(item.closed, 1);
+  }
 });
 
 test('the full 8 KiB input budget survives base64url framing', async () => {
