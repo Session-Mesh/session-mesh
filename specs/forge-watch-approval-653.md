@@ -136,7 +136,7 @@ As the owner, I want to stop a watch from the session's Info disclosure, and res
 - **FR-010** [US-1]: The decision route MUST accept only an owner-browser request (same-origin) with body exactly `{"decision":"yes"|"no"}` (else 400), MUST change only a pending request of a live incarnation (else 404) in one transaction, and MUST store `granted` or `refused`.
 - **FR-011** [US-1]: After a `yes`, mesh-web MUST take the baseline and store the watch without a restart; if that fails, the grant MUST remain and the next `register` MUST retry it.
 - **FR-012** [US-1]: `register` on a granted pair MUST answer `{ok, watch_id}` as today.
-- **FR-013** [US-2]: `register` on a refused pair MUST answer `refused` once and clear the refusal; on a stopped (revoked) pair it MUST turn the row into a pending request, subject to the caps, and MUST NOT grant it automatically, whatever the auto-approve setting.
+- **FR-013** [US-2]: `register` on a refused pair MUST answer `refused` once and clear the refusal; on a stopped (revoked) pair it MUST turn the row into a pending request, subject to the caps, with a new request id and the time it was made again (the grant id stays), and MUST NOT grant it automatically, whatever the auto-approve setting.
 - **FR-014** [US-1]: At 8 pending requests for an incarnation or 64 in total, `register` MUST answer `limit` (409) and MUST NOT evict any row.
 - **FR-015** [US-1]: The poll loop MUST delete request and grant rows of incarnations absent from a successful PTY host session list and revoke their watches; a failed list MUST delete nothing.
 - **FR-016** [US-1]: Authorization of a forge read, a notice read and a wake MUST require a granted row for (incarnation, binding) and a live incarnation.

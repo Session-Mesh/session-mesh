@@ -848,13 +848,21 @@ let approval_contract () =
   expect 404 "not_found" "an active grant is not resumed" (h.owner (resume_path grant) "{}");
   (* stopped again: the agent's request goes to the owner *)
   status 200 "stopped again" (h.owner (revoke_path grant) "{}");
-  Alcotest.(check string) "a request after a stop is pending" grant
-    (pending_id (h.agent (register_fields h.request)));
+  let again = pending_id (h.agent (register_fields h.request)) in
+  Alcotest.(check bool) "a request after a stop is pending, under its own id" true (again <> grant);
+  (match Forge_watch_route.requests h.backend with
+  | Ok (`List [ `Assoc fields ]) ->
+      Alcotest.(check string) "listed under that id" again (U.to_string (List.assoc "id" fields))
+  | _ -> Alcotest.fail "expected the request made again");
   expect 404 "not_found" "a pending request is not resumed" (h.owner (resume_path grant) "{}");
-  status 200 "the owner refuses it" (h.owner (decision_path grant) no);
+  expect 404 "not_found" "the grant id decides nothing" (h.owner (decision_path grant) yes);
+  status 200 "the owner refuses it" (h.owner (decision_path again) no);
   expect 403 "refused" "the refusal is reported once" (h.agent (register_fields h.request));
-  Alcotest.(check string) "the watch stays stopped: the next request is pending" grant
-    (pending_id (h.agent (register_fields h.request)))
+  let third = pending_id (h.agent (register_fields h.request)) in
+  Alcotest.(check bool) "the watch stays stopped: the next request is pending" true
+    (third <> again && third <> grant);
+  expect 404 "not_found" "a decision for an earlier request applies to no later one"
+    (h.owner (decision_path again) yes)
 
 (* AC-2: a failed baseline at approval keeps the grant; the agent's next
    register stores the watch. *)
@@ -908,7 +916,7 @@ let caps_and_auto_approve () =
     (List.exists (fun (g : Store.grant) -> g.grant_id = first && g.automatic) (ok (Store.grants store)));
   Alcotest.(check int) "its request left the listing" 7 (List.length (ok (Store.requests store)));
   (* a refusal not yet reported comes before any automatic grant *)
-  let waiting = (List.hd (ok (Store.requests store))).grant_id in
+  let waiting = (List.hd (ok (Store.requests store))).request_id in
   let refused_pr = (List.hd (ok (Store.requests store))).request in
   Alcotest.(check int) "refused" 200 (fst (h.owner (decision_path waiting) {|{"decision":"no"}|}));
   Alcotest.(check (pair int string)) "reported before auto-approve" (403, "refused")
@@ -925,9 +933,10 @@ let caps_and_auto_approve () =
   Alcotest.(check bool) "its watch is stopped" true
     (not (List.exists (fun (s : Store.subscription) -> Store.id s.watch = watch)
             (ok (Store.subscriptions store))));
-  Alcotest.(check string) "a stopped pair asked again is pending under auto-approve" grant
-    (pending_id (agent (register_fields (pr 17))));
-  Alcotest.(check string) "and stays pending" grant (pending_id (agent (register_fields (pr 17))));
+  let again = pending_id (agent (register_fields (pr 17))) in
+  Alcotest.(check bool) "a stopped pair asked again is pending under auto-approve" true
+    (again <> grant);
+  Alcotest.(check string) "and stays pending" again (pending_id (agent (register_fields (pr 17))));
   Alcotest.(check bool) "not granted" true
     (not (List.exists (fun (g : Store.grant) -> g.grant_id = grant) (ok (Store.grants store))));
   (* an unknown pair under auto-approve: a watch at once *)
@@ -935,7 +944,7 @@ let caps_and_auto_approve () =
   Alcotest.(check bool) "an unknown pair is granted automatically" true (granted_auto (pr 99));
   Alcotest.(check int) "without a pending request" 7 (List.length (ok (Store.requests store)));
   (* the owner's approval resumes the stopped watch *)
-  Alcotest.(check int) "approved" 200 (fst (h.owner (decision_path grant) {|{"decision":"yes"}|}));
+  Alcotest.(check int) "approved" 200 (fst (h.owner (decision_path again) {|{"decision":"yes"}|}));
   let active () =
     List.exists (fun (s : Store.subscription) -> Store.id s.watch = watch)
       (ok (Store.subscriptions store))
@@ -1503,14 +1512,17 @@ let mcp_forge_watch binary forge () =
           let pending = watch_raw rpc "register" [ ("request", `String request) ] in
           Alcotest.(check bool) "asking again after a stop is not an error" true
             (U.member "isError" pending <> `Bool true);
-          Alcotest.(check string) "it is pending for the owner, even with auto-approve" !grant
-            (U.member "structuredContent" pending |> U.member "pending" |> U.member "id"
-            |> U.to_string);
+          let again =
+            U.member "structuredContent" pending |> U.member "pending" |> U.member "id"
+            |> U.to_string
+          in
+          Alcotest.(check bool) "it is pending for the owner, even with auto-approve" true
+            (again <> !grant);
           Alcotest.(check int) "no watch while pending" 0
             (List.length (ok (Store.subscriptions backend.Forge_watch_route.store)));
           check_info "a pending request is not a Session Info row" address [];
           Alcotest.(check int) "the owner approves" 200
-            (fst (owner address (decision_path !grant) {|{"decision":"yes"}|}));
+            (fst (owner address (decision_path again) {|{"decision":"yes"}|}));
           await_watches clock backend.Forge_watch_route.store 1;
           Alcotest.(check string) "the approval resumes the same watch" watch (register rpc);
           check_messages "nothing of the pause is replayed" [] rpc))

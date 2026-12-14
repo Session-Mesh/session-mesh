@@ -91,7 +91,7 @@ let register b ~recipient text =
       with
       | Error e -> storage_error e
       | Ok (Store.Awaiting_owner grant) ->
-          reply_json Api.pending_status (Api.pending grant.grant_id)
+          reply_json Api.pending_status (Api.pending grant.request_id)
       | Ok Store.Refused -> refusal Api.Refused
       | Ok (Store.Allowed grant) -> (
           b.connect grant;
@@ -243,7 +243,7 @@ let request_json (grant : Store.grant) =
       Some
         (`Assoc
            [
-             ("id", `String grant.grant_id);
+             ("id", `String grant.request_id);
              ("state", `String "pending");
              ("recipient", Mesh_mail_ids.Identity.to_json grant.incarnation);
              ("request", `String grant.request);

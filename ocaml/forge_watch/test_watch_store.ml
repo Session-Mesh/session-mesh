@@ -401,7 +401,7 @@ let recover_claim () =
 let binding = "https://github.com/example/project/pull/42"
 
 let awaiting_id = function
-  | Awaiting_owner grant -> grant.grant_id
+  | Awaiting_owner grant -> grant.request_id
   | Allowed _ -> Alcotest.fail "unexpected grant"
   | Refused -> Alcotest.fail "unexpected refusal"
 
@@ -647,7 +647,7 @@ let migrate_v2_store () =
                     result := row.(0) :: !result));
                 !result)
           in
-          Alcotest.(check (list string)) "version 3" [ "3" ] (value "PRAGMA user_version");
+          Alcotest.(check (list string)) "version 4" [ "4" ] (value "PRAGMA user_version");
           Alcotest.(check (list string)) "titles cleared" [ "0" ]
             (value "SELECT count(*) FROM watch_titles");
           Alcotest.(check (list string)) "no grant migrated" [ "0" ]
@@ -762,9 +762,9 @@ let revoked_watches_evicted () =
         (rows (Printf.sprintf "SELECT count(*) FROM grants WHERE id='%s' AND state='revoked'"
                  evicted.grant_id));
       (match ok (request store ~recipient:owner ~binding:evicted.request ~auto:true ~now:13.) with
-      | Awaiting_owner g when g.grant_id = evicted.grant_id -> ()
+      | Awaiting_owner g when g.grant_id = evicted.grant_id ->
+          ignore (ok (decide store ~id:g.request_id ~allow:true ~now:14.))
       | _ -> Alcotest.fail "a new request waits for the owner, even with auto-approve");
-      ignore (ok (decide store ~id:evicted.grant_id ~allow:true ~now:14.));
       let fresh =
         ok (register store ~recipient:owner ~binding:evicted.request ~baseline:[])
       in
@@ -831,20 +831,32 @@ let stop_and_resume () =
 let request_after_stop () =
   with_store (fun _ store ->
       let owner = recipient 1. in
-      let ask auto = ok (request store ~recipient:owner ~binding ~auto ~now:10.) in
+      let ask ?(now = 10.) auto = ok (request store ~recipient:owner ~binding ~auto ~now) in
       let id = (grant_pair store owner binding).grant_id in
       let watch = ok (register store ~recipient:owner ~binding ~baseline:[ occurrence "seen" ]) in
+      (* another request waits for the owner since before the stop *)
+      let other = "https://github.com/example/project/pull/43" in
+      let earlier =
+        awaiting_id (ok (request store ~recipient:owner ~binding:other ~auto:false ~now:10.5))
+      in
       ignore (ok (revoke_grant store ~id ~now:11.));
-      Alcotest.(check string) "a pending request, with auto-approve on" id
-        (awaiting_id (ask true));
-      Alcotest.(check string) "still pending when asked again" id (awaiting_id (ask true));
-      Alcotest.(check (list string)) "listed for the owner" [ id ]
-        (List.map (fun g -> g.grant_id) (ok (requests store)));
+      let first = awaiting_id (ask ~now:12. true) in
+      Alcotest.(check bool) "a pending request, with auto-approve on, under a new id" true
+        (first <> id);
+      Alcotest.(check string) "still the same request when asked again" first
+        (awaiting_id (ask ~now:13. true));
+      Alcotest.(check (list string)) "listed for the owner, by the time it was made"
+        [ earlier; first ]
+        (List.map (fun g -> g.request_id) (ok (requests store)));
+      Alcotest.(check (list (float 0.))) "the time of the request made again" [ 10.5; 12. ]
+        (List.map (fun g -> g.requested) (ok (requests store)));
+      Alcotest.(check bool) "the grant id is not a request id" true
+        (ok (awaiting store ~id) = None && ok (decide store ~id ~allow:true ~now:12.) = None);
       Alcotest.(check bool) "no longer a stopped row of Session Info" true
         (ok (displays store ~recipient:owner) = []
          && ok (resumable store ~id) = None);
-      (match ok (decide store ~id ~allow:true ~now:12.) with
-      | Some { state = `Granted; automatic = false; _ } -> ()
+      (match ok (decide store ~id:first ~allow:true ~now:14.) with
+      | Some { state = `Granted; automatic = false; grant_id; _ } when grant_id = id -> ()
       | _ -> Alcotest.fail "the owner approves");
       let resumed =
         ok (register store ~recipient:owner ~binding ~baseline:[ occurrence "seen"; occurrence "during" ])
@@ -852,10 +864,16 @@ let request_after_stop () =
       Alcotest.(check string) "the approval resumes the same watch" (Mesh_watch_store.id watch) (Mesh_watch_store.id resumed);
       Alcotest.(check (list string)) "with a fresh baseline" []
         (List.map (fun d -> d.event.key) (ok (pending store resumed)));
-      (* stopped again, asked again, refused: the stop stays *)
-      ignore (ok (revoke_grant store ~id ~now:13.));
-      ignore (awaiting_id (ask true));
-      (match ok (decide store ~id ~allow:false ~now:14.) with
+      (* stopped again, asked again: a decision for the earlier request does
+         not apply to this one *)
+      ignore (ok (revoke_grant store ~id ~now:15.));
+      let second = awaiting_id (ask true) in
+      Alcotest.(check bool) "a new request id" true (second <> first && second <> id);
+      Alcotest.(check bool) "the earlier request id is decided no more" true
+        (ok (decide store ~id:first ~allow:true ~now:16.) = None
+         && ok (granted store ~recipient:owner ~binding) = None);
+      (* refused: the stop stays *)
+      (match ok (decide store ~id:second ~allow:false ~now:16.) with
       | Some { state = `Revoked; _ } -> ()
       | _ -> Alcotest.fail "the refusal keeps the watch stopped");
       Alcotest.(check bool) "a stopped row of Session Info again, resumable" true
@@ -863,20 +881,21 @@ let request_after_stop () =
            (ok (displays store ~recipient:owner))
          && ok (resumable store ~id) <> None);
       Alcotest.(check bool) "the refusal is reported" true (is_refused (ask true));
-      Alcotest.(check string) "then the next request waits for the owner, auto-approve on"
-        id (awaiting_id (ask true));
+      let third = awaiting_id (ask true) in
+      Alcotest.(check bool) "then the next request waits for the owner, auto-approve on" true
+        (third <> second);
       Alcotest.(check bool) "no grant, no active watch" true
         (ok (granted store ~recipient:owner ~binding) = None
          && ok (subscriptions store) = []);
       (* the owner may still approve it *)
-      (match ok (decide store ~id ~allow:true ~now:15.) with
+      (match ok (decide store ~id:third ~allow:true ~now:17.) with
       | Some { state = `Granted; automatic = false; _ } -> ()
       | _ -> Alcotest.fail "the owner approves the new request");
       (* an unreported refusal is moot once the owner resumes *)
-      ignore (ok (revoke_grant store ~id ~now:16.));
-      ignore (awaiting_id (ask true));
-      ignore (ok (decide store ~id ~allow:false ~now:17.));
-      ignore (ok (resume_grant store ~id ~now:18.));
+      ignore (ok (revoke_grant store ~id ~now:18.));
+      let fourth = awaiting_id (ask true) in
+      ignore (ok (decide store ~id:fourth ~allow:false ~now:19.));
+      ignore (ok (resume_grant store ~id ~now:20.));
       (match ask true with
       | Allowed { grant_id; _ } when grant_id = id -> ()
       | _ -> Alcotest.fail "a resumed watch is granted, no refusal reported"))

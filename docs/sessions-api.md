@@ -120,14 +120,14 @@ the log. Each item:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string | 32 lowercase hexadecimal digits: the request, in the decision route below. |
+| `id` | string | 32 lowercase hexadecimal digits: the request, in the decision route below. A request made again after the owner stopped the watch has a new id, so a decision on an earlier request never applies to it. |
 | `state` | `"pending"` | Only pending requests are listed. |
 | `recipient` | `{id, created, agent}` | The session incarnation that asked: its name, its `created` stamp and its agent. |
 | `request` | string | The pull or merge request URL in its canonical form (`https://<host>/<path>`, lowercase host, no trailing `/`). |
 | `host` | string | Its host, the name of the credential file `tokens/<host>` used to read it. |
 | `repository` | string | `owner/repo` (GitHub) or the project path (GitLab). |
 | `number` | integer | The pull or merge request number. |
-| `created` | number | When the request was first made, in seconds. |
+| `created` | number | When the request was first made, in seconds; for a request made again after a stop, when it was made again. |
 
 A request stays listed until the owner decides it, or until the next forge watch poll after its session
 incarnation ended (a decision on it then already answers 404). Its owner routes
@@ -144,7 +144,8 @@ the agent's next `register`. A revocation stops the watch at once; the watch sta
 Info, stopped, until the owner resumes it or the session incarnation ends. Resuming grants it again
 and starts a fresh baseline read in the background, so events of the pause are not delivered. While
 the watch is stopped, the agent's next `register` of the same request is a pending request for the
-owner, never approved automatically; "yes" resumes the watch the same way. Mesh keeps at most 128
+owner, never approved automatically; "yes" resumes the watch the same way, and "no" is reported
+once while the watch stays stopped, so the agent's following `register` asks the owner again. Mesh keeps at most 128
 watch records: when the oldest stopped watches are removed to make room, Info no longer lists them,
 and only a new `register` of the agent, approved by the owner, brings them back.
 
