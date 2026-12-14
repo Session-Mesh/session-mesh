@@ -6,8 +6,8 @@
     "isolatedModules": true, "verbatimModuleSyntax": true, "forceConsistentCasingInFileNames": true,
     "types": ["node"], "allowImportingTsExtensions": true, "skipLibCheck": true
   },
-  "files": ["static/public-account-auth.ts", "static/public-account-bearer.ts", "static/public-account-selection.ts", "static/public-account-entry.ts",
+  "files": ["static/public-account-auth.ts", "static/public-account-bearer.ts", "static/public-account-selection.ts", "static/public-account-paired-selection.ts", "static/public-account-entry.ts",
     "static/public-account-callback-bootstrap.ts",
     "tests/public-account-auth.test.ts", "tests/public-account-bearer.test.ts",
-    "tests/public-account-selection.test.ts", "tests/public-account-entry-browser.test.ts", "tests/page-persistence.test.ts"]
+    "tests/public-account-selection.test.ts", "tests/public-account-paired-selection.test.ts", "tests/public-account-entry-browser.test.ts", "tests/page-persistence.test.ts"]
 }
