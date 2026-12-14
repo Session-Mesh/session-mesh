@@ -1365,7 +1365,7 @@ type SessionRequestBusy = Readonly<{kind: "busy"; leaseExpiresAt: number | null}
 
 /** One owner dialog per server lease, with retry only after transport failure. */
 export function createSessionRequestGate(ports: Readonly<{
-  claim: (id: string, claimNonce?: string) => Promise<SessionRequestClaim | SessionRequestBusy | "stale" | "retry">;
+  claim: (id: string, claimNonce?: string) => Promise<SessionRequestClaim | SessionRequestBusy | "stale" | "expired" | "retry">;
   /** Whether the owner can see this page now: visible, focused, and no other modal dialog open. A page that
    * cannot ask must not claim, or the request would be taken from a page that can. */
   canAsk: () => boolean;
@@ -1374,7 +1374,7 @@ export function createSessionRequestGate(ports: Readonly<{
   choose: (ask: SessionRequestAsk) => Promise<ConsentChoice<"no" | "yes">>;
   /** Close the open dialog of this request: it was decided elsewhere or withdrawn. */
   withdraw?: (id: string) => void | Promise<void>;
-  decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string) => Promise<"settled" | "stale" | "retry">;
+  decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string) => Promise<"settled" | "stale" | "lost" | "retry">;
   notify: (message: string) => void;
   now?: () => number;
   jitterMs?: (id: string) => number;
@@ -1387,6 +1387,17 @@ export function createSessionRequestGate(ports: Readonly<{
   // The owner's answer, kept with the text it answered: a request whose options changed under it is asked again.
   const decisions = new Map<string, { approve: boolean; description: string; revision: string | undefined }>();
   const retryAfter = new Map<string, number>();
+  // How often a claim of this request was lost under the owner's answer.
+  const lost = new Map<string, number>();
+  // Counts one more lost claim. At the third, the owner is told and the request is let go: false.
+  const lostAgain = (id: string): boolean => {
+    const count = (lost.get(id) ?? 0) + 1;
+    lost.set(id, count);
+    if (count < 3) return true;
+    handled.add(id); claims.delete(id); decisions.delete(id); lost.delete(id); inFlight.delete(id);
+    ports.notify(translate("paneActions.sessionRequest.answerLost"));
+    return false;
+  };
   // A dismissed dialog is not an answer: the request is asked again later, never refused.
   const deferredUntil = new Map<string, number>();
   const deferMs = Math.max(1, ports.deferMs ?? 60_000);
@@ -1428,6 +1439,11 @@ export function createSessionRequestGate(ports: Readonly<{
       for (const id of retryAfter.keys()) if (!visible.has(id)) retryAfter.delete(id);
       for (const id of notifiedLease.keys()) if (!visible.has(id)) notifiedLease.delete(id);
       for (const id of deferredUntil.keys()) if (!visible.has(id)) deferredUntil.delete(id);
+      for (const id of [...decisions.keys()]) if (!visible.has(id) && !inFlight.has(id)) {
+        // The owner answered but the request left the list before the answer reached the server.
+        decisions.delete(id); claims.delete(id); lost.delete(id);
+        ports.notify(translate("paneActions.sessionRequest.stale"));
+      }
       const open = new Set(values.flatMap(value => valid(value) ? [value.id] : []));
       if (shown !== null && !open.has(shown)) void ports.withdraw?.(shown);
       for (const value of values) {
@@ -1448,10 +1464,42 @@ export function createSessionRequestGate(ports: Readonly<{
         }
         retryAfter.delete(value.id);
         inFlight.add(value.id);
+        const description = describeSessionRequest(value);
+        const revision = typeof value.options_revision === "string" ? value.options_revision : undefined;
+        // The owner is asked from the pending row, before any claim: a claim lasts 45 s and cannot be
+        // renewed, and the dialog may stay open far longer. Only an explicit Yes or No is an answer.
+        let answer = decisions.get(value.id);
+        if (answer === undefined || answer.description !== description || answer.revision !== revision) {
+          decisions.delete(value.id);
+          shown = value.id;
+          let choice: ConsentChoice<"no" | "yes">;
+          try { choice = await ports.choose({ id: value.id, description }); } finally { shown = null; }
+          if (choice === "withdrawn" || choice === "overtaken") {
+            // Decided elsewhere or withdrawn while shown: nothing to answer.
+            handled.add(value.id);
+            ports.notify(translate("paneActions.sessionRequest.withdrawn"));
+            inFlight.delete(value.id); continue;
+          }
+          if (choice !== "yes" && choice !== "no") {
+            // Dismissed or never shown: leave the request pending and ask again later.
+            deferredUntil.set(value.id, now() + deferMs);
+            inFlight.delete(value.id); continue;
+          }
+          answer = { approve: choice === "yes", description, revision };
+          decisions.set(value.id, answer);
+        }
+        // From here the owner's answer is kept until the server has taken it, or until the request is gone.
         const claim = await ports.claim(value.id, claims.get(value.id));
         if (claim === "stale") {
-          handled.add(value.id);
+          handled.add(value.id); claims.delete(value.id); decisions.delete(value.id);
           ports.notify(translate("paneActions.sessionRequest.stale"));
+          inFlight.delete(value.id); continue;
+        }
+        if (claim === "expired") {
+          // Our lease lapsed (it is not renewable) and the request is pending again: claim afresh.
+          claims.delete(value.id);
+          if (!lostAgain(value.id)) continue;
+          retryAfter.set(value.id, now());
           inFlight.delete(value.id); continue;
         }
         if (typeof claim === "object" && claim.kind === "busy") {
@@ -1467,38 +1515,22 @@ export function createSessionRequestGate(ports: Readonly<{
         if (claim === "retry") { inFlight.delete(value.id); continue; }
         retryAfter.delete(value.id); notifiedLease.delete(value.id);
         claims.set(value.id, claim.claimNonce);
-        const description = describeSessionRequest(value);
-        const revision = typeof value.options_revision === "string" ? value.options_revision : undefined;
-        const answered = decisions.get(value.id);
-        let approve: boolean;
-        if (answered !== undefined && answered.description === description && answered.revision === revision) {
-          approve = answered.approve;
-        } else {
-          shown = value.id;
-          let choice: ConsentChoice<"no" | "yes">;
-          try { choice = await ports.choose({ id: value.id, description }); } finally { shown = null; }
-          if (choice === "withdrawn" || choice === "overtaken") {
-            // Decided elsewhere or withdrawn while shown: nothing to answer.
-            handled.add(value.id); claims.delete(value.id);
-            ports.notify(translate("paneActions.sessionRequest.withdrawn"));
-            inFlight.delete(value.id); continue;
-          }
-          if (choice !== "yes" && choice !== "no") {
-            // Dismissed or never shown: leave the request pending. The claim lapses on its own and the
-            // old nonce is dropped, so the next ask takes a fresh claim.
-            deferredUntil.set(value.id, now() + deferMs); claims.delete(value.id);
-            inFlight.delete(value.id); continue;
-          }
-          approve = choice === "yes";
-        }
-        decisions.set(value.id, { approve, description, revision });
-        const outcome = await ports.decide(value.id, approve, claim.claimNonce, revision);
+        const outcome = await ports.decide(value.id, answer.approve, claim.claimNonce, revision);
         if (outcome === "settled") handled.add(value.id);
         if (outcome === "stale") {
           handled.add(value.id);
-          ports.notify(translate("paneActions.sessionRequest.decidedElsewhere"));
+          ports.notify(translate("paneActions.sessionRequest.stale"));
         }
-        if (outcome !== "retry") { claims.delete(value.id); decisions.delete(value.id); }
+        if (outcome === "lost") {
+          // The server no longer holds our claim: the lease lapsed, or the request is gone. A fresh
+          // claim says which; the answer is kept for it.
+          claims.delete(value.id);
+          if (!lostAgain(value.id)) continue;
+          retryAfter.set(value.id, now());
+        }
+        if (outcome === "settled" || outcome === "stale") {
+          claims.delete(value.id); decisions.delete(value.id); lost.delete(value.id);
+        }
         inFlight.delete(value.id);
       }
     },

@@ -290,6 +290,7 @@ try {
   assert.equal(revisionPrompts, 2, "same revision retries silently; a changed revision is confirmed again");
   let claimOwner = null;
   let prompts = 0;
+  let raceDecisions = 0;
   const competingGate = () => createSessionRequestGate({
     notify: () => {},
     claim: async () => {
@@ -298,10 +299,11 @@ try {
       return { kind: "claimed", claimNonce: "only-claim" };
     },
     confirm: () => { prompts += 1; return true; },
-    decide: async () => "settled",
+    decide: async () => { raceDecisions += 1; return "settled"; },
   });
   await Promise.all([competingGate().consider([request]), competingGate().consider([request])]);
-  assert.equal(prompts, 1, "two pages race atomically before either opens an owner dialog");
+  assert.equal(prompts, 2, "each page shows its dialog: nothing is claimed before an answer");
+  assert.equal(raceDecisions, 1, "the pages race atomically at the claim; one decision reaches the server");
 
   let leaseNow = 1_000;
   let loserClaims = 0;

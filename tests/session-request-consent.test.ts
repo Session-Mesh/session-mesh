@@ -44,10 +44,10 @@ describe('session request consent', () => {
     visible = true;
     const asked = gate.reconsider();
     await settle();
-    assert.deepEqual([claims, dialog.open], [['r1'], true]);
+    assert.deepEqual([claims, dialog.open], [[], true], 'the dialog opens without a claim');
     dialog.click('yes');
     await asked;
-    assert.deepEqual(decided, ['r1:approve']);
+    assert.deepEqual([claims, decided], [['r1'], ['r1:approve']], 'the claim follows the answer');
   });
 
   test('a dismissed dialog (Escape) decides nothing and asks again later', async () => {
@@ -59,11 +59,11 @@ describe('session request consent', () => {
     await first;
     assert.deepEqual(decided, [], 'closing without an answer is not a refusal');
     await gate.consider([pending('r1')]);
-    assert.deepEqual([claims.length, dialog.open], [1, false], 'not asked again before the deferral ends');
+    assert.deepEqual([claims.length, dialog.open], [0, false], 'not asked again before the deferral ends');
     clock = 1000;
     const second = gate.consider([pending('r1')]);
     await settle();
-    assert.deepEqual([claims.length, dialog.open], [2, true]);
+    assert.deepEqual([claims.length, dialog.open], [0, true]);
     dialog.click('yes');
     await second;
     assert.deepEqual(decided, ['r1:approve']);
@@ -129,9 +129,163 @@ describe('session request consent', () => {
     const done = gate.consider([pending('r1')]);
     await settle();
     await gate.consider([pending('r1')]);
-    assert.deepEqual([dialog.open, claims.length], [true, 1]);
+    assert.deepEqual([dialog.open, claims.length], [true, 0]);
     dialog.click('no');
     await done;
     assert.deepEqual(decided, ['r1:reject']);
+  });
+});
+
+// A server that holds a claim for 45 s, does not renew it, and refuses a decision after it lapses
+// (ocaml/front_lifecycle/session_request_db.ml).
+const LEASE = 45_000;
+function leasing() {
+  const clock = {now: 0};
+  type Row = {state: 'pending' | 'claimed' | 'decided'; nonce: string | null; expires: number; applied: string | null};
+  const rows = new Map<string, Row>();
+  const log: string[] = [];
+  const notices: string[] = [];
+  const asked: string[] = [];
+  let answers: string[] = [];
+  let failDecide = 0;
+  let loseDecide = 0;
+  let serial = 0;
+  const expire = (row: Row) => { if (row.state === 'claimed' && row.expires <= clock.now) { row.state = 'pending'; row.nonce = null; } };
+  const gate = createSessionRequestGate({
+    canAsk: () => true,
+    now: () => clock.now,
+    jitterMs: () => 0,
+    choose: async ask => { asked.push(ask.id); return (answers.shift() ?? 'later') as 'yes' | 'no' | 'later'; },
+    claim: async (id, nonce) => {
+      const row = rows.get(id);
+      if (row === undefined || row.state === 'decided') return 'stale';
+      expire(row);
+      log.push(`claim:${id}:${nonce ?? '-'}`);
+      if (row.state === 'claimed') return nonce === row.nonce ? {kind: 'claimed', claimNonce: nonce} : {kind: 'busy', leaseExpiresAt: row.expires / 1000};
+      if (nonce !== undefined) return 'expired';
+      row.state = 'claimed'; row.nonce = `claim-${serial += 1}`; row.expires = clock.now + LEASE;
+      return {kind: 'claimed', claimNonce: row.nonce};
+    },
+    decide: async (id, approve, nonce) => {
+      const row = rows.get(id)!;
+      expire(row);
+      if (failDecide > 0) { failDecide -= 1; return 'retry'; }
+      if (loseDecide > 0) { loseDecide -= 1; row.state = 'pending'; row.nonce = null; return 'lost'; }
+      if (row.state !== 'claimed' || row.nonce !== nonce) return 'lost';
+      row.state = 'decided'; row.applied = approve ? 'approve' : 'reject';
+      return 'settled';
+    },
+    notify: message => { notices.push(message); },
+  });
+  return {
+    clock, rows, log, notices, asked, gate,
+    answer: (...values: string[]) => { answers = values; },
+    failDecide: (n: number) => { failDecide = n; },
+    loseDecide: (n: number) => { loseDecide = n; },
+    add: (shape: Record<string, unknown>) => {
+      rows.set(shape.id as string, {state: 'pending', nonce: null, expires: 0, applied: null, shape} as Row & {shape: unknown});
+    },
+    list: () => [...rows.values()].filter(row => row.state !== 'decided').map(row => (row as unknown as {shape: unknown}).shape),
+  };
+}
+
+const SHAPES: Record<string, Record<string, unknown>> = {
+  create: {id: 'a', action: 'create', state: 'pending', preset: 'codex', model: null, source: {id: 'agent'}, options_revision: 'rev1'},
+  restart: {id: 'a', action: 'restart', state: 'pending', preset: 'codex', model: null, source: {id: 'agent'}},
+  settings: {id: 'a', action: 'settings', state: 'pending', preset: 'codex', model: 'm', effort: 'high', source: {id: 'agent'}},
+  switch_account: {id: 'a', action: 'switch_account', state: 'pending', preset: 'codex', model: null, source: {id: 'agent'},
+    account: 'work', from_account: 'default'},
+};
+
+describe('a claim lease that lapses under the owner (Session-Mesh#615)', () => {
+  for (const [action, shape] of Object.entries(SHAPES)) {
+    test(`${action}: an answer given long after the lease length is applied, never "decided elsewhere"`, async () => {
+      const world = leasing();
+      world.add(shape);
+      world.answer('yes');
+      await world.gate.consider(world.list());
+      assert.deepEqual(world.log.slice(0, 1), ['claim:a:-'], 'the claim follows the answer');
+      assert.equal(world.rows.get('a')!.applied, 'approve');
+      assert.deepEqual(world.notices, []);
+    });
+
+    test(`${action}: the dialog open for longer than the lease claims nothing meanwhile`, async () => {
+      const world = leasing();
+      world.add(shape);
+      let release: (value: 'yes') => void = () => {};
+      const gate = createSessionRequestGate({
+        canAsk: () => true, now: () => world.clock.now,
+        choose: () => new Promise(resolve => { release = resolve as typeof release; }),
+        claim: async id => { world.log.push(`claim:${id}`); return {kind: 'claimed', claimNonce: 'n'.repeat(32)}; },
+        decide: async (id, approve) => { world.rows.get(id)!.applied = approve ? 'approve' : 'reject'; return 'settled'; },
+        notify: message => world.notices.push(message),
+      });
+      const done = gate.consider(world.list());
+      await settle();
+      world.clock.now += 10 * LEASE;
+      assert.deepEqual(world.log, [], 'nothing is claimed while the owner reads');
+      release('yes');
+      await done;
+      assert.deepEqual([world.rows.get('a')!.applied, world.notices], ['approve', []]);
+    });
+
+    test(`${action}: a failed decision and a lapsed lease still apply the answer, with one dialog`, async () => {
+      const world = leasing();
+      world.add(shape);
+      world.answer('no');
+      world.failDecide(1);
+      await world.gate.consider(world.list());
+      assert.equal(world.rows.get('a')!.applied, null, 'the network failure left the request open');
+      world.clock.now += 2 * LEASE;
+      await world.gate.consider(world.list());      // the old nonce is refused: expired
+      await world.gate.consider(world.list());      // a fresh claim
+      assert.equal(world.rows.get('a')!.applied, 'reject');
+      assert.deepEqual(world.asked, ['a'], 'the owner is not asked twice');
+      assert.deepEqual(world.notices, []);
+    });
+  }
+
+  test('a decision refused as lost is retried under a fresh claim', async () => {
+    const world = leasing();
+    world.add(SHAPES.create!);
+    world.answer('yes');
+    world.loseDecide(1);
+    await world.gate.consider(world.list());
+    await world.gate.consider(world.list());
+    assert.equal(world.rows.get('a')!.applied, 'approve');
+    assert.deepEqual([world.asked, world.notices], [['a'], []]);
+  });
+
+  test('a claim lost again and again tells the owner the answer was not recorded', async () => {
+    const world = leasing();
+    world.add(SHAPES.create!);
+    world.answer('yes');
+    world.loseDecide(10);
+    for (let round = 0; round < 5; round += 1) await world.gate.consider(world.list());
+    assert.equal(world.rows.get('a')!.applied, null);
+    assert.deepEqual(world.notices, ['paneActions.sessionRequest.answerLost']);
+  });
+
+  test('a request that vanished before the answer was recorded says so, not "decided elsewhere"', async () => {
+    const world = leasing();
+    world.add(SHAPES.create!);
+    world.answer('yes');
+    world.failDecide(1);
+    await world.gate.consider(world.list());
+    world.rows.get('a')!.state = 'decided';
+    await world.gate.consider([]);
+    assert.deepEqual(world.notices, ['paneActions.sessionRequest.stale']);
+  });
+
+  test('a dismissed dialog is not remembered as an answer: the next ask opens the dialog again', async () => {
+    const world = leasing();
+    world.add(SHAPES.create!);
+    world.answer('later', 'yes');
+    await world.gate.consider(world.list());
+    assert.deepEqual([world.log, world.rows.get('a')!.applied], [[], null]);
+    world.clock.now += 60_000;
+    await world.gate.consider(world.list());
+    assert.deepEqual(world.asked, ['a', 'a']);
+    assert.equal(world.rows.get('a')!.applied, 'approve');
   });
 });

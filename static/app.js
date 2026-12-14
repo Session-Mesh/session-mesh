@@ -6989,6 +6989,8 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
       if (response.status === 409) {
         const body = await response.json().catch(() => null);
         const request = body?.request;
+        // A pending row is the lease lapsing (or never held): claim afresh. Any other state was decided.
+        if (request?.state === "pending") return "expired";
         if (request?.state !== "claimed") return "stale";
         return { kind: "busy", leaseExpiresAt: Number.isFinite(request.lease_expires_at)
           ? request.lease_expires_at : null };
@@ -7017,12 +7019,9 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
       }
       if (response.status === 409 || response.status === 404) {
         const body = await response.json().catch(() => null);
-        // The refusal names its cause in body.error: "stale-options" (ask again with the new revision),
-        // "lease-lost" (claim again), "request-missing" (404: expired or removed), "decision-conflict"
-        // (already decided) or "decision-invalid". Only stale-options is told apart here for now; a 404
-        // without a code is not a refusal of the request, so it stays a "retry".
         if (body?.error === "stale-options") return "retry";
-        return response.status === 409 || body?.error === "request-missing" ? "stale" : "retry";
+        if (response.status === 404) return body?.error === "request-missing" ? "stale" : "retry";
+        return body?.error === "decision-conflict" || body?.error === "decision-invalid" ? "stale" : "lost";
       }
       return "retry";
     } catch { return "retry"; }
