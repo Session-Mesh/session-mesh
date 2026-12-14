@@ -79,6 +79,24 @@ test('limits and abort prevent an uncertain send from being retried', async () =
   assert.equal(item.closed, 1);
 });
 
+test('native resize contention preserves the verified channel and allows a later claim', async () => {
+  const item = fixture();
+  const grant = item.control.request();
+  item.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
+  await grant;
+  const denied = item.control.resize(24, 80);
+  item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
+    rows: 24, cols: 80, accepted: false}));
+  assert.equal(await denied, false);
+  assert.equal(item.closed, 0);
+  const retry = item.control.resize(25, 81);
+  assert.deepEqual(last(item.sent), {v: 3, t: 'resize', seq: 1, rows: 25, cols: 81});
+  item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
+    rows: 25, cols: 81, accepted: true}));
+  assert.equal(await retry, true);
+  item.control.close();
+});
+
 test('the full 8 KiB input budget survives base64url framing', async () => {
   const item = fixture();
   const grant = item.control.request();

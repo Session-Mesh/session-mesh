@@ -259,8 +259,9 @@ test('hosted account module is lazy and never falls back to local polling on des
 
 test('public runner document defers local Mesh startup on desktop and phone', {skip}, async () => {
   const mesh = await startMesh('public-runner-entry-');
-  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
   try {
+    browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
     for (const width of [1360, 390]) {
       const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
         isMobile: width === 390, hasTouch: width === 390});
@@ -281,5 +282,5 @@ test('public runner document defers local Mesh startup on desktop and phone', {s
       assert.equal(await page.locator('[popovertarget="logout-pop"]').isHidden(), true);
       await page.close();
     }
-  } finally {await browser.close(); await mesh.stop();}
+  } finally {await browser?.close(); await mesh.stop();}
 });

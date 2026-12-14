@@ -207,11 +207,16 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
             const scoped = (mode.startsWith('scoped') || mode === 'public_scoped') ?
               await connection.transport.request('/api/sessions').then(
               (response: Response) => response.json()) : null;
-            const interactive = mode === 'scoped_interactive' ? await connection.requestInteractive(
-              new AbortController().signal).then((control: any) => control.input(Uint8Array.of(120))) : null;
+            let interactive: boolean | null = null, duplicateRefused: boolean | null = null;
+            if (mode === 'scoped_interactive') {
+              const control = await connection.requestInteractive(new AbortController().signal);
+              interactive = await control.input(Uint8Array.of(120));
+              try { await connection.requestInteractive(new AbortController().signal); duplicateRefused = false; }
+              catch { duplicateRefused = channel.readyState === 'open' && control.state === 'granted'; }
+            }
             return {result, ready, selected, earlyOutput, legacyPinCalls, selectionPosts,
               answerHasPairing: !!answerMessage.pairing_v1, browserKinds: browserEvents.map(row => row.kind),
-              scoped, interactive};
+              scoped, interactive, duplicateRefused};
           } catch (error) {
             return {rejected: true, reason: String(error), ready, selected, earlyOutput,
               legacyPinCalls, selectionPosts};
@@ -240,7 +245,10 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           {mesh: [{kind: 'mesh', id: 'shell',
           name: 'shell', created: 42, ready: true}], external: [],
           transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'A'.repeat(43)}}});
-        if (mode === 'scoped_interactive') assert.equal(result.interactive, true);
+        if (mode === 'scoped_interactive') {
+          assert.equal(result.interactive, true);
+          assert.equal(result.duplicateRefused, true);
+        }
         }
       } finally { await page.close(); }
     }

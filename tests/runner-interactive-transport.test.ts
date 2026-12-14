@@ -228,6 +228,39 @@ test('second rejected native chunk closes with uncertain UI input and no whole-f
   assert.ok(f.closed > 0);
 });
 
+test('source close before opened microtask reaches MeshUI exactly once', async () => {
+  const f = fixture();
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const events: string[] = [];
+  const channel = bridge.openTerminal(spec, {opened() {events.push('opened');}, frame() {},
+    closed() {events.push('closed');}});
+  // The owning source closes before the queued opened callback.
+  bridge.dispose();
+  await flush();
+  assert.deepEqual(events, ['closed']);
+  assert.equal(channel.state, 'closed');
+});
+
+test('native resize contention reports other owner without closing the PTY', async () => {
+  const f = fixture();
+  f.control.resize = async () => false;
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const frames: string[] = [];
+  const channel = bridge.openTerminal(spec, {opened() {}, frame(data) {
+    if (typeof data === 'string') frames.push(data);
+  }, closed() {frames.push('closed');}});
+  await flush();
+  channel.send(JSON.stringify({t: 'r', rows: 25, cols: 81}));
+  await flush();
+  assert.ok(frames.some(frame => frame.includes('"owner":"other"')));
+  assert.equal(channel.state, 'open');
+  bridge.dispose();
+});
+
 test('abort during interactive consent closes a late grant', async () => {
   const f = fixture();
   let grant!: (value: Awaited<ReturnType<NonNullable<BrowserRunnerConnection['requestInteractive']>>>) => void;

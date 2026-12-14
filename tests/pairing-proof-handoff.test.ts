@@ -11,6 +11,8 @@ import {HISTORY_END_FRAME} from '../static/transport-contract.ts';
 
 const vector = JSON.parse(fs.readFileSync(new URL('./vectors/local-device-pairing-v1.json', import.meta.url),
   'utf8'));
+// Signed fixture has a fixed expiry. This test file runs in its own Node worker.
+Date.now = () => vector.context.now * 1000;
 
 test('browser pairing accepts the actual RTCDataChannel type', () => {
   const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc');
