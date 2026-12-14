@@ -233,6 +233,32 @@ test('approved runner artifact boots its real provider before Account on desktop
         await page.locator('.public-runner-pairing').waitFor({state: 'visible'});
         await page.locator('.public-runner-pairing button').last().click();
         assert.equal(await page.evaluate(async () => await (window as any).runnerDialog), null);
+        if (width === 1440) {
+          // Exercise the generated pane-actions.js and app.js served by this artifact.
+          // A stale bundle aborts the manual pairing dialog after the discovery deadline.
+          const manual = await page.evaluate(async () => {
+            let attempt: AbortSignal | undefined;
+            window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
+              readDiscovery: async () => Response.json([{registration_id: 'reg', runner_id: 'runner'}]),
+              selectRegistration: async (_runner: unknown, signal: AbortSignal) => {
+                attempt = signal;
+                await new Promise(resolve => setTimeout(resolve, 11_000));
+                return signal.aborted ? 'unavailable' : 'pending';
+              },
+            }}));
+            const host = document.querySelector<HTMLElement>('#account-remote-discovery')!;
+            for (let i = 0; i < 50 && !host.querySelector('button[data-runner-select]'); i++)
+              await new Promise(resolve => setTimeout(resolve, 20));
+            host.querySelector<HTMLButtonElement>('button[data-runner-select]')!.click();
+            await new Promise(resolve => setTimeout(resolve, 11_100));
+            const result = {aborted: attempt?.aborted,
+              status: host.querySelector('[role="status"]')?.textContent};
+            window.dispatchEvent(new Event('mesh-login-ended'));
+            return result;
+          });
+          assert.deepEqual(manual, {aborted: false,
+            status: 'Selection submitted. Waiting for local runner approval.'});
+        }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       } finally { await page.close(); }
     }
