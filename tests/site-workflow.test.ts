@@ -49,12 +49,17 @@ describe('site.yml', () => {
     assert.deepEqual(checkWorkflow(WORKFLOW, 'site'), []);
   });
 
-  test('references no secret, no FTP or OVH setting, and has no mode input', () => {
-    assert.doesNotMatch(WORKFLOW, /secrets[.[]/);
+  test('uses only the separately approved issuer secret, no FTP or OVH setting, and has no mode input', () => {
+    assert.match(WORKFLOW, /secrets\.MESH_SITE_APPROVED_ACCOUNT_ISSUER/);
     assert.doesNotMatch(WORKFLOW, /ftp|lftp|ovh/i);
     assert.doesNotMatch(WORKFLOW, /^ {2}workflow_dispatch:\n {4}inputs:/m);
     assert.doesNotMatch(WORKFLOW, /\binputs\.|\bMODE\b/);
     assert.ok(checkWorkflow(`${WORKFLOW}\n# ${'$'}{{ secrets.X }}`, 'site').some((problem) => /secret reference/.test(problem)));
+    assert.ok(checkWorkflow(WORKFLOW.replace('secrets.MESH_SITE_APPROVED_ACCOUNT_ISSUER', 'vars.MESH_SITE_APPROVED_ACCOUNT_ISSUER'), 'site')
+      .some((problem) => /approved issuer secret/.test(problem)));
+    const approvedLine = WORKFLOW.split('\n').find((line) => line.includes('MESH_SITE_APPROVED_ACCOUNT_ISSUER:'));
+    assert.ok(approvedLine);
+    assert.ok(checkWorkflow(`${WORKFLOW}\n${approvedLine}`, 'site').some((problem) => /approved issuer secret/.test(problem)));
   });
 
   test('every action is pinned by full commit SHA, the three Pages actions to their known releases', () => {

@@ -9,7 +9,7 @@
 // commands through digest-pinned *_IMAGE variables, no macOS job), `macos` (public-ci-macos.yml: the
 // public rules with one exception, the informational macOS job of tests/public-ci-macos-checks.ts),
 // `description` (the public rules plus the one allowed use of the pull request body), `site` (site.yml: the public rules, except that the
-// `deploy` job alone may hold `pages: write` and `id-token: write`; no secret), `preview` (site-preview.yml:
+// `deploy` job alone may hold `pages: write` and `id-token: write`; one approved issuer secret), `preview` (site-preview.yml:
 // the shared rules, read-only tokens, and the one deploy key of tests/site-preview-workflow-checks.ts),
 // `preview-cleanup` (site-preview-cleanup.yml: the same checks, other triggers and jobs) and
 // `release` (release.yml: the shared rules plus the checks of tests/release-workflow-checks.ts).
@@ -163,6 +163,21 @@ function checkSecrets(lines: Line[], allowedToken: Set<Line> = new Set()): strin
   return [...problems];
 }
 
+// The site may read one separately managed issuer approval secret only in its staging step.
+// Everything else still follows the public workflow's no-secret rule.
+function checkSiteSecrets(lines: Line[]): string[] {
+  const expected = "          MESH_SITE_APPROVED_ACCOUNT_ISSUER: ${{ vars.MESH_SITE_ACCOUNT_ISSUER && secrets.MESH_SITE_APPROVED_ACCOUNT_ISSUER || '' }}";
+  const matches = lines.filter((line) => line.raw === expected);
+  const stageIndex = lines.findIndex((line) => line.raw === '      - name: Stage the publishable files (not site/tools, not site/README.md)');
+  const stage = stageIndex >= 0 ? blockOf(lines, stageIndex) : [];
+  const build = jobBlocks(lines).find((job) => job.name === 'build')?.block ?? [];
+  const problems = checkSecrets(lines.filter((line) => !matches.includes(line)));
+  if (matches.length !== 1 || !stage.includes(matches[0]) || !build.includes(matches[0])) {
+    problems.push('site: approved issuer secret must occur once in the build staging step');
+  }
+  return problems;
+}
+
 // Untrusted pull-request text (titles, branch names) never enters an expression, whether read
 // with dots or brackets (`github.event.x`, `github.event['x']`, `github['event']`), and the
 // github context is never read whole or by a computed index, which would hide which part.
@@ -303,7 +318,7 @@ function profileChecks(profile: Profile): {runners: Check; secrets: Check; injec
     case 'triage':
       return {...shared, secrets: checkTriageSecrets, injection: checkTriageEvent, triggers: checkTriageTriggers, permissions: checkTriagePermissions};
     case 'site':
-      return {...shared, permissions: checkSitePermissions};
+      return {...shared, secrets: checkSiteSecrets, permissions: checkSitePermissions};
     case 'preview':
       return {...shared, secrets: checkPreviewSecrets, injection: checkPreviewEvent, actions: checkPreviewActions, triggers: checkPreviewTriggers};
     case 'preview-cleanup':

@@ -43,10 +43,13 @@ is wired. The existing cookie-backed same-origin Account connector remains separ
 ## Site publication gate
 
 The Pages build leaves public Account sign-in off when `MESH_SITE_ACCOUNT_ISSUER` is unset. To stage the connected
-client, set that build variable to the canonical HTTPS origin of the approved identity service. Set the independent
-`MESH_SITE_APPROVED_ACCOUNT_ISSUER` verification variable to the same approved origin. The stage script also uses the
+client, set that build variable to the canonical HTTPS origin of the approved identity service. An administrator must
+set the separate Actions secret `MESH_SITE_APPROVED_ACCOUNT_ISSUER` to that same origin after reviewing the deployment.
+Restrict who can change Actions secrets and the publication workflow; do not activate the issuer until this control and
+the two-origin server acceptance checks above are in place. The stage script also uses the
 canonical HTTPS `SITE_URL` (including any mounting prefix) to derive the exact `app/callback.html` redirect URI. A
-missing approval, malformed value, or mismatch fails publication.
+missing secret, malformed value, or mismatch fails publication when the proposed issuer is set. With the proposal
+unset, the build leaves the verifier input empty and publishes the disconnected client even if the secret exists.
 
 The staged `static/public-account-config.js` is first-party, listed by SHA-256 in the client manifest, and contains
 only `enabled`, the issuer, `clientId: "mesh-web"`, and that callback URI. The independent stage verifier reconstructs
