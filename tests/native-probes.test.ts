@@ -157,21 +157,23 @@ describe('the build and env commands', () => {
     });
   });
 
-  test('builds every target in one dune call in ocaml/, copies each to its variable and exports them', () => {
+  test('builds every target in one dune call and preserves equal basenames in separate variable directories', () => {
     withScratch(dir => {
-      const {repo, dune, log, list} = fakeCheckout(dir, 'MESH_ONE_CMD bin/one_main.exe\nMESH_TWO_PROBE launch/args/two.exe\n');
+      const {repo, dune, log, list} = fakeCheckout(dir, 'MESH_ONE_CMD bin/one_main.exe\nMESH_TWO_PROBE launch/args/one_main.exe\n');
       const out = path.join(dir, 'out');
       const env = {NATIVE_PROBES_LIST: list};
       const built = run(['build', out, dune], {cwd: repo, env});
       assert.equal(built.status, 0, built.stderr);
       assert.equal(fs.readFileSync(log, 'utf8'),
-        `${fs.realpathSync(path.join(repo, 'ocaml'))}|build|./bin/one_main.exe|./launch/args/two.exe|\n`);
+        `${fs.realpathSync(path.join(repo, 'ocaml'))}|build|./bin/one_main.exe|./launch/args/one_main.exe|\n`);
       assert.deepEqual(fs.readdirSync(out).sort(), ['MESH_ONE_CMD', 'MESH_TWO_PROBE', 'native-probes.txt']);
+      for (const variable of ['MESH_ONE_CMD', 'MESH_TWO_PROBE'])
+        assert.deepEqual(fs.readdirSync(path.join(out, variable)), ['one_main.exe']);
       const exported = run(['env', out], {cwd: repo, env});
       assert.equal(exported.status, 0, exported.stderr);
-      assert.equal(exported.stdout, `MESH_ONE_CMD=${out}/MESH_ONE_CMD\nMESH_TWO_PROBE=${out}/MESH_TWO_PROBE\n`);
-      const ran = spawnSync(path.join(out, 'MESH_TWO_PROBE'), {encoding: 'utf8'});
-      assert.equal(ran.stdout, 'launch/args/two.exe\n');
+      assert.equal(exported.stdout, `MESH_ONE_CMD=${out}/MESH_ONE_CMD/one_main.exe\nMESH_TWO_PROBE=${out}/MESH_TWO_PROBE/one_main.exe\n`);
+      const ran = spawnSync(path.join(out, 'MESH_TWO_PROBE', 'one_main.exe'), {encoding: 'utf8'});
+      assert.equal(ran.stdout, 'launch/args/one_main.exe\n');
     });
   });
 
@@ -181,10 +183,11 @@ describe('the build and env commands', () => {
       const out = path.join(dir, 'out');
       const env = {NATIVE_PROBES_LIST: list};
       assert.equal(run(['build', out, dune], {cwd: repo, env}).status, 0);
-      fs.chmodSync(path.join(out, 'MESH_ONE_CMD'), 0o644);
+      const probe = path.join(out, 'MESH_ONE_CMD', 'one_main.exe');
+      fs.chmodSync(probe, 0o644);
       assert.equal(run(['env', out], {cwd: repo, env}).status, 0);
-      fs.accessSync(path.join(out, 'MESH_ONE_CMD'), fs.constants.X_OK);
-      fs.rmSync(path.join(out, 'MESH_ONE_CMD'));
+      fs.accessSync(probe, fs.constants.X_OK);
+      fs.rmSync(probe);
       const missing = run(['env', out], {cwd: repo, env});
       assert.equal(missing.status, 1);
       assert.match(missing.stderr, /probe MESH_ONE_CMD \(bin\/one_main\.exe\) is missing/);
