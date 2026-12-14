@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// Acceptance checks for #555. Direct mode distinguishes assertion failures (1)
+// Acceptance checks for #555 and #702. Direct mode distinguishes assertion failures (1)
 // from fixture/runtime errors (2); node --test also discovers the same scenarios.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -29,11 +29,11 @@ const names = (page: Page) => page.locator('.pinned-sessions .name').allTextCont
 const pinRecords = (page: Page) => page.evaluate(() => pinnedSessions().map(({scope, ...pin}) => pin));
 const row = (page: Page, name: string) => page.locator('.pinned-sessions .pin-row').filter({has: page.getByText(name, {exact: true})});
 
-async function grip(page: Page, name: string): Promise<Locator> {
-  const handle = row(page, name).locator('.pin-drag-handle');
-  assert.equal(await handle.count(), 1, `AC requires a drag grip for ${name}`);
-  assert.equal(await handle.isVisible(), true);
-  return handle;
+async function pinButton(page: Page, name: string): Promise<Locator> {
+  const button = row(page, name).locator('.pin-open');
+  assert.equal(await button.count(), 1, `expected a session button for ${name}`);
+  assert.equal(await button.isVisible(), true);
+  return button;
 }
 
 async function position(element: Locator, fraction = 0.5): Promise<{x: number; y: number}> {
@@ -49,7 +49,7 @@ async function position(element: Locator, fraction = 0.5): Promise<{x: number; y
 }
 
 async function startDrag(page: Page, from: string, to: string, fraction = 0.1): Promise<void> {
-  const source = await position(await grip(page, from));
+  const source = await position(await pinButton(page, from));
   const destination = await position(row(page, to), fraction);
   await page.mouse.move(source.x, source.y);
   await page.mouse.down();
@@ -63,7 +63,7 @@ async function mouseDrop(page: Page, from: string, to: string, fraction = 0.1): 
 }
 
 async function touchDrag(page: Page, from: string, to: string, cancel = false): Promise<void> {
-  const source = await position(await grip(page, from));
+  const source = await position(await pinButton(page, from));
   const destination = await position(row(page, to), 0.1);
   const cdp = await page.context().newCDPSession(page);
   try {
@@ -120,14 +120,14 @@ function liveSession(pin: Pin, id: string, label = pin.label): Record<string, un
     agent: {type: pin.agent, session_id: pin.id, status: 'idle'}};
 }
 
-async function sessionsFixture(page: Page, sessions: () => unknown[]): Promise<void> {
+async function sessionsFixture(page: Page, sessions: () => unknown[], external: unknown[] = []): Promise<void> {
   // Keep the real server response and replace only its session inventory, as in
   // pins-agents-browser.test.ts; no real user conversation is started or resumed.
   await page.route('**/api/sessions*', async route => {
     const response = await route.fetch();
     const body = await response.json() as {mesh: unknown[]; external: unknown[]};
     body.mesh = sessions();
-    body.external = [];
+    body.external = external;
     await route.fulfill({response, json: body});
   });
   await page.evaluate(async () => { await refresh(); renderList(true); });
@@ -184,30 +184,31 @@ async function reloadOrder(page: Page, expected: string[], mobile = false): Prom
 const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture: Fixture) => Promise<void>}> = {
   'CHECK-1': {check: async f => {
     const {page} = f;
-    await (await grip(page, 'pin Gamma')).focus();
+    assert.equal(await page.locator('.pin-drag-handle').count(), 0, 'there is no separate grip');
+    await (await pinButton(page, 'pin Gamma')).focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
-    const focusStyle = await (await grip(page, 'pin Gamma')).evaluate(el => {
+    const focusStyle = await (await pinButton(page, 'pin Gamma')).evaluate(el => {
       const style = getComputedStyle(el), color = document.createElement('span');
       color.style.color = 'var(--fg)'; document.body.append(color);
       const foreground = getComputedStyle(color).color; color.remove();
       return {visible: el.matches(':focus-visible'), style: style.outlineStyle, width: style.outlineWidth,
-        outlineColor: style.outlineColor, gripColor: style.color, foreground};
+        outlineColor: style.outlineColor, buttonColor: style.color, foreground};
     });
     await startDrag(page, 'pin Gamma', 'pin Alpha');
-    const beforeShadow = await row(page, 'pin Alpha').evaluate(el => getComputedStyle(el).boxShadow);
+    const beforeMarker = await row(page, 'pin Alpha').evaluate(el => getComputedStyle(el, '::after').backgroundColor);
     await page.keyboard.press('Escape'); await page.mouse.up();
     await startDrag(page, 'pin Alpha', 'pin Gamma', 0.9);
-    const afterShadow = await row(page, 'pin Gamma').evaluate(el => getComputedStyle(el).boxShadow);
+    const afterMarker = await row(page, 'pin Gamma').evaluate(el => getComputedStyle(el, '::after').backgroundColor);
     await page.keyboard.press('Escape'); await page.mouse.up();
     assert.deepEqual({focusVisible: focusStyle.visible, outlineStyle: focusStyle.style, outlineWidth: focusStyle.width,
-      outlineColor: focusStyle.outlineColor, gripColor: focusStyle.gripColor,
-      beforeVisible: beforeShadow.includes(focusStyle.foreground) && beforeShadow.includes('inset'),
-      afterVisible: afterShadow.includes(focusStyle.foreground) && afterShadow.includes('inset')},
+      outlineColor: focusStyle.outlineColor, buttonColor: focusStyle.buttonColor,
+      beforeVisible: beforeMarker === focusStyle.foreground,
+      afterVisible: afterMarker === focusStyle.foreground},
     {focusVisible: true, outlineStyle: 'solid', outlineWidth: '2px', outlineColor: focusStyle.foreground,
-      gripColor: focusStyle.foreground, beforeVisible: true, afterVisible: true}, 'focus and insertion markers use the visible foreground color');
+      buttonColor: focusStyle.foreground, beforeVisible: true, afterVisible: true}, 'focus and insertion markers use the visible foreground color');
     await mouseDrop(page, 'pin Gamma', 'pin Alpha');
-    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a drag click tail cannot pick up the grip again');
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a drag click tail cannot open the session or start a reorder');
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
     assert.deepEqual(await pinRecords(page), [pins[2], pins[0], pins[1]], 'identity and metadata preserved');
     await unchangedContext(f);
@@ -221,13 +222,8 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-2': {phone: true, check: async f => {
     const {page} = f;
-    // Let the drawer enter before Playwright scrolls the tap target into view.
-    await position(await grip(page, 'pin Gamma'));
-    await (await grip(page, 'pin Gamma')).tap();
-    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a touch tap does not become an assistive pickup');
-    await waitOrder(page, pins.map(p => p.label));
     await touchDrag(page, 'pin Gamma', 'pin Alpha');
-    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a touch drag click tail cannot pick up the grip again');
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a touch drag click tail cannot open the session or start a reorder');
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
     assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), true);
     assert.equal(await page.locator('.ctx-menu').count(), 0);
@@ -239,13 +235,16 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), true);
     await touchDrag(page, 'pin Beta', 'pin Gamma');
     await waitOrder(page, ['pin Beta', 'pin Gamma', 'pin Alpha']);
+    await (await pinButton(page, 'pin Gamma')).tap();
+    await page.waitForFunction(id => active?.id === id, `h:claude:${pins[2]!.id}`);
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a tap opens without pickup');
   }},
   'CHECK-3': {phone: true, locale: 'fr', check: async f => {
     const {page} = f;
-    const handle = await grip(page, 'pin Gamma');
-    assert.match(await handle.getAttribute('aria-label') ?? '', /[DéRé]|épingl|déplac|ordon/i, 'French accessible grip label');
-    assert.match(await page.locator('#pin-reorder-help').textContent() ?? '', /Espace ou Entrée/, 'French accessible instructions');
-    await handle.focus();
+    const button = await pinButton(page, 'pin Gamma');
+    assert.equal(await button.getAttribute('aria-describedby'), 'pin-reorder-help');
+    assert.match(await page.locator('#pin-reorder-help').textContent() ?? '', /Entrée pour ouvrir.*Espace pour saisir/, 'French accessible instructions');
+    await button.focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
@@ -253,21 +252,21 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
     await page.waitForTimeout(30);
     assert.match(await page.locator('#pin-reorder-status').textContent() ?? '', /déplacé à la position 1 sur 3/, 'French committed position feedback');
-    assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
+    assert.equal(await (await pinButton(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
     await unchangedContext(f);
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Escape');
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
     assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), true);
-    assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
+    assert.equal(await (await pinButton(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
     await page.waitForTimeout(30);
     assert.match(await page.locator('#pin-reorder-status').textContent() ?? '', /Réorganisation annulée/, 'French cancellation feedback');
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Space');
     await reloadOrder(page, ['pin Alpha', 'pin Gamma', 'pin Beta'], true);
-    await (await grip(page, 'pin Gamma')).focus();
+    await (await pinButton(page, 'pin Gamma')).focus();
     await page.keyboard.press('Space');
     await page.locator('#btn-menu').click();
     assert.equal(await page.evaluate(() => document.body.classList.contains('drawer')), false);
@@ -286,18 +285,17 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await other.waitForFunction(() => !restoringWorkspace);
     try {
       await orderWrites(page);
-      await (await grip(page, 'pin Beta')).focus();
+      await (await pinButton(page, 'pin Beta')).focus();
       await other.evaluate(value => localStorage.setItem('mesh.pinOrder.v1', JSON.stringify(value)),
         [pins[2], pins[1], pins[0]].map(p => `${p!.agent}:${p!.id}`));
       await page.waitForFunction(id => pinnedSessions()[0]?.id === id, pins[2]!.id);
       assert.deepEqual(await names(page), pins.map(p => p.label), 'focused DOM still shows the previous order before pickup');
       await page.keyboard.press('Space');
       await page.keyboard.press('ArrowUp');
-      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => pinReorder.active()), false, 'first pickup refreshes the stale order');
       await noOrderWrites(page);
-      await page.keyboard.press('Escape');
       await waitOrder(page, ['pin Gamma', 'pin Beta', 'pin Alpha']);
-      await (await grip(page, 'pin Beta')).focus();
+      await (await pinButton(page, 'pin Beta')).focus();
       await page.keyboard.press('Space');
       await page.keyboard.press('ArrowUp');
       await page.keyboard.press('Enter');
@@ -342,14 +340,14 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-5': {check: async f => {
     const {page} = f;
-    await (await grip(page, 'pin Gamma')).focus();
+    await (await pinButton(page, 'pin Gamma')).focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Tab');
     await waitOrder(page, pins.map(p => p.label));
-    assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), false);
-    assert.equal(await row(page, 'pin Gamma').locator('.item').evaluate(el => el === document.activeElement), true, 'Tab reaches the ordinary session button');
-    await (await grip(page, 'pin Beta')).focus();
+    assert.equal(await (await pinButton(page, 'pin Gamma')).evaluate(el => el === document.activeElement), false);
+    assert.equal(await row(page, 'pin Gamma').locator('[data-unpin-id]').evaluate(el => el === document.activeElement), true, 'Tab reaches Unpin');
+    await (await pinButton(page, 'pin Beta')).focus();
     await page.keyboard.press('Space');
     const other = await page.context().newPage();
     await other.goto(page.url());
@@ -360,27 +358,27 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await page.waitForFunction(() => pinnedSessions()[0]?.label === 'Renamed Alpha');
       await page.keyboard.press('Shift+Tab');
       await page.waitForTimeout(100);
-      assert.equal(await page.locator(`.pin-row[data-pin-key="${pins[0]!.agent}:${pins[0]!.id}"] .pin-remove:not(.pin-scope)`)
+      assert.equal(await page.locator(`.pin-row[data-pin-key="${pins[0]!.agent}:${pins[0]!.id}"] .pin-scope`)
         .evaluate(el => el === document.activeElement), true, 'compatible rename cannot steal the Shift+Tab destination');
       await page.locator('#filter').focus();
       await waitOrder(page, ['Renamed Alpha', 'pin Beta', 'pin Gamma']);
       await other.evaluate(value => localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value)), pins);
       await waitOrder(page, pins.map(p => p.label));
-      await (await grip(page, 'pin Beta')).focus();
+      await (await pinButton(page, 'pin Beta')).focus();
       await page.keyboard.press('Space');
       await other.evaluate(value => localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value)), [pins[0], pins[2]]);
       await waitOrder(page, ['pin Alpha', 'pin Gamma']);
-      assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true, 'removed grip falls forward');
+      assert.equal(await (await pinButton(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true, 'removed button falls forward');
       await page.keyboard.press('Space');
       await other.evaluate(value => localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value)), [pins[0]]);
       await waitOrder(page, ['pin Alpha']);
-      assert.equal(await (await grip(page, 'pin Alpha')).evaluate(el => el === document.activeElement), true, 'last removed grip falls backward');
+      assert.equal(await (await pinButton(page, 'pin Alpha')).evaluate(el => el === document.activeElement), true, 'last removed button falls backward');
       await page.keyboard.press('Space');
       await other.evaluate(() => localStorage.setItem('mesh.pinnedSessions', '[]'));
       await waitOrder(page, []);
       assert.equal(await page.locator('#filter').evaluate(el => el === document.activeElement), true, 'empty Pinned falls back to search');
       await seed(page, pins);
-      await (await grip(page, 'pin Beta')).focus();
+      await (await pinButton(page, 'pin Beta')).focus();
       await page.keyboard.press('Space');
       await page.locator('#filter').focus();
       await other.evaluate(value => localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value)), [pins[0], pins[2]]);
@@ -414,7 +412,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await waitOrder(page, pins.map(p => p.label));
       assert.deepEqual(await pinRecords(page), pins);
       assert.match(await page.locator('#flash').innerText(), /could not save the pin change|storage unavailable/i);
-      await (await grip(page, 'pin Gamma')).focus();
+      await (await pinButton(page, 'pin Gamma')).focus();
       await page.keyboard.press('Space');
       await page.keyboard.press('ArrowUp');
       working = false;
@@ -423,7 +421,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await waitOrder(page, pins.map(p => p.label));
       assert.deepEqual(await pinRecords(page), pins, 'keyboard storage rejection retains the original order');
       assert.match(await page.locator('#flash').innerText(), /could not save the pin change|storage unavailable/i);
-      assert.equal(await (await grip(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
+      assert.equal(await (await pinButton(page, 'pin Gamma')).evaluate(el => el === document.activeElement), true);
       await unchangedContext(f);
     } finally { await page.unrouteAll({behavior: 'ignoreErrors'}); }
   }},
@@ -437,7 +435,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await orderWrites(page);
     await mouseDrop(page, 'pin Beta', 'pin Alpha', 0.9);
     assert.deepEqual(await pinRecords(page), all, 'same visible slot cannot move hidden neighbors');
-    await (await grip(page, 'pin Beta')).focus();
+    await (await pinButton(page, 'pin Beta')).focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowDown');
@@ -462,7 +460,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     };
     const edgeDrag = async () => {
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
-      const start = await position(await grip(page, many[0]!.label));
+      const start = await position(await pinButton(page, many[0]!.label));
       const list = await page.locator('#list').boundingBox();
       assert.ok(list);
       const end = {x: start.x, y: Math.min(800, list.y + list.height) - 6};
@@ -509,7 +507,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
         else if (interruption === 'lost capture') {
           // The gesture itself is real touch. Release its actual capture to
           // exercise the browser's native lostpointercapture notification.
-          await page.locator('.pin-drag-handle[data-dragging]').evaluate(el => {
+          await page.locator('.pin-open[data-dragging]').evaluate(el => {
             for (let id = 1; id < 100; id++) if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
           });
           await send('touchMove', [{x: end.x, y: end.y - 2}]);
@@ -527,25 +525,25 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
         await settledScroll(page);
         await noOrderWrites(page);
       }
-      // A regular row scroll still works after every interrupted grip gesture.
+      // The action column still allows native scrolling after each interrupted drag.
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
-      const scrollStart = await position(row(page, many[2]!.label).locator('.item'));
+      const scrollStart = await position(row(page, many[2]!.label).locator('.pin-scope'));
       await send('touchStart', [scrollStart]);
       for (let i = 1; i <= 8; i++) await send('touchMove', [{x: scrollStart.x, y: scrollStart.y - i * 22}]);
       await send('touchEnd', []);
-      assert.ok(await page.locator('#list').evaluate(el => el.scrollTop) > 40, 'outside-grip touch scroll still works');
+      assert.ok(await page.locator('#list').evaluate(el => el.scrollTop) > 40, 'touch scroll from the action column still works');
       await page.waitForTimeout(300);
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
       const press = await position(row(page, many[1]!.label).locator('.item'));
       await send('touchStart', [press]);
       await page.waitForTimeout(550);
-      assert.equal(await page.locator('.ctx-menu').count(), 1, 'outside-grip long press opens the existing menu');
+      assert.equal(await page.locator('.ctx-menu').count(), 1, 'long press on the session button opens the existing menu');
       await send('touchEnd', []);
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('.ctx-menu').count(), 0);
       await noOrderWrites(page);
       await unchangedContext(f);
-      // Ordinary drawer dismissal/opening remains usable after grip cancellation.
+      // Ordinary drawer dismissal/opening remains usable after drag cancellation.
       const side = await page.locator('#side').boundingBox();
       assert.ok(side);
       const swipe = {x: side.x + side.width - 30, y: side.y + 8};
@@ -561,36 +559,36 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-9': {check: async f => {
     const {page} = f;
-    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
-    assert.equal(await page.evaluate(() => pinReorder.active()), true, 'assistive detail-zero click picks up without a preceding keydown');
+    await (await pinButton(page, 'pin Gamma')).focus();
+    await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
-    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    await page.keyboard.press('Enter');
     await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
-    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'second assistive click commits keyboard reorder');
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'Enter commits keyboard reorder');
     await page.keyboard.down('Space');
-    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    await (await pinButton(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
     await page.keyboard.up('Space');
     assert.equal(await page.evaluate(() => pinReorder.active()), true, 'click accompanying a Space keydown cannot commit its pickup');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.down('Enter');
-    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    await (await pinButton(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
     await page.keyboard.up('Enter');
-    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'click accompanying Enter cannot start another pickup after committing');
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'click accompanying Enter cannot open the session after committing');
     await waitOrder(page, ['pin Alpha', 'pin Gamma', 'pin Beta']);
     await unchangedContext(f);
     await page.evaluate(() => localStorage.removeItem('mesh.pinOrder.v1'));
     await seed(page, pins);
     await orderWrites(page);
     for (const [label, arrow] of [['pin Alpha', 'ArrowUp'], ['pin Gamma', 'ArrowDown']]) {
-      await (await grip(page, label!)).focus();
+      await (await pinButton(page, label!)).focus();
       await page.keyboard.press('Space');
       await page.keyboard.press(arrow!);
       await page.keyboard.press('Enter');
     }
     await mouseDrop(page, 'pin Alpha', 'pin Alpha');
     await page.locator('#filter').fill('Gamma');
-    await (await grip(page, 'pin Gamma')).focus();
+    await (await pinButton(page, 'pin Gamma')).focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowDown');
@@ -603,7 +601,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
 
     const duplicates = [pins[0]!, {...pins[0]!, agent: 'codex'}, pins[2]!].map(p => ({...p, label: 'Same label'}));
     await seed(page, duplicates);
-    await page.locator('.pinned-sessions .pin-drag-handle').nth(1).focus();
+    await page.locator('.pinned-sessions .pin-open').nth(1).focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Enter');
@@ -624,11 +622,16 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   'CHECK-10': {check: async f => {
     const {page} = f;
     let liveId = 'running-conversation';
-    await sessionsFixture(page, () => [liveSession(pins[1]!, liveId, 'Live Beta')]);
+    const external = {...liveSession(pins[2]!, 'external-conversation'), kind: 'external',
+      host: 'local', tty: '/dev/pts/9', agent: {type: 'claude', session_id: pins[2]!.id, status: 'waiting'}};
+    await sessionsFixture(page, () => [liveSession(pins[1]!, liveId, 'Live Beta')], [external]);
     try {
       await waitOrder(page, ['pin Alpha', 'Live Beta', 'pin Gamma']);
       assert.equal(await row(page, 'Live Beta').locator('.item').getAttribute('data-id'), liveId);
+      assert.match(await row(page, 'Live Beta').locator('.meta').innerText(), /pin-fixture/);
+      assert.doesNotMatch(await row(page, 'Live Beta').locator('.meta').innerText(), /Running|This device only|All devices/);
       assert.equal(await row(page, 'pin Gamma').locator('.item').getAttribute('data-id'), `h:claude:${pins[2]!.id}`);
+      assert.equal(await row(page, 'pin Gamma').locator('.dot.wait').count(), 1, 'external activity still appears on the pin');
       const ordinaryOrder = await page.locator('#list .item:not(.pinned-sessions .item)').evaluateAll(rows => rows.map(el => el.getAttribute('data-id')));
       await mouseDrop(page, 'pin Gamma', 'pin Alpha');
       await waitOrder(page, ['pin Gamma', 'pin Alpha', 'Live Beta']);
@@ -652,8 +655,17 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     const order = ['pin Gamma', 'pin Alpha', 'pin Beta'];
     await waitOrder(page, order);
     const scope = row(page, 'pin Gamma').locator('.pin-scope');
+    const unpin = row(page, 'pin Gamma').locator('[data-unpin-id]');
+    const shareBox = await scope.boundingBox(), unpinBox = await unpin.boundingBox();
+    assert.ok(shareBox && unpinBox && shareBox.x === unpinBox.x && shareBox.y >= unpinBox.y + unpinBox.height);
+    assert.equal(await scope.getAttribute('aria-pressed'), 'false');
+    assert.equal(await scope.locator('svg').count(), 1, 'the share control has an icon');
+    const shareBackground = () => scope.locator('.pin-share-icon').evaluate(el => getComputedStyle(el).backgroundColor);
+    const deviceBackground = await shareBackground();
     await scope.click();
     await page.waitForFunction(id => pinnedSessions().find(pin => pin.id === id)?.scope === 'shared', pins[2]!.id);
+    assert.equal(await scope.getAttribute('aria-pressed'), 'true');
+    assert.notEqual(await shareBackground(), deviceBackground, 'the share icon is highlighted');
     await waitOrder(page, order);
     assert.deepEqual((await page.evaluate(() => pinnedSessions())).map(pin => [pin.id, pin.scope]),
       [[pins[2]!.id, 'shared'], [pins[0]!.id, 'device'], [pins[1]!.id, 'device']],
@@ -662,6 +674,8 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     assert.equal(await row(page, 'pin Gamma').locator('.pin-scope').getAttribute('data-pin-scope'), 'device');
     await row(page, 'pin Gamma').locator('.pin-scope').click();
     await page.waitForFunction(id => pinnedSessions().find(pin => pin.id === id)?.scope === 'device', pins[2]!.id);
+    assert.equal(await scope.getAttribute('aria-pressed'), 'false');
+    assert.equal(await shareBackground(), deviceBackground);
     await waitOrder(page, order);
   }},
   'CHECK-12': {check: async f => {
@@ -718,6 +732,18 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     assert.equal(response.status(), 200);
     assert.ok((await response.json()).pins.some((pin: Pin) => pin.id === pins[0]!.id),
       'rank storage failure does not invalidate the accepted shared pin');
+  }},
+  'CHECK-14': {check: async ({page}) => {
+    const first = `h:claude:${pins[0]!.id}`, second = `h:claude:${pins[1]!.id}`, third = `h:claude:${pins[2]!.id}`;
+    await (await pinButton(page, 'pin Alpha')).click();
+    await page.waitForFunction(id => active?.id === id, first);
+    await (await pinButton(page, 'pin Beta')).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(id => active?.id === id, second);
+    await (await pinButton(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    await page.waitForFunction(id => active?.id === id, third);
+    assert.equal(await page.evaluate(() => pinReorder.active()), false);
+    await waitOrder(page, pins.map(p => p.label));
   }},
 };
 

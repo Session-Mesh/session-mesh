@@ -41,17 +41,14 @@ export interface PinReorderOptions {
 
 interface Gesture {
   key: string;
-  grip: HTMLElement;
+  button: HTMLElement;
   base: PinReorderSnapshot;
   preview: string[];
   kind: 'pointer' | 'keyboard';
   pointer: number;
-  startX: number;
-  startY: number;
   x: number;
   y: number;
   width: number;
-  started: boolean;
   validTarget: boolean;
 }
 
@@ -63,13 +60,18 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
   const doc = list.ownerDocument;
   const win = doc.defaultView!;
   let state: Gesture | null = null;
+  let pendingPress: {button: HTMLElement; id: number; x: number; y: number} | null = null;
+  let pendingTap: {button: HTMLElement; id: number} | null = null;
+  let suppressClick: number | null = null;
   let keyboardActivation: {key: string} | null = null;
   let frame = 0;
   let lastFrame = 0;
-  const handle = (target: EventTarget | null): HTMLElement | null =>
-    target instanceof Element ? target.closest<HTMLElement>('.pin-drag-handle[data-pin-key]') : null;
-  const grips = () => Array.from(list.querySelectorAll<HTMLElement>('.pin-drag-handle[data-pin-key]'));
-  const gripFor = (key: string) => grips().find(grip => grip.dataset.pinKey === key);
+  const pinButton = (target: EventTarget | null): HTMLElement | null => {
+    if (!(target instanceof Element) || target.closest('input, textarea, select, [contenteditable]')) return null;
+    return target.closest<HTMLElement>('.pin-open[data-pin-key]');
+  };
+  const buttons = () => Array.from(list.querySelectorAll<HTMLElement>('.pin-open[data-pin-key]'));
+  const buttonFor = (key: string) => buttons().find(button => button.dataset.pinKey === key);
   const rows = () => Array.from(list.querySelectorAll<HTMLElement>('.pin-row[data-pin-key]'));
   const visiblePreview = (gesture: Gesture) => gesture.preview.filter(key => gesture.base.visible.includes(key));
   function previewOrder(gesture: Gesture, target: string, after: boolean): string[] {
@@ -107,7 +109,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     const next = latest.visible.slice(Math.max(0, index));
     const previous = latest.visible.slice(0, Math.max(0, index)).reverse();
     const keys = [key, ...next, ...previous];
-    const destination = keys.map(gripFor).find(grip => grip && grip.getClientRects().length);
+    const destination = keys.map(buttonFor).find(button => button && button.getClientRects().length);
     if (destination) destination.focus({preventScroll: true});
     else {
       const header = list.querySelector<HTMLElement>('.pinned-sessions [data-group="pins"]');
@@ -119,19 +121,20 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     const gesture = state;
     if (!gesture) return;
     const valid = current(gesture);
-    const focused = doc.activeElement === gesture.grip || (!gesture.grip.isConnected && doc.activeElement === doc.body);
+    const focused = doc.activeElement === gesture.button || (!gesture.button.isConnected && doc.activeElement === doc.body);
     // Clear before release/hold/render: each callback may synchronously refresh the list.
     state = null;
     win.cancelAnimationFrame(frame);
     frame = 0;
     lastFrame = 0;
     clearMarkers();
-    delete gesture.grip.dataset.dragging;
-    if (gesture.kind === 'pointer' && gesture.grip.hasPointerCapture(gesture.pointer)) {
-      gesture.grip.releasePointerCapture(gesture.pointer);
+    delete gesture.button.dataset.dragging;
+    if (gesture.kind === 'pointer') {
+      suppressClick = gesture.pointer;
+      if (gesture.button.hasPointerCapture(gesture.pointer)) gesture.button.releasePointerCapture(gesture.pointer);
     }
     let phase: PinReorderPhase = 'cancel';
-    if (commit && valid && gesture.started && gesture.validTarget) {
+    if (commit && valid && gesture.validTarget) {
       phase = 'drop';
       if (!same(gesture.preview, gesture.base.order)) {
         try { if (!options.commit([...gesture.preview])) phase = 'error'; }
@@ -141,7 +144,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (phase !== 'drop') gesture.preview = gesture.base.order;
     options.hold(false);
     const redraw = () => {
-      if (restoreFocus && focused && doc.activeElement === gesture.grip) gesture.grip.blur();
+      if (restoreFocus && focused && doc.activeElement === gesture.button) gesture.button.blur();
       // Deliberate navigation uses the app's normal focus hold: replacing its
       // newly focused control would discard the browser's Tab destination.
       options.render(restoreFocus && focused);
@@ -149,40 +152,41 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     };
     if (deferRender) win.setTimeout(redraw, 0);
     else redraw();
-    if (gesture.started) emitPhase(phase, gesture);
+    emitPhase(phase, gesture);
   }
   function refresh() {
-    if (state && (!current(state) || !state.grip.isConnected)) finish(false, true);
+    if (state && (!current(state) || !state.button.isConnected)) finish(false, true);
   }
-  function begin(grip: HTMLElement, kind: Gesture['kind'], event?: PointerEvent) {
-    if (state || !options.canStart()) return;
+  function begin(button: HTMLElement, kind: Gesture['kind'], event?: PointerEvent) {
+    if (state || !button.isConnected || !options.canStart()) return;
     const base = options.snapshot();
-    const key = grip.dataset.pinKey!;
+    const key = button.dataset.pinKey!;
     const displayed = rows().map(row => row.dataset.pinKey!);
     if (!same(displayed, base.visible)) {
       // Focus can hold an older render while another tab changes the order.
       // Show the current order before allowing a new, explicit pickup.
-      grip.focus({preventScroll: true});
-      grip.blur();
+      button.focus({preventScroll: true});
+      button.blur();
       options.render(true);
       focusAfter(key, displayed);
       return;
     }
     if (!base.visible.includes(key)) return;
-    state = {key, grip, base: {order: [...base.order], visible: [...base.visible], query: base.query},
+    state = {key, button, base: {order: [...base.order], visible: [...base.visible], query: base.query},
       preview: [...base.order], kind, pointer: event?.pointerId ?? -1,
-      startX: event?.clientX ?? 0, startY: event?.clientY ?? 0,
       x: event?.clientX ?? 0, y: event?.clientY ?? 0, width: win.innerWidth,
-      started: kind === 'keyboard', validTarget: kind === 'keyboard'};
+      validTarget: kind === 'keyboard'};
     options.hold(true);
-    grip.focus({preventScroll: true});
-    if (kind === 'keyboard') {
-      grip.dataset.dragging = 'true';
-      emitPhase('pickup', state);
-    } else {
-      try { grip.setPointerCapture(state.pointer); }
+    button.focus({preventScroll: true});
+    if (event) {
+      try { button.setPointerCapture(event.pointerId); }
       catch { finish(false, false); }
     }
+    if (!state) return;
+    button.dataset.dragging = 'true';
+    emitPhase('pickup', state);
+    if (event) frame = win.requestAnimationFrame(tick);
+    return state;
   }
   function updatePointer(gesture: Gesture) {
     const hit = doc.elementFromPoint(gesture.x, gesture.y);
@@ -201,7 +205,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
   function tick(time: number) {
     frame = 0;
     const gesture = state;
-    if (!gesture || gesture.kind !== 'pointer' || !gesture.started) return;
+    if (!gesture || gesture.kind !== 'pointer') return;
     if (!current(gesture)) { finish(false, true); return; }
     const rect = list.getBoundingClientRect();
     const top = Math.max(0, rect.top), bottom = Math.min(win.innerHeight, rect.bottom);
@@ -219,63 +223,74 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
   const consume = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
 
   doc.addEventListener('pointerdown', event => {
-    if (state?.kind === 'keyboard' && handle(event.target) !== state.grip) finish(false, false, true);
-    if (state && state.kind === 'pointer' && event.pointerId !== state.pointer) {
-      finish(false, true);
-      consume(event);
-      return;
-    }
-    const grip = handle(event.target);
-    if (!grip || !list.contains(grip) || event.button !== 0) return;
-    consume(event);
-    if (!event.isPrimary) return;
-    begin(grip, 'pointer', event);
+    if (event.isPrimary) suppressClick = null;
+    pendingTap = null;
+    if (state?.kind === 'keyboard') finish(false, false, true);
+    if (state?.kind === 'pointer' && event.pointerId !== state.pointer) finish(false, true);
+    pendingPress = null;
+    const button = pinButton(event.target);
+    if (!event.isPrimary || event.button !== 0 || !button || !list.contains(button)) return;
+    // Let the ordinary click, focus and context-menu handlers see a stationary press.
+    pendingPress = {button, id: event.pointerId, x: event.clientX, y: event.clientY};
   }, true);
   doc.addEventListener('pointermove', event => {
-    const gesture = state;
+    let gesture = state;
+    const press = pendingPress;
+    if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
+      pendingPress = null;
+      suppressClick = event.pointerId;
+      gesture = begin(press.button, 'pointer', event) ?? null;
+    }
     if (!gesture || gesture.kind !== 'pointer' || event.pointerId !== gesture.pointer) return;
-    consume(event);
     if (!current(gesture)) { finish(false, true); return; }
     gesture.x = event.clientX; gesture.y = event.clientY;
-    if (!gesture.started) {
-      if (Math.hypot(gesture.x - gesture.startX, gesture.y - gesture.startY) < 8) return;
-      gesture.started = true;
-      gesture.grip.dataset.dragging = 'true';
-      emitPhase('pickup', gesture);
-      frame = win.requestAnimationFrame(tick);
-    }
     updatePointer(gesture);
   }, true);
   doc.addEventListener('pointerup', event => {
+    const press = pendingPress;
+    if (press?.id === event.pointerId) {
+      pendingPress = null;
+      if (event.pointerType === 'touch' && options.canStart()
+        && pinButton(doc.elementFromPoint(event.clientX, event.clientY)) === press.button) {
+        const tap = {button: press.button, id: press.id};
+        pendingTap = tap;
+        // Prefer the browser's click. Some touch sequences after a captured
+        // drag deliver the next tap's pointerup with no compatibility click.
+        win.setTimeout(() => {
+          if (pendingTap !== tap) return;
+          pendingTap = null;
+          if (!list.contains(tap.button) || !options.canStart()) return;
+          suppressClick = tap.id;
+          tap.button.click();
+        }, 0);
+      }
+    }
     const gesture = state;
     if (!gesture || gesture.kind !== 'pointer' || event.pointerId !== gesture.pointer) return;
-    consume(event);
     gesture.x = event.clientX; gesture.y = event.clientY;
-    if (gesture.started) updatePointer(gesture);
+    updatePointer(gesture);
     finish(true, true);
   }, true);
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {
     doc.addEventListener(type, event => {
-      if (state?.kind === 'pointer' && event.pointerId === state.pointer) finish(false, true);
+      if (pendingPress?.id === event.pointerId) pendingPress = null;
+      // Touch initially captures the innermost element. Moving capture from
+      // that element to the button is part of pickup, not a cancellation.
+      if (state?.kind === 'pointer' && event.pointerId === state.pointer
+        && (type !== 'lostpointercapture' || event.target === state.button)) finish(false, true);
     }, true);
   }
-  function activate(grip: HTMLElement) {
-    if (!state) begin(grip, 'keyboard');
-    else if (state.kind === 'keyboard' && state.key === grip.dataset.pinKey) finish(true, true);
-  }
-  doc.addEventListener('click', event => {
-    const grip = handle(event.target);
-    if (!grip || !list.contains(grip)) return;
-    consume(event);
-    // Assistive activation can arrive as a click without keyboard events.
-    // Pointer tails and a key's own synthesized click were already handled.
-    if (event.detail !== 0 || ('pointerType' in event && event.pointerType)
-      || state?.kind === 'pointer' || keyboardActivation?.key === grip.dataset.pinKey) return;
-    activate(grip);
+  doc.addEventListener('click', (event: MouseEvent) => {
+    const button = pinButton(event.target);
+    if (pendingTap && button === pendingTap.button) pendingTap = null;
+    if (suppressClick !== null && ('pointerId' in event ? event.pointerId === suppressClick : event.detail > 0)) {
+      suppressClick = null;
+      consume(event);
+      return;
+    }
+    if (button && list.contains(button) && event.detail === 0
+      && keyboardActivation?.key === button.dataset.pinKey) consume(event);
   }, true);
-  for (const type of ['dblclick', 'contextmenu', 'dragstart'] as const) {
-    doc.addEventListener(type, event => { if (handle(event.target) && list.contains(event.target as Node)) consume(event); }, true);
-  }
   doc.addEventListener('keydown', event => {
     if (state && event.key === 'Escape') { consume(event); finish(false, true); return; }
     if (state?.kind === 'keyboard' && event.key === 'Tab') {
@@ -283,13 +298,15 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
       finish(false, false, true);
       return;
     }
-    const grip = handle(event.target);
-    if (!grip || !list.contains(grip)) return;
-    if (event.key === ' ' || event.key === 'Enter') {
+    const button = pinButton(event.target);
+    if (!button || !list.contains(button)) return;
+    const keyboardReorder = state?.kind === 'keyboard';
+    if (event.key === ' ' || (event.key === 'Enter' && (keyboardReorder || keyboardActivation?.key === button.dataset.pinKey))) {
       consume(event);
-      keyboardActivation = {key: grip.dataset.pinKey!};
+      keyboardActivation = {key: button.dataset.pinKey!};
       if (event.repeat) return;
-      activate(grip);
+      if (keyboardReorder) finish(true, true);
+      else if (!state && event.key === ' ') begin(button, 'keyboard');
       return;
     }
     const gesture = state;
@@ -311,11 +328,11 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     win.setTimeout(() => { if (keyboardActivation === activation) keyboardActivation = null; }, 0);
   }, true);
   doc.addEventListener('focusin', event => {
-    if (handle(event.target)?.dataset.pinKey !== keyboardActivation?.key) keyboardActivation = null;
-    if (state?.kind === 'keyboard' && event.target !== state.grip) finish(false, false);
+    if (pinButton(event.target)?.dataset.pinKey !== keyboardActivation?.key) keyboardActivation = null;
+    if (state?.kind === 'keyboard' && event.target !== state.button) finish(false, false);
   }, true);
-  win.addEventListener('blur', () => { keyboardActivation = null; });
+  win.addEventListener('blur', () => { pendingPress = null; pendingTap = null; keyboardActivation = null; });
   filter.addEventListener('input', refresh);
   win.addEventListener('resize', refresh);
-  return {refresh, cancel: () => finish(false, true), active: () => state !== null};
+  return {refresh, cancel: () => { pendingPress = null; pendingTap = null; finish(false, true); }, active: () => state !== null};
 }
