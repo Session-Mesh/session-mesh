@@ -294,6 +294,7 @@ tests/pi-parallel-profiles-real.test.ts
 tests/runner-candidate-policy.test.ts
 tests/runner-interactive-handoff.test.ts
 tests/runner-interactive-v3.test.ts
+tests/runner-interactive-transport.test.ts
 tests/runner-coordination-client.test.ts
 tests/runner-peer-pin.test.ts
 tests/local-pairing-provider.test.ts
