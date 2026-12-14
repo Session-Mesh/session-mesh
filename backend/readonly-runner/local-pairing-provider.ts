@@ -6,7 +6,7 @@ import {constants, lstatSync, renameSync, unlinkSync} from 'node:fs';
 import {chmod, link, lstat, mkdir, open, unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {performance} from 'node:perf_hooks';
-import {approvalActive, encodeApprovalInput, encodeAttestationInput, encodeSignedEnvelope, equalBytes,
+import {approvalActive, encodeApprovalInput, encodeAttestationInput, encodeSignedEnvelope, equalBytes, validPairingLabel,
   parseSignedEnvelope, sha256Bytes, verifySignedEnvelope, type ApprovalInput, type AttestationInput} from
   '../../static/local-pairing-v1.ts';
 
@@ -66,8 +66,7 @@ type DecisionScope = Readonly<{account: string; registration: string; runner: st
   runnerPublicKey: Uint8Array; browserFingerprint: Uint8Array; approvalEnvelope: string}>;
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
-const validateLabel = (value: string): boolean => typeof value === 'string' &&
-  Buffer.byteLength(value, 'utf8') > 0 && Buffer.byteLength(value, 'utf8') <= 255 && !/[\x00-\x1f\x7f]/.test(value);
+const validateLabel = validPairingLabel;
 
 function snapshotAuthorizationRequest(request: LocalPairingAuthorizationRequest): LocalPairingAuthorizationRequest {
   if (!request || typeof request !== 'object') return fail();
@@ -112,16 +111,25 @@ async function attestForDecision(statePath: string, identityPkcs8: string, optio
       !approvalActive(approval, nowSeconds(), certificateExpiry(options, {
         registration: scope.registration, runner: scope.runner, browserFingerprint: scope.browserFingerprint}))) return fail();
   const approvalInputSha256 = await sha256Bytes(envelope.input);
-  if (!approvalActive(approval, nowSeconds(), certificateExpiry(options, {
-    registration: scope.registration, runner: scope.runner, browserFingerprint: scope.browserFingerprint}))) return fail();
-  const input: AttestationInput = {approvalInputSha256,
-    attemptNonce: attestationRequest.attemptNonce, runnerFingerprint: attestationRequest.runnerFingerprint,
-    browserFingerprint: Uint8Array.from(approval.browserFingerprint), offerSha256: attestationRequest.offerSha256,
-    answerSha256: attestationRequest.answerSha256};
-  const encoded = encodeAttestationInput(input);
-  const privateKey = createPrivateKey({key: Buffer.from(state.privateKeyPkcs8, 'base64'), format: 'der', type: 'pkcs8'});
-  return encodeSignedEnvelope('pairing_attestation_v1', encoded,
-    Uint8Array.from(signBytes(null, Buffer.from(encoded), privateKey)));
+  // Hashing yields: a different provider instance may replace this approval. Hold the
+  // state lock through the final read and synchronous signing operation.
+  const lock = await acquireStateLock(statePath);
+  if (!lock) return fail();
+  try {
+    const latest = await readState(statePath);
+    const latestRow = latest?.approvals.find(value => value.registration === scope.registration && value.runner === scope.runner);
+    if (!latest || latest.privateKeyPkcs8 !== identityPkcs8 || latestRow?.approvalEnvelope !== scope.approvalEnvelope) return fail();
+    if (!approvalActive(approval, nowSeconds(), certificateExpiry(options, {
+      registration: scope.registration, runner: scope.runner, browserFingerprint: scope.browserFingerprint}))) return fail();
+    const input: AttestationInput = {approvalInputSha256,
+      attemptNonce: attestationRequest.attemptNonce, runnerFingerprint: attestationRequest.runnerFingerprint,
+      browserFingerprint: Uint8Array.from(approval.browserFingerprint), offerSha256: attestationRequest.offerSha256,
+      answerSha256: attestationRequest.answerSha256};
+    const encoded = encodeAttestationInput(input);
+    const privateKey = createPrivateKey({key: Buffer.from(latest.privateKeyPkcs8, 'base64'), format: 'der', type: 'pkcs8'});
+    return encodeSignedEnvelope('pairing_attestation_v1', encoded,
+      Uint8Array.from(signBytes(null, Buffer.from(encoded), privateKey)));
+  } finally { await releaseStateLock(lock); }
 }
 
 async function verifyDirectoryChain(directory: string): Promise<void> {
@@ -212,7 +220,8 @@ async function readState(file: string): Promise<StoredState | undefined> {
   } finally { await handle.close(); }
 }
 
-async function writeState(file: string, state: StoredState, lock: StateLock): Promise<void> {
+async function writeState(file: string, state: StoredState, lock: StateLock,
+  beforePublish: () => boolean, onPublished: () => void): Promise<boolean> {
   await verifyDirectoryChain(path.dirname(file));
   if (state.approvals.length > MAX_APPROVALS || state.consumedChallenges.length > MAX_CONSUMED_CHALLENGES) return fail();
   const directory = path.dirname(file);
@@ -227,12 +236,15 @@ async function writeState(file: string, state: StoredState, lock: StateLock): Pr
     await handle.close(); handle = undefined;
     const currentLock = lstatSync(lock.path);
     if (currentLock.dev !== lock.dev || currentLock.ino !== lock.ino) return fail();
+    if (!beforePublish()) return false;
     // Keep ownership validation and the atomic replacement synchronous so an expired
     // lock owner cannot resume later and overwrite the newer owner's state.
     renameSync(temporary, file);
+    onPublished();
     const directoryHandle = await open(directory, constants.O_RDONLY);
     try { await directoryHandle.sync(); } finally { await directoryHandle.close(); }
     await chmod(file, 0o600);
+    return true;
   } finally {
     if (handle) await handle.close();
     await unlink(temporary).catch(() => undefined);
@@ -392,7 +404,13 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
       } else if (!challengeBytes) return null;
       const challenge = hex(challengeBytes!);
       if (state.consumedChallenges.includes(challenge)) return null;
+      if (state.consumedChallenges.length >= MAX_CONSUMED_CHALLENGES ||
+          (!renewal && state.approvals.length >= MAX_APPROVALS)) return fail();
       const started = monotonicNowMs();
+      const attemptFresh = (): boolean => {
+        const current = monotonicNowMs();
+        return Number.isFinite(current) && current >= started && current - started < MAX_CHALLENGE_AGE_MS;
+      };
       const issued = nowSeconds();
       const certExpires = certificateExpiry(options, request);
       if (!Number.isSafeInteger(issued) || !Number.isFinite(started) || started < 0 ||
@@ -407,6 +425,7 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
           nowSeconds() >= expiry) return null;
       const lock = await acquireStateLock(statePath);
       if (!lock) return null;
+      let published = false;
       try {
         const refreshed = await readState(statePath);
         if (!refreshed || refreshed.privateKeyPkcs8 !== identityPkcs8 || refreshed.consumedChallenges.includes(challenge)) return null;
@@ -423,7 +442,7 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
           Math.floor(confirmedCertificateExpiry / 1000));
         if (!Number.isSafeInteger(confirmedNow) || !Number.isFinite(confirmedCertificateExpiry) ||
             confirmedCertificateExpiry <= confirmedNow * 1000 || confirmedExpiry <= confirmedNow ||
-            !Number.isFinite(monotonicNowMs()) || monotonicNowMs() - started >= MAX_CHALLENGE_AGE_MS) return null;
+            !attemptFresh()) return null;
         const approval: ApprovalInput = {runnerPublicKey: Uint8Array.from(publicKey), account,
           registration: request.registration, runner: request.runner,
           browserFingerprint: Uint8Array.from(request.browserFingerprint), pairingChallenge: Uint8Array.from(challengeBytes!),
@@ -440,12 +459,23 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
         else approvals.push(row);
         const next: StoredState = {schema: 1, privateKeyPkcs8: refreshed.privateKeyPkcs8,
           approvals, consumedChallenges: [...refreshed.consumedChallenges, challenge]};
-        await writeState(statePath, next, lock);
+        const written = await writeState(statePath, next, lock,
+          () => nowSeconds() < confirmedExpiry && attemptFresh() &&
+            certificateExpiry(options, request) >= confirmedExpiry * 1000,
+          () => { published = true; });
+        if (!written) return null;
         state = next;
         return decisionFor('new', request.registration, request.runner, request.browserFingerprint,
           confirmedCertificateExpiry, approvalEnvelope, {operatorConfirmed: true,
             localChallenge: Uint8Array.from(challengeBytes!), challengeCreatedMonotonicMs: started});
-      } finally { await releaseStateLock(lock); }
+      } catch (error) {
+        if (published) throw new Error('pairing_local_published_uncertain', {cause: error});
+        throw error;
+      } finally {
+        try { await releaseStateLock(lock); }
+        catch (error) { throw new Error(published ? 'pairing_local_published_uncertain' :
+          'pairing_local_lock_release_uncertain', {cause: error}); }
+      }
     });
   }});
 }

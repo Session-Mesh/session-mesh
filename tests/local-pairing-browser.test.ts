@@ -41,6 +41,22 @@ test('Chrome desktop and phone verify signed pairing evidence with WebCrypto', {
             offerSdp: data.context.offer, answerSdp: data.context.answer, nowSeconds: data.context.now,
             certificateExpiresMs: (data.context.expires + 1) * 1000};
           await api.verifyPairingEvidence(approval, attestation, expected);
+          const mutable = {...expected, browserFingerprint: Uint8Array.from(expected.browserFingerprint)};
+          let changed = false;
+          const changingSubtle = {
+            importKey: async (...args: any[]) => {
+              if (!changed) {
+                changed = true;
+                mutable.account = 'substituted';
+                mutable.browserFingerprint.fill(0);
+                mutable.answerSdp = 'substituted';
+              }
+              return (crypto.subtle.importKey as any)(...args);
+            },
+            verify: (...args: any[]) => (crypto.subtle.verify as any)(...args),
+            digest: (...args: any[]) => (crypto.subtle.digest as any)(...args),
+          };
+          await api.verifyPairingEvidence(approval, attestation, mutable, changingSubtle);
           let rejects = 0;
           for (const rejected of data.reject) {
             try {
@@ -49,9 +65,9 @@ test('Chrome desktop and phone verify signed pairing evidence with WebCrypto', {
                 {...expected, nowSeconds: rejected.now ?? expected.nowSeconds});
             } catch { rejects++; }
           }
-          return {rejects, subtle: !!crypto.subtle};
+          return {rejects, subtle: !!crypto.subtle, changed};
         }, vectors);
-        assert.deepEqual(result, {rejects: vectors.reject.length, subtle: true});
+        assert.deepEqual(result, {rejects: vectors.reject.length, subtle: true, changed: true});
       } finally { await page.close(); }
     }
   } finally { await browser.close(); }
