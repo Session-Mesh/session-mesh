@@ -376,6 +376,73 @@ describe('a terminal through a transport adapter', {skip}, () => {
       }
     });
 
+    test(`${layout.name}: scoped minimal session starts with output-only history blocks`, {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      try {
+        await page.addInitScript(() => {
+          globalThis.outputOnlyTest = true;
+          globalThis.historyBlocksTest = true;
+          globalThis.listingOverride = {
+            mesh: [{kind: 'mesh', id: 'zqtermsess', name: 'zqtermsess', created: 1234}], external: [],
+            transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'opaque-scope'}},
+          };
+        });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        await page.evaluate(() => openSession('zqtermsess'));
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        assert.equal(await page.evaluate(() => testTransport.terminals[0]!.spec.mode), 'output-only');
+        await page.evaluate(() => {
+          const terminal = testTransport.terminals[0]!;
+          terminal.open();
+          terminal.frame(JSON.stringify({t: 'bound', name: 'zqtermsess', created: 1234}));
+          terminal.frame([...new TextEncoder().encode('INTERACTIVEHISTORY')]);
+        });
+        await shows(page, 'INTERACTIVEHISTORY');
+        assert.equal(await page.locator('.pane.active .conn').innerText(), 'Connection: loading history…');
+        await page.evaluate(() => testTransport.terminals[0]!.historyEnd());
+        await page.waitForFunction(() => document.querySelector('.pane.active .conn')?.textContent === 'Connection: connected');
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    });
+
+    test(`${layout.name}: interactive history remains loading across multiple blocks`, {timeout: 60_000}, async () => {
+      const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', error => errors.push(String(error)));
+      try {
+        await page.addInitScript(() => {
+          globalThis.historyBlocksTest = true;
+          globalThis.listingOverride = {
+            mesh: [{kind: 'mesh', id: 'zqtermsess', name: 'zqtermsess', created: 1234,
+              pty_capabilities: []}], external: [], management: {state: 'observed'},
+            transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'opaque-scope'}},
+          };
+        });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        await page.evaluate(() => openSession('zqtermsess'));
+        await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: READY_TIMEOUT_MS});
+        assert.notEqual(await page.evaluate(() => testTransport.terminals[0]!.spec.mode), 'output-only');
+        await page.evaluate(() => {
+          const terminal = testTransport.terminals[0]!;
+          terminal.open();
+          terminal.frame(JSON.stringify({t: 'bound', name: 'zqtermsess', created: 1234}));
+          terminal.frame([...new TextEncoder().encode('INTERACTIVEBLOCKONE')]);
+          terminal.frame([...new TextEncoder().encode('INTERACTIVEBLOCKTWO')]);
+        });
+        await shows(page, 'INTERACTIVEBLOCKTWO');
+        assert.equal(await page.locator('.pane.active .conn').innerText(), 'Connection: loading history…');
+        await page.evaluate(() => testTransport.terminals[0]!.historyEnd());
+        await page.waitForFunction(() => document.querySelector('.pane.active .conn')?.textContent === 'Connection: connected');
+        assert.deepEqual(errors, []);
+      } finally { await context.close(); }
+    });
+
     test(`${layout.name}: output-only history whose marker never comes ends at the bound, live output kept`, {timeout: 60_000}, async () => {
       const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
       const page = await context.newPage();

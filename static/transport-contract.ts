@@ -36,15 +36,15 @@
 //
 // History: by default (capabilities.terminalHistory absent or "first-frame", the local adapter's) the first
 // binary frame of a channel is the whole replay of the session's recent output, and later binary frames are
-// live output. An output-only adapter may declare terminalHistory = "blocks": it then sends the history as
+// live output. An adapter may declare terminalHistory = "blocks": it then sends the history as
 // zero or more binary frames, in order, followed by the text frame {"t":"history_end"} (exactly that one
 // key), sent also when the history is empty or the terminal silent, and only then live output. The UI shows
 // the pane as loading history until the marker and as idle after it. It fabricates no frame of its own and
 // waits at most HISTORY_END_TIMEOUT_MS (15 s, static/app.js) from the channel's opening: past that, it ends
 // the history itself, says that the history may be incomplete (static/i18n: conn.historyIncomplete), and
 // shows every later frame as live output; a marker arriving after that is ignored. Under "first-frame" a
-// {"t":"history_end"} frame has no meaning. checkTransport rejects "blocks" without terminalMode
-// "output-only": an interactive terminal's held input is released at the first frame.
+// {"t":"history_end"} frame has no meaning. For an interactive adapter the UI holds human input
+// throughout the replay and releases it only after the history marker (or timeout).
 //
 // What the browser loads from the page's origin under any adapter: the application's own code, which
 // does not change while the page lives and carries no session content. That is the page, the scripts,
@@ -156,8 +156,7 @@ export interface TransportCapabilities {
   readonly push: boolean;
   /** Terminal input policy for every terminal opened through this transport. */
   readonly terminalMode?: TerminalMode;
-  /** How each terminal channel delivers the session's history (see History above); "first-frame" when absent.
-   * "blocks" requires terminalMode "output-only". */
+  /** How each terminal channel delivers the session's history (see History above); "first-frame" when absent. */
   readonly terminalHistory?: TerminalHistory;
 }
 
@@ -354,8 +353,7 @@ export function checkTransport(value: unknown): MeshTransport {
   if (typeof push !== "boolean") throw new TypeError("transport-invalid:capabilities.push");
   if (terminalMode !== undefined && (typeof terminalMode !== "string" || !TERMINAL_MODES.includes(terminalMode)))
     throw new TypeError("transport-invalid:capabilities.terminalMode");
-  if (terminalHistory !== undefined && (typeof terminalHistory !== "string" || !TERMINAL_HISTORIES.includes(terminalHistory)
-      || (terminalHistory === "blocks" && terminalMode !== "output-only")))
+  if (terminalHistory !== undefined && (typeof terminalHistory !== "string" || !TERMINAL_HISTORIES.includes(terminalHistory)))
     throw new TypeError("transport-invalid:capabilities.terminalHistory");
   const methods = new Map<string, (...args: unknown[]) => unknown>();
   for (const method of METHODS) {

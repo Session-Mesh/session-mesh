@@ -428,6 +428,28 @@ test('an early event whose observer throws holds back neither the next ones nor 
 const BLOCKS = {terminalMode: 'output-only', terminalHistory: 'blocks'} as const;
 const HISTORY_END_TIMEOUT_MS = 15_000;
 
+test('interactive blocks keep acknowledged human input behind the full history', async () => {
+  const f = harness(['acknowledged_input_v1'], {terminalMode: 'interactive', terminalHistory: 'blocks'});
+  await f.attach();
+  const terminal = f.last();
+  const id = terminal.spec.inputAck?.version === 1 ? terminal.spec.inputAck.id : '';
+  terminal.open();
+  terminal.frame(JSON.stringify({t: 'bound', name: 'alpha', created: CREATED}));
+  terminal.frame(JSON.stringify({t: 'input_capability', created: CREATED, id, supported: true}));
+  assert.equal(f.pane.conn.history, 'loading');
+  terminal.frame(enc('FIRST;'));
+  assert.equal(f.pane.conn.replaying, true, 'the first block cannot release input');
+  assert.equal(f.pane.sendRaw(enc('typed\r'), true), true);
+  assert.deepEqual(f.binary(terminal), [], 'input remains held until history_end');
+  terminal.frame(enc('SECOND;'));
+  assert.deepEqual(f.binary(terminal), [], 'later blocks cannot release input');
+  terminal.historyEnd();
+  assert.equal(f.pane.conn.history, 'complete');
+  assert.equal(f.pane.conn.replaying, false);
+  assert.deepEqual(f.binary(terminal), [ackFrame(1, 'typed\r')], 'held input is sent once after replay');
+  assert.ok(f.output.join('').endsWith('FIRST;SECOND;'));
+});
+
 test('output-only history in 0, 1 and N blocks, with and without live output, ends at the marker', async () => {
   for (const count of [0, 1, 3]) for (const live of [false, true]) {
     const label = `${count} blocks${live ? ' and live output' : ''}`;

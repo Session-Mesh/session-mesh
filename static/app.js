@@ -72,7 +72,7 @@ function snapshotCapabilities(capabilities) {
   const { documents, push, terminalMode, terminalHistory } = capabilities;
   const outputOnly = terminalMode === "output-only";
   return Object.freeze({ documents: DOCUMENT_MODES.includes(documents) ? documents : "unsupported", push: push === true,
-    ...(outputOnly ? { terminalMode } : {}), ...(outputOnly && terminalHistory === "blocks" ? { terminalHistory } : {}) });
+    ...(outputOnly ? { terminalMode } : {}), ...(terminalHistory === "blocks" ? { terminalHistory } : {}) });
 }
 // What the listing, the sessions and the documents give is kept in this browser (localStorage, sessionStorage,
 // the URL and its history) only for the local mesh: under another adapter it stays in the page's memory and is
@@ -507,8 +507,8 @@ function localTerminalSocketReady(socket) {
 }
 function outputOnlyTerminal() { return meshContext?.capabilities?.terminalMode === "output-only"; }
 // terminalHistory "blocks" (static/transport-contract.ts, History): binary history frames, then the end-of-history
-// marker, then live output. Only with "output-only" (checkTransport, snapshotCapabilities).
-function historyInBlocks() { return outputOnlyTerminal() && meshContext?.capabilities?.terminalHistory === "blocks"; }
+// marker, then live output. Interactive input remains held until the marker or timeout.
+function historyInBlocks() { return meshContext?.capabilities?.terminalHistory === "blocks"; }
 // How long a "blocks" channel may stay without its end-of-history marker, from its opening: past that the pane
 // ends the history itself, says it may be incomplete, and shows later frames as live output.
 const HISTORY_END_TIMEOUT_MS = 15_000;
