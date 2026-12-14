@@ -227,3 +227,90 @@ test('Chrome Account selection sends its independent browser pin before followin
     await browser.close();
   }
 });
+
+test('a connected runner closing updates Account and terminal availability on desktop and phone', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {createHostedAccountConnector} from './static/hosted-account-connector.ts';
+    export {sdpToDescription, descriptionToSdp, candidateToSignal, signalToCandidate} from './static/runner-signaling-v1.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'hosted-runner-closure-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'HostedRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      try {
+        await page.goto('about:blank');
+        await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+        const result = await page.evaluate(async () => {
+          const api = (window as typeof window & {HostedRunnerTest: any}).HostedRunnerTest;
+          const runnerCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+          const browserCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+          const runnerPin = runnerCert.getFingerprints().find(row => row.algorithm.toLowerCase() === 'sha-256')!.value;
+          const runner = new RTCPeerConnection({iceServers: [], certificates: [runnerCert]});
+          const channel = runner.createDataChannel('terminal-output');
+          const events: {sequence: number; message: unknown}[] = [], pending: unknown[] = [];
+          runner.onicecandidate = event => {
+            const message = event.candidate ? api.candidateToSignal(event.candidate.toJSON()) :
+              {version: 1, kind: 'end'};
+            if (events.length) events.push({sequence: events.length, message});
+            else pending.push(message);
+          };
+          channel.onopen = () => channel.send(JSON.stringify({v: 2, t: 'inventory',
+            sessions: [{name: 'exact-session', created: 123}]}));
+          channel.onmessage = event => {
+            const selection = JSON.parse(String(event.data));
+            if (selection.t === 'select' && selection.name === 'exact-session' && selection.created === 123)
+              channel.send('{"v":2,"t":"history_end"}');
+          };
+          const offer = await runner.createOffer();
+          await runner.setLocalDescription(offer);
+          events.push({sequence: 0, message: api.sdpToDescription('offer', runner.localDescription!.sdp)});
+          for (const message of pending) events.push({sequence: events.length, message});
+          const fetcher = (async (input: string, init?: RequestInit) => {
+            const body = JSON.parse(String(init?.body ?? '{}'));
+            if (input === '/session/context') return Response.json({csrf: 'host-csrf'});
+            if (input === '/coordination/v1/runner-pin') return Response.json({sha256: runnerPin});
+            if (input === '/coordination/v1/select') return Response.json({id: 'A'.repeat(43)}, {status: 201});
+            if (input === '/coordination/v1/receive') return Response.json(events.filter(row => row.sequence > body.after));
+            if (input === '/coordination/v1/submit') {
+              if (body.message.kind === 'description') await runner.setRemoteDescription(api.descriptionToSdp(body.message));
+              else if (body.message.kind === 'candidate') await runner.addIceCandidate(api.signalToCandidate(body.message));
+              else if (body.message.kind === 'end') await runner.addIceCandidate(null);
+              return Response.json({status: 'accepted'});
+            }
+            return new Response(null, {status: 404});
+          }) as typeof fetch;
+          const hostEvents: string[] = [], states: string[] = [];
+          let connected!: (value: any) => void, failed!: () => void;
+          const ready = new Promise<any>(resolve => { connected = resolve; });
+          const lost = new Promise<void>(resolve => { failed = resolve; });
+          const registration = {registrationId: 'reg', runnerId: 'run'};
+          const connector = api.createHostedAccountConnector(fetcher, async () => ({runner: registration,
+            protocol: 'inventory-v2', browserCertificate: browserCert,
+            requestScoped: async () => Response.json({mesh: []}), rtcConfig: {iceServers: []}}),
+          (connection: any) => {
+            connection.transport.onUnavailable((reason: string) => hostEvents.push(reason));
+            connected(connection);
+          }, async (_runner: unknown, sessions: {name: string; created: number}[]) => sessions[0] ?? null,
+          (_runner: unknown, state: string) => { states.push(state); if (state === 'failed') failed(); });
+          try {
+            if (await connector.restore() !== 'ready') throw new Error('restore_failed');
+            if (await connector.selectRegistration(registration, new AbortController().signal) !== 'accepted')
+              throw new Error('selection_failed');
+            const connection = await Promise.race([ready, new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('connect_timeout')), 5000))]);
+            if (connector.followConnection() !== connection) throw new Error('follow_not_stored');
+            channel.close();
+            await Promise.race([lost, new Promise((_, reject) =>
+              setTimeout(() => reject(new Error('close_timeout')), 5000))]);
+            return {states, hostEvents, cleared: connector.followConnection() === null};
+          } finally { connector.end(); runner.close(); }
+        });
+        assert.deepEqual(result.states, ['connected', 'failed']);
+        assert.deepEqual(result.hostEvents, ['runner_channel_closed']);
+        assert.equal(result.cleared, true);
+      } finally { await page.close(); }
+    }
+  } finally { await browser.close(); }
+});

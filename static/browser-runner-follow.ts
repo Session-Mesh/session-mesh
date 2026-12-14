@@ -103,7 +103,11 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
     try { try { transport?.dispose(); } finally { source?.dispose(); } }
     finally { peer.close(); rejectChannel(reason); }
   };
-  const fail = (error: unknown) => { if (!closed) close(error); };
+  const fail = (error: unknown) => {
+    if (closed) return;
+    try { source?.reportUnavailable('runner_follow_failed'); }
+    finally { close(error); }
+  };
   const failPeer = (error: unknown) => {
     if (closed) return;
     try { source?.reportUnavailable('runner_peer_closed'); }

@@ -37,6 +37,7 @@ test('disposing an attached terminal emits one synchronous disposed close event'
   const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'legacy-exact', session},
     async () => new Response());
   const transport = createReadOnlyRemoteTransport(source);
+  channel.emit('{"t":"history_end"}');
   await transport.open();
   transport.openTerminal({name: session.name, created: session.created, mode: 'output-only',
     inputAck: null, rows: 24, cols: 80}, {
@@ -55,6 +56,7 @@ test('peer failure reports terminal closure and unavailability before cleanup', 
     async () => new Response());
   const transport = createReadOnlyRemoteTransport(source);
   transport.onUnavailable(reason => events.push(`unavailable:${reason}`));
+  channel.emit('{"t":"history_end"}');
   await transport.open();
   transport.openTerminal({name: session.name, created: session.created, mode: 'output-only',
     inputAck: null, rows: 24, cols: 80}, {
@@ -67,6 +69,28 @@ test('peer failure reports terminal closure and unavailability before cleanup', 
   assert.deepEqual(events, ['opened', 'closed:unavailable', 'unavailable:runner_peer_closed']);
 });
 
+test('late availability subscribers can unsubscribe before queued notification', async () => {
+  const channel = new Channel(), events: string[] = [];
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'legacy-exact', session},
+    async () => new Response());
+  channel.close();
+  const unsubscribe = source.onUnavailable(reason => events.push(reason));
+  unsubscribe();
+  await Promise.resolve();
+  assert.deepEqual(events, []);
+});
+
+test('terminal host and Account state both receive a follow failure', () => {
+  const channel = new Channel(), events: string[] = [];
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'legacy-exact', session},
+    async () => new Response());
+  source.onUnavailable(reason => events.push(`host:${reason}`));
+  source.onUnavailable(reason => events.push(`account:${reason}`));
+  source.reportUnavailable('runner_follow_failed');
+  assert.deepEqual(events, ['host:runner_follow_failed', 'account:runner_follow_failed']);
+  source.dispose();
+});
+
 test('one ordered channel replays bounded history and live frames for the exact incarnation', async () => {
   const channel = new Channel(), received: string[] = [];
   const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
@@ -76,9 +100,9 @@ test('one ordered channel replays bounded history and live frames for the exact 
   channel.emit(inventory);
   await Promise.resolve();
   channel.emit(new Uint8Array([65]).buffer);
-  assert.deepEqual(await source.ready, session);
   assert.deepEqual(channel.sent, [JSON.stringify({v: 2, t: 'select', ...session})]);
   channel.emit('{"v":2,"t":"history_end"}');
+  assert.deepEqual(await source.ready, session);
   await transport.open();
   assert.equal((await transport.request('/api/sessions')).status, 200);
   assert.throws(() => transport.openTerminal({name: session.name, created: 124, mode: 'output-only',
@@ -120,6 +144,7 @@ test('unreliable channels, unknown messages and oversized pre-attachment output 
   overflow.emit(inventory);
   await Promise.resolve();
   overflow.emit(new ArrayBuffer(64 * 1024));
+  overflow.emit('{"v":2,"t":"history_end"}');
   await big.ready;
   for (let i = 0; i < 130 && overflow.readyState === 'open'; i++)
     overflow.emit(new ArrayBuffer(64 * 1024));
@@ -127,7 +152,7 @@ test('unreliable channels, unknown messages and oversized pre-attachment output 
   await assert.rejects(big.open());
 });
 
-test('v2 selection becomes ready only after the first accepted frame', async () => {
+test('v2 selection becomes ready only after the runner confirms history end', async () => {
   const channel = new Channel();
   const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
     chooseSession: chooseExact, signal: new AbortController().signal}, async () => new Response());
@@ -137,6 +162,9 @@ test('v2 selection becomes ready only after the first accepted frame', async () 
   await Promise.resolve();
   assert.equal(ready, false);
   channel.emit(new Uint8Array([1]).buffer);
+  await Promise.resolve();
+  assert.equal(ready, false);
+  channel.emit('{"v":2,"t":"history_end"}');
   await source.ready;
   assert.equal(ready, true);
   source.dispose();
@@ -158,9 +186,9 @@ test('explicit legacy compatibility preserves one preselected exact session with
   const channel = new Channel();
   const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'legacy-exact', session},
     async () => new Response());
+  channel.emit('{"t":"history_end"}');
   assert.deepEqual(await source.ready, session);
   assert.deepEqual(channel.sent, [], 'legacy mode does not request or silently fall back through v2');
-  channel.emit('{"t":"history_end"}');
   assert.equal(channel.readyState, 'open');
   channel.emit('{"v":2,"t":"inventory","sessions":[]}');
   assert.equal(channel.readyState, 'closed', 'v2 inventory is not accepted in legacy mode');
@@ -177,11 +205,14 @@ test('v2 inventory rejects extra fields, duplicate pairs, invalid timestamps and
   ];
   for (const value of invalid) {
     const channel = new Channel();
+    let chooserCalled = false;
     const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
-      chooseSession: chooseExact, signal: new AbortController().signal}, async () => new Response());
+      chooseSession: async sessions => { chooserCalled = true; return chooseExact(sessions); },
+      signal: new AbortController().signal}, async () => new Response());
     channel.emit(JSON.stringify(value));
     assert.equal(channel.readyState, 'closed');
     await assert.rejects(source.ready);
+    assert.equal(chooserCalled, false, 'invalid inventories cannot reach the session chooser');
     assert.deepEqual(channel.sent, []);
   }
 });

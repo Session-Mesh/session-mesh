@@ -227,6 +227,16 @@ test('remote registration discovery keeps honest states on desktop and phone', {
           for (let attempt = 0; attempt < 20 && !host.textContent?.includes('account.runnerSelectionRefused'); attempt++)
             await new Promise(resolve => setTimeout(resolve, 10));
           const refused = {text: host.textContent, retryable: !refusedButton.disabled};
+          panel.signedIn(async () => 'accepted');
+          const connectedButton = await waitForButton();
+          connectedButton.click();
+          for (let attempt = 0; attempt < 20 && !host.textContent?.includes('account.runnerRequestSent'); attempt++)
+            await new Promise(resolve => setTimeout(resolve, 10));
+          const runner = {registrationId: 'registration-1', runnerId: 'runner-alpha'};
+          panel.followState(runner, 'connected');
+          const connected = host.querySelector('[role="status"]')?.textContent;
+          panel.followState(runner, 'failed');
+          const disconnected = host.querySelector('[role="status"]')?.textContent;
           let complete!: (result: 'accepted') => void;
           let signal!: AbortSignal;
           panel.signedIn((_runner, currentSignal) => {
@@ -242,10 +252,12 @@ test('remote registration discovery keeps honest states on desktop and phone', {
             text: host.querySelector('button[data-i18n="account.runnerRefresh"]')?.textContent,
             status: host.querySelector('[role="status"]')?.textContent};
           host.remove();
-          return {refused, cancelled};
+          return {refused, connected, disconnected, cancelled};
         });
         assert.match(selectionStates.refused.text ?? '', /account\.runnerSelectionRefused/);
         assert.equal(selectionStates.refused.retryable, true);
+        assert.equal(selectionStates.connected, 'account.runnerConnected');
+        assert.equal(selectionStates.disconnected, 'account.runnerFollowFailed');
         assert.deepEqual(selectionStates.cancelled,
           {aborted: true, hidden: true, text: 'account.runnerRefresh', status: ''});
       }

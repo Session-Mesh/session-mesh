@@ -21,8 +21,17 @@ let expiry: ReturnType<typeof setTimeout> | null = null;
 let bearerFetch: PublicAccountFetch | null = null;
 
 function authBrowser() {
-  const transactionStorage = authTransactionStorage(window);
-  if (!transactionStorage) throw new Error('public_account_transaction_storage_unavailable');
+  let transactionStorage: ReturnType<typeof authTransactionStorage>;
+  try { transactionStorage = authTransactionStorage(window); }
+  catch (error) {
+    // No transaction can be recovered when storage is blocked; remove callback data before reporting the failure.
+    window.history.replaceState(null, '', window.location.pathname);
+    throw error;
+  }
+  if (!transactionStorage) {
+    window.history.replaceState(null, '', window.location.pathname);
+    throw new Error('public_account_transaction_storage_unavailable');
+  }
   return {location: window.location, history: window.history, transactionStorage, crypto: window.crypto};
 }
 
@@ -55,7 +64,10 @@ function signedIn(access: PublicAccessToken) {
   expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
 }
 
-if (config?.enabled === true && section && signIn && signOut && status) {
+// The account-hosted document owns its own login lifecycle; public bearer auth
+// must never register on the same page or emit its sign-out event.
+if (config?.enabled === true && !document.querySelector('meta[name="mesh-account-host-module"]')
+  && section && signIn && signOut && status) {
   document.body.classList.add('public-account-auth-enabled');
   section.hidden = false;
   signIn.hidden = false;

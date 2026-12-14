@@ -66,10 +66,17 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
   void ready.catch(() => {});
   if (options.protocol === 'legacy-exact') {
     if (!isExactRunnerSession(options.session)) throw new TypeError('runner_session_invalid');
-    resolveReady(options.session);
   }
   let events: TerminalEvents | null = null;
-  let unavailable: ((reason: string) => void) | null = null;
+  const unavailable = new Set<(reason: string) => void>();
+  const notifyUnavailable = (reason: string) => {
+    let firstError: unknown;
+    let failed = false;
+    for (const listener of [...unavailable]) {
+      try { listener(reason); } catch (error) { if (!failed) firstError = error; failed = true; }
+    }
+    if (failed) throw firstError;
+  };
   let queuedBytes = 0;
   const queued: (string | ArrayBuffer)[] = [];
   const finish = (reason: 'closed' | 'unavailable' | 'disposed') => {
@@ -80,7 +87,7 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
     try { if (!disposed) events?.closed({opened, code: reason === 'closed' ? 1000 : 1006, reason}); }
     finally {
       channel.removeEventListener('message', incoming);
-      if (!disposed && reason !== 'disposed') unavailable?.('runner_channel_closed');
+      if (!disposed && reason !== 'disposed') notifyUnavailable('runner_channel_closed');
     }
   };
   const incoming = (event: MessageEvent) => {
@@ -108,7 +115,9 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
     if (size > MAX_FRAME_BYTES || (!attached && queuedBytes + size > MAX_QUEUED_BYTES)) {
       finish('unavailable'); return;
     }
-    if (options.protocol === 'inventory-v2') resolveReady(session);
+    // The runner confirms the exact incarnation, including empty history, only
+    // when it sends the protocol's end-of-history marker.
+    if (data === historyEnd) resolveReady(session);
     if (events && opened) events.frame(frame);
     else { queued.push(frame); queuedBytes += size; }
   };
@@ -123,7 +132,7 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
       rejectReady(new Error('runner_channel_closed'));
       if (channel.readyState !== 'closed') channel.close();
       try { events?.closed({opened, code: 1006, reason: 'unavailable'}); }
-      finally { channel.removeEventListener('message', incoming); unavailable?.(reason); }
+      finally { channel.removeEventListener('message', incoming); notifyUnavailable(reason); }
     },
     async open() {
       await ready;
@@ -146,15 +155,15 @@ export function createRunnerOutputSource(channel: RTCDataChannel, options: Runne
       return {get state() { return closed ? 'closed' as const : 'open' as const; }, close() { finish('closed'); }};
     },
     onUnavailable(listener: (reason: string) => void) {
-      unavailable = listener;
-      if (closed) queueMicrotask(() => { if (!disposed) listener('runner_channel_closed'); });
-      return () => { if (unavailable === listener) unavailable = null; };
+      unavailable.add(listener);
+      if (closed) queueMicrotask(() => { if (!disposed && unavailable.has(listener)) listener('runner_channel_closed'); });
+      return () => { unavailable.delete(listener); };
     },
     dispose() {
       if (disposed) return;
       try { finish('disposed'); }
       finally {
-        disposed = true; events = null; unavailable = null;
+        disposed = true; events = null; unavailable.clear();
         channel.removeEventListener('message', incoming);
       }
     },
