@@ -144,7 +144,9 @@ test('native Session Info renders synthetic links, follows the pane and refreshe
 // A forge watch row carries the grant it revokes (`revoke`) and, when the server approved it on its
 // own, `automatic: true`, and when its watch is not active yet, `notWatchingYet: true`, shown as "not
 // watching yet" beside the stop control (docs/sessions-api.md, Session Info rows); a stopped row carries the grant
-// it resumes (`resume`) instead. The page shows the note and a "Stop watching" button that asks
+// it resumes (`resume`) instead, and a row stopped because its event history is full carries
+// `limitReached: true` and no grant, shown as "stopped: event limit reached" without any control.
+// The page shows the note and a "Stop watching" button that asks
 // first, posts `{}` to the grant's revoke route, then reloads Info; a stopped row is marked stopped
 // with a "Resume watching" button that posts `{}` to the resume route. A failure leaves an error
 // line under the row. The rows and the routes are the browser's own here (page.route), so the page
@@ -163,8 +165,12 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
     // approved, its baseline read failed: not watching yet, and it can be stopped
     const waiting = {label: 'Watch example/project#43', url: 'https://github.com/example/project/pull/43',
       revoke: 'd'.repeat(32), notWatchingYet: true};
+    // stopped because its event history is full: marked so, without any control
+    const full = {label: 'Watch example/project#44', url: 'https://github.com/example/project/pull/44',
+      limitReached: true};
     const stopped = {label: watch.label, url: watch.url, resume: grant};
-    let rows: object[] = [watch, plain, waiting];
+    // the flag is ignored beside a stop control
+    let rows: object[] = [{...watch, limitReached: true}, plain, waiting, full];
     let answer = 500;
     const revokes: {url: string; body: string | null; method: string; type: string | undefined}[] = [];
     const resumes: typeof revokes = [];
@@ -216,6 +222,10 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
       const pendingRow = links.locator('li').filter({has: page.getByRole('link', {name: waiting.label})});
       assert.match(await pendingRow.innerText(), /not watching yet/);
       assert.equal(await pendingRow.getByRole('button', {name: `Stop watching ${waiting.label}`, exact: true}).count(), 1);
+      const fullRow = links.locator('li').filter({has: page.getByRole('link', {name: full.label})});
+      assert.match(await fullRow.innerText(), /stopped: event limit reached/);
+      assert.equal(await fullRow.getByRole('button').count(), 0);
+      assert.doesNotMatch(await row.innerText(), /event limit reached/);
 
       // Dismissed: nothing is posted.
       await stop.click();
