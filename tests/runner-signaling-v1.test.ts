@@ -31,6 +31,23 @@ test('closed v1 description round-trips the browser answer and runner offer', ()
   }
 });
 
+test('answer alone carries a canonical local pairing nonce and optional challenge', () => {
+  const nonce = Buffer.alloc(32, 1).toString('base64url');
+  const challenge = Buffer.alloc(32, 2).toString('base64url');
+  const answer = sdpToDescription('answer', browserAnswer,
+    {attempt_nonce: nonce, pairing_challenge: challenge});
+  assert.equal(answer.kind, 'description');
+  if (answer.kind !== 'description') return;
+  assert.deepEqual(answer.pairing_v1, {attempt_nonce: nonce, pairing_challenge: challenge});
+  assert.deepEqual(descriptionToSdp(answer), {type: 'answer', sdp: browserAnswer});
+  assert.deepEqual(parseSignalMessage(answer), answer);
+  assert.throws(() => sdpToDescription('offer', nativeOffer, {attempt_nonce: nonce}), TypeError);
+  for (const bad of [nonce.slice(0, -1), nonce.slice(0, -1) + 'B', nonce + 'x'])
+    assert.throws(() => sdpToDescription('answer', browserAnswer, {attempt_nonce: bad}), TypeError);
+  assert.throws(() => parseSignalMessage({...answer,
+    pairing_v1: {attempt_nonce: nonce, pairing_challenge: challenge, extra: true}}), TypeError);
+});
+
 test('candidate conversion carries host and server-reflexive ICE separately', () => {
   for (const line of [
     'candidate:123 1 udp 2113937151 01234567-89ab-cdef-0123-456789abcdef.local 12345 typ host generation 0 ufrag abcd network-cost 999',

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 /** Closed data-channel signaling profile. Terminal bytes never belong here. */
+import {canonicalBase64url32} from './local-pairing-v1.ts';
 const FIXED = {
   version: 'v=0', name: 's=-', timing: 't=0 0', bundle: 'a=group:BUNDLE 0',
   extmap_mixed: 'a=extmap-allow-mixed', browser_msid: 'a=msid-semantic: WMS',
@@ -24,7 +25,8 @@ export type SignalCandidate = {
   generation?: number; ufrag?: string; network_cost?: number;
 };
 export type SignalMessage =
-  | {version: 1; kind: 'description'; role: Role; elements: Element[]}
+  | {version: 1; kind: 'description'; role: Role; elements: Element[];
+      pairing_v1?: {attempt_nonce: string; pairing_challenge?: string}}
   | {version: 1; kind: 'candidate'; candidate: SignalCandidate}
   | {version: 1; kind: 'end'};
 
@@ -149,12 +151,25 @@ export function parseSignalMessage(value: unknown): SignalMessage {
     return {version: 1, kind: 'candidate', candidate: parseCandidate(row.candidate)};
   }
   if (row.kind !== 'description') fail();
-  fields(row, ['version', 'kind', 'role', 'elements']);
+  fields(row, ['version', 'kind', 'role', 'elements'], ['pairing_v1']);
   const role = row.role, rawElements = row.elements;
   if ((role !== 'offer' && role !== 'answer') || !Array.isArray(rawElements)) fail();
+  let pairing: {attempt_nonce: string; pairing_challenge?: string} | undefined;
+  if (row.pairing_v1 !== undefined) {
+    if (role !== 'answer') fail();
+    const rawPairing = object(row.pairing_v1);
+    fields(rawPairing, ['attempt_nonce'], ['pairing_challenge']);
+    if (!canonicalBase64url32(string(rawPairing.attempt_nonce)) ||
+        (rawPairing.pairing_challenge !== undefined &&
+          !canonicalBase64url32(string(rawPairing.pairing_challenge)))) fail();
+    pairing = {attempt_nonce: rawPairing.attempt_nonce as string,
+      ...(rawPairing.pairing_challenge === undefined ? {} :
+        {pairing_challenge: rawPairing.pairing_challenge as string})};
+  }
   const elements = (rawElements as unknown[]).map(parseElement);
   validDescription(role as Role, elements);
-  return {version: 1, kind: 'description', role: role as Role, elements};
+  return {version: 1, kind: 'description', role: role as Role, elements,
+    ...(pairing === undefined ? {} : {pairing_v1: pairing})};
 }
 
 export function descriptionToSdp(value: unknown): RTCSessionDescriptionInit {
@@ -173,7 +188,8 @@ export function descriptionToSdp(value: unknown): RTCSessionDescriptionInit {
   return {type: description.role, sdp: lines.join('\r\n') + '\r\n'};
 }
 
-export function sdpToDescription(role: Role, sdp: string): SignalMessage {
+export function sdpToDescription(role: Role, sdp: string,
+  pairing_v1?: {attempt_nonce: string; pairing_challenge?: string}): SignalMessage {
   if (role !== 'offer' && role !== 'answer' || typeof sdp !== 'string' ||
       new TextEncoder().encode(sdp).length > 16_384) fail();
   const fixed = new Map<string, FixedName>((Object.entries(FIXED) as [FixedName, string][])
@@ -192,7 +208,8 @@ export function sdpToDescription(role: Role, sdp: string): SignalMessage {
     if (pin) return {type: 'fingerprint', sha256: pin[1]!};
     return fail();
   });
-  return parseSignalMessage({version: 1, kind: 'description', role, elements});
+  return parseSignalMessage({version: 1, kind: 'description', role, elements,
+    ...(pairing_v1 === undefined ? {} : {pairing_v1})});
 }
 
 type ParsedCandidateLine = Readonly<{
