@@ -18,6 +18,7 @@ type subscription = {
   watch : watch;
   recipient : Mesh_mail_ids.Identity.t;
   binding : string;
+  next_poll : float;
 }
 
 type t = { db : Db.db; lock : Mutex.t }
@@ -922,15 +923,16 @@ let displays_current t ~recipient prepared =
 
 let subscription_rows db where =
   query db
-    ("SELECT id,recipient,binding,activation FROM watches WHERE " ^ where
+    ("SELECT id,recipient,binding,activation,next_poll FROM watches WHERE " ^ where
    ^ " ORDER BY rowid")
     []
   |> List.map (function
-        | [| Db.Data.TEXT wid; Db.Data.TEXT json; Db.Data.TEXT binding; Db.Data.INT generation |] -> (
+        | [| Db.Data.TEXT wid; Db.Data.TEXT json; Db.Data.TEXT binding;
+             Db.Data.INT generation; Db.Data.FLOAT next_poll |] -> (
             match
               Mesh_mail_ids.Identity.of_json (Yojson.Safe.from_string json)
             with
-            | Some recipient -> { watch = { wid; generation }; recipient; binding }
+            | Some recipient -> { watch = { wid; generation }; recipient; binding; next_poll }
             | None -> raise (Failure Storage))
         | _ -> raise (Failure Storage))
 

@@ -26,7 +26,39 @@ let poll_schedule () =
   Alcotest.(check int) "the first bounded batch rotates" 16
     (List.hd (List.hd second));
   Alcotest.(check bool) "every batch stays bounded" true
-    (List.for_all (fun batch -> List.length batch <= Runtime.poll_batch_size) second)
+    (List.for_all (fun batch -> List.length batch <= Runtime.poll_batch_size) second);
+  let deadline item = if item = 39 || item = 2 then 60. else 120. in
+  let compare a b = Float.compare (deadline a) (deadline b) in
+  let _, prioritized = Runtime.poll_batches ~compare ~cursor:32 items in
+  Alcotest.(check (list int)) "oldest deadlines come first and ties rotate"
+    [ 39; 2 ]
+    (List.take 2 (List.hd prioritized))
+
+let poll_host_order () =
+  Eio_main.run (fun _ ->
+      let scarce_reads = ref [] and ordinary_active = ref 0 in
+      let ordinary_overlap = ref false in
+      let serialized_host = function
+        | `Oldest | `Newest -> Some "scarce.example"
+        | `Ordinary -> None
+      in
+      let poll = function
+        | `Oldest ->
+            (* Authorization can yield before the outbound transport lock. *)
+            Eio.Fiber.yield ();
+            scarce_reads := "oldest" :: !scarce_reads
+        | `Newest -> scarce_reads := "newest" :: !scarce_reads
+        | `Ordinary ->
+            incr ordinary_active;
+            if !ordinary_active = 2 then ordinary_overlap := true;
+            Eio.Fiber.yield ();
+            decr ordinary_active
+      in
+      Runtime.iter_poll_batch ~serialized_host poll
+        [ `Oldest; `Ordinary; `Newest; `Ordinary ];
+      Alcotest.(check (list string)) "scarce host retains deadline order"
+        [ "oldest"; "newest" ] (List.rev !scarce_reads);
+      Alcotest.(check bool) "ordinary reads can overlap" true !ordinary_overlap)
 
 let identity ?(agent = "codex") created =
   Identity.of_json
@@ -1557,8 +1589,11 @@ let mcp_forge_watch binary forge () =
           Alcotest.(check bool) "a fresh baseline was read" true (!calls <> []);
           check_info "the resumed watch is active again" address title;
           Alcotest.(check string) "the same watch" watch (register rpc);
-          time := !time +. 60.;
+          let calls_before_poll = List.length !calls in
+          time := !time +. 3600.;
           poll ();
+          Alcotest.(check bool) "the resumed watch was polled" true
+            (List.length !calls > calls_before_poll);
           check_messages "the comment made during the pause is not replayed" [] rpc;
           Alcotest.(check int) "stopped again" 200
             (fst (owner address (revoke_path !grant) "{}"));
@@ -1661,7 +1696,8 @@ let () =
           Alcotest.test_case "auto-approve setting" `Quick auto_approve_setting;
         ] );
       ( "poll scheduling",
-        [ Alcotest.test_case "bounded rotating sweep" `Quick poll_schedule ] );
+        [ Alcotest.test_case "bounded rotating sweep" `Quick poll_schedule;
+          Alcotest.test_case "quota-constrained host order" `Quick poll_host_order ] );
       ( "transport",
         [
           Alcotest.test_case "configured resource and page scope" `Quick

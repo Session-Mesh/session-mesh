@@ -21,6 +21,7 @@ type subscription = {
   watch : watch;
   recipient : Mesh_mail_ids.Identity.t;
   binding : string;
+  next_poll : float;
 }
 
 val open_store : string -> (t, error) result

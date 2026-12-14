@@ -132,8 +132,14 @@ Mesh revalidates each page with its ETag when available. It keeps up to 32 MiB o
 response bodies in memory. A restart clears this cache. Low remaining quota pauses
 requests to that API host until the reported reset or retry time, with a one-minute
 fallback. Local delivery of queued notices continues during the pause.
+On hosts with small quotas or a recent pause, Mesh reads one request at a time.
+The available quota must cover a full read of at least one watched request,
+including all pages, after reserving up to 16 calls for concurrent activity.
+Failed reads can consume part of that quota. A repeatedly failing request may
+delay other watches on a host whose quota barely covers one read.
 
-Upstream polls run in rotating batches of at most 16. Each poll has a 45-second bound,
+Upstream polls run in batches of at most 16, earliest deadline first. Checks with the
+same deadline follow the rotating batch order. Each poll has a 45-second bound,
 limiting how long a slow request can delay later batches. The pilot keeps at most 128 watch
 records and 20,000 forge event identities per watch. It removes the oldest eligible stopped
 watches to make room. **Info** then no longer offers to resume them. The agent can register

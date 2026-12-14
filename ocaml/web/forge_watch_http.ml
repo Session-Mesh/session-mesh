@@ -51,22 +51,27 @@ let number = function
       int_of_string_opt s
   | _ -> None
 
+let quota header field =
+  match number (header ("x-ratelimit-" ^ field)) with
+  | None -> number (header ("ratelimit-" ^ field))
+  | value -> value
+
 let pause_until ~now status header =
-  let quota field =
-    match number (header ("x-ratelimit-" ^ field)) with
-    | None -> number (header ("ratelimit-" ^ field))
-    | value -> value
-  in
+  let quota = quota header in
   (* Leave room for in-flight reads. Scale the reserve for small quotas. *)
   let reserve =
     match quota "limit" with
     | Some n -> max 1 (min 16 (n / 10))
     | None -> 1
   in
-  let low = Option.fold ~none:false ~some:(fun n -> n <= reserve) (quota "remaining") in
+  let remaining = quota "remaining" in
+  let low = Option.fold ~none:false ~some:(fun n -> n <= reserve) remaining in
   let retry = number (header "retry-after") in
   if low || status = 429 || Option.is_some retry then
-    let reset = if low || status = 429 then quota "reset" else None in
+    let reset =
+      if low || (status = 429 && remaining = None && retry = None)
+      then quota "reset" else None
+    in
     let deadline = max
       (Option.fold ~none:now ~some:float_of_int reset)
       (Option.fold ~none:now ~some:(fun n -> now +. float_of_int n) retry)
@@ -83,11 +88,42 @@ let valid_tag tag =
   && String.for_all (fun c -> c >= '!' && c <= '~' && c <> '"')
        (String.sub tag (start + 1) (len - start - 2))
 
+let response_header headers = function
+  | "cache-control" ->
+      Http.Header.get_multi_concat ~list_value_only:true headers "cache-control"
+  | name -> Http.Header.get headers name
+
+type serialized_host = {
+  lock : Eio.Mutex.t;
+  mutable users : int;
+  mutable until : float;
+}
+
 let wrap ~now send =
   let find, save, remove = cache () in
   let pauses = Hashtbl.create 8 in
+  let serialized = Hashtbl.create 8 in
   let ( let* ) = Result.bind in
-  fun ~meth ~url ~headers ~body ->
+  let is_serialized host =
+    match Hashtbl.find_opt serialized (Some host) with
+    | Some state -> state.users > 0 || state.until > now ()
+    | None -> false
+  in
+  let with_read host f =
+    let time = now () in
+    Hashtbl.filter_map_inplace
+      (fun _ state ->
+        if state.users > 0 || state.until > time then Some state else None)
+      serialized;
+    match Hashtbl.find_opt serialized (Some host) with
+    | None -> f ()
+    | Some state ->
+        state.users <- state.users + 1;
+        Fun.protect
+          ~finally:(fun () -> state.users <- state.users - 1)
+          (fun () -> Eio.Mutex.use_ro state.lock f)
+  in
+  let execute ~meth ~url ~headers ~body =
     let host = Uri.host (Uri.of_string url) in
     let time = now () in
     Hashtbl.filter_map_inplace
@@ -102,11 +138,25 @@ let wrap ~now send =
         | Some page -> ("If-None-Match", page.tag) :: headers
       in
       let* status, header, content = send ~meth ~url ~headers ~body in
+      let time = now () in
+      let pause = pause_until ~now:time status header in
       Option.iter
         (fun until ->
           let previous = Option.value ~default:0. (Hashtbl.find_opt pauses host) in
           Hashtbl.replace pauses host (max previous until))
-        (pause_until ~now:(now ()) status header);
+        pause;
+      (* A batch can spend a small quota on first pages alone. Keep subsequent
+         complete reads in one lane across resets, so one watch can finish
+         before the next starts. A full GitHub batch needs 80 calls even
+         with one page per collection. *)
+      if Option.is_some pause
+         || Option.fold ~none:false ~some:(fun n -> n <= 100) (quota header "limit")
+      then (
+        let until = Option.value ~default:time pause +. 3600. in
+        match Hashtbl.find_opt serialized host with
+        | Some state -> state.until <- max state.until until
+        | None ->
+            Hashtbl.add serialized host { lock = Eio.Mutex.create (); users = 0; until });
       let no_store =
         match header "cache-control" with
         | None -> false
@@ -123,3 +173,5 @@ let wrap ~now send =
            | _ -> remove k);
           Ok content
       | _ -> Error "Forge request failed"
+  in
+  (execute, with_read, is_serialized)

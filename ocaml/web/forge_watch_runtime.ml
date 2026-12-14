@@ -14,7 +14,7 @@ type http =
 
 let poll_batch_size = 16
 
-let poll_batches ~cursor items =
+let poll_batches ?(compare = fun _ _ -> 0) ~cursor items =
   let length = List.length items in
   if length = 0 then (0, [])
   else
@@ -25,7 +25,7 @@ let poll_batches ~cursor items =
       | item :: rest -> take (n - 1) (item :: acc) rest
     in
     let before, after = take offset [] items in
-    let ordered = after @ before in
+    let ordered = List.stable_sort compare (after @ before) in
     let rec chunks acc = function
       | [] -> List.rev acc
       | rest ->
@@ -33,6 +33,27 @@ let poll_batches ~cursor items =
           chunks (batch :: acc) remaining
     in
     ((offset + poll_batch_size) mod length, chunks [] ordered)
+
+let iter_poll_batch ~serialized_host poll batch =
+  let groups = Hashtbl.create poll_batch_size in
+  let jobs =
+    List.filter_map
+      (fun item ->
+        match serialized_host item with
+        | None -> Some (fun () -> poll item)
+        | Some host ->
+            match Hashtbl.find_opt groups host with
+            | Some pending ->
+                Queue.add item pending;
+                None
+            | None ->
+                let pending = Queue.create () in
+                Queue.add item pending;
+                Hashtbl.add groups host pending;
+                Some (fun () -> Queue.iter poll pending))
+      batch
+  in
+  Eio.Fiber.List.iter (fun job -> job ()) jobs
 
 let private_read ~max_size path =
   if Filename.is_relative path then Error ()
@@ -285,7 +306,7 @@ let connector () =
 (* The connector's grant for one granted pair. Its executor checks the store
    at each step: a grant revoked meanwhile reads no credential, sends no
    request and releases no result. *)
-let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~execute
+let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~execute ~with_read
     (grant : Store.grant) =
   match Forge_watch_provider.canonical grant.request with
   | None -> ()
@@ -293,7 +314,7 @@ let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~exe
       let recipient = grant.incarnation and binding = grant.request in
       let current () = Option.is_some (granted ~recipient ~binding) in
       let ( let* ) = Result.bind in
-      let execute_read _ =
+      let read () =
         let* token =
           if current () then identity.blocking (fun () -> token ~tokens_dir request.host)
           else Error ()
@@ -311,6 +332,11 @@ let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~exe
         in
         let* result = Forge_watch_provider.poll request.target ~token execute in
         if current () then Ok (encode ~fingerprint:(digest (Buffer.contents pages)) result) else Error ()
+      in
+      let execute_read _ =
+        match api_routes (Uri.of_string binding) with
+        | None -> Error ()
+        | Some (host, _, _) -> with_read host read
       in
       (* Grant_exists: the pair is already connected *)
       ignore
@@ -407,7 +433,9 @@ let https ~net ~clock =
                       Cohttp_eio.Client.get client ~sw ~headers uri
                     in
                     let status = Http.Status.to_int (Http.Response.status response) in
-                    let header = Http.Header.get (Http.Response.headers response) in
+                    let header =
+                      Forge_watch_http.response_header (Http.Response.headers response)
+                    in
                     let* data =
                       if status <> 200 then Ok ""
                       else
@@ -481,6 +509,8 @@ let present (identity : G4_routes.backends) =
       None
 
 let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
+    ?(with_read = fun _ read -> read ())
+    ?(is_serialized = fun _ -> false)
     ?(now = Unix.gettimeofday) ?(auto_approve = Off) ?(log = prerr_endline) () =
   let ( let* ) = Result.bind in
   let tokens_dir = tokens_dir conf_dir in
@@ -501,7 +531,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     | Ok grant -> grant
     | Error _ -> None
   in
-  let connect = connect connector ~tokens_dir ~identity ~granted ~execute in
+  let connect = connect connector ~tokens_dir ~identity ~granted ~execute ~with_read in
   let disconnect = disconnect connector in
   let load_subscriptions () =
     identity.blocking (fun () -> Store.subscriptions store)
@@ -657,9 +687,21 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     purge ();
     match load_subscriptions () with
     | Ok active ->
-        let next_cursor, batches = poll_batches ~cursor:!poll_cursor active in
+        (* Failed reads keep their old deadlines so they move ahead of watches
+           that already completed a read in an earlier quota window. *)
+        let compare (a : Store.subscription) (b : Store.subscription) =
+          Float.compare a.next_poll b.next_poll
+        in
+        let next_cursor, batches = poll_batches ~compare ~cursor:!poll_cursor active in
         poll_cursor := next_cursor;
-        List.iter (Eio.Fiber.List.iter poll) batches;
+        (* Order before authorizing or reconciling receipts, since those
+           operations can yield before the outbound host lock is acquired. *)
+        let serialized_host (sub : Store.subscription) =
+          match api_routes (Uri.of_string sub.binding) with
+          | Some (host, _, _) when is_serialized host -> Some host
+          | _ -> None
+        in
+        List.iter (iter_poll_batch ~serialized_host poll) batches;
         (* Then the watches stopped at the event limit, by this pass or by a
            baseline read, whose notices are unread: the stop notice wakes
            the agent as any notice does. *)
@@ -695,9 +737,10 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
 
 let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve =
   let ( let* ) = Result.bind in
-  let* execute = https ~net ~clock in
+  let* execute, with_read, is_serialized = https ~net ~clock in
   let* backend, poll_once =
-    prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute ~auto_approve ()
+    prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute ~with_read
+      ~is_serialized ~auto_approve ()
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->
       while true do
