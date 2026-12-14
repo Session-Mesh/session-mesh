@@ -41,15 +41,15 @@ let test_session_info =
                          url = "https://docs.example.test/guide/" ^ name;
                          tooltip = Some "<img src=broken onerror=alert(1)>";
                          revoke = None; resume = None; automatic = false;
-                         not_watching_yet = false };
+                         not_watching_yet = false; limit_reached = false };
                   Info.{ label = "Reference";
                          url = "https://docs.example.test/reference/" ^ name;
                          tooltip = None; revoke = None; resume = None; automatic = false;
-                         not_watching_yet = false };
+                         not_watching_yet = false; limit_reached = false };
                   Info.{ label = "Invalid";
                          url = "javascript:alert(1)";
                          tooltip = None; revoke = None; resume = None; automatic = false;
-                         not_watching_yet = false } ]) ]
+                         not_watching_yet = false; limit_reached = false } ]) ]
 
 let () =
   Front_main.run ~extra_native:Lifecycle_routes.extra_native ~native_store_owner:Front_composition.store_owner

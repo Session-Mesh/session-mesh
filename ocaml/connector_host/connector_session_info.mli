@@ -19,6 +19,10 @@ type row = {
           fresh baseline read is running, or failed and waits for the agent's
           next request. Kept only with [revoke]; [false] for every other
           connector. *)
+  limit_reached : bool;
+      (** A forge watch stopped because its event history is full: it cannot be
+          resumed. Kept only without [revoke] and [resume]; [false] for every
+          other connector. *)
 }
 
 type 'session provider = 'session -> ('session -> row list)

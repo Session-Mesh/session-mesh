@@ -24,3 +24,9 @@ val register :
   (Store.watch, error) result
 
 val poll : hooks -> Store.t -> Store.subscription -> (unit, error) result
+(** Reconcile receipts, read the forge, record the events and deliver a batch
+    of pending ones. When the events would take the watch's history past its
+    cap, nothing new is recorded, the pending events are delivered batch
+    after batch while deliveries are accepted, then the watch is stopped
+    ({!Store.stop_at_limit}, which leaves one notice for the agent), and the
+    answer is [Error (Storage Limit)]. *)

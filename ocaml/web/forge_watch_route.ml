@@ -107,18 +107,29 @@ let reply b ~recipient fields =
       register b ~recipient text
   | [ ("op", `String "inbox") ] -> (
       let ( let* ) = Result.bind in
+      (* the notices of granted watches, then those of watches stopped at the
+         event limit: the agent reads why its watch stopped *)
       let result =
         let* bindings = allowed_bindings b ~recipient in
-        b.identity.blocking (fun () -> Store.notices_with_binding b.store ~recipient ~bindings)
+        let* active =
+          b.identity.blocking (fun () -> Store.notices_with_binding b.store ~recipient ~bindings)
+        in
+        let* stopped =
+          b.identity.blocking (fun () -> Store.limit_notices b.store ~recipient)
+        in
+        Ok (active, stopped)
       in
       match result with
-      | Ok notices ->
-          let message (binding, (d : Store.delivery)) =
-            if granted b ~recipient ~binding then
-              Some (`Assoc [ ("delivery_id", `String d.id); ("text", `String d.event.text) ])
-            else None
+      | Ok (active, stopped) ->
+          let message (d : Store.delivery) =
+            `Assoc [ ("delivery_id", `String d.id); ("text", `String d.event.text) ]
           in
-          ok [ ("messages", `List (List.filter_map message notices)) ]
+          let granted_message (binding, d) =
+            if granted b ~recipient ~binding then Some (message d) else None
+          in
+          ok
+            [ ( "messages",
+                `List (List.filter_map granted_message active @ List.map message stopped) ) ]
       | Error e -> storage_error e)
   | [ ("delivery_id", `String id); ("op", `String "ack") ] when hex64 id -> (
       let ( let* ) = Result.bind in

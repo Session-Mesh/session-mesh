@@ -119,6 +119,12 @@ let migrate_v3 =
    NULL DEFAULT 0;ALTER TABLE watches ADD COLUMN activation INTEGER NOT NULL \
    DEFAULT 0;PRAGMA user_version=4"
 
+(* Version 5: whether the last attempt to record a watch's events went past
+   its event history cap, which stopped the watch (see [stop_at_limit_in]). *)
+let migrate_v4 =
+  "ALTER TABLE watches ADD COLUMN limit_reached INTEGER NOT NULL DEFAULT \
+   0;PRAGMA user_version=5"
+
 let rec migrate db =
   match query db "PRAGMA user_version" [] with
   | [ [| Db.Data.INT 0L |] ] ->
@@ -133,7 +139,10 @@ let rec migrate db =
   | [ [| Db.Data.INT 3L |] ] ->
       check (Db.exec db migrate_v3);
       migrate db
-  | [ [| Db.Data.INT 4L |] ] -> ()
+  | [ [| Db.Data.INT 4L |] ] ->
+      check (Db.exec db migrate_v4);
+      migrate db
+  | [ [| Db.Data.INT 5L |] ] -> ()
   | _ -> raise (Failure Storage)
 
 let open_store path =
@@ -221,6 +230,20 @@ let insert_events db watch ~state events =
     count db "SELECT count(*) FROM events WHERE watch=?" [ text watch ]
     > max_event_count
   then raise (Failure Limit)
+
+(* [insert_events], answering [false] with nothing inserted when the events
+   would take the watch's history past {!max_event_count}: the caller's
+   transaction goes on, to record the stop. *)
+let insert_within_cap db watch ~state events =
+  exec db "SAVEPOINT history" [];
+  match insert_events db watch ~state events with
+  | () ->
+      exec db "RELEASE history" [];
+      true
+  | exception Failure Limit ->
+      exec db "ROLLBACK TO history" [];
+      exec db "RELEASE history" [];
+      false
 
 let recipient_key (recipient : Mesh_mail_ids.Identity.t) =
   let created = Mesh_mail_ids.Stamp.to_float recipient.created in
@@ -493,10 +516,17 @@ let revoke_grant t ~id ~now =
 
 (* A stopped grant whose watch row is still kept: what Session Info offers to
    resume. Once the row was evicted to make room, only a new request of the
-   agent can bring the watch back. *)
+   agent can bring the watch back. A watch stopped because its event history
+   is full is not resumable either: a resume would reach the same limit at
+   once. *)
 let stopped_in db ~id =
   Option.bind (grant_in db ~id `Revoked) (fun grant ->
-      if count db "SELECT count(*) FROM watches WHERE grant_id=? AND active=0" [ text id ] > 0L
+      if
+        count db
+          "SELECT count(*) FROM watches WHERE grant_id=? AND active=0 AND \
+           limit_reached=0"
+          [ text id ]
+        > 0L
       then Some grant
       else None)
 
@@ -627,8 +657,43 @@ let evict_inactive db =
       | _ -> raise (Failure Storage))
   end
 
+let delivery watch event =
+  { id = digest [ `String watch; `String event.key ]; event }
+
+let limit_notice_text binding =
+  "Forge watch stopped: event history limit reached for " ^ binding
+
+(* The events of [watch] went past the cap: stop it, inside the caller's
+   transaction, after the events were rolled back. The watch becomes
+   inactive and marked [limit_reached], its grant (granted when the events
+   were read) stopped as by the owner, so that a new request of the agent
+   waits for the owner. The agent gets one notice saying so, recorded as an
+   accepted event of the watch (a key no forge event has), once per
+   activation; the notices of the watch, this one and those accepted before
+   the stop, stay readable until acknowledged. *)
+let stop_at_limit_in db ~watch ~grant ~binding ~activation =
+  exec db "UPDATE watches SET active=0,limit_reached=1,notice_consent=1 WHERE id=?"
+    [ text watch ];
+  exec db
+    "UPDATE grants SET state='revoked',stopped=?,decided=? WHERE id=? AND \
+     state='granted'"
+    [ Db.Data.INT not_stopped; Db.Data.FLOAT (Unix.gettimeofday ()); text grant ];
+  let notice =
+    delivery watch
+      {
+        key = "mesh/limit-reached/" ^ Int64.to_string activation;
+        text = limit_notice_text binding;
+      }
+  in
+  exec db
+    "INSERT INTO events(watch,key,message,state) VALUES(?,?,?,2) ON CONFLICT \
+     DO NOTHING"
+    [ text watch; text notice.event.key; text notice.event.text ];
+  exec db "INSERT INTO notices(id,watch,key) VALUES(?,?,?) ON CONFLICT DO NOTHING"
+    [ text notice.id; text watch; text notice.event.key ]
+
 let register ?display_title ?approval t ~recipient ~binding ~baseline =
-  transaction t (fun db ->
+  Result.join @@ transaction t (fun db ->
       let recipient_json = Mesh_mail_ids.Identity.to_json recipient in
       let recipient_key = recipient_key recipient in
       let grant, activation = granted_key db ~recipient_key ~binding in
@@ -642,17 +707,25 @@ let register ?display_title ?approval t ~recipient ~binding ~baseline =
         if count db "SELECT count(*) FROM watches WHERE active=1" [] >= max_watch_count
         then raise (Failure Limit)
       in
+      (* The baseline, then the title; a baseline past the event cap stops
+         the watch, kept inactive so that Session Info shows why, and the
+         agent's register answers [Limit]. *)
+      let record () =
+        let within = insert_within_cap db watch ~state:3L baseline in
+        if within then exec db "UPDATE watches SET limit_reached=0 WHERE id=?" [ text watch ]
+        else stop_at_limit_in db ~watch ~grant ~binding ~activation;
+        save_title db watch display_title;
+        if within then Ok { wid = watch; generation = activation } else Error Limit
+      in
       match existing db watch with
-      | `Active generation -> { wid = watch; generation }
+      | `Active generation -> Ok { wid = watch; generation }
       | `Stopped ->
           (* Resumed: the baseline read now hides what happened during the
              pause; events recorded before the stop keep their state. *)
           room ();
           exec db "UPDATE watches SET active=1,activation=? WHERE id=?"
             [ Db.Data.INT activation; text watch ];
-          insert_events db watch ~state:3L baseline;
-          save_title db watch display_title;
-          { wid = watch; generation = activation }
+          record ()
       | `Absent ->
           room ();
           evict_inactive db;
@@ -667,9 +740,7 @@ let register ?display_title ?approval t ~recipient ~binding ~baseline =
               text grant;
               Db.Data.INT activation;
             ];
-          insert_events db watch ~state:3L baseline;
-          save_title db watch display_title;
-          { wid = watch; generation = activation })
+          record ())
 
 let observe ?display_title t watch events =
   transaction t (fun db ->
@@ -677,23 +748,37 @@ let observe ?display_title t watch events =
       insert_events db watch.wid ~state:0L events;
       save_title db watch.wid display_title)
 
+let stop_at_limit t watch =
+  transaction t (fun db ->
+      require_active db watch;
+      match
+        query db "SELECT grant_id,binding FROM watches WHERE id=?" [ text watch.wid ]
+      with
+      | [ [| Db.Data.TEXT grant; Db.Data.TEXT binding |] ] ->
+          stop_at_limit_in db ~watch:watch.wid ~grant ~binding
+            ~activation:watch.generation
+      | _ -> raise (Failure Revoked))
+
 type display = {
   url : string;
   grant_ref : string;
   auto : bool;
   stopped : bool;
   watching : bool;
+  limit_reached : bool;
   cached : display_title option;
 }
 
 (* The granted rows, whether their watch is active or still waits for a
    baseline read (a first one, or the fresh one of a resumed watch, pending or
-   failed): the owner can stop them all. Then the kept watches the owner
-   stopped (a stopped grant whose request was made again is a pending request
-   for the owner, not a row here). *)
+   failed): the owner can stop them all. Then the kept stopped watches, by
+   the owner or because their event history is full (a stopped grant whose
+   request was made again is a pending request for the owner, not a row
+   here). *)
 let display_query db ~recipient =
   query db
-    "SELECT g.binding,g.id,g.auto,g.state,w.active,t.grant_key,t.title FROM grants g \
+    "SELECT g.binding,g.id,g.auto,g.state,w.active,w.limit_reached,t.grant_key,t.title \
+     FROM grants g \
      LEFT JOIN watches w ON w.grant_id=g.id \
      LEFT JOIN watch_titles t ON t.watch=w.id \
      WHERE g.recipient_key=? AND (g.state='granted' \
@@ -701,8 +786,9 @@ let display_query db ~recipient =
     [ text (recipient_key recipient) ]
   |> List.map (function
     | [| Db.Data.TEXT url; Db.Data.TEXT grant_ref; Db.Data.INT auto; Db.Data.TEXT state;
-         active; title_grant; title |] ->
+         active; limit_reached; title_grant; title |] ->
         let stopped = state = "revoked" in
+        let limit_reached = stopped && limit_reached = Db.Data.INT 1L in
         (* a granted row whose watch is missing or inactive: its baseline read
            is running, or failed and waits for the agent's next register *)
         let watching = (not stopped) && active = Db.Data.INT 1L in
@@ -712,7 +798,8 @@ let display_query db ~recipient =
           | Db.Data.TEXT grant, Db.Data.TEXT title -> Some { grant; title }
           | _ -> raise (Failure Storage)
         in
-        { url; grant_ref; auto = auto = 1L && not stopped; stopped; watching; cached }
+        { url; grant_ref; auto = auto = 1L && not stopped; stopped; watching;
+          limit_reached; cached }
     | _ -> raise (Failure Storage))
 
 let displays t ~recipient =
@@ -729,23 +816,41 @@ let displays_current t ~recipient prepared =
         Fun.protect ~finally:(fun () -> Db.busy_timeout t.db 1000)
           (fun () -> display_query t.db ~recipient)) = Ok prepared)
 
-let delivery watch event =
-  { id = digest [ `String watch; `String event.key ]; event }
-
-let subscriptions t =
-  transaction t (fun db ->
-      query db
-        "SELECT id,recipient,binding,activation FROM watches WHERE active=1 ORDER BY \
-         rowid"
-        []
-      |> List.map (function
+let subscription_rows db where =
+  query db
+    ("SELECT id,recipient,binding,activation FROM watches WHERE " ^ where
+   ^ " ORDER BY rowid")
+    []
+  |> List.map (function
         | [| Db.Data.TEXT wid; Db.Data.TEXT json; Db.Data.TEXT binding; Db.Data.INT generation |] -> (
             match
               Mesh_mail_ids.Identity.of_json (Yojson.Safe.from_string json)
             with
             | Some recipient -> { watch = { wid; generation }; recipient; binding }
             | None -> raise (Failure Storage))
-        | _ -> raise (Failure Storage)))
+        | _ -> raise (Failure Storage))
+
+let subscriptions t = transaction t (fun db -> subscription_rows db "active=1")
+
+let limit_stopped = "active=0 AND limit_reached=1"
+
+let limit_subscriptions t =
+  transaction t (fun db ->
+      subscription_rows db
+        (limit_stopped
+       ^ " AND EXISTS (SELECT 1 FROM notices n WHERE n.watch=watches.id AND \
+          n.acknowledged=0)"))
+
+(* A watch whose notices may be read and woken for: active in the
+   activation of the handle, or stopped because its event history is full. *)
+let require_notifiable db watch =
+  match
+    query db "SELECT active,limit_reached,activation FROM watches WHERE id=?"
+      [ text watch.wid ]
+  with
+  | [ [| Db.Data.INT active; Db.Data.INT limit; Db.Data.INT generation |] ]
+    when generation = watch.generation && (active = 1L || limit = 1L) -> ()
+  | _ -> raise (Failure Revoked)
 
 let batch t watch state =
   transaction t (fun db ->
@@ -850,6 +955,19 @@ let notices_with_binding t ~recipient ~bindings =
             (binding, { id; event = { key; text } })
         | _ -> raise (Failure Storage)))
 
+let limit_notices t ~recipient =
+  transaction t (fun db ->
+      query db
+        "SELECT n.id,e.key,e.message FROM notices n JOIN watches w ON \
+         w.id=n.watch JOIN events e ON e.watch=n.watch AND e.key=n.key WHERE \
+         w.recipient_key=? AND w.active=0 AND w.limit_reached=1 AND \
+         w.notice_consent=1 AND n.acknowledged=0 ORDER BY n.rowid LIMIT 64"
+        [ text (recipient_key recipient) ]
+      |> List.map (function
+        | [| Db.Data.TEXT id; Db.Data.TEXT key; Db.Data.TEXT text |] ->
+            { id; event = { key; text } }
+        | _ -> raise (Failure Storage)))
+
 let notices t ~recipient =
   let ( let* ) = Result.bind in
   let* subs = subscriptions t in
@@ -861,23 +979,28 @@ let notices t ~recipient =
         else None)
       subs
   in
-  notices_with_binding t ~recipient ~bindings |> Result.map (List.map snd)
+  let* active = notices_with_binding t ~recipient ~bindings in
+  let* stopped = limit_notices t ~recipient in
+  Ok (List.map snd active @ stopped)
 
 let acknowledge_notice ?bindings t ~recipient ~id =
   transaction t (fun db ->
       let clause, args = filter_bindings bindings in
+      let key = text (recipient_key recipient) in
       exec db
         ("UPDATE notices SET acknowledged=1 WHERE id=? AND acknowledged=0 AND \
-          watch IN (SELECT w.id FROM watches w WHERE w.recipient_key=? AND \
-          w.active=1 AND w.notice_consent=1" ^ clause ^ ")")
-        (text id :: text (recipient_key recipient) :: args);
+          (watch IN (SELECT w.id FROM watches w WHERE w.recipient_key=? AND \
+          w.active=1 AND w.notice_consent=1" ^ clause ^ ") OR watch IN (SELECT \
+          w.id FROM watches w WHERE w.recipient_key=? AND w.active=0 AND \
+          w.limit_reached=1 AND w.notice_consent=1))")
+        ((text id :: key :: args) @ [ key ]);
       Db.changes db = 1)
 
 let claim_notice_wake t watch ~now =
   if not (Float.is_finite now) then Error Invalid
   else
     transaction t (fun db ->
-        require_active db watch;
+        require_notifiable db watch;
         let watch = watch.wid in
         match
           query db
@@ -923,7 +1046,7 @@ let claim_notice_wake t watch ~now =
 
 let defer_notice_wake t watch ~token ids =
   transaction t (fun db ->
-      require_active db watch;
+      require_notifiable db watch;
       let watch = watch.wid in
       List.iter
         (fun id ->
