@@ -505,6 +505,25 @@ describe('site-csp-check.mjs app artifact gate', () => {
     assert.equal(run.status, 0, run.stderr);
   });
 
+  test('accepts only manifested hosted app pages with the reviewed app CSP', () => {
+    function hosted(weaken = false) {
+      return artifact(({target, manifest}) => {
+        const preview = fs.readFileSync(path.join(target, 'app/preview/index.html'), 'utf8');
+        for (const page of ['app/index.html', 'app/callback.html']) {
+          const bytes = weaken && page === 'app/callback.html'
+            ? preview.replace(APP_CSP, APP_CSP.replace("worker-src 'none'", "worker-src 'self'")) : preview;
+          fs.writeFileSync(path.join(target, page), bytes);
+          (manifest.files as {path: string; sha256: string}[]).push({
+            path: page, sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+          });
+        }
+      });
+    }
+    const accepted = hosted();
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.match(hosted(true).stderr, /app\/callback\.html does not start with the head/);
+  });
+
   test('refuses modified artifact bytes, altered CSP, duplicate and noncanonical paths, and unlisted files', () => {
     const hashMismatch = artifact(({target}) => fs.writeFileSync(path.join(target, 'static', 'app.js'), 'changed'));
     assert.match(hashMismatch.stderr, /manifest hash does not match: static\/app\.js/);

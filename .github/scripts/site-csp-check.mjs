@@ -39,6 +39,8 @@ const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 const MAX_FILES = 5000;
 const POLICY_TAG = '<meta http-equiv="Content-Security-Policy"';
 const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
+// The static site may add these two entries without changing the policy used by the preview.
+const APP_PAGES = new Set(['app/preview/index.html', 'app/index.html', 'app/callback.html']);
 
 // The bytes of the home page up to the end of its policy meta tag.
 function policyPrefix(home) {
@@ -112,7 +114,8 @@ function appManifestProblem(target, listing) {
       || !/^[0-9a-f]{64}$/.test(entry.sha256) || entry.path.includes('\\')
       || path.posix.normalize(entry.path) !== entry.path || entry.path.startsWith('/')
       || entry.path.split('/').some((part) => part === '.' || part === '..')
-      || !(entry.path.startsWith('app/preview/') || entry.path.startsWith('static/') || entry.path === 'assets/favicon.svg')) {
+      || !(entry.path.startsWith('app/preview/') || APP_PAGES.has(entry.path)
+        || entry.path.startsWith('static/') || entry.path === 'assets/favicon.svg')) {
       return 'manifest contains an invalid path or hash';
     }
     if (declared.has(entry.path)) return `manifest contains duplicate path ${entry.path}`;
@@ -157,7 +160,7 @@ function fileProblem(full, info, target, prefix, referenceSite) {
   if (!ALLOWED.has(ext)) return `has a file type that is not allowed (${ext ? `.${ext}` : 'no extension'})`;
   if (ext !== 'html') return null;
   const relative = path.relative(target, full).split(path.sep).join('/');
-  const expectedPrefix = relative === 'app/preview/index.html' ? appPolicyPrefix(referenceSite) : prefix;
+  const expectedPrefix = APP_PAGES.has(relative) ? appPolicyPrefix(referenceSite) : prefix;
   return expectedPrefix ? pageProblem(fs.readFileSync(full), expectedPrefix) : 'has no safe reference Content-Security-Policy prefix';
 }
 
@@ -179,7 +182,7 @@ if (totalBytes > MAX_TOTAL_BYTES) {
   process.exit(1);
 }
 let failed = false;
-if (listing.some(([full]) => path.relative(target, full).split(path.sep).join('/').startsWith('app/preview/'))) {
+if (listing.some(([full]) => path.relative(target, full).split(path.sep).join('/').startsWith('app/'))) {
   const problem = appManifestProblem(target, listing);
   if (problem) {
     console.error(`site-stage: app/preview ${problem}`);
