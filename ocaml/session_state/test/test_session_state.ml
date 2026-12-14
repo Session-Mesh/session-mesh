@@ -315,9 +315,35 @@ let test_copilot_hooks_win_over_argv () =
   check "a bare Copilot takes it from the hooks" (q fresh, q "copilot_hooks") (identity None fresh);
   check "not a UUID: argv's stays" (q argv_sid, q "argv_session") (identity (Some argv_sid) "not-a-uuid-but-long-enough")
 
+let test_scoped_row () =
+  let module S = Mesh_session_state.Sessions_state in
+  let t = S.create ~now:1. ~instance:"local" in
+  let read () = S.scoped_row t ~interactive:false ~mono:2. ~name:"a" ~created:1. in
+  let row name created label =
+    `Assoc [ "kind", `String "mesh"; "name", `String name; "id", `String name;
+             "created", `Float created; "label", `String label; "cwd", `String "private";
+             "pty_capabilities", `List [`String "acknowledged_input_v2"; `String "other"];
+             "ready", `Bool true; "rank", `Null ] in
+  let publish rows = S.publish t ~now:2. rows [ "home", `String "private" ] in
+  assert (read () = Error `Unavailable);
+  publish [row "a" 1. "A"; row "b" 1. "B"];
+  let result = Result.get_ok (read ()) in
+  assert (Yojson.Safe.Util.member "label" result = `String "A");
+  assert (Yojson.Safe.Util.member "cwd" result = `Null);
+  assert (Yojson.Safe.Util.member "pty_capabilities" result = `Null);
+  let live = Result.get_ok (S.scoped_row t ~interactive:true ~mono:2. ~name:"a" ~created:1.) in
+  assert (Yojson.Safe.Util.member "pty_capabilities" live = `List [`String "acknowledged_input_v2"]);
+  publish [row "a" 2. "A"];
+  assert (read () = Error `Out_of_scope);
+  publish [row "a" 1. (String.make 8192 'x')];
+  assert (read () = Error `Too_large);
+  publish [];
+  assert (read () = Error `Out_of_scope)
+
 let () =
   Alcotest.run "session_state"
-    [ ( "differential",
+    [ ("scope", [ Alcotest.test_case "exact incarnation" `Quick test_scoped_row ]);
+      ( "differential",
         [ Alcotest.test_case "py_json" `Quick test_py_json;
           Alcotest.test_case "hook events" `Quick test_hook_event;
           Alcotest.test_case "event state" `Quick test_event_state;
