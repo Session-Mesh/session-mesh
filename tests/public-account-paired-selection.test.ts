@@ -26,14 +26,14 @@ test('invalid local QR and relay config fail before the selection mutation', asy
   const fetcher = async () => { posts++; throw new Error('unexpected'); };
   const base: PublicPairedRunnerBridge = {
     enabled: true,
-    resolve: async () => ({account: 'account', localQr: '{}',
+    resolve: async () => ({localQr: '{}',
       browserCertificate: {} as RTCCertificate}),
     chooseSession: async () => null, attachTransport: () => {}, followState: () => {},
   };
   assert.equal(await createPublicPairedRunnerSelection(fetcher, base, new AbortController().signal)(runner,
     new AbortController().signal), 'unpaired');
   const relay: PublicPairedRunnerBridge = {...base,
-    resolve: async () => ({account: 'account', localQr: qr,
+    resolve: async () => ({localQr: qr,
       browserCertificate: {} as RTCCertificate,
       rtcConfig: {iceTransportPolicy: 'relay'}})};
   assert.equal(await createPublicPairedRunnerSelection(fetcher, relay, new AbortController().signal)(runner,
@@ -47,7 +47,7 @@ test('one explicit selection reports pending; failed proof cannot attach or POST
   const attempt = new AbortController();
   const bridge: PublicPairedRunnerBridge = {
     enabled: true,
-    resolve: async () => ({account: 'account', localQr: qr,
+    resolve: async () => ({localQr: qr,
       browserCertificate: {} as RTCCertificate}),
     chooseSession: async () => null,
     attachTransport: () => { attachments++; },
@@ -59,6 +59,8 @@ test('one explicit selection reports pending; failed proof cannot attach or POST
   };
   const select = createPublicPairedRunnerSelection(async (path, init) => {
     posts++;
+    if (path === '/coordination/v1/pairing-context') return Response.json({pairing_account_id: 'A'.repeat(43)},
+      {headers: {'Cache-Control': 'no-store'}});
     assert.equal(path, '/coordination/v1/select');
     assert.equal(init?.method, 'POST');
     assert.deepEqual(JSON.parse(String(init?.body)), {registration_id: 'reg', runner_id: 'runner'});
@@ -69,6 +71,6 @@ test('one explicit selection reports pending; failed proof cannot attach or POST
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(states, ['failed']);
   assert.equal(attachments, 0);
-  assert.equal(posts, 1);
+  assert.equal(posts, 2);
   await new Promise(resolve => setImmediate(resolve));
 });

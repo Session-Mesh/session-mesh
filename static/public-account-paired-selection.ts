@@ -9,10 +9,11 @@ import {verifyBrowserInvitation, selectBrowserInvitation, connectBrowserSelectio
   './browser-pairing-selection-v1.ts';
 import {createPublicRunnerSignaling} from './public-runner-signaling-v1.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
+import {readPublicPairingAccount, PairingContextDisabled} from './public-pairing-context.ts';
+import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
 
 /** All fields must come from an explicitly approved local host bridge. No discovery field supplies proof. */
 export type TrustedPublicPairing = Readonly<{
-  account: string;
   localQr: string;
   browserCertificate: RTCCertificate;
   rtcConfig?: RTCConfiguration;
@@ -58,8 +59,14 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     catch { return 'unavailable'; }
     if (linked.aborted || !trusted) return linked.aborted ? 'unavailable' : 'unpaired';
     if (!trusted.browserCertificate || !supportedRtcConfig(trusted.rtcConfig)) return 'unpaired';
+    try { parseLocalRunnerPairing(trusted.localQr); }
+    catch { return 'unpaired'; }
+    let account: string;
+    try { account = await readPublicPairingAccount(fetcher, runner, linked); }
+    catch (error) { return error instanceof PairingContextDisabled ? 'unpaired' : 'unavailable'; }
+    if (linked.aborted) return 'unavailable';
     let invitation;
-    try { invitation = verifyBrowserInvitation(trusted.account, runner.registrationId, runner.runnerId, trusted.localQr); }
+    try { invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr); }
     catch { return 'unpaired'; }
     // The local invitation is claimed before the POST. A missing reply may have committed it.
     let pending;
