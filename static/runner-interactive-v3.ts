@@ -107,10 +107,8 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
         if (frame.t === expected && exact(frame, keys) && frame.seq === current.seq &&
             typeof frame.accepted === 'boolean' &&
             (current.kind !== 'resize' || (dimension(frame.rows as number) && dimension(frame.cols as number)))) {
-          if (frame.accepted) {
-            if (current.kind === 'input') nextInputSeq++;
-            else nextResizeSeq++;
-          }
+          if (current.kind === 'resize') nextResizeSeq++;
+          else if (frame.accepted) nextInputSeq++;
           settle(frame.accepted);
           // A size claim can lose to another native owner without revoking the
           // selected PTY. Input rejection remains an uncertain terminal write.
