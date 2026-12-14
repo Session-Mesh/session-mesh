@@ -120,9 +120,10 @@ const enc = new TextEncoder();
 // of it, stay in localStorage under the start's storagePrefix; every other key (the workspace and layout
 // with their session ids and paths, the seen times by session, the account colours, the folded folders,
 // the launch account and command, the Projects path...) is kept in the page's memory, lost on reload.
-// The local mesh keeps every key in localStorage, as before. Pins are written by togglePin (pinsKey).
+// The local mesh keeps every key in localStorage, as before. Pins and their order are explicit preferences:
+// only their identities persist under custom transports, never labels or other listing metadata.
 const PREFERENCE_KEYS = new Set(["font", "side", "tab", "primaryView", "projects.legacy", "treeHidden", "watchDefault",
-  "hfilter", "preset", "copyAsShell", "copyOnSelect", "sizeTakeover", "signedOutAt", "claude-config-dismissed", "pinnedSessions"]);
+  "hfilter", "preset", "copyAsShell", "copyOnSelect", "sizeTakeover", "signedOutAt", "claude-config-dismissed", "pinnedSessions", "pinOrder.v1"]);
 const pageMemory = new Map();
 const store = {
   get(k, d) {
@@ -5502,7 +5503,10 @@ function addPin(agent, id, label, guessed = false, scope = "shared") {
       if (persistsInBrowser()) await requestPins();
     } else {
       await requestPinsAndReconcile(sharedPinBody(pin));
-      if (findPin(agent, id)) forgetPinOrder(agent, id);
+      if (findPin(agent, id)) {
+        forgetPinOrder(agent, id);
+        pinFeedback();
+      }
     }
     flash(t(scope === "device" ? "pins.pinned" : "pins.pinnedShared"));
   });

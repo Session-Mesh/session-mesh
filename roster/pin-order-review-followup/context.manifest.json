@@ -1,0 +1,10 @@
+{
+  "candidates": [],
+  "freshness_digest": "84c87a3c2b10d73c0987af7688cd85a3c0dcfc607fab463670ec6bd50da7eec9",
+  "mandatory_claims": [],
+  "model_digest": "b610449308d9c72914a3ba816a93769e3720b329a83c29c9b5b335f8665c5148",
+  "schema_version": 1,
+  "sources": [
+    "specs/reorder-pins.md"
+  ]
+}

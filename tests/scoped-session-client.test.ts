@@ -127,6 +127,10 @@ test('abort during a pending projection ignores a late local reply', async () =>
     if (request.op === 'hello') send(socket, {v: 1, req: 1, ok: true, version: 1, paired: true});
     else {
       socket.once('close', () => serverClosed.resolve());
+      // The client may close before the deliberately late reply reaches the kernel.
+      socket.once('error', error => {
+        assert.match((error as NodeJS.ErrnoException).code ?? '', /^(EPIPE|ECONNRESET)$/);
+      });
       abort.abort();
       setTimeout(() => { if (!socket.destroyed) send(socket, {v: 1, req: 2, ok: true, row: projected}); }, 1);
     }

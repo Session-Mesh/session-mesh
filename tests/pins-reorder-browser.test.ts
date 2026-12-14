@@ -14,6 +14,7 @@ declare const active: {id: string | null} | null;
 declare function pinnedSessions(): Pin[];
 declare function renderList(force?: boolean): void;
 declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): Promise<void>;
+declare function requestPins(): Promise<string>;
 declare function refresh(): Promise<void>;
 declare const pinReorder: {active(): boolean};
 
@@ -662,6 +663,61 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await row(page, 'pin Gamma').locator('.pin-scope').click();
     await page.waitForFunction(id => pinnedSessions().find(pin => pin.id === id)?.scope === 'device', pins[2]!.id);
     await waitOrder(page, order);
+  }},
+  'CHECK-12': {check: async f => {
+    const {page} = f;
+    await row(page, 'pin Alpha').locator('.pin-scope').click();
+    await page.waitForFunction(id => pinnedSessions().find(pin => pin.id === id)?.scope === 'shared', pins[0]!.id);
+    await mouseDrop(page, 'pin Gamma', 'pin Alpha');
+    await waitOrder(page, ['pin Gamma', 'pin Alpha', 'pin Beta']);
+    // Another device removes Alpha. This page retains its old rank until it is re-pinned.
+    const response = await page.request.post(new URL('/api/pins', page.url()).href,
+      {data: {op: 'unpin', agent: pins[0]!.agent, id: pins[0]!.id}});
+    assert.equal(response.status(), 200);
+    await page.evaluate(async () => { await requestPins(); renderList(true); });
+    await waitOrder(page, ['pin Gamma', 'pin Beta']);
+    const retained = await page.evaluate(() => localStorage.getItem('mesh.pinOrder.v1'));
+    assert.ok(JSON.parse(retained!).includes('claude:' + pins[0]!.id));
+    await page.route('**/api/pins', async route => {
+      if (route.request().method() === 'POST') await route.fulfill({status: 503, json: {error: 'unavailable'}});
+      else await route.continue();
+    });
+    try {
+      await page.evaluate(pin => addPin(pin.agent, pin.id, pin.label), pins[0]!);
+      assert.deepEqual(await names(page), ['pin Gamma', 'pin Beta'], 'rejected addition leaves membership unchanged');
+      assert.equal(await page.evaluate(() => localStorage.getItem('mesh.pinOrder.v1')), retained,
+        'rejected addition keeps the retained rank');
+    } finally { await page.unrouteAll({behavior: 'ignoreErrors'}); }
+    await page.evaluate(pin => addPin(pin.agent, pin.id, pin.label), pins[0]!);
+    // No refresh or model-triggered redraw between the accepted operation and this DOM assertion.
+    assert.deepEqual(await names(page), ['pin Alpha', 'pin Gamma', 'pin Beta'], 'accepted re-pin immediately appears first');
+    assert.deepEqual((await pinRecords(page)).map(pin => pin.id), [pins[0]!.id, pins[2]!.id, pins[1]!.id]);
+    assert.equal(JSON.parse((await page.evaluate(() => localStorage.getItem('mesh.pinOrder.v1')))!)
+      .includes('claude:' + pins[0]!.id), false);
+  }},
+  'CHECK-13': {check: async f => {
+    const {page} = f;
+    await seed(page, [pins[2]!, pins[1]!]);
+    const retained = JSON.stringify([pins[2]!, pins[0]!, pins[1]!].map(pin => pin.agent + ':' + pin.id));
+    await page.evaluate(value => {
+      localStorage.setItem('mesh.pinOrder.v1', value);
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === 'mesh.pinOrder.v1') {
+          throw new DOMException('fixture rank storage full', 'QuotaExceededError');
+        }
+        return original.call(this, name, value);
+      };
+      renderList(true);
+    }, retained);
+    await page.evaluate(pin => addPin(pin.agent, pin.id, pin.label), pins[0]!);
+    assert.deepEqual(await names(page), ['pin Gamma', 'pin Alpha', 'pin Beta'],
+      'accepted membership still renders when rank cleanup cannot be saved');
+    assert.equal(await page.evaluate(() => localStorage.getItem('mesh.pinOrder.v1')), retained);
+    const response = await page.request.get(new URL('/api/pins', page.url()).href);
+    assert.equal(response.status(), 200);
+    assert.ok((await response.json()).pins.some((pin: Pin) => pin.id === pins[0]!.id),
+      'rank storage failure does not invalidate the accepted shared pin');
   }},
 };
 

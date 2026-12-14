@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// How GitHub Copilot CLI behaves in the page. It is a full-screen TUI: alternate screen, mouse tracking "any",
+// How GitHub Copilot CLI behaves in the page. It is a full-screen TUI: alternate screen, mouse tracking,
 // SGR mouse encoding, focus reports and bracketed paste (observed on copilot 1.0.86). So no scrollback setting is
 // needed: the wheel and a touch swipe reach Copilot, which scrolls its own timeline, and the phone input line
 // pastes "/help" as one bracketed block followed by Enter.
@@ -187,7 +187,10 @@ describe('the real Copilot CLI in the page', {skip: skip || (REAL ? false : 'no 
     await mesh.newShell('real');
     const page = await mesh.openPage('real', DESKTOP);
     await startReal(page);
-    assert.deepEqual(await bufferKind(page), ['alternate', 'any', true]);
+    const [buffer, tracking, paste] = await bufferKind(page);
+    assert.equal(buffer, 'alternate');
+    assert.ok(tracking === 'any' || tracking === 'drag', 'Copilot enables mouse reporting for wheel input');
+    assert.equal(paste, true);
     await typeLine(page, 'write a long answer');
     await page.waitForFunction(() => document.body.innerText.length > 0 && (() => {
       const buffer = active.term.buffer.active;
