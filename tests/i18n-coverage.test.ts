@@ -25,7 +25,7 @@ const catalogFiles = () => fs.readdirSync(I18N).filter(name => /^[a-z]{2,3}(-[a-
 const loadCatalog = (code: string) => readJson(path.join(I18N, `${code}.json`)) as Catalog;
 
 // Files the scan does not apply to, with the reason.
-const GENERATED = new Set(['account-host-connector.js', 'pane-actions.js', 'folder-state.js', 'history-state.js', 'session-activity.js',
+const GENERATED = new Set(['account-host-connector.js', 'public-account-entry.js', 'pane-actions.js', 'folder-state.js', 'history-state.js', 'session-activity.js',
   'demo-catalog.js', 'demo-view.js', 'diff-view.js', 'workspace-spec.js', 'shortcuts.js', 'terminal-links.js', 'projects.js', 'work-view.js', 'themes.js', 'update-notice.js', 'claude-config-notice.js', 'sessions-progress.js', 'flow-view.js']);   // built from the .ts next to them
 // Sandboxed documents rendered by the server (/view, demo scenes): no network
 // (connect-src 'none'), no storage, so no catalog can reach them until the
@@ -329,6 +329,12 @@ test('generated Flow bundle is covered by its authored TypeScript modules', () =
   const scanned = new Set(interfaceFiles());
   assert.equal(scanned.has(path.join(STATIC, 'flow-view.js')), false);
   for (const source of ['flow-view.ts', 'flow-model.ts']) assert.ok(scanned.has(path.join(STATIC, source)));
+});
+
+test('generated public Account entry is covered by its authored TypeScript module', () => {
+  const scanned = new Set(interfaceFiles());
+  assert.equal(scanned.has(path.join(STATIC, 'public-account-entry.js')), false);
+  assert.ok(scanned.has(path.join(STATIC, 'public-account-entry.ts')));
 });
 
 export function scanFiles(files: string[]): ScanResult {

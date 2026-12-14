@@ -44,15 +44,15 @@ let interactiveClaimed = false;
 let interactiveRecovery: HTMLElement | null = null;
 
 function showInteractiveRecovery() {
-  if (!section || interactiveRecovery) return;
+  if (!section || interactiveRecovery || !window.MeshI18n?.t) return;
   const notice = document.createElement('div');
   notice.className = 'account-remote-recovery';
   const message = document.createElement('p');
   message.setAttribute('role', 'status');
-  message.textContent = window.MeshI18n?.t('account.remoteRetryRequired') ?? 'account.remoteRetryRequired';
+  message.textContent = window.MeshI18n.t('account.remoteRetryRequired');
   const reload = document.createElement('button');
   reload.type = 'button'; reload.className = 'btn';
-  reload.textContent = window.MeshI18n?.t('account.remoteRetryPage') ?? 'account.remoteRetryPage';
+  reload.textContent = window.MeshI18n.t('account.remoteRetryPage');
   reload.addEventListener('click', () => window.location.reload());
   notice.append(message, reload);
   section.append(notice);
