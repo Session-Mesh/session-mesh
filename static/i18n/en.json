@@ -2674,6 +2674,16 @@
   "localClients.granted": "{label} may read {session}.",
   "localClients.sessionStarted": "{session} (started {time})",
   "localClients.newRequest": "A local program asks to pair: {label}. Open Local clients to answer.",
+  "runnerPairing.inviteHint": "Type invite to show a one-use runner invitation, or quit to stop.",
+  "runnerPairing.invitation": "Runner invitation (show this only to the browser you are pairing):",
+  "runnerPairing.consent": "Confirm this browser fingerprint in the browser. Type the exact approval command shown below, or deny:",
+  "runnerPairing.denied": "Pairing denied or expired.",
+  "runnerPairing.account": "Account",
+  "runnerPairing.registration": "Registration",
+  "runnerPairing.runner": "Runner",
+  "runnerPairing.fingerprint": "Browser SHA-256",
+  "runnerPairing.challenge": "Challenge",
+  "runnerPairing.attempt": "Attempt",
   "paneActions.header.localReaders": {
     "one": "Read by {n} local client",
     "other": "Read by {n} local clients"

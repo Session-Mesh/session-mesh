@@ -6,9 +6,9 @@ import type {LocalPairingDecision} from './local-pairing-provider.ts';
 
 type TextChannel = {
   readonly readyState: string;
-  onmessage: ((event: {data: unknown}) => void) | null;
-  onclose: (() => void) | null;
-  onerror: (() => void) | null;
+  onmessage?: ((event: {data: string | Buffer}) => void) | null | undefined;
+  onclose?: (() => void) | null | undefined;
+  onerror?: ((event: never) => void) | null | undefined;
   send(data: string): void;
   close(): void;
 };

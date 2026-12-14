@@ -28,20 +28,20 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:170e0d5c38ce005cefac1967c9471a05b5a83feb79b43ce3f9047e4b9361f920",
-      "reason": "Not a secret: gitleaks minified certificate parser class/property assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
+      "substring": "generic-api-key:sha256:c781f284193151aa78bc4c4c94a5d685ee8b0ad1780507a9ca456b28baa6037b",
+      "reason": "Not a secret: gitleaks matches a minified identifier assignment in the generated Werift bundle, not a credential. Recompute the digest when rebuilding the bundle."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:495c3847267a5355a89331e2e1627a5714784fd460a93ccab31d587cf9b49006",
-      "reason": "Not a secret: gitleaks minified ASN.1 constant assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
+      "substring": "generic-api-key:sha256:808ff2d3617748c0b0eb469ceaf00261a9bbd99818f2e01daa302b17581b8f53",
+      "reason": "Not a secret: gitleaks matches a minified identifier assignment in the generated Werift bundle, not a credential. Recompute the digest when rebuilding the bundle."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:3d5ae2cd2b5e52fdaeb3766a2c3db7c847880394a82515fac073accf1251dba9",
-      "reason": "Not a secret: gitleaks minified ASN.1 constant assignment in generated Werift bundle; identifier, not credential. Recompute the digest when rebuilding the bundle."
+      "substring": "generic-api-key:sha256:7c2f4fba7e2b03a488c520a89914c16e4a62236b2b9aa9ffd354ec1e0edca015",
+      "reason": "Not a secret: gitleaks matches a minified identifier assignment in the generated Werift bundle, not a credential. Recompute the digest when rebuilding the bundle."
     }
   ]
 }

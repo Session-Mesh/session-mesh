@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {test} from 'node:test';
+
+const config = {version: 1, url: 'https://example.invalid/', bearer: 'test',
+  runnerId: 'runner', registrationId: 'registration', socketPath: '/nonexistent/ptyhost.sock',
+  localFingerprint: Array(32).fill('00').join(':'),
+  certificatePath: '/nonexistent/cert.pem', privateKeyPath: '/nonexistent/key.pem',
+  allowedPrivateCidrs: [], allowedSessions: [],
+  pairingV1: {account: 'account', statePath: '/nonexistent/pairing-state.json'}};
+
+async function runCli(mode: '--managed' | '--managed-v1'): Promise<{code: number | null; stderr: string}> {
+  const child = spawn(process.execPath, ['static/vendor/readonly-runner.cjs', mode], {
+    cwd: new URL('../', import.meta.url), stdio: ['pipe', 'ignore', 'pipe'], detached: true,
+    env: {...process.env, MESH_RUNNER_DIAGNOSTIC: '1'},
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr += String(chunk); });
+  child.stdin.end(JSON.stringify(config) + '\n');
+  const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
+  try { return await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', code => resolve({code, stderr}));
+  }); }
+  finally { clearTimeout(timer); }
+}
+
+test('managed v1 requires a foreground controlling TTY before network or PTY', async () => {
+  const result = await runCli('--managed-v1');
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /phase=config code=library_error/);
+  assert.doesNotMatch(result.stderr, /certificate|invitation|inventory|observe/);
+});
+
+test('legacy managed mode rejects v1 pairing configuration', async () => {
+  const result = await runCli('--managed');
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /phase=config code=managed_config_invalid/);
+});

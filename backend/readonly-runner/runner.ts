@@ -12,6 +12,18 @@ import {createRunnerCoordination} from '../../static/runner-coordination-client.
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
 import {createRemoteCandidateGuard, validatePrivateCandidateCidrs} from '../../static/runner-candidate-policy.ts';
 import {resolveManagedRemoteFingerprint} from '../../static/runner-peer-pin.ts';
+import {decodeBase64url32} from '../../static/local-pairing-v1.ts';
+import {createLocalPairingProvider} from './local-pairing-provider.ts';
+import type {LocalPairingProvider, LocalPairingAuthorizationRequest, LocalPairingDecision} from './local-pairing-provider.ts';
+import {observeApprovedBrowserCertificate, type ObservedBrowserCertificate} from './managed-v1-peer.ts';
+import {completeManagedV1Pairing} from './managed-v1-pairing.ts';
+import {selectManagedV1Session} from './managed-v1-selection.ts';
+import {openForegroundPairingConsole} from './managed-v1-console.ts';
+import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
+import {installManagedV1Answer} from './managed-v1-answer-install.ts';
+import type {PairingReadyHandoff} from './managed-v1-proof.ts';
+import en from '../../static/i18n/en.json' with {type: 'json'};
+import fr from '../../static/i18n/fr.json' with {type: 'json'};
 import {
   HashAlgorithm, RTCCertificate, RTCPeerConnection, SignatureAlgorithm,
   type RTCDataChannel, type RTCIceServer, type RTCSessionDescriptionInit,
@@ -48,7 +60,17 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   registrationId: string;
   allowedPrivateCidrs: readonly string[];
   allowedSessions: readonly {name: string; created: number}[];
+  pairingV1?: Readonly<{account: string; statePath: string}>;
 };
+
+type ManagedV1Context = Readonly<{
+  provider: LocalPairingProvider;
+  signal: AbortSignal;
+  setObserved: (value: ObservedBrowserCertificate) => void;
+  preConsent: (attempt: PreConsentAttempt) => Promise<void>;
+  authorize: (request: LocalPairingAuthorizationRequest, selection: string,
+    answerSdp: string, attemptNonce: Uint8Array) => Promise<LocalPairingDecision | null>;
+}>;
 
 let managedPhase = 'config';
 const MANAGED_DIAGNOSTIC_CODES = new Set([
@@ -252,14 +274,16 @@ async function waitForSelection(channel: RTCDataChannel, sessions: readonly Sess
   });
 }
 
-async function observeManaged(config: ManagedConfig, channel: RTCDataChannel): Promise<void> {
+async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
+  ready?: PairingReadyHandoff): Promise<void> {
   managedPhase = 'inventory_read';
   const current = await localInventory(config.socketPath);
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
     allowed.name === session.name && allowed.created === session.created));
   managedPhase = 'selection';
-  const selected = await waitForSelection(channel, authorized);
-  channel.onmessage = () => channel.close();
+  const selected = ready ? await selectManagedV1Session(channel, ready, authorized) :
+    await waitForSelection(channel, authorized);
+  if (!ready) channel.onmessage = () => channel.close();
   // Check the exact incarnation again immediately before attaching to its PTY.
   managedPhase = 'inventory_recheck';
   const fresh = await localInventory(config.socketPath);
@@ -312,11 +336,12 @@ async function loadConfig(configPath: string): Promise<RunnerConfig> {
   };
 }
 
-function managedConfig(value: unknown): ManagedConfig {
+function managedConfig(value: unknown, v1 = false): ManagedConfig {
   const row = asObject(value);
   const allowed = new Set(['version', 'url', 'bearer', 'runnerId', 'registrationId',
     'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers',
     'allowedPrivateCidrs', 'allowedSessions']);
+  if (v1) allowed.add('pairingV1');
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   if (typeof row.url !== 'string' || typeof row.bearer !== 'string' || row.bearer.length < 1 ||
@@ -325,6 +350,17 @@ function managedConfig(value: unknown): ManagedConfig {
       typeof row.certificatePath !== 'string' || !isAbsolute(row.certificatePath) ||
       typeof row.privateKeyPath !== 'string' || !isAbsolute(row.privateKeyPath) ||
       row.iceServers !== undefined && !Array.isArray(row.iceServers)) fail('managed_config_invalid');
+  let pairingV1: ManagedConfig['pairingV1'];
+  if (v1) {
+    const raw = asObject(row.pairingV1);
+    if (Object.keys(raw).length !== 2 || !Object.hasOwn(raw, 'account') || !Object.hasOwn(raw, 'statePath') ||
+        typeof raw.account !== 'string' || Buffer.byteLength(raw.account, 'utf8') < 1 ||
+        Buffer.byteLength(raw.account, 'utf8') > 255 || /[\x00-\x1f\x7f]/.test(raw.account) ||
+        typeof raw.statePath !== 'string' || !isAbsolute(raw.statePath) ||
+        Buffer.byteLength(raw.statePath, 'utf8') > 1024 || row.remoteFingerprint !== undefined)
+      fail('managed_config_invalid');
+    pairingV1 = {account: raw.account, statePath: raw.statePath};
+  }
   let url: URL;
   try { url = new URL(row.url); } catch { return fail('managed_config_invalid'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
@@ -345,6 +381,7 @@ function managedConfig(value: unknown): ManagedConfig {
     ...(row.remoteFingerprint === undefined ? {} : {remoteFingerprint: pin(row.remoteFingerprint)}),
     certificatePath: row.certificatePath,
     privateKeyPath: row.privateKeyPath, allowedPrivateCidrs, allowedSessions,
+    ...(pairingV1 ? {pairingV1} : {}),
     ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
   };
 }
@@ -376,7 +413,7 @@ function managedCandidate(line: string, foundations: Map<string, number>) {
   return candidateToSignal({candidate: `candidate:${foundation} ${match[2]}`});
 }
 
-async function runManaged(config: ManagedConfig): Promise<void> {
+async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise<void> {
   managedPhase = 'certificate';
   const coordination = createRunnerCoordination(config.url, config.bearer);
   const [certificatePem, privateKeyPem] = await Promise.all([
@@ -390,15 +427,20 @@ async function runManaged(config: ManagedConfig): Promise<void> {
   managedPhase = 'invitation';
   let selection: string | null = null;
   while (selection === null) {
-    selection = await coordination.invite(config.runnerId, config.registrationId);
+    selection = await coordination.invite(config.runnerId, config.registrationId, v1?.signal);
     if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
   }
   // Neither accept nor submit is replayed if its response is lost.
   managedPhase = 'accept';
-  const acceptedBrowserPin = await coordination.accept(selection);
-  let remoteFingerprint: string;
-  try { remoteFingerprint = resolveManagedRemoteFingerprint(config.remoteFingerprint, acceptedBrowserPin); }
-  catch { fail('remote_fingerprint_unavailable'); }
+  const acceptedBrowserPin = await coordination.accept(selection, v1?.signal);
+  let remoteFingerprint: string | undefined;
+  if (v1) {
+    if (acceptedBrowserPin !== null || config.remoteFingerprint !== undefined)
+      fail('remote_fingerprint_unavailable');
+  } else {
+    try { remoteFingerprint = resolveManagedRemoteFingerprint(config.remoteFingerprint, acceptedBrowserPin); }
+    catch { fail('remote_fingerprint_unavailable'); }
+  }
   const peer = new RTCPeerConnection({iceServers: config.iceServers ?? [], certificates: [certificate]});
   const channel = peer.createDataChannel('terminal-output');
   channel.onmessage = () => channel.close();
@@ -414,21 +456,23 @@ async function runManaged(config: ManagedConfig): Promise<void> {
     const wire = managedOfferSdp(local.sdp);
     if (wire.candidates.length > 32) fail('too_many_candidates');
     managedPhase = 'submit';
-    await coordination.submit(selection, 0, sdpToDescription('offer', wire.description));
+    await coordination.submit(selection, 0, sdpToDescription('offer', wire.description), v1?.signal);
     let outgoing = 1;
     const foundations = new Map<string, number>();
     for (const candidate of wire.candidates) {
-      await coordination.submit(selection, outgoing++, managedCandidate(candidate, foundations));
+      await coordination.submit(selection, outgoing++, managedCandidate(candidate, foundations), v1?.signal);
     }
-    await coordination.submit(selection, outgoing, {version: 1, kind: 'end'});
+    await coordination.submit(selection, outgoing, {version: 1, kind: 'end'}, v1?.signal);
 
     let after = -1;
     let answerReceived = false, remoteEnded = false;
+    let answerSdp: string | undefined;
+    let pairing: {attemptNonce: Uint8Array; challenge?: Uint8Array} | undefined;
     const acceptRemoteCandidate = createRemoteCandidateGuard(config.allowedPrivateCidrs);
     const deadline = Date.now() + 120_000;
     managedPhase = 'receive';
     while (Date.now() < deadline && !remoteEnded) {
-      const received = await coordination.receive(selection, after);
+      const received = await coordination.receive(selection, after, v1?.signal);
       for (const item of received) {
         if (remoteEnded) fail('signal_after_end');
         if (item.sequence !== after + 1) fail('signal_sequence_invalid');
@@ -436,8 +480,27 @@ async function runManaged(config: ManagedConfig): Promise<void> {
         if (signal.kind === 'description') {
           if (answerReceived || signal.role !== 'answer') fail('answer_invalid');
           const answer = descriptionToSdp(signal);
-          if (!answer.sdp || sdpFingerprint(answer.sdp) !== remoteFingerprint) fail('remote_fingerprint_mismatch');
-          await peer.setRemoteDescription(answer);
+          if (!answer.sdp || !v1 && sdpFingerprint(answer.sdp) !== remoteFingerprint)
+            fail('remote_fingerprint_mismatch');
+          if (v1) {
+            if (!signal.pairing_v1) fail('pairing_answer_invalid');
+            pairing = {attemptNonce: decodeBase64url32(signal.pairing_v1.attempt_nonce),
+              ...(signal.pairing_v1.pairing_challenge === undefined ? {} :
+                {challenge: decodeBase64url32(signal.pairing_v1.pairing_challenge)})};
+            answerSdp = answer.sdp;
+            const answerFingerprint = Buffer.from(sdpFingerprint(answerSdp), 'hex');
+            if (answerFingerprint.length !== 32 || !config.pairingV1) fail('pairing_answer_invalid');
+            managedPhase = 'consent';
+            await installManagedV1Answer({attempt: {account: config.pairingV1.account,
+              registration: config.registrationId, runner: config.runnerId,
+              selection, answerSdp, attemptNonce: pairing.attemptNonce,
+              ...(pairing.challenge ? {pairingChallenge: pairing.challenge} : {}),
+              browserFingerprint: answerFingerprint},
+            signal: v1.signal, preConsent: v1.preConsent,
+            hasActiveApproval: request => v1.provider.hasActiveApproval(request),
+            install: sdp => peer.setRemoteDescription({type: 'answer', sdp})});
+            managedPhase = 'receive';
+          } else await peer.setRemoteDescription(answer);
           answerReceived = true;
         } else if (signal.kind === 'candidate') {
           managedPhase = 'candidate';
@@ -459,14 +522,70 @@ async function runManaged(config: ManagedConfig): Promise<void> {
     if (!remoteEnded) fail('answer_timeout');
     managedPhase = 'channel';
     await waitDataChannelOpen(channel);
+    if (v1?.signal.aborted) fail('pairing_denied');
+    let ready: PairingReadyHandoff | undefined;
+    if (v1) {
+      if (!answerSdp || !pairing || !config.pairingV1) fail('pairing_answer_invalid');
+      const answerFingerprint = Buffer.from(sdpFingerprint(answerSdp), 'hex');
+      const observed = observeApprovedBrowserCertificate(peer, answerFingerprint);
+      v1.setObserved(observed);
+      managedPhase = 'pairing';
+      if (v1.signal.aborted) fail('pairing_denied');
+      const decision = await v1.authorize({registration: config.registrationId,
+        runner: config.runnerId, browserFingerprint: observed.fingerprint,
+        ...(pairing.challenge ? {pairingChallenge: pairing.challenge} : {})}, selection,
+      answerSdp, pairing.attemptNonce);
+      if (!decision) fail('pairing_denied');
+      ready = await completeManagedV1Pairing({peer, channel, decision,
+        scope: {account: config.pairingV1.account, registration: config.registrationId, runner: config.runnerId},
+        attemptNonce: pairing.attemptNonce, runnerFingerprint: Buffer.from(config.localFingerprint, 'hex'),
+        offerSdp: wire.description, answerSdp, signal: v1.signal});
+    }
     managedPhase = 'inventory';
-    await observeManaged(config, channel);
+    await observeManaged(config, channel, ready);
     managedPhase = 'close';
     await closeDataChannelGracefully(channel);
   } finally {
     channel.close();
     peer.close();
   }
+}
+
+async function runManagedV1(config: ManagedConfig): Promise<void> {
+  if (!config.pairingV1) fail('managed_config_invalid');
+  const strings = (process.env.LANGUAGE || process.env.LANG || '').startsWith('fr') ? fr : en;
+  const console = openForegroundPairingConsole({account: config.pairingV1.account,
+    registration: config.registrationId, runner: config.runnerId}, {
+    inviteHint: strings['runnerPairing.inviteHint'], invitation: strings['runnerPairing.invitation'],
+    consent: strings['runnerPairing.consent'], denied: strings['runnerPairing.denied'],
+    account: strings['runnerPairing.account'], registration: strings['runnerPairing.registration'],
+    runner: strings['runnerPairing.runner'], fingerprint: strings['runnerPairing.fingerprint'],
+    challenge: strings['runnerPairing.challenge'], attempt: strings['runnerPairing.attempt'],
+  });
+  let observed: ObservedBrowserCertificate | null = null;
+  const controller = new AbortController();
+  const consent = new ManagedV1ConsentGate(console, controller.signal);
+  let active: {selection: string; answerSdp: string; attemptNonce: Uint8Array} | null = null;
+  try {
+    const provider = await createLocalPairingProvider({statePath: config.pairingV1.statePath,
+      account: config.pairingV1.account,
+      confirm: request => active ? Promise.resolve(consent.consume(request,
+        active.selection, active.answerSdp, active.attemptNonce)) : Promise.resolve(false),
+      browserCertificateExpiresMs: request => observed && request.registration === config.registrationId &&
+        request.runner === config.runnerId && Buffer.from(observed.fingerprint).equals(request.browserFingerprint) ?
+        observed.expiresAtMs : Number.NaN});
+    console.setProvider(provider);
+    const consoleRun = console.run().catch(() => {}).finally(() => controller.abort());
+    try { await runManaged(config, {provider, signal: controller.signal,
+      setObserved: value => { observed = value; },
+      preConsent: attempt => consent.approveBeforeTransport(attempt),
+      authorize: async (request, selection, answerSdp, attemptNonce) => {
+        active = {selection, answerSdp, attemptNonce};
+        try { return await provider.authorize(request); }
+        finally { active = null; consent.clear(); }
+      }}); }
+    finally { console.close(); await consoleRun; }
+  } finally { console.close(); }
 }
 
 async function main(): Promise<void> {
@@ -479,6 +598,13 @@ async function main(): Promise<void> {
     try { raw = JSON.parse(await readLine(process.stdin, MAX_CONFIG_BYTES)); }
     catch { fail('managed_config_invalid'); }
     await runManaged(managedConfig(raw));
+    return;
+  }
+  if (process.argv.length === 3 && process.argv[2] === '--managed-v1') {
+    let raw: unknown;
+    try { raw = JSON.parse(await readLine(process.stdin, MAX_CONFIG_BYTES)); }
+    catch { fail('managed_config_invalid'); }
+    await runManagedV1(managedConfig(raw, true));
     return;
   }
   if (process.argv.length !== 4 || process.argv[2] !== '--config') fail('usage: mesh-readonly-runner --config FILE');
@@ -545,12 +671,13 @@ async function main(): Promise<void> {
 }
 
 main().catch(error => {
-  if (process.argv[2] === '--managed' && process.env.MESH_RUNNER_DIAGNOSTIC === '1') {
+  const managed = process.argv[2] === '--managed' || process.argv[2] === '--managed-v1';
+  if (managed && process.env.MESH_RUNNER_DIAGNOSTIC === '1') {
     const code = error instanceof Error && MANAGED_DIAGNOSTIC_CODES.has(error.message)
       ? error.message : 'library_error';
     process.stderr.write(`mesh-readonly-runner: managed_diagnostic phase=${managedPhase} code=${code}\n`);
   }
-  const message = process.argv[2] === '--managed' ? 'managed_runner_failed'
+  const message = managed ? 'managed_runner_failed'
     : error instanceof Error ? error.message : 'runner_failed';
   process.stderr.write(`mesh-readonly-runner: ${message}\n`);
   process.exitCode = 1;

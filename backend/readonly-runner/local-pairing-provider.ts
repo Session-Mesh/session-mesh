@@ -52,6 +52,9 @@ export type LocalPairingDecision = Readonly<{
 export type LocalPairingProvider = Readonly<{
   /** Locally disclose a short-lived first-pair invitation. Never send this payload to coordination. */
   createInvitation: (registration: string, runner: string) => Promise<string>;
+  /** Read-only preflight for an existing exact approval before installing an answer SDP. */
+  hasActiveApproval: (request: Readonly<{registration: string; runner: string;
+    browserFingerprint: Uint8Array}>) => Promise<boolean>;
   authorize: (request: LocalPairingAuthorizationRequest) => Promise<LocalPairingDecision | null>;
 }>;
 export type LocalPairingProviderOptions = Readonly<{
@@ -369,7 +372,30 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
         statePath, identityPkcs8, options, nowSeconds, scope, attestationRequest)});
   };
 
-  return Object.freeze({createInvitation: async (registration, runner) => exclusive(async () => {
+  return Object.freeze({hasActiveApproval: async incoming => {
+    const request = snapshotAuthorizationRequest(incoming);
+    return exclusive(async () => {
+      const current = await readState(statePath);
+      if (!current || current.privateKeyPkcs8 !== identityPkcs8 ||
+          !validateLabel(request.registration) || !validateLabel(request.runner) ||
+          !(request.browserFingerprint instanceof Uint8Array) || request.browserFingerprint.length !== 32) return false;
+      const row = current.approvals.find(item =>
+        item.registration === request.registration && item.runner === request.runner);
+      if (!row || row.account !== account || row.runnerPublicKey !== hex(publicKey) ||
+          row.browserFingerprint !== hex(request.browserFingerprint)) return false;
+      try {
+        const envelope = parseSignedEnvelope(row.approvalEnvelope);
+        return envelope.kind === 'pairing_approval_v1' &&
+          envelope.approval.account === account &&
+          envelope.approval.registration === request.registration &&
+          envelope.approval.runner === request.runner &&
+          equalBytes(envelope.approval.runnerPublicKey, publicKey) &&
+          equalBytes(envelope.approval.browserFingerprint, request.browserFingerprint) &&
+          envelope.approval.issued <= nowSeconds() && envelope.approval.expiry > nowSeconds() &&
+          await verifySignedEnvelope(envelope, Uint8Array.from(publicKey));
+      } catch { return false; }
+    });
+  }, createInvitation: async (registration, runner) => exclusive(async () => {
     if (!validateLabel(registration) || !validateLabel(runner)) return fail();
     state = await readState(statePath);
     if (!state || state.privateKeyPkcs8 !== identityPkcs8 ||

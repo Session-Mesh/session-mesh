@@ -2689,6 +2689,16 @@
   "localClients.granted": "{label} peut lire {session}.",
   "localClients.sessionStarted": "{session} (lancée à {time})",
   "localClients.newRequest": "Un programme local demande à s’appairer : {label}. Ouvrez Clients locaux pour répondre.",
+  "runnerPairing.inviteHint": "Saisissez invite pour afficher une invitation à usage unique, ou quit pour arrêter.",
+  "runnerPairing.invitation": "Invitation du runner (à montrer uniquement au navigateur à appairer) :",
+  "runnerPairing.consent": "Vérifiez cette empreinte du navigateur dans le navigateur. Saisissez exactement la commande d’approbation affichée ci-dessous, ou deny :",
+  "runnerPairing.denied": "Appairage refusé ou expiré.",
+  "runnerPairing.account": "Compte",
+  "runnerPairing.registration": "Enregistrement",
+  "runnerPairing.runner": "Runner",
+  "runnerPairing.fingerprint": "SHA-256 du navigateur",
+  "runnerPairing.challenge": "Défi",
+  "runnerPairing.attempt": "Tentative",
   "paneActions.header.localReaders": {
     "one": "Lue par {n} client local",
     "other": "Lue par {n} clients locaux"
