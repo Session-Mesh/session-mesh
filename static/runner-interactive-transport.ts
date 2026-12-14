@@ -30,7 +30,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
   const source = connection.transport;
   const lifetime = new AbortController();
   const linked = AbortSignal.any([signal, lifetime.signal]);
-  let closed = false, channelClosed = false, historyDone = false, uiAttached = false;
+  let closed = false, channelClosed = false, historyDone = false, uiAttached = false, opened = false;
   let uiEvents: TerminalEvents | null = null;
   let sourceChannel: Pick<TerminalChannel, 'state' | 'close'> | null = null;
   let control: Awaited<ReturnType<NonNullable<BrowserRunnerConnection['requestInteractive']>>> | null = null;
@@ -51,7 +51,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
   linked.addEventListener('abort', onAbort, {once: true});
   const dispatch = (frame: string | ArrayBuffer) => {
     if (closed) return;
-    if (uiAttached && uiEvents) {
+    if (uiAttached && uiEvents && opened) {
       try { uiEvents.frame(frame); } catch { close(); }
       return;
     }
@@ -91,7 +91,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
     }
   } catch (error) { close(); throw error; }
 
-  let disposed = false, opened = false, capabilityPublished = false, nextInputSeq = 1;
+  let disposed = false, capabilityPublished = false, nextInputSeq = 1;
   let pendingSize: {rows: number; cols: number} | null = null;
   const jobs: {bytes: number; run: () => Promise<void>}[] = [];
   let jobBytes = 0, draining = false;

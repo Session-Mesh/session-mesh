@@ -243,6 +243,24 @@ test('source close before opened microtask reaches MeshUI exactly once', async (
   assert.equal(channel.state, 'closed');
 });
 
+test('a frame between terminal creation and opened stays behind the bound event', async () => {
+  const f = fixture();
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const seen: string[] = [];
+  bridge.openTerminal(spec, {opened() {seen.push('opened');}, frame(data) {
+    seen.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
+  }, closed() {seen.push('closed');}});
+  f.frame(new TextEncoder().encode('between').buffer);
+  await flush();
+  assert.equal(seen[0], 'opened');
+  assert.ok(seen[1]?.includes('"t":"bound"'));
+  assert.ok(seen.indexOf('between') > 1);
+  assert.ok(seen.indexOf('between') < seen.findIndex(frame => frame.includes('"input_capability"')));
+  bridge.dispose();
+});
+
 test('native resize contention reports other owner without closing the PTY', async () => {
   const f = fixture();
   f.control.resize = async () => false;
