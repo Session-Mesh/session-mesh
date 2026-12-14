@@ -2755,6 +2755,7 @@
   "pane.forgeWatchStopConfirm": "Arrêter le suivi de {label} ? L’agent ne recevra plus ses commentaires ni ses changements d’état, jusqu’à ce que tu reprennes le suivi.",
   "pane.forgeWatchStopFailed": "Le suivi n’a pas pu être arrêté ; réessaie.",
   "pane.forgeWatchStopped": "arrêté",
+  "pane.forgeWatchLimitReached": "arrêté : limite d’événements atteinte",
   "pane.forgeWatchResume": "Reprendre le suivi",
   "pane.forgeWatchResumeLabel": "Reprendre le suivi de {label}",
   "pane.forgeWatchResumeFailed": "Le suivi n’a pas pu reprendre ; réessaie."
