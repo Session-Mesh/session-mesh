@@ -319,10 +319,12 @@ test('a synchronous local adapter failure settles the selected attempt on deskto
         let linked: AbortSignal | undefined;
         let original: AbortSignal | undefined;
         let calls = 0;
+        let claims = 0;
         panel.signedIn(api.createPublicAccountSelection(async () => {
           calls++;
-          return Response.json({id: 'a'.repeat(43)}, {status: 201});
+          return Response.json({id: 'A'.repeat(43)}, {status: 201});
         }, async () => ({runner, state: 'local_record_ready',
+          claimSelection: () => { claims++; return true; },
           onPending: (_id: string, linkedSignal: AbortSignal, attemptSignal: AbortSignal) => {
             linked = linkedSignal;
             original = attemptSignal;
@@ -339,12 +341,12 @@ test('a synchronous local adapter failure settles the selected attempt on deskto
         for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
           'account.runnerFollowFailed'; i++) await new Promise(resolve => setTimeout(resolve, 10));
         const state = {status: host.querySelector('[role="status"]')?.textContent,
-          retryable: !button.disabled, distinctSignals: linked !== original, calls};
+          retryable: !button.disabled, distinctSignals: linked !== original, calls, claims};
         panel.signedOut();
         return state;
       });
       assert.deepEqual(result, {status: 'account.runnerFollowFailed', retryable: true,
-        distinctSignals: true, calls: 1});
+        distinctSignals: true, calls: 1, claims: 1});
       await page.close();
     }
   } finally { await browser.close(); }
