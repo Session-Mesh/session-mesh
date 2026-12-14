@@ -56,8 +56,7 @@ test('unknown paths, foreign origins, queries and non-POST requests are refused'
   for (const [input, init] of [
     ['/session/context', {method: 'POST'}],
     ['/coordination/v1/runner-pin', {method: 'POST'}],
-    ['/coordination/v1/submit', {method: 'POST'}],
-    ['/coordination/v1/receive', {method: 'POST'}],
+    ['/coordination/v1/unknown', {method: 'POST'}],
     ['https://other.example.test/discovery', {method: 'POST'}],
     ['/discovery?next=/coordination/v1/select', {method: 'POST'}],
     ['/discovery', {method: 'GET'}],

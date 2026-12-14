@@ -6,12 +6,20 @@ import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts
 import {createPublicAccountBearerFetch} from './public-account-bearer.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
 import {createPublicAccountSelection} from './public-account-selection.ts';
+import {createPublicPairedRunnerSelection} from './public-account-paired-selection.ts';
+import type {PublicPairedRunnerBridge} from './public-account-paired-selection.ts';
+import type {RemoteRegistration} from './remote-runner-discovery.ts';
+import type {ExactRunnerSession} from './runner-output-source.ts';
 import {authTransactionStorage} from './page-persistence.ts';
 
 declare global {
   interface Window {
     MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: PublicAuthConfig;
     MESH_TAKE_PUBLIC_CALLBACK?: () => string | null;
+    /** Explicitly configured host bridge. Absent on the normal local page and public site by default. */
+    MESH_PUBLIC_RUNNER_PAIRING_V1?: Pick<PublicPairedRunnerBridge, 'enabled' | 'resolve' | 'attachTransport'>;
+    MeshUI?: {selectRunnerSession?: (runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
+      signal: AbortSignal) => Promise<ExactRunnerSession | null>};
   }
 }
 
@@ -66,7 +74,16 @@ function signedIn(access: PublicAccessToken) {
   const currentLifetime = lifetime.signal;
   // The product has no trusted local preselection/continuation adapter yet. Keep
   // selection unpaired until the QR/retained approval path and post-select proof exist.
-  const selectRegistration = createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
+  const bridge = window.MESH_PUBLIC_RUNNER_PAIRING_V1;
+  const chooser = window.MeshUI?.selectRunnerSession;
+  const selectRegistration = bridge?.enabled === true && chooser
+    ? createPublicPairedRunnerSelection(bearerFetch, {
+      ...bridge,
+      chooseSession: (runner, sessions, signal) => chooser(runner, sessions, signal),
+      followState: (runner, state, attemptSignal) => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
+        {detail: {runner, state, attemptSignal}})),
+    }, currentLifetime)
+    : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
     readDiscovery: async (signal: AbortSignal) => {
       const currentToken = token, currentFetch = bearerFetch;
