@@ -15,7 +15,6 @@ declare global {
 }
 
 const config = window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG;
-const callbackHref = window.MESH_TAKE_PUBLIC_CALLBACK?.() ?? null;
 const section = document.querySelector<HTMLElement>('.account-remote');
 const signIn = document.querySelector<HTMLButtonElement>('#account-public-sign-in');
 const signOut = document.querySelector<HTMLButtonElement>('#account-public-sign-out');
@@ -74,20 +73,20 @@ function signedIn(access: PublicAccessToken) {
   expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
 }
 
-const callbackUrl = new URL(callbackHref ?? location.href);
-const callbackFragment = new URLSearchParams(callbackUrl.hash.slice(1));
-const isCallback = Boolean(callbackUrl.hash &&
-  `${callbackUrl.origin}${callbackUrl.pathname}` === config?.redirectUri) ||
-  ['code', 'state', 'iss', 'error'].some(key => callbackUrl.searchParams.has(key) || callbackFragment.has(key));
 const hosted = document.querySelector('meta[name="mesh-account-host-module"]');
 
-// Invoke callback completion immediately: it clears response values and consumes
-// pending state before validating config or reaching its first network await.
-let callbackCompletion: Promise<PublicAccessToken> | null = null;
-if (isCallback && config?.enabled === true && !hosted) {
-  try { callbackCompletion = completePublicAccountSignIn(config, authBrowser(callbackUrl.href)); }
-  catch { /* Report after config and the page controls have been checked below. */ }
+function beginCallback(): {isCallback: boolean; completion: Promise<PublicAccessToken> | null} {
+  // Consume the bootstrap response once. Keep its URL local to this call while the
+  // completion clears the pending transaction before its first network await.
+  const callback = new URL(window.MESH_TAKE_PUBLIC_CALLBACK?.() ?? window.location.href);
+  const fragment = new URLSearchParams(callback.hash.slice(1));
+  const isCallback = Boolean(callback.hash && `${callback.origin}${callback.pathname}` === config?.redirectUri) ||
+    ['code', 'state', 'iss', 'error'].some(key => callback.searchParams.has(key) || fragment.has(key));
+  if (!isCallback || config?.enabled !== true || hosted) return {isCallback, completion: null};
+  try { return {isCallback, completion: completePublicAccountSignIn(config, authBrowser(callback.href))}; }
+  catch { return {isCallback, completion: null}; }
 }
+const {isCallback, completion: callbackCompletion} = beginCallback();
 
 // The account-hosted document owns its own login lifecycle; public bearer auth
 // must never register on the same page or emit its sign-out event.
