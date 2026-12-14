@@ -3,7 +3,8 @@
 
 import {answerPinnedRunnerOffer, runnerSdpFingerprint} from './runner-offer-answer.ts';
 import {awaitBrowserPairingProof} from './browser-pairing-v1.ts';
-import {decodeBase64url32, encodeBase64url32, validPairingLabel} from './local-pairing-v1.ts';
+import {decodeBase64url32, encodeBase64url32, equalBytes, parseSignedEnvelope, validPairingLabel} from
+  './local-pairing-v1.ts';
 import type {PairingExpectation} from './local-pairing-v1.ts';
 import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
@@ -111,7 +112,20 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
   try {
     if (paired) {
       pairingKey = decodeBase64url32(options.pairing.runnerPublicKey);
-      pairingChallenge = decodeBase64url32(options.pairing.pairingChallenge);
+      // Reconnection attests the challenge sealed in the retained approval.
+      // A fresh local invitation may contain a different, unconsumed challenge.
+      const currentChallenge = decodeBase64url32(options.pairing.pairingChallenge);
+      if (options.pairing.retainedApproval === undefined) pairingChallenge = currentChallenge;
+      else {
+        const envelope = parseSignedEnvelope(options.pairing.retainedApproval);
+        if (envelope.kind !== 'pairing_approval_v1' ||
+            !equalBytes(envelope.approval.runnerPublicKey, pairingKey) ||
+            envelope.approval.account !== options.pairing.account ||
+            envelope.approval.registration !== selection.registrationId ||
+            envelope.approval.runner !== selection.runnerId)
+          throw new TypeError('runner_pairing_approval_invalid');
+        pairingChallenge = Uint8Array.from(envelope.approval.pairingChallenge);
+      }
       attemptNonce = crypto.getRandomValues(new Uint8Array(32));
       pin = null;
     } else {
