@@ -154,8 +154,9 @@ type display = {
 
 val displays :
   t -> recipient:Mesh_mail_ids.Identity.t -> (display list, error) result
-(** Active watches of granted rows and kept watches the owner stopped, for
-    this exact recipient, with their stored title when there is one. *)
+(** Granted rows, their watch active or still waiting for a baseline read,
+    and kept watches the owner stopped, for this exact recipient, with their
+    stored title when there is one. *)
 
 val displays_current :
   t -> recipient:Mesh_mail_ids.Identity.t -> display list -> bool

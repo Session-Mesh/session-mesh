@@ -123,11 +123,13 @@ let display_metadata () =
         let prepared = ok (displays store ~recipient:owner) in
         let other_handle = ok (open_store path) in
         Fun.protect ~finally:(fun () -> close other_handle)
-          (fun () -> ok (revoke other_handle watch));
+          (fun () ->
+            let grant = Option.get (ok (granted other_handle ~recipient:owner ~binding)) in
+            ignore (ok (revoke_grant other_handle ~id:grant.grant_id ~now:2.)));
         Alcotest.(check bool) "cannot publish after a concurrent revocation" false
           (displays_current store ~recipient:owner prepared);
-        Alcotest.(check bool) "revoked watch is immediately absent" true
-          (rows store owner = [])))
+        Alcotest.(check (list bool)) "a stopped watch is immediately marked stopped" [ true ]
+          (List.map (fun d -> d.stopped) (ok (displays store ~recipient:owner)))))
 
 let dispatcher () =
   let module Dispatch = Mesh_watch_dispatch in
@@ -447,6 +449,10 @@ let grant_lifecycle () =
       (match ask () with
       | Allowed { grant_id; state = `Granted; _ } when grant_id = id -> ()
       | _ -> Alcotest.fail "a granted pair is allowed");
+      (match ok (displays store ~recipient:owner) with
+      | [ { url; grant_ref; stopped = false; cached = None; _ } ]
+        when url = binding && grant_ref = id -> ()
+      | _ -> Alcotest.fail "a grant whose baseline is not stored yet is listed, to be stopped");
       let watch = ok (register store ~recipient:owner ~binding ~baseline:[]) in
       Alcotest.(check bool) "find the granted watch" true
         (ok (find store ~recipient:owner ~binding) = Some watch);
@@ -848,6 +854,9 @@ let stop_and_resume () =
       Alcotest.(check bool) "no active watch before the baseline" true
         (ok (find store ~recipient:owner ~binding) = None
          && ok (subscriptions store) = []);
+      (match ok (displays store ~recipient:owner) with
+      | [ { stopped = false; grant_ref; _ } ] when grant_ref = id -> ()
+      | _ -> Alcotest.fail "listed while its baseline is read, the owner can stop it");
       let resumed =
         ok (register store ~recipient:owner ~binding
               ~baseline:[ occurrence "seen"; occurrence "before"; occurrence "during" ])

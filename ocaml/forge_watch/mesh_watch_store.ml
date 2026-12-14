@@ -654,16 +654,18 @@ type display = {
   cached : display_title option;
 }
 
-(* The active watches of granted rows, and the kept watches the owner
+(* The granted rows, whether their watch is active or still waits for a
+   baseline read (a first one, or the fresh one of a resumed watch, pending or
+   failed): the owner can stop them all. Then the kept watches the owner
    stopped (a stopped grant whose request was made again is a pending request
    for the owner, not a row here). *)
 let display_query db ~recipient =
   query db
-    "SELECT w.binding,g.id,g.auto,g.state,t.grant_key,t.title FROM watches w \
-     JOIN grants g ON g.id=w.grant_id AND ((g.state='granted' AND w.active=1) \
-     OR (g.state='revoked' AND w.active=0)) \
+    "SELECT g.binding,g.id,g.auto,g.state,t.grant_key,t.title FROM grants g \
+     LEFT JOIN watches w ON w.grant_id=g.id \
      LEFT JOIN watch_titles t ON t.watch=w.id \
-     WHERE w.recipient_key=? ORDER BY w.binding"
+     WHERE g.recipient_key=? AND (g.state='granted' \
+     OR (g.state='revoked' AND w.active=0)) ORDER BY g.binding"
     [ text (recipient_key recipient) ]
   |> List.map (function
     | [| Db.Data.TEXT url; Db.Data.TEXT grant_ref; Db.Data.INT auto; Db.Data.TEXT state;

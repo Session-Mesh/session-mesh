@@ -149,7 +149,9 @@ once while the watch stays stopped, so the agent's following `register` asks the
 watch records: when the oldest stopped watches are removed to make room, Info no longer lists them,
 and only a new `register` of the agent, approved by the owner, brings them back.
 
-Session Info (`GET /api/session-info`) shows each active forge watch of the session as a row with
+Session Info (`GET /api/session-info`) shows each approved forge watch of the session as a row, also
+while its first or fresh baseline read is running or after it failed (the agent's next `register`
+retries it), with
 `"revoke": "<grant id>"` (the id of the revoke route), and `"automatic": true` when it was granted by
 `MESH_FORGE_WATCH_AUTO_APPROVE`. A stopped watch is a row with `"resume": "<grant id>"` (the id of the
 resume route) instead, and without `"automatic"`. Rows of other providers have none of these fields.
