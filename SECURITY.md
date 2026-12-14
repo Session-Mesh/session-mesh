@@ -559,6 +559,17 @@ browser certificate pin unless a locally approved `remoteFingerprint` is configu
 The hosted browser interface is delivered by the coordinator. This mode does not claim resistance
 to a compromised coordinator; its current scope is output-only observation.
 
+The separate, opt-in `--managed-v1` path displays a short-lived invitation and requires approval
+on the runner's local TTY for the fingerprint in the current browser answer before installing that
+answer. The connected DTLS certificate must match the approved fingerprint; signed pairing proof
+and a readiness exchange precede inventory. The browser then selects one permitted session
+incarnation. A dedicated local extension client needs an explicit List grant for that incarnation
+to project one bounded session row. Terminal input and resize require another local TTY approval
+and native PTY acknowledgements. These controls do not grant a general local API or access to
+other session rows. The issuer and coordinator remain trusted for account identity, signaling
+availability and the hosted browser code; this mode does not claim resistance to a compromised
+coordinator.
+
 ### Documents that send data out
 
 **Open in the viewer only documents you trust, especially with `--tailscale`.**
