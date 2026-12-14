@@ -30,8 +30,8 @@
 # The local extension front test uses Node APIs, a PTY host double and mesh-web from this tree's build
 # (getpeereid on macOS); no macOS run is claimed.
 # The Local clients panel test imports the page module in Node, with no browser; no macOS run is claimed.
-# The forge watch request gate and prompt tests use in-process Node APIs and fake dialogs; no macOS run
-# is claimed.
+# The forge watch request gate and prompt tests use in-process Node APIs and fake dialogs; they passed
+# twice in a row in the macOS job of their pull request.
 #
 # Node tests
 tests/agent-guide-copy.test.ts

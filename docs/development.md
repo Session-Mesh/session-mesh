@@ -113,7 +113,8 @@ env -u MESH_CONF_DIR -u MESH_RUNTIME_DIR -u MESH_PORT -u MESH_SESSION -u MESH_SE
   a failing OCaml test stops it before any Node test runs. To run Node files only, name them:
   `scripts/test-local.sh test-node tests/<file>.test.ts`.
 - **Time limit.** The suite has no overall time limit and a stuck test can hold it for hours; the
-  `timeout` above ends it.
+  `timeout` above ends it. macOS has no `timeout`: install GNU coreutils (`brew install coreutils`)
+  (Homebrew names it `gtimeout`) and write `gtimeout 3h` in its place.
 
 The public CI (`.github/workflows/public-ci.yml`) runs the same suite in parallel jobs, plus a leak
 check of the tree and, on pull requests, the contributor license agreement check `cla`
