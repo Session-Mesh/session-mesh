@@ -29,7 +29,7 @@ find "$root/site" -mindepth 1 -maxdepth 1 ! -name tools ! -name README.md -exec 
 test -f "$target/index.html"
 
 # Publish a reviewable copy of the client and its runtime assets beside the showcase. The site
-# links to an interface preview; Account and server connectivity remain disabled.
+# links to an interface preview; Account connectivity requires two separately supplied build values.
 if [ -f "$root/.github/scripts/site-app-stage.ts" ]; then
   node --experimental-strip-types "$root/.github/scripts/site-app-stage.ts" "$root" "$target" "${GITHUB_SHA:-$(git -C "$root" rev-parse HEAD)}"
 fi

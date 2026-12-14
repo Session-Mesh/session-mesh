@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {test} from 'node:test';
+import {chromium} from 'playwright-core';
+import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const ISSUER = 'https://issuer.example.test';
+const BASE = 'https://site.example.test/pr-73/';
+const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
+const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
+
+function staged(issuer = ISSUER, approved = ISSUER, base = BASE) {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'site-public-account-'));
+  const output = path.join(scratch, 'site');
+  const env = {...process.env, SITE_URL: base, MESH_SITE_ACCOUNT_ISSUER: issuer,
+    MESH_SITE_APPROVED_ACCOUNT_ISSUER: approved};
+  const run = spawnSync('bash', ['.github/scripts/site-stage.sh', output],
+    {cwd: ROOT, env, encoding: 'utf8'});
+  return {scratch, output, env, run, remove: () => fs.rmSync(scratch, {recursive: true, force: true})};
+}
+
+function verify(output: string, env: NodeJS.ProcessEnv) {
+  return spawnSync(process.execPath, ['.github/scripts/site-csp-check.mjs',
+    path.join(ROOT, 'site', 'index.html'), output, path.join(ROOT, 'site')],
+  {cwd: ROOT, env, encoding: 'utf8'});
+}
+
+test('configured Pages artifact has exact first-party config, callback, CSP and manifest', () => {
+  const artifact = staged();
+  try {
+    assert.equal(artifact.run.status, 0, artifact.run.stderr);
+    const configPath = path.join(artifact.output, 'static', 'public-account-config.js');
+    const config = fs.readFileSync(configPath, 'utf8');
+    assert.equal(config, `window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = Object.freeze(${JSON.stringify({
+      enabled: true, issuer: ISSUER, clientId: 'mesh-web', redirectUri: `${BASE}app/callback.html`,
+    })});\n`);
+    const manifest = JSON.parse(fs.readFileSync(path.join(artifact.output, 'app', 'preview', 'manifest.json'), 'utf8'));
+    const entry = manifest.files.find((item: {path: string}) => item.path === 'static/public-account-config.js');
+    assert.equal(entry?.sha256, crypto.createHash('sha256').update(config).digest('hex'));
+    for (const page of ['app/index.html', 'app/callback.html']) {
+      const html = fs.readFileSync(path.join(artifact.output, page), 'utf8');
+      assert.match(html, /connect-src 'self' https:\/\/issuer\.example\.test;/);
+      assert.ok(html.indexOf('public-account-config.js') > 0);
+      assert.ok(html.indexOf('public-account-config.js') < html.indexOf('themes.js'));
+      if (page === 'app/callback.html') {
+        assert.ok(html.indexOf('public-account-callback-bootstrap.js') < html.indexOf('public-account-config.js'));
+      }
+    }
+    const preview = fs.readFileSync(path.join(artifact.output, 'app', 'preview', 'index.html'), 'utf8');
+    assert.match(preview, /connect-src 'self';/);
+    assert.doesNotMatch(preview, /public-account-config\.js|issuer\.example\.test/);
+  } finally { artifact.remove(); }
+});
+
+test('publication refuses unapproved, mismatched and malformed Account origins', () => {
+  for (const [issuer, approved, base] of [
+    [ISSUER, '', BASE], [ISSUER, 'https://other.example.test', BASE],
+    ['http://issuer.example.test', 'http://issuer.example.test', BASE],
+    ['https://issuer.example.test/path', 'https://issuer.example.test/path', BASE],
+    [ISSUER, ISSUER, 'http://site.example.test/'],
+  ]) {
+    const artifact = staged(issuer, approved, base);
+    try { assert.notEqual(artifact.run.status, 0, `${issuer} / ${approved} / ${base}`); }
+    finally { artifact.remove(); }
+  }
+  const off = staged('', '', BASE);
+  try {
+    assert.equal(off.run.status, 0, off.run.stderr);
+    assert.equal(fs.existsSync(path.join(off.output, 'static', 'public-account-config.js')), false);
+    assert.doesNotMatch(fs.readFileSync(path.join(off.output, 'app', 'index.html'), 'utf8'), /public-account-config\.js/);
+  } finally { off.remove(); }
+});
+
+test('the trusted verifier rejects a tampered config even if its manifest hash is rewritten', () => {
+  const artifact = staged();
+  try {
+    assert.equal(artifact.run.status, 0, artifact.run.stderr);
+    const configPath = path.join(artifact.output, 'static', 'public-account-config.js');
+    const changed = fs.readFileSync(configPath, 'utf8').replace(ISSUER, 'https://other.example.test');
+    fs.writeFileSync(configPath, changed);
+    const manifestPath = path.join(artifact.output, 'app', 'preview', 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    manifest.files.find((item: {path: string}) => item.path === 'static/public-account-config.js').sha256 =
+      crypto.createHash('sha256').update(changed).digest('hex');
+    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    const result = verify(artifact.output, artifact.env);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /independently approved issuer/);
+  } finally { artifact.remove(); }
+});
+
+test('configured full Pages page shows Account and clears callback before app scripts on desktop and phone', {skip}, async () => {
+  const artifact = staged();
+  assert.equal(artifact.run.status, 0, artifact.run.stderr);
+  const prefix = '/pr-73';
+  const server = http.createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+    if (!pathname.startsWith(`${prefix}/`)) { response.writeHead(404).end(); return; }
+    const file = path.resolve(artifact.output, `.${pathname.slice(prefix.length)}`);
+    if (!file.startsWith(`${artifact.output}${path.sep}`) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      response.writeHead(404).end(); return;
+    }
+    const type = path.extname(file) === '.js' ? 'text/javascript' : path.extname(file) === '.css' ? 'text/css' : 'text/html';
+    response.writeHead(200, {'content-type': type}).end(fs.readFileSync(file));
+  });
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const origin = `http://127.0.0.1:${address.port}`;
+    browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
+    for (const viewport of [{width: 1440, height: 900}, {width: 390, height: 844}]) {
+      const page = await browser.newPage({viewport});
+      const violations: string[] = [];
+      const escaped: string[] = [];
+      page.on('console', message => { if (/content security policy|violates the following/i.test(message.text())) violations.push(message.text()); });
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (/\/(?:static|assets)\//.test(url.pathname) && !url.pathname.startsWith(`${prefix}/`)) escaped.push(url.pathname);
+      });
+      try {
+        await page.goto(`${origin}${prefix}/app/index.html`, {waitUntil: 'domcontentloaded'});
+        if (viewport.width < 600) {
+          await page.locator('#btn-menu').click();
+          await page.locator('#btn-mobile-actions').click();
+          await page.locator('[data-mobile-action="btn-account"]').click();
+        } else {
+          await page.locator('#btn-account').click();
+        }
+        assert.equal(await page.locator('.account-remote').evaluate(element => (element as HTMLElement).hidden), false);
+        assert.equal(await page.locator('#account-public-sign-in').evaluate(element => (element as HTMLElement).hidden), false);
+        await page.route('**/static/themes.js', route => route.fulfill({contentType: 'text/javascript',
+          body: `window.MESH_THEMES_SAW_FRAGMENT = location.hash;\n${fs.readFileSync(path.join(artifact.output, 'static', 'themes.js'), 'utf8')}`}));
+        await page.goto(`${origin}${prefix}/app/callback.html#code=once&state=nonce&iss=issuer`, {waitUntil: 'domcontentloaded'});
+        assert.equal(new URL(page.url()).hash, '');
+        assert.equal(await page.evaluate(() => (window as Window & {MESH_THEMES_SAW_FRAGMENT?: string}).MESH_THEMES_SAW_FRAGMENT), '');
+        assert.deepEqual(violations, []);
+        assert.deepEqual(escaped, []);
+      } finally { await page.close(); }
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    artifact.remove();
+  }
+});

@@ -4,8 +4,8 @@
 single-use authorization codes, registered redirect URIs, PKCE, or cross-origin policy. A mocked fetch test checks the
 browser request shape only; it cannot prove any of those server properties.
 
-Keep the helper unwired until the server contract is approved and a real two-origin fixture passes. Before integration,
-that fixture must verify all of the following:
+The site build can stage the client entry behind an explicit, default-off issuer setting. This does not establish the
+server contract. Before enabling sign-in for users, a real two-origin fixture must verify all of the following:
 
 - The authorization endpoint accepts only registered client IDs and exact HTTPS redirect URIs, binds each code to the
   S256 challenge, and returns a one-time code with the requested state and the configured issuer (`iss`).
@@ -39,3 +39,18 @@ allows only POSTs to `/discovery` and the four coordination routes, always with 
 `no-store`, and redirect errors. Discovery is sent with an empty body and no `Content-Type`. The Account UI currently
 uses only discovery; it does not offer connection selection until an independently approved browser pairing provider
 is wired. The existing cookie-backed same-origin Account connector remains separate.
+
+## Site publication gate
+
+The Pages build leaves public Account sign-in off when `MESH_SITE_ACCOUNT_ISSUER` is unset. To stage the connected
+client, set that build variable to the canonical HTTPS origin of the approved identity service. Set the independent
+`MESH_SITE_APPROVED_ACCOUNT_ISSUER` verification variable to the same approved origin. The stage script also uses the
+canonical HTTPS `SITE_URL` (including any mounting prefix) to derive the exact `app/callback.html` redirect URI. A
+missing approval, malformed value, or mismatch fails publication.
+
+The staged `static/public-account-config.js` is first-party, listed by SHA-256 in the client manifest, and contains
+only `enabled`, the issuer, `clientId: "mesh-web"`, and that callback URI. The independent stage verifier reconstructs
+those bytes from its own approved issuer input and checks both connected pages' CSP. Only `/app/index.html` and
+`/app/callback.html` permit a connection to the exact issuer; `/app/preview/index.html` remains disconnected. The
+configuration has no runner credentials or user token. Publication does not by itself enable pairing, session access,
+or the server properties listed above.

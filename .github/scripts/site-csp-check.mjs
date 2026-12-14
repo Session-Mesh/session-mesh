@@ -41,6 +41,26 @@ const POLICY_TAG = '<meta http-equiv="Content-Security-Policy"';
 const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
 // The static site may add these two entries without changing the policy used by the preview.
 const APP_PAGES = new Set(['app/preview/index.html', 'app/index.html', 'app/callback.html']);
+const CONNECTED_PAGES = new Set(['app/index.html', 'app/callback.html']);
+const approvedIssuer = process.env.MESH_SITE_APPROVED_ACCOUNT_ISSUER ?? '';
+const siteUrl = process.env.SITE_URL ?? '';
+function canonicalHttpsOrigin(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === value && !url.username && !url.password;
+  } catch { return false; }
+}
+function canonicalHttpsBase(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.href === value && url.pathname.endsWith('/')
+      && !url.username && !url.password && !url.search && !url.hash;
+  } catch { return false; }
+}
+if (approvedIssuer && (!canonicalHttpsOrigin(approvedIssuer) || !canonicalHttpsBase(siteUrl))) {
+  console.error('site-stage: Account verification requires a canonical HTTPS issuer and site URL');
+  process.exit(1);
+}
 
 // The bytes of the home page up to the end of its policy meta tag.
 function policyPrefix(home) {
@@ -77,14 +97,17 @@ function pageProblem(content, prefix) {
   return null;
 }
 
-function appPolicyPrefix(referenceSite) {
+function appPolicyPrefix(referenceSite, relative) {
   try {
     const source = fs.readFileSync(path.join(path.dirname(referenceSite), 'static', 'index.html')).toString('latin1');
     if (/<meta http-equiv="Content-Security-Policy"/i.test(source)) return policyPrefix(Buffer.from(source, 'latin1'));
     const charset = /<meta charset="utf-8">\s*/i.exec(source);
     if (!charset) return null;
+    const csp = approvedIssuer && CONNECTED_PAGES.has(relative)
+      ? APP_INDEX_CSP.replace("connect-src 'self';", `connect-src 'self' ${approvedIssuer};`)
+      : APP_INDEX_CSP;
     const prefix = source.slice(0, charset.index + charset[0].length)
-      + `<meta http-equiv="Content-Security-Policy" content="${APP_INDEX_CSP}">`;
+      + `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
     if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\xff]/.test(prefix)) return null;
     return Buffer.from(prefix, 'latin1');
   } catch {
@@ -128,6 +151,32 @@ function appManifestProblem(target, listing) {
     if (hash !== entry.sha256) return `manifest hash does not match: ${entry.path}`;
   }
   for (const page of APP_PAGES) if (!declared.has(page)) return `manifest does not include ${page}`;
+  const configRelative = 'static/public-account-config.js';
+  if (approvedIssuer) {
+    if (!declared.has(configRelative)) return 'manifest does not include the approved Account configuration';
+    const expected = `window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = Object.freeze(${JSON.stringify({
+      enabled: true, issuer: approvedIssuer, clientId: 'mesh-web',
+      redirectUri: new URL('app/callback.html', siteUrl).href,
+    })});\n`;
+    if (fs.readFileSync(path.join(target, configRelative), 'utf8') !== expected) {
+      return 'Account configuration differs from the independently approved issuer or callback';
+    }
+  } else if (declared.has(configRelative)) return 'Account configuration has no independently approved issuer';
+  for (const page of APP_PAGES) {
+    const source = fs.readFileSync(path.join(target, page), 'utf8');
+    const tag = '<script src="../static/public-account-config.js"></script>';
+    const count = source.split(tag).length - 1;
+    if (approvedIssuer && CONNECTED_PAGES.has(page)) {
+      const bootstrap = source.indexOf('public-account-callback-bootstrap.js');
+      if (count !== 1 || source.indexOf('preview-paths.js') < 0
+        || source.indexOf(tag) > source.indexOf('preview-paths.js')
+        || (page === 'app/callback.html' && (bootstrap < 0 || source.indexOf(tag) < bootstrap))) {
+        return `Account configuration is not loaded in the approved order: ${page}`;
+      }
+    } else if (source.includes('public-account-config.js')) {
+      return `unapproved Account configuration is loaded: ${page}`;
+    }
+  }
   for (const [full, info] of listing) {
     const relative = path.relative(target, full).split(path.sep).join('/');
     if (info.isFile() && ((relative.startsWith('app/') && relative !== 'app/preview/manifest.json') || relative.startsWith('static/')) && !declared.has(relative)) {
@@ -160,7 +209,7 @@ function fileProblem(full, info, target, prefix, referenceSite) {
   if (!ALLOWED.has(ext)) return `has a file type that is not allowed (${ext ? `.${ext}` : 'no extension'})`;
   if (ext !== 'html') return null;
   const relative = path.relative(target, full).split(path.sep).join('/');
-  const expectedPrefix = APP_PAGES.has(relative) ? appPolicyPrefix(referenceSite) : prefix;
+  const expectedPrefix = APP_PAGES.has(relative) ? appPolicyPrefix(referenceSite, relative) : prefix;
   return expectedPrefix ? pageProblem(fs.readFileSync(full), expectedPrefix) : 'has no safe reference Content-Security-Policy prefix';
 }
 
