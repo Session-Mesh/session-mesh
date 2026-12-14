@@ -8,6 +8,7 @@ import {decodeBase64url32, encodeBase64url32, equalBytes, parseSignedEnvelope, v
 import type {PairingExpectation} from './local-pairing-v1.ts';
 import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
+import {createRunnerInteractiveControl} from './runner-interactive-v3.ts';
 import type {ExactRunnerSession, RunnerOutputProtocol, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
 import {descriptionToSdp, localCandidateToSignal, parseSignalMessage, sdpToDescription, signalToCandidate} from
   './runner-signaling-v1.ts';
@@ -46,7 +47,9 @@ export type BrowserPairedFollowOptions = Readonly<Omit<BrowserFollowOptions,
     retainedApproval?: string;
   }>;
 }>;
-export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; session: ExactRunnerSession; close(): void}>;
+export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; session: ExactRunnerSession; close(): void;
+  /** Explicit second TTY consent, after pairing proof and exact selection. Absent for legacy. */
+  requestInteractive?: (signal: AbortSignal) => Promise<ReturnType<typeof createRunnerInteractiveControl>>}>;
 
 const PIN = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
 const pinBytes = (pin: string): Uint8Array => {
@@ -285,6 +288,17 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     await withAbort(localEndSubmitted, linked);
     transport = createReadOnlyRemoteTransport(activeSource);
     clearTimeout(timer);
-    return {transport, session, close: () => close()};
+    return {transport, session, close: () => close(), ...(paired ? {
+      requestInteractive: async (consentSignal: AbortSignal) => {
+        if (closed || consentSignal.aborted) throw new Error('runner_interactive_unavailable');
+        const control = createRunnerInteractiveControl(channel, session,
+          AbortSignal.any([linked, consentSignal]));
+        try {
+          activeSource.attachControl(control);
+          if (!await control.request()) throw new Error('runner_interactive_refused');
+          return control;
+        } catch (error) { control.close(); throw error; }
+      },
+    } : {})};
   } catch (error) { fail(error); throw error; }
 }

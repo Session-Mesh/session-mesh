@@ -66,6 +66,7 @@ const parseInventory = (value: string): readonly ExactRunnerSession[] => {
 export function createRunnerOutputSource(channel: RunnerOutputChannel, options: RunnerOutputProtocol,
   requestScoped: ScopedRunnerRequest): ReadOnlyRemoteSource & {
     ready: Promise<ExactRunnerSession>; reportUnavailable(reason: string): void;
+    attachControl(next: {receive(text: string): boolean; close(): void}): void;
   } {
   if (options.protocol !== 'legacy-exact' && options.protocol !== 'inventory-v2')
     throw new TypeError('runner_protocol_invalid');
@@ -92,12 +93,14 @@ export function createRunnerOutputSource(channel: RunnerOutputChannel, options: 
     }
     if (failed) throw firstError;
   };
+  let control: {receive(text: string): boolean; close(): void} | null = null;
   let queuedBytes = 0;
   const queued: (string | ArrayBuffer)[] = [];
   const finish = (reason: 'closed' | 'unavailable' | 'disposed') => {
     if (closed) return;
     closed = true; queued.length = 0; queuedBytes = 0;
     rejectReady(new Error('runner_channel_closed'));
+    control?.close();
     if (channel.readyState !== 'closed') channel.close();
     try { if (!disposed) events?.closed({opened, code: reason === 'closed' ? 1000 : 1006, reason}); }
     finally {
@@ -124,6 +127,10 @@ export function createRunnerOutputSource(channel: RunnerOutputChannel, options: 
       return;
     }
     const historyEnd = options.protocol === 'inventory-v2' ? HISTORY_END_V2 : HISTORY_END_FRAME;
+    if (typeof data === 'string' && data !== historyEnd && control) {
+      try { if (control.receive(data)) return; }
+      catch { finish('unavailable'); return; }
+    }
     if (!session || (!(data instanceof ArrayBuffer) && data !== historyEnd)) { finish('unavailable'); return; }
     const frame = data === HISTORY_END_V2 ? HISTORY_END_FRAME : data as ArrayBuffer | string;
     const size = typeof frame === 'string' ? utf8Bytes(frame) : frame.byteLength;
@@ -141,10 +148,16 @@ export function createRunnerOutputSource(channel: RunnerOutputChannel, options: 
   channel.addEventListener('error', () => finish('unavailable'));
   return {
     ready,
+    attachControl(next: {receive(text: string): boolean; close(): void}) {
+      if (closed || control || !session || !inventoryReceived || channel.readyState !== 'open')
+        throw new TypeError('runner_control_unavailable');
+      control = next;
+    },
     reportUnavailable(reason: string) {
       if (closed) return;
       closed = true; queued.length = 0; queuedBytes = 0;
       rejectReady(new Error('runner_channel_closed'));
+      control?.close();
       if (channel.readyState !== 'closed') channel.close();
       try { events?.closed({opened, code: 1006, reason: 'unavailable'}); }
       finally { channel.removeEventListener('message', incoming); notifyUnavailable(reason); }

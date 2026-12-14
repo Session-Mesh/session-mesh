@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createRunnerInteractiveControl} from '../static/runner-interactive-v3.ts';
+import type {InteractiveWireChannel} from '../static/runner-interactive-v3.ts';
+
+const session = {name: 'shell', created: 42};
+function fixture() {
+  const sent: string[] = [];
+  let closed = 0, readyState: RTCDataChannelState = 'open';
+  const channel = {get readyState() { return readyState; }, send(data: string) { sent.push(data); },
+    close() { closed++; readyState = 'closed'; }} as InteractiveWireChannel;
+  const abort = new AbortController();
+  const control = createRunnerInteractiveControl(channel, session, abort.signal);
+  return {sent, get closed() { return closed; }, channel, abort, control};
+}
+const last = (sent: string[]) => JSON.parse(sent.at(-1)!);
+
+test('one verified request grants bounded input and resize only after exact native acknowledgments', async () => {
+  const item = fixture();
+  const requested = item.control.request();
+  assert.deepEqual(last(item.sent), {v: 3, t: 'interactive_request', ...session});
+  assert.throws(() => item.control.input(new Uint8Array([65])), /not_granted/);
+  assert.equal(item.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session})), true);
+  assert.equal(await requested, true);
+  assert.throws(() => item.control.request(), /already_requested/);
+  const input = item.control.input(new Uint8Array([0, 255]));
+  assert.deepEqual(last(item.sent), {v: 3, t: 'input', seq: 1, data: 'AP8'});
+  assert.throws(() => item.control.resize(24, 80), /unavailable/, 'only one control is in flight');
+  assert.equal(item.control.receive(JSON.stringify({v: 3, t: 'input_ack', seq: 1, accepted: true})), true);
+  assert.equal(await input, true);
+  const resize = item.control.resize(24, 80);
+  assert.deepEqual(last(item.sent), {v: 3, t: 'resize', seq: 1, rows: 24, cols: 80});
+  assert.equal(item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
+    rows: 24, cols: 80, accepted: true})), true);
+  assert.equal(await resize, true);
+  assert.equal(item.control.receive('{"t":"history_end"}'), false);
+  item.control.close();
+  assert.equal(item.closed, 1);
+});
+
+test('refusal, wrong incarnation and unexpected ACK close without replay', async () => {
+  const refused = fixture();
+  const first = refused.control.request();
+  refused.control.receive(JSON.stringify({v: 3, t: 'interactive_refused', reason: 'denied'}));
+  assert.equal(await first, false);
+  assert.equal(refused.closed, 1);
+  const wrong = fixture();
+  const request = wrong.control.request();
+  assert.throws(() => wrong.control.receive(JSON.stringify({v: 3, t: 'interactive_granted',
+    name: 'other', created: 42})), /frame_invalid/);
+  await assert.rejects(request, /unavailable/);
+  assert.equal(wrong.sent.length, 1);
+  const ack = fixture();
+  const grant = ack.control.request();
+  ack.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
+  await grant;
+  const input = ack.control.input(new Uint8Array([65]));
+  assert.throws(() => ack.control.receive(JSON.stringify({v: 3, t: 'input_ack',
+    seq: 99, accepted: true})), /frame_invalid/);
+  await assert.rejects(input, /unavailable/);
+  assert.equal(ack.sent.length, 2);
+});
+
+test('limits and abort prevent an uncertain send from being retried', async () => {
+  const item = fixture();
+  const requested = item.control.request();
+  item.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
+  await requested;
+  assert.throws(() => item.control.input(new Uint8Array(0)), /input_invalid/);
+  assert.throws(() => item.control.input(new Uint8Array(8193)), /input_invalid/);
+  assert.throws(() => item.control.resize(1, 80), /size_invalid/);
+  assert.throws(() => item.control.resize(24, 1001), /size_invalid/);
+  const input = item.control.input(new Uint8Array([65]));
+  item.abort.abort();
+  await assert.rejects(input, /unavailable/);
+  assert.equal(item.sent.length, 2);
+  assert.equal(item.closed, 1);
+});
+
+test('the full 8 KiB input budget survives base64url framing', async () => {
+  const item = fixture();
+  const grant = item.control.request();
+  item.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
+  await grant;
+  const input = item.control.input(new Uint8Array(8192));
+  assert.equal(last(item.sent).data.length, Math.ceil(8192 * 8 / 6));
+  item.control.receive(JSON.stringify({v: 3, t: 'input_ack', seq: 1, accepted: true}));
+  assert.equal(await input, true);
+  item.control.close();
+});
