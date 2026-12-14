@@ -136,8 +136,9 @@ val register :
     granted when the transaction runs, else [Error Revoked]: a decision or stop
     racing the baseline read can never leave an active watch behind a refused
     or stopped pair. At most 128 active watches ([Error Limit]); a new watch
-    removes the oldest inactive ones, with their events and notices, so that
-    the table never holds more than 128. *)
+    removes the oldest stopped ones, with their events and notices, so that
+    the table never holds more than 128. A resumed watch waiting for its
+    baseline is never removed; when no other row can go, [Error Limit]. *)
 
 val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
 (** Record a complete poll atomically. Duplicate event keys retain their
