@@ -47,7 +47,10 @@ mac_pair_init() {
        # --rollback and --uninstall keep the mode they find; boot-time daemons stay standalone.
        if ((PAIR_NOW == 0 && UNINSTALL + ROLLBACK == 0)) && [[ -z $PAIR_ACTION ]] && { ((UPGRADE == 0)) || [[ -n $UPGRADE_FROM ]]; }; then
          if [[ $FORM == daemon ]]; then
-           warn "boot-time daemons (--at-boot) use the web job; pair mode is available for launchd agents only"
+           # Said once, when the daemons are first installed: never on a rerun or an upgrade.
+           if ! present "$PTY_PLIST" && ! present "$WEB_PLIST"; then
+             warn "boot-time daemons (--at-boot) use the web job; pair mode is available for launchd agents only"
+           fi
          else
            PAIR_TARGET=1 PAIR_DEFAULT=1
            if present "$WEB_PLIST"; then PAIR_MIGRATE=1; fi
