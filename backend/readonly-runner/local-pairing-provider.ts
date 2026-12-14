@@ -50,7 +50,8 @@ export type LocalPairingProvider = Readonly<{
   authorize: (request: LocalPairingAuthorizationRequest) => Promise<LocalPairingDecision | null>;
 }>;
 export type LocalPairingProviderOptions = Readonly<{
-  /** Private state file; its parent directory is created with mode 0700. */
+  /** Private state file. Every existing parent must be owned by this user or root and not writable
+     by group/other (except root-owned sticky directories such as /tmp). */
   statePath: string;
   account: string;
   /** Must display the complete tuple and return true only after an operator action. */
@@ -123,24 +124,53 @@ async function attestForDecision(statePath: string, identityPkcs8: string, optio
     Uint8Array.from(signBytes(null, Buffer.from(encoded), privateKey)));
 }
 
+async function verifyDirectoryChain(directory: string): Promise<void> {
+  const uid = process.geteuid?.();
+  let current = path.resolve(directory);
+  for (;;) {
+    let info;
+    try { info = await lstat(current); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        const parent = path.dirname(current);
+        if (parent === current) return fail();
+        current = parent;
+        continue;
+      }
+      throw error;
+    }
+    if (!info.isDirectory() || info.isSymbolicLink()) return fail();
+    const stickyRootDir = info.uid === 0 && (info.mode & 0o1000) !== 0;
+    if ((uid !== undefined && info.uid !== uid && info.uid !== 0) ||
+        ((info.mode & 0o022) !== 0 && !stickyRootDir)) return fail();
+    const parent = path.dirname(current);
+    if (parent === current) return;
+    current = parent;
+  }
+}
+
 async function ensurePrivateDirectory(directory: string): Promise<void> {
+  await verifyDirectoryChain(directory);
   await mkdir(directory, {recursive: true, mode: 0o700});
+  await verifyDirectoryChain(directory);
   const info = await lstat(directory);
-  if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o077) !== 0) fail();
+  if ((info.mode & 0o077) !== 0) fail();
   await chmod(directory, 0o700);
 }
 
 async function readState(file: string): Promise<StoredState | undefined> {
+  await verifyDirectoryChain(path.dirname(file));
   let info;
   try { info = await lstat(file); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
   }
-  if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077) !== 0) return fail();
+  if (!info.isFile() || info.isSymbolicLink() || (info.mode & 0o077) !== 0 ||
+      (process.geteuid !== undefined && info.uid !== process.geteuid())) return fail();
   const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const opened = await handle.stat();
     if (!opened.isFile() || opened.dev !== info.dev || opened.ino !== info.ino || (opened.mode & 0o077) !== 0 ||
+        (process.geteuid !== undefined && opened.uid !== process.geteuid()) ||
         opened.size < 2 || opened.size > MAX_STATE_BYTES) return fail();
     const bytes = Buffer.alloc(MAX_STATE_BYTES + 1);
     let bytesRead = 0;
@@ -183,6 +213,7 @@ async function readState(file: string): Promise<StoredState | undefined> {
 }
 
 async function writeState(file: string, state: StoredState, lock: StateLock): Promise<void> {
+  await verifyDirectoryChain(path.dirname(file));
   if (state.approvals.length > MAX_APPROVALS || state.consumedChallenges.length > MAX_CONSUMED_CHALLENGES) return fail();
   const directory = path.dirname(file);
   const temporary = path.join(directory, `.${path.basename(file)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`);
@@ -210,6 +241,7 @@ async function writeState(file: string, state: StoredState, lock: StateLock): Pr
 
 async function writeStateIfAbsent(file: string, state: StoredState): Promise<boolean> {
   const directory = path.dirname(file);
+  await verifyDirectoryChain(directory);
   const temporary = path.join(directory, `.${path.basename(file)}.${process.pid}.${randomBytes(8).toString('hex')}.init`);
   let handle;
   try {
@@ -387,7 +419,8 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
         } else if (currentExisting) return null;
         const confirmedCertificateExpiry = certificateExpiry(options, request);
         const confirmedNow = nowSeconds();
-        const confirmedExpiry = Math.min(expiry, Math.floor(confirmedCertificateExpiry / 1000));
+        const confirmedExpiry = Math.min(expiry, confirmedNow + MAX_APPROVAL_SECONDS,
+          Math.floor(confirmedCertificateExpiry / 1000));
         if (!Number.isSafeInteger(confirmedNow) || !Number.isFinite(confirmedCertificateExpiry) ||
             confirmedCertificateExpiry <= confirmedNow * 1000 || confirmedExpiry <= confirmedNow ||
             !Number.isFinite(monotonicNowMs()) || monotonicNowMs() - started >= MAX_CHALLENGE_AGE_MS) return null;
