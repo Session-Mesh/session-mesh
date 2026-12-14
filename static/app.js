@@ -1477,9 +1477,10 @@ class Pane {
         if (c && !current && entry.lease?.dirty && key.startsWith(`${c.name}\0${c.created}\0`) &&
             canRebindRetainedAck(entry) && this.reconnectRetainedInput(key, entry)) return;
         // The browser record of an unfinished draft in a session or incarnation that is
-        // gone: forget the record only; the native lease expires by itself. This includes the
+        // gone: log its metadata and forget the record only; the native lease expires by itself. This includes the
         // record of a former actor (its key ends in the actor id) once its socket is closed.
         if (!current && entry.lease?.dirty && gone(name, created)) {
+          if (!logObsoleteInput(name, created)) continue;
           this.inputAcks.delete(key); this.inputLeases.delete(key); changed = true;
         }
         continue;

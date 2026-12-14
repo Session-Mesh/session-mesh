@@ -378,6 +378,16 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     const old = (await request(mesh.socketPath, {op: 'list_bound'}) as {name: string; created: number}[])
       .find(row => row.name === 'ack-old-draft');
     assert.ok(old);
+    await page.evaluate(oldCreated => {
+      const inputs = (active as InputPane & {inputAcks: Map<string, {lease?: {dirty: boolean}}>}).inputAcks;
+      const remove = inputs.delete;
+      (window as Window & {__oldAckDeletion?: boolean | null}).__oldAckDeletion = null;
+      inputs.delete = function (key) {
+        if (key.split('\0')[1] === String(oldCreated))
+          (window as Window & {__oldAckDeletion?: boolean | null}).__oldAckDeletion = inputs.get(key)?.lease?.dirty ?? false;
+        return remove.call(this, key);
+      };
+    }, old.created);
     // Advance the same terminal's real incarnation. A different session's
     // draft must not be offered as an action in the current session.
     await waitFor('agent start window to elapse', 5000, async () => {
@@ -390,8 +400,19 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(previous => active.conn?.created !== previous &&
       active.inputAck?.state === 'ready' && active.inputAck?.binding &&
       !active.conn?.v2AwaitingCapability && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN, old.created);
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]')
-      .some((entry: {name: string}) => entry.name === 'ack-old-draft'));
+    await page.waitForFunction(() => (window as Window & {__oldAckDeletion?: boolean | null}).__oldAckDeletion !== null);
+    const obsolete = await page.evaluate(oldCreated => ({
+      dirtyAtDeletion: (window as Window & {__oldAckDeletion?: boolean | null}).__oldAckDeletion,
+      oldRecordPresent: [...(active as InputPane & {inputAcks: Map<string, unknown>}).inputAcks.keys()]
+        .some(key => key.split('\0')[1] === String(oldCreated)),
+      log: (JSON.parse(localStorage.getItem('mesh-obsolete-input-log') || '[]') as {name: string; created: string}[])
+        .filter(entry => entry.name === 'ack-old-draft' && entry.created === String(oldCreated)),
+    }), old.created);
+    assert.equal(obsolete.oldRecordPresent, false, 'the obsolete actor record is forgotten');
+    assert.equal(typeof obsolete.dirtyAtDeletion, 'boolean', 'the old actor deletion was observed');
+    assert.ok(obsolete.log.length <= 1, 'obsolete input metadata is never logged twice');
+    if (obsolete.dirtyAtDeletion) assert.equal(obsolete.log.length, 1,
+      'a draft still dirty at deletion is logged before it is forgotten');
     await page.evaluate(() => active.send('CURRENT-DRAFT'));
     assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);
@@ -406,6 +427,43 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     assert.equal(await page.evaluate(() => safeToReload()), false);
     assert.deepEqual(await page.evaluate(() => (window as typeof window & {__leaseControls: string[]}).__leaseControls), []);
     await page.context().close();
+  });
+
+  test('retained input resolution logs an obsolete draft once before deleting it', async () => {
+    await mesh.newShell('ack-obsolete-resolution');
+    const page = await mesh.openPage('ack-obsolete-resolution', VIEWPORT);
+    try {
+      await page.waitForFunction(() => active?.inputAck?.state === 'ready');
+      await page.evaluate(() => refresh());
+      await page.waitForFunction(() => listingObserved());
+      const result = await page.evaluate(() => {
+        const pane = active as InputPane & {conn: {name: string; created: number};
+          inputAcks: Map<string, unknown>; resolveRetainedInput(): void};
+        const staleCreated = '1';
+        const key = `${pane.conn.name}\0${staleCreated}`;
+        pane.inputAcks.set(key, {input: {pendingBytes: 0, retainedConnection: null, state: 'ready'},
+          lease: {dirty: true}});
+        const logKey = 'mesh-obsolete-input-log';
+        localStorage.removeItem(logKey);
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (name, value) {
+          if (name === logKey) throw new DOMException('storage unavailable', 'QuotaExceededError');
+          return setItem.call(this, name, value);
+        };
+        try { pane.resolveRetainedInput(); }
+        finally { Storage.prototype.setItem = setItem; }
+        const retainedWhenLogFails = pane.inputAcks.has(key);
+        pane.resolveRetainedInput();
+        pane.resolveRetainedInput();
+        return {staleCreated, retainedWhenLogFails, deletedAfterLog: !pane.inputAcks.has(key),
+          log: JSON.parse(localStorage.getItem(logKey) || '[]') as {name: string; created: string}[]};
+      });
+      assert.equal(result.retainedWhenLogFails, true);
+      assert.equal(result.deletedAfterLog, true);
+      assert.deepEqual(result.log.map(({name, created}) => ({name, created})),
+        [{name: 'ack-obsolete-resolution', created: result.staleCreated}],
+        'the obsolete input is logged exactly once');
+    } finally { await page.context().close(); }
   });
 
   for (const [phone, former] of [[false, false], [true, false], [false, true]]) test(`closed session's acknowledged draft record is forgotten by itself (${phone ? 'phone' : 'desktop'}${former ? ', record of a former actor' : ''})`, async () => {
