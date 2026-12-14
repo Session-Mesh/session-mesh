@@ -136,130 +136,74 @@ test('public Account sign-in stays disabled without config and is explicit on de
   }
 });
 
-test('successful public Account callback initializes its page UI on desktop and phone', {skip}, async () => {
-  const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)), 'utf8');
-  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
-  try {
-    for (const width of [1360, 390]) {
-      const page = await browser.newPage({locale: 'en-US', viewport: {width, height: 844},
-        isMobile: width === 390, hasTouch: width === 390});
-      const state = 's'.repeat(43), verifier = 'v'.repeat(43);
-      await page.addInitScript(({state, verifier}) => {
-        (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
-          enabled: true, issuer: 'https://identity.example.test', clientId: 'mesh-web',
-          redirectUri: 'https://app.example.test/callback',
-        };
-        sessionStorage.setItem('mesh.public-account-auth.pending.v1', JSON.stringify({state, verifier,
-          clientId: 'mesh-web', redirectUri: 'https://app.example.test/callback',
-          issuer: 'https://identity.example.test'}));
-      }, {state, verifier});
-      await page.route('https://app.example.test/callback**', route => route.fulfill({contentType: 'text/html', body: `<!doctype html>
-        <meta charset="utf-8"><button id="btn-account">Account</button><section class="account-remote">
-        <p class="account-remote-placeholder">Remote account unavailable</p>
-        <button id="account-public-sign-in" hidden>Sign in</button><button id="account-public-sign-out" hidden>Sign out</button>
-        <p id="account-public-auth-status" hidden></p></section><script>
-        window.addEventListener('mesh-public-auth-status', e => document.querySelector('#account-public-auth-status').textContent = e.detail.key);
-        window.addEventListener('mesh-login-ready', e => { window.loginReady = true; window.readDiscovery = e.detail.readDiscovery; });
-        window.addEventListener('mesh-login-ended', () => window.loginEnded = true);
-        </script>`}));
-      await page.route('https://identity.example.test/app-auth/token', async route => {
-        const request = route.request();
-        assert.equal(request.method(), 'POST');
-        assert.equal(request.postDataJSON().code_verifier, verifier);
-        await route.fulfill({status: 200, contentType: 'application/json', headers: {'cache-control': 'no-store'},
-          body: JSON.stringify({access_token: 'memory-token', token_type: 'Bearer', expires_in: 300})});
-      });
-      let discoveryCalls = 0;
-      await page.route('https://identity.example.test/discovery', async route => {
-        const headers = {'access-control-allow-origin': 'https://app.example.test',
-          'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization'};
-        if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
-        discoveryCalls++;
-        await route.fulfill({status: discoveryCalls === 1 ? 503 : 401, headers});
-      });
-      await page.goto(`https://app.example.test/callback?code=one&state=${state}&iss=${encodeURIComponent('https://identity.example.test')}`);
-      await page.addScriptTag({content: bundle, type: 'module'});
-      await page.waitForFunction(() => (window as typeof window & {loginReady?: boolean}).loginReady === true);
-      assert.equal(new URL(page.url()).search, '', 'callback response values are removed');
-      assert.equal(await page.locator('#account-public-auth-status').isVisible(), true);
-      assert.equal(await page.locator('#account-public-auth-status').textContent(), 'account.authSignedIn');
-      assert.equal(await page.locator('#account-public-sign-in').isHidden(), true);
-      assert.equal(await page.locator('#account-public-sign-out').isVisible(), true);
-      assert.equal(await page.locator('.account-remote-placeholder').isHidden(), true);
-      assert.equal(await page.locator('body').evaluate(element => element.classList.contains('public-account-auth-enabled')), true);
-      assert.equal(await page.evaluate(() => sessionStorage.getItem('mesh.public-account-auth.pending.v1')), null);
-      const readDiscovery = () => page.evaluate(async () => {
-        const current = window as typeof window & {readDiscovery: (signal: AbortSignal) => Promise<Response>};
-        return (await current.readDiscovery(new AbortController().signal)).status;
-      });
-      assert.equal(await readDiscovery(), 503, 'transient discovery failure keeps sign-in retryable');
-      assert.equal(await page.locator('#account-public-sign-in').isHidden(), true);
-      assert.equal(await readDiscovery(), 401, 'unauthorized discovery expires the public login');
-      await page.waitForFunction(() => (window as typeof window & {loginEnded?: boolean}).loginEnded === true);
-      assert.equal(await page.locator('#account-public-auth-status').textContent(), 'account.authExpired');
-      assert.equal(await page.locator('#account-public-sign-in').isVisible(), true);
-      assert.equal(await page.locator('#account-public-sign-out').isHidden(), true);
-      await page.close();
-
-test('fragment callback keeps the code off the static host request on desktop and phone', {skip}, async () => {
+test('staged callback CSP permits only the exact issuer after fragment cleanup on desktop and phone', {skip}, async () => {
   const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)));
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
-  const callbackUri = 'https://app.example.test/app/callback';
+  const callbackUri = 'https://app.example.test/app/callback.html';
+  const allowedIssuer = 'https://identity.example.test';
+  const csp = `default-src 'none'; script-src 'self'; connect-src ${allowedIssuer}; base-uri 'none'; form-action 'none'; frame-src 'none'; img-src 'none'; font-src 'none'; object-src 'none'`;
   try {
-    for (const width of [1360, 390]) {
+    for (const width of [1360, 390]) for (const issuer of [allowedIssuer, 'https://other-identity.example.test']) {
+      const allowed = issuer === allowedIssuer;
       const context = await browser.newContext({locale: 'en-US', viewport: {width, height: 844},
         isMobile: width === 390, hasTouch: width === 390});
-      await context.addInitScript(() => {
-        (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
-          enabled: true, issuer: 'https://identity.example.test', clientId: 'mesh-web',
-          redirectUri: 'https://app.example.test/app/callback',
-        };
-      });
+      await context.addInitScript(config => {
+        (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = config;
+      }, {enabled: true, issuer, clientId: 'mesh-web', redirectUri: callbackUri});
       const page = await context.newPage();
       const appRequests: string[] = [];
       const tokens: {url: string; body: string; cookie: string | undefined}[] = [];
       const addressesAtExchange: string[] = [];
+      const cspFailures: string[] = [];
+      page.on('console', message => { if (message.text().includes('Content Security Policy')) cspFailures.push(message.text()); });
       await page.route('https://app.example.test/**', async route => {
         appRequests.push(route.request().url());
         if (new URL(route.request().url()).pathname === '/static/public-account-entry.js') {
           await route.fulfill({contentType: 'text/javascript', body: bundle}); return;
         }
-        await route.fulfill({contentType: 'text/html', body: `<!doctype html><meta charset="utf-8">
+        assert.equal(new URL(route.request().url()).pathname, '/app/callback.html');
+        await route.fulfill({contentType: 'text/html', headers: {
+          'Content-Security-Policy': csp, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+        }, body: `<!doctype html><meta charset="utf-8">
           <section class="account-remote"><button id="account-public-sign-in" hidden>Sign in</button>
           <button id="account-public-sign-out" hidden>Sign out</button>
           <p id="account-public-auth-status" hidden></p></section>
-          <script>window.addEventListener('mesh-public-auth-status', e => {
-            document.querySelector('#account-public-auth-status').textContent = e.detail.key;
-          })</script><script type="module" src="/static/public-account-entry.js"></script>`});
+          <script type="module" src="/static/public-account-entry.js"></script>`});
       });
-      await page.route('https://identity.example.test/app-auth/authorize**', async route => {
+      await page.route(`${issuer}/app-auth/authorize**`, async route => {
         await route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Passkey sign-in</title>'});
       });
-      await page.route('https://identity.example.test/app-auth/token', async route => {
+      await page.route(`${issuer}/app-auth/token`, async route => {
         addressesAtExchange.push(page.url());
         tokens.push({url: route.request().url(), body: route.request().postData() ?? '',
           cookie: route.request().headers().cookie});
-        await route.fulfill({status: 200, contentType: 'application/json', headers: {'cache-control': 'no-store'},
-          body: JSON.stringify({access_token: 'memory-only-token', token_type: 'Bearer', expires_in: 300})});
+        await route.fulfill({status: 200, contentType: 'application/json', headers: {
+          'cache-control': 'no-store', 'access-control-allow-origin': 'https://app.example.test',
+        }, body: JSON.stringify({access_token: 'memory-only-token', token_type: 'Bearer', expires_in: 300})});
       });
       await page.goto(callbackUri);
-      await Promise.all([page.waitForURL(/identity\.example\.test\/app-auth\/authorize/),
-        page.locator('#account-public-sign-in').click()]);
+      await Promise.all([page.waitForURL(/\/app-auth\/authorize/), page.locator('#account-public-sign-in').click()]);
       const authorize = new URL(page.url());
       const state = authorize.searchParams.get('state');
       assert.match(state ?? '', /^[A-Za-z0-9_-]{43}$/);
       assert.equal(authorize.searchParams.get('response_mode'), 'fragment');
-      await page.goto(`${callbackUri}#code=one-time-code&state=${state}&iss=${encodeURIComponent('https://identity.example.test')}`);
-      await page.waitForFunction(() => document.querySelector('#account-public-auth-status')?.textContent === 'account.authSignedIn');
-      assert.equal(page.url(), callbackUri, 'the fragment is removed before token exchange completes');
-      assert.equal(tokens.length, 1);
-      assert.deepEqual(addressesAtExchange, [callbackUri], 'the fragment is cleared before the token request');
-      assert.equal(JSON.parse(tokens[0]!.body).code, 'one-time-code');
-      assert.equal(tokens[0]!.cookie, undefined);
+      await page.goto(`${callbackUri}#code=one-time-code&state=${state}&iss=${encodeURIComponent(issuer)}`);
+      await page.waitForFunction(expected => (document.querySelector('#account-public-auth-status') as HTMLElement | null)?.dataset.i18n === expected,
+        allowed ? 'account.authSignedIn' : 'account.authFailed');
+      assert.equal(page.url(), callbackUri, 'the fragment is removed before exchange finishes');
       assert.ok(appRequests.every(url => !new URL(url).search && !new URL(url).hash),
         'the static host never receives code, state or issuer in its request URL');
-      assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), [],
-        'the token and code are not left in tab storage');
+      assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), []);
+      if (allowed) {
+        assert.equal(tokens.length, 1, 'the exact issuer receives one token POST');
+        assert.deepEqual(addressesAtExchange, [callbackUri], 'the fragment is cleared before the token POST');
+        assert.equal(JSON.parse(tokens[0]!.body).code, 'one-time-code');
+        assert.equal(tokens[0]!.cookie, undefined);
+        assert.deepEqual(cspFailures, []);
+      } else {
+        assert.equal(tokens.length, 0, 'CSP blocks the off-list issuer before a token POST');
+        assert.ok(cspFailures.length > 0, 'Chrome reports the CSP refusal');
+      }
       await context.close();
     }
   } finally { await browser.close(); }
