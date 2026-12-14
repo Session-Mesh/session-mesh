@@ -38,6 +38,8 @@ import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {fakeAgentPrologue} from './helpers/fake-agent.ts';
 import {sleep} from './web-front-lib.ts';
 import {Side} from './web-front-sides-lib.ts';
+import {request, waitFor} from './ptyhost-wire-lib.ts';
+import {childClosed, withFixtureCleanup} from './helpers/fixture-cleanup.ts';
 
 const INSIDE = process.env.MESH_PUSH_WATCHER_NAMESPACE === '1';
 const NAME = 'the push notifier and HTTPS client deliver as recorded';
@@ -223,16 +225,23 @@ done
     MESH_MESH_HISTORY_CMD: process.env.MESH_MESH_HISTORY_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_history_main.exe')};
   const where = await scratchHome('push-watcher-', common);
   let server: ChildProcess | undefined;
+  let serverClosed: Promise<void> | undefined;
   let host: ChildProcess | undefined;
+  let hostClosed: Promise<void> | undefined;
+  let hostReady = false;
   let service: https.Server | undefined;
-  try {
+  const side = new Side('push-watcher', where);
+  await withFixtureCleanup(async () => {
     const started = await runServer(where);
     server = started.child;
+    serverClosed = started.result.listened ? childClosed(server) : Promise.resolve();
     assert.equal(started.result.listened, true, started.result.output);
     const argv = nativePtyhost();
     host = spawn(argv[0]!, argv.slice(1), {cwd: REPO, stdio: 'ignore',
       env: {PATH: pathEnv, HOME: where.home, XDG_RUNTIME_DIR: where.env.XDG_RUNTIME_DIR, LANG: 'C'}});
+    hostClosed = childClosed(host);
     await until('the PTY host', () => fs.existsSync(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock')));
+    hostReady = true;
     const token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();
     const generation = path.join(where.confDir, 'cookie-generation');
     if (!fs.existsSync(generation)) fs.writeFileSync(generation, '0\n', {mode: 0o600});
@@ -375,18 +384,28 @@ done
     const failures = Object.keys(recorded).filter(what => !isDeepStrictEqual(seen[what], recorded[what]))
       .map(what => `${what}:\n  recorded ${JSON.stringify(recorded[what])}\n  mesh-web ${JSON.stringify(seen[what])}`);
     assert.deepEqual(failures, [], `${failures.join('\n')}\nserver:\n${started.output().slice(-3000)}`);
-  } finally {
-    service?.close();
-    if (server) await stopServer(server);
-    if (host && host.exitCode === null && host.signalCode === null) {
-      // the host writes under the home until it is gone
-      const gone = new Promise(resolve => host!.once('close', resolve));
-      host.kill('SIGKILL');
-      await gone;
-    }
-    await new Side('push watcher', where).endSessions();
-    removeScratch(where.scratch);
-    fs.rmSync(certs, {recursive: true, force: true});
-    fs.rmSync(fakes, {recursive: true, force: true});
-  }
+  }, () => [
+    () => { service?.close(); },
+    async () => { if (server) await stopServer(server); },
+    async () => { await serverClosed; },
+    async () => {
+      if (!hostReady) return;
+      const sessions = await request(side.socket, {op: 'list'}) as {name: string}[];
+      await withFixtureCleanup(async () => {}, () => [
+        ...sessions.map(session => async () => {
+          assert.deepEqual(await request(side.socket, {op: 'kill', name: session.name}), {ok: true});
+        }),
+        async () => { await waitFor('the push fixture sessions are reaped', 20_000,
+          async () => (await request(side.socket, {op: 'list'}) as unknown[]).length === 0); },
+      ]);
+    },
+    async () => {
+      if (host && host.exitCode === null && host.signalCode === null) host.kill('SIGKILL');
+      await hostClosed;
+    },
+    async () => { await side.endSessions(); },
+    () => { removeScratch(where.scratch); },
+    () => { fs.rmSync(certs, {recursive: true, force: true}); },
+    () => { fs.rmSync(fakes, {recursive: true, force: true}); },
+  ]);
 }

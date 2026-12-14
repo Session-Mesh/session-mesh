@@ -45,6 +45,7 @@ for (const [locale, label] of [['en-US', 'Default account'], ['fr-FR', 'Compte p
       await page.goto(`${mesh.base}/`);
       page.on('dialog', dialog => dialog.dismiss());
       const open = async () => {
+        await page.locator('#panes .pane').first().waitFor();
         await page.locator('#tab-hist').click();
         await page.locator('#hlist .hitem').first().click();
       };

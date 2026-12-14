@@ -84,6 +84,7 @@ describe('fenced native switch with desktop and phone', {skip}, () => {
     let phone: Page | undefined;
     let decision: Promise<Response> | undefined;
     let decisionSettled: Promise<unknown> | undefined;
+    const decisionObserved: {status?: number; body?: string; error?: string} = {};
     try {
       await openPrimary(desktop, false);
       phone = await mesh.signIn({width: 390, height: 780}, () => {
@@ -114,8 +115,29 @@ describe('fenced native switch with desktop and phone', {skip}, () => {
       const {claim_nonce} = await claim.json() as {claim_nonce: string};
       decision = fetch(`${mesh.base}/api/session-actions/${item.id}/decision`, {method: 'POST', headers: owner,
         body: JSON.stringify({approve: true, claim_nonce}), signal: AbortSignal.timeout(25_000)});
-      decisionSettled = decision.then(() => undefined, () => undefined);
-      await waitFor('carry helper entered', 7000, () => fs.existsSync(marker));
+      decisionSettled = decision.then(response => {
+        decisionObserved.status = response.status;
+        return response.clone().text().then(body => { decisionObserved.body = body; },
+          error => { decisionObserved.error = String(error); });
+      }, error => { decisionObserved.error = String(error); });
+      try {
+        await waitFor('carry helper entered', 7000, () => fs.existsSync(marker));
+      } catch (error) {
+        const observations = await Promise.allSettled([
+          request(mesh.socketPath, {op: 'list_bound'}),
+          Promise.resolve().then(() => ({launches: launchesIn(fake.log),
+            profile: JSON.parse(fs.readFileSync(path.join(conf, 'backend-profiles.json'), 'utf8')),
+            targetIdentity: {dev: fs.statSync(target).dev, ino: fs.statSync(target).ino},
+            marker: fs.existsSync(marker), release: fs.existsSync(release),
+            helpers: [path.join(bin, 'platform-wrapper'),
+              process.env.MESH_MESH_PLATFORM_CMD || path.join(REPO, 'ocaml/_build/default/platform/cli/mesh_platform_main.exe'),
+              process.env.MESH_PROFILE_CMD || path.join(REPO, 'ocaml/_build/default/bin/mesh_profile_main.exe')]
+              .map(file => ({file, exists: fs.existsSync(file)}))})),
+        ]);
+        console.error('carry deadline diagnostics:', JSON.stringify({decision: decisionObserved, boundBefore: bound,
+          observations, server: mesh.output}));
+        throw error;
+      }
       assert.equal(await phone.evaluate(() => active.inputAck?.state), 'ready');
       // The pane may move to the new incarnation (created advances while the carry is held)
       // just before or just after this write, and then drops the copy of the incarnation that is

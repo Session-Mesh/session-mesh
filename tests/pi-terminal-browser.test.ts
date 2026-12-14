@@ -22,6 +22,7 @@ declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any, data: any;
 declare function find(id: string): any;
 declare function menuEntries(id: string): any[];
+declare function rowAuthoritative(session: any): boolean;
 declare function restorePiFullscreenScroll(id: string, created: number): void;
 
 let browser: Browser;
@@ -149,6 +150,11 @@ while kill -0 "$reader" 2>/dev/null; do wait "$reader"; done
       // A returning browser gets the replay window, which no longer holds the startup bytes.
       await tab.reload();
       await tab.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 10000});
+      // The socket can replay before the listing confirms the cached Pi row and its actions.
+      await tab.waitForFunction(() => {
+        const session = find(active.id);
+        return rowAuthoritative(session) && session?.agent?.type === 'pi' && session.agent.foreground === true;
+      }, undefined, {timeout: 10000});
       // The host starts a cut replay with the modes the output had set (alternate screen, mouse);
       // FLOOD-END is the last line of the replay.
       await tab.waitForFunction(() => {

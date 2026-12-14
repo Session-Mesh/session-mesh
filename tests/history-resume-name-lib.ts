@@ -14,7 +14,7 @@ import {isBindCollision} from './helpers/bind-retry.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {REPO, freePort, removeScratch, runServer, type Scratch, scratchHome, stopServer} from './mesh-server-lib.ts';
 import {type Intercept, type Proxy, startProxy} from './ptyhost-proxy-lib.ts';
-import {waitFor} from './ptyhost-wire-lib.ts';
+import {request, waitFor} from './ptyhost-wire-lib.ts';
 
 export type Kind = 'claude' | 'codex' | 'pi';
 export const KINDS: Kind[] = ['claude', 'codex', 'pi'];
@@ -237,10 +237,53 @@ export class HistoryLab {
     const made = await this.call('POST', '/api/new', {preset: kind, cwd: this.workDir(kind)});
     assert.equal(made.status, 200, made.text);
     let found: Mesh | undefined;
-    await waitFor(`${kind} identified as ${SIDS[kind]}`, 15000, async () => {
-      found = (await this.sessions()).find(s => s.name === made.json.id && s.agent?.session_id === SIDS[kind]);
-      return found !== undefined;
-    });
+    let rows: Mesh[] = [];
+    try {
+      await waitFor(`${kind} identified as ${SIDS[kind]}`, 15000, async () => {
+        rows = await this.sessions();
+        found = rows.find(s => s.name === made.json.id && s.agent?.session_id === SIDS[kind]);
+        return found !== undefined;
+      });
+    } catch (error) {
+      if (kind === 'codex') {
+        // Preserve the failing state before cleanup; the host's agent hint alone does not prove discovery.
+        try {
+          const processes = fs.existsSync('/proc/self/environ') ? fs.readdirSync('/proc')
+            .filter(pid => /^\d+$/.test(pid)).flatMap(pid => {
+              try {
+                if (!fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`HOME=${this.where.home}`)) return [];
+                const rollouts = fs.readdirSync(`/proc/${pid}/fd`).flatMap(fd => {
+                  try {
+                    const target = fs.readlinkSync(`/proc/${pid}/fd/${fd}`);
+                    return target.includes('/.codex/sessions/') && target.includes('rollout-') ? [{fd, target}] : [];
+                  } catch { return []; }
+                });
+                return [{pid, argv: fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'),
+                  cwd: fs.readlinkSync(`/proc/${pid}/cwd`), rollouts}];
+              } catch { return []; }
+            }) : [];
+          const folder = path.join(this.where.home, '.codex', 'sessions', '2026', '10', '01');
+          const historyFiles = (fs.existsSync(folder) ? fs.readdirSync(folder) : []).map(name => {
+            const file = path.join(folder, name);
+            try { return {file, header: fs.readFileSync(file, 'utf8').split('\n')[0]}; }
+            catch (readError) { return {file, error: String(readError)}; }
+          });
+          const socket = path.join(this.where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
+          const token = fs.readFileSync(path.join(this.where.confDir, 'token'), 'utf8').trim();
+          const [host, history] = await Promise.allSettled([
+            request(socket, {op: 'list'}),
+            fetch(`http://127.0.0.1:${this.where.port}/api/history`, {
+              headers: {Authorization: `Bearer ${token}`}, signal: AbortSignal.timeout(1000),
+            }).then(response => response.json()),
+          ]);
+          const result = (value: PromiseSettledResult<unknown>): unknown => value.status === 'fulfilled'
+            ? value : {status: value.status, reason: String(value.reason)};
+          console.error('Codex fixture discovery failure', JSON.stringify({expected: SIDS.codex, name: made.json.id,
+            rows, processes, historyFolder: folder, historyFiles, host: result(host), history: result(history)}));
+        } catch (diagnosticError) { console.error('Codex fixture diagnostics failed', String(diagnosticError)); }
+      }
+      throw error;
+    }
     return found!;
   }
 
