@@ -129,7 +129,7 @@ test('forge watch requests of listed sessions are asked in a dialog and decided'
       await show([]);
       await page.waitForFunction(() => !(document.querySelector('#dlg-forge-watch-request') as HTMLDialogElement).open);
       await page.waitForFunction(() => document.querySelector('#flash')?.textContent
-        === 'Forge watch request decided elsewhere; the prompt was closed.');
+        === 'This forge watch request is no longer pending; the prompt was closed.');
       assert.equal(decisions.length, 3);
 
       // Auto-approve: the Mailbox panel says so.
