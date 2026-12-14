@@ -75,6 +75,336 @@ test('same-runner old connection failure preserves replacement and replacement f
   } finally { await browser.close(); }
 });
 
+test('stale same-runner follow events cannot clear a newer in-flight selection', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="host"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async () => {
+        const api = (window as typeof window & {RemoteRunnerTest: {mountRemoteRunnerDiscovery: Function}}).RemoteRunnerTest;
+        const host = document.querySelector<HTMLElement>('#host')!;
+        const runner = {registrationId: 'reg-1', runnerId: 'runner-1'};
+        let release!: () => void;
+        const barrier = new Promise<void>(resolve => { release = resolve; });
+        let calls = 0;
+        const attempts: AbortSignal[] = [];
+        const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key,
+          async () => Response.json([{registration_id: runner.registrationId, runner_id: runner.runnerId}]), 100);
+        panel.signedIn(async (_runner: unknown, signal: AbortSignal) => {
+          attempts.push(signal); calls++; if (calls === 1) return 'accepted';
+          await barrier; return 'accepted'; });
+        const select = async () => {
+          for (let i = 0; i < 50; i++) {
+            const button = host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+            if (button) return button;
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          throw new Error('registration button did not load');
+        };
+        const button = await select(); button.click();
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerRequestSent'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        panel.followState(runner, 'connected', attempts[0]);
+        button.click();
+        for (let i = 0; i < 50 && calls !== 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        panel.followState(runner, 'failed', attempts[0]);
+        panel.followState(runner, 'connected', attempts[0]);
+        const during = {status: host.querySelector('[role="status"]')?.textContent, disabled: button.disabled};
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerSelectionUncertain'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        button.click(); release();
+        await new Promise(resolve => setTimeout(resolve, 10));
+        const after = {status: host.querySelector('[role="status"]')?.textContent,
+          disabled: button.disabled, calls};
+        panel.signedOut();
+        return {during, after};
+      });
+      assert.deepEqual(result, {during: {status: 'account.runnerSelecting', disabled: true},
+        after: {status: 'account.runnerSelectionUncertain', disabled: true, calls: 2}});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('stale old-connection events cannot settle an accepted replacement follow', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="host"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async () => {
+        const api = (window as typeof window & {RemoteRunnerTest: {mountRemoteRunnerDiscovery: Function}}).RemoteRunnerTest;
+        const host = document.querySelector<HTMLElement>('#host')!;
+        const runner = {registrationId: 'reg-1', runnerId: 'runner-1'};
+        const attempts: AbortSignal[] = [];
+        const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key,
+          async () => Response.json([{registration_id: runner.registrationId, runner_id: runner.runnerId}]));
+        panel.signedIn(async (_runner: unknown, signal: AbortSignal) => {
+          attempts.push(signal); return 'accepted';
+        });
+        let button: HTMLButtonElement | null = null;
+        for (let i = 0; i < 50; i++) {
+          button = host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+          if (button) break;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        if (!button) throw new Error('registration button did not load');
+        button.click();
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerRequestSent'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        panel.followState(runner, 'connected', attempts[0]);
+        button.click();
+        for (let i = 0; i < 50 && attempts.length !== 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerRequestSent'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        panel.followState(runner, 'failed', attempts[0]);
+        panel.followState(runner, 'connected', attempts[0]);
+        const stale = {status: host.querySelector('[role="status"]')?.textContent,
+          disabled: button.disabled};
+        panel.followState(runner, 'failed', attempts[1]);
+        const current = {status: host.querySelector('[role="status"]')?.textContent,
+          disabled: button.disabled};
+        panel.signedOut();
+        return {stale, current};
+      });
+      assert.deepEqual(result, {stale: {status: 'account.runnerRequestSent', disabled: true},
+        current: {status: 'account.runnerFollowFailed', disabled: false}});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('pairing-v1 pending selection can be cancelled without claiming a connection on desktop and phone', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="host"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async () => {
+        const api = (window as typeof window & {RemoteRunnerTest: {mountRemoteRunnerDiscovery: Function}}).RemoteRunnerTest;
+        const host = document.querySelector<HTMLElement>('#host')!;
+        const runner = {registrationId: 'reg-1', runnerId: 'runner-1'};
+        const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key,
+          async () => Response.json([{registration_id: runner.registrationId, runner_id: runner.runnerId}]));
+        let attempt: AbortSignal | undefined;
+        panel.signedIn(async (_runner: unknown, signal: AbortSignal) => { attempt = signal; return 'pending'; });
+        let button: HTMLButtonElement | null = null;
+        for (let i = 0; i < 50; i++) {
+          button = host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+          if (button) break;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        if (!button) throw new Error('registration button did not load');
+        button.click();
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerSelectionPending'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        const state = {status: host.querySelector('[role="status"]')?.textContent,
+          cancelHidden: host.querySelector<HTMLButtonElement>('[data-runner-cancel-follow]')!.hidden,
+          retryable: !button.disabled};
+        host.querySelector<HTMLButtonElement>('[data-runner-cancel-follow]')!.click();
+        panel.followState(runner, 'connected', attempt);
+        const afterCancel = {aborted: attempt?.aborted,
+          status: host.querySelector('[role="status"]')?.textContent,
+          retryable: !button.disabled};
+        host.querySelector<HTMLButtonElement>('button[data-i18n="account.runnerRefresh"]')!.click();
+        for (let i = 0; i < 50 && !host.querySelector<HTMLButtonElement>('button[data-runner-select]'); i++)
+          await new Promise(resolve => setTimeout(resolve, 10));
+        const afterRefresh = host.querySelector<HTMLButtonElement>('button[data-runner-select]')!;
+        const refreshRetryable = !afterRefresh.disabled;
+        panel.signedOut();
+        return {...state, refreshRetryable, afterCancel};
+      });
+      assert.deepEqual(result, {status: 'account.runnerSelectionPending', cancelHidden: false,
+        retryable: false, refreshRetryable: true,
+        afterCancel: {aborted: true, status: 'account.runnerFollowCancelled', retryable: true}});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('pairing-v1 pending selection settles only after adapter follow state on desktop and phone', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) for (const outcome of ['connected', 'failed'] as const) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="host"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async outcome => {
+        const api = (window as typeof window & {RemoteRunnerTest: {mountRemoteRunnerDiscovery: Function}}).RemoteRunnerTest;
+        const host = document.querySelector<HTMLElement>('#host')!;
+        const runner = {registrationId: 'reg-1', runnerId: 'runner-1'};
+        let attempt: AbortSignal | undefined;
+        const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key,
+          async () => Response.json([{registration_id: runner.registrationId, runner_id: runner.runnerId}]));
+        panel.signedIn(async (_runner: unknown, signal: AbortSignal) => { attempt = signal; return 'pending'; });
+        let button: HTMLButtonElement | null = null;
+        for (let i = 0; i < 50; i++) {
+          button = host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+          if (button) break;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        if (!button) throw new Error('registration button did not load');
+        button.click();
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerSelectionPending'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        const before = {status: host.querySelector('[role="status"]')?.textContent,
+          disabled: button.disabled};
+        host.querySelector<HTMLButtonElement>('button[data-i18n="account.runnerRefresh"]')!.click();
+        for (let i = 0; i < 50 && !host.querySelector<HTMLButtonElement>('button[data-runner-select]'); i++)
+          await new Promise(resolve => setTimeout(resolve, 10));
+        const refreshedButton = host.querySelector<HTMLButtonElement>('button[data-runner-select]')!;
+        const afterRefresh = {status: host.querySelector('[role="status"]')?.textContent,
+          disabled: refreshedButton.disabled,
+          attemptAborted: attempt?.aborted};
+        panel.followState(runner, outcome, attempt);
+        const after = {status: host.querySelector('[role="status"]')?.textContent,
+          disabled: refreshedButton.disabled,
+          cancelHidden: host.querySelector<HTMLButtonElement>('[data-runner-cancel-follow]')!.hidden};
+        panel.signedOut();
+        return {before, afterRefresh, after};
+      }, outcome);
+      assert.deepEqual(result, {before: {status: 'account.runnerSelectionPending', disabled: true},
+        afterRefresh: {status: 'account.runnerSelectionPending', disabled: true, attemptAborted: false},
+        after: {status: outcome === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed',
+          disabled: false, cancelHidden: true}});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('a synchronous local adapter failure settles the selected attempt on desktop and phone', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+    export {createPublicAccountSelection} from './static/public-account-selection.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="host"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async () => {
+        const api = (window as typeof window & {RemoteRunnerTest: {
+          mountRemoteRunnerDiscovery: Function; createPublicAccountSelection: Function}}).RemoteRunnerTest;
+        const host = document.querySelector<HTMLElement>('#host')!;
+        const runner = {registrationId: 'reg-1', runnerId: 'runner-1'};
+        const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key,
+          async () => Response.json([{registration_id: runner.registrationId, runner_id: runner.runnerId}]));
+        let linked: AbortSignal | undefined;
+        let original: AbortSignal | undefined;
+        let calls = 0;
+        panel.signedIn(api.createPublicAccountSelection(async () => {
+          calls++;
+          return Response.json({id: 'a'.repeat(43)}, {status: 201});
+        }, async () => ({runner, state: 'local_record_ready',
+          onPending: (_id: string, linkedSignal: AbortSignal, attemptSignal: AbortSignal) => {
+            linked = linkedSignal;
+            original = attemptSignal;
+            panel.followState(runner, 'failed', attemptSignal);
+          }})));
+        let button: HTMLButtonElement | null = null;
+        for (let i = 0; i < 50; i++) {
+          button = host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+          if (button) break;
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        if (!button) throw new Error('registration button did not load');
+        button.click();
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerFollowFailed'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        const state = {status: host.querySelector('[role="status"]')?.textContent,
+          retryable: !button.disabled, distinctSignals: linked !== original, calls};
+        panel.signedOut();
+        return state;
+      });
+      assert.deepEqual(result, {status: 'account.runnerFollowFailed', retryable: true,
+        distinctSignals: true, calls: 1});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('refresh and timeout preserve an in-flight selection reservation on desktop and phone', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {mountRemoteRunnerDiscovery} from './static/remote-runner-discovery.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'remote-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'RemoteRunnerTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) for (const interruption of ['refresh', 'timeout'] as const) {
+      const page = await browser.newPage({viewport: {width, height: 844},
+        isMobile: width === 390, hasTouch: width === 390});
+      await page.goto('data:text/html,<meta charset="utf-8"><div id="host"></div>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const result = await page.evaluate(async interruption => {
+        const api = (window as typeof window & {RemoteRunnerTest: {mountRemoteRunnerDiscovery: Function}}).RemoteRunnerTest;
+        const host = document.querySelector<HTMLElement>('#host')!;
+        const runner = {registrationId: 'reg-1', runnerId: 'runner-1'};
+        let release!: () => void;
+        const barrier = new Promise<void>(resolve => { release = resolve; });
+        let calls = 0;
+        const panel = api.mountRemoteRunnerDiscovery(host, (key: string) => key,
+          async () => Response.json([{registration_id: runner.registrationId, runner_id: runner.runnerId}]), 30);
+        panel.signedIn(async () => { calls++; await barrier; return 'pending'; });
+        const select = async () => {
+          for (let i = 0; i < 50; i++) {
+            const button = host.querySelector<HTMLButtonElement>('button[data-runner-select]');
+            if (button) return button;
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+          throw new Error('registration button did not load');
+        };
+        (await select()).click();
+        for (let i = 0; i < 50 && calls !== 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        if (interruption === 'refresh')
+          host.querySelector<HTMLButtonElement>('button[data-i18n="account.runnerRefresh"]')!.click();
+        for (let i = 0; i < 50 && host.querySelector('[role="status"]')?.textContent !==
+          'account.runnerSelectionUncertain'; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        const button = await select();
+        button.click(); release();
+        await new Promise(resolve => setTimeout(resolve, 30));
+        const state = {calls, disabled: button.disabled,
+          status: host.querySelector('[role="status"]')?.textContent};
+        panel.signedOut();
+        panel.signedIn(async () => { calls++; return 'pending'; });
+        (await select()).click();
+        for (let i = 0; i < 50 && calls !== 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+        panel.signedOut();
+        return {...state, afterSignInCalls: calls};
+      }, interruption);
+      assert.deepEqual(result, {calls: 1, disabled: true, status: 'account.runnerSelectionUncertain',
+        afterSignInCalls: 2});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 declare const MeshI18n: {loaded: boolean};
 declare const meshTransportOpen: boolean;
 declare const MeshUI: {selectRunnerSession: (runner: {registrationId: string; runnerId: string},
@@ -118,6 +448,7 @@ test('remote registration discovery keeps honest states on desktop and phone', {
           credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {'X-ID-CSRF': 'test-csrf'}, signal}),
         selectRegistration: async (runner: {registrationId: string; runnerId: string}, signal: AbortSignal) => {
           Reflect.set(window, '__selectedRunner', runner);
+          Reflect.set(window, '__selectionSignal', signal);
           const chosen = await MeshUI.selectRunnerSession(runner,
             [{name: 'alpha-session', created: 101}, {name: 'beta-session', created: 202},
               {name: 'duplicate-session', created: 303}, {name: 'duplicate-session', created: 404},
@@ -159,14 +490,16 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), false,
         'failed or cancelled follow offers a retry');
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
-        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'failed'}})));
+        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'failed',
+          attemptSignal: Reflect.get(window, '__selectionSignal')}})));
       assert.match(await card.innerText(), /Browser follow stopped/,
         'a cancelled attempt cannot replace the panel with a late failure');
       await card.getByRole('button', {name: 'Connect runner runner-alpha'}).click();
       await sessionDialog.getByRole('button', {name: /Select session beta-session, created .* on runner runner-alpha, registration registration-1/}).click();
       await card.getByText('Connection requested. Waiting for the runner.').waitFor();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
-        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'failed'}})));
+        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'failed',
+          attemptSignal: Reflect.get(window, '__selectionSignal')}})));
       await card.getByText('The connection could not be completed. You can try again.').waitFor();
       assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), false);
       assert.equal(await cancelFollow.isHidden(), true);
@@ -174,7 +507,8 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       await sessionDialog.getByRole('button', {name: /Select session beta-session, created .* on runner runner-alpha, registration registration-1/}).click();
       await card.getByText('Connection requested. Waiting for the runner.').waitFor();
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
-        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'connected'}})));
+        {detail: {runner: {registrationId: 'registration-1', runnerId: 'runner-alpha'}, state: 'connected',
+          attemptSignal: Reflect.get(window, '__selectionSignal')}})));
       await card.getByText('Connected to this runner. Choose another runner to switch.').waitFor();
       assert.equal(await card.getByRole('button', {name: 'Connect runner runner-alpha'}).isDisabled(), false);
       assert.equal(await cancelFollow.isHidden(), true);
@@ -293,22 +627,23 @@ test('remote registration discovery keeps honest states on desktop and phone', {
           for (let attempt = 0; attempt < 20 && !host.textContent?.includes('account.runnerSelectionRefused'); attempt++)
             await new Promise(resolve => setTimeout(resolve, 10));
           const refused = {text: host.textContent, retryable: !refusedButton.disabled};
-          panel.signedIn(async () => 'accepted');
+          const attempts: AbortSignal[] = [];
+          panel.signedIn(async (_runner, signal) => { attempts.push(signal); return 'accepted'; });
           const connectedButton = await waitForButton();
           connectedButton.click();
           for (let attempt = 0; attempt < 20 && !host.textContent?.includes('account.runnerRequestSent'); attempt++)
             await new Promise(resolve => setTimeout(resolve, 10));
           const runner = {registrationId: 'registration-1', runnerId: 'runner-alpha'};
-          panel.followState(runner, 'connected');
+          panel.followState(runner, 'connected', attempts[0]);
           const connected = host.querySelector('[role="status"]')?.textContent;
           const cancelFollow = host.querySelector<HTMLButtonElement>('button[data-runner-cancel-follow]')!;
           connectedButton.click();
           for (let attempt = 0; attempt < 20 && !host.textContent?.includes('account.runnerRequestSent'); attempt++)
             await new Promise(resolve => setTimeout(resolve, 10));
-          panel.followState(runner, 'failed');
+          panel.followState(runner, 'failed', attempts[1]);
           const replacementFailed = {status: host.querySelector('[role="status"]')?.textContent,
             cancelHidden: cancelFollow.hidden, retryable: !connectedButton.disabled};
-          panel.followState(runner, 'failed');
+          panel.followState(runner, 'failed', attempts[0]);
           const disconnected = host.querySelector('[role="status"]')?.textContent;
           let complete!: (result: 'accepted') => void;
           let signal!: AbortSignal;

@@ -52,10 +52,14 @@ install.
   The published callback page must explicitly allow the configured issuer origin in its CSP
   `connect-src` before this integration is enabled; the same-origin preview policy blocks that
   token exchange. A staged-page browser test and the issuer's CORS checks are activation gates.
-  The current Account integration reads registered runners only; it does not offer a terminal
-  connection. The issuer and coordinator remain trusted to authenticate the account, scope its
-  bearer, enforce single-use codes and PKCE, and apply their CORS policy. This is separate from the
-  local Mesh login and does not forward the local Mesh token or cookie.
+  The current Account integration reads registered runners and exposes a fail-closed selection
+  entry. A trusted local pairing adapter must validate pairing v1 for the exact registration
+  before a pending selection can be sent. No such adapter is wired into the public page yet, so
+  it sends no selection request. This path does not start signaling, a terminal connection or
+  session access. The issuer and coordinator remain trusted to
+  authenticate the account, scope its bearer, enforce single-use codes and PKCE, and apply their
+  CORS policy. This is separate from the local Mesh login and does not forward the local Mesh token
+  or cookie.
 - **GitHub and everyone who can push to the repository**, for a release install. A release is
   built and published by the repository's release workflow when a `v*` tag is pushed. The build
   attestation that the installer checks (with `gh` logged in) proves that a file was built by that

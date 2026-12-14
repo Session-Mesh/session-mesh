@@ -15,13 +15,9 @@ test('bearer transport scopes requests to fixed account routes without cookies',
     return Response.json({ok: true});
   }, () => 10_000);
   await request('/discovery', {method: 'POST', body: null});
-  await request('/coordination/v1/runner-pin', {method: 'POST', body: JSON.stringify({runner_id: 'r', registration_id: 'g'})});
-  await request('/coordination/v1/select', {method: 'POST', body: JSON.stringify({registration_id: 'g', runner_id: 'r', browser_sha256: 'AA'})});
-  await request('/coordination/v1/receive', {method: 'POST', body: JSON.stringify({id: 's', after: -1})});
-  await request('/coordination/v1/submit', {method: 'POST', body: JSON.stringify({id: 's', sequence: 0, message: {}})});
+  await request('/coordination/v1/select', {method: 'POST', body: JSON.stringify({registration_id: 'g', runner_id: 'r'})});
   assert.deepEqual(calls.map(call => new URL(call.url).pathname), [
-    '/discovery', '/coordination/v1/runner-pin', '/coordination/v1/select',
-    '/coordination/v1/receive', '/coordination/v1/submit',
+    '/discovery', '/coordination/v1/select',
   ]);
   for (const actual of calls) {
     assert.equal(actual.method, 'POST');
@@ -59,6 +55,9 @@ test('unknown paths, foreign origins, queries and non-POST requests are refused'
   }, () => 10_000);
   for (const [input, init] of [
     ['/session/context', {method: 'POST'}],
+    ['/coordination/v1/runner-pin', {method: 'POST'}],
+    ['/coordination/v1/submit', {method: 'POST'}],
+    ['/coordination/v1/receive', {method: 'POST'}],
     ['https://other.example.test/discovery', {method: 'POST'}],
     ['/discovery?next=/coordination/v1/select', {method: 'POST'}],
     ['/discovery', {method: 'GET'}],

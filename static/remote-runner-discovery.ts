@@ -54,7 +54,7 @@ export async function discoverRemoteRegistrations(
 
 export type RemoteDiscoveryTranslate = (key: string, params?: Record<string, unknown>) => string;
 export type RemoteRunnerSelection = (runner: RemoteRegistration, signal: AbortSignal) =>
-  Promise<'accepted' | 'refused' | 'unavailable' | 'unpaired'>;
+  Promise<'accepted' | 'pending' | 'refused' | 'unavailable' | 'unpaired'>;
 
 /** A deliberately modest view: registration does not imply a live or paired runner. */
 export function mountRemoteRunnerDiscovery(
@@ -87,23 +87,35 @@ export function mountRemoteRunnerDiscovery(
   let signedIn = false;
   let selection: RemoteRunnerSelection | null = null;
   let selectionAbort: AbortController | null = null;
+  let selectionResolved = false;
+  let earlyFollowState: 'connected' | 'failed' | null = null;
   let pendingRunner: RemoteRegistration | null = null;
   let connectedRunner: RemoteRegistration | null = null;
-  let connectedAttempt: AbortSignal | null = null;
+  let connectedSignal: AbortSignal | null = null;
+  const pendingSelections = new Map<string, 'pending' | 'uncertain'>();
   let active: AbortController | null = null;
   let generation = 0;
   let statusKey = '';
   let cancelSessionChoice: (() => void) | null = null;
+  const syncSelectionButtons = () => {
+    list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => {
+      button.disabled = pendingSelections.has(runnerRegistrationKey({registrationId: button.dataset.runnerSelect!,
+        runnerId: button.dataset.runnerId!}));
+    });
+  };
   cancelFollow.textContent = t('account.runnerCancelFollow');
   cancelFollow.addEventListener('click', () => {
     const pending = selectionAbort;
     if (!pending) return;
+    if (pendingRunner) pendingSelections.delete(runnerRegistrationKey(pendingRunner));
     selectionAbort = null;
+    selectionResolved = false;
+    earlyFollowState = null;
     pendingRunner = null;
     pending.abort();
     cancelFollow.hidden = true;
     show('account.runnerFollowCancelled');
-    list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => { button.disabled = false; });
+    syncSelectionButtons();
   });
   const show = (key: string) => { statusKey = key; status.textContent = t(key); };
   const filterRows = () => {
@@ -112,8 +124,14 @@ export function mountRemoteRunnerDiscovery(
   };
   filter.addEventListener('change', filterRows);
   async function choose(runner: RemoteRegistration) {
-    if (!signedIn || !selection || selectionAbort) return;
+    const runnerKey = runnerRegistrationKey(runner);
+    if (!signedIn || !selection || selectionAbort || pendingSelections.has(runnerKey)) return;
+    // Reserve before the connector can issue a one-shot POST. An abort or lost
+    // response cannot prove that the coordinator did not accept the request.
+    pendingSelections.set(runnerKey, 'uncertain');
     const controller = new AbortController(); selectionAbort = controller;
+    selectionResolved = false;
+    earlyFollowState = null;
     pendingRunner = runner;
     const current = generation;
     const buttons = [...list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]')];
@@ -128,29 +146,53 @@ export function mountRemoteRunnerDiscovery(
         controller.signal.addEventListener('abort', onAbort, {once: true});
       });
       const result = await Promise.race([selection(runner, controller.signal), aborted]);
-      if (current === generation && signedIn && !controller.signal.aborted && selectionAbort === controller)
+      if (current === generation && signedIn && !controller.signal.aborted && selectionAbort === controller) {
+        if (result === 'pending' || result === 'accepted') pendingSelections.set(runnerKey, 'pending');
+        else if (result === 'refused' || result === 'unpaired') pendingSelections.delete(runnerKey);
         show(result === 'accepted' ? 'account.runnerRequestSent' :
+          result === 'pending' ? 'account.runnerSelectionPending' :
           result === 'refused' ? 'account.runnerSelectionRefused' :
-          result === 'unpaired' ? 'account.runnerFollowUnavailable' : 'account.runnerSelectionUnavailable');
-      accepted = result === 'accepted';
-      if (accepted && selectionAbort === controller) cancelFollow.hidden = false;
+          result === 'unpaired' ? 'account.runnerFollowUnavailable' : 'account.runnerSelectionUncertain');
+      }
+      // Both results handed a live attempt to the adapter. `pending` grants no
+      // session access; only a later verified followState may report connection.
+      accepted = result === 'accepted' || result === 'pending';
+      if (accepted && selectionAbort === controller && !controller.signal.aborted) {
+        selectionResolved = true;
+        cancelFollow.hidden = false;
+        if (earlyFollowState) {
+          const state = earlyFollowState;
+          earlyFollowState = null;
+          reportFollowState(runner, state, controller.signal);
+        }
+      }
     } catch {
       if (current === generation && signedIn && !controller.signal.aborted)
-        show('account.runnerSelectionUnavailable');
+        show('account.runnerSelectionUncertain');
     } finally {
       clearTimeout(timeout);
       if (onAbort) controller.signal.removeEventListener('abort', onAbort);
-      if (selectionAbort === controller && !accepted) { selectionAbort = null; pendingRunner = null; }
+      if (selectionAbort === controller && !accepted) {
+        selectionAbort = null; selectionResolved = false; pendingRunner = null;
+        earlyFollowState = null;
+      }
       if (current === generation && signedIn) {
-        if (controller.signal.aborted && statusKey !== 'account.runnerFollowCancelled') show('account.runnerSelectionUnavailable');
-        if (!accepted || controller.signal.aborted) buttons.forEach(button => { button.disabled = false; });
+        if (controller.signal.aborted && statusKey !== 'account.runnerFollowCancelled')
+          show('account.runnerSelectionUncertain');
+        if (!accepted || controller.signal.aborted) syncSelectionButtons();
       }
     }
   }
   async function load() {
     if (!signedIn) return;
     active?.abort();
-    selectionAbort?.abort(); selectionAbort = null; pendingRunner = null; cancelFollow.hidden = true;
+    // Refreshing registrations must not discard an already handed-off follow.
+    // An unsettled POST remains uncertain and is aborted without replay.
+    if (!selectionResolved) {
+      selectionAbort?.abort(); selectionAbort = null;
+      earlyFollowState = null;
+      pendingRunner = null; cancelFollow.hidden = true;
+    }
     const controller = new AbortController(); active = controller;
     const current = ++generation;
     refresh.disabled = true;
@@ -193,6 +235,7 @@ export function mountRemoteRunnerDiscovery(
             const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn';
             button.dataset.runnerSelect = runner.registrationId;
             button.dataset.runnerId = runner.runnerId;
+            button.disabled = pendingSelections.has(runnerRegistrationKey(runner));
             button.textContent = t('account.runnerSelect');
             button.setAttribute('aria-label', `${t('account.runnerSelect')} ${runner.runnerId}` +
               ((registrationsPerRunner.get(runner.runnerId) ?? 0) > 1 ? ` ${runner.registrationId}` : ''));
@@ -202,7 +245,9 @@ export function mountRemoteRunnerDiscovery(
           list.append(item);
         }
         filterRows();
-        show(result.registrations.length ? 'account.runnerRegistered' : 'account.runnerEmpty');
+        show(pendingSelections.size ? ([...pendingSelections.values()].includes('uncertain')
+          ? 'account.runnerSelectionUncertain' : 'account.runnerSelectionPending') :
+          result.registrations.length ? 'account.runnerRegistered' : 'account.runnerEmpty');
       } else show(result.kind === 'unauthorized' ? 'account.runnerExpired' : 'account.runnerUnavailable');
     } finally {
       clearTimeout(timeout);
@@ -266,29 +311,34 @@ export function mountRemoteRunnerDiscovery(
       catch { finish(null); }
     });
   }
+  function reportFollowState(runner: RemoteRegistration, state: 'connected' | 'failed', attemptSignal?: AbortSignal) {
+    if (!signedIn || !runner || !attemptSignal || attemptSignal.aborted) return;
+    const sameRunner = (other: RemoteRegistration) =>
+      runner.registrationId === other.registrationId && runner.runnerId === other.runnerId;
+    const currentAttempt = selectionAbort && pendingRunner && sameRunner(pendingRunner) &&
+      attemptSignal === selectionAbort.signal;
+    if (currentAttempt && !selectionResolved) {
+      earlyFollowState = state;
+      return;
+    }
+    if (currentAttempt && selectionResolved) {
+      pendingSelections.delete(runnerRegistrationKey(runner));
+      selectionAbort = null; selectionResolved = false; pendingRunner = null; cancelFollow.hidden = true;
+      earlyFollowState = null;
+      if (state === 'connected') { connectedRunner = runner; connectedSignal = attemptSignal; }
+      show(state === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed');
+      syncSelectionButtons();
+    } else if (state === 'failed' && connectedRunner && sameRunner(connectedRunner) &&
+        attemptSignal === connectedSignal) {
+      // A previous connection may fail while a replacement is selecting.
+      // That does not settle or release the replacement's reservation.
+      connectedRunner = null; connectedSignal = null;
+      if (!selectionAbort) show('account.runnerFollowFailed');
+    }
+  }
   refresh.addEventListener('click', () => { void load(); });
   return {
-    followState(runner: RemoteRegistration, state: 'connected' | 'failed', attempt?: AbortSignal) {
-      if (!signedIn || !runner) return;
-      const sameRunner = (other: RemoteRegistration) =>
-        runner.registrationId === other.registrationId && runner.runnerId === other.runnerId;
-      const pendingAttempt = selectionAbort?.signal;
-      if (attempt && attempt !== pendingAttempt && attempt !== connectedAttempt) return;
-      if (state === 'failed' && connectedRunner && sameRunner(connectedRunner) &&
-          (attempt === connectedAttempt || (!attempt && !selectionAbort))) {
-        connectedRunner = null;
-        connectedAttempt = null;
-        // The established connection can close while its replacement is still pending.
-        if (!selectionAbort) show('account.runnerFollowFailed');
-        return;
-      }
-      if (!selectionAbort || !pendingRunner || !sameRunner(pendingRunner) ||
-          (attempt && attempt !== pendingAttempt)) return;
-      selectionAbort = null; pendingRunner = null; cancelFollow.hidden = true;
-      if (state === 'connected') { connectedRunner = runner; connectedAttempt = attempt ?? pendingAttempt ?? null; }
-      show(state === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed');
-      list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => { button.disabled = false; });
-    },
+    followState: reportFollowState,
     signedIn(select?: RemoteRunnerSelection) {
       this.signedOut();
       signedIn = true; selection = select ?? null;
@@ -298,8 +348,12 @@ export function mountRemoteRunnerDiscovery(
     },
     signedOut() {
       cancelSessionChoice?.(); cancelSessionChoice = null;
-      connectedRunner = null; connectedAttempt = null;
+      connectedRunner = null;
+      connectedSignal = null;
+      pendingSelections.clear();
       ++generation; active?.abort(); active = null; selectionAbort?.abort(); selectionAbort = null;
+      selectionResolved = false;
+      earlyFollowState = null;
       pendingRunner = null;
       signedIn = false; selection = null;
       cancelFollow.hidden = true;

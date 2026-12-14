@@ -1,5 +1,9 @@
 # Hosted browser certificate prerequisite
 
+This certificate store supports the hosted connector's legacy pin flow. Public
+pairing-v1 selection does not derive its authority from this certificate or
+call the legacy runner-pin route.
+
 `createHostedBrowserCertificateStore`, exported by the account-host connector
 module, keeps one WebRTC `RTCCertificate` in the account page's origin-scoped
 IndexedDB. The browser reuses the same certificate

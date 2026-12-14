@@ -41,8 +41,9 @@ async function hostedModule(): Promise<string> {
           if (runner.registrationId !== fixture.registrationId || runner.runnerId !== fixture.runnerId) return null;
           return {runner, protocol: 'legacy-exact', session: {name: fixture.name + '-session', created: 101},
             browserCertificate, requestScoped: async () => Response.json({mesh: []}), rtcConfig: {iceServers: []}};
-        }, () => {}, undefined, (runner, state) => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
-          {detail: {runner, state}})));
+        }, () => {}, undefined, (runner, state, attemptSignal) =>
+          window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
+            {detail: {runner, state, attemptSignal}})));
         if (await connector.restore() !== 'ready') throw new Error('account_restore_failed');
         window.addEventListener('mesh-login-ended', () => connector.end(), {once: true});
         window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {

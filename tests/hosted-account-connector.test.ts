@@ -51,6 +51,23 @@ test('hosted account uses the exact same-origin context, discovery and selection
   assert.ok(calls.length <= 4, 'sign-out never probes or selects again');
 });
 
+test('hosted follow result carries the exact selection attempt signal', async () => {
+  let report!: (signal: AbortSignal) => void;
+  const reported = new Promise<AbortSignal>(resolve => { report = resolve; });
+  const connector = createHostedAccountConnector(async path => {
+    if (path === '/session/context') return Response.json({csrf: 'csrf-1'});
+    if (path === '/coordination/v1/runner-pin') return Response.json({sha256: 'BB:'.repeat(31) + 'BB'});
+    if (path === '/coordination/v1/select') return Response.json({id}, {status: 201});
+    throw new Error('unexpected path');
+  }, pairing, () => {}, undefined, (_runner, _state, attemptSignal) => report(attemptSignal));
+  const attempt = new AbortController();
+  try {
+    assert.equal(await connector.restore(), 'ready');
+    assert.equal(await connector.selectRegistration(runner, attempt.signal), 'accepted');
+    assert.equal(await reported, attempt.signal);
+  } finally { connector.end(); }
+});
+
 test('denied, unavailable and malformed contexts never enable runner requests', async () => {
   for (const [response, expected] of [
     [new Response(null, {status: 401}), 'unauthorized'],

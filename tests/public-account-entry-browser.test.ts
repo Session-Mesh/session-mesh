@@ -151,8 +151,11 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
       await context.addInitScript(config => {
         (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = config;
         window.addEventListener('mesh-login-ready', event => {
-          (window as Window & {testReadDiscovery?: (signal: AbortSignal) => Promise<Response>}).testReadDiscovery =
-            (event as CustomEvent<{readDiscovery: (signal: AbortSignal) => Promise<Response>}>).detail.readDiscovery;
+          const detail = (event as CustomEvent<{readDiscovery: (signal: AbortSignal) => Promise<Response>}>).detail;
+          const testWindow = window as Window & {testReadDiscovery?: (signal: AbortSignal) => Promise<Response>;
+            MESH_TEST_LOGIN_DETAIL?: unknown};
+          testWindow.testReadDiscovery = detail.readDiscovery;
+          testWindow.MESH_TEST_LOGIN_DETAIL = detail;
         });
       }, {enabled: true, issuer, clientId: 'mesh-web', redirectUri: callbackUri});
       const page = await context.newPage();
@@ -215,6 +218,15 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
         assert.equal(JSON.parse(tokens[0]!.body).code, 'one-time-code');
         assert.equal(tokens[0]!.cookie, undefined);
         assert.deepEqual(cspFailures, []);
+        const selectRegistration = () => page.evaluate(async () => {
+          const detail = (window as Window & {MESH_TEST_LOGIN_DETAIL?: {selectRegistration?:
+            (runner: {registrationId: string; runnerId: string}, signal: AbortSignal) => Promise<string>}})
+            .MESH_TEST_LOGIN_DETAIL;
+          return detail?.selectRegistration?.({registrationId: 'reg-1', runnerId: 'runner-1'},
+            new AbortController().signal);
+        });
+        assert.equal(await selectRegistration(), 'unpaired',
+          'a callback cannot select without independent local pairing');
         let discoveryCalls = 0;
         await page.route(`${issuer}/discovery`, async route => {
           if (route.request().method() === 'OPTIONS') {
@@ -236,6 +248,8 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
         await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)?.dataset.i18n === 'account.authExpired');
         assert.equal(await page.locator('#account-public-sign-in').isVisible(), true);
         assert.equal(await page.locator('#account-public-sign-out').isHidden(), true);
+        assert.equal(await selectRegistration(), 'unavailable',
+          'a prior login event cannot select after sign-out');
       } else {
         assert.equal(tokens.length, 0, 'CSP blocks the off-list issuer before a token POST');
         assert.ok(cspFailures.length > 0, 'Chrome reports the CSP refusal');
