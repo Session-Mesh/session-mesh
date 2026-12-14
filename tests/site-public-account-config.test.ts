@@ -25,15 +25,39 @@ test('publication takes the approval from an Actions secret, separate from the p
   assert.doesNotMatch(workflow, /vars\.MESH_SITE_APPROVED_ACCOUNT_ISSUER/);
 });
 
-function staged(issuer = ISSUER, approved = ISSUER, base = BASE) {
+function staged(issuer = ISSUER, approved = ISSUER, base = BASE, runnerV1 = false) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'site-public-account-'));
   const output = path.join(scratch, 'site');
   const env = {...process.env, SITE_URL: base, MESH_SITE_ACCOUNT_ISSUER: issuer,
-    MESH_SITE_APPROVED_ACCOUNT_ISSUER: approved};
+    MESH_SITE_APPROVED_ACCOUNT_ISSUER: approved,
+    MESH_SITE_RUNNER_V1: runnerV1 ? '1' : '', MESH_SITE_APPROVED_RUNNER_V1: runnerV1 ? '1' : ''};
   const run = spawnSync('bash', ['.github/scripts/site-stage.sh', output],
     {cwd: ROOT, env, encoding: 'utf8'});
   return {scratch, output, env, run, remove: () => fs.rmSync(scratch, {recursive: true, force: true})};
 }
+
+test('runner document and provider require separate explicit site approval', () => {
+  const off = staged();
+  try {
+    assert.equal(off.run.status, 0, off.run.stderr);
+    assert.equal(fs.existsSync(path.join(off.output, 'static/public-runner-config.js')), false);
+    for (const page of ['app/index.html', 'app/callback.html'])
+      assert.doesNotMatch(fs.readFileSync(path.join(off.output, page), 'utf8'), /mesh-public-runner-app/);
+  } finally { off.remove(); }
+  const on = staged(ISSUER, ISSUER, BASE, true);
+  try {
+    assert.equal(on.run.status, 0, on.run.stderr);
+    assert.equal(verify(on.output, on.env).status, 0);
+    for (const page of ['app/index.html', 'app/callback.html']) {
+      const html = fs.readFileSync(path.join(on.output, page), 'utf8');
+      assert.match(html, /<meta name="mesh-public-runner-app" content="v1">/);
+      assert.ok(html.indexOf('public-runner-config.js') < html.indexOf('public-runner-provider.js'));
+      assert.ok(html.indexOf('public-runner-provider.js') < html.indexOf('public-account-entry.js'));
+    }
+    const denied = {...on.env, MESH_SITE_APPROVED_RUNNER_V1: ''};
+    assert.notEqual(verify(on.output, denied).status, 0);
+  } finally { on.remove(); }
+});
 
 function verify(output: string, env: NodeJS.ProcessEnv) {
   return spawnSync(process.execPath, ['.github/scripts/site-csp-check.mjs',
@@ -166,6 +190,43 @@ test('configured full Pages page shows Account and clears callback before app sc
         assert.equal(await page.evaluate(() => (window as Window & {MESH_THEMES_SAW_FRAGMENT?: string}).MESH_THEMES_SAW_FRAGMENT), '');
         assert.deepEqual(violations, []);
         assert.deepEqual(escaped, []);
+      } finally { await page.close(); }
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    artifact.remove();
+  }
+});
+
+test('approved runner artifact boots its real provider before Account on desktop and phone', {skip}, async () => {
+  const artifact = staged(ISSUER, ISSUER, BASE, true);
+  assert.equal(artifact.run.status, 0, artifact.run.stderr);
+  const prefix = '/pr-73';
+  const server = http.createServer((request, response) => {
+    const pathname = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
+    if (!pathname.startsWith(`${prefix}/`)) { response.writeHead(404).end(); return; }
+    const file = path.resolve(artifact.output, `.${pathname.slice(prefix.length)}`);
+    if (!file.startsWith(`${artifact.output}${path.sep}`) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      response.writeHead(404).end(); return;
+    }
+    const type = path.extname(file) === '.js' ? 'text/javascript' : path.extname(file) === '.css' ? 'text/css' : 'text/html';
+    response.writeHead(200, {'content-type': type}).end(fs.readFileSync(file));
+  });
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
+    for (const width of [1440, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844}, isMobile: width === 390, hasTouch: width === 390});
+      try {
+        await page.goto(`http://127.0.0.1:${address.port}${prefix}/app/index.html`, {waitUntil: 'domcontentloaded'});
+        await page.waitForFunction(() => Boolean((window as any).MESH_PUBLIC_RUNNER_PAIRING_V1?.enabled));
+        assert.equal(await page.evaluate(() => (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.interactiveMesh), true);
+        assert.equal(await page.locator('#account-public-sign-in').evaluate(element => (element as HTMLElement).hidden), false);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       } finally { await page.close(); }
     }
   } finally {

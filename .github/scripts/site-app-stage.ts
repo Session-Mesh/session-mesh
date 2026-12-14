@@ -35,6 +35,7 @@ const TREES: string[] = ['static/icons', 'static/i18n'];
 // also has its root-scoped service worker registration removed below.
 const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
 const accountIssuer = process.env.MESH_SITE_ACCOUNT_ISSUER ?? '';
+const runnerV1 = process.env.MESH_SITE_RUNNER_V1 === '1';
 const siteUrl = process.env.SITE_URL ?? '';
 // A URL origin can contain quotes or semicolons, which are not CSP host-source characters.
 const CSP_HTTPS_ORIGIN = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
@@ -55,6 +56,7 @@ function canonicalHttpsBase(value: string): boolean {
 if (accountIssuer && (!canonicalHttpsOrigin(accountIssuer) || !canonicalHttpsBase(siteUrl))) {
   throw new Error('site-app-stage: Account publication requires a canonical HTTPS issuer and site URL');
 }
+if (runnerV1 && !accountIssuer) throw new Error('site-app-stage: runner v1 requires the approved Account issuer');
 const publishRoot = path.join(target, 'app', 'preview');
 const copied = new Set<string>();
 
@@ -92,6 +94,7 @@ if (accountIssuer && accountEntryCount !== 1) throw new Error('site-app-stage: A
 if (accountEntryCount === 1) {
   FILES.push('static/public-account-entry.js', 'static/public-account-callback-bootstrap.js');
 }
+if (runnerV1) FILES.push('static/public-runner-provider.js');
 const manifestLink = '<link rel="manifest" href="/manifest.webmanifest">';
 const faviconLink = '<link rel="icon" href="/favicon.svg">';
 const sourceText = sourceIndex.toString('utf8');
@@ -121,6 +124,9 @@ for (const [page, parent] of [
     Buffer.from(page === 'app/callback.html' && accountEntryCount === 1
       ? `\n<script src="${parent}static/public-account-callback-bootstrap.js"></script>` : '', 'utf8'),
     Buffer.from(connected ? `\n<script src="${parent}static/public-account-config.js"></script>` : '', 'utf8'),
+    Buffer.from(connected && runnerV1
+      ? `\n<meta name="mesh-public-runner-app" content="v1">\n<script src="${parent}static/public-runner-config.js"></script>\n<script src="${parent}static/public-runner-provider.js"></script>`
+      : '', 'utf8'),
     Buffer.from(`\n<script src="${parent}static/preview-paths.js"></script>\n`, 'utf8'),
     Buffer.from(rewritten.slice(charset.index + charset[0].length), 'utf8'),
   ]);
@@ -137,6 +143,11 @@ if (accountIssuer) {
   fs.mkdirSync(path.dirname(configPath), {recursive: true});
   fs.writeFileSync(configPath, `window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = Object.freeze(${JSON.stringify(config)});\n`);
   copied.add('static/public-account-config.js');
+}
+if (runnerV1) {
+  const configPath = path.join(target, 'static', 'public-runner-config.js');
+  fs.writeFileSync(configPath, 'window.MESH_PUBLIC_RUNNER_V1_CONFIG = Object.freeze({enabled:true});\n');
+  copied.add('static/public-runner-config.js');
 }
 
 for (const relative of FILES) {

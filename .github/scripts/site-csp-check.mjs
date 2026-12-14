@@ -43,6 +43,7 @@ const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' '
 const APP_PAGES = new Set(['app/preview/index.html', 'app/index.html', 'app/callback.html']);
 const CONNECTED_PAGES = new Set(['app/index.html', 'app/callback.html']);
 const approvedIssuer = process.env.MESH_SITE_APPROVED_ACCOUNT_ISSUER ?? '';
+const approvedRunnerV1 = process.env.MESH_SITE_APPROVED_RUNNER_V1 === '1';
 const siteUrl = process.env.SITE_URL ?? '';
 // Keep this host-source check aligned with site-app-stage.ts.
 const CSP_HTTPS_ORIGIN = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
@@ -165,6 +166,16 @@ function appManifestProblem(target, listing) {
       return 'Account configuration differs from the independently approved issuer or callback';
     }
   } else if (declared.has(configRelative)) return 'Account configuration has no independently approved issuer';
+  const runnerConfig = 'static/public-runner-config.js';
+  const runnerProvider = 'static/public-runner-provider.js';
+  if (approvedRunnerV1) {
+    if (!approvedIssuer || !declared.has(runnerConfig) || !declared.has(runnerProvider) ||
+        fs.readFileSync(path.join(target, runnerConfig), 'utf8') !==
+          'window.MESH_PUBLIC_RUNNER_V1_CONFIG = Object.freeze({enabled:true});\n')
+      return 'runner v1 has no independently approved configuration';
+  } else if (declared.has(runnerConfig) || declared.has(runnerProvider)) {
+    return 'unapproved runner v1 configuration is staged';
+  }
   for (const page of APP_PAGES) {
     const source = fs.readFileSync(path.join(target, page), 'utf8');
     const tag = '<script src="../static/public-account-config.js"></script>';
@@ -178,6 +189,18 @@ function appManifestProblem(target, listing) {
       }
     } else if (source.includes('public-account-config.js')) {
       return `unapproved Account configuration is loaded: ${page}`;
+    }
+    const marker = '<meta name="mesh-public-runner-app" content="v1">';
+    const runnerTag = '<script src="../static/public-runner-provider.js"></script>';
+    const runnerConfigTag = '<script src="../static/public-runner-config.js"></script>';
+    if (approvedRunnerV1 && CONNECTED_PAGES.has(page)) {
+      if (source.split(marker).length !== 2 || source.split(runnerTag).length !== 2 ||
+          source.split(runnerConfigTag).length !== 2 ||
+          source.indexOf(runnerConfigTag) > source.indexOf(runnerTag) ||
+          source.indexOf(runnerTag) > source.indexOf('preview-paths.js'))
+        return `runner v1 entry is not loaded in the approved order: ${page}`;
+    } else if (source.includes(marker) || source.includes(runnerTag) || source.includes(runnerConfigTag)) {
+      return `unapproved runner v1 entry is loaded: ${page}`;
     }
   }
   for (const [full, info] of listing) {
