@@ -28,7 +28,8 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           contentType: 'text/html', body: '<!doctype html><title>Paired runner</title>'}));
         await page.goto('http://localhost:3000/');
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-        for (const mode of ['valid', 'reconnect', 'mutated_answer', 'foreign_runner', 'aborted']) {
+        for (const mode of ['valid', 'reconnect', 'scoped', 'scoped_interactive',
+          'mutated_answer', 'foreign_runner', 'aborted']) {
         const result = await page.evaluate(async (mode: string) => {
           const api = (window as typeof window & {PairedTest: any}).PairedTest;
           const own = (bytes: Uint8Array) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -113,6 +114,18 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 channel.send(Uint8Array.of(65).buffer);
                 channel.send('{"v":2,"t":"history_end"}');
                 channel.send(Uint8Array.of(66).buffer);
+              } else if (value.t === 'inventory_snapshot_v1_request') {
+                if (!selected || value.seq !== 1 || value.name !== 'shell' || value.created !== 42)
+                  throw new Error('scoped_request_invalid');
+                channel.send(JSON.stringify({v: 3, t: 'inventory_snapshot_v1_result', seq: 1,
+                  name: 'shell', created: 42, row: {kind: 'mesh', id: 'shell', name: 'shell',
+                    created: 42, ready: true}}));
+              } else if (value.t === 'interactive_request') {
+                if (!selected || value.name !== 'shell' || value.created !== 42) throw new Error('control_scope_invalid');
+                channel.send(JSON.stringify({v: 3, t: 'interactive_granted', name: 'shell', created: 42}));
+              } else if (value.t === 'input') {
+                if (value.seq !== 1) throw new Error('input_seq_invalid');
+                channel.send(JSON.stringify({v: 3, t: 'input_ack', seq: 1, accepted: true}));
               }
             } catch { earlyOutput = true; }
           };
@@ -123,7 +136,9 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
               selectSession: async (sessions: any[]) => sessions[0],
               browserCertificate: browserCert, signal: controller.signal,
               resolvePin: () => { legacyPinCalls++; throw new Error('legacy_pin_called'); },
-              rtcConfig: {iceServers: []}, requestScoped: async () => Response.json({mesh: []}),
+              rtcConfig: {iceServers: []}, directScopedInventory: mode.startsWith('scoped'),
+              requestScoped: async () => {if (mode.startsWith('scoped')) throw new Error('legacy_request_used');
+                return Response.json({mesh: []});},
             }, (selected: any) => {
               if (selected !== pending.selection) throw new Error('selection_not_bound');
               return {
@@ -156,14 +171,19 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 }, closed() { reject(new Error('channel_closed')); },
               });
             });
+            const scoped = mode.startsWith('scoped') ? await connection.transport.request('/api/sessions').then(
+              (response: Response) => response.json()) : null;
+            const interactive = mode === 'scoped_interactive' ? await connection.requestInteractive(
+              new AbortController().signal).then((control: any) => control.input(Uint8Array.of(120))) : null;
             return {result, ready, selected, earlyOutput, legacyPinCalls, selectionPosts,
-              answerHasPairing: !!answerMessage.pairing_v1, browserKinds: browserEvents.map(row => row.kind)};
+              answerHasPairing: !!answerMessage.pairing_v1, browserKinds: browserEvents.map(row => row.kind),
+              scoped, interactive};
           } catch (error) {
             return {rejected: true, reason: String(error), ready, selected, earlyOutput,
               legacyPinCalls, selectionPosts};
           } finally { connection?.close(); runner.close(); }
         }, mode);
-        if (mode !== 'valid' && mode !== 'reconnect') {
+        if (mode !== 'valid' && mode !== 'reconnect' && mode !== 'scoped' && mode !== 'scoped_interactive') {
           assert.equal(result.rejected, true, `${mode}: ${JSON.stringify(result)}`);
           assert.match(result.reason, mode === 'aborted' ? /cancelled/ : /browser_pairing_proof_invalid/,
             `${mode}: ${JSON.stringify(result)}`);
@@ -181,6 +201,10 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         assert.equal(result.legacyPinCalls, 0);
         assert.equal(result.selectionPosts, 1);
         assert.equal(result.browserKinds[0], 'description');
+        if (mode.startsWith('scoped')) assert.deepEqual(result.scoped, {mesh: [{kind: 'mesh', id: 'shell',
+          name: 'shell', created: 42, ready: true}], external: [],
+          transport_session_listing: {version: 1, coverage: {kind: 'scoped', scope: 'A'.repeat(43)}}});
+        if (mode === 'scoped_interactive') assert.equal(result.interactive, true);
         }
       } finally { await page.close(); }
     }

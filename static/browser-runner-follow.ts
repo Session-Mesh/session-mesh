@@ -9,6 +9,7 @@ import type {PairingExpectation} from './local-pairing-v1.ts';
 import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
 import {createRunnerInteractiveControl} from './runner-interactive-v3.ts';
+import {createRunnerInventoryControl} from './runner-inventory-v3.ts';
 import type {ExactRunnerSession, RunnerOutputProtocol, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
 import {descriptionToSdp, localCandidateToSignal, parseSignalMessage, sdpToDescription, signalToCandidate} from
   './runner-signaling-v1.ts';
@@ -40,6 +41,8 @@ export type BrowserFollowOptions = Readonly<{
 export type BrowserPairedFollowOptions = Readonly<Omit<BrowserFollowOptions,
   'protocol' | 'session' | 'resolvePin'> & {
   protocol: 'inventory-v2';
+  /** Dormant until the runner's direct scoped snapshot protocol is qualified. */
+  directScopedInventory?: boolean;
   pairing: Readonly<{
     account: string;
     runnerPublicKey: string;
@@ -98,6 +101,12 @@ export async function connectPairedRunner(options: BrowserPairedFollowOptions): 
 async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollowOptions): Promise<BrowserRunnerConnection> {
   const paired = 'pairing' in options;
   const {selection, signaling, signal, requestScoped} = options;
+  let scopedInventory: ReturnType<typeof createRunnerInventoryControl> | null = null;
+  let interactiveControl: ReturnType<typeof createRunnerInteractiveControl> | null = null;
+  const directScoped = paired && options.directScopedInventory === true;
+  const effectiveRequestScoped: ScopedRunnerRequest = (input, init) =>
+    directScoped ? (scopedInventory?.request(input, init) ?? Promise.reject(new Error('runner_inventory_unavailable')))
+      : requestScoped(input, init);
   if ((options.protocol !== 'legacy-exact' && options.protocol !== 'inventory-v2') ||
       !/^[A-Za-z0-9_-]{43}$/.test(selection.id) || !validRegistration(selection.registrationId) ||
       !validRegistration(selection.runnerId) ||
@@ -186,7 +195,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
         const outputProtocol: RunnerOutputProtocol = options.protocol === 'legacy-exact'
           ? {protocol: 'legacy-exact', session: options.session!}
           : {protocol: 'inventory-v2', chooseSession: options.selectSession!, signal: linked};
-        source = createRunnerOutputSource(event.channel, outputProtocol, requestScoped);
+        source = createRunnerOutputSource(event.channel, outputProtocol, effectiveRequestScoped);
       } catch (error) { event.channel.close(); fail(error); return; }
     }
     const ready = () => { readyChannel = event.channel; if (answerSent) startChannel(event.channel); };
@@ -202,7 +211,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
       ...(options.pairing.retainedApproval === undefined ? {} : {retainedApproval: options.pairing.retainedApproval}),
       signal: linked}).then(handoff => {
       source = handoff.attachOutput({protocol: 'inventory-v2', chooseSession: options.selectSession!, signal: linked},
-        requestScoped);
+        effectiveRequestScoped);
     });
     void proofReady.catch(fail);
     resolveChannel(channel);
@@ -286,6 +295,22 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     if (closed || channel.readyState !== 'open' || !activeSource) throw new Error('runner_channel_unavailable');
     const session = await withAbort(activeSource.ready, linked);
     await withAbort(localEndSubmitted, linked);
+    if (directScoped) {
+      scopedInventory = createRunnerInventoryControl(channel, session, selection.id, linked);
+      activeSource.attachControl({
+        receive(text) {
+          let envelope: unknown;
+          try { envelope = JSON.parse(text); } catch { return false; }
+          if (envelope && typeof envelope === 'object' && !Array.isArray(envelope) &&
+              (envelope as Record<string, unknown>).v === 3 &&
+              typeof (envelope as Record<string, unknown>).t === 'string' &&
+              ((envelope as Record<string, unknown>).t as string).startsWith('inventory_snapshot_v1_'))
+            return scopedInventory!.receive(text);
+          return interactiveControl?.receive(text) ?? false;
+        },
+        close() { scopedInventory?.close(); interactiveControl?.close(); },
+      });
+    }
     transport = createReadOnlyRemoteTransport(activeSource);
     clearTimeout(timer);
     return {transport, session, close: () => close(), ...(paired ? {
@@ -294,7 +319,10 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
         const control = createRunnerInteractiveControl(channel, session,
           AbortSignal.any([linked, consentSignal]));
         try {
-          activeSource.attachControl(control);
+          if (directScoped) {
+            if (interactiveControl) throw new Error('runner_interactive_already_requested');
+            interactiveControl = control;
+          } else activeSource.attachControl(control);
           if (!await control.request()) throw new Error('runner_interactive_refused');
           return control;
         } catch (error) { control.close(); throw error; }
