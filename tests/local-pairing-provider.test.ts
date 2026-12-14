@@ -49,6 +49,7 @@ function fixture() {
     expectConsent: (registration: string, value: Uint8Array) => {
       expectedRegistration = registration; expectedChallenge = Uint8Array.from(value);
     },
+    changeAccount: (value: string) => { options.account = value; },
     pauseAtConsent: () => {
       let entered!: () => void, resume!: () => void;
       const enteredPromise = new Promise<void>(resolve => { entered = resolve; });
@@ -116,6 +117,25 @@ test('authorization snapshots caller-owned fingerprint and challenge before awai
   assert.deepEqual(envelope.approval.pairingChallenge, challenge);
   const stored = JSON.parse(readFileSync(f.statePath, 'utf8')) as {consumedChallenges: string[]};
   assert.deepEqual(stored.consumedChallenges, [Buffer.from(challenge).toString('hex')]);
+});
+
+test('consent, persisted approval, and decisions retain the account captured at provider creation', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  f.duringConfirm(() => f.changeAccount('caller-mutated-account'));
+  const decision = await provider.authorize(request());
+  assert.ok(decision);
+  assert.equal(decision.account, 'local-account');
+  const approval = parseSignedEnvelope(decision.approvalEnvelope);
+  assert.equal(approval.kind, 'pairing_approval_v1');
+  assert.equal(approval.approval.account, 'local-account');
+  const state = JSON.parse(readFileSync(f.statePath, 'utf8')) as {approvals: Array<{account: string}>};
+  assert.equal(state.approvals[0]?.account, 'local-account');
+  assert.equal(await verifySignedEnvelope(approval, decision.runnerPublicKey), true);
+  const follow = await provider.authorize({...request(), pairingChallenge: undefined});
+  assert.ok(follow);
+  assert.equal(follow.account, 'local-account');
+  assert.equal(f.confirmations(), 1);
 });
 
 test('expired approvals renew only after a new challenge and fresh operator consent', async t => {
