@@ -136,9 +136,35 @@ test('the production composition owns the store, its routes and the approved req
     send('POST', actions(id, 'decision'), 'cookie-origin', JSON.stringify({approve: true, claim_nonce: claim}))
       .catch((error: unknown) => error as Error);
   /** ``session``'s agent started ``count`` times, alone on its conversation. */
-  const settled = (session: string, count: number): Promise<number> =>
-    waitFor(`${session} started ${count} times, alone on its conversation`, 30000, () =>
-      launches(session).length === count && agentsOf(sids.get(session)!).join() === String(agentPid(session)));
+  const settled = async (session: string, count: number): Promise<number> => {
+    try {
+      return await waitFor(`${session} started ${count} times, alone on its conversation`, 30000, () =>
+        launches(session).length === count && agentsOf(sids.get(session)!).join() === String(agentPid(session)));
+    } catch (error) {
+      const observations = await Promise.allSettled([
+        hostRequest(side.socket, {op: 'list_bound'}),
+        Promise.resolve().then(() => {
+          const db = new DatabaseSync(database, {readOnly: true});
+          try {
+            const profileRoot = path.join(where.home, '.codex');
+            const profile = fs.statSync(profileRoot);
+            return {requests: db.prepare('SELECT id, state, result_json FROM session_requests').all(),
+              launches: launches(session), agents: agentsOf(sids.get(session)!),
+              defaultProfile: {root: profileRoot, dev: profile.dev, ino: profile.ino},
+              profileRegistry: fs.existsSync(path.join(where.confDir, 'backend-profiles.json')),
+              helpers: [PROBE, 'MESH_PTYHOST_CMD', 'MESH_MESH_PLATFORM_CMD', 'MESH_MESH_HISTORY_CMD']
+                .map(variable => {
+                  const file = variable === PROBE ? nativeProbe(PROBE) : where.env[variable];
+                  return {variable, file, exists: file ? fs.existsSync(file) : null};
+                })};
+          } finally { db.close(); }
+        }),
+      ]);
+      console.error('restart deadline diagnostics:', JSON.stringify({session, count, conversation: sids.get(session),
+        observations, server: side.output()}));
+      throw error;
+    }
+  };
   const restartServer = async (): Promise<void> => {
     await side.startServer();
     side.token = fs.readFileSync(path.join(where.confDir, 'token'), 'utf8').trim();

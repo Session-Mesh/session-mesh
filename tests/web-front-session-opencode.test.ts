@@ -30,6 +30,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
+import {isolatedPtyCase} from './helpers/isolated-pty-case.ts';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HOST, normalise, Side, type Normal} from './web-front-sides-lib.ts';
@@ -208,7 +209,8 @@ function agentsIn(session: string, data: string): number[] {
 }
 
 test('the front runs an approved OpenCode account switch and repairs its checkpoint as mesh-web does', {
-  timeout: 600_000, skip: process.platform === 'linux' ? false : 'OpenCode switching is Linux only'}, async () => {
+  timeout: 600_000, skip: process.platform === 'linux' ? false : 'OpenCode switching is Linux only'},
+  async t => isolatedPtyCase(import.meta.filename, t.name, 600_000, async () => {
   assert.ok(fs.existsSync(PLATFORM), `mesh-platform is required: ${PLATFORM}`);
   const fixtures: Fixture[] = [];
   for (const label of ['mesh-web', 'front']) {
@@ -369,7 +371,7 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     }
     for (const o of await run('switch oc1 to oc-b, receipts linked', 'oc1', 'oc-b')) {
       assert.equal(o.state, 'failed');
-      assert.deepEqual([o.result.code, o.result.rolled_back], ['opencode-transfer-preflight', true]);
+      assert.deepEqual([o.result.code, o.result.rolled_back], ['opencode-transfer-preflight', true], JSON.stringify(o));
     }
     await settled('oc1', 'oc-a', () => 3);
     for (const f of fixtures) {
@@ -487,4 +489,4 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
       removeScratch(f.side.where.scratch);
     }
   }
-});
+}, {platform: PLATFORM}));

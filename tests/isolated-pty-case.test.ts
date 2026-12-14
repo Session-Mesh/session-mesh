@@ -77,6 +77,13 @@ test('isolated command roles execute from one renamed Runner image and standalon
         });
         assert.equal(history.status, 0, history.stderr);
         assert.deepEqual(JSON.parse(history.stdout), {version: 1, result: []});
+        const platform = spawnSync(process.env.MESH_MESH_PLATFORM_CMD!, ['accounts', 'carry-capabilities', 'opencode'],
+          {encoding: 'utf8', timeout: 5000});
+        assert.equal(platform.status, 0, platform.stderr);
+        const capabilities = JSON.parse(platform.stdout);
+        assert.equal(capabilities.version, 1);
+        assert.equal(capabilities.revision_bound, true);
+        assert.ok(capabilities.opencode_versions.includes('2.4.2'));
         for (const variable of ['MESH_WEB_CMD', 'MESH_FRONT_ALL_WEB', 'MESH_FRONT_FORWARD_WEB']) {
           const web = new Side(variable, where, variable);
           web.token = host.token;
@@ -88,14 +95,15 @@ test('isolated command roles execute from one renamed Runner image and standalon
           } finally { await web.stopServer(); }
         }
       } finally { await host.stopHost(); }
-    });
+    }, {platform: process.env.MESH_MESH_PLATFORM_CMD!});
     if (process.env.MESH_PTY_CASE === t.name) return run();
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'isolated-image-'));
     try {
       const image = path.join(directory, 'unlabelled-image');
       fs.copyFileSync(nativeProbe('MESH_WEB_CMD'), image);
       fs.chmodSync(image, 0o755);
-      await withPrograms({MESH_PTYHOST_CMD: image, MESH_MESH_HISTORY_CMD: image, MESH_WEB_CMD: image}, run);
+      await withPrograms({MESH_PTYHOST_CMD: image, MESH_MESH_HISTORY_CMD: image, MESH_WEB_CMD: image,
+        MESH_MESH_PLATFORM_CMD: image}, run);
     } finally { removeScratch(directory); }
   });
 
@@ -106,6 +114,7 @@ test('isolated program overrides preserve host arguments and filter the inherite
       const programs: [string, string[]][] = [
         [host!, hostArgs],
         [process.env.MESH_MESH_HISTORY_CMD!, ['--conversation-names']],
+        [process.env.MESH_MESH_PLATFORM_CMD!, ['accounts', 'carry-capabilities', 'opencode']],
         ...['MESH_WEB_CMD', 'MESH_FRONT_ALL_WEB', 'MESH_FRONT_FORWARD_WEB']
           .map(variable => [nativeProbe(variable), ['/fixture/static']] as [string, string[]]),
       ];
@@ -118,7 +127,7 @@ test('isolated program overrides preserve host arguments and filter the inherite
         });
       }
       assert.deepEqual(hostArgs, ['first', '--flag=value', 'last']);
-    });
+    }, {platform: process.env.MESH_MESH_PLATFORM_CMD!});
     if (process.env.MESH_PTY_CASE === t.name) return run();
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'isolated-recorder-'));
     try {
@@ -129,6 +138,7 @@ test('isolated program overrides preserve host arguments and filter the inherite
         'inherited:process.env.MESH_ISOLATED_SENTINEL??null}));\n', {mode: 0o755});
       await withPrograms({MESH_PTYHOST_CMD: image + ' first --flag=value last', MESH_MESH_HISTORY_CMD: image,
         MESH_WEB_CMD: image, MESH_FRONT_ALL_WEB: image, MESH_FRONT_FORWARD_WEB: image,
+        MESH_MESH_PLATFORM_CMD: image,
         MESH_ISOLATED_SENTINEL: 'outside'}, run);
     } finally { removeScratch(directory); }
   });
