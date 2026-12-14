@@ -156,3 +156,15 @@ The ongoing complete run was explicitly stopped in its own PID namespace to corr
 error before review. No test had failed by that point; the interrupted run is incomplete and is
 not a passing final gate. Re-run the complete final suite on the corrected source. This restores
 the original user contract rather than changing the requested behavior.
+
+## QA fixture correction — successor listener
+
+The first QA pass failed only the two store-lock takeover tests. Both replacement fronts exited
+with Address already in use after SIGKILL, before the intended takeover assertion. An unchanged
+isolated repetition reproduced the failure on attempt 4. A scratch correction passed 30 invocations
+(60 cases). Add tests/session-request-store-owner.test.ts to the bounded fixture scope: after killing
+the holder, choose a fresh listener port for the successor while retaining the same configuration,
+SQLite store, SIGKILL, refused-start exit 75, untouched executing row and restart-barrier checks.
+The competing server still attempts the same store and port while the first holder is alive.
+No production locking, authentication or lifecycle code changes. Re-run the focused fixture, all
+declared implementation gates, independent review and QA. This is a gate failure, not an ignored flake.
