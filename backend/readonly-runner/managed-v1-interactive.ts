@@ -101,11 +101,17 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
     }
     if (control.t === 'resize') {
       if (control.seq !== nextResizeSequence) throw new Error('interactive_sequence_invalid');
-      const accepted = await writer.resize(control.rows, control.cols);
+      const actual = await writer.resize(control.rows, control.cols);
+      const dimension = (value: number) => Number.isSafeInteger(value) && value >= 2 && value <= 1000;
+      if (!actual || typeof actual.accepted !== 'boolean' || !dimension(actual.rows) ||
+          !dimension(actual.cols) || !['you', 'other', 'none'].includes(actual.owner) ||
+          (actual.accepted && (actual.rows !== control.rows || actual.cols !== control.cols ||
+            actual.owner !== 'you'))) throw new Error('interactive_host_reply_invalid');
       if (!isClosed()) {
         nextResizeSequence++;
-        send({v: 3, t: 'resize_ack', seq: control.seq,
-          rows: control.rows, cols: control.cols, accepted});
+        send({v: 3, t: 'resize_ack', seq: control.seq, rows: control.rows, cols: control.cols,
+          accepted: actual.accepted, ...(actual.accepted ? {} :
+            {actual_rows: actual.rows, actual_cols: actual.cols, owner: actual.owner})});
       }
       return;
     }

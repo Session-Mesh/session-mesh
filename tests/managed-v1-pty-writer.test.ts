@@ -87,32 +87,83 @@ test('resize succeeds only on its native correlated reply', async () => {
   });
   try {
     const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
-    assert.equal(await writer.resize(24, 80), true);
+    assert.deepEqual(await writer.resize(24, 80),
+      {accepted: true, rows: 24, cols: 80, owner: 'you'});
     assert.deepEqual(seen, ['C', 'R']);
     writer.close();
   } finally { await f.close(); }
 });
 
-test('an unrelated same-size notification cannot turn a refused resize into success', async () => {
+test('a refused resize returns the last native size and owner without inventing the requested size', async () => {
   let resizeCount = 0;
   const f = await fixture((kind, body, socket) => {
     if (kind === 'C') socket.write(frame('C', {ok: true,
       pty_capabilities: ['acknowledged_input_v2'],
       input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}));
+    if (kind === 'C') socket.write(frame('S', {rows: 30, cols: 90, owner: 'other'}));
     if (kind === 'R') {
       const request = JSON.parse(body.toString());
       resizeCount++;
-      socket.write(frame('S', {rows: 24, cols: 80, owner: 'you'}));
       socket.write(frame('C', {resize_ack_v1: true, accepted: false,
         seq: request.resize_ack_v1, created: 12, slot: 1, generation: 2}));
     }
   });
   try {
     const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
-    assert.equal(await writer.resize(24, 80), false);
-    assert.equal(await writer.resize(24, 80), false);
+    assert.deepEqual(await writer.resize(24, 80),
+      {accepted: false, rows: 30, cols: 90, owner: 'other'});
+    assert.deepEqual(await writer.resize(24, 80),
+      {accepted: false, rows: 30, cols: 90, owner: 'other'});
     assert.equal(resizeCount, 2);
     writer.close();
+  } finally { await f.close(); }
+});
+
+test('a refused resize with no authoritative native size closes the writer', async () => {
+  const f = await fixture((kind, body, socket) => {
+    if (kind === 'C') socket.write(frame('C', {ok: true,
+      pty_capabilities: ['acknowledged_input_v2'],
+      input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}));
+    if (kind === 'R') socket.write(frame('C', {resize_ack_v1: true, accepted: false,
+      seq: JSON.parse(body.toString()).resize_ack_v1, created: 12, slot: 1, generation: 2}));
+  });
+  try {
+    const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
+    await assert.rejects(writer.resize(24, 80), /interactive_host_reply_invalid/);
+    assert.equal(writer.isOpen(), false);
+  } finally { await f.close(); }
+});
+
+test('a native ACK cannot confirm a resize without a matching new size notification', async () => {
+  const f = await fixture((kind, _body, socket) => {
+    if (kind === 'C') {
+      socket.write(frame('C', {ok: true, pty_capabilities: ['acknowledged_input_v2'],
+        input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}));
+      socket.write(frame('S', {rows: 30, cols: 90, owner: 'other'}));
+    }
+    if (kind === 'R') socket.write(frame('C', {resize_ack_v1: true, accepted: true,
+      seq: 1, created: 12, slot: 1, generation: 2}));
+  });
+  try {
+    const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
+    await assert.rejects(writer.resize(24, 80), /interactive_host_reply_invalid/);
+    assert.equal(writer.isOpen(), false);
+  } finally { await f.close(); }
+});
+
+test('native close during a size claim never returns stale geometry', async () => {
+  const f = await fixture((kind, _body, socket) => {
+    if (kind === 'C') {
+      socket.write(frame('C', {ok: true, pty_capabilities: ['acknowledged_input_v2'],
+        input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}));
+      socket.write(frame('S', {rows: 30, cols: 90, owner: 'other'}));
+    }
+    if (kind === 'R') socket.write(frame('X', Buffer.alloc(0)));
+  });
+  try {
+    const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
+    await assert.rejects(writer.resize(24, 80), /interactive_host_closed/);
+    assert.equal(writer.isOpen(), false);
   } finally { await f.close(); }
 });
 
