@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {test} from 'node:test';
-import {resolveCandidateAddress, type MdnsSocket} from '../backend/readonly-runner/mdns-candidate.ts';
+import {resolveAllowedCandidate, resolveCandidateAddress, type MdnsSocket} from '../backend/readonly-runner/mdns-candidate.ts';
 import {candidateAddressAllowed, createRemoteCandidateGuard} from '../static/runner-candidate-policy.ts';
 
 const host = '12345678-1234-1234-1234-123456789abc.local';
@@ -83,6 +83,23 @@ test('duplicate candidate attempts each require a fresh bounded lookup', async (
   assert.equal(first.socket.queries, 1);
   assert.equal(second.socket.queries, 1);
   assert.equal(first.socket.destroyed && second.socket.destroyed, true);
+});
+
+test('one approved candidate survives an unresolvable or disallowed sibling', async () => {
+  const signal = new AbortController().signal;
+  const allowed = [`${address}/32`];
+  const resolveFirst = async () => address;
+  const resolveMissing = async () => { throw new Error('candidate_address_refused'); };
+  const resolveBroken = async () => { throw new Error('resolver_broken'); };
+  const resolveOther = async () => '192.168.10.18';
+  assert.equal(await resolveAllowedCandidate(host, signal, allowed, resolveFirst), address);
+  assert.equal(await resolveAllowedCandidate(host, signal, allowed, resolveMissing), null);
+  assert.equal(await resolveAllowedCandidate(host, signal, allowed, resolveOther), null);
+  await assert.rejects(resolveAllowedCandidate(host, signal, allowed, resolveBroken), /resolver_broken/);
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(resolveAllowedCandidate(host, aborted.signal, allowed, resolveMissing),
+    /candidate_address_refused/);
 });
 
 test('refuses arbitrary hostnames and leaves numeric candidates unchanged', async () => {

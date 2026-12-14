@@ -22,7 +22,7 @@ import {selectManagedV1Session} from './managed-v1-selection.ts';
 import {openForegroundPairingConsole} from './managed-v1-console.ts';
 import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
-import {resolveCandidateAddress} from './mdns-candidate.ts';
+import {resolveAllowedCandidate} from './mdns-candidate.ts';
 import type {PairingReadyHandoff} from './managed-v1-proof.ts';
 import en from '../../static/i18n/en.json' with {type: 'json'};
 import fr from '../../static/i18n/fr.json' with {type: 'json'};
@@ -468,7 +468,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
 
     let after = -1;
     let answerReceived = false, remoteEnded = false;
-    let remoteCandidateCount = 0;
+    let remoteCandidateCount = 0, acceptedRemoteCandidates = 0;
     let answerSdp: string | undefined;
     let pairing: {attemptNonce: Uint8Array; challenge?: Uint8Array} | undefined;
     const acceptRemoteCandidate = createRemoteCandidateGuard(config.allowedPrivateCidrs);
@@ -509,13 +509,17 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
           managedPhase = 'candidate';
           if (!answerReceived) fail('candidate_before_answer');
           if (v1 && ++remoteCandidateCount > MAX_REMOTE_CANDIDATES) fail('too_many_remote_candidates');
-          // Resolve Chrome's UUID.local candidate exactly once, then apply the same
-          // numeric IP policy and pass that pinned address to Werift.
-          const address = v1 ? await resolveCandidateAddress(signal.candidate.address, v1.signal) :
-            signal.candidate.address;
-          const candidateResult = acceptRemoteCandidate(address);
-          if (candidateResult === 'too_many') fail('too_many_remote_candidates');
-          if (candidateResult === 'address_refused') fail('candidate_address_refused');
+          // A browser may publish multiple interfaces, including unresolvable ones.
+          // Count all of them, but forward only a pinned, policy-approved address.
+          const address = v1 ? await resolveAllowedCandidate(signal.candidate.address, v1.signal,
+            config.allowedPrivateCidrs) : signal.candidate.address;
+          if (address === null) { after = item.sequence; managedPhase = 'receive'; continue; }
+          if (v1) acceptedRemoteCandidates++;
+          else {
+            const candidateResult = acceptRemoteCandidate(address);
+            if (candidateResult === 'too_many') fail('too_many_remote_candidates');
+            if (candidateResult === 'address_refused') fail('candidate_address_refused');
+          }
           await peer.addIceCandidate(signalToCandidate({...signal,
             candidate: {...signal.candidate, address}}));
           managedPhase = 'receive';
@@ -529,6 +533,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
       if (!received.length) await new Promise(resolveDelay => setTimeout(resolveDelay, 200));
     }
     if (!remoteEnded) fail('answer_timeout');
+    if (v1 && !acceptedRemoteCandidates) fail('candidate_address_refused');
     managedPhase = 'channel';
     await waitDataChannelOpen(channel);
     if (v1?.signal.aborted) fail('pairing_denied');

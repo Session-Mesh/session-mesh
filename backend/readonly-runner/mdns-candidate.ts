@@ -3,6 +3,7 @@
 
 import {isIP} from 'node:net';
 import multicastDns from 'multicast-dns';
+import {candidateAddressAllowed} from '../../static/runner-candidate-policy.ts';
 
 const UUID_LOCAL = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.local$/;
 const MDNS_TIMEOUT_MS = 3_000;
@@ -66,4 +67,18 @@ export async function resolveCandidateAddress(address: string, signal: AbortSign
     }
     catch { onError(); }
   });
+}
+
+/** Ignore individual unusable candidates; the caller must require a viable one before pairing. */
+export async function resolveAllowedCandidate(address: string, signal: AbortSignal,
+  allowedPrivateCidrs: readonly string[], resolveAddress: typeof resolveCandidateAddress = resolveCandidateAddress):
+  Promise<string | null> {
+  let pinned: string;
+  try { pinned = await resolveAddress(address, signal); }
+  catch (error) {
+    if (!signal.aborted && error instanceof Error && error.message === 'candidate_address_refused') return null;
+    throw error;
+  }
+  if (signal.aborted) throw new Error('candidate_address_refused');
+  return candidateAddressAllowed(pinned, allowedPrivateCidrs) ? pinned : null;
 }
