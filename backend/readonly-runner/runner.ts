@@ -23,6 +23,7 @@ import {openForegroundPairingConsole} from './managed-v1-console.ts';
 import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
 import {resolveAllowedCandidate} from './mdns-candidate.ts';
+import {startManagedV1Interactive} from './managed-v1-interactive.ts';
 import type {PairingReadyHandoff} from './managed-v1-proof.ts';
 import en from '../../static/i18n/en.json' with {type: 'json'};
 import fr from '../../static/i18n/fr.json' with {type: 'json'};
@@ -63,6 +64,7 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   allowedPrivateCidrs: readonly string[];
   allowedSessions: readonly {name: string; created: number}[];
   pairingV1?: Readonly<{account: string; statePath: string}>;
+  interactiveV1?: boolean;
 };
 
 type ManagedV1Context = Readonly<{
@@ -72,6 +74,8 @@ type ManagedV1Context = Readonly<{
   preConsent: (attempt: PreConsentAttempt) => Promise<void>;
   authorize: (request: LocalPairingAuthorizationRequest, selection: string,
     answerSdp: string, attemptNonce: Uint8Array) => Promise<LocalPairingDecision | null>;
+  confirmInteractive: (request: Readonly<{name: string; created: number;
+    browserFingerprint: Uint8Array}>, signal: AbortSignal) => Promise<boolean>;
 }>;
 
 let managedPhase = 'config';
@@ -173,14 +177,16 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
   historyMarker = HISTORY_END_FRAME, managed = false): Promise<void> {
   const socket = await connectedSocket(config.socketPath);
   let channelClosed = false, historySent = false;
+  let onChannelClose: (() => void) | null = null;
   try {
     const reader = new PtyFrameReader(socket, {controlFrameBytes: MAX_CONTROL_FRAME_BYTES,
       dataFrameBytes: MAX_DATA_FRAME_BYTES, bufferedBytes: MAX_BUFFERED_PTY_BYTES,
       pauseAtBytes: PAUSE_PTY_AT_BYTES});
-    channel.onclose = () => {
+    onChannelClose = () => {
       channelClosed = true;
       reader.abort(new Error('data_channel_closed'));
     };
+    channel.addEventListener('close', onChannelClose);
     const next = (): Promise<PtyFrame> => reader.next();
     const request = Buffer.from(JSON.stringify({op: 'observe', name: config.name, created: config.created, replay: 'snapshot'}));
     await sendSocket(socket, encodeFrame('C', request));
@@ -211,6 +217,7 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
     if (managed && completedManagedObservation(error, channelClosed, historySent)) return;
     throw error;
   } finally {
+    if (onChannelClose) channel.removeEventListener('close', onChannelClose);
     socket.destroy();
   }
 }
@@ -277,7 +284,9 @@ async function waitForSelection(channel: RTCDataChannel, sessions: readonly Sess
 }
 
 async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
-  ready?: PairingReadyHandoff): Promise<void> {
+  ready?: PairingReadyHandoff, interactive?: Readonly<{signal: AbortSignal;
+    browserFingerprint: Uint8Array;
+    confirm: ManagedV1Context['confirmInteractive']}>): Promise<void> {
   managedPhase = 'inventory_read';
   const current = await localInventory(config.socketPath);
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
@@ -293,7 +302,12 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
       !config.allowedSessions.some(allowed => allowed.name === selected.name && allowed.created === selected.created))
     fail('session_incarnation_unavailable');
   managedPhase = 'observe';
-  await observe({...config, name: selected.name, created: selected.created}, channel, '{"v":2,"t":"history_end"}', true);
+  const control = interactive && ready ? startManagedV1Interactive({channel,
+    selected, socketPath: config.socketPath, browserFingerprint: interactive.browserFingerprint,
+    signal: interactive.signal, confirm: interactive.confirm}) : null;
+  try { await observe({...config, name: selected.name, created: selected.created},
+    channel, '{"v":2,"t":"history_end"}', true); }
+  finally { control?.close(); }
 }
 
 async function readLine(stream: NodeJS.ReadableStream, maxBytes: number): Promise<string> {
@@ -344,6 +358,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers',
     'allowedPrivateCidrs', 'allowedSessions']);
   if (v1) allowed.add('pairingV1');
+  if (v1) allowed.add('interactiveV1');
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   if (typeof row.url !== 'string' || typeof row.bearer !== 'string' || row.bearer.length < 1 ||
@@ -354,6 +369,8 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
       row.iceServers !== undefined && !Array.isArray(row.iceServers)) fail('managed_config_invalid');
   let pairingV1: ManagedConfig['pairingV1'];
   if (v1) {
+    if (row.interactiveV1 !== undefined && typeof row.interactiveV1 !== 'boolean')
+      fail('managed_config_invalid');
     const raw = asObject(row.pairingV1);
     if (Object.keys(raw).length !== 2 || !Object.hasOwn(raw, 'account') || !Object.hasOwn(raw, 'statePath') ||
         typeof raw.account !== 'string' || Buffer.byteLength(raw.account, 'utf8') < 1 ||
@@ -384,6 +401,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     certificatePath: row.certificatePath,
     privateKeyPath: row.privateKeyPath, allowedPrivateCidrs, allowedSessions,
     ...(pairingV1 ? {pairingV1} : {}),
+    ...(v1 && row.interactiveV1 === true ? {interactiveV1: true} : {}),
     ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
   };
 }
@@ -538,6 +556,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
     await waitDataChannelOpen(channel);
     if (v1?.signal.aborted) fail('pairing_denied');
     let ready: PairingReadyHandoff | undefined;
+    let interactiveFingerprint: Uint8Array | undefined;
     if (v1) {
       if (!answerSdp || !pairing || !config.pairingV1) fail('pairing_answer_invalid');
       const answerFingerprint = Buffer.from(sdpFingerprint(answerSdp), 'hex');
@@ -550,13 +569,16 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
         ...(pairing.challenge ? {pairingChallenge: pairing.challenge} : {})}, selection,
       answerSdp, pairing.attemptNonce);
       if (!decision) fail('pairing_denied');
+      interactiveFingerprint = Uint8Array.from(decision.browserFingerprint);
       ready = await completeManagedV1Pairing({peer, channel, decision,
         scope: {account: config.pairingV1.account, registration: config.registrationId, runner: config.runnerId},
         attemptNonce: pairing.attemptNonce, runnerFingerprint: Buffer.from(config.localFingerprint, 'hex'),
         offerSdp: wire.description, answerSdp, signal: v1.signal});
     }
     managedPhase = 'inventory';
-    await observeManaged(config, channel, ready);
+    await observeManaged(config, channel, ready,
+      v1 && config.interactiveV1 && interactiveFingerprint ? {signal: v1.signal,
+        browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined);
     managedPhase = 'close';
     await closeDataChannelGracefully(channel);
   } finally {
@@ -575,6 +597,8 @@ async function runManagedV1(config: ManagedConfig): Promise<void> {
     account: strings['runnerPairing.account'], registration: strings['runnerPairing.registration'],
     runner: strings['runnerPairing.runner'], fingerprint: strings['runnerPairing.fingerprint'],
     challenge: strings['runnerPairing.challenge'], attempt: strings['runnerPairing.attempt'],
+    interactiveConsent: strings['runnerPairing.interactiveConsent'],
+    session: strings['runnerPairing.session'], incarnation: strings['runnerPairing.incarnation'],
   });
   let observed: ObservedBrowserCertificate | null = null;
   const controller = new AbortController();
@@ -593,6 +617,7 @@ async function runManagedV1(config: ManagedConfig): Promise<void> {
     try { await runManaged(config, {provider, signal: controller.signal,
       setObserved: value => { observed = value; },
       preConsent: attempt => consent.approveBeforeTransport(attempt),
+      confirmInteractive: (request, signal) => console.confirmInteractive(request, signal),
       authorize: async (request, selection, answerSdp, attemptNonce) => {
         active = {selection, answerSdp, attemptNonce};
         try { return await provider.authorize(request); }

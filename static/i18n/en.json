@@ -2684,6 +2684,9 @@
   "runnerPairing.fingerprint": "Browser SHA-256",
   "runnerPairing.challenge": "Challenge",
   "runnerPairing.attempt": "Attempt",
+  "runnerPairing.interactiveConsent": "Allow this paired browser to TYPE into and RESIZE the exact terminal below until this connection closes? Type the exact control command, or deny:",
+  "runnerPairing.session": "Session",
+  "runnerPairing.incarnation": "Incarnation",
   "paneActions.header.localReaders": {
     "one": "Read by {n} local client",
     "other": "Read by {n} local clients"

@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {startManagedV1Interactive} from '../backend/readonly-runner/managed-v1-interactive.ts';
+
+const selected = {name: 'one', created: 12};
+const fingerprint = Uint8Array.from({length: 32}, () => 7);
+const request = JSON.stringify({v: 3, t: 'interactive_request', ...selected});
+
+function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boolean> = async () => true) {
+  const listeners = new Set<() => void>();
+  const sent: unknown[] = [];
+  const channel = {readyState: 'open', onmessage: null as ((event: {data: unknown}) => void) | null,
+    addEventListener(_type: 'close', listener: () => void) { listeners.add(listener); },
+    removeEventListener(_type: 'close', listener: () => void) { listeners.delete(listener); },
+    send(data: string) { sent.push(JSON.parse(data)); },
+    close() { this.readyState = 'closed'; for (const listener of listeners) listener(); }};
+  const events: string[] = [];
+  const writer = {async input(seq: number, bytes: Buffer) {
+    events.push(`input:${seq}:${bytes.toString('hex')}`); return true;
+  }, async resize(rows: number, cols: number) {
+    events.push(`resize:${rows}:${cols}`); return true;
+  }, close() { events.push('writer_closed'); }};
+  const aborter = new AbortController();
+  const control = startManagedV1Interactive({channel, selected, browserFingerprint: fingerprint,
+    socketPath: '/private/pty', signal: aborter.signal, confirm,
+    openWriter: async (path, session) => {
+      assert.equal(path, '/private/pty'); assert.deepEqual(session, selected); return writer;
+    }});
+  return {channel, control, aborter, sent, events, writer,
+    receive(value: string) { channel.onmessage?.({data: value}); }};
+}
+
+async function until(check: () => boolean) {
+  for (let n = 0; n < 100 && !check(); n++) await new Promise(resolve => setTimeout(resolve, 1));
+  assert.ok(check());
+}
+
+test('one separate consent gates writer, native input ACK and resize ACK', async () => {
+  let confirmed = 0;
+  const f = fixture(async (value, signal) => {
+    confirmed++;
+    assert.deepEqual({...value as object, browserFingerprint: undefined},
+      {...selected, browserFingerprint: undefined});
+    assert.equal(signal.aborted, false);
+    return true;
+  });
+  assert.equal(confirmed, 0);
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  assert.deepEqual(f.sent[0], {v: 3, t: 'interactive_granted', ...selected});
+  f.receive(JSON.stringify({v: 3, t: 'input', seq: 1, data: 'YQ'}));
+  await until(() => f.sent.length === 2);
+  assert.deepEqual(f.sent[1], {v: 3, t: 'input_ack', seq: 1, accepted: true});
+  f.receive(JSON.stringify({v: 3, t: 'resize', seq: 1, rows: 24, cols: 80}));
+  await until(() => f.sent.length === 3);
+  assert.deepEqual(f.sent[2], {v: 3, t: 'resize_ack', seq: 1, rows: 24, cols: 80, accepted: true});
+  assert.deepEqual(f.events, ['input:1:61', 'resize:24:80']);
+  f.control.close();
+  assert.deepEqual(f.events, ['input:1:61', 'resize:24:80', 'writer_closed']);
+});
+
+test('wrong incarnation, denial and duplicate request never attach a writer', async () => {
+  const wrong = fixture();
+  wrong.receive(JSON.stringify({v: 3, t: 'interactive_request', name: 'one', created: 13}));
+  await until(() => wrong.channel.readyState === 'closed');
+  assert.deepEqual(wrong.events, []);
+  const denied = fixture(async () => false);
+  denied.receive(request);
+  await until(() => denied.sent.length === 1);
+  assert.deepEqual(denied.sent[0], {v: 3, t: 'interactive_refused', reason: 'denied'});
+  assert.deepEqual(denied.events, []);
+  denied.receive(request);
+  await until(() => denied.channel.readyState === 'closed');
+});
+
+test('close during pending TTY consent aborts and cannot grant later', async () => {
+  let release!: (value: boolean) => void;
+  const f = fixture((_value, signal) => {
+    assert.equal(signal.aborted, false);
+    return new Promise(resolve => { release = resolve; });
+  });
+  f.receive(request);
+  await until(() => release !== undefined);
+  f.channel.close();
+  release(true);
+  await new Promise(resolve => setTimeout(resolve, 1));
+  assert.deepEqual(f.sent, []);
+  assert.deepEqual(f.events, []);
+});
+
+test('writer cleanup failure cannot retain a channel listener', async () => {
+  const f = fixture();
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  f.writer.close = () => { throw new Error('writer_close_failed'); };
+  assert.doesNotThrow(() => f.channel.close());
+  assert.equal(f.channel.onmessage, null);
+  assert.equal(f.aborter.signal.aborted, false);
+});

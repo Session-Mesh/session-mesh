@@ -303,5 +303,9 @@ tests/managed-v1-consent.test.ts
 tests/managed-v1-mdns-candidate.test.ts
 tests/managed-v1-answer-install.test.ts
 tests/managed-v1-runner-cli.test.ts
+tests/managed-v1-interactive-protocol.test.ts
+tests/managed-v1-interactive.test.ts
+tests/managed-v1-pty-writer.test.ts
+tests/managed-v1-pty-writer-native.test.ts
 tests/runner-output-source.test.ts
 tests/runner-follow-guard.test.ts

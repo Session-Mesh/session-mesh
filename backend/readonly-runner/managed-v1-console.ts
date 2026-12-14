@@ -11,6 +11,7 @@ export type PairingConsoleText = Readonly<{
   inviteHint: string; invitation: string; consent: string; denied: string;
   account: string; registration: string; runner: string; fingerprint: string; challenge: string;
   attempt: string;
+  interactiveConsent: string; session: string; incarnation: string;
 }>;
 export type PairingConsoleIo = Readonly<{
   isTTY: boolean;
@@ -100,6 +101,32 @@ export class ManagedV1Console {
       const timer = setTimeout(() => this.settlePending(false), delay);
       this.pending = {resolve, approveCommand, expiry: request.expiresAtSeconds, timer};
     });
+  }
+
+  /** A pairing approval never implies permission to type into a PTY. */
+  async confirmInteractive(request: Readonly<{name: string; created: number;
+    browserFingerprint: Uint8Array}>, signal?: AbortSignal): Promise<boolean> {
+    const name = request?.name;
+    if (this.stopped || !this.running || this.pending || !this.provider || signal?.aborted ||
+        typeof name !== 'string' || Buffer.byteLength(name, 'utf8') < 1 ||
+        Buffer.byteLength(name, 'utf8') > 128 ||
+        /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(name) ||
+        typeof request.created !== 'number' || !Number.isFinite(request.created) ||
+        request.created <= 0 || !(request.browserFingerprint instanceof Uint8Array) ||
+        request.browserFingerprint.length !== 32) return false;
+    const fingerprint = Buffer.from(request.browserFingerprint);
+    const approveCommand = `control ${randomBytes(8).toString('hex')}`;
+    this.io.write(`${this.text.interactiveConsent}\n${this.text.account}: ${this.scope.account}` +
+      `\n${this.text.runner}: ${this.scope.runner}\n${this.text.session}: ${name}` +
+      `\n${this.text.incarnation}: ${request.created}` +
+      `\n${this.text.fingerprint}: ${fingerprint.toString('hex')}\n${approveCommand}\n`);
+    const onAbort = () => this.settlePending(false);
+    signal?.addEventListener('abort', onAbort, {once: true});
+    return await new Promise<boolean>(resolve => {
+      const expiry = this.nowSeconds() + 60;
+      const timer = setTimeout(() => this.settlePending(false), 60_000);
+      this.pending = {resolve, approveCommand, expiry, timer};
+    }).finally(() => signal?.removeEventListener('abort', onAbort));
   }
 
   private settlePending(approved: boolean): void {

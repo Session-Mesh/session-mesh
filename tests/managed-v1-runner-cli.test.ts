@@ -10,6 +10,7 @@ const config = {version: 1, url: 'https://example.invalid/', bearer: 'test',
   localFingerprint: Array(32).fill('00').join(':'),
   certificatePath: '/nonexistent/cert.pem', privateKeyPath: '/nonexistent/key.pem',
   allowedPrivateCidrs: [], allowedSessions: [],
+  interactiveV1: true,
   pairingV1: {account: 'account', statePath: '/nonexistent/pairing-state.json'}};
 
 async function runCli(mode: '--managed' | '--managed-v1'): Promise<{code: number | null; stderr: string}> {

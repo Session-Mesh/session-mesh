@@ -11,7 +11,8 @@ import type {LocalPairingProvider} from '../backend/readonly-runner/local-pairin
 const scope = {account: 'account', registration: 'registration', runner: 'runner'};
 const text = {inviteHint: 'Invite', invitation: 'Invitation', consent: 'Consent', denied: 'Denied',
   account: 'Account', registration: 'Registration', runner: 'Runner', fingerprint: 'Browser SHA-256',
-  challenge: 'Challenge', attempt: 'Attempt'};
+  challenge: 'Challenge', attempt: 'Attempt', interactiveConsent: 'Allow typing and resizing',
+  session: 'Session', incarnation: 'Incarnation'};
 const bytes = (value: number) => Uint8Array.from({length: 32}, () => value);
 const request = {...scope, browserFingerprint: bytes(1), pairingChallenge: bytes(2), expiresAtSeconds: 100};
 
@@ -121,4 +122,24 @@ test('a late invitation result cannot print after closing the console', async ()
   release('{"invite":1}');
   await running;
   assert.equal(written.includes('{"invite":1}'), false);
+});
+
+test('interactive control needs a separate exact TTY approval and closes with the console', async () => {
+  const f = fixture();
+  const request = {name: 'one', created: 12, browserFingerprint: bytes(3)};
+  assert.equal(await f.console.confirmInteractive({...request, name: 'bad\x1b[2J'}), false);
+  const pending = f.console.confirmInteractive(request);
+  await until(() => /control [0-9a-f]{16}/.test(f.written));
+  assert.match(f.written, /Allow typing and resizing/);
+  assert.match(f.written, /Session: one/);
+  assert.match(f.written, /Incarnation: 12/);
+  f.input.write('approve\n');
+  assert.equal(f.written.includes('control '), true);
+  const command = /control [0-9a-f]{16}/.exec(f.written)![0];
+  f.input.write(`${command}\n`);
+  assert.equal(await pending, true);
+  const abandoned = f.console.confirmInteractive(request);
+  f.console.close();
+  assert.equal(await abandoned, false);
+  await f.running;
 });

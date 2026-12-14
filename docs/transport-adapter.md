@@ -123,6 +123,25 @@ reach the PTY. The signaling service handles runner and registration identifiers
 names and creation times remain on the pinned direct channel. The manual `--config` mode retains
 its original output-only framing.
 
+The separately paired `--managed-v1` runner has an experimental interactive option. It is off
+unless its configuration explicitly sets `interactiveV1: true`; existing managed and local modes
+stay output-only. After signed pairing, `pairing_ready`, exact session selection, and the normal
+history stream, the browser may send one version 3 `interactive_request` for that same `{name,
+created}`. The operator must approve a second, short-lived command on the runner's controlling
+terminal. This prompt shows the selected session incarnation and the observed browser certificate
+fingerprint. Pairing approval alone never grants input or resize. Closing the channel, stopping
+the runner, or denying the prompt prevents an interactive attachment.
+
+An approved connection opens a separate native `attach_if` writer with acknowledged input v2;
+the output observer remains separate. `input` carries a positive signed 32-bit sequence and 1 to
+8192 bytes in canonical base64url. The runner sends `input_ack` only after the PTY host answers
+its `I` frame; an ACK means the host accepted the bytes, not that the program processed them.
+`resize` accepts rows and columns from 2 to 1000 and claims size only when free or already owned
+by this writer. Its `resize_ack` follows the native size notification and an ordered host barrier.
+The browser must keep at most one control request in flight. A lost ACK is uncertain: it must
+not automatically replay input. This provisional direct channel does not yet expose the full
+Mesh UI API or claim interactive `MeshTransport` support.
+
 ## Starting the interface with an adapter
 
 The page loads `static/app.js`, which defines `globalThis.MeshUI`. The local mesh's entry script,
