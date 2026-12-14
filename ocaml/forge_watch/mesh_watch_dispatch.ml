@@ -6,7 +6,11 @@ module Store = Mesh_watch_store
 type outcome = Accepted | Not_delivered | Unknown
 type error = Denied | Forge_failed | Storage of Store.error
 
-type observation = { events : Store.occurrence list; display_title : Store.display_title option }
+type observation = {
+  events : Store.occurrence list;
+  display_title : Store.display_title option;
+  activity : Store.activity option;
+}
 
 type hooks = {
   blocking : 'a. (unit -> 'a) -> 'a;
@@ -44,7 +48,7 @@ let register hooks store ~recipient ~binding =
       storage
         (hooks.blocking (fun () ->
              Store.register store ~approval ~recipient ~binding ~baseline:baseline.events
-               ?display_title:baseline.display_title))
+               ?activity:baseline.activity ?display_title:baseline.display_title))
 
 let rec each f = function
   | [] -> Ok ()
@@ -52,7 +56,7 @@ let rec each f = function
       let* () = f x in
       each f xs
 
-let poll hooks store (sub : Store.subscription) =
+let poll ?(now = Unix.gettimeofday) hooks store (sub : Store.subscription) =
   let authorize () =
     authorize hooks ~recipient:sub.recipient ~binding:sub.binding
   in
@@ -77,13 +81,16 @@ let poll hooks store (sub : Store.subscription) =
         resolve d (hooks.receipt sub d))
       claimed
   in
-  let fetched = read hooks ~recipient:sub.recipient ~binding:sub.binding in
-  let* () = authorize () in
+  (* Only the upstream read is scheduled. Local retries must keep running. *)
+  let* due = call (fun () -> Store.due store watch ~now:(now ())) in
   let observed =
-    match fetched with
-    | Ok observation -> call (fun () -> Store.observe ?display_title:observation.display_title
-                               store watch observation.events)
-    | Error e -> Error e
+    if not due then Ok ()
+    else
+      let* observation = read hooks ~recipient:sub.recipient ~binding:sub.binding in
+      let* () = authorize () in
+      call (fun () ->
+          Store.observe ?activity:observation.activity
+            ?display_title:observation.display_title store watch observation.events)
   in
   let* () =
     match observed with

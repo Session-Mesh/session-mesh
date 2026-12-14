@@ -14,6 +14,7 @@ type approval
 type error = Invalid | Storage | Limit | Revoked
 type occurrence = { key : string; text : string }
 type display_title = { grant : string; title : string }
+type activity = { closed : bool; fingerprint : string; now : float }
 type delivery = { id : string; event : occurrence }
 
 type subscription = {
@@ -133,7 +134,12 @@ val find :
     (a resumed watch included), to pass to {!register} with the baseline read
     after this call, and [Error Revoked] when the pair is not granted. *)
 
+val due : t -> watch -> now:float -> (bool, error) result
+(** Whether the next forge read is due at Unix time [now]. Rows migrated from
+    a previous version and watches without activity data are due immediately. *)
+
 val register :
+  ?activity:activity ->
   ?display_title:display_title ->
   ?approval:approval ->
   t ->
@@ -164,7 +170,7 @@ val register :
 val max_event_count : int64
 (** The event history cap of one watch. *)
 
-val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
+val observe : ?activity:activity -> ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
 (** Record a complete poll atomically, only into the activation of [watch].
     Duplicate event keys retain their original delivery state. Events that
     would take the history past {!max_event_count} record nothing and answer

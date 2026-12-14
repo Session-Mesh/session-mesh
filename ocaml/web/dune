@@ -57,6 +57,7 @@
   session_info_route
   forge_watch_route
   forge_watch_provider
+  forge_watch_http
   forge_watch_runtime
   push_owner
   push_https

@@ -354,7 +354,7 @@ let reports_storage_limit () =
     {
       Watch.blocking = (fun f -> f ());
       authorize = (fun ~recipient:_ ~binding:_ -> true);
-      read = (fun ~recipient:_ ~binding:_ -> Ok { Watch.events; display_title = None });
+      read = (fun ~recipient:_ ~binding:_ -> Ok { Watch.events; display_title = None; activity = None });
       deliver =
         (fun sub delivery ->
           if Store.accept_notice store sub.watch delivery |> ok then
@@ -596,8 +596,9 @@ let with_runtime ?(forge = Github) ?(auto_approve = Runtime.Off) ?(credential = 
   let host = Option.get (Uri.host (Uri.of_string url)) in
   if credential then private_write (Filename.concat tokens host) "fixture\n";
   let logs = ref [] in
+  let time = ref 0. in
   let backend, poll_once =
-    Runtime.prepare ~sw ~clock:(Eio.Stdenv.clock env) ~conf_dir:dir
+    Runtime.prepare ~now:(fun () -> !time) ~sw ~clock:(Eio.Stdenv.clock env) ~conf_dir:dir
       ~identity:backend_identity ~wake:None ~execute ~auto_approve
       ~log:(fun line -> logs := line :: !logs) ()
     |> ok_string
@@ -606,6 +607,7 @@ let with_runtime ?(forge = Github) ?(auto_approve = Runtime.Off) ?(credential = 
   let net = Eio.Stdenv.net env and clock = Eio.Stdenv.clock env in
   let agent = request ~sw ~net ~clock address (Some ("MeshSession " ^ issue master ~nonce:old_nonce)) in
   let owner path body = owner_post ~sw ~env ~credential:(`Cookie master) address path body in
+  let poll_once () = time := !time +. 60.; poll_once () in
   f { dir; config; tokens; master; env; sw; listing; backend; poll_once; address; agent; owner;
       calls; phase; request = url; logs; on_withdraw = revoke_in_flight }
 
@@ -1079,7 +1081,7 @@ let gitlab_provider () =
   in
   let notice =
     match Forge_watch_provider.poll target ~token:"fixture" execute with
-    | Ok (_, [ event ]) -> event
+    | Ok (_, _, [ event ]) -> event
     | _ -> Alcotest.fail "expected one notice from GitLab"
   in
   Alcotest.(check string)
@@ -1365,10 +1367,11 @@ let mcp_forge_watch binary forge () =
           result) }
   in
   let clock = Eio.Stdenv.clock env in
+  let time = ref 0. in
   let with_server ?auto_approve f =
     Eio.Switch.run @@ fun sw ->
     let backend, poll_once =
-      Forge_watch_runtime.prepare ~sw ~clock
+      Forge_watch_runtime.prepare ~now:(fun () -> !time) ~sw ~clock
         ~conf_dir:dir ~identity:measured_identity ~wake:None ~execute ?auto_approve ()
       |> ok_string
     in
@@ -1485,12 +1488,16 @@ let mcp_forge_watch binary forge () =
             Alcotest.(check int)
               "retry did not touch the forge" previous_calls
               (List.length !calls);
+            time := !time +. 60.;
             poll ();
             check_info "incomplete poll retained previous title" address [Some "Initial title"];
             check_messages "failed second page delivers nothing" [] rpc;
             phase := New_events;
+            time := !time +. 60.;
             poll ();
+            let after_change = List.length !calls in
             poll ();
+            Alcotest.(check int) "no early read" after_change (List.length !calls);
             check_info "updated title" address [Some "Reviewed <change>"];
             check_messages "both later events exactly once" later rpc;
             watch))
@@ -1499,7 +1506,10 @@ let mcp_forge_watch binary forge () =
       client address (fun rpc ->
           check_info "title persists across restart" address [Some "Reviewed <change>"];
           check_messages "after restart, unread receipts return once" later rpc;
+          time := !time +. 3540.;
+          let before_restart_poll = List.length !calls in
           poll ();
+          Alcotest.(check int) "restart respects hourly deadline up to the last minute" before_restart_poll (List.length !calls);
           check_messages "poll after restart does not duplicate receipts" later
             rpc;
           Alcotest.(check string)
@@ -1514,6 +1524,7 @@ let mcp_forge_watch binary forge () =
           (* AC-10: a group-readable credential sends nothing *)
           Unix.chmod token_file 0o640;
           let before = !calls in
+          time := !time +. 60.;
           poll ();
           Alcotest.(check (list string)) "a group-readable credential is not used" before !calls;
           Unix.chmod token_file 0o600;
@@ -1546,6 +1557,7 @@ let mcp_forge_watch binary forge () =
           Alcotest.(check bool) "a fresh baseline was read" true (!calls <> []);
           check_info "the resumed watch is active again" address title;
           Alcotest.(check string) "the same watch" watch (register rpc);
+          time := !time +. 60.;
           poll ();
           check_messages "the comment made during the pause is not replayed" [] rpc;
           Alcotest.(check int) "stopped again" 200

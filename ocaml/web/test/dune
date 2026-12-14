@@ -351,6 +351,13 @@
  (modules codex_wake_run_test)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front alcotest unix))
+
+(test
+ (name forge_watch_http_test)
+ (modules forge_watch_http_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_forge_reads alcotest))
+
 (test
  (name forge_watch_route_test)
  (modules forge_watch_route_test)

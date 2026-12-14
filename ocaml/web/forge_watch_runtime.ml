@@ -226,14 +226,15 @@ let scope ~recipient ~binding =
     resource = project;
   }
 
-let encode (title, (events : Store.occurrence list)) =
-  `List [ (match title with None -> `Null | Some value -> `String value); `List
+let encode ~fingerprint (state, title, (events : Store.occurrence list)) =
+  `List [ `Bool (state = "closed" || state = "merged"); `String fingerprint;
+    (match title with None -> `Null | Some value -> `String value); `List
     (List.map
        (fun (e : Store.occurrence) -> `List [ `String e.key; `String e.text ])
        events) ]
 
-let decode ~grant = function
-  | `List [ title; `List events ] ->
+let decode ~now ~grant = function
+  | `List [ `Bool closed; `String fingerprint; title; `List events ] ->
       let rec loop acc = function
         | [] -> Ok (List.rev acc)
         | `List [ `String key; `String text ] :: rest ->
@@ -241,7 +242,8 @@ let decode ~grant = function
         | _ -> Error ()
       in
       let observation display_title =
-        Result.map (fun events -> { Watch.events; display_title }) (loop [] events)
+        let activity = Some { Store.closed; fingerprint; now = now () } in
+        Result.map (fun events -> { Watch.events; display_title; activity }) (loop [] events)
       in
       (match title with
        | `Null -> observation None
@@ -296,12 +298,19 @@ let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~exe
           if current () then identity.blocking (fun () -> token ~tokens_dir request.host)
           else Error ()
         in
+        (* Hash fixed-width digests in request order. Edits can change a
+           response without adding a notice or changing the request title. *)
+        let pages = Buffer.create 512 in
         let execute ~meth ~url ~headers ~body =
-          if current () then scoped_execute ~request:binding execute ~meth ~url ~headers ~body
-          else Error "Forge watch revoked"
+          if not (current ()) then Error "Forge watch revoked"
+          else
+            let* data = scoped_execute ~request:binding execute ~meth ~url ~headers ~body in
+            Buffer.add_string pages (digest url);
+            Buffer.add_string pages (digest data);
+            Ok data
         in
         let* result = Forge_watch_provider.poll request.target ~token execute in
-        if current () then Ok (encode result) else Error ()
+        if current () then Ok (encode ~fingerprint:(digest (Buffer.contents pages)) result) else Error ()
       in
       (* Grant_exists: the pair is already connected *)
       ignore
@@ -313,7 +322,7 @@ let disconnect connector (grant : Store.grant) =
     (Host.revoke connector ~digest:connector_digest ~action
        (scope ~recipient:grant.incarnation ~binding:grant.request))
 
-let hooks ~store ~granted ~live ~connect ~(identity : G4_routes.backends) ~connector =
+let hooks ~now ~store ~granted ~live ~connect ~(identity : G4_routes.backends) ~connector =
   let authorize ~recipient ~binding =
     Option.is_some (granted ~recipient ~binding) && live recipient
   in
@@ -327,7 +336,7 @@ let hooks ~store ~granted ~live ~connect ~(identity : G4_routes.backends) ~conne
             (scope ~recipient ~binding) `Null
         with
         | Error _ -> Error ()
-        | Ok events -> decode ~grant:grant.grant_id events)
+        | Ok events -> decode ~now ~grant:grant.grant_id events)
   in
   let deliver (sub : Store.subscription) delivery =
     if not (authorize ~recipient:sub.recipient ~binding:sub.binding) then
@@ -397,18 +406,21 @@ let https ~net ~clock =
                     let response, body =
                       Cohttp_eio.Client.get client ~sw ~headers uri
                     in
-                    if Http.Response.status response <> `OK then
-                      Error "Forge request failed"
-                    else
-                      Eio.Buf_read.parse Eio.Buf_read.take_all
-                        ~max_size:(2 * 1024 * 1024)
-                        body
-                      |> Result.map_error (fun _ -> "Forge response too large")))
+                    let status = Http.Status.to_int (Http.Response.status response) in
+                    let header = Http.Header.get (Http.Response.headers response) in
+                    let* data =
+                      if status <> 200 then Ok ""
+                      else
+                        Eio.Buf_read.parse Eio.Buf_read.take_all
+                          ~max_size:(2 * 1024 * 1024) body
+                        |> Result.map_error (fun _ -> "Forge response too large")
+                    in
+                    Ok (status, header, data)))
           with
           | Eio.Cancel.Cancelled _ as error -> raise error
           | _ -> Error "Forge request failed"
       in
-      Ok get
+      Ok (Forge_watch_http.wrap ~now:Unix.gettimeofday get)
 
 let poll_reporter ~log =
   let failures = Hashtbl.create 16 in
@@ -469,7 +481,7 @@ let present (identity : G4_routes.backends) =
       None
 
 let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
-    ?(auto_approve = Off) ?(log = prerr_endline) () =
+    ?(now = Unix.gettimeofday) ?(auto_approve = Off) ?(log = prerr_endline) () =
   let ( let* ) = Result.bind in
   let tokens_dir = tokens_dir conf_dir in
   let* connector =
@@ -538,7 +550,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     | Host_request.Unreachable ->
         false
   in
-  let hooks = hooks ~store ~granted ~live ~connect ~identity ~connector in
+  let hooks = hooks ~now ~store ~granted ~live ~connect ~identity ~connector in
   let report = poll_reporter ~log in
   (* Wake the recipient for the unread notices of [sub]: those of a granted
      watch, or, with [~stopped_at_limit], of a watch stopped because its
@@ -576,7 +588,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
       try
         match
           Eio.Time.with_timeout clock 45. (fun () ->
-              Ok (Watch.poll hooks store sub))
+              Ok (Watch.poll ~now hooks store sub))
         with
         | Ok result -> `Completed result
         | Error `Timeout -> `Timed_out

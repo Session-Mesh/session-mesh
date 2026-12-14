@@ -30,5 +30,5 @@ val poll :
   Mesh_forge_reads.target ->
   token:string ->
   Mesh_forge_reads.executor ->
-  (string option * Mesh_watch_store.occurrence list, unit) result
-(** One complete read: the title and the notice occurrences. *)
+  (string * string option * Mesh_watch_store.occurrence list, unit) result
+(** One complete read: the state, title and the notice occurrences. *)
