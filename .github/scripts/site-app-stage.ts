@@ -67,7 +67,9 @@ const sourceIndex = fs.readFileSync(sourceIndexPath);
 const accountEntry = '<script type="module" src="/static/public-account-entry.js"></script>';
 const accountEntryCount = sourceIndex.toString('utf8').split(accountEntry).length - 1;
 if (accountEntryCount > 1) throw new Error('site-app-stage: duplicate public Account entry');
-if (accountEntryCount === 1) FILES.push('static/public-account-entry.js');
+if (accountEntryCount === 1) {
+  FILES.push('static/public-account-entry.js', 'static/public-account-callback-bootstrap.js');
+}
 const manifestLink = '<link rel="manifest" href="/manifest.webmanifest">';
 const faviconLink = '<link rel="icon" href="/favicon.svg">';
 const sourceText = sourceIndex.toString('utf8');
@@ -90,6 +92,8 @@ for (const [page, parent] of [
   const rendered = Buffer.concat([
     Buffer.from(rewritten.slice(0, charset.index + charset[0].length), 'utf8'),
     policyTag,
+    Buffer.from(page === 'app/callback.html' && accountEntryCount === 1
+      ? `\n<script src="${parent}static/public-account-callback-bootstrap.js"></script>` : '', 'utf8'),
     Buffer.from(`\n<script src="${parent}static/preview-paths.js"></script>\n`, 'utf8'),
     Buffer.from(rewritten.slice(charset.index + charset[0].length), 'utf8'),
   ]);
