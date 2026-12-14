@@ -563,9 +563,9 @@ describe('site-csp-check.mjs app artifact gate', () => {
           const bytes = weaken && page === 'app/callback.html'
             ? preview.replace(APP_CSP, APP_CSP.replace("worker-src 'none'", "worker-src 'self'")) : preview;
           fs.writeFileSync(path.join(target, page), bytes);
-          (manifest.files as {path: string; sha256: string}[]).push({
-            path: page, sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
-          });
+          const entry = (manifest.files as {path: string; sha256: string}[]).find(file => file.path === page);
+          assert.ok(entry);
+          entry.sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
         }
       });
     }
