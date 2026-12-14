@@ -142,8 +142,9 @@ test('pair through the page, list granted incarnations, survive a restart, forge
   const where = await prepare();
   const env = {...where.env, MESH_LOCAL_EXTENSION: '1'};
   const pty = await host(where);
-  let front = await startFront(env, where.port);
+  let front: Front | undefined;
   try {
+    front = await startFront(env, where.port);
     await extensionSocket(where, front);
     const st = fs.lstatSync(where.socket);
     assert.ok(st.isSocket());
@@ -221,7 +222,7 @@ test('pair through the page, list granted incarnations, survive a restart, forge
     assert.equal((await late.next()).error.code, 'unauthenticated');
     late.close();
   } finally {
-    await front.stop();
+    await front?.stop();
     pty.close();
     removeScratch(where.scratch);
   }
@@ -231,8 +232,9 @@ test('dedicated runner reads only a fresh authoritative incarnation row', {timeo
   const where = await prepare();
   const env = {...where.env, MESH_LOCAL_EXTENSION: '1'};
   const pty = await host(where);
-  let front = await startFront(env, where.port);
+  let front: Front | undefined;
   try {
+    front = await startFront(env, where.port);
     await extensionSocket(where, front);
     const pair = await Client.connect(where.socket);
     pair.send(hello());
@@ -264,7 +266,7 @@ test('dedicated runner reads only a fresh authoritative incarnation row', {timeo
       {client_id: credential.client_id, session: ALPHA, rights: []})).status, 200);
     assert.deepEqual(await reader.project(ALPHA), {kind: 'out_of_scope'});
   } finally {
-    await front.stop();
+    await front?.stop();
     pty.close();
     removeScratch(where.scratch);
   }

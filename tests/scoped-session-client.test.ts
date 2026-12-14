@@ -50,6 +50,15 @@ async function withSocket(reply: (request: Record<string, unknown>, socket: Sock
 
 const send = (socket: Socket, frame: unknown) => socket.write(`${JSON.stringify(frame)}\n`);
 
+async function waitForEvent(event: Promise<void>, error: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([event, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(error)), 5000);
+    })]);
+  } finally { if (timer) clearTimeout(timer); }
+}
+
 test('one exact local projection follows authenticated hello', async () => {
   const seen: string[] = [];
   await withSocket((request, socket) => {
@@ -91,28 +100,39 @@ test('a different incarnation and global fields are rejected', async () => {
 });
 
 test('one in-flight request and cancellation close the local socket', async () => {
+  const projectSeen = Promise.withResolvers<void>();
+  const serverClosed = Promise.withResolvers<void>();
   await withSocket((request, socket) => {
     if (request.op === 'hello') send(socket, {v: 1, req: 1, ok: true, version: 1, paired: true});
+    else {
+      socket.once('close', () => serverClosed.resolve());
+      projectSeen.resolve();
+    }
   }, async path => {
     const client = createScopedSessionClient(path, credential);
     const abort = new AbortController();
     const pending = client.project(session, abort.signal);
+    await waitForEvent(projectSeen.promise, 'scoped_client_project_not_seen');
     await assert.rejects(client.project(session), /scoped_client_request_invalid/);
     abort.abort();
     await assert.rejects(pending, /scoped_client_aborted/);
+    await waitForEvent(serverClosed.promise, 'scoped_client_socket_not_closed');
   });
 });
 
 test('abort during a pending projection ignores a late local reply', async () => {
   const abort = new AbortController();
+  const serverClosed = Promise.withResolvers<void>();
   await withSocket((request, socket) => {
     if (request.op === 'hello') send(socket, {v: 1, req: 1, ok: true, version: 1, paired: true});
     else {
+      socket.once('close', () => serverClosed.resolve());
       abort.abort();
       setTimeout(() => { if (!socket.destroyed) send(socket, {v: 1, req: 2, ok: true, row: projected}); }, 1);
     }
   }, async path => {
     await assert.rejects(createScopedSessionClient(path, credential).project(session, abort.signal),
       /scoped_client_aborted/);
+    await waitForEvent(serverClosed.promise, 'scoped_client_socket_not_closed');
   });
 });
