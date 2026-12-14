@@ -125,6 +125,16 @@ export function awaitBrowserPairingProof(input: BrowserPairingInput): Promise<Br
     const timer = setTimeout(() => fail('browser_pairing_timeout'), timeoutMs);
     const guardedNext = (event: {data: unknown}) => {
       if (state !== 'ready') return;
+      if (event.data instanceof ArrayBuffer) {
+        // Terminal output is binary. It belongs only to the attached output
+        // source, after the proof and ready exchange, never to the pre-handoff queue.
+        if (!handedOff || event.data.byteLength > 65_536) {
+          fail('browser_pairing_frame_invalid'); return;
+        }
+        try { nextHandler?.(event); }
+        catch { fail('browser_pairing_next_failed'); }
+        return;
+      }
       if (typeof event.data !== 'string' || event.data.length > 65_536) {
         fail('browser_pairing_frame_invalid'); return;
       }
@@ -199,6 +209,7 @@ export function awaitBrowserPairingProof(input: BrowserPairingInput): Promise<Br
           attachOutput(options: RunnerOutputProtocol, requestScoped: ScopedRunnerRequest) {
             let source: ReturnType<typeof createRunnerOutputSource> | null = null;
             try {
+              if (options.protocol !== 'inventory-v2') throw new Error('browser_pairing_protocol_invalid');
               const bridge = outputBridge(channel);
               source = createRunnerOutputSource(bridge, options, requestScoped);
               handoff(event => bridge.deliver(event.data));

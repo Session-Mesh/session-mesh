@@ -7,6 +7,7 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 import {awaitBrowserPairingProof} from '../static/browser-pairing-v1.ts';
 import {decodeBase64url32} from '../static/local-pairing-v1.ts';
+import {HISTORY_END_FRAME} from '../static/transport-contract.ts';
 
 const vector = JSON.parse(fs.readFileSync(new URL('./vectors/local-device-pairing-v1.json', import.meta.url),
   'utf8'));
@@ -77,6 +78,14 @@ test('browser withholds inventory until signed proof, ready and one handoff', as
   async () => new Response(null, {status: 200}));
   assert.deepEqual(await source.ready, {name: 'shell', created: 42});
   assert.equal(channel.sent.filter(value => JSON.parse(value).t === 'select').length, 1);
+  const frames: Array<string | ArrayBuffer> = [];
+  source.openTerminal({name: 'shell', created: 42, rows: 24, cols: 80,
+    inputAck: null, mode: 'output-only'},
+  {opened() {}, frame(value) { frames.push(value); }, closed() {}});
+  await Promise.resolve();
+  const terminal = Uint8Array.of(1, 2, 3).buffer;
+  channel.receive(terminal);
+  assert.deepEqual(frames, [HISTORY_END_FRAME, terminal]);
   assert.equal(ready.approvalEnvelope, approval);
   assert.throws(() => ready.attachOutput({protocol: 'inventory-v2',
     chooseSession: async () => null, signal: new AbortController().signal},
@@ -179,4 +188,32 @@ test('oversized retained approval is rejected before receiving runner frames', a
   await assert.rejects(awaitBrowserPairingProof({channel: nonText, expected: expected(),
     retainedApproval: 42 as unknown as string}), /browser_pairing_invalid/);
   assert.equal(nonText.readyState, 'closed');
+});
+
+test('binary before handoff and oversized binary afterward fail closed', async () => {
+  const premature = new Channel();
+  const first = awaitBrowserPairingProof({channel: premature, expected: expected()});
+  premature.receive(approval); premature.receive(attestation);
+  await first;
+  premature.receive(Uint8Array.of(1).buffer);
+  assert.equal(premature.readyState, 'closed');
+
+  const oversized = new Channel();
+  const second = awaitBrowserPairingProof({channel: oversized, expected: expected()});
+  oversized.receive(approval); oversized.receive(attestation);
+  const ready = await second;
+  ready.attachOutput({protocol: 'inventory-v2', chooseSession: async () => null,
+    signal: new AbortController().signal}, async () => new Response(null, {status: 200}));
+  oversized.receive(new ArrayBuffer(65_537));
+  assert.equal(oversized.readyState, 'closed');
+});
+
+test('v1 pairing rejects legacy-exact output protocol', async () => {
+  const channel = new Channel();
+  const pending = awaitBrowserPairingProof({channel, expected: expected()});
+  channel.receive(approval); channel.receive(attestation);
+  const ready = await pending;
+  assert.throws(() => ready.attachOutput({protocol: 'legacy-exact', session: {name: 'shell', created: 42}},
+    async () => new Response(null, {status: 200})), /browser_pairing_protocol_invalid/);
+  assert.equal(channel.readyState, 'closed');
 });

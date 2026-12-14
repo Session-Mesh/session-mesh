@@ -62,12 +62,20 @@ test('Chrome desktop and phone gate runner frames until signed pairing ready', {
             chooseSession: async (sessions: any[]) => sessions[0], signal: new AbortController().signal},
           async () => new Response(null, {status: 200}));
           const session = await source.ready;
+          const frames: Array<string | ArrayBuffer> = [];
+          source.openTerminal({name: session.name, created: session.created, rows: 24, cols: 80,
+            inputAck: null, mode: 'output-only'},
+          {opened() {}, frame(value: string | ArrayBuffer) { frames.push(value); }, closed() {}});
+          await Promise.resolve();
+          channel.receive(Uint8Array.of(1, 2, 3).buffer);
           return {before, sent: channel.sent.map((text: string) => JSON.parse(text)),
-            session, approval: ready.approval.account};
+            session, terminal: frames.filter(value => value instanceof ArrayBuffer)
+              .map(value => Array.from(new Uint8Array(value as ArrayBuffer))),
+            approval: ready.approval.account};
         }, vectors);
         assert.deepEqual(result, {before: 0, sent: [{kind: 'pairing_ready_v1',
           attempt_nonce: vectors.context.attempt_nonce}, {v: 2, t: 'select', name: 'shell', created: 42}],
-        session: {name: 'shell', created: 42}, approval: vectors.context.account});
+        session: {name: 'shell', created: 42}, terminal: [[1, 2, 3]], approval: vectors.context.account});
       } finally { await page.close(); }
     }
   } finally { await browser.close(); }
