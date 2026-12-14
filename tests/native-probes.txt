@@ -34,3 +34,17 @@ MESH_LAUNCH_ARGS_PROBE launch/test/args/launch_args_probe.exe
 MESH_WEB_CMD web/mesh_web_main.exe
 MESH_RESTORE_LAUNCH_PROBE launch_effects/test/restore_launch_probe.exe
 MESH_AGY_PLUGIN_PROBE launch/test/agy/agy_plugin_probe.exe
+# Complete native image inventory, including canonical names and the source-only demo probe.
+MESH_WORK_READ_CMD work_read/bin/work_read_main.exe
+MESH_WORK_WRITE_CMD work_write/bin/work_write_main.exe
+MESH_WORK_MCP_CMD work_mcp/bin/work_mcp_main.exe
+MESH_LOGOUT_ALL_CMD bin/mesh_logout_all_main.exe
+MESH_READ_CMD bin/mesh_read_main.exe
+MESH_MESH_HISTORY_CMD bin/mesh_history_main.exe
+MESH_OPEN_CMD bin/mesh_open_main.exe
+MESH_MESH_PLATFORM_CMD platform/cli/mesh_platform_main.exe
+MESH_PTYHOST_CMD bin/mesh_ptyhost_main.exe
+MESH_SESSIONS_CMD mesh_sessions/bin/mesh_sessions_main.exe
+MESH_DEMO_MAINTAIN_CMD bin/mesh_demo_maintain_main.exe
+MESH_RUNNER_CMD runner/bin/mesh_runner_main.exe
+MESH_CLIENT_CMD client/bin/mesh_client_main.exe

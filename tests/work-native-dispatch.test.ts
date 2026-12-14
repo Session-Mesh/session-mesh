@@ -9,6 +9,7 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
+import {nativeProbeEntries} from './native-probe.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const READER = process.env.MESH_WORK_READ_CMD || path.join(ROOT, 'ocaml/_build/default/work_read/bin/work_read_main.exe');
@@ -18,10 +19,10 @@ const LOGOUT = process.env.MESH_LOGOUT_ALL_CMD || path.join(ROOT, 'ocaml/_build/
 const TRANSCRIPTS = process.env.MESH_READ_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_read_main.exe');
 const RENAME = process.env.MESH_RENAME_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_rename_main.exe');
 const ATTACH = process.env.MESH_ATTACH_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_attach_main.exe');
-const HISTORY = process.env.MESH_HISTORY_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_history_main.exe');
+const HISTORY = process.env.MESH_MESH_HISTORY_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_history_main.exe');
 const EXTRA_RUNNER_TARGETS = [
   ['mesh-open', 'MESH_OPEN_CMD', 'bin/mesh_open_main.exe'],
-  ['mesh-profile', 'MESH_PROFILE_CMD', 'bin/mesh_profile_main.exe'],
+  ['mesh-profile', 'MESH_MESH_PROFILE_CMD', 'bin/mesh_profile_main.exe'],
   ['mesh-claude-wake', 'MESH_CLAUDE_WAKE_CMD', 'bin/mesh_claude_wake_main.exe'],
   ['mesh-platform', 'MESH_MESH_PLATFORM_CMD', 'platform/cli/mesh_platform_main.exe'],
   ['mesh-board-mcp', 'MESH_BOARD_MCP_CMD', 'bin/mesh_board_mcp_main.exe'],
@@ -30,7 +31,7 @@ const EXTRA_RUNNER_TARGETS = [
   ['mesh-web', 'MESH_WEB_CMD', 'web/mesh_web_main.exe'],
   ['mesh-demo-maintain', 'MESH_DEMO_MAINTAIN_CMD', 'bin/mesh_demo_maintain_main.exe'],
   ['mesh-runner', 'MESH_RUNNER_CMD', 'runner/bin/mesh_runner_main.exe'],
-].map(([name, env, target]) => ({name, image: process.env[env] || path.join(ROOT, 'ocaml/_build/default', target)}));
+].map(([name, env, target]) => ({name, variable: env, image: process.env[env] || path.join(ROOT, 'ocaml/_build/default', target)}));
 const CLIENT = process.env.MESH_EVENT_CMD || path.join(ROOT, 'ocaml/_build/default/bin/mesh_event_main.exe');
 const CANONICAL_CLIENT = process.env.MESH_CLIENT_CMD || path.join(ROOT, 'ocaml/_build/default/client/bin/mesh_client_main.exe');
 const QUESTION = 'N-0000a0b1';
@@ -86,6 +87,68 @@ test('all public build targets use exactly one Runner image and one Client image
   for (const target of EXTRA_RUNNER_TARGETS) assert.equal(digest(target.image), digest(READER), target.name);
   assert.notEqual(digest(CLIENT), digest(READER), 'Client remains independent from local-machine code');
   assert.equal(digest(CANONICAL_CLIENT), digest(CLIENT), 'canonical Client and legacy event alias agree');
+});
+
+test('the strict two-image inventory runs from generated artifacts without a source build', {timeout: 60_000}, () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'native-inventory-artifacts-'));
+  try {
+    const producer = path.join(directory, 'producer'), consumer = path.join(directory, 'consumer');
+    const images = new Map([
+      ['MESH_WORK_READ_CMD', READER], ['MESH_WORK_WRITE_CMD', WRITER], ['MESH_WORK_MCP_CMD', MCP],
+      ['MESH_LOGOUT_ALL_CMD', LOGOUT], ['MESH_READ_CMD', TRANSCRIPTS], ['MESH_RENAME_CMD', RENAME],
+      ['MESH_ATTACH_CMD', ATTACH], ['MESH_MESH_HISTORY_CMD', HISTORY],
+      ...EXTRA_RUNNER_TARGETS.map(entry => [entry.variable, entry.image]),
+      ['MESH_EVENT_CMD', CLIENT], ['MESH_CLIENT_CMD', CANONICAL_CLIENT],
+    ]);
+    const entries = nativeProbeEntries().filter(entry => images.has(entry.variable));
+    fs.mkdirSync(path.join(producer, 'ocaml'), {recursive: true});
+    for (const {variable, target} of entries) {
+      const file = path.join(producer, 'ocaml', '_build', 'default', target);
+      fs.mkdirSync(path.dirname(file), {recursive: true});
+      fs.copyFileSync(images.get(variable)!, file, fs.constants.COPYFILE_FICLONE);
+    }
+    const list = path.join(producer, 'native-probes.txt');
+    fs.writeFileSync(list, entries.map(({variable, target}) => `${variable} ${target}\n`).join(''));
+    const artifacts = path.join(consumer, 'probes');
+    const script = path.join(ROOT, 'scripts', 'native-probes.sh');
+    const scriptEnv = {PATH: process.env.PATH, NATIVE_PROBES_LIST: list};
+    // Compilation is already complete; exercise the real build/env packaging on those exact programs.
+    const built = spawnSync('bash', [script, 'build', artifacts, 'true'], {cwd: producer, env: scriptEnv, encoding: 'utf8'});
+    assert.equal(built.status, 0, built.stderr);
+    const exported = spawnSync('bash', [script, 'env', artifacts], {cwd: producer, env: scriptEnv, encoding: 'utf8'});
+    assert.equal(exported.status, 0, exported.stderr);
+    const env = Object.fromEntries(exported.stdout.trim().split('\n').map(line => {
+      const equals = line.indexOf('=');
+      return [line.slice(0, equals), line.slice(equals + 1)];
+    }));
+    fs.mkdirSync(path.join(consumer, 'tests'), {recursive: true});
+    for (const name of ['work-native-dispatch.test.ts', 'native-probe.ts'])
+      fs.copyFileSync(path.join(ROOT, 'tests', name), path.join(consumer, 'tests', name));
+    assert.equal(fs.existsSync(path.join(consumer, 'ocaml')), false, 'consumer has no source build fallback');
+    const inventory = () => spawnSync(process.execPath, ['--experimental-strip-types', '--test',
+      '--test-name-pattern=^all public build targets use exactly one Runner image and one Client image$',
+      'tests/work-native-dispatch.test.ts'], {cwd: consumer, env: {PATH: process.env.PATH, ...env},
+      encoding: 'utf8', timeout: 10_000});
+    const complete = inventory();
+    assert.ifError(complete.error);
+    assert.equal(complete.status, 0, complete.stdout + complete.stderr);
+    assert.equal(entries.length, images.size, 'every inventory target is registered for artifact handover');
+    fs.unlinkSync(env.MESH_WORK_MCP_CMD!);
+    const missing = inventory();
+    assert.ifError(missing.error);
+    assert.equal(missing.status, 1, missing.stdout + missing.stderr);
+    assert.match(missing.stdout + missing.stderr, /ENOENT.*work_mcp_main\.exe/);
+    const mcpTarget = entries.find(entry => entry.variable === 'MESH_WORK_MCP_CMD')!.target;
+    fs.copyFileSync(path.join(producer, 'ocaml', '_build', 'default', mcpTarget), env.MESH_WORK_MCP_CMD!);
+    fs.chmodSync(env.MESH_CLIENT_CMD!, 0o755);
+    fs.appendFileSync(env.MESH_CLIENT_CMD!, 'changed image');
+    const mutated = inventory();
+    assert.ifError(mutated.error);
+    assert.equal(mutated.status, 1, mutated.stdout + mutated.stderr);
+    assert.match(mutated.stdout + mutated.stderr, /canonical Client and legacy event alias agree/);
+  } finally {
+    fs.rmSync(directory, {recursive: true, force: true});
+  }
 });
 
 const MCP_INPUT = [

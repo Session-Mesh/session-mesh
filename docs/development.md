@@ -253,6 +253,11 @@ the only parser of the list. An empty list is valid: nothing is built and no var
 5. `tests/native-probes.test.ts` runs in that job and resolves every listed probe. The CI therefore
    fails when a probe is missing, even when the test that uses it would skip.
 
+The list also carries every command image required by the strict two-image inventory test,
+including the canonical Runner/Client and the source-only demo maintenance probe. That test can
+therefore check the actual artifacts in jobs without an OCaml build tree. Register each target
+once; the inventory uses the listed History and Profile variable names.
+
 The browser jobs receive the same probe artifact and export its paths with `env` before testing.
 The `ocaml` job and the macOS job build their own
 programs and do not receive the artifact either: each builds the probes its Node tests run (today
