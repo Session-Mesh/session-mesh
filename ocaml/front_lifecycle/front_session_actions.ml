@@ -425,7 +425,8 @@ end)
   let claim_json = Db.claim_json
 
   let decide_claimed id (c : claim) =
-    decide id ~approve:true ~claim_nonce:c.claim_nonce ~approved_options:None ~options_revision:`Null
+    Result.map (Result.map Result.to_option)
+      (decide id ~approve:true ~claim_nonce:c.claim_nonce ~approved_options:None ~options_revision:`Null)
 
   let new_token () = token_hex 16
   let launch_options = S.launch_options

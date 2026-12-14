@@ -100,7 +100,7 @@ module type ENV = sig
     claim_nonce:string ->
     approved_options:string list option ->
     options_revision:json ->
-    (json option, string) result G7b_error.r
+    ((json, [ `Missing | `Lease_lost | `Conflict | `Invalid ]) result, string) result G7b_error.r
 
   val claim : string -> tab_nonce:string -> claim_nonce:string option -> (claim option, string) result G7b_error.r
   val claim_json : claim -> json
