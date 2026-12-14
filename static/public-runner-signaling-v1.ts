@@ -26,7 +26,11 @@ async function boundedJson(response: Response): Promise<unknown> {
       const {done, value} = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > MAX_REPLY_BYTES) { await reader.cancel(); throw new Error('runner_signal_reply_invalid'); }
+      if (length > MAX_REPLY_BYTES) {
+        // Some streams never settle cancel(); the oversized reply must fail now.
+        void reader.cancel().catch(() => {});
+        throw new Error('runner_signal_reply_invalid');
+      }
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }

@@ -26,6 +26,7 @@ test('Chrome desktop and phone gate runner frames until signed pairing ready', {
         await page.route('http://localhost:3000/', route => route.fulfill({status: 200,
           contentType: 'text/html', body: '<!doctype html><title>Pairing gate</title>'}));
         await page.goto('http://localhost:3000/');
+        await page.evaluate((now: number) => { Date.now = () => now * 1000; }, vectors.context.now);
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         const result = await page.evaluate(async (data: any) => {
           const api = (window as typeof window & {BrowserPairingTest: any}).BrowserPairingTest;

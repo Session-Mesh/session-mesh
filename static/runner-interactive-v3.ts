@@ -111,7 +111,11 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
             if (current.kind === 'input') nextInputSeq++;
             else nextResizeSeq++;
           }
-          settle(frame.accepted); if (!frame.accepted) close(); return true;
+          settle(frame.accepted);
+          // A size claim can lose to another native owner without revoking the
+          // selected PTY. Input rejection remains an uncertain terminal write.
+          if (!frame.accepted && current.kind !== 'resize') close();
+          return true;
         }
       }
       close(); throw new TypeError('runner_interactive_frame_invalid');

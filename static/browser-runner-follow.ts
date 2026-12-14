@@ -103,6 +103,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
   const {selection, signaling, signal, requestScoped} = options;
   let scopedInventory: ReturnType<typeof createRunnerInventoryControl> | null = null;
   let interactiveControl: ReturnType<typeof createRunnerInteractiveControl> | null = null;
+  let interactiveClaimed = false;
   const directScoped = paired && options.directScopedInventory === true;
   const effectiveRequestScoped: ScopedRunnerRequest = (input, init) =>
     directScoped ? (scopedInventory?.request(input, init) ?? Promise.reject(new Error('runner_inventory_unavailable')))
@@ -316,11 +317,14 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     return {transport, session, close: () => close(), ...(paired ? {
       requestInteractive: async (consentSignal: AbortSignal) => {
         if (closed || consentSignal.aborted) throw new Error('runner_interactive_unavailable');
+        // Claim the one possible control before constructing it. A duplicate must
+        // never close the DataChannel already owned by the first request.
+        if (interactiveClaimed) throw new Error('runner_interactive_already_requested');
+        interactiveClaimed = true;
         const control = createRunnerInteractiveControl(channel, session,
           AbortSignal.any([linked, consentSignal]));
         try {
           if (directScoped) {
-            if (interactiveControl) throw new Error('runner_interactive_already_requested');
             interactiveControl = control;
           } else activeSource.attachControl(control);
           if (!await control.request()) throw new Error('runner_interactive_refused');

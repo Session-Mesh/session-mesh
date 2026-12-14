@@ -75,12 +75,23 @@ test('Chrome desktop and phone send exact bearer signaling without cookies or pi
             try { await denied.receive(-1, abort); }
             catch { statusRefused++; }
           }
-          return {events, wrongRouteRefused, expiredRefused, statusRefused};
+          const oversized = api.createPublicRunnerSignaling(async () =>
+            new Response(new ReadableStream({
+              start(controller) {controller.enqueue(new Uint8Array(131_073));},
+              cancel() {return new Promise<void>(() => {});},
+            }), {status: 200}),
+          {id: 'A'.repeat(43), registrationId: 'reg', runnerId: 'run'});
+          const oversizedResult = await Promise.race([
+            oversized.receive(-1, abort).then(() => 'accepted', () => 'rejected'),
+            new Promise<string>(resolve => setTimeout(() => resolve('stalled'), 1000)),
+          ]);
+          return {events, wrongRouteRefused, expiredRefused, statusRefused, oversizedResult};
         });
         assert.deepEqual(result.events, [{sequence: 0, message: {version: 1, kind: 'end'}}]);
         assert.equal(result.wrongRouteRefused, true);
         assert.equal(result.expiredRefused, true);
         assert.equal(result.statusRefused, 8);
+        assert.equal(result.oversizedResult, 'rejected');
         assert.deepEqual(calls.map(call => call.path),
           ['/coordination/v1/submit', '/coordination/v1/receive']);
         for (const call of calls) {

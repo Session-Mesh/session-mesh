@@ -130,8 +130,8 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
         // The page can send an initial claim from opened() before its bound frame is delivered.
         if (!uiEvents) { pendingSize = {rows, cols}; return; }
         schedule(frame.length, async () => {
-          if (!await control!.resize(rows, cols)) throw new Error('runner_resize_refused');
-          uiEvents?.frame(JSON.stringify({t: 's', rows, cols, owner: 'you'}));
+          const accepted = await control!.resize(rows, cols);
+          uiEvents?.frame(JSON.stringify({t: 's', rows, cols, owner: accepted ? 'you' : 'other'}));
         });
         return;
       }
@@ -173,13 +173,15 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
         throw new TypeError('runner_terminal_scope_invalid');
       const ackId = spec.inputAck.id;
       uiAttached = true;
+      // The owning source may close before the queued opened() callback runs.
+      // Keep that closure observable by MeshUI without opening a dead channel.
+      uiEvents = events;
       queueMicrotask(() => {
         if (closed) return;
         try {
           opened = true;
           events.opened();
           if (closed) return;
-          uiEvents = events;
           // History reaches the page before input becomes visible, even though consent has passed.
           events.frame(JSON.stringify({t: 'bound', name: session.name, created: session.created}));
           for (const frame of buffered) {
@@ -194,8 +196,8 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
           if (pendingSize) {
             const {rows, cols} = pendingSize; pendingSize = null;
             schedule(64, async () => {
-              if (!await control!.resize(rows, cols)) throw new Error('runner_resize_refused');
-              uiEvents?.frame(JSON.stringify({t: 's', rows, cols, owner: 'you'}));
+              const accepted = await control!.resize(rows, cols);
+              uiEvents?.frame(JSON.stringify({t: 's', rows, cols, owner: accepted ? 'you' : 'other'}));
             });
           }
         } catch { close(); }
