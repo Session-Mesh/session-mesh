@@ -31,6 +31,8 @@ export type PairingConsentRequest = Readonly<{
   pairingChallenge: Uint8Array; expiresAtSeconds: number;
 }>;
 export type PairingAttestationRequest = Readonly<{
+  /** These values must come from the caller's local transport observation. This provider cannot
+   * prove that a certificate, runner fingerprint, or SDP hash was actually observed on transport. */
   account: string; registration: string; runner: string; browserFingerprint: Uint8Array;
   approvalEnvelope: string; attemptNonce: Uint8Array; runnerFingerprint: Uint8Array;
   offerSha256: Uint8Array; answerSha256: Uint8Array;
@@ -53,7 +55,7 @@ export type LocalPairingProviderOptions = Readonly<{
   account: string;
   /** Must display the complete tuple and return true only after an operator action. */
   confirm: (request: PairingConsentRequest) => Promise<boolean>;
-  /** Peer certificate expiry in epoch milliseconds, derived from the observed certificate. */
+  /** Peer certificate expiry in epoch milliseconds, derived from the locally observed certificate. */
   browserCertificateExpiresMs: (request: Readonly<{registration: string; runner: string;
     browserFingerprint: Uint8Array}>) => number;
   nowSeconds?: () => number;
@@ -275,8 +277,10 @@ async function releaseStateLock(lock: StateLock): Promise<void> {
  * A leftover state lock fails closed; after a crash, remove it only after confirming its owner exited.
  */
 export async function createLocalPairingProvider(options: LocalPairingProviderOptions): Promise<LocalPairingProvider> {
-  if (!path.isAbsolute(options.statePath) || !validateLabel(options.account) ||
+  const account = options.account;
+  if (!path.isAbsolute(options.statePath) || !validateLabel(account) ||
       typeof options.confirm !== 'function' || typeof options.browserCertificateExpiresMs !== 'function') return fail();
+  // The account is part of the approval authority; later caller mutation cannot change this provider's identity.
   const statePath = path.resolve(options.statePath);
   await ensurePrivateDirectory(path.dirname(statePath));
   let state = await readState(statePath);
@@ -305,7 +309,7 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
   const decisionFor = (mode: 'new' | 'existing', registration: string, runner: string,
     browserFingerprint: Uint8Array, browserCertificateExpiresMs: number, approvalEnvelope: string,
     extra: Pick<LocalPairingDecision, 'operatorConfirmed' | 'localChallenge' | 'challengeCreatedMonotonicMs'> = {}): LocalPairingDecision => {
-    const scope: DecisionScope = Object.freeze({account: options.account, registration, runner,
+    const scope: DecisionScope = Object.freeze({account, registration, runner,
       runnerPublicKey: Uint8Array.from(publicKey), browserFingerprint: Uint8Array.from(browserFingerprint), approvalEnvelope});
     return Object.freeze({mode, account: scope.account, registration, runner,
       runnerPublicKey: Uint8Array.from(scope.runnerPublicKey), browserFingerprint: Uint8Array.from(scope.browserFingerprint),
@@ -333,7 +337,7 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
       let renewal = false;
       let existingApproval: ApprovalInput | undefined;
       if (existing) {
-        if (existing.account !== options.account || existing.runnerPublicKey !== Buffer.from(publicKey).toString('hex')) return null;
+        if (existing.account !== account || existing.runnerPublicKey !== Buffer.from(publicKey).toString('hex')) return null;
         let envelope;
         try { envelope = parseSignedEnvelope(existing.approvalEnvelope); } catch { return fail(); }
         if (envelope.kind !== 'pairing_approval_v1' || !await verifySignedEnvelope(envelope, Uint8Array.from(publicKey)))
@@ -363,7 +367,7 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
           !Number.isFinite(certExpires) || certExpires <= issued * 1000) return null;
       const expiry = Math.min(issued + MAX_APPROVAL_SECONDS, Math.floor(certExpires / 1000));
       if (expiry <= issued) return null;
-      const consent = await options.confirm(Object.freeze({account: options.account, registration: request.registration,
+      const consent = await options.confirm(Object.freeze({account, registration: request.registration,
         runner: request.runner, browserFingerprint: Uint8Array.from(request.browserFingerprint),
         pairingChallenge: Uint8Array.from(challengeBytes!), expiresAtSeconds: expiry}));
       const ended = monotonicNowMs();
@@ -387,14 +391,14 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
         if (!Number.isSafeInteger(confirmedNow) || !Number.isFinite(confirmedCertificateExpiry) ||
             confirmedCertificateExpiry <= confirmedNow * 1000 || confirmedExpiry <= confirmedNow ||
             !Number.isFinite(monotonicNowMs()) || monotonicNowMs() - started >= MAX_CHALLENGE_AGE_MS) return null;
-        const approval: ApprovalInput = {runnerPublicKey: Uint8Array.from(publicKey), account: options.account,
+        const approval: ApprovalInput = {runnerPublicKey: Uint8Array.from(publicKey), account,
           registration: request.registration, runner: request.runner,
           browserFingerprint: Uint8Array.from(request.browserFingerprint), pairingChallenge: Uint8Array.from(challengeBytes!),
           issued: confirmedNow, expiry: confirmedExpiry};
         const encoded = encodeApprovalInput(approval);
         const signature = signBytes(null, Buffer.from(encoded), privateKey);
         const approvalEnvelope = encodeSignedEnvelope('pairing_approval_v1', encoded, Uint8Array.from(signature));
-        const row: StoredApproval = {account: options.account, registration: request.registration, runner: request.runner,
+        const row: StoredApproval = {account, registration: request.registration, runner: request.runner,
           runnerPublicKey: Buffer.from(publicKey).toString('hex'), browserFingerprint: fingerprint, approvalEnvelope};
         if (refreshed.consumedChallenges.length >= MAX_CONSUMED_CHALLENGES ||
             (!renewal && refreshed.approvals.length >= MAX_APPROVALS)) return fail();
