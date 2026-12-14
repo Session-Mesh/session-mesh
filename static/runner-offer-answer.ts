@@ -9,7 +9,7 @@ function normalizedPin(value: string): string {
   return value.toUpperCase();
 }
 
-function fingerprint(sdp: string): string {
+export function runnerSdpFingerprint(sdp: string): string {
   if (new TextEncoder().encode(sdp).length > MAX_SDP_BYTES) throw new TypeError('sdp_too_large');
   const rows = sdp.split(/\r\n|\n|\r/);
   const pins = rows.filter(row => row.toLowerCase().startsWith('a=fingerprint:')).map(row => {
@@ -35,7 +35,7 @@ export async function answerPinnedRunnerOffer(
   expectedRunnerFingerprint: string,
 ): Promise<RTCSessionDescriptionInit> {
   if (offer.type !== 'offer' || typeof offer.sdp !== 'string') throw new TypeError('invalid_runner_offer');
-  if (fingerprint(offer.sdp) !== normalizedPin(expectedRunnerFingerprint)) throw new TypeError('runner_pin_mismatch');
+  if (runnerSdpFingerprint(offer.sdp) !== normalizedPin(expectedRunnerFingerprint)) throw new TypeError('runner_pin_mismatch');
   if (withoutIceCandidates(offer.sdp) !== offer.sdp.replace(/\r\n|\n|\r/g, '\r\n')) {
     throw new TypeError('runner_offer_contains_candidates');
   }
@@ -44,7 +44,7 @@ export async function answerPinnedRunnerOffer(
     await peer.setLocalDescription(await peer.createAnswer());
     const answer = peer.localDescription;
     if (answer?.type !== 'answer' || typeof answer.sdp !== 'string') throw new TypeError('answer_unavailable');
-    fingerprint(answer.sdp);
+    runnerSdpFingerprint(answer.sdp);
     return {type: 'answer', sdp: withoutIceCandidates(answer.sdp)};
   } catch (error) {
     peer.close();

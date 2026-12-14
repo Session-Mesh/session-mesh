@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {build} from 'esbuild';
+import {chromium} from 'playwright-core';
+import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+
+const chrome = process.env.MESH_CHROMIUM ?? '';
+const skip = !chrome && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
+
+test('Chrome desktop and phone connect only after exact signed pairing proof', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {connectBrowserSelection, selectBrowserInvitation, verifyBrowserInvitation}
+      from './static/browser-pairing-selection-v1.ts';
+    export {candidateToSignal, sdpToDescription, descriptionToSdp, signalToCandidate} from './static/runner-signaling-v1.ts';
+    export {encodeBase64url32, decodeBase64url32, encodeApprovalInput, encodeAttestationInput,
+      encodeSignedEnvelope, sha256Bytes, parsePairingReadyFrame} from './static/local-pairing-v1.ts';
+  `, resolveDir: process.cwd(), sourcefile: 'browser-paired-runner-test.ts', loader: 'ts'},
+  bundle: true, write: false, format: 'iife', globalName: 'PairedTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [1360, 390]) {
+      const page = await browser.newPage({viewport: {width, height: 844}, isMobile: width === 390,
+        hasTouch: width === 390});
+      try {
+        await page.route('http://localhost:3000/', route => route.fulfill({status: 200,
+          contentType: 'text/html', body: '<!doctype html><title>Paired runner</title>'}));
+        await page.goto('http://localhost:3000/');
+        await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+        for (const mode of ['valid', 'reconnect', 'mutated_answer', 'foreign_runner', 'aborted']) {
+        const result = await page.evaluate(async (mode: string) => {
+          const api = (window as typeof window & {PairedTest: any}).PairedTest;
+          const own = (bytes: Uint8Array) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          const key = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
+          const runnerKey = new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey));
+          const otherKey = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
+          const advertisedKey = mode === 'foreign_runner'
+            ? new Uint8Array(await crypto.subtle.exportKey('raw', otherKey.publicKey)) : runnerKey;
+          const challenge = crypto.getRandomValues(new Uint8Array(32));
+          const runnerCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+          const browserCert = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+          const runner = new RTCPeerConnection({iceServers: [], certificates: [runnerCert]});
+          const channel = runner.createDataChannel('terminal-output');
+          const runnerEvents: any[] = [], browserEvents: any[] = [], pendingCandidates: any[] = [];
+          const pinBytes = (cert: RTCCertificate) => Uint8Array.from(cert.getFingerprints()
+            .find(row => row.algorithm.toLowerCase() === 'sha-256')!.value.split(':').map(hex => parseInt(hex, 16)));
+          const offer = await runner.createOffer();
+          await runner.setLocalDescription(offer);
+          const offerMessage = api.sdpToDescription('offer', runner.localDescription!.sdp);
+          const offeredSdp = api.descriptionToSdp(offerMessage).sdp;
+          runnerEvents.push({sequence: 0, message: offerMessage});
+          runner.onicecandidate = event => {
+            const message = event.candidate ? api.candidateToSignal(event.candidate.toJSON()) :
+              {version: 1, kind: 'end'};
+            if (runnerEvents.length) runnerEvents.push({sequence: runnerEvents.length, message});
+            else pendingCandidates.push(message);
+          };
+          for (const message of pendingCandidates) runnerEvents.push({sequence: runnerEvents.length, message});
+          const selection = {id: 'A'.repeat(43), registrationId: 'reg', runnerId: 'run'};
+          const account = 'account';
+          const invitation = api.verifyBrowserInvitation(account, selection.registrationId, selection.runnerId,
+            JSON.stringify({version: 1, runner_public_key: api.encodeBase64url32(
+              mode === 'foreign_runner' ? advertisedKey : runnerKey),
+              pairing_challenge: api.encodeBase64url32(challenge)}));
+          let selectionPosts = 0;
+          const pending = await api.selectBrowserInvitation(invitation, async (path: string, init: RequestInit) => {
+            if (path !== '/coordination/v1/select' || init.method !== 'POST' ||
+                JSON.stringify(JSON.parse(String(init.body))) !==
+                JSON.stringify({registration_id: 'reg', runner_id: 'run'})) throw new Error('selection_invalid');
+            selectionPosts++;
+            return Response.json({id: selection.id}, {status: 201});
+          }, new AbortController().signal);
+          let answerMessage: any = null, ready = false, selected = false, earlyOutput = false;
+          let legacyPinCalls = 0;
+          const controller = new AbortController();
+          const sign = async (kind: 'pairing_approval_v1' | 'pairing_attestation_v1', input: Uint8Array) =>
+            api.encodeSignedEnvelope(kind, input,
+              new Uint8Array(await crypto.subtle.sign('Ed25519', key.privateKey, own(input))));
+          const now = Math.floor(Date.now() / 1000);
+          const approvalInput = api.encodeApprovalInput({runnerPublicKey: runnerKey, account,
+            registration: selection.registrationId, runner: selection.runnerId,
+            browserFingerprint: pinBytes(browserCert), pairingChallenge: challenge,
+            issued: now - 1, expiry: Math.min(now + 3600, Math.floor(browserCert.expires / 1000) - 1)});
+          const approvalEnvelope = await sign('pairing_approval_v1', approvalInput);
+          const sendProof = async () => {
+            const nonce = api.decodeBase64url32(answerMessage.pairing_v1.attempt_nonce);
+            if (answerMessage.pairing_v1.pairing_challenge !==
+                (mode === 'reconnect' ? undefined : api.encodeBase64url32(challenge)))
+              throw new Error('challenge_mismatch');
+            const attestationInput = api.encodeAttestationInput({
+              approvalInputSha256: await api.sha256Bytes(approvalInput), attemptNonce: nonce,
+              runnerFingerprint: pinBytes(runnerCert), browserFingerprint: pinBytes(browserCert),
+              offerSha256: await api.sha256Bytes(new TextEncoder().encode(offeredSdp)),
+              answerSha256: await api.sha256Bytes(new TextEncoder().encode(api.descriptionToSdp(answerMessage).sdp))});
+            if (mode !== 'reconnect') channel.send(approvalEnvelope);
+            channel.send(await sign('pairing_attestation_v1', attestationInput));
+          };
+          channel.onopen = () => { void sendProof(); };
+          channel.onmessage = event => {
+            try {
+              const value = JSON.parse(String(event.data));
+              if (!ready) {
+                api.parsePairingReadyFrame(String(event.data),
+                  api.decodeBase64url32(answerMessage.pairing_v1.attempt_nonce));
+                ready = true;
+                channel.send(JSON.stringify({v: 2, t: 'inventory',
+                  sessions: [{name: 'shell', created: 42}]}));
+              } else if (value.t === 'select') {
+                selected = value.name === 'shell' && value.created === 42;
+                channel.send(Uint8Array.of(65).buffer);
+                channel.send('{"v":2,"t":"history_end"}');
+                channel.send(Uint8Array.of(66).buffer);
+              }
+            } catch { earlyOutput = true; }
+          };
+          const seen: string[] = [];
+          let connection: any;
+          try {
+            const paired = await api.connectBrowserSelection(pending, {
+              selectSession: async (sessions: any[]) => sessions[0],
+              browserCertificate: browserCert, signal: controller.signal,
+              resolvePin: () => { legacyPinCalls++; throw new Error('legacy_pin_called'); },
+              rtcConfig: {iceServers: []}, requestScoped: async () => Response.json({mesh: []}),
+            }, (selected: any) => {
+              if (selected !== pending.selection) throw new Error('selection_not_bound');
+              return {
+                async receive(after: number) { return runnerEvents.filter(row => row.sequence > after); },
+                async submit(sequence: number, message: any) {
+                  if (sequence !== browserEvents.length) throw new Error('browser_sequence_gap');
+                  browserEvents.push(message);
+                  if (sequence === 0) {
+                    answerMessage = message;
+                    if (mode === 'mutated_answer') {
+                      const origin = message.elements.find((row: any) => row.type === 'origin');
+                      origin.id = String(BigInt(origin.id) + 1n);
+                    }
+                    await runner.setRemoteDescription(api.descriptionToSdp(message));
+                    if (mode === 'aborted') controller.abort(new Error('cancelled'));
+                  } else if (message.kind === 'candidate') await runner.addIceCandidate(api.signalToCandidate(message));
+                  else if (message.kind === 'end') await runner.addIceCandidate(null);
+                },
+              };
+            }, mode === 'reconnect' ? approvalEnvelope : undefined);
+            connection = paired.connection;
+            const result = await new Promise<string[]>((resolve, reject) => {
+              const timer = setTimeout(() => reject(new Error('output_timeout')), 10000);
+              connection.transport.openTerminal({name: 'shell', created: 42, mode: 'output-only',
+                inputAck: null, rows: 24, cols: 80}, {
+                opened() { seen.push('opened'); },
+                frame(data: string | ArrayBuffer) {
+                  seen.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
+                  if (seen.length === 4) { clearTimeout(timer); resolve(seen); }
+                }, closed() { reject(new Error('channel_closed')); },
+              });
+            });
+            return {result, ready, selected, earlyOutput, legacyPinCalls, selectionPosts,
+              answerHasPairing: !!answerMessage.pairing_v1, browserKinds: browserEvents.map(row => row.kind)};
+          } catch (error) {
+            return {rejected: true, reason: String(error), ready, selected, earlyOutput,
+              legacyPinCalls, selectionPosts};
+          } finally { connection?.close(); runner.close(); }
+        }, mode);
+        if (mode !== 'valid' && mode !== 'reconnect') {
+          assert.equal(result.rejected, true, `${mode}: ${JSON.stringify(result)}`);
+          assert.match(result.reason, mode === 'aborted' ? /cancelled/ : /browser_pairing_proof_invalid/,
+            `${mode}: ${JSON.stringify(result)}`);
+          assert.equal(result.ready, false, mode);
+          assert.equal(result.selected, false, mode);
+          assert.equal(result.legacyPinCalls, 0, mode);
+          assert.equal(result.selectionPosts, 1, mode);
+          continue;
+        }
+        assert.deepEqual(result.result, ['opened', 'A', '{"t":"history_end"}', 'B']);
+        assert.equal(result.ready, true);
+        assert.equal(result.selected, true);
+        assert.equal(result.earlyOutput, false);
+        assert.equal(result.answerHasPairing, true);
+        assert.equal(result.legacyPinCalls, 0);
+        assert.equal(result.selectionPosts, 1);
+        assert.equal(result.browserKinds[0], 'description');
+        }
+      } finally { await page.close(); }
+    }
+  } finally { await browser.close(); }
+});

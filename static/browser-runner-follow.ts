@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import {answerPinnedRunnerOffer} from './runner-offer-answer.ts';
+import {answerPinnedRunnerOffer, runnerSdpFingerprint} from './runner-offer-answer.ts';
+import {awaitBrowserPairingProof} from './browser-pairing-v1.ts';
+import {decodeBase64url32, encodeBase64url32} from './local-pairing-v1.ts';
+import type {PairingExpectation} from './local-pairing-v1.ts';
 import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
 import type {ExactRunnerSession, RunnerOutputProtocol, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
@@ -32,9 +35,23 @@ export type BrowserFollowOptions = Readonly<{
   signal: AbortSignal;
   rtcConfig?: RTCConfiguration;
 }>;
+export type BrowserPairedFollowOptions = Readonly<Omit<BrowserFollowOptions,
+  'protocol' | 'session' | 'resolvePin'> & {
+  protocol: 'inventory-v2';
+  pairing: Readonly<{
+    account: string;
+    runnerPublicKey: string;
+    pairingChallenge: string;
+    retainedApproval?: string;
+  }>;
+}>;
 export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; session: ExactRunnerSession; close(): void}>;
 
 const PIN = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
+const pinBytes = (pin: string): Uint8Array => {
+  if (!PIN.test(pin)) throw new TypeError('runner_pin_invalid');
+  return Uint8Array.from(pin.split(':').map(part => parseInt(part, 16)));
+};
 const MAX_ATTEMPT_MS = 115_000;
 const validRegistration = (value: string) => /^[\x21-\x7e]{1,128}$/.test(value);
 const withAbort = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((resolve, reject) => {
@@ -66,20 +83,41 @@ const sdpPin = (sdp: string) => {
 
 /** Follow one approved selection. No credential, pin, SDP or replay is inferred from discovery. */
 export async function connectPinnedRunner(options: BrowserFollowOptions): Promise<BrowserRunnerConnection> {
+  return connectRunner(options);
+}
+
+/** Follow a locally scanned runner. Discovery never supplies the signing key or challenge. */
+export async function connectPairedRunner(options: BrowserPairedFollowOptions): Promise<BrowserRunnerConnection> {
+  return connectRunner(options);
+}
+
+async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollowOptions): Promise<BrowserRunnerConnection> {
+  const paired = 'pairing' in options;
   const {selection, signaling, signal, requestScoped} = options;
   if ((options.protocol !== 'legacy-exact' && options.protocol !== 'inventory-v2') ||
       !/^[A-Za-z0-9_-]{43}$/.test(selection.id) || !validRegistration(selection.registrationId) ||
       !validRegistration(selection.runnerId) ||
-      signal.aborted || (options.protocol === 'legacy-exact' ? !options.session : !options.selectSession)) {
+      signal.aborted || (options.protocol === 'legacy-exact' ? !options.session : !options.selectSession) ||
+      (paired && (options.protocol !== 'inventory-v2' ||
+        !/^[\x21-\x7e]{1,128}$/.test(options.pairing.account)))) {
     throw new TypeError('runner_selection_invalid');
   }
   const lifetime = new AbortController(), deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(new Error('runner_attempt_timeout')), MAX_ATTEMPT_MS);
   const linked = AbortSignal.any([signal, lifetime.signal, deadline.signal]);
   let pin: string | null, ownPin: string, peer: RTCPeerConnection;
+  let pairingKey: Uint8Array | null = null, pairingChallenge: Uint8Array | null = null;
+  let attemptNonce: Uint8Array | null = null;
   try {
-    pin = await withAbort(options.resolvePin(selection, linked), linked);
-    if (!pin || !PIN.test(pin) || linked.aborted) throw new TypeError('runner_pin_unavailable');
+    if (paired) {
+      pairingKey = decodeBase64url32(options.pairing.runnerPublicKey);
+      pairingChallenge = decodeBase64url32(options.pairing.pairingChallenge);
+      attemptNonce = crypto.getRandomValues(new Uint8Array(32));
+      pin = null;
+    } else {
+      pin = await withAbort(options.resolvePin(selection, linked), linked);
+      if (!pin || !PIN.test(pin) || linked.aborted) throw new TypeError('runner_pin_unavailable');
+    }
     ownPin = browserCertificateSha256(options.browserCertificate);
     peer = new RTCPeerConnection({...options.rtcConfig, certificates: [options.browserCertificate]});
   } catch (error) { clearTimeout(timer); throw error; }
@@ -91,6 +129,10 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   const localEndSubmitted = new Promise<void>(resolve => { resolveLocalEnd = resolve; });
   let resolveChannel!: (channel: RTCDataChannel) => void, rejectChannel!: (error: unknown) => void;
   let readyChannel: RTCDataChannel | null = null;
+  let pairingExpected: PairingExpectation | null = null;
+  let proofStarted = false;
+  let proofReady: Promise<void> | null = null;
+  let channelSeen = false;
   const channelReady = new Promise<RTCDataChannel>((resolve, reject) => {
     resolveChannel = resolve; rejectChannel = reject;
   });
@@ -99,7 +141,7 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   let source: ReturnType<typeof createRunnerOutputSource> | null = null;
   const close = (reason: unknown = new Error('runner_connection_closed')) => {
     if (closed) return;
-    closed = true; clearTimeout(timer); lifetime.abort(); outgoing.length = 0;
+    closed = true; clearTimeout(timer); lifetime.abort(reason); outgoing.length = 0;
     try { try { transport?.dispose(); } finally { source?.dispose(); } }
     finally { peer.close(); rejectChannel(reason); }
   };
@@ -118,19 +160,36 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
     if (peer.connectionState === 'failed' || peer.connectionState === 'closed') failPeer(new Error('runner_peer_closed'));
   });
   peer.addEventListener('datachannel', event => {
-    if (source || event.channel.label !== 'terminal-output') { event.channel.close(); fail(new Error('runner_channel_invalid')); return; }
-    try {
-      const outputProtocol: RunnerOutputProtocol = options.protocol === 'legacy-exact'
-        ? {protocol: 'legacy-exact', session: options.session!}
-        : {protocol: 'inventory-v2', chooseSession: options.selectSession!, signal: linked};
-      source = createRunnerOutputSource(event.channel, outputProtocol, requestScoped);
+    if (channelSeen || event.channel.label !== 'terminal-output') {
+      event.channel.close(); fail(new Error('runner_channel_invalid')); return;
     }
-    catch (error) { event.channel.close(); fail(error); return; }
-    const ready = () => { readyChannel = event.channel; if (answerSent) resolveChannel(event.channel); };
+    channelSeen = true;
+    if (!paired) {
+      try {
+        const outputProtocol: RunnerOutputProtocol = options.protocol === 'legacy-exact'
+          ? {protocol: 'legacy-exact', session: options.session!}
+          : {protocol: 'inventory-v2', chooseSession: options.selectSession!, signal: linked};
+        source = createRunnerOutputSource(event.channel, outputProtocol, requestScoped);
+      } catch (error) { event.channel.close(); fail(error); return; }
+    }
+    const ready = () => { readyChannel = event.channel; if (answerSent) startChannel(event.channel); };
     if (event.channel.readyState === 'open') ready();
     else event.channel.addEventListener('open', ready, {once: true});
     event.channel.addEventListener('close', () => fail(new Error('runner_channel_closed')), {once: true});
   });
+  const startChannel = (channel: RTCDataChannel) => {
+    if (!paired) { resolveChannel(channel); return; }
+    if (proofStarted || !pairingExpected) return;
+    proofStarted = true;
+    proofReady = awaitBrowserPairingProof({channel, expected: pairingExpected,
+      ...(options.pairing.retainedApproval === undefined ? {} : {retainedApproval: options.pairing.retainedApproval}),
+      signal: linked}).then(handoff => {
+      source = handoff.attachOutput({protocol: 'inventory-v2', chooseSession: options.selectSession!, signal: linked},
+        requestScoped);
+    });
+    void proofReady.catch(fail);
+    resolveChannel(channel);
+  };
   const drain = async () => {
     if (draining || !answerSent || closed) return;
     draining = true;
@@ -165,13 +224,26 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
       if (event.sequence !== 0 || message.kind !== 'description' || message.role !== 'offer')
         throw new TypeError('runner_offer_missing');
       const offer = descriptionToSdp(message);
-      const answer = await answerPinnedRunnerOffer(peer, offer, pin);
+      const offeredPin = paired ? runnerSdpFingerprint(offer.sdp!) : pin;
+      const answer = await answerPinnedRunnerOffer(peer, offer, offeredPin!);
       if (!answer.sdp || sdpPin(answer.sdp) !== ownPin) throw new TypeError('browser_answer_pin_mismatch');
-      const outbound = sdpToDescription('answer', answer.sdp);
+      const outbound = sdpToDescription('answer', answer.sdp, paired ? {
+        attempt_nonce: encodeBase64url32(attemptNonce!),
+        ...(options.pairing.retainedApproval === undefined ?
+          {pairing_challenge: encodeBase64url32(pairingChallenge!)} : {}),
+      } : undefined);
+      if (paired) pairingExpected = {
+        runnerPublicKey: pairingKey!, account: options.pairing.account,
+        registration: selection.registrationId, runner: selection.runnerId,
+        browserFingerprint: pinBytes(ownPin), runnerFingerprint: pinBytes(offeredPin!),
+        pairingChallenge: pairingChallenge!, attemptNonce: attemptNonce!,
+        offerSdp: offer.sdp!, answerSdp: descriptionToSdp(outbound).sdp!,
+        nowSeconds: Math.floor(Date.now() / 1000), certificateExpiresMs: options.browserCertificate.expires,
+      };
       // Exactly one answer submission. An uncertain response closes this attempt.
       await withAbort(signaling.submit(0, outbound, linked), linked);
       sent = 1; answerSent = true; offerSeen = true;
-      if (readyChannel) resolveChannel(readyChannel);
+      if (readyChannel) startChannel(readyChannel);
       void drain();
     } else if (message.kind === 'candidate' && !remoteEnd) {
       if (++remoteCandidates > 32) throw new TypeError('runner_ice_limit');
@@ -192,6 +264,7 @@ export async function connectPinnedRunner(options: BrowserFollowOptions): Promis
   void poll().catch(fail);
   try {
     const channel = await channelReady;
+    if (proofReady) await withAbort(proofReady, linked);
     const activeSource = source as ReturnType<typeof createRunnerOutputSource> | null;
     if (closed || channel.readyState !== 'open' || !activeSource) throw new Error('runner_channel_unavailable');
     const session = await withAbort(activeSource.ready, linked);
