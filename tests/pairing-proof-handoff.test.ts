@@ -1,13 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
+import {createRequire} from 'node:module';
 import test from 'node:test';
 import {awaitBrowserPairingProof} from '../static/browser-pairing-v1.ts';
 import {decodeBase64url32} from '../static/local-pairing-v1.ts';
 
 const vector = JSON.parse(fs.readFileSync(new URL('./vectors/local-device-pairing-v1.json', import.meta.url),
   'utf8'));
+
+test('browser pairing accepts the actual RTCDataChannel type', () => {
+  const compiler = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+  const result = spawnSync(process.execPath, [compiler, '--noEmit', '--target', 'es2022',
+    '--module', 'nodenext', '--moduleResolution', 'nodenext', '--allowImportingTsExtensions',
+    '--skipLibCheck', 'tests/fixtures/browser-pairing-channel-types.ts'],
+  {cwd: new URL('..', import.meta.url), encoding: 'utf8', timeout: 15_000});
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+});
 const frame = (kind: string, value: {input: string; signature: string}): string =>
   JSON.stringify({kind, input: value.input, signature: value.signature});
 const approval = frame('pairing_approval_v1', vector.approval);
@@ -128,4 +139,13 @@ test('abort after ready but before handoff closes the guarded channel', async ()
   await pending;
   controller.abort();
   assert.equal(channel.readyState, 'closed');
+});
+
+test('a closing data channel rejects a pending pairing without ready', async () => {
+  const channel = new Channel();
+  const pending = awaitBrowserPairingProof({channel, expected: expected()});
+  channel.receive(approval);
+  channel.close();
+  await assert.rejects(pending, /browser_pairing_channel_closed/);
+  assert.deepEqual(channel.sent, []);
 });
