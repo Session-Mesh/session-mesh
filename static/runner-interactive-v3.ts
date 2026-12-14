@@ -6,6 +6,7 @@ import type {ExactRunnerSession} from './runner-output-source.ts';
 
 export type InteractiveWireChannel = Pick<RTCDataChannel, 'readyState' | 'send' | 'close'>;
 type Pending = {kind: 'request' | 'input' | 'resize'; seq: number | null;
+  size?: {rows: number; cols: number};
   resolve(value: boolean): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>};
 const MAX_REPLY_FRAME = 2048;
 const MAX_REQUEST_FRAME = 12_288; // 8 KiB of input encoded as base64url plus the fixed envelope.
@@ -46,7 +47,8 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
     if (size(text) > MAX_REQUEST_FRAME) throw new TypeError('runner_interactive_frame_too_large');
     return new Promise<boolean>((resolve, reject) => {
       const timer = setTimeout(close, timeout);
-      pending = {kind, seq, resolve, reject, timer};
+      pending = {kind, seq, resolve, reject, timer,
+        ...(kind === 'resize' ? {size: {rows: frame.rows as number, cols: frame.cols as number}} : {})};
       try { channel.send(text); }
       catch { close(); }
     });
@@ -106,7 +108,8 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
           ['v', 't', 'seq', 'rows', 'cols', 'accepted'];
         if (frame.t === expected && exact(frame, keys) && frame.seq === current.seq &&
             typeof frame.accepted === 'boolean' &&
-            (current.kind !== 'resize' || (dimension(frame.rows as number) && dimension(frame.cols as number)))) {
+            (current.kind !== 'resize' || (dimension(frame.rows as number) && dimension(frame.cols as number) &&
+              frame.rows === current.size?.rows && frame.cols === current.size?.cols))) {
           if (current.kind === 'resize') nextResizeSeq++;
           else if (frame.accepted) nextInputSeq++;
           settle(frame.accepted);

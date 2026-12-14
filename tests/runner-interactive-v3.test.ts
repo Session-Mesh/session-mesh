@@ -97,6 +97,18 @@ test('native resize contention preserves the verified channel and allows a later
   item.control.close();
 });
 
+test('resize ACK with substituted dimensions closes without publishing a size', async () => {
+  const item = fixture();
+  const grant = item.control.request();
+  item.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
+  await grant;
+  const pending = item.control.resize(24, 80);
+  assert.throws(() => item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
+    rows: 25, cols: 80, accepted: true})), /frame_invalid/);
+  await assert.rejects(pending, /unavailable/);
+  assert.equal(item.closed, 1);
+});
+
 test('the full 8 KiB input budget survives base64url framing', async () => {
   const item = fixture();
   const grant = item.control.request();
