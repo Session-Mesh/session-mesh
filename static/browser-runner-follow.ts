@@ -51,6 +51,8 @@ export type BrowserPairedFollowOptions = Readonly<Omit<BrowserFollowOptions,
   }>;
 }>;
 export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; session: ExactRunnerSession; close(): void;
+  /** Present only after signed approval, attestation, ready and exact session selection. */
+  verifiedApprovalEnvelope?: string;
   /** Explicit second TTY consent, after pairing proof and exact selection. Absent for legacy. */
   requestInteractive?: (signal: AbortSignal) => Promise<ReturnType<typeof createRunnerInteractiveControl>>}>;
 
@@ -157,6 +159,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
   let resolveChannel!: (channel: RTCDataChannel) => void, rejectChannel!: (error: unknown) => void;
   let readyChannel: RTCDataChannel | null = null;
   let pairingExpected: PairingExpectation | null = null;
+  let verifiedApprovalEnvelope: string | null = null;
   let proofStarted = false;
   let proofReady: Promise<void> | null = null;
   let channelSeen = false;
@@ -211,6 +214,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     proofReady = awaitBrowserPairingProof({channel, expected: pairingExpected,
       ...(options.pairing.retainedApproval === undefined ? {} : {retainedApproval: options.pairing.retainedApproval}),
       signal: linked}).then(handoff => {
+      verifiedApprovalEnvelope = handoff.approvalEnvelope;
       source = handoff.attachOutput({protocol: 'inventory-v2', chooseSession: options.selectSession!, signal: linked},
         effectiveRequestScoped);
     });
@@ -296,6 +300,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     if (closed || channel.readyState !== 'open' || !activeSource) throw new Error('runner_channel_unavailable');
     const session = await withAbort(activeSource.ready, linked);
     await withAbort(localEndSubmitted, linked);
+    if (paired && !verifiedApprovalEnvelope) throw new Error('browser_pairing_approval_missing');
     if (directScoped) {
       scopedInventory = createRunnerInventoryControl(channel, session, selection.id, linked);
       activeSource.attachControl({
@@ -314,7 +319,8 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     }
     transport = createReadOnlyRemoteTransport(activeSource);
     clearTimeout(timer);
-    return {transport, session, close: () => close(), ...(paired ? {
+    return {transport, session, close: () => close(),
+      ...(verifiedApprovalEnvelope ? {verifiedApprovalEnvelope} : {}), ...(paired ? {
       requestInteractive: async (consentSignal: AbortSignal) => {
         if (closed || consentSignal.aborted) throw new Error('runner_interactive_unavailable');
         // Claim the one possible control before constructing it. A duplicate must

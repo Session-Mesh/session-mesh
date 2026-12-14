@@ -15,6 +15,7 @@ async function browserPage<T>(run: (page: import('playwright-core').Page) => Pro
   const bundle = await build({stdin: {contents: `
     export {createHostedBrowserCertificateStore} from './static/hosted-browser-certificate.ts';
     export {createHostedRunnerCertificateStore} from './static/hosted-browser-certificate.ts';
+    export {encodeApprovalInput, encodeBase64url32, encodeSignedEnvelope} from './static/local-pairing-v1.ts';
   `, resolveDir: process.cwd(), sourcefile: 'hosted-browser-certificate-test.ts', loader: 'ts'},
   bundle: true, write: false, format: 'iife', globalName: 'HostedBrowserCertificateTest', target: 'es2022'});
   const server = createServer((_request, response) => {
@@ -197,5 +198,90 @@ test('hosted runner certificates are isolated by account and runner without gran
       return store.load();
     });
     assert.equal(persisted?.browserSha256?.toUpperCase(), result.preparedA?.browserSha256?.toUpperCase());
+  });
+});
+
+test('a retained signed approval survives reload only for the same account, runner, key and certificate', {skip}, async () => {
+  await browserPage(async page => {
+    const first = await page.evaluate(async () => {
+      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
+        .HostedBrowserCertificateTest;
+      const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
+      const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
+        enabled: true});
+      await store.prepare();
+      const loaded = await store.load();
+      const keyPair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
+      const publicKey = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
+      const pin = new Uint8Array(loaded.browserSha256.split(':').map((part: string) => parseInt(part, 16)));
+      const issued = Math.floor(Date.now() / 1000);
+      const input = api.encodeApprovalInput({runnerPublicKey: publicKey, account: 'subject-retained',
+        registration: runner.registrationId, runner: runner.runnerId, browserFingerprint: pin,
+        pairingChallenge: new Uint8Array(32).fill(7), issued, expiry: issued + 3600});
+      const signature = new Uint8Array(await crypto.subtle.sign('Ed25519', keyPair.privateKey, input));
+      const envelope = api.encodeSignedEnvelope('pairing_approval_v1', input, signature);
+      const publicText = api.encodeBase64url32(publicKey);
+      const saved = await store.saveVerifiedApproval(publicText, envelope);
+      const wrongPinInput = api.encodeApprovalInput({runnerPublicKey: publicKey, account: 'subject-retained',
+        registration: runner.registrationId, runner: runner.runnerId,
+        browserFingerprint: new Uint8Array(32).fill(9), pairingChallenge: new Uint8Array(32).fill(7),
+        issued, expiry: issued + 3600});
+      const wrongPinSignature = new Uint8Array(await crypto.subtle.sign('Ed25519', keyPair.privateKey,
+        wrongPinInput));
+      const wrongCertificate = await store.saveVerifiedApproval(publicText,
+        api.encodeSignedEnvelope('pairing_approval_v1', wrongPinInput, wrongPinSignature));
+      const wrongKey = await store.loadApproval(api.encodeBase64url32(new Uint8Array(32).fill(4)));
+      const wrongAccount = await api.createHostedRunnerCertificateStore({accountNamespace: 'subject-other', runner,
+        enabled: true}).loadApproval(publicText);
+      const wrongRunner = await api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained',
+        runner: {registrationId: 'reg-retained', runnerId: 'runner-other'}, enabled: true}).loadApproval(publicText);
+      const tampered = await store.saveVerifiedApproval(publicText, envelope.replace('pairing_approval_v1', 'pairing_attestation_v1'));
+      const expired = await api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
+        enabled: true, now: () => (issued + 3600) * 1000 + 1}).loadApproval(publicText);
+      return {saved, wrongCertificate, wrongKey, wrongAccount, wrongRunner, tampered, expired,
+        publicText, envelope};
+    });
+    assert.equal(first.saved, true);
+    assert.equal(first.wrongCertificate, false);
+    assert.equal(first.wrongKey, null);
+    assert.equal(first.wrongAccount, null);
+    assert.equal(first.wrongRunner, null);
+    assert.equal(first.tampered, false);
+    assert.equal(first.expired, null);
+    await page.reload();
+    const persisted = await page.evaluate(async publicText => {
+      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
+        .HostedBrowserCertificateTest;
+      const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
+      const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
+        enabled: true});
+      return store.loadApproval(publicText);
+    }, first.publicText);
+    assert.equal(persisted, first.envelope);
+    const oversized = await page.evaluate(async publicText => {
+      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
+        .HostedBrowserCertificateTest;
+      const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
+      const material = new TextEncoder().encode(JSON.stringify([
+        'session-mesh-hosted-runner-certificate-v1', 'subject-retained', runner.registrationId, runner.runnerId]));
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', material));
+      const name = `session-mesh-runner-${[...digest].map(byte => byte.toString(16).padStart(2, '0')).join('')}`;
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name, 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction('browser-certificates', 'readwrite');
+        transaction.objectStore('browser-certificates').put('x'.repeat(1_000_000), 'runner-approval-v1');
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+      database.close();
+      const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
+        enabled: true});
+      return store.loadApproval(publicText);
+    }, first.publicText);
+    assert.equal(oversized, null);
   });
 });

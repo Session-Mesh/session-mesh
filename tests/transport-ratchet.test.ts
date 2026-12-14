@@ -297,7 +297,7 @@ describe('transport ratchet', () => {
       ['static/themes.ts', 1],                            // the theme and palette the owner chose; no session data
       ['static/backend-account-panel.ts', 3],             // the provisioning journals, not opened when memoryOnly
       ['static/backend-account-provision-journal.ts', 4], // the journals, given their storage by the panel
-      ['static/hosted-browser-certificate.ts', 7],        // hosted certificate key handles, scoped by origin or account and runner
+      ['static/hosted-browser-certificate.ts', 11],       // certificate handles and signed approvals, scoped by account and runner
     ]);
     const found = new Map<string, number>();
     for (const file of sources(STATIC).filter(file => file.endsWith('.ts'))) {
