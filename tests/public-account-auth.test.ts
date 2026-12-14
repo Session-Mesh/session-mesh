@@ -167,6 +167,14 @@ describe('callback and token exchange', () => {
     assert.equal(extra.calls.length, 0);
   });
 
+  test('rejects duplicate ordinary keys in the registered callback URI', async () => {
+    const duplicateConfig = {...config, redirectUri: 'https://public.example/auth/callback?next=%2Fwelcome&next=%2Fother'};
+    const f = fixture();
+    await assert.rejects(beginPublicAccountSignIn(duplicateConfig, f.browser), /ambiguous_redirect_uri/);
+    assert.equal(f.assigned, '');
+    assert.equal(f.values.size, 0);
+  });
+
   test('token endpoint response must be successful, Bearer and no-store', async t => {
     for (const [label, status, body, cacheControl] of [
       ['HTTP failure', 401, {}, 'no-store'], ['cacheable', 200, { access_token: 'x', token_type: 'Bearer', expires_in: 2 }, 'private'],

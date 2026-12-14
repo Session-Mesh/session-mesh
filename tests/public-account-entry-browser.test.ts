@@ -101,6 +101,34 @@ test('public Account sign-in stays disabled without config and is explicit on de
       'the hosted Account lifecycle cannot be replaced by the public bearer mode');
     assert.equal(await hosted.locator('#account-public-auth-status').isHidden(), true);
     await hosted.close();
+    const invalid = await browser.newPage({locale: 'en-US'});
+    await invalid.addInitScript(() => {
+      (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
+        enabled: true, issuer: 'http://identity.example.test', clientId: 'mesh-web',
+        redirectUri: 'https://app.example.test/app/callback',
+      };
+    });
+    await invalid.goto(base);
+    assert.equal(await invalid.locator('#account-public-auth-status').isHidden(), true,
+      'enabled but invalid issuer must not expose sign-in status');
+    assert.equal(await invalid.locator('#account-public-sign-in').isHidden(), true,
+      'enabled but invalid issuer must not expose sign-in');
+    assert.equal(await invalid.locator('.account-remote-placeholder').first().isHidden(), false,
+      'invalid opt-in preserves the unavailable placeholder');
+    await invalid.close();
+
+    const invalidCallback = await browser.newPage({locale: 'en-US'});
+    await invalidCallback.addInitScript(() => {
+      (window as Window & {MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: unknown}).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {
+        enabled: true, issuer: 'http://identity.example.test', clientId: 'mesh-web',
+        redirectUri: 'https://app.example.test/app/callback',
+      };
+    });
+    await invalidCallback.goto(`${base}/?code=sensitive&state=sensitive&iss=https%3A%2F%2Fidentity.example.test`);
+    await invalidCallback.waitForFunction(() => document.querySelector('#account-public-auth-status')?.textContent === 'account.authFailed');
+    assert.equal(new URL(invalidCallback.url()).search, '', 'invalid config still clears OAuth response values');
+    assert.equal(await invalidCallback.locator('#account-public-sign-in').isHidden(), true);
+    await invalidCallback.close();
   } finally {
     try { await browser?.close(); }
     finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
