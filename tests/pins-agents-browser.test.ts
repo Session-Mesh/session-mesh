@@ -271,6 +271,7 @@ describe('pins of every History agent', {skip}, () => {
 
   test('an older pins read cannot restore a shared pin after unpin settles', async () => {
     const {page} = await board([]);
+    await page.evaluate(() => { clearInterval(pinsSyncTimer); return pendingPinsRefresh ?? pinQueue; });
     // board() waits for workspace restoration, while the initial pins refresh is fire-and-forget.
     // Let that empty snapshot settle before adding a server pin so it cannot become the newest read.
     await page.evaluate(() => syncPins());
@@ -356,7 +357,7 @@ describe('pins of every History agent', {skip}, () => {
     let staleReadSettled = false;
     const reading = other.evaluate(() => requestPins()).finally(() => { staleReadSettled = true; });
     try {
-      const stalePins = await snapshot;
+      const stalePins = await waitForRouteCapture(snapshot, 'held pin snapshot');
       assert.ok(stalePins.some(candidate => candidate.agent === pin.agent && candidate.id === pin.id),
         'the held GET captured the shared pin before unpin');
       const generation = await other.evaluate(() => pinsRequestGeneration);
@@ -424,14 +425,14 @@ describe('pins of every History agent', {skip}, () => {
       try {
         await page.evaluate(([agent, id, scope]) => { void setPinScope(agent!, id!, scope!); },
           [pin.agent, pin.id, transition === 'demotion' ? 'device' : 'shared']);
-        await postCaptured;
+        await waitForRouteCapture(postCaptured, 'held pin mutation');
         const previousGeneration = await page.evaluate(() => pinsRequestGeneration);
         const otherPin = {agent: 'codex', id: 'e32aab9e-0863-47bb-b659-106fe5f74db2', label: 'other tab change'};
         await other.evaluate(row => addPin(row.agent, row.id, row.label, false, 'shared'), otherPin);
         await other.evaluate(() => pinQueue);
         await page.waitForFunction(previous => pinsRequestGeneration > previous, previousGeneration);
         releasePost();
-        await getCaptured; // the stale write response must trigger an authoritative read before this resolves
+        await waitForRouteCapture(getCaptured, 'authoritative pins read'); // the stale write response must trigger an authoritative read before this resolves
         const local = await page.evaluate(id => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')
           .find((row: {id: string}) => row.id === id), pin.id);
         assert.ok(local, 'the device copy is retained until the shared snapshot is reconciled');
@@ -562,7 +563,7 @@ describe('pins of every History agent', {skip}, () => {
       });
       await page.evaluate(([agent, id]) => removePin(agent!, id!, 'shared'), [pin.agent, pin.id]);
       await page.evaluate(() => pinQueue);
-      await snapshot;
+      await waitForRouteCapture(snapshot, 'held pin snapshot');
       assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
         [{...pin, scope: 'shared'}]);
     } finally { release(); }
@@ -702,7 +703,7 @@ describe('pins of every History agent', {skip}, () => {
         : tab.locator('[data-pin-scope="device"]').click().then(() => tab.evaluate(() => pinQueue));
       const row = page.locator('.pinned-sessions .pin-row');
       try {
-        assert.deepEqual(await snapshot, []);
+        assert.deepEqual(await waitForRouteCapture(snapshot, 'held pin snapshot'), []);
         await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
         await page.evaluate(() => syncPins());
         await page.route('**/api/pins', async route => {
@@ -820,11 +821,47 @@ describe('pins of every History agent', {skip}, () => {
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}]);
   });
 
+  test('a refused legacy generation write reports the storage failure before promotion', async () => {
+    const {page} = await board([]);
+    const posts: string[] = [];
+    page.on('request', req => {
+      if (new URL(req.url()).pathname === '/api/pins' && req.method() === 'POST') posts.push(req.url());
+    });
+    await page.evaluate(async id => {
+      localStorage.setItem(pinsKey(), JSON.stringify([{agent: 'pi', id, label: 'legacy'}]));
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === pinsKey()) throw new Error('quota');
+        original.call(this, key, value);
+      };
+      try { await setPinScope('pi', id, 'shared'); }
+      finally { Storage.prototype.setItem = original; }
+    }, UUID);
+    assert.equal(await page.locator('#flash').textContent(), 'Could not save the pin change');
+    assert.deepEqual(posts, []);
+  });
+
+  test('promotion preserves a newer device-only attempt on the same local generation', async () => {
+    const {page} = await board([]);
+    const pin = {agent: 'pi', id: UUID, label: 'same pin'};
+    await page.evaluate(row => addPin(row.agent, row.id, row.label, false, 'device'), pin);
+    await waitForDevicePin(page, pin.agent, pin.id);
+    await page.route('**/api/pins', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      const response = await route.fetch();
+      await page.evaluate(row => writeDevicePin({...row, pendingUnshare: 'later-choice', pendingUnshareKeep: true}), pin);
+      await fulfillRoute(() => route.fulfill({response}));
+    });
+    await page.evaluate(row => setPinScope(row.agent, row.id, 'shared'), pin);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem(pinsKey())!)[0]?.pendingUnshare), 'later-choice');
+  });
+
   test('a delayed promotion does not delete a replacement device pin from another tab', async () => {
     const {page} = await board([]);
     const tab = await page.context().newPage();
     await tab.goto(lab.base);
     await tab.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await tab.evaluate(() => { clearInterval(pinsSyncTimer); return pendingPinsRefresh ?? pinQueue; });
     const pin = {agent: 'pi', id: 'cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa', label: 'same incarnation data', guessed: true};
     await page.evaluate(row => addPin(row.agent, row.id, row.label, row.guessed, 'device'), pin);
     await waitForDevicePin(page, pin.agent, pin.id);
@@ -842,7 +879,7 @@ describe('pins of every History agent', {skip}, () => {
     });
     try {
       await page.evaluate(([agent, id]) => { void setPinScope(agent!, id!, 'shared'); }, ['pi', pin.id]);
-      await received.promise;
+      await waitForRouteCapture(received.promise, 'held promotion reply');
       await tab.evaluate(async ([agent, id]) => {
         await removePin(agent!, id!, 'device');
         await addPin(agent!, id!, 'same incarnation data', true, 'device');
@@ -983,7 +1020,7 @@ describe('pins of every History agent', {skip}, () => {
       await page.locator('#list .loose .item[data-id="renamed-during-pin"] .name').dblclick();
       await page.locator('#list input.rename').fill('renamed while pinning');
       await page.locator('#list input.rename').press('Enter');
-      await requestReceived;
+      await waitForRouteCapture(requestReceived, 'held rename request');
       await page.evaluate(id => addPin('codex', id, 'old title', false, 'shared'), CODEX_ID);
       await page.evaluate(() => pinQueue);
       release();
@@ -1016,6 +1053,7 @@ describe('pins of every History agent', {skip}, () => {
 
     await first.locator('#list .item[data-id="device"]').click({button: 'right'});
     await first.getByRole('menuitem', {name: 'This device only', exact: true}).click();
+    await waitForDevicePin(first, 'codex', CODEX_ID);
     await first.reload();
     await first.waitForFunction(() => pinnedSessions().some(p => p.id === '01a162e0-89bf-75d2-93db-abc74e04973f' && p.scope === 'device'));
     await second.evaluate(() => syncPins());
@@ -1109,9 +1147,9 @@ for (const outcome of ['refused', 'lost reply'] as const)
 
     failGets = false;
     await page.evaluate(() => requestPins());
-    await mutationSeen;
-    await serverStateReady;
     try {
+      await waitForRouteCapture(mutationSeen, 'staged unpin request');
+      await waitForRouteCapture(serverStateReady, 'staged unpin server result');
       await page.evaluate(() => requestPins()); // this GET races the unresolved POST
       assert.equal(await page.evaluate(() => storedDevicePins().some(pin => pin.pendingDevicePin)), true,
         'a concurrent read cannot settle the local intent while its unpin POST is still in flight');
@@ -1172,7 +1210,8 @@ test('a valid shared snapshot survives local confirmed-unpin cleanup failure', {
     };
   });
   try {
-    await page.evaluate(async () => { try { await requestPins(); } catch {} });
+    assert.equal(await page.evaluate(() => requestPins()), 'applied');
+    assert.match(await page.locator('.pinned-sessions .meta').innerText(), /All devices/);
     assert.equal(await page.evaluate(({agent, id}) => sharedPins.some(row => row.agent === agent && row.id === id), pin), true,
       'the validated server snapshot is installed despite failed local cleanup');
     assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
