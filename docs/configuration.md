@@ -127,8 +127,8 @@ resume them; a new request of the agent can), and 20,000 event identities per
 watch. If a poll exceeds the event limit, its new events are not recorded and the web server
 logs the failure against the watch ID. Notices already queued remain eligible for delivery.
 
-The session's **Info** disclosure links each active, approved watch, and each stopped one, by
-repository and request number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after
+The session's **Info** disclosure links each approved watch, also while its first read is pending
+or after it failed, and each stopped one, by repository and request number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after
 a successful poll. Opening **Info** uses the local watch data.
 
 ### Approve automatically
@@ -141,7 +141,8 @@ Mesh reads it at start. A host still needs its file in `tokens/`.
 Automatic approvals are marked in **Info**, and the Mailbox panel says that forge watch
 requests are approved automatically. They stay valid if you later remove the setting. A refusal
 is reported to the agent before any automatic approval, and a request for a watch you stopped
-is never approved automatically: you decide it in the dialog.
+is never approved automatically: you decide it in the dialog, and if you refuse it the watch stays
+stopped.
 
 ### Removed setting
 
