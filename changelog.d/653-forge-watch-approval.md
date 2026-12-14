@@ -7,7 +7,9 @@ kind: changed
   `forge-watch/tokens/<host>`. The optional `MESH_FORGE_WATCH_AUTO_APPROVE` (`*` or a list of
   hosts) approves requests without a dialog. **Stop watching** in Session Info stops a watch;
   the stopped watch stays listed there with **Resume watching**, and a new request of the agent
-  for it waits for the owner, even with auto-approve.
+  for it waits for the owner, even with auto-approve. A watch whose event history reaches its
+  limit stops: Session Info marks it "stopped: event limit reached" and the agent receives one
+  notice saying so.
   `MESH_FORGE_WATCH_CONFIG` is removed and ignored: Mesh no longer opens its file and imports
   none of its grants. Move each token to `tokens/<host>`, then unset the variable and delete
   the file.

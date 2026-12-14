@@ -124,8 +124,14 @@ Upstream polls run in rotating batches of at most 16. Each poll has a 45-second 
 limiting how long a slow request can delay later batches. The pilot keeps at most 128 watch
 records, removing the oldest stopped watches to make room (**Info** then no longer offers to
 resume them; a new request of the agent can), and 20,000 event identities per
-watch. If a poll exceeds the event limit, its new events are not recorded and the web server
-logs the failure against the watch ID. Notices already queued remain eligible for delivery.
+watch. When the events of a poll, a first baseline or a resumed one would exceed the event
+limit, none of them is recorded and the watch stops. A poll first delivers the notices already
+queued, and the web server logs the stop against the watch ID. The agent receives one notice,
+`Forge watch stopped: event history limit reached for <url>`, which it reads with
+`watch.inbox` like any other. **Info** marks the watch "stopped: event limit reached", without
+**Resume watching**, since a resume would reach the same limit. A `watch.register` that hits
+the limit answers `limit`. A later one is a request for the owner, as for any stopped watch,
+and the watch stops the same way if the limit is reached again.
 
 The session's **Info** disclosure links each approved watch, also while its first read is pending
 or after it failed (marked "not watching yet"), and each stopped one, by repository and request number. Its tooltip shows the last observed PR or MR title. A new watch gains a title after

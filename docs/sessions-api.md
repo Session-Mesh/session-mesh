@@ -139,7 +139,7 @@ incarnation ended (a decision on it then already answers 404). Its owner routes
 |---|---|---|
 | `POST /api/forge-watch/requests/{id}/decision` | exactly `{"decision": "yes"}` or `{"decision": "no"}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for an unknown request, one already decided, or one whose session incarnation is gone; 400 `{"error": "invalid_fields"}` for any other body. |
 | `POST /api/forge-watch/grants/{id}/revoke` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not active; 400 `{"error": "invalid_fields"}`. |
-| `POST /api/forge-watch/grants/{id}/resume` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not stopped, a stopped watch no longer kept, or one whose session incarnation is gone; 409 `{"error": "limit"}` when the session or Mesh holds as many pending requests and approved watches, counted together, as allowed (32 per session, 128 in all); 400 `{"error": "invalid_fields"}`. |
+| `POST /api/forge-watch/grants/{id}/resume` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not stopped, a stopped watch no longer kept, a watch stopped at its event limit, or one whose session incarnation is gone; 409 `{"error": "limit"}` when the session or Mesh holds as many pending requests and approved watches, counted together, as allowed (32 per session, 128 in all); 400 `{"error": "invalid_fields"}`. |
 
 "yes" grants the watch and starts its first read in the background; "no" refuses it, reported once to
 the agent's next `register`. A revocation stops the watch at once; the watch stays listed in Session
@@ -151,13 +151,24 @@ once while the watch stays stopped, so the agent's following `register` asks the
 watch records: when the oldest stopped watches are removed to make room, Info no longer lists them,
 and only a new `register` of the agent, approved by the owner, brings them back.
 
+A watch also stops when the events of a poll, of its first baseline or of a resumed one would take its
+history past 20,000 events: none of them is recorded, its grant is stopped as by a revocation, and a
+`register` whose baseline hits the limit answers 409 `{"error": "limit"}`. A poll first delivers the
+events already queued. The agent's `inbox` then returns one notice, `Forge watch stopped: event
+history limit reached for <url>`, with the notices of the watch it has not acknowledged yet, until
+it acknowledges them. The resume route refuses such a watch, since a resume would reach the same
+limit; the agent's next `register` is a pending request for the owner, as after a revocation, and
+the watch stops again, with a new notice, if the limit is reached again.
+
 Session Info (`GET /api/session-info`) shows each approved forge watch of the session as a row, also
 while its first or fresh baseline read is running or after it failed (the agent's next `register`
 retries it), with
 `"revoke": "<grant id>"` (the id of the revoke route), `"automatic": true` when it was granted by
 `MESH_FORGE_WATCH_AUTO_APPROVE`, and `"notWatchingYet": true` while its watch is not active: the
 page marks that row "not watching yet" and keeps its stop control. A stopped watch is a row with `"resume": "<grant id>"` (the id of the
-resume route) instead, and without `"automatic"`. Rows of other providers have none of these fields.
+resume route) instead, and without `"automatic"`. A watch stopped at its event limit is a row with
+`"limitReached": true` and neither `"revoke"` nor `"resume"`: the page marks it "stopped: event limit
+reached". Rows of other providers have none of these fields.
 
 ## Configuration
 

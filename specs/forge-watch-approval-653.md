@@ -83,6 +83,7 @@ As the owner, I want to stop a watch from the session's Info disclosure, and res
 3. **Given** a stopped watch, **When** the agent registers the same URL, **Then** the reply is `pending` for the owner, also with auto-approve on; approving it resumes the watch.
 4. **Given** a stopped watch, **When** the owner uses "Resume watching", **Then** the grant is granted again (manual), mesh-web takes a fresh baseline without a restart, and comments made during the pause are not delivered.
 5. **Given** a stopped watch removed to make room for a new watch, **When** the owner opens Info, **Then** it is no longer listed and cannot be resumed; a new `register` of the agent is pending for the owner.
+6. **Given** a watch whose poll, first baseline or resumed baseline would take its history past 20,000 events, **When** mesh-web records them, **Then** the watch stops, the agent reads one notice saying the event history limit is reached, and Info marks the row "stopped: event limit reached" without "Resume watching"; a new `register` of the agent is pending for the owner.
 
 ## Challenges
 
@@ -155,6 +156,7 @@ As the owner, I want to stop a watch from the session's Info disclosure, and res
 - **FR-029** [US-5]: The resume route MUST accept only an owner-browser request (same-origin) with body exactly `{}` (else 400) for a stopped grant of a live incarnation whose watch row is kept (else 404), MUST move it to granted (not automatic) within the grant caps (else 409 `limit`) in one transaction, and mesh-web MUST then take a fresh baseline and reactivate the watch without a restart; events of the pause MUST NOT be delivered.
 - **FR-030** [US-5]: Approving a pending request made after a stop MUST resume the watch as FR-029 does; refusing it MUST be answered `refused` once (FR-013) and MUST keep the watch stopped: the next `register` is a pending request for the owner, never granted automatically, and the stopped row stays in Session Info with its resume control.
 - **FR-031** [US-5]: When a stopped watch row is removed to make room, Session Info MUST no longer list it and the resume route MUST answer 404 for it; its grant row MUST stay stopped, so that a new `register` is a pending request for the owner.
+- **FR-032** [US-5]: When the events of a poll, of a first baseline or of a resumed baseline would take a watch's history past its cap (20,000 events), whatever the watch's previous state, mesh-web MUST record none of them and MUST stop the watch durably: the watch inactive and marked stopped at the limit (kept, inactive, for a first watch), its grant stopped as by a revocation, so that a `register` answers `limit` when its own baseline hits the cap and a later `register` is a pending request for the owner, never granted automatically (FR-013). A poll MUST first deliver the events already pending. The agent MUST receive exactly one notice per stop, `Forge watch stopped: event history limit reached for <binding>`, through `watch.inbox`, readable and acknowledgeable with the notices of that watch accepted before the stop (an exception to FR-016 and FR-024), with a wake reserved as for any notice. Session Info MUST show the row stopped with `limitReached: true` and no resume control, the page marking it "stopped: event limit reached", and the resume route MUST answer 404 for it. A resume or approval MUST never leave a granted pair whose watch stays inactive after a baseline past the cap. The store MUST migrate from `user_version` 4 to 5 to add the mark.
 
 #### Agent and documentation surface
 - **FR-025** [US-1]: The MCP `watch` tools MUST describe the approval flow, and a `pending` answer MUST reach the agent as a structured result telling it to call `watch.register` again later and not to ask in chat.
@@ -179,6 +181,7 @@ As the owner, I want to stop a watch from the session's Info disclosure, and res
 - AC-13 [US-5 happy path]: Info row of a granted watch shows the control; confirmed stop → row marked stopped with "Resume watching" on refresh, inbox empty for it, re-register `pending` for the owner.
 - AC-16 [US-5, C-10]: resume → 200, fresh baseline read, same watch active again, a comment made during the pause is not delivered; unknown, active, pending or dead-incarnation id → 404; beyond the grant caps → `limit`; approving a request made after a stop resumes the watch the same way.
 - AC-17 [US-5]: a stopped watch evicted to make room leaves Info and cannot be resumed; its grant stays stopped; a new request is pending even under auto-approve, and its approval brings a new active watch.
+- AC-18 [US-5, FR-032]: a first baseline, a resumed baseline and a poll past the event cap each stop the watch: grant not granted, watch inactive, Info row `limitReached` without resume, resume route 404; one stop notice in `watch.inbox`, acknowledgeable, after the notices pending before a poll; `register` answers `limit`, and the next one is pending for the owner even under auto-approve; approved and past the cap again, it stops again with a new notice.
 - AC-14 [US-1, US-2 page]: the dialog shows session, repository#number and host; refuse/approve post the decision; later defers 60 s; 404 → answered elsewhere.
 - AC-15 [US-1, C-52]: MCP `register` pending result is structured and tells the agent to retry later and not ask in chat; the real-MCP lifecycle test runs without `MESH_FORGE_WATCH_CONFIG`.
 
@@ -197,12 +200,12 @@ As the owner, I want to stop a watch from the session's Info disclosure, and res
 
 ## Runnable Checks
 
-- CHECK-1 [AC-1, AC-2, AC-3, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-16] (authentic-success-path, fail-closed-path): `cd ocaml && dune build @web/test/runtest` → exit 0 (forge watch route tests extended).
-- CHECK-2 [AC-12, AC-16, AC-17]: `cd ocaml && dune build @forge_watch/runtest` → exit 0 (store migration v2→v3, grants, stop, resume and eviction tests).
+- CHECK-1 [AC-1, AC-2, AC-3, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, AC-16, AC-18] (authentic-success-path, fail-closed-path): `cd ocaml && dune build @web/test/runtest` → exit 0 (forge watch route tests extended).
+- CHECK-2 [AC-12, AC-16, AC-17, AC-18]: `cd ocaml && dune build @forge_watch/runtest` → exit 0 (store migrations, grants, stop, resume, eviction and event limit tests).
 - CHECK-3 [AC-4]: `cd ocaml && dune build @server_auth/test/runtest` → exit 0 (route inventory and auth classes).
 - CHECK-4 [AC-15]: real-MCP lifecycle tests in `ocaml/web/test/forge_watch_route_test.ml` (part of CHECK-1) → exit 0 with no `MESH_FORGE_WATCH_CONFIG` in their environment.
 - CHECK-5 [AC-14]: `scripts/test-local.sh test-node tests/forge-watch-request-prompt.test.ts` and the browser test for the dialog → exit 0.
-- CHECK-6 [AC-13]: `scripts/test-local.sh test-node tests/session-info-browser.test.ts` → exit 0 (stop and resume controls).
+- CHECK-6 [AC-13, AC-18]: `scripts/test-local.sh test-node tests/session-info-browser.test.ts` → exit 0 (stop and resume controls, event limit mark).
 - CHECK-7 [AC-1, AC-7]: `scripts/test-local.sh test-node tests/web-front-listing-forge-watch.test.ts` → exit 0 (listing fields).
 - CHECK-8 [all]: `LANG=C.UTF-8 LANGUAGE=en scripts/test-local.sh` → exit 0; `npm run check:pane-actions` → exit 0; `node --experimental-strip-types tools/changelog/changelog.ts check` → exit 0; `node --experimental-strip-types tools/leak-guard/cli.ts worktree` → exit 0.
 
@@ -241,6 +244,7 @@ As the owner, I want to stop a watch from the session's Info disclosure, and res
 {"record":"requirement","id":"FR-029","lifecycle":"draft","external_sources":[],"depends_on":[]}
 {"record":"requirement","id":"FR-030","lifecycle":"draft","external_sources":[],"depends_on":[]}
 {"record":"requirement","id":"FR-031","lifecycle":"draft","external_sources":[],"depends_on":[]}
+{"record":"requirement","id":"FR-032","lifecycle":"draft","external_sources":[],"depends_on":[]}
 {"record":"acceptance-criterion","id":"AC-1","for":["FR-007","FR-009","FR-010","FR-011","FR-012","FR-006"]}
 {"record":"acceptance-criterion","id":"AC-2","for":["FR-008","FR-011"]}
 {"record":"acceptance-criterion","id":"AC-3","for":["FR-010","FR-013"]}
@@ -258,14 +262,15 @@ As the owner, I want to stop a watch from the session's Info disclosure, and res
 {"record":"acceptance-criterion","id":"AC-15","for":["FR-025","FR-027"]}
 {"record":"acceptance-criterion","id":"AC-16","for":["FR-029","FR-030"]}
 {"record":"acceptance-criterion","id":"AC-17","for":["FR-031","FR-013"]}
-{"record":"check","id":"CHECK-1","for":["AC-1","AC-2","AC-3","AC-5","AC-6","AC-7","AC-8","AC-9","AC-10","AC-11","AC-16"]}
-{"record":"check","id":"CHECK-2","for":["AC-12","AC-16","AC-17"]}
+{"record":"acceptance-criterion","id":"AC-18","for":["FR-032","FR-013"]}
+{"record":"check","id":"CHECK-1","for":["AC-1","AC-2","AC-3","AC-5","AC-6","AC-7","AC-8","AC-9","AC-10","AC-11","AC-16","AC-18"]}
+{"record":"check","id":"CHECK-2","for":["AC-12","AC-16","AC-17","AC-18"]}
 {"record":"check","id":"CHECK-3","for":["AC-4"]}
 {"record":"check","id":"CHECK-4","for":["AC-15"]}
 {"record":"check","id":"CHECK-5","for":["AC-14"]}
-{"record":"check","id":"CHECK-6","for":["AC-13"]}
+{"record":"check","id":"CHECK-6","for":["AC-13","AC-18"]}
 {"record":"check","id":"CHECK-7","for":["AC-1","AC-7"]}
-{"record":"check","id":"CHECK-8","for":["AC-1","AC-2","AC-3","AC-4","AC-5","AC-6","AC-7","AC-8","AC-9","AC-10","AC-11","AC-12","AC-13","AC-14","AC-15","AC-16","AC-17"]}
+{"record":"check","id":"CHECK-8","for":["AC-1","AC-2","AC-3","AC-4","AC-5","AC-6","AC-7","AC-8","AC-9","AC-10","AC-11","AC-12","AC-13","AC-14","AC-15","AC-16","AC-17","AC-18"]}
 ```
 
 ## Entities
