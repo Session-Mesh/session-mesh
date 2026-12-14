@@ -2,7 +2,15 @@
 (* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
 
 type t
+
 type watch
+(** A watch, in the activation it was read in: each time the owner resumes a
+    stopped watch, or approves it again, a new activation starts, and a handle
+    of an earlier one is answered [Error Revoked]. *)
+
+type approval
+(** The activation of a granted pair, read before its baseline. *)
+
 type error = Invalid | Storage | Limit | Revoked
 type occurrence = { key : string; text : string }
 type display_title = { grant : string; title : string }
@@ -117,13 +125,15 @@ val find :
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
   binding:string ->
-  (watch option, error) result
-(** [Some watch] for the existing active watch of the pair's granted row,
-    [None] for a granted pair without an active watch yet (a resumed watch
-    included), and [Error Revoked] when the pair is not granted. *)
+  ([ `Watching of watch | `Approved of approval ], error) result
+(** [`Watching watch] for the existing active watch of the pair's granted
+    row, [`Approved approval] for a granted pair without an active watch yet
+    (a resumed watch included), to pass to {!register} with the baseline read
+    after this call, and [Error Revoked] when the pair is not granted. *)
 
 val register :
   ?display_title:display_title ->
+  ?approval:approval ->
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
   binding:string ->
@@ -135,14 +145,16 @@ val register :
     [baseline], so events of the pause are never delivered. The pair must be
     granted when the transaction runs, else [Error Revoked]: a decision or stop
     racing the baseline read can never leave an active watch behind a refused
-    or stopped pair. At most 128 active watches ([Error Limit]); a new watch
+    or stopped pair. With [approval], the pair must still be in that
+    activation, else [Error Revoked]: a baseline read before the owner stopped
+    and resumed the watch never reactivates it. At most 128 active watches ([Error Limit]); a new watch
     removes the oldest stopped ones, with their events and notices, so that
     the table never holds more than 128. A resumed watch waiting for its
     baseline is never removed; when no other row can go, [Error Limit]. *)
 
 val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
-(** Record a complete poll atomically. Duplicate event keys retain their
-    original delivery state. *)
+(** Record a complete poll atomically, only into the activation of [watch].
+    Duplicate event keys retain their original delivery state. *)
 
 type display = {
   url : string;  (** the binding *)

@@ -455,7 +455,7 @@ let grant_lifecycle () =
       | _ -> Alcotest.fail "a grant whose baseline is not stored yet is listed, to be stopped");
       let watch = ok (register store ~recipient:owner ~binding ~baseline:[]) in
       Alcotest.(check bool) "find the granted watch" true
-        (ok (find store ~recipient:owner ~binding) = Some watch);
+        (ok (find store ~recipient:owner ~binding) = `Watching watch);
       (match ok (displays store ~recipient:owner) with
       | [ { url; grant_ref; auto = false; stopped = false; cached = None } ]
         when url = binding && grant_ref = id -> ()
@@ -852,7 +852,9 @@ let stop_and_resume () =
       Alcotest.(check bool) "the pair is granted again" true
         (ok (granted store ~recipient:owner ~binding) <> None);
       Alcotest.(check bool) "no active watch before the baseline" true
-        (ok (find store ~recipient:owner ~binding) = None
+        ((match ok (find store ~recipient:owner ~binding) with
+          | `Approved _ -> true
+          | `Watching _ -> false)
          && ok (subscriptions store) = []);
       (match ok (displays store ~recipient:owner) with
       | [ { stopped = false; grant_ref; _ } ] when grant_ref = id -> ()
@@ -880,6 +882,86 @@ let stop_and_resume () =
         (resume_grant store ~id ~now:7. = Error Limit);
       Alcotest.(check bool) "the watch stays resumable" true
         (ok (resumable store ~id) <> None))
+
+(* A baseline read or a poll that straddles a stop and a resume commits
+   nothing into the resumed watch: only the read started by the latest
+   resume reactivates it, and a poll of the earlier activation records no
+   event and no title. *)
+let stale_activation () =
+  let module Dispatch = Mesh_watch_dispatch in
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let title t = { grant = "g"; title = t } in
+      let observation ?(display_title : display_title option) events =
+        Ok { Dispatch.events; display_title }
+      in
+      let hooks ~read : Dispatch.hooks =
+        {
+          blocking = (fun f -> f ());
+          authorize = (fun ~recipient:_ ~binding:_ -> true);
+          read;
+          deliver = (fun _ _ -> Dispatch.Unknown);
+          receipt = (fun _ _ -> Dispatch.Unknown);
+        }
+      in
+      let gid = (grant_pair store owner binding).grant_id in
+      let watch =
+        ok (Dispatch.register (hooks ~read:(fun ~recipient:_ ~binding:_ ->
+            observation [ occurrence "seen" ])) store ~recipient:owner ~binding)
+      in
+      let stop_and_resume now =
+        ignore (ok (revoke_grant store ~id:gid ~now));
+        ignore (ok (resume_grant store ~id:gid ~now:(now +. 0.5)))
+      in
+      stop_and_resume 2.;
+      (* the resume's read returns, then the owner stops and resumes again
+         and a comment is made during that pause *)
+      let stale ~recipient:_ ~binding:_ =
+        stop_and_resume 3.;
+        observation ~display_title:(title "before") [ occurrence "seen" ]
+      in
+      (match Dispatch.register (hooks ~read:stale) store ~recipient:owner ~binding with
+      | Error (Storage Revoked) -> ()
+      | _ -> Alcotest.fail "a baseline of an earlier activation is refused");
+      Alcotest.(check int) "the watch stays inactive" 0 (List.length (ok (subscriptions store)));
+      let resumed =
+        ok (Dispatch.register (hooks ~read:(fun ~recipient:_ ~binding:_ ->
+            observation ~display_title:(title "after")
+              [ occurrence "seen"; occurrence "during" ])) store ~recipient:owner ~binding)
+      in
+      Alcotest.(check string) "the latest resume reactivates the same watch" (id watch) (id resumed);
+      ok (observe ~display_title:(title "after") store resumed
+            [ occurrence "seen"; occurrence "during" ]);
+      Alcotest.(check (list string)) "the comment of the pause is not delivered" []
+        (List.map (fun d -> d.event.key) (ok (pending store resumed)));
+      (* a handle of the earlier activation *)
+      Alcotest.(check bool) "an earlier activation records nothing" true
+        (observe ~display_title:(title "stale") store watch [ occurrence "old" ] = Error Revoked
+         && pending store watch = Error Revoked);
+      (match ok (displays store ~recipient:owner) with
+      | [ { cached = Some { title = "after"; _ }; _ } ] -> ()
+      | _ -> Alcotest.fail "the title of the latest activation stays");
+      (* a poll that straddles a stop and a resume *)
+      let sub =
+        match ok (subscriptions store) with [ sub ] -> sub | _ -> Alcotest.fail "one watch"
+      in
+      let straddling ~recipient:_ ~binding:_ =
+        stop_and_resume 4.;
+        ignore (ok (register store ~recipient:owner ~binding ~display_title:{ grant = "g"; title = "fresh" }
+                      ~baseline:[ occurrence "seen"; occurrence "during" ]));
+        observation ~display_title:(title "stale") [ occurrence "seen"; occurrence "late" ]
+      in
+      (match Dispatch.poll (hooks ~read:straddling) store sub with
+      | Error (Storage Revoked) -> ()
+      | _ -> Alcotest.fail "a poll of an earlier activation is refused");
+      let current =
+        match ok (subscriptions store) with [ sub ] -> sub.watch | _ -> Alcotest.fail "one watch"
+      in
+      Alcotest.(check (list string)) "it recorded no event" []
+        (List.map (fun d -> d.event.key) (ok (pending store current)));
+      (match ok (displays store ~recipient:owner) with
+      | [ { cached = Some { title = "fresh"; _ }; _ } ] -> ()
+      | _ -> Alcotest.fail "nor its title"))
 
 (* The agent asks again for a stopped watch: a pending request for the owner,
    never granted automatically. An approval resumes it with a fresh
@@ -1003,6 +1085,7 @@ let () =
           Alcotest.test_case "revoked watches make room" `Quick revoked_watches_evicted;
           Alcotest.test_case "a resumed watch is not evicted" `Quick resumed_watch_kept;
           Alcotest.test_case "stop and resume" `Quick stop_and_resume;
+          Alcotest.test_case "an earlier activation commits nothing" `Quick stale_activation;
           Alcotest.test_case "request after a stop waits for the owner" `Quick
             request_after_stop;
           Alcotest.test_case "request after a stop is capped" `Quick

@@ -34,15 +34,16 @@ let register hooks store ~recipient ~binding =
     storage (hooks.blocking (fun () -> Store.find store ~recipient ~binding))
   in
   match existing with
-  | Some watch ->
+  | `Watching watch ->
       let* () = authorize hooks ~recipient ~binding in
       Ok watch
-  | None ->
+  | `Approved approval ->
+      (* The baseline commits only into the activation it was read for. *)
       let* baseline = read hooks ~recipient ~binding in
       let* () = authorize hooks ~recipient ~binding in
       storage
         (hooks.blocking (fun () ->
-             Store.register store ~recipient ~binding ~baseline:baseline.events
+             Store.register store ~approval ~recipient ~binding ~baseline:baseline.events
                ?display_title:baseline.display_title))
 
 let rec each f = function
