@@ -40,7 +40,8 @@ type grant = {
 type answer =
   | Awaiting_owner of grant  (** a pending request, created now or before *)
   | Allowed of grant  (** granted, by the owner or automatically *)
-  | Refused  (** a refusal, reported once, then cleared *)
+  | Refused
+      (** a refusal, reported once, then cleared (a stopped watch stays stopped) *)
 
 val max_pending_per_recipient : int64
 val max_pending : int64
@@ -55,9 +56,10 @@ val request :
   now:float ->
   (answer, error) result
 (** The agent's request for a pair, in one transaction. A refused row is
-    answered [Refused] and deleted. A stopped ([`Revoked]) row becomes a
-    pending request again, which [auto] never grants: the owner stopped that
-    watch. Otherwise [auto] grants an unknown or pending pair at once. A new
+    answered [Refused] and deleted. A stopped row whose request the owner
+    refused is answered [Refused] once and stays stopped. Any other
+    stopped ([`Revoked]) row becomes a pending request again, which [auto]
+    never grants: the owner stopped that watch. Otherwise [auto] grants an unknown or pending pair at once. A new
     pending request beyond {!max_pending_per_recipient} for the recipient or
     {!max_pending} in all is [Error Limit]; so is a new pending or granted row
     beyond {!max_grants_per_recipient} for the recipient or {!max_grants}
@@ -72,7 +74,9 @@ val awaiting : t -> id:string -> (grant option, error) result
 (** The pending request with this id. *)
 
 val decide : t -> id:string -> allow:bool -> now:float -> (grant option, error) result
-(** Compare-and-set from [`Pending] to [`Granted] or [`Refused]; [None] when
+(** Compare-and-set from [`Pending] to [`Granted] or [`Refused] ([`Revoked]
+    when the request was made again after a stop: the watch stays stopped,
+    and {!request} reports the refusal once); [None] when
     the id is unknown or no longer pending. *)
 
 val revoke_grant : t -> id:string -> now:float -> (grant option, error) result

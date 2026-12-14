@@ -88,8 +88,8 @@ let migrate_v1 =
 (* Version 3: owner decisions per (incarnation, binding). A watch belongs to
    the grant that allowed it; titles are keyed on the grant id, so titles
    stored under the former per-file keys are dropped. State 'revoked' is a
-   watch the owner stopped (it can be resumed); [stopped] marks a pending
-   request made again after such a stop, which auto-approve never grants. *)
+   watch the owner stopped (it can be resumed); [stopped] records what such a
+   stop still means for the row (see [asked_after_stop]). *)
 let migrate_v2 =
   "CREATE TABLE grants (id TEXT PRIMARY KEY, recipient TEXT NOT NULL, \
    recipient_key TEXT NOT NULL, binding TEXT NOT NULL, state TEXT NOT NULL \
@@ -301,17 +301,27 @@ let pair_granted db ~recipient_key ~binding =
 
 let finite now = if Float.is_finite now then now else raise (Failure Invalid)
 
+(* The [stopped] column: what a stop of the owner still means for the row.
+   [asked_after_stop] marks a pending request made again after the owner
+   stopped the watch, which auto-approve never grants; [refused_after_stop]
+   marks a stopped row whose request the owner refused, the refusal not yet
+   reported to the agent. *)
+let not_stopped = 0L
+let asked_after_stop = 1L
+let refused_after_stop = 2L
+
 (* Compare-and-set from the state [grant] was read in, the decision time
-   recorded; [None] when the row is no longer in that state. [stopped] marks
-   a pending request made again after the owner stopped the watch. *)
-let move ?(stopped = false) db (grant : grant) ~state ~automatic ~now =
+   recorded; [None] when the row is no longer in that state. [stopped] sets
+   the column; omitted, it is kept. *)
+let move ?stopped db (grant : grant) ~state ~automatic ~now =
   exec db
-    "UPDATE grants SET state=?,auto=?,decided=?,stopped=? WHERE id=? AND state=?"
+    "UPDATE grants SET state=?,auto=?,decided=?,stopped=coalesce(?,stopped) \
+     WHERE id=? AND state=?"
     [
       text (state_text state);
       Db.Data.INT (if automatic then 1L else 0L);
       Db.Data.FLOAT now;
-      Db.Data.INT (if stopped then 1L else 0L);
+      (match stopped with Some mark -> Db.Data.INT mark | None -> Db.Data.NULL);
       text grant.grant_id;
       text (state_text grant.state);
     ];
@@ -337,8 +347,8 @@ let pending_full db ~recipient_key =
   full db ~recipient_key `Pending ~per_recipient:max_pending_per_recipient
     ~total:max_pending
 
-let stopped_before db (grant : grant) =
-  count db "SELECT stopped FROM grants WHERE id=?" [ text grant.grant_id ] = 1L
+let stop_mark db (grant : grant) =
+  count db "SELECT stopped FROM grants WHERE id=?" [ text grant.grant_id ]
 
 let request t ~recipient ~binding ~auto ~now =
   transaction t (fun db ->
@@ -352,12 +362,22 @@ let request t ~recipient ~binding ~auto ~now =
       in
       match pair_grant db ~recipient_key ~binding with
       | Some ({ state = `Granted; _ } as grant) -> Allowed grant
+      | Some ({ state = `Revoked; _ } as grant)
+        when stop_mark db grant = refused_after_stop ->
+          (* The owner refused to restart this stopped watch: reported once,
+             and the watch stays stopped, so the next request asks the owner
+             again. *)
+          exec db "UPDATE grants SET stopped=? WHERE id=?"
+            [ Db.Data.INT not_stopped; text grant.grant_id ];
+          Refused
       | Some ({ state = `Revoked; _ } as grant) -> (
           (* The owner stopped this watch: asking again is a request for the
              owner, never granted automatically. *)
           if grants_full db ~recipient_key || pending_full db ~recipient_key then
             raise (Failure Limit);
-          match move ~stopped:true db grant ~state:`Pending ~automatic:false ~now with
+          match
+            move ~stopped:asked_after_stop db grant ~state:`Pending ~automatic:false ~now
+          with
           | Some grant -> Awaiting_owner grant
           | None -> raise (Failure Storage))
       | Some ({ state = `Refused; _ } as grant) ->
@@ -365,7 +385,7 @@ let request t ~recipient ~binding ~auto ~now =
           exec db "DELETE FROM grants WHERE id=?" [ text grant.grant_id ];
           Refused
       | Some ({ state = `Pending; _ } as grant) ->
-          if auto && not (stopped_before db grant) then grant_auto grant
+          if auto && stop_mark db grant = not_stopped then grant_auto grant
           else Awaiting_owner grant
       | None ->
           let state = if auto then `Granted else `Pending in
@@ -406,14 +426,20 @@ let decide t ~id ~allow ~now =
   transaction t (fun db ->
       let now = finite now in
       Option.bind (grant_in db ~id `Pending) (fun grant ->
-          let state = if allow then `Granted else `Refused in
-          move db grant ~state ~automatic:false ~now))
+          if allow then move ~stopped:not_stopped db grant ~state:`Granted ~automatic:false ~now
+          else if stop_mark db grant = asked_after_stop then
+            (* A refusal to restart a stopped watch keeps it stopped: a later
+               request needs the owner again, whatever auto-approve says. *)
+            move ~stopped:refused_after_stop db grant ~state:`Revoked ~automatic:false ~now
+          else move ~stopped:not_stopped db grant ~state:`Refused ~automatic:false ~now))
 
 let revoke_grant t ~id ~now =
   transaction t (fun db ->
       let now = finite now in
       Option.bind (grant_in db ~id `Granted) (fun grant ->
-          let revoked = move db grant ~state:`Revoked ~automatic:grant.automatic ~now in
+          let revoked =
+            move ~stopped:not_stopped db grant ~state:`Revoked ~automatic:grant.automatic ~now
+          in
           exec db "UPDATE watches SET active=0 WHERE grant_id=?" [ text id ];
           revoked))
 
@@ -434,7 +460,7 @@ let resume_grant t ~id ~now =
       Option.bind (stopped_in db ~id) (fun grant ->
           if grants_full db ~recipient_key:(recipient_key grant.incarnation) then
             raise (Failure Limit);
-          move db grant ~state:`Granted ~automatic:false ~now))
+          move ~stopped:not_stopped db grant ~state:`Granted ~automatic:false ~now))
 
 let requests t =
   transaction t (fun db ->

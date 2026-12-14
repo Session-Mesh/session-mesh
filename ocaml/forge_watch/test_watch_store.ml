@@ -826,7 +826,8 @@ let stop_and_resume () =
 
 (* The agent asks again for a stopped watch: a pending request for the owner,
    never granted automatically. An approval resumes it with a fresh
-   baseline; a refusal is reported once, like any refusal. *)
+   baseline; a refusal is reported once and keeps the watch stopped, so the
+   next request waits for the owner again. *)
 let request_after_stop () =
   with_store (fun _ store ->
       let owner = recipient 1. in
@@ -851,14 +852,34 @@ let request_after_stop () =
       Alcotest.(check string) "the approval resumes the same watch" (Mesh_watch_store.id watch) (Mesh_watch_store.id resumed);
       Alcotest.(check (list string)) "with a fresh baseline" []
         (List.map (fun d -> d.event.key) (ok (pending store resumed)));
-      (* stopped again, asked again, refused *)
+      (* stopped again, asked again, refused: the stop stays *)
       ignore (ok (revoke_grant store ~id ~now:13.));
       ignore (awaiting_id (ask true));
-      ignore (ok (decide store ~id ~allow:false ~now:14.));
+      (match ok (decide store ~id ~allow:false ~now:14.) with
+      | Some { state = `Revoked; _ } -> ()
+      | _ -> Alcotest.fail "the refusal keeps the watch stopped");
+      Alcotest.(check bool) "a stopped row of Session Info again, resumable" true
+        (List.exists (fun d -> d.grant_ref = id && d.stopped)
+           (ok (displays store ~recipient:owner))
+         && ok (resumable store ~id) <> None);
       Alcotest.(check bool) "the refusal is reported" true (is_refused (ask true));
+      Alcotest.(check string) "then the next request waits for the owner, auto-approve on"
+        id (awaiting_id (ask true));
+      Alcotest.(check bool) "no grant, no active watch" true
+        (ok (granted store ~recipient:owner ~binding) = None
+         && ok (subscriptions store) = []);
+      (* the owner may still approve it *)
+      (match ok (decide store ~id ~allow:true ~now:15.) with
+      | Some { state = `Granted; automatic = false; _ } -> ()
+      | _ -> Alcotest.fail "the owner approves the new request");
+      (* an unreported refusal is moot once the owner resumes *)
+      ignore (ok (revoke_grant store ~id ~now:16.));
+      ignore (awaiting_id (ask true));
+      ignore (ok (decide store ~id ~allow:false ~now:17.));
+      ignore (ok (resume_grant store ~id ~now:18.));
       (match ask true with
-      | Allowed { automatic = true; _ } -> ()
-      | _ -> Alcotest.fail "then cleared, like any refusal"))
+      | Allowed { grant_id; _ } when grant_id = id -> ()
+      | _ -> Alcotest.fail "a resumed watch is granted, no refusal reported"))
 
 (* A stopped watch asked again counts as a pending request. *)
 let request_after_stop_capped () =
