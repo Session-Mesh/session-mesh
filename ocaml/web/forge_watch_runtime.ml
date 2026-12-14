@@ -438,8 +438,13 @@ let poll_reporter ~log =
 let session_info (backend : Forge_watch_route.backend) = backend.session_info
 
 (* The incarnations of a successful PTY host list (name and creation stamp):
-   [None] when the list failed or is not valid, so that nothing is purged. *)
+   [None] when the list failed or is not valid, so that nothing is purged.
+   The time is taken before the request, as agent mail does: an incarnation
+   created at or after it cannot be in the reply, so its absence proves
+   nothing and it is kept for a later pass (its request may already be
+   stored). *)
 let present (identity : G4_routes.backends) =
+  let listed_at = Wall_clock.now () in
   match identity.host (`Assoc [ ("op", `String "list") ]) with
   | Host_request.Reply (`List items) when List.for_all G4_routes.valid_item items ->
       let get = Mesh_project_reads.Pyjson.get in
@@ -453,7 +458,8 @@ let present (identity : G4_routes.backends) =
       in
       Some
         (fun (recipient : Identity.t) ->
-          List.exists
+          Mesh_mail_ids.Stamp.to_float recipient.created >= listed_at
+          || List.exists
             (fun (name, created) ->
               name = Mesh_mail_ids.Name.to_string recipient.name
               && Mesh_mail_ids.Stamp.equal created recipient.created)
@@ -612,8 +618,8 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
                 List.filter_map row prepared
   in
   (* A successful session list first: the rows of incarnations it no longer
-     names are deleted and their watches revoked; a failed list deletes
-     nothing. *)
+     names, and that are older than the list, are deleted and their watches
+     revoked; a failed list deletes nothing. *)
   let purge () =
     match present identity with
     | None -> ()

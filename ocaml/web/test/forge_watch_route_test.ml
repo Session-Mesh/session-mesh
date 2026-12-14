@@ -984,7 +984,15 @@ let dead_incarnation () =
   h.poll_once ();
   Alcotest.(check int) "its request is deleted" 0 (List.length (ok (Store.requests store)));
   Alcotest.(check int) "its grant is deleted" 0 (List.length (ok (Store.grants store)));
-  Alcotest.(check int) "its watch is revoked" 0 (List.length (ok (Store.subscriptions store)))
+  Alcotest.(check int) "its watch is revoked" 0 (List.length (ok (Store.subscriptions store)));
+  (* an incarnation created once the list was asked for cannot be in it *)
+  match Runtime.present h.backend.identity with
+  | Some present ->
+      Alcotest.(check bool) "an incarnation newer than the session list is kept" true
+        (present (identity (int_of_float (Unix.gettimeofday ()) + 3600)));
+      Alcotest.(check bool) "an older one the list does not name is not" false
+        (present (identity 3))
+  | None -> Alcotest.fail "expected a session list"
 
 (* AC-10: a group-readable credential sends no forge request; the log names
    the watch id only. *)
