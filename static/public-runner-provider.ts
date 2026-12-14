@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
+import {browserCertificateSha256} from './browser-runner-follow.ts';
+import {createHostedBrowserCertificateStore} from './hosted-browser-certificate.ts';
+import type {RemoteRegistration} from './remote-runner-discovery.ts';
+import type {TrustedPublicPairing} from './public-account-paired-selection.ts';
+
+type Config = Readonly<{enabled: true}>;
+type HostWindow = Window & {
+  MESH_PUBLIC_RUNNER_V1_CONFIG?: Config;
+  MESH_PUBLIC_RUNNER_PAIRING_V1?: {
+    enabled: true; interactiveMesh: true;
+    resolve(runner: RemoteRegistration, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
+  };
+  MeshI18n?: {t(key: string): string};
+};
+
+/** Local operator text only. Neither discovery nor the coordinator may supply this record. */
+export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
+  doc: Document = document): (runner: RemoteRegistration, signal: AbortSignal) => Promise<TrustedPublicPairing | null> {
+  const certificateStore = createHostedBrowserCertificateStore();
+  const t = (key: string) => host.MeshI18n?.t(key) ?? key;
+  let active = false;
+  return async (_runner, signal) => {
+    if (active || signal.aborted) return null;
+    active = true;
+    const dialog = doc.createElement('dialog');
+    dialog.className = 'public-runner-pairing';
+    const title = doc.createElement('h2'); title.textContent = t('account.runnerQrTitle');
+    const help = doc.createElement('p'); help.textContent = t('account.runnerQrHelp');
+    const input = doc.createElement('textarea');
+    input.maxLength = 256; input.rows = 5; input.autocomplete = 'off';
+    input.setAttribute('aria-label', t('account.runnerQrInput'));
+    const error = doc.createElement('p'); error.setAttribute('role', 'alert'); error.hidden = true;
+    const pin = doc.createElement('p'); pin.className = 'public-runner-pin'; pin.hidden = true;
+    const prepare = doc.createElement('button'); prepare.type = 'button'; prepare.textContent = t('account.runnerQrPrepare');
+    const confirm = doc.createElement('button'); confirm.type = 'button'; confirm.hidden = true;
+    confirm.textContent = t('account.runnerQrContinue');
+    const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.textContent = t('common.cancel');
+    dialog.append(title, help, input, error, pin, prepare, confirm, cancel);
+    doc.body.append(dialog);
+    let prepared: TrustedPublicPairing | null = null;
+    let settled = false;
+    return new Promise<TrustedPublicPairing | null>(resolve => {
+      const finish = (value: TrustedPublicPairing | null) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', abort);
+        dialog.removeEventListener('cancel', onCancel);
+        dialog.close(); dialog.remove();
+        active = false;
+        resolve(value);
+      };
+      const abort = () => finish(null);
+      const onCancel = (event: Event) => { event.preventDefault(); finish(null); };
+      signal.addEventListener('abort', abort, {once: true});
+      dialog.addEventListener('cancel', onCancel);
+      cancel.addEventListener('click', () => finish(null));
+      confirm.addEventListener('click', () => finish(prepared));
+      prepare.addEventListener('click', async () => {
+        if (settled || prepared) return;
+        let qr: string;
+        try { qr = input.value; parseLocalRunnerPairing(qr); }
+        catch { error.textContent = t('account.runnerQrInvalid'); error.hidden = false; return; }
+        prepare.disabled = true;
+        try {
+          const browserCertificate = await certificateStore.loadOrCreate();
+          if (settled || signal.aborted) return;
+          prepared = {localQr: qr, browserCertificate, directScopedInventory: true};
+          pin.textContent = `${t('account.runnerQrFingerprint')} ${browserCertificateSha256(browserCertificate)}`;
+          pin.hidden = false; confirm.hidden = false; input.disabled = true; error.hidden = true;
+        } catch {
+          if (!settled) { error.textContent = t('account.runnerQrCertificateFailed'); error.hidden = false; prepare.disabled = false; }
+        }
+      });
+      try { dialog.showModal(); }
+      catch { finish(null); }
+    });
+  };
+}
+
+const host = window as HostWindow;
+if (host.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
+    document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]')) {
+  host.MESH_PUBLIC_RUNNER_PAIRING_V1 = Object.freeze({enabled: true, interactiveMesh: true,
+    resolve: createPublicRunnerQrResolver(host)});
+}
