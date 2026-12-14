@@ -194,6 +194,7 @@ tests/server-robustness.test.ts
 tests/session-account-switch.test.ts
 tests/session-activity-idle.test.ts
 tests/shortcuts.test.ts
+tests/site-public-account-config.test.ts
 tests/site-workflow.test.ts
 tests/source-bound-session.test.ts
 tests/multi-runner-listing.test.ts
