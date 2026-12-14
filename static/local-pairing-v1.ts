@@ -62,6 +62,11 @@ const text = (value: string): Uint8Array => {
   if (bytes.length < 1 || bytes.length > 255 || decoder.decode(bytes) !== value) fail();
   return concat([Uint8Array.of(0, bytes.length), bytes]);
 };
+/** Use the same lossless wire encoding check before asking for local consent. */
+export function validPairingLabel(value: unknown): value is string {
+  try { text(value as string); return true; }
+  catch { return false; }
+}
 const seconds = (value: number): Uint8Array => {
   if (!Number.isSafeInteger(value) || value < 0) fail();
   const result = new Uint8Array(8);
@@ -235,25 +240,36 @@ export function approvalActive(approval: ApprovalInput, nowSeconds: number, cert
 /** Local evidence is authoritative; rendezvous metadata supplies none of these expectations. */
 export async function verifyPairingEvidence(approvalText: string, attestationText: string,
   expected: PairingExpectation, subtle: SubtleCrypto = crypto.subtle): Promise<ApprovalInput> {
+  // Callers own this object and its byte arrays; never mix values across awaits.
+  const observed: PairingExpectation = {
+    account: expected.account, registration: expected.registration, runner: expected.runner,
+    runnerPublicKey: fixed(expected.runnerPublicKey, 32),
+    browserFingerprint: fixed(expected.browserFingerprint, 32),
+    runnerFingerprint: fixed(expected.runnerFingerprint, 32),
+    pairingChallenge: fixed(expected.pairingChallenge, 32),
+    attemptNonce: fixed(expected.attemptNonce, 32),
+    offerSdp: expected.offerSdp, answerSdp: expected.answerSdp,
+    nowSeconds: expected.nowSeconds, certificateExpiresMs: expected.certificateExpiresMs,
+  };
   const approvalValue = parseSignedEnvelope(approvalText);
   const attestationValue = parseSignedEnvelope(attestationText);
   if (approvalValue.kind !== 'pairing_approval_v1' || attestationValue.kind !== 'pairing_attestation_v1') fail();
   const approval = approvalValue as Extract<SignedEnvelope, {kind: 'pairing_approval_v1'}>;
   const attestation = attestationValue as Extract<SignedEnvelope, {kind: 'pairing_attestation_v1'}>;
-  const runnerKey = fixed(expected.runnerPublicKey, 32);
+  const runnerKey = observed.runnerPublicKey;
   if (!await verifySignedEnvelope(approval, runnerKey, subtle) ||
       !await verifySignedEnvelope(attestation, runnerKey, subtle)) fail();
   const record = approval.approval, witness = attestation.attestation;
-  if (!equalBytes(record.runnerPublicKey, runnerKey) || record.account !== expected.account ||
-      record.registration !== expected.registration || record.runner !== expected.runner ||
-      !equalBytes(record.browserFingerprint, fixed(expected.browserFingerprint, 32)) ||
-      !equalBytes(record.pairingChallenge, fixed(expected.pairingChallenge, 32)) ||
-      !approvalActive(record, expected.nowSeconds, expected.certificateExpiresMs) ||
+  if (!equalBytes(record.runnerPublicKey, runnerKey) || record.account !== observed.account ||
+      record.registration !== observed.registration || record.runner !== observed.runner ||
+      !equalBytes(record.browserFingerprint, observed.browserFingerprint) ||
+      !equalBytes(record.pairingChallenge, observed.pairingChallenge) ||
+      !approvalActive(record, observed.nowSeconds, observed.certificateExpiresMs) ||
       !equalBytes(witness.approvalInputSha256, await sha256Bytes(approval.input, subtle)) ||
-      !equalBytes(witness.attemptNonce, fixed(expected.attemptNonce, 32)) ||
-      !equalBytes(witness.runnerFingerprint, fixed(expected.runnerFingerprint, 32)) ||
-      !equalBytes(witness.browserFingerprint, fixed(expected.browserFingerprint, 32)) ||
-      !equalBytes(witness.offerSha256, await sha256Bytes(encoder.encode(expected.offerSdp), subtle)) ||
-      !equalBytes(witness.answerSha256, await sha256Bytes(encoder.encode(expected.answerSdp), subtle))) fail();
+      !equalBytes(witness.attemptNonce, observed.attemptNonce) ||
+      !equalBytes(witness.runnerFingerprint, observed.runnerFingerprint) ||
+      !equalBytes(witness.browserFingerprint, observed.browserFingerprint) ||
+      !equalBytes(witness.offerSha256, await sha256Bytes(encoder.encode(observed.offerSdp), subtle)) ||
+      !equalBytes(witness.answerSha256, await sha256Bytes(encoder.encode(observed.answerSdp), subtle))) fail();
   return record;
 }

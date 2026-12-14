@@ -45,6 +45,8 @@ function fixture() {
     setNowSequence: (values: number[]) => { let index = 0;
       nowSource = () => values[Math.min(index++, values.length - 1)]!; },
     setMono: (value: number) => { mono = value; }, deny: () => { approved = false; },
+    setMonoSequence: (values: number[]) => { let index = 0;
+      options.monotonicNowMs = () => values[Math.min(index++, values.length - 1)]!; },
     allow: () => { approved = true; },
     setCertificateExpiryOffset: (seconds: number) => { certExpiryOffset = seconds; },
     expectConsent: (registration: string, value: Uint8Array) => {
@@ -181,7 +183,7 @@ test('expired approvals renew only after a new challenge and fresh operator cons
   const original = parseSignedEnvelope(first.approvalEnvelope);
   assert.equal(original.kind, 'pairing_approval_v1');
   f.setNow(original.approval.expiry + 1);
-  assert.equal(await provider.authorize(request(undefined)), null);
+  assert.equal(await provider.authorize({...request(), pairingChallenge: undefined}), null);
   assert.equal(f.confirmations(), 1, 'expiry alone does not silently renew');
   await assert.rejects(first.attest(attestationRequest(first)));
 
@@ -272,9 +274,22 @@ test('one-use challenge consumption is atomic across provider instances', async 
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const first = await createLocalPairingProvider(f.options);
   const second = await createLocalPairingProvider(f.options);
-  const results = await Promise.all([first.authorize(request()), second.authorize(request())]);
+  let entered = 0;
+  let bothEntered!: () => void;
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { bothEntered = resolve; });
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  f.options.confirm = async () => {
+    if (++entered === 2) bothEntered();
+    await wait;
+    return true;
+  };
+  const pending = Promise.all([first.authorize(request()), second.authorize(request())]);
+  await ready;
+  release();
+  const results = await pending;
   assert.equal(results.filter(Boolean).length, 1);
-  assert.equal(f.confirmations(), 2);
+  assert.equal(entered, 2);
   const restarted = await createLocalPairingProvider(f.options);
   assert.equal(await restarted.authorize(request()), null);
 });
@@ -316,8 +331,11 @@ test('an aged lock held by another live process is never reclaimed', async t => 
     assert.equal(child.exitCode, null);
     assert.ok(lstatSync(lockPath).isFile());
   } finally {
-    if (child.exitCode === null) {
-      const exited = new Promise<void>(resolve => child.once('exit', () => resolve()));
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise<void>(resolve => {
+        if (child.exitCode !== null || child.signalCode !== null) resolve();
+        else child.once('exit', () => resolve());
+      });
       child.kill('SIGTERM');
       await exited;
     }
@@ -380,9 +398,17 @@ test('stored challenge retention is capped without evicting old one-use markers'
     (JSON.parse(readFileSync(f.statePath, 'utf8')) as {privateKeyPkcs8: string}).privateKeyPkcs8,
   approvals: []}), {mode: 0o600});
   await assert.rejects(provider.authorize(request()), /pairing_local_approval_invalid/);
+  assert.equal(f.confirmations(), 0, 'capacity exhaustion must be known before operator consent');
   const after = JSON.parse(readFileSync(f.statePath, 'utf8')) as {consumedChallenges: string[]};
   assert.equal(after.consumedChallenges.length, 1800);
   assert.ok(after.consumedChallenges.every(value => value === 'ab'.repeat(32)));
+});
+
+test('invalid UTF-16 labels are rejected before operator consent', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  await assert.rejects(provider.authorize({...request(), registration: '\ud800'}), /pairing_local_approval_invalid/);
+  assert.equal(f.confirmations(), 0);
 });
 
 test('approval time and peer certificate expiry are revalidated after confirmation', async t => {
@@ -397,6 +423,16 @@ test('approval time and peer certificate expiry are revalidated after confirmati
   f.duringConfirm();
   const allowed = await provider.authorize(request());
   assert.ok(allowed);
+});
+
+test('consent expires before atomic publication without consuming the challenge', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  f.setMonoSequence([10_000, 10_000, 10_000, 10_000 + 5 * 60_000]);
+  const provider = await createLocalPairingProvider(f.options);
+  assert.equal(await provider.authorize(request()), null);
+  const state = JSON.parse(readFileSync(f.statePath, 'utf8')) as {approvals: unknown[]; consumedChallenges: string[]};
+  assert.equal(state.approvals.length, 0);
+  assert.equal(state.consumedChallenges.length, 0);
 });
 
 test('clock rollback during consent keeps the new approval within seven days and usable', async t => {
