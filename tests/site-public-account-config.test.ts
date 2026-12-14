@@ -18,6 +18,13 @@ const BASE = 'https://site.example.test/pr-73/';
 const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
 const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
 
+test('publication takes the approval from an Actions secret, separate from the proposed site variable', () => {
+  const workflow = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'site.yml'), 'utf8');
+  assert.match(workflow, /MESH_SITE_ACCOUNT_ISSUER: \$\{\{ vars\.MESH_SITE_ACCOUNT_ISSUER \}\}/);
+  assert.match(workflow, /MESH_SITE_APPROVED_ACCOUNT_ISSUER: \$\{\{ vars\.MESH_SITE_ACCOUNT_ISSUER && secrets\.MESH_SITE_APPROVED_ACCOUNT_ISSUER \|\| '' \}\}/);
+  assert.doesNotMatch(workflow, /vars\.MESH_SITE_APPROVED_ACCOUNT_ISSUER/);
+});
+
 function staged(issuer = ISSUER, approved = ISSUER, base = BASE) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'site-public-account-'));
   const output = path.join(scratch, 'site');
@@ -61,7 +68,7 @@ test('configured Pages artifact has exact first-party config, callback, CSP and 
   } finally { artifact.remove(); }
 });
 
-test('publication refuses unapproved, mismatched and malformed Account origins', () => {
+test('publication refuses a proposed issuer alone, mismatched approval and malformed origins', () => {
   for (const [issuer, approved, base] of [
     [ISSUER, '', BASE], [ISSUER, 'https://other.example.test', BASE],
     ['http://issuer.example.test', 'http://issuer.example.test', BASE],
