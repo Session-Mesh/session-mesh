@@ -117,6 +117,23 @@ test('a throwing UI callback closes the verified channel', async () => {
   assert.ok(f.closed > 0);
 });
 
+test('opened callback cannot send input before capability is published', async () => {
+  const f = fixture();
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  let channel!: ReturnType<typeof bridge.openTerminal>;
+  let earlyRejected = false;
+  channel = bridge.openTerminal(spec, {opened() {
+    try {channel.send(Uint8Array.from([0, 0, 0, 1, 120]));}
+    catch {earlyRejected = true;}
+  }, frame() {}, closed() {}});
+  await flush();
+  assert.equal(earlyRejected, true);
+  assert.equal(f.controls.length, 0);
+  bridge.dispose();
+});
+
 test('one UI input ACK follows all bounded native chunks', async () => {
   const f = fixture();
   const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
