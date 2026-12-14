@@ -15,6 +15,21 @@ export type RunnerOutputProtocol = Readonly<{
 }>;
 export type ScopedRunnerRequest = (input: string, init?: TransportRequestInit) => Promise<Response>;
 
+/** Only the data-channel operations consumed by the output protocol. */
+export type RunnerOutputChannel = {
+  readonly ordered: boolean;
+  readonly maxRetransmits: number | null;
+  readonly maxPacketLifeTime: number | null;
+  readonly label: string;
+  readonly readyState: RTCDataChannelState;
+  binaryType: BinaryType;
+  send(data: string): void;
+  close(): void;
+  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+  addEventListener(type: 'close' | 'error', listener: (event: Event) => void): void;
+  removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+};
+
 const MAX_QUEUED_BYTES = 8 * 1024 * 1024 + 64 * 1024;
 const MAX_FRAME_BYTES = 64 * 1024;
 const HISTORY_END_V2 = '{"v":2,"t":"history_end"}';
@@ -48,7 +63,7 @@ const parseInventory = (value: string): readonly ExactRunnerSession[] => {
 };
 
 /** One pinned, ordered channel whose inventory and exact session choice stay peer-to-peer. */
-export function createRunnerOutputSource(channel: RTCDataChannel, options: RunnerOutputProtocol,
+export function createRunnerOutputSource(channel: RunnerOutputChannel, options: RunnerOutputProtocol,
   requestScoped: ScopedRunnerRequest): ReadOnlyRemoteSource & {
     ready: Promise<ExactRunnerSession>; reportUnavailable(reason: string): void;
   } {

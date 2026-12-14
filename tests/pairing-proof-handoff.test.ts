@@ -33,7 +33,13 @@ const expected = () => ({runnerPublicKey: Uint8Array.from(vector.runner_key_byte
   nowSeconds: vector.context.now, certificateExpiresMs: (vector.context.expires + 1) * 1000});
 
 class Channel {
-  readyState = 'open';
+  readyState: RTCDataChannelState = 'open';
+  ordered = true;
+  maxRetransmits = null;
+  maxPacketLifeTime = null;
+  label = 'terminal-output';
+  binaryType: BinaryType = 'arraybuffer';
+  events = new EventTarget();
   onmessage: ((event: {data: unknown}) => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -43,16 +49,22 @@ class Channel {
     if (this.readyState !== 'open') throw new Error('closed');
     this.sent.push(value); this.onSend?.(value);
   }
+  addEventListener(type: string, listener: EventListener) { this.events.addEventListener(type, listener); }
+  removeEventListener(type: string, listener: EventListener) { this.events.removeEventListener(type, listener); }
   receive(value: unknown) { this.onmessage?.({data: value}); }
   close() {
     if (this.readyState === 'closed') return;
-    this.readyState = 'closed'; this.onclose?.();
+    this.readyState = 'closed'; this.onclose?.(); this.events.dispatchEvent(new Event('close'));
   }
 }
 
 test('browser withholds inventory until signed proof, ready and one handoff', async () => {
-  const channel = new Channel(), inventory = '{"v":2,"t":"inventory","sessions":[]}';
-  channel.onSend = () => channel.receive(inventory); // synchronous adversarial runner
+  const channel = new Channel();
+  const inventory = '{"v":2,"t":"inventory","sessions":[{"name":"shell","created":42}]}';
+  channel.onSend = value => {
+    if (JSON.parse(value).kind === 'pairing_ready_v1') channel.receive(inventory); // synchronous runner
+    else queueMicrotask(() => channel.receive('{"v":2,"t":"history_end"}'));
+  };
   const pending = awaitBrowserPairingProof({channel, expected: expected()});
   channel.receive(approval);
   assert.equal(channel.sent.length, 0);
@@ -60,11 +72,15 @@ test('browser withholds inventory until signed proof, ready and one handoff', as
   const ready = await pending;
   assert.deepEqual(JSON.parse(channel.sent[0]!), {kind: 'pairing_ready_v1',
     attempt_nonce: vector.context.attempt_nonce});
-  const received: unknown[] = [];
-  ready.handoff(event => received.push(event.data));
-  assert.deepEqual(received, [inventory]);
+  const source = ready.attachOutput({protocol: 'inventory-v2',
+    chooseSession: async sessions => sessions[0]!, signal: new AbortController().signal},
+  async () => new Response(null, {status: 200}));
+  assert.deepEqual(await source.ready, {name: 'shell', created: 42});
+  assert.equal(channel.sent.filter(value => JSON.parse(value).t === 'select').length, 1);
   assert.equal(ready.approvalEnvelope, approval);
-  assert.throws(() => ready.handoff(() => {}), /browser_pairing_handoff_invalid/);
+  assert.throws(() => ready.attachOutput({protocol: 'inventory-v2',
+    chooseSession: async () => null, signal: new AbortController().signal},
+  async () => new Response(null, {status: 200})), /browser_pairing_handoff_invalid/);
   assert.equal(channel.readyState, 'closed');
 });
 
@@ -75,7 +91,10 @@ test('cached local approval permits attestation-only reconnect', async () => {
   const ready = await pending;
   assert.equal(ready.approval.account, vector.context.account);
   assert.equal(channel.sent.length, 1);
-  ready.handoff(() => {});
+  const source = ready.attachOutput({protocol: 'inventory-v2',
+    chooseSession: async () => null, signal: new AbortController().signal},
+  async () => new Response(null, {status: 200}));
+  source.dispose();
 });
 
 test('early inventory and mismatched attestation close without ready', async () => {
@@ -148,4 +167,16 @@ test('a closing data channel rejects a pending pairing without ready', async () 
   channel.close();
   await assert.rejects(pending, /browser_pairing_channel_closed/);
   assert.deepEqual(channel.sent, []);
+});
+
+test('oversized retained approval is rejected before receiving runner frames', async () => {
+  const channel = new Channel();
+  await assert.rejects(awaitBrowserPairingProof({channel, expected: expected(),
+    retainedApproval: 'x'.repeat(2049)}), /browser_pairing_invalid/);
+  assert.equal(channel.readyState, 'closed');
+  assert.deepEqual(channel.sent, []);
+  const nonText = new Channel();
+  await assert.rejects(awaitBrowserPairingProof({channel: nonText, expected: expected(),
+    retainedApproval: 42 as unknown as string}), /browser_pairing_invalid/);
+  assert.equal(nonText.readyState, 'closed');
 });
