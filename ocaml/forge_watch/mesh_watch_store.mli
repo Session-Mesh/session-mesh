@@ -34,7 +34,11 @@ type grant = {
   request : string;  (** the canonical binding *)
   state : grant_state;
   automatic : bool;  (** granted by the operator's auto-approve setting *)
-  requested : float;
+  requested : float;  (** when the current request was made *)
+  request_id : string;
+      (** the current request, what the owner decides: the grant id for the
+          first request of the pair, a new random id each time the agent asks
+          again after a stop *)
 }
 
 type answer =
@@ -71,10 +75,11 @@ val granted :
 (** The pair's row when it is granted. *)
 
 val awaiting : t -> id:string -> (grant option, error) result
-(** The pending request with this id. *)
+(** The pending request with this request id. *)
 
 val decide : t -> id:string -> allow:bool -> now:float -> (grant option, error) result
-(** Compare-and-set from [`Pending] to [`Granted] or [`Refused] ([`Revoked]
+(** For the pending request with this request id, compare-and-set from
+    [`Pending] to [`Granted] or [`Refused] ([`Revoked]
     when the request was made again after a stop: the watch stays stopped,
     and {!request} reports the refusal once); [None] when
     the id is unknown or no longer pending. *)

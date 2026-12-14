@@ -101,6 +101,15 @@ let migrate_v2 =
    REFERENCES watches(id), grant_key TEXT NOT NULL, title TEXT NOT \
    NULL);DELETE FROM watch_titles;PRAGMA user_version=3"
 
+(* Version 4: the id of the current request, what the owner decides. It is
+   the grant id for the first request of a pair and a new one each time the
+   agent asks again after a stop, so that a decision made for an earlier
+   request never applies to a later one. *)
+let migrate_v3 =
+  "ALTER TABLE grants ADD COLUMN request_id TEXT NOT NULL DEFAULT '';UPDATE \
+   grants SET request_id=id;CREATE UNIQUE INDEX grants_request_id ON \
+   grants(request_id);PRAGMA user_version=4"
+
 let rec migrate db =
   match query db "PRAGMA user_version" [] with
   | [ [| Db.Data.INT 0L |] ] ->
@@ -112,7 +121,10 @@ let rec migrate db =
   | [ [| Db.Data.INT 2L |] ] ->
       check (Db.exec db migrate_v2);
       migrate db
-  | [ [| Db.Data.INT 3L |] ] -> ()
+  | [ [| Db.Data.INT 3L |] ] ->
+      check (Db.exec db migrate_v3);
+      migrate db
+  | [ [| Db.Data.INT 4L |] ] -> ()
   | _ -> raise (Failure Storage)
 
 let open_store path =
@@ -217,6 +229,7 @@ type grant = {
   state : grant_state;
   automatic : bool;
   requested : float;
+  request_id : string;
 }
 
 type answer = Awaiting_owner of grant | Allowed of grant | Refused
@@ -248,7 +261,7 @@ let fresh_id () =
   | id -> Mesh_mail_ids.Hex32.to_string id
   | exception (Sys_error _ | End_of_file) -> raise (Failure Storage)
 
-let grant_columns = "id,recipient,binding,state,auto,created"
+let grant_columns = "id,recipient,binding,state,auto,created,request_id"
 
 let grant_of_row = function
   | [|
@@ -258,6 +271,7 @@ let grant_of_row = function
       Db.Data.TEXT state;
       Db.Data.INT auto;
       Db.Data.FLOAT requested;
+      Db.Data.TEXT request_id;
     |] -> (
       match Mesh_mail_ids.Identity.of_json (Yojson.Safe.from_string recipient) with
       | Some incarnation ->
@@ -268,6 +282,7 @@ let grant_of_row = function
             state = state_of_text state;
             automatic = auto = 1L;
             requested;
+            request_id;
           }
       | None -> raise (Failure Storage))
   | _ -> raise (Failure Storage)
@@ -292,6 +307,14 @@ let grant_in db ~id from =
   else
     match grant_where db "id=?" [ text id ] with
     | [ grant ] when grant.state = from -> Some grant
+    | _ -> None
+
+(* The pending request with this request id. *)
+let request_in db ~id =
+  if not (Mesh_forge_watch_api.valid_grant_id id) then None
+  else
+    match grant_where db "request_id=? AND state='pending'" [ text id ] with
+    | [ grant ] -> Some grant
     | _ -> None
 
 let pair_granted db ~recipient_key ~binding =
@@ -378,7 +401,13 @@ let request t ~recipient ~binding ~auto ~now =
           match
             move ~stopped:asked_after_stop db grant ~state:`Pending ~automatic:false ~now
           with
-          | Some grant -> Awaiting_owner grant
+          | Some grant ->
+              (* A new request: listed by its own time, decided by its own id.
+                 Asking again while it is pending keeps both. *)
+              let request_id = fresh_id () in
+              exec db "UPDATE grants SET request_id=?,created=? WHERE id=?"
+                [ text request_id; Db.Data.FLOAT now; text grant.grant_id ];
+              Awaiting_owner { grant with request_id; requested = now }
           | None -> raise (Failure Storage))
       | Some ({ state = `Refused; _ } as grant) ->
           (* A refusal is reported once; the next request asks again. *)
@@ -391,19 +420,21 @@ let request t ~recipient ~binding ~auto ~now =
           let state = if auto then `Granted else `Pending in
           if grants_full db ~recipient_key || ((not auto) && pending_full db ~recipient_key)
           then raise (Failure Limit);
+          let grant_id = fresh_id () in
           let grant =
             {
-              grant_id = fresh_id ();
+              grant_id;
               incarnation = recipient;
               request = binding;
               state;
               automatic = auto;
               requested = now;
+              request_id = grant_id;
             }
           in
           exec db
             "INSERT INTO grants(id,recipient,recipient_key,binding,state,auto,\
-             created,decided) VALUES(?,?,?,?,?,?,?,?)"
+             created,decided,request_id) VALUES(?,?,?,?,?,?,?,?,?)"
             [
               text grant.grant_id;
               text (Yojson.Safe.to_string (Mesh_mail_ids.Identity.to_json recipient));
@@ -413,6 +444,7 @@ let request t ~recipient ~binding ~auto ~now =
               Db.Data.INT (if auto then 1L else 0L);
               Db.Data.FLOAT now;
               (if auto then Db.Data.FLOAT now else Db.Data.NULL);
+              text grant.request_id;
             ];
           if auto then Allowed grant else Awaiting_owner grant)
 
@@ -420,12 +452,12 @@ let granted t ~recipient ~binding =
   transaction t (fun db ->
       pair_granted db ~recipient_key:(recipient_key recipient) ~binding)
 
-let awaiting t ~id = transaction t (fun db -> grant_in db ~id `Pending)
+let awaiting t ~id = transaction t (fun db -> request_in db ~id)
 
 let decide t ~id ~allow ~now =
   transaction t (fun db ->
       let now = finite now in
-      Option.bind (grant_in db ~id `Pending) (fun grant ->
+      Option.bind (request_in db ~id) (fun grant ->
           if allow then move ~stopped:not_stopped db grant ~state:`Granted ~automatic:false ~now
           else if stop_mark db grant = asked_after_stop then
             (* A refusal to restart a stopped watch keeps it stopped: a later
