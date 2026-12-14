@@ -773,6 +773,54 @@ let revoked_watches_evicted () =
       Alcotest.(check int) "the table stays bounded" total
         (rows "SELECT count(*) FROM watches"))
 
+(* A resumed watch waits, inactive, for its fresh baseline: a new watch
+   makes room with the next oldest stopped watch, and the resumed one keeps
+   its history. *)
+let resumed_watch_kept () =
+  with_store (fun path store ->
+      let per = Int64.to_int max_grants_per_recipient in
+      let pair i =
+        ( recipient (float_of_int (1 + (i / per))),
+          Printf.sprintf "https://github.com/example/project/pull/%d" (i mod per) )
+      in
+      let stopped =
+        List.init 128 (fun i ->
+            let who, b = pair i in
+            ignore (ok (watch_of store ~recipient:who ~binding:b
+                ~baseline:[ { key = "seen"; text = "Seen" } ]));
+            let g = Option.get (ok (granted store ~recipient:who ~binding:b)) in
+            ignore (ok (revoke_grant store ~id:g.grant_id ~now:11.));
+            g)
+      in
+      let rows sql =
+        let db = Sqlite3.db_open path in
+        Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) (fun () ->
+            let n = ref 0 in
+            ignore (Sqlite3.exec_no_headers db sql ~cb:(fun r ->
+                n := int_of_string (Option.get r.(0))));
+            !n)
+      in
+      let resumed = List.hd stopped and next = List.nth stopped 1 in
+      ignore (ok (resume_grant store ~id:resumed.grant_id ~now:12.));
+      ignore (ok (watch_of store ~recipient:(recipient 99.) ~binding ~baseline:[]));
+      Alcotest.(check int) "the table stays bounded" 128 (rows "SELECT count(*) FROM watches");
+      Alcotest.(check bool) "the next oldest stopped watch made room" true
+        (ok (resumable store ~id:next.grant_id) = None);
+      Alcotest.(check int) "the resumed watch keeps its history" 1
+        (rows
+           (Printf.sprintf
+              "SELECT count(*) FROM events e JOIN watches w ON w.id=e.watch WHERE \
+               w.grant_id='%s'"
+              resumed.grant_id));
+      ignore (ok (register store ~recipient:resumed.incarnation ~binding:resumed.request
+            ~baseline:[ { key = "seen"; text = "Seen" }; occurrence "during" ]));
+      Alcotest.(check int) "and is active again with it" 2
+        (rows
+           (Printf.sprintf
+              "SELECT count(*) FROM events e JOIN watches w ON w.id=e.watch WHERE \
+               w.grant_id='%s' AND w.active=1"
+              resumed.grant_id)))
+
 (* The owner resumes a stopped watch: a manual grant at once, the watch
    reactivated by the next register with a fresh baseline, so what happened
    during the pause is not delivered. *)
@@ -944,6 +992,7 @@ let () =
           Alcotest.test_case "pending caps without eviction" `Quick pending_caps;
           Alcotest.test_case "granted rows are capped" `Quick grant_caps;
           Alcotest.test_case "revoked watches make room" `Quick revoked_watches_evicted;
+          Alcotest.test_case "a resumed watch is not evicted" `Quick resumed_watch_kept;
           Alcotest.test_case "stop and resume" `Quick stop_and_resume;
           Alcotest.test_case "request after a stop waits for the owner" `Quick
             request_after_stop;

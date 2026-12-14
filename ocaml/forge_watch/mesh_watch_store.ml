@@ -582,9 +582,18 @@ let evict_inactive db =
   let excess =
     Int64.sub (count db "SELECT count(*) FROM watches" []) (Int64.pred max_watch_count)
   in
-  if excess > 0L then
-    query db "SELECT id FROM watches WHERE active=0 ORDER BY rowid LIMIT ?"
-      [ Db.Data.INT excess ]
+  if excess > 0L then begin
+    (* A resumed watch waits, inactive, for its fresh baseline: it keeps its
+       history. When no other row can go, the new watch waits too. *)
+    let evictable =
+      query db
+        "SELECT id FROM watches WHERE active=0 AND NOT EXISTS (SELECT 1 FROM \
+         grants g WHERE g.id=watches.grant_id AND g.state='granted') ORDER BY \
+         rowid LIMIT ?"
+        [ Db.Data.INT excess ]
+    in
+    if Int64.of_int (List.length evictable) < excess then raise (Failure Limit);
+    evictable
     |> List.iter (function
       | [| Db.Data.TEXT watch |] ->
           List.iter
@@ -593,6 +602,7 @@ let evict_inactive db =
             [ "notices"; "events"; "watch_titles" ];
           exec db "DELETE FROM watches WHERE id=?" [ text watch ]
       | _ -> raise (Failure Storage))
+  end
 
 let register ?display_title t ~recipient ~binding ~baseline =
   transaction t (fun db ->
