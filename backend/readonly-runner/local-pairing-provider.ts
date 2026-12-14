@@ -6,8 +6,9 @@ import {constants, lstatSync, renameSync, unlinkSync} from 'node:fs';
 import {chmod, link, lstat, mkdir, open, unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {performance} from 'node:perf_hooks';
-import {approvalActive, encodeApprovalInput, encodeSignedEnvelope, equalBytes, parseSignedEnvelope,
-  verifySignedEnvelope, type ApprovalInput} from '../../static/local-pairing-v1.ts';
+import {approvalActive, encodeApprovalInput, encodeAttestationInput, encodeSignedEnvelope, equalBytes,
+  parseSignedEnvelope, sha256Bytes, verifySignedEnvelope, type ApprovalInput, type AttestationInput} from
+  '../../static/local-pairing-v1.ts';
 
 const MAX_APPROVAL_SECONDS = 7 * 86400;
 const MAX_CHALLENGE_AGE_MS = 5 * 60_000;
@@ -29,15 +30,22 @@ export type PairingConsentRequest = Readonly<{
   account: string; registration: string; runner: string; browserFingerprint: Uint8Array;
   pairingChallenge: Uint8Array; expiresAtSeconds: number;
 }>;
+export type PairingAttestationRequest = Readonly<{
+  account: string; registration: string; runner: string; browserFingerprint: Uint8Array;
+  approvalEnvelope: string; attemptNonce: Uint8Array; runnerFingerprint: Uint8Array;
+  offerSha256: Uint8Array; answerSha256: Uint8Array;
+}>;
+export type LocalPairingAuthorizationRequest = Readonly<{
+  registration: string; runner: string; browserFingerprint: Uint8Array; pairingChallenge?: Uint8Array;
+}>;
 export type LocalPairingDecision = Readonly<{
   mode: 'new' | 'existing'; account: string; registration: string; runner: string;
   runnerPublicKey: Uint8Array; browserFingerprint: Uint8Array; browserCertificateExpiresMs: number;
-  approvalEnvelope: string; sign: (input: Uint8Array) => Promise<Uint8Array>;
+  approvalEnvelope: string; attest: (request: PairingAttestationRequest) => Promise<string>;
   operatorConfirmed?: true; localChallenge?: Uint8Array; challengeCreatedMonotonicMs?: number;
 }>;
 export type LocalPairingProvider = Readonly<{
-  authorize: (request: Readonly<{registration: string; runner: string; browserFingerprint: Uint8Array;
-    pairingChallenge?: Uint8Array}>) => Promise<LocalPairingDecision | null>;
+  authorize: (request: LocalPairingAuthorizationRequest) => Promise<LocalPairingDecision | null>;
 }>;
 export type LocalPairingProviderOptions = Readonly<{
   /** Private state file; its parent directory is created with mode 0700. */
@@ -51,10 +59,67 @@ export type LocalPairingProviderOptions = Readonly<{
   nowSeconds?: () => number;
   monotonicNowMs?: () => number;
 }>;
+type DecisionScope = Readonly<{account: string; registration: string; runner: string;
+  runnerPublicKey: Uint8Array; browserFingerprint: Uint8Array; approvalEnvelope: string}>;
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 const validateLabel = (value: string): boolean => typeof value === 'string' &&
   Buffer.byteLength(value, 'utf8') > 0 && Buffer.byteLength(value, 'utf8') <= 255 && !/[\x00-\x1f\x7f]/.test(value);
+
+function snapshotAuthorizationRequest(request: LocalPairingAuthorizationRequest): LocalPairingAuthorizationRequest {
+  if (!request || typeof request !== 'object') return fail();
+  return Object.freeze({registration: request.registration, runner: request.runner,
+    browserFingerprint: request.browserFingerprint instanceof Uint8Array ? Uint8Array.from(request.browserFingerprint) :
+      request.browserFingerprint,
+    ...(request.pairingChallenge === undefined ? {} : {pairingChallenge:
+      request.pairingChallenge instanceof Uint8Array ? Uint8Array.from(request.pairingChallenge) : request.pairingChallenge})});
+}
+
+function certificateExpiry(options: LocalPairingProviderOptions, request: LocalPairingAuthorizationRequest): number {
+  return options.browserCertificateExpiresMs(Object.freeze({registration: request.registration, runner: request.runner,
+    browserFingerprint: request.browserFingerprint instanceof Uint8Array ? Uint8Array.from(request.browserFingerprint) :
+      request.browserFingerprint}));
+}
+
+async function attestForDecision(statePath: string, identityPkcs8: string, options: LocalPairingProviderOptions,
+  nowSeconds: () => number, scope: DecisionScope, request: PairingAttestationRequest): Promise<string> {
+  if (!request || typeof request !== 'object' ||
+      ![request.attemptNonce, request.runnerFingerprint, request.browserFingerprint,
+        request.offerSha256, request.answerSha256].every(value => value instanceof Uint8Array && value.length === 32))
+    return fail();
+  const attestationRequest: PairingAttestationRequest = Object.freeze({...request,
+    browserFingerprint: Uint8Array.from(request.browserFingerprint), attemptNonce: Uint8Array.from(request.attemptNonce),
+    runnerFingerprint: Uint8Array.from(request.runnerFingerprint), offerSha256: Uint8Array.from(request.offerSha256),
+    answerSha256: Uint8Array.from(request.answerSha256)});
+  if (attestationRequest.account !== scope.account || attestationRequest.registration !== scope.registration ||
+      attestationRequest.runner !== scope.runner || attestationRequest.approvalEnvelope !== scope.approvalEnvelope ||
+      !equalBytes(attestationRequest.browserFingerprint, scope.browserFingerprint)) return fail();
+  const state = await readState(statePath);
+  if (!state || state.privateKeyPkcs8 !== identityPkcs8) return fail();
+  const row = state.approvals.find(value => value.registration === scope.registration && value.runner === scope.runner);
+  if (!row || row.account !== scope.account || row.runnerPublicKey !== Buffer.from(scope.runnerPublicKey).toString('hex') ||
+      row.browserFingerprint !== hex(scope.browserFingerprint) || row.approvalEnvelope !== scope.approvalEnvelope) return fail();
+  let envelope;
+  try { envelope = parseSignedEnvelope(row.approvalEnvelope); } catch { return fail(); }
+  if (envelope.kind !== 'pairing_approval_v1' || !await verifySignedEnvelope(envelope, scope.runnerPublicKey)) return fail();
+  const approval = envelope.approval;
+  if (approval.account !== scope.account || approval.registration !== scope.registration || approval.runner !== scope.runner ||
+      !equalBytes(approval.runnerPublicKey, scope.runnerPublicKey) ||
+      !equalBytes(approval.browserFingerprint, scope.browserFingerprint) ||
+      !approvalActive(approval, nowSeconds(), certificateExpiry(options, {
+        registration: scope.registration, runner: scope.runner, browserFingerprint: scope.browserFingerprint}))) return fail();
+  const approvalInputSha256 = await sha256Bytes(envelope.input);
+  if (!approvalActive(approval, nowSeconds(), certificateExpiry(options, {
+    registration: scope.registration, runner: scope.runner, browserFingerprint: scope.browserFingerprint}))) return fail();
+  const input: AttestationInput = {approvalInputSha256,
+    attemptNonce: attestationRequest.attemptNonce, runnerFingerprint: attestationRequest.runnerFingerprint,
+    browserFingerprint: Uint8Array.from(approval.browserFingerprint), offerSha256: attestationRequest.offerSha256,
+    answerSha256: attestationRequest.answerSha256};
+  const encoded = encodeAttestationInput(input);
+  const privateKey = createPrivateKey({key: Buffer.from(state.privateKeyPkcs8, 'base64'), format: 'der', type: 'pkcs8'});
+  return encodeSignedEnvelope('pairing_attestation_v1', encoded,
+    Uint8Array.from(signBytes(null, Buffer.from(encoded), privateKey)));
+}
 
 async function ensurePrivateDirectory(directory: string): Promise<void> {
   await mkdir(directory, {recursive: true, mode: 0o700});
@@ -237,88 +302,113 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
   };
   const nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
   const monotonicNowMs = options.monotonicNowMs ?? (() => performance.now());
+  const decisionFor = (mode: 'new' | 'existing', registration: string, runner: string,
+    browserFingerprint: Uint8Array, browserCertificateExpiresMs: number, approvalEnvelope: string,
+    extra: Pick<LocalPairingDecision, 'operatorConfirmed' | 'localChallenge' | 'challengeCreatedMonotonicMs'> = {}): LocalPairingDecision => {
+    const scope: DecisionScope = Object.freeze({account: options.account, registration, runner,
+      runnerPublicKey: Uint8Array.from(publicKey), browserFingerprint: Uint8Array.from(browserFingerprint), approvalEnvelope});
+    return Object.freeze({mode, account: scope.account, registration, runner,
+      runnerPublicKey: Uint8Array.from(scope.runnerPublicKey), browserFingerprint: Uint8Array.from(scope.browserFingerprint),
+      browserCertificateExpiresMs, approvalEnvelope, ...extra,
+      attest: async (attestationRequest: PairingAttestationRequest) => attestForDecision(
+        statePath, identityPkcs8, options, nowSeconds, scope, attestationRequest)});
+  };
 
-  return Object.freeze({authorize: async request => exclusive(async (): Promise<LocalPairingDecision | null> => {
-    state = await readState(statePath);
-    if (!state || state.privateKeyPkcs8 !== identityPkcs8) return fail();
-    const privateKey = createPrivateKey({key: Buffer.from(state.privateKeyPkcs8, 'base64'), format: 'der', type: 'pkcs8'});
-    const currentPublicKey = createPublicKey(privateKey).export({format: 'der', type: 'spki'}).subarray(-32);
-    if (!equalBytes(currentPublicKey, publicKey)) return fail();
-    if (!validateLabel(request.registration) || !validateLabel(request.runner) ||
-        !(request.browserFingerprint instanceof Uint8Array) || request.browserFingerprint.length !== 32) return fail();
-    const index = state!.approvals.findIndex(row => row.registration === request.registration && row.runner === request.runner);
-    const existing = index >= 0 ? state!.approvals[index] : undefined;
-    const fingerprint = hex(request.browserFingerprint);
-    if (existing) {
-      if (request.pairingChallenge || existing.account !== options.account || existing.browserFingerprint !== fingerprint ||
-          existing.runnerPublicKey !== Buffer.from(publicKey).toString('hex')) return null;
-      let envelope;
-      try { envelope = parseSignedEnvelope(existing.approvalEnvelope); } catch { return fail(); }
-      if (envelope.kind !== 'pairing_approval_v1' || !await verifySignedEnvelope(envelope, Uint8Array.from(publicKey)))
-        return fail();
-      const approval = envelope.approval;
-      const certificateExpiresMs = options.browserCertificateExpiresMs(request);
-      if (approval.account !== options.account || approval.registration !== request.registration ||
-          approval.runner !== request.runner || !equalBytes(approval.browserFingerprint, request.browserFingerprint) ||
-          !approvalActive(approval, nowSeconds(), certificateExpiresMs)) return null;
-      return Object.freeze({mode: 'existing', account: existing.account, registration: existing.registration,
-        runner: existing.runner, runnerPublicKey: Uint8Array.from(publicKey),
-        browserFingerprint: Uint8Array.from(request.browserFingerprint), browserCertificateExpiresMs: certificateExpiresMs,
-        approvalEnvelope: existing.approvalEnvelope,
-        sign: async inputBytes => Uint8Array.from(signBytes(null, Buffer.from(inputBytes), privateKey))});
-    }
-    if (!request.pairingChallenge || request.pairingChallenge.length !== 32) return null;
-    const challenge = hex(request.pairingChallenge);
-    if (state!.consumedChallenges.includes(challenge)) return null;
-    const started = monotonicNowMs();
-    const issued = nowSeconds();
-    const certificateExpiresMs = options.browserCertificateExpiresMs(request);
-    if (!Number.isSafeInteger(issued) || !Number.isFinite(started) || started < 0 ||
-        !Number.isFinite(certificateExpiresMs) || certificateExpiresMs <= issued * 1000) return null;
-    const expiry = Math.min(issued + MAX_APPROVAL_SECONDS, Math.floor(certificateExpiresMs / 1000));
-    if (expiry <= issued) return null;
-    const consent = await options.confirm(Object.freeze({account: options.account, registration: request.registration,
-      runner: request.runner, browserFingerprint: Uint8Array.from(request.browserFingerprint),
-      pairingChallenge: Uint8Array.from(request.pairingChallenge), expiresAtSeconds: expiry}));
-    const ended = monotonicNowMs();
-    if (consent !== true || !Number.isFinite(ended) || ended < started || ended - started >= MAX_CHALLENGE_AGE_MS ||
-        nowSeconds() >= expiry) return null;
-    // Re-read under this provider's serialization before consuming; the final rename is the one-use commit.
-    const lock = await acquireStateLock(statePath);
-    if (!lock) return null;
-    try {
-      const refreshed = await readState(statePath);
-      if (!refreshed || refreshed.privateKeyPkcs8 !== identityPkcs8 || refreshed.consumedChallenges.includes(challenge) ||
-          refreshed.approvals.some(row => row.registration === request.registration && row.runner === request.runner)) return null;
-      const confirmedNow = nowSeconds();
-      const confirmedCertificateExpiry = options.browserCertificateExpiresMs(request);
-      const confirmedExpiry = Math.min(expiry, Math.floor(confirmedCertificateExpiry / 1000));
-      if (!Number.isSafeInteger(confirmedNow) || !Number.isFinite(confirmedCertificateExpiry) ||
-          confirmedCertificateExpiry <= confirmedNow * 1000 || confirmedExpiry <= confirmedNow ||
-          !Number.isFinite(monotonicNowMs()) || monotonicNowMs() - started >= MAX_CHALLENGE_AGE_MS) return null;
-      const input: ApprovalInput = {runnerPublicKey: Uint8Array.from(publicKey), account: options.account,
-        registration: request.registration, runner: request.runner,
-        browserFingerprint: Uint8Array.from(request.browserFingerprint), pairingChallenge: Uint8Array.from(request.pairingChallenge),
-        issued: confirmedNow, expiry: confirmedExpiry};
-      const encoded = encodeApprovalInput(input);
-      const signature = signBytes(null, Buffer.from(encoded), privateKey);
-      const approvalEnvelope = encodeSignedEnvelope('pairing_approval_v1', encoded, Uint8Array.from(signature));
-      const row: StoredApproval = {account: options.account, registration: request.registration, runner: request.runner,
-        runnerPublicKey: Buffer.from(publicKey).toString('hex'), browserFingerprint: fingerprint, approvalEnvelope};
-      if (refreshed.consumedChallenges.length >= MAX_CONSUMED_CHALLENGES || refreshed.approvals.length >= MAX_APPROVALS)
-        return fail();
-      const next: StoredState = {schema: 1, privateKeyPkcs8: refreshed.privateKeyPkcs8,
-        approvals: [...refreshed.approvals, row], consumedChallenges: [...refreshed.consumedChallenges, challenge]};
-      await writeState(statePath, next, lock);
-      state = next;
-      return Object.freeze({mode: 'new', account: options.account, registration: request.registration,
-        runner: request.runner, runnerPublicKey: Uint8Array.from(publicKey),
-        browserFingerprint: Uint8Array.from(request.browserFingerprint), browserCertificateExpiresMs: confirmedCertificateExpiry,
-        approvalEnvelope, sign: async inputBytes => Uint8Array.from(signBytes(null, Buffer.from(inputBytes), privateKey)),
-        operatorConfirmed: true, localChallenge: Uint8Array.from(request.pairingChallenge),
-        challengeCreatedMonotonicMs: started});
-    } finally {
-      await releaseStateLock(lock);
-    }
-  })});
+  return Object.freeze({authorize: async incoming => {
+    // Copy caller-owned views before queuing or awaiting any I/O or consent callback.
+    const request = snapshotAuthorizationRequest(incoming);
+    return exclusive(async (): Promise<LocalPairingDecision | null> => {
+      state = await readState(statePath);
+      if (!state || state.privateKeyPkcs8 !== identityPkcs8) return fail();
+      const privateKey = createPrivateKey({key: Buffer.from(state.privateKeyPkcs8, 'base64'), format: 'der', type: 'pkcs8'});
+      const currentPublicKey = createPublicKey(privateKey).export({format: 'der', type: 'spki'}).subarray(-32);
+      if (!equalBytes(currentPublicKey, publicKey)) return fail();
+      if (!validateLabel(request.registration) || !validateLabel(request.runner) ||
+          !(request.browserFingerprint instanceof Uint8Array) || request.browserFingerprint.length !== 32) return fail();
+      const challengeBytes = request.pairingChallenge;
+      if (challengeBytes !== undefined && (!(challengeBytes instanceof Uint8Array) || challengeBytes.length !== 32)) return null;
+      const fingerprint = hex(request.browserFingerprint);
+      const index = state.approvals.findIndex(row => row.registration === request.registration && row.runner === request.runner);
+      const existing = index >= 0 ? state.approvals[index] : undefined;
+      let renewal = false;
+      let existingApproval: ApprovalInput | undefined;
+      if (existing) {
+        if (existing.account !== options.account || existing.runnerPublicKey !== Buffer.from(publicKey).toString('hex')) return null;
+        let envelope;
+        try { envelope = parseSignedEnvelope(existing.approvalEnvelope); } catch { return fail(); }
+        if (envelope.kind !== 'pairing_approval_v1' || !await verifySignedEnvelope(envelope, Uint8Array.from(publicKey)))
+          return fail();
+        existingApproval = envelope.approval;
+        if (existingApproval.account !== existing.account || existingApproval.registration !== request.registration ||
+            existingApproval.runner !== request.runner || !equalBytes(existingApproval.runnerPublicKey, publicKey) ||
+            !equalBytes(existingApproval.browserFingerprint, Uint8Array.from(Buffer.from(existing.browserFingerprint, 'hex'))))
+          return fail();
+        const certExpires = certificateExpiry(options, request);
+        const fingerprintMatches = existing.browserFingerprint === fingerprint;
+        if (fingerprintMatches && approvalActive(existingApproval, nowSeconds(), certExpires)) {
+          if (challengeBytes) return null;
+          return decisionFor('existing', existing.registration, existing.runner, request.browserFingerprint,
+            certExpires, existing.approvalEnvelope);
+        }
+        // A still-live approval cannot be replaced implicitly, even after a certificate change.
+        if (existingApproval.expiry > nowSeconds() || !challengeBytes) return null;
+        renewal = true;
+      } else if (!challengeBytes) return null;
+      const challenge = hex(challengeBytes!);
+      if (state.consumedChallenges.includes(challenge)) return null;
+      const started = monotonicNowMs();
+      const issued = nowSeconds();
+      const certExpires = certificateExpiry(options, request);
+      if (!Number.isSafeInteger(issued) || !Number.isFinite(started) || started < 0 ||
+          !Number.isFinite(certExpires) || certExpires <= issued * 1000) return null;
+      const expiry = Math.min(issued + MAX_APPROVAL_SECONDS, Math.floor(certExpires / 1000));
+      if (expiry <= issued) return null;
+      const consent = await options.confirm(Object.freeze({account: options.account, registration: request.registration,
+        runner: request.runner, browserFingerprint: Uint8Array.from(request.browserFingerprint),
+        pairingChallenge: Uint8Array.from(challengeBytes!), expiresAtSeconds: expiry}));
+      const ended = monotonicNowMs();
+      if (consent !== true || !Number.isFinite(ended) || ended < started || ended - started >= MAX_CHALLENGE_AGE_MS ||
+          nowSeconds() >= expiry) return null;
+      const lock = await acquireStateLock(statePath);
+      if (!lock) return null;
+      try {
+        const refreshed = await readState(statePath);
+        if (!refreshed || refreshed.privateKeyPkcs8 !== identityPkcs8 || refreshed.consumedChallenges.includes(challenge)) return null;
+        const currentIndex = refreshed.approvals.findIndex(row =>
+          row.registration === request.registration && row.runner === request.runner);
+        const currentExisting = currentIndex < 0 ? undefined : refreshed.approvals[currentIndex];
+        if (renewal) {
+          if (!existing || !existingApproval || !currentExisting ||
+              currentExisting.approvalEnvelope !== existing.approvalEnvelope || existingApproval.expiry > nowSeconds()) return null;
+        } else if (currentExisting) return null;
+        const confirmedCertificateExpiry = certificateExpiry(options, request);
+        const confirmedNow = nowSeconds();
+        const confirmedExpiry = Math.min(expiry, Math.floor(confirmedCertificateExpiry / 1000));
+        if (!Number.isSafeInteger(confirmedNow) || !Number.isFinite(confirmedCertificateExpiry) ||
+            confirmedCertificateExpiry <= confirmedNow * 1000 || confirmedExpiry <= confirmedNow ||
+            !Number.isFinite(monotonicNowMs()) || monotonicNowMs() - started >= MAX_CHALLENGE_AGE_MS) return null;
+        const approval: ApprovalInput = {runnerPublicKey: Uint8Array.from(publicKey), account: options.account,
+          registration: request.registration, runner: request.runner,
+          browserFingerprint: Uint8Array.from(request.browserFingerprint), pairingChallenge: Uint8Array.from(challengeBytes!),
+          issued: confirmedNow, expiry: confirmedExpiry};
+        const encoded = encodeApprovalInput(approval);
+        const signature = signBytes(null, Buffer.from(encoded), privateKey);
+        const approvalEnvelope = encodeSignedEnvelope('pairing_approval_v1', encoded, Uint8Array.from(signature));
+        const row: StoredApproval = {account: options.account, registration: request.registration, runner: request.runner,
+          runnerPublicKey: Buffer.from(publicKey).toString('hex'), browserFingerprint: fingerprint, approvalEnvelope};
+        if (refreshed.consumedChallenges.length >= MAX_CONSUMED_CHALLENGES ||
+            (!renewal && refreshed.approvals.length >= MAX_APPROVALS)) return fail();
+        const approvals = [...refreshed.approvals];
+        if (renewal) approvals[currentIndex] = row;
+        else approvals.push(row);
+        const next: StoredState = {schema: 1, privateKeyPkcs8: refreshed.privateKeyPkcs8,
+          approvals, consumedChallenges: [...refreshed.consumedChallenges, challenge]};
+        await writeState(statePath, next, lock);
+        state = next;
+        return decisionFor('new', request.registration, request.runner, request.browserFingerprint,
+          confirmedCertificateExpiry, approvalEnvelope, {operatorConfirmed: true,
+            localChallenge: Uint8Array.from(challengeBytes!), challengeCreatedMonotonicMs: started});
+      } finally { await releaseStateLock(lock); }
+    });
+  }});
 }

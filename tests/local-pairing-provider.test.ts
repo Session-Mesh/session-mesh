@@ -8,8 +8,8 @@ import {chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, tr
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {createLocalPairingProvider} from '../backend/readonly-runner/local-pairing-provider.ts';
-import {parseSignedEnvelope, verifySignedEnvelope} from '../static/local-pairing-v1.ts';
+import {createLocalPairingProvider, type LocalPairingDecision} from '../backend/readonly-runner/local-pairing-provider.ts';
+import {parseSignedEnvelope, sha256Bytes, verifySignedEnvelope} from '../static/local-pairing-v1.ts';
 
 const fingerprint = Uint8Array.from({length: 32}, (_, i) => i + 1);
 const challenge = Uint8Array.from({length: 32}, (_, i) => 255 - i);
@@ -17,33 +17,60 @@ function fixture() {
   const root = mkdtempSync(path.join(os.tmpdir(), 'mesh-local-pairing-'));
   const statePath = path.join(root, 'private', 'provider.json');
   let now = 1_800_000_000;
+  let nowSource = () => now;
   let mono = 10_000;
   let certExpiryOffset = 30 * 86400;
   let approved = true;
   let confirmations = 0;
+  let expectedChallenge = challenge;
+  let expectedRegistration = 'registration-1';
   let onConfirm: (() => void) | undefined;
-  const options = {statePath, account: 'local-account', nowSeconds: () => now, monotonicNowMs: () => mono,
+  let consentBarrier: {entered: () => void; wait: Promise<void>} | undefined;
+  const options = {statePath, account: 'local-account', nowSeconds: () => nowSource(), monotonicNowMs: () => mono,
     browserCertificateExpiresMs: () => (now + certExpiryOffset) * 1000,
     confirm: async (request: {account: string; registration: string; runner: string;
       browserFingerprint: Uint8Array; pairingChallenge: Uint8Array; expiresAtSeconds: number}) => {
       confirmations++;
       assert.equal(request.account, 'local-account');
-      assert.equal(request.registration, 'registration-1');
+      assert.equal(request.registration, expectedRegistration);
       assert.equal(request.runner, 'runner-1');
       assert.deepEqual(request.browserFingerprint, fingerprint);
-      assert.deepEqual(request.pairingChallenge, challenge);
+      assert.deepEqual(request.pairingChallenge, expectedChallenge);
       onConfirm?.();
+      if (consentBarrier) { consentBarrier.entered(); await consentBarrier.wait; }
       return approved;
     }};
-  return {root, statePath, options, setNow: (value: number) => { now = value; },
+  return {root, statePath, options, setNow: (value: number) => { now = value; nowSource = () => now; },
+    setNowSequence: (values: number[]) => { let index = 0;
+      nowSource = () => values[Math.min(index++, values.length - 1)]!; },
     setMono: (value: number) => { mono = value; }, deny: () => { approved = false; },
     allow: () => { approved = true; },
     setCertificateExpiryOffset: (seconds: number) => { certExpiryOffset = seconds; },
+    expectConsent: (registration: string, value: Uint8Array) => {
+      expectedRegistration = registration; expectedChallenge = Uint8Array.from(value);
+    },
+    pauseAtConsent: () => {
+      let entered!: () => void, resume!: () => void;
+      const enteredPromise = new Promise<void>(resolve => { entered = resolve; });
+      const wait = new Promise<void>(resolve => { resume = resolve; });
+      consentBarrier = {entered, wait};
+      return {entered: enteredPromise, resume: () => { consentBarrier = undefined; resume(); }};
+    },
     duringConfirm: (action?: () => void) => { onConfirm = action; },
     confirmations: () => confirmations};
 }
-const request = () => ({registration: 'registration-1', runner: 'runner-1',
-  browserFingerprint: Uint8Array.from(fingerprint), pairingChallenge: Uint8Array.from(challenge)});
+const request = (pairingChallenge: Uint8Array | undefined = challenge, registration = 'registration-1') => ({
+  registration, runner: 'runner-1', browserFingerprint: Uint8Array.from(fingerprint),
+  ...(pairingChallenge === undefined ? {} : {pairingChallenge: Uint8Array.from(pairingChallenge)}),
+});
+
+const attestationRequest = (decision: LocalPairingDecision) => ({
+  account: decision.account, registration: decision.registration, runner: decision.runner,
+  browserFingerprint: Uint8Array.from(decision.browserFingerprint), approvalEnvelope: decision.approvalEnvelope,
+  attemptNonce: Uint8Array.from({length: 32}, (_, i) => i + 17),
+  runnerFingerprint: Uint8Array.from({length: 32}, (_, i) => 255 - i),
+  offerSha256: new Uint8Array(32).fill(0x33), answerSha256: new Uint8Array(32).fill(0x44),
+});
 
 test('creates a private Ed25519 identity, persists first approval, and recovers it after restart', async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
@@ -69,6 +96,92 @@ test('creates a private Ed25519 identity, persists first approval, and recovers 
   assert.deepEqual(existing.runnerPublicKey, decision.runnerPublicKey);
   assert.equal(await verifySignedEnvelope(parseSignedEnvelope(existing.approvalEnvelope), existing.runnerPublicKey), true);
   assert.equal(f.confirmations(), 1);
+});
+
+test('authorization snapshots caller-owned fingerprint and challenge before awaiting consent', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  const callerRequest = request();
+  const barrier = f.pauseAtConsent();
+  const pending = provider.authorize(callerRequest);
+  await barrier.entered;
+  callerRequest.browserFingerprint.fill(0);
+  callerRequest.pairingChallenge!.fill(0);
+  barrier.resume();
+  const decision = await pending;
+  assert.ok(decision);
+  const envelope = parseSignedEnvelope(decision.approvalEnvelope);
+  assert.equal(envelope.kind, 'pairing_approval_v1');
+  assert.deepEqual(envelope.approval.browserFingerprint, fingerprint);
+  assert.deepEqual(envelope.approval.pairingChallenge, challenge);
+  const stored = JSON.parse(readFileSync(f.statePath, 'utf8')) as {consumedChallenges: string[]};
+  assert.deepEqual(stored.consumedChallenges, [Buffer.from(challenge).toString('hex')]);
+});
+
+test('expired approvals renew only after a new challenge and fresh operator consent', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  const first = await provider.authorize(request());
+  assert.ok(first);
+  const original = parseSignedEnvelope(first.approvalEnvelope);
+  assert.equal(original.kind, 'pairing_approval_v1');
+  f.setNow(original.approval.expiry + 1);
+  assert.equal(await provider.authorize(request(undefined)), null);
+  assert.equal(f.confirmations(), 1, 'expiry alone does not silently renew');
+  await assert.rejects(first.attest(attestationRequest(first)));
+
+  const renewalChallenge = new Uint8Array(32).fill(0x5a);
+  f.expectConsent('registration-1', renewalChallenge);
+  const lockPath = `${f.statePath}.lock`;
+  writeFileSync(lockPath, JSON.stringify({pid: 2_147_483_647, nonce: 'crashed-renewal'}), {mode: 0o600});
+  assert.equal(await provider.authorize(request(renewalChallenge)), null, 'a stale lock remains fail-closed');
+  assert.ok(lstatSync(lockPath).isFile());
+  rmSync(lockPath);
+
+  const renewed = await provider.authorize(request(renewalChallenge));
+  assert.ok(renewed);
+  assert.equal(renewed.mode, 'new');
+  assert.equal(renewed.operatorConfirmed, true);
+  assert.notEqual(renewed.approvalEnvelope, first.approvalEnvelope);
+  const renewedApproval = parseSignedEnvelope(renewed.approvalEnvelope);
+  assert.equal(renewedApproval.kind, 'pairing_approval_v1');
+  assert.ok(renewedApproval.approval.expiry > original.approval.expiry);
+  const stored = JSON.parse(readFileSync(f.statePath, 'utf8')) as {
+    approvals: unknown[]; consumedChallenges: string[]};
+  assert.equal(stored.approvals.length, 1, 'renewal replaces the expired tuple record');
+  assert.equal(stored.consumedChallenges.length, 2);
+  await assert.rejects(first.attest(attestationRequest(first)), 'old decision cannot attest after renewal');
+  assert.equal(parseSignedEnvelope(await renewed.attest(attestationRequest(renewed))).kind, 'pairing_attestation_v1');
+  assert.equal(f.confirmations(), 3, 'each renewal attempt passes through explicit consent');
+});
+
+test('attestation signing is typed, approval-bound, registration-bound, and expires with its approval', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  const first = await provider.authorize(request());
+  assert.ok(first);
+  assert.equal('sign' in first, false);
+  const input = attestationRequest(first);
+  const raw = await first.attest(input);
+  const signed = parseSignedEnvelope(raw);
+  assert.equal(signed.kind, 'pairing_attestation_v1');
+  assert.equal(await verifySignedEnvelope(signed, first.runnerPublicKey), true);
+  const approval = parseSignedEnvelope(first.approvalEnvelope);
+  assert.equal(approval.kind, 'pairing_approval_v1');
+  assert.deepEqual(signed.attestation.approvalInputSha256, await sha256Bytes(approval.input));
+  assert.deepEqual(signed.attestation.browserFingerprint, approval.approval.browserFingerprint);
+
+  const secondChallenge = new Uint8Array(32).fill(0x6b);
+  f.expectConsent('registration-2', secondChallenge);
+  const second = await provider.authorize(request(secondChallenge, 'registration-2'));
+  assert.ok(second);
+  await assert.rejects(first.attest({...input, registration: second.registration,
+    approvalEnvelope: second.approvalEnvelope}), /pairing_local_approval_invalid/);
+  await assert.rejects(first.attest({...input, approvalEnvelope: second.approvalEnvelope}),
+    /pairing_local_approval_invalid/);
+
+  f.setNowSequence([approval.approval.expiry - 1, approval.approval.expiry]);
+  await assert.rejects(first.attest(input), /pairing_local_approval_invalid/);
 });
 
 test('denial and expired consent consume no challenge or create an approval', async t => {
