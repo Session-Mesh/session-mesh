@@ -9,13 +9,6 @@ const prefix = encoder.encode('mesh-pairing\0');
 const MAX_ENVELOPE_BYTES = 2048;
 const MAX_APPROVAL_SECONDS = 7 * 86400;
 
-/** Labels signed into pairing evidence: exact UTF-8, one to 255 bytes, no controls. */
-export const validPairingLabel = (value: unknown): value is string => {
-  if (typeof value !== 'string' || /[\x00-\x1f\x7f]/.test(value)) return false;
-  const bytes = encoder.encode(value);
-  return bytes.length >= 1 && bytes.length <= 255 && decoder.decode(bytes) === value;
-};
-
 export type ApprovalInput = Readonly<{
   runnerPublicKey: Uint8Array;
   account: string;
@@ -64,8 +57,9 @@ const concat = (parts: readonly Uint8Array[]): Uint8Array => {
   return result;
 };
 const text = (value: string): Uint8Array => {
-  if (!validPairingLabel(value)) fail();
+  if (typeof value !== 'string' || /[\x00-\x1f\x7f]/.test(value)) fail();
   const bytes = encoder.encode(value);
+  if (bytes.length < 1 || bytes.length > 255 || decoder.decode(bytes) !== value) fail();
   return concat([Uint8Array.of(0, bytes.length), bytes]);
 };
 /** Use the same lossless wire encoding check before asking for local consent. */
