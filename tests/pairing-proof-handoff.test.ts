@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import {awaitBrowserPairingProof} from '../static/browser-pairing-v1.ts';
+import {decodeBase64url32} from '../static/local-pairing-v1.ts';
+
+const vector = JSON.parse(fs.readFileSync(new URL('./vectors/local-device-pairing-v1.json', import.meta.url),
+  'utf8'));
+const frame = (kind: string, value: {input: string; signature: string}): string =>
+  JSON.stringify({kind, input: value.input, signature: value.signature});
+const approval = frame('pairing_approval_v1', vector.approval);
+const attestation = frame('pairing_attestation_v1', vector.attestation);
+const expected = () => ({runnerPublicKey: Uint8Array.from(vector.runner_key_bytes),
+  account: vector.context.account, registration: vector.context.registration, runner: vector.context.runner,
+  browserFingerprint: decodeBase64url32(vector.context.browser_fingerprint),
+  runnerFingerprint: decodeBase64url32(vector.context.runner_fingerprint),
+  pairingChallenge: decodeBase64url32(vector.context.pairing_challenge),
+  attemptNonce: decodeBase64url32(vector.context.attempt_nonce),
+  offerSdp: vector.context.offer, answerSdp: vector.context.answer,
+  nowSeconds: vector.context.now, certificateExpiresMs: (vector.context.expires + 1) * 1000});
+
+class Channel {
+  readyState = 'open';
+  onmessage: ((event: {data: unknown}) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  sent: string[] = [];
+  onSend: ((value: string) => void) | null = null;
+  send(value: string) {
+    if (this.readyState !== 'open') throw new Error('closed');
+    this.sent.push(value); this.onSend?.(value);
+  }
+  receive(value: unknown) { this.onmessage?.({data: value}); }
+  close() {
+    if (this.readyState === 'closed') return;
+    this.readyState = 'closed'; this.onclose?.();
+  }
+}
+
+test('browser withholds inventory until signed proof, ready and one handoff', async () => {
+  const channel = new Channel(), inventory = '{"v":2,"t":"inventory","sessions":[]}';
+  channel.onSend = () => channel.receive(inventory); // synchronous adversarial runner
+  const pending = awaitBrowserPairingProof({channel, expected: expected()});
+  channel.receive(approval);
+  assert.equal(channel.sent.length, 0);
+  channel.receive(attestation);
+  const ready = await pending;
+  assert.deepEqual(JSON.parse(channel.sent[0]!), {kind: 'pairing_ready_v1',
+    attempt_nonce: vector.context.attempt_nonce});
+  const received: unknown[] = [];
+  ready.handoff(event => received.push(event.data));
+  assert.deepEqual(received, [inventory]);
+  assert.equal(ready.approvalEnvelope, approval);
+  assert.throws(() => ready.handoff(() => {}), /browser_pairing_handoff_invalid/);
+  assert.equal(channel.readyState, 'closed');
+});
+
+test('cached local approval permits attestation-only reconnect', async () => {
+  const channel = new Channel();
+  const pending = awaitBrowserPairingProof({channel, expected: expected(), retainedApproval: approval});
+  channel.receive(attestation);
+  const ready = await pending;
+  assert.equal(ready.approval.account, vector.context.account);
+  assert.equal(channel.sent.length, 1);
+  ready.handoff(() => {});
+});
+
+test('early inventory and mismatched attestation close without ready', async () => {
+  const early = new Channel();
+  const denied = awaitBrowserPairingProof({channel: early, expected: expected()});
+  early.receive('{"v":2,"t":"inventory","sessions":[]}');
+  await assert.rejects(denied, /browser_pairing_proof_invalid/);
+  assert.equal(early.readyState, 'closed'); assert.deepEqual(early.sent, []);
+
+  const wrong = new Channel();
+  const pending = awaitBrowserPairingProof({channel: wrong,
+    expected: {...expected(), runner: 'different-runner'}});
+  wrong.receive(approval); wrong.receive(attestation);
+  await assert.rejects(pending, /browser_pairing_proof_invalid/);
+  assert.equal(wrong.readyState, 'closed'); assert.deepEqual(wrong.sent, []);
+
+  const premature = new Channel();
+  const racing = awaitBrowserPairingProof({channel: premature, expected: expected()});
+  premature.receive(approval); premature.receive(attestation);
+  premature.receive('{"v":2,"t":"inventory","sessions":[]}');
+  await assert.rejects(racing, /browser_pairing_order_invalid/);
+  assert.equal(premature.readyState, 'closed'); assert.deepEqual(premature.sent, []);
+});
+
+test('duplicate proof, abort and timeout fail closed', async () => {
+  const duplicate = new Channel();
+  const pending = awaitBrowserPairingProof({channel: duplicate, expected: expected()});
+  duplicate.receive(approval); duplicate.receive(attestation);
+  await pending;
+  duplicate.receive(attestation);
+  assert.equal(duplicate.readyState, 'closed');
+
+  const cancelled = new Channel(), controller = new AbortController();
+  const cancelledPromise = awaitBrowserPairingProof({channel: cancelled, expected: expected(),
+    signal: controller.signal});
+  controller.abort();
+  await assert.rejects(cancelledPromise, /browser_pairing_cancelled/);
+  assert.deepEqual(cancelled.sent, []);
+
+  const expired = new Channel();
+  await assert.rejects(awaitBrowserPairingProof({channel: expired, expected: expected(), timeoutMs: 1}),
+    /browser_pairing_timeout/);
+  assert.equal(expired.readyState, 'closed');
+});
+
+test('expectation byte mutation cannot change a pending pairing', async () => {
+  const channel = new Channel(), witness = expected();
+  const pending = awaitBrowserPairingProof({channel, expected: witness});
+  witness.runnerPublicKey.fill(0);
+  witness.pairingChallenge.fill(0);
+  channel.receive(approval); channel.receive(attestation);
+  const ready = await pending;
+  assert.equal(ready.approval.runner, vector.context.runner);
+  assert.equal(channel.sent.length, 1);
+});
+
+test('abort after ready but before handoff closes the guarded channel', async () => {
+  const channel = new Channel(), controller = new AbortController();
+  const pending = awaitBrowserPairingProof({channel, expected: expected(), signal: controller.signal});
+  channel.receive(approval); channel.receive(attestation);
+  await pending;
+  controller.abort();
+  assert.equal(channel.readyState, 'closed');
+});
