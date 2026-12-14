@@ -109,6 +109,15 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
 
   async function sessionPage(mobile=false,catalogOverride?:Record<string,string>,twoSessions=false,projectBundle?:string) {
     const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1280,height:900},locale:'en-US',hasTouch:mobile});
+    const diagnostic = async <T>(operation:Promise<T>, label:string):Promise<T> => {
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      try{
+        return await Promise.race([operation,new Promise<never>((_,reject)=>{
+          timer=setTimeout(()=>reject(new Error(label+' exceeded 1000ms')),1000);
+        })]);
+      }finally{if(timer!==undefined)clearTimeout(timer);}
+    };
+    try{
     let sockets=0; const input:(string|Buffer)[]=[]; let inventories=0;const projectRequests:string[]=[];
     let output = (_value:string) => { throw new Error('socket not ready'); };
     page.on('request',request=>{const pathname=new URL(request.url()).pathname;if(pathname==='/api/sessions') inventories++;if(pathname==='/static/projects.js'||pathname==='/api/view')projectRequests.push(pathname);});
@@ -123,10 +132,63 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
       {id:'session-two',name:'session-two',kind:'mesh',created:5678,cwd:'/tmp/second',pid:124,label:'Session two',pty_capabilities:['acknowledged_input_v1']},
     ],external:[],home:'/tmp',now:Date.now()/1000,management:{state:'observed',sessions:[]}}}));
     if(projectBundle)await page.route('**/static/projects.js*',route=>route.fulfill({body:projectBundle,contentType:'text/javascript'}));
+    const browserErrors:string[]=[];
+    page.on('pageerror',error=>{if(browserErrors.length<8)browserErrors.push(String(error).slice(0,500));});
+    // Observe mocked socket delivery without changing the app's handlers or admission rules.
+    await page.addInitScript(()=>{
+      const trace:unknown[]=[];
+      (window as typeof window & {__projectsSocketTrace?:unknown[]}).__projectsSocketTrace=trace;
+      const Native=window.WebSocket;
+      window.WebSocket=new Proxy(Native,{construct(target,args,newTarget){
+        const socket=Reflect.construct(target,args,newTarget) as WebSocket;
+        const note=(event:string,data?:unknown)=>{
+          if(trace.length<32)trace.push({event,url:socket.url.slice(0,512),data});
+        };
+        note('constructed');
+        socket.addEventListener('open',()=>note('open'));
+        socket.addEventListener('message',event=>{
+          let kind:unknown;
+          if(typeof event.data==='string'){
+            try{const value=JSON.parse(event.data)?.t;kind=typeof value==='string'?value.slice(0,64):'non-control';}catch{kind='non-json';}
+          }
+          note('message',typeof event.data==='string'?{kind}:{bytes:event.data?.byteLength});
+        });
+        socket.addEventListener('close',event=>note('close',{code:event.code}));
+        return socket;
+      }});
+    });
+    const sessionState=`(() => ({
+      restoringWorkspace,active:active?.id,localAllowed:localMeshEffectsAllowed(),
+      rows:data.mesh.slice(0,32).map(s=>({id:s.id,created:s.created,provisional:s.provisional})),
+      panes:panes.slice(0,8).map(p=>({id:p.id,provisional:p.provisional,hidden:p.termEl.hidden,
+        connection:p.conn?{name:p.conn.name,created:p.conn.created,closed:p.conn.closed,
+          initializing:p.conn.initializing,waitingListing:p.conn.waitingListing,
+          draining:p.conn.draining,replaying:p.conn.replaying,replayPending:p.conn.replayPending,
+          open:p.conn.terminal?.isOpen(),socket:localTerminalSockets.get(p.conn.terminal)?.readyState}:null,
+        input:p.inputAck?{state:p.inputAck.state,attached:p.inputAck.attached,pendingBytes:p.inputAck.pendingBytes}:null,
+        terminal:{rows:p.term.rows,cols:p.term.cols,length:p.term.buffer.active.length,
+          base:p.term.buffer.active.baseY,viewport:p.term.buffer.active.viewportY,
+          tail:Array.from({length:Math.min(3,p.term.buffer.active.length)},(_,i)=>
+            p.term.buffer.active.getLine(Math.max(0,p.term.buffer.active.length-3)+i)?.translateToString(true).slice(0,120))}})),
+      flash:document.querySelector('#flash')?.textContent?.slice(0,200)
+    }))`;
     await page.goto(origin);
     await page.waitForFunction(expected=>typeof meshContext !== 'undefined' && panes.length > 0 && data.mesh.length===expected,twoSessions?2:1);
-    await page.evaluate('openSession("session-one")');
-    await page.waitForFunction('active?.conn?.terminal?.isOpen() && active.term.buffer.active.length > 80');
+    const opening=await page.evaluate(`(() => {
+      const before=(${sessionState})();
+      openSession("session-one");
+      return {before,after:(${sessionState})()};
+    })()`);
+    try{
+      await page.waitForFunction('active?.conn?.terminal?.isOpen() && active.term.buffer.active.length > 80');
+    }catch(error){
+      try{
+        const final=await diagnostic(page.evaluate(`({state:(${sessionState})(),frames:window.__projectsSocketTrace})`),'terminal setup snapshot');
+        console.error('Projects terminal setup failure',JSON.stringify({opening,final,sockets,inventories,
+          clientFrames:input.slice(0,8).map(frame=>typeof frame==='string'?{kind:'control',bytes:frame.length}:{kind:'input',bytes:frame.length}),browserErrors}));
+      }catch(diagnosticError){console.error('Projects terminal setup diagnostics failed',String(diagnosticError));}
+      throw error;
+    }
     await page.evaluate(`(() => {
       window.sessionEvidence={pane:active,term:active.term,conn:active.conn,terminal:active.conn.terminal};
       observePaneActions(active);
@@ -150,6 +212,11 @@ describe('native Projects isolation with mounted Sessions', {skip}, () => {
     assert.equal(await page.evaluate('!!sessionEvidence.target && paneTargets.valid(sessionEvidence.target)'),true,'exact action target captured from observed fixture inventory');
     assert.deepEqual(projectRequests,[], 'Sessions boot does not load Projects module or artifact');
     return {page,input,sockets:()=>sockets,inventories:()=>inventories,output:(value:string)=>output(value)};
+    }catch(error){
+      try{await diagnostic(page.close(),'failed setup page close');}
+      catch(closeError){console.error('Projects terminal setup page cleanup failed',String(closeError).slice(0,500));}
+      throw error;
+    }
   }
   async function enter(page:Page,mobile=false) {
     await page.waitForFunction('typeof meshContext !== "undefined" && meshContext !== null');await page.evaluate('store.set("projects.legacy", true)');
