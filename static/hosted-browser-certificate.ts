@@ -3,10 +3,12 @@
 
 import {browserCertificateSha256} from './browser-runner-follow.ts';
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
+import {approvalActive, canonicalBase64url32, parseSignedEnvelope, verifySignedEnvelope} from './local-pairing-v1.ts';
 
 const DATABASE = 'session-mesh-hosted-account';
 const STORE = 'browser-certificates';
 const KEY = 'account';
+const APPROVAL_KEY = 'runner-approval-v1';
 const CERTIFICATE_NAME = 'ECDSA';
 const CERTIFICATE_CURVE = 'P-256';
 
@@ -44,6 +46,10 @@ export type HostedRunnerCertificateStore = Readonly<{
   prepare(): Promise<Readonly<{browserSha256: string}> | null>;
   /** Load an existing certificate and its pin without generating or authorizing anything. */
   load(): Promise<HostedRunnerCertificate | null>;
+  /** Read only an active signed approval for this exact account, runner and stored certificate. */
+  loadApproval(runnerPublicKey: string): Promise<string | null>;
+  /** Persist an approval only after the browser verified proof, ready and exact session selection. */
+  saveVerifiedApproval(runnerPublicKey: string, envelope: string): Promise<boolean>;
 }>;
 
 const unavailable = () => new Error('hosted_browser_certificate_unavailable');
@@ -72,15 +78,27 @@ function open(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   });
 }
 
-function read(database: IDBDatabase): Promise<unknown> {
+function read(database: IDBDatabase, key = KEY): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let transaction: IDBTransaction;
     try { transaction = database.transaction(STORE, 'readonly'); }
     catch { reject(unavailable()); return; }
-    const request = transaction.objectStore(STORE).get(KEY);
+    const request = transaction.objectStore(STORE).get(key);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(unavailable());
     transaction.onabort = () => reject(unavailable());
+  });
+}
+
+function writeValue(database: IDBDatabase, key: string, value: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let transaction: IDBTransaction;
+    try { transaction = database.transaction(STORE, 'readwrite');
+      transaction.objectStore(STORE).put(value, key); }
+    catch { reject(unavailable()); return; }
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(unavailable());
+    transaction.onerror = () => reject(unavailable());
   });
 }
 
@@ -193,8 +211,8 @@ async function runnerDatabaseName(accountNamespace: string, runner: RemoteRegist
 
 /**
  * Prepare or load one origin-bound certificate in a database scoped by the
- * opaque account namespace and exact runner identity. This API never approves
- * a runner or constructs a follow pairing.
+ * opaque account namespace and exact runner identity. A signed approval may
+ * be retained only after the pairing proof; this store never grants authority.
  */
 export function createHostedRunnerCertificateStore(
   options: HostedRunnerCertificateStoreOptions,
@@ -226,5 +244,54 @@ export function createHostedRunnerCertificateStore(
     } catch { return null; }
   }
 
-  return Object.freeze({prepare, load});
+  const approvalFor = async (source: unknown, runnerPublicKey: string,
+    browserCertificate: RTCCertificate): Promise<string | null> => {
+    try {
+      // Check UTF-16 length before parseSignedEnvelope allocates UTF-8 bytes.
+      if (typeof source !== 'string' || source.length > 2048 ||
+          !canonicalBase64url32(runnerPublicKey)) return null;
+      const envelope = parseSignedEnvelope(source);
+      if (envelope.kind !== 'pairing_approval_v1') return null;
+      const key = Uint8Array.from(atob(runnerPublicKey.replace(/-/g, '+').replace(/_/g, '/') + '='),
+        value => value.charCodeAt(0));
+      const approval = envelope.approval;
+      const fingerprint = browserCertificateSha256(browserCertificate).replaceAll(':', '').toLowerCase();
+      const approvedPin = [...approval.browserFingerprint].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      if (key.length !== 32 || approval.runnerPublicKey.length !== 32 ||
+          !key.every((byte, index) => byte === approval.runnerPublicKey[index]) ||
+          approval.account !== options.accountNamespace ||
+          approval.registration !== options.runner.registrationId ||
+          approval.runner !== options.runner.runnerId || approvedPin !== fingerprint ||
+          !approvalActive(approval, Math.floor(now() / 1000), browserCertificate.expires) ||
+          !await verifySignedEnvelope(envelope, key)) return null;
+      return source;
+    } catch { return null; }
+  };
+
+  async function loadApproval(runnerPublicKey: string): Promise<string | null> {
+    if (options.enabled !== true) return null;
+    try {
+      const stored = await load();
+      if (!stored) return null;
+      const database = await open(options.indexedDB ?? indexedDB,
+        await runnerDatabaseName(options.accountNamespace, options.runner));
+      try { return await approvalFor(await read(database, APPROVAL_KEY), runnerPublicKey,
+        stored.browserCertificate); }
+      finally { database.close(); }
+    } catch { return null; }
+  }
+
+  async function saveVerifiedApproval(runnerPublicKey: string, envelope: string): Promise<boolean> {
+    if (options.enabled !== true) return false;
+    try {
+      const stored = await load();
+      if (!stored || !await approvalFor(envelope, runnerPublicKey, stored.browserCertificate)) return false;
+      const database = await open(options.indexedDB ?? indexedDB,
+        await runnerDatabaseName(options.accountNamespace, options.runner));
+      try { await writeValue(database, APPROVAL_KEY, envelope); return true; }
+      finally { database.close(); }
+    } catch { return false; }
+  }
+
+  return Object.freeze({prepare, load, loadApproval, saveVerifiedApproval});
 }

@@ -17,6 +17,8 @@ import {claimOneUseRunnerInvitation} from './page-persistence.ts';
 export type TrustedPublicPairing = Readonly<{
   localQr: string;
   browserCertificate: RTCCertificate;
+  retainedApproval?: string;
+  saveVerifiedApproval?: (envelope: string) => Promise<boolean>;
   rtcConfig?: RTCConfiguration;
   /** Explicit host opt-in after the local scoped runner provider has been qualified. */
   directScopedInventory?: true;
@@ -109,10 +111,14 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
       requestScoped: unsupportedScopedRequest,
       directScopedInventory: trusted.directScopedInventory === true,
       signal: linked, ...(trusted.rtcConfig ? {rtcConfig: trusted.rtcConfig} : {}),
-    }, selection => createPublicRunnerSignaling(fetcher, selection)).then(async paired => {
+    }, selection => createPublicRunnerSignaling(fetcher, selection), trusted.retainedApproval).then(async paired => {
       const connection = paired.connection;
       if (linked.aborted) { connection.close(); return; }
       try {
+        if (trusted.saveVerifiedApproval &&
+            (!connection.verifiedApprovalEnvelope ||
+              !await trusted.saveVerifiedApproval(connection.verifiedApprovalEnvelope)))
+          throw new Error('runner_approval_unavailable');
         await bridge.attachTransport(paired, runner, linked, account);
         if (linked.aborted) { connection.close(); return; }
         const previous = attached;

@@ -76,7 +76,8 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
       prepare.addEventListener('click', async () => {
         if (settled || prepared) return;
         let qr: string;
-        try { qr = input.value; parseLocalRunnerPairing(qr); }
+        let parsed: ReturnType<typeof parseLocalRunnerPairing>;
+        try { qr = input.value; parsed = parseLocalRunnerPairing(qr); }
         catch { error.textContent = t('account.runnerQrInvalid'); error.hidden = false; return; }
         prepare.disabled = true; input.disabled = true;
         try {
@@ -87,7 +88,11 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
             throw new Error('runner_certificate_unavailable');
           const {browserCertificate} = storedCertificate;
           if (settled || signal.aborted) return;
-          prepared = {localQr: qr, browserCertificate, directScopedInventory: true};
+          const retainedApproval = await certificateStore.loadApproval(parsed.runnerPublicKey);
+          if (settled || signal.aborted) return;
+          prepared = {localQr: qr, browserCertificate, directScopedInventory: true,
+            ...(retainedApproval ? {retainedApproval} : {}),
+            saveVerifiedApproval: envelope => certificateStore.saveVerifiedApproval(parsed.runnerPublicKey, envelope)};
           pin.textContent = `${t('account.runnerQrFingerprint')} ${browserCertificateSha256(browserCertificate)}`;
           pin.hidden = false; confirm.hidden = false; error.hidden = true;
         } catch {
