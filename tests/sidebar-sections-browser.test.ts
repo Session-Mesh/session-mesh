@@ -16,6 +16,7 @@ declare const activityRanking: unknown;
 declare let pinQueue: Promise<void>;
 declare function addPin(agent: string, sid: string, label: string, guessed: boolean, scope: string): Promise<void> | void;
 declare function renderList(force?: boolean): void;
+declare function pinFeedback(): void;
 declare function refresh(): Promise<void>;
 declare function pinnedSessions(): {id: string; label: string}[];
 declare function listItem(id: string): Element;
@@ -103,6 +104,29 @@ describe('sidebar sections', {skip}, () => {
     });
   }
 
+  test('a pending Resume remains disabled when pin feedback redraws the History card', async () => {
+    const tab = await boards.open([]);
+    const detail = {agent: 'pi', id: SID, cwd: '/tmp', name: 'resume', updated: 0, started: 0};
+    await tab.route(`**/api/history/pi/${SID}`, route => route.fulfill({json: detail}));
+    const release = Promise.withResolvers<void>();
+    let requests = 0;
+    await tab.route('**/api/history/resume', async route => {
+      requests++;
+      await release.promise;
+      await route.fulfill({json: {id: 'resumed'}});
+    });
+    await tab.evaluate(sid => addPin('pi', sid, 'resume', false, 'device'), SID);
+    await tab.locator('.pinned-sessions .item').click();
+    const resume = tab.locator('[data-hact="resume"]');
+    try {
+      await Promise.all([tab.waitForRequest('**/api/history/resume'), resume.click()]);
+      await tab.evaluate(() => pinFeedback());
+      assert.equal(await resume.isDisabled(), true);
+      await resume.evaluate(button => (button as HTMLButtonElement).click());
+      assert.equal(requests, 1);
+    } finally { release.resolve(); }
+  });
+
   async function boardWithPinnableSession(agent: string): Promise<BoardPage> {
     const tab = await boards.open([]);
     tab.sessions.mesh = [{id: 'mesh-clean', kind: 'mesh', name: 'Disque', cwd: '/tmp', cmd: agent, created: 1,
@@ -123,6 +147,7 @@ describe('sidebar sections', {skip}, () => {
       assert.equal(await tab.locator('.pinned-sessions .name').innerText(), 'Nouveau nom');
       assert.equal(await tab.evaluate(() => pinnedSessions()[0]!.id), SID);
       await tab.getByRole('button', {name: ui('pins.unpinLabel', {label: 'Nouveau nom'})}).click();
+      await tab.locator('.pinned-sessions').waitFor({state: 'detached', timeout: 3000});
       assert.equal(await tab.evaluate(() => pinnedSessions().length), 0);
     });
   }
@@ -134,8 +159,8 @@ describe('sidebar sections', {skip}, () => {
     await tab.locator('.pinned-sessions .item').click();
     await tab.getByText(ui('server.sessionNotFound')).waitFor();
     await tab.getByRole('button', {name: ui('pins.unpinLabel', {label: 'Ancienne session'})}).click();
-    assert.equal(await tab.evaluate(() => pinnedSessions().length === 0), true);
     await tab.locator('.pinned-sessions').waitFor({state: 'detached', timeout: 3000});
+    assert.equal(await tab.evaluate(() => pinnedSessions().length === 0), true);
   });
 
   test('renaming updates saved pin without changing its identity', async () => {

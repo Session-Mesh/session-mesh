@@ -5484,15 +5484,13 @@ function setPinScope(agent, id, scope) {
   if (!persistsInBrowser()) return;
   const pin = findPin(agent, id);
   if (!pin || pin.scope === scope) return;
-  if (scope === "shared") {
-    const local = storedDevicePins().find(p => samePin(p, pin));
-    if (local && local._generation === undefined) writeDevicePin(local);
-  }
-  const deviceGeneration = scope === "shared" ? storedDevicePins().find(p => samePin(p, pin))?._generation : undefined;
+  const deviceCopy = () => storedDevicePins().find(p => samePin(p, pin));
+  let selected = scope === "shared" ? deviceCopy() : null;
   const sameDevicePin = () => {
-    const local = storedDevicePins().find(p => samePin(p, pin));
-    return Boolean(local && deviceGeneration !== undefined && local._generation === deviceGeneration
-      && local.label === pin.label && local.guessed === pin.guessed);
+    const local = deviceCopy();
+    return Boolean(local && selected && local._generation === selected._generation
+      && local.pendingUnshare === selected.pendingUnshare && local.label === selected.label
+      && local.guessed === selected.guessed);
   };
   const stillSelected = () => {
     const current = findPin(agent, id);
@@ -5503,6 +5501,11 @@ function setPinScope(agent, id, scope) {
     if (scope === "device") {
       await unsharePin(pin, true);
     } else {
+      if (!sameDevicePin()) return;
+      if (selected._generation === undefined) {
+        writeDevicePin(selected);
+        selected = deviceCopy();
+      }
       await requestPinsAndReconcile(sharedPinBody(pin));
       if (sharedPins.some(p => samePin(p, pin)) && sameDevicePin()) writeDevicePin(pin, true);
       pinFeedback();
@@ -8455,7 +8458,10 @@ $(".tabs").addEventListener("click", (e) => { const name = e.target.closest("[da
 
 // ---- the card of a past session, shown in a pane
 
+const resumingHistory = new Set();
+
 function histCardHtml(d, live) {
+  const resumeDisabled = resumingHistory.has(hkey(d)) ? " disabled" : "";
   const pin = findPin(d.agent, d.id);
   const cmd = `cd ${shq(d.cwd || "~")} && ${HIST_RESUME_CMD[d.agent]}${shq(d.id)}`;
   const cache = d.tin + d.tcr + d.tcw ? Math.round((100 * d.tcr) / (d.tin + d.tcr + d.tcw)) : null;
@@ -8499,8 +8505,8 @@ function histCardHtml(d, live) {
         : `${persistsInBrowser() ? `<button class="btn" data-hact="pin">${esc(t("pin.pinShared"))}</button>` : ""}
            <button class="btn" data-hact="pin-device">${esc(t("pin.pinDevice"))}</button>`}
       ${live ? `<button class="btn primary" data-hact="goto" data-to="${esc(live.id)}">${esc(live.kind === "mesh" ? t("history.card.openTerminal") : t("history.card.showTerminal", { host: live.host }))}</button>`
-        : canResume ? `<button class="btn primary" data-hact="resume">${esc(t("history.card.resumeHere"))}</button>
-           ${room && localMeshEffectsAllowed() ? `<button class="btn" data-hact="resume-col">${esc(t("history.card.resumeInColumn"))}</button>` : ""}` : ""}
+        : canResume ? `<button class="btn primary" data-hact="resume"${resumeDisabled}>${esc(t("history.card.resumeHere"))}</button>
+           ${room && localMeshEffectsAllowed() ? `<button class="btn" data-hact="resume-col"${resumeDisabled}>${esc(t("history.card.resumeInColumn"))}</button>` : ""}` : ""}
       ${!live && canResume && Array.isArray(d.accounts) && d.accounts.length ? `<label class="hist-account">${esc(t("history.card.account"))}
         <select data-hist-account>${d.in_default_account === false ? "" : `<option value="">${esc(t("history.card.accountDefault"))}</option>`}${d.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join("")}</select></label>` : ""}
       <div class="cmd"><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" data-hact="copy" data-cmd="${esc(cmd)}">${esc(t("common.copy"))}</button>
@@ -8520,20 +8526,27 @@ async function histAction(pane, act, btn) {
   } else if (act === "copy") {
     try { await navigator.clipboard.writeText(btn.dataset.cmd); flash(t("history.commandCopied")); } catch { flash(t("history.copyRefused")); }
   } else if (act === "resume" || act === "resume-col") {
-    btn.disabled = true;
+    const key = hkey(d);
+    if (resumingHistory.has(key)) return;
     let id;
     // only a conversation also kept in an account's folder offers the choice; no choice is the default account
     const account = btn.closest(".card")?.querySelector("[data-hist-account]")?.value || null;
+    const redraw = () => {
+      for (const card of panes) if (card.hist?.d && hkey(card.hist.d) === key) card.renderHist();
+    };
+    resumingHistory.add(key);
     try {
+      redraw();
       const r = await requestLocal("/api/history/resume", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agent: d.agent, id: d.id, ...(account ? { account } : {}) }) });
       if (!r.ok) throw new Error(serverText(await r.text()));
       ({ id } = await r.json());
-    } catch (e) { alert(e.message); btn.disabled = false; return; }
-    await refresh();
-    if (!localMeshEffectsAllowed()) return;
-    const target = act === "resume-col" ? addPane() || pane : pane;
-    setActive(target);
-    target.show(id, false, { focusTerminal: true });
+      await refresh();
+      if (!localMeshEffectsAllowed()) return;
+      const target = act === "resume-col" ? addPane() || pane : pane;
+      setActive(target);
+      target.show(id, false, { focusTerminal: true });
+    } catch (e) { alert(e.message); }
+    finally { resumingHistory.delete(key); redraw(); }
   } else if (act === "delete") {
     await deleteHist([d]);
   }
