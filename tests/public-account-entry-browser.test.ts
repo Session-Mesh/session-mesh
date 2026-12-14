@@ -263,6 +263,76 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
   } finally { await browser.close(); }
 });
 
+test('hosted account shows an explicit reload after a failed one-shot connection on desktop and phone',
+  {skip}, async () => {
+    const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)));
+    const bootstrap = await readFile(fileURLToPath(new URL('../static/public-account-callback-bootstrap.js', import.meta.url)));
+    const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+    const callbackUri = 'https://app.example.test/app/callback.html';
+    const issuer = 'https://identity.example.test';
+    try {
+      for (const width of [1360, 390]) {
+        const context = await browser.newContext({locale: 'en-US', viewport: {width, height: 844},
+          isMobile: width === 390, hasTouch: width === 390});
+        await context.addInitScript(config => {
+          (window as any).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = config;
+          (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
+            resolve: async () => { throw new Error('one-shot attempt failed'); }};
+          (window as any).MeshUI = {selectRunnerSession: async () => null};
+          (window as any).MeshI18n = {t: (key: string) => ({
+            'account.remoteRetryRequired': 'This connection attempt ended. Reload the page before trying a new invitation.',
+            'account.remoteRetryPage': 'Reload to reconnect',
+          })[key] ?? key};
+          window.addEventListener('mesh-login-ready', event => { (window as any).MESH_TEST_LOGIN_DETAIL =
+            (event as CustomEvent).detail; });
+        }, {enabled: true, issuer, clientId: 'mesh-web', redirectUri: callbackUri});
+        const page = await context.newPage();
+        let selectionPosts = 0;
+        await page.route('https://app.example.test/**', async route => {
+          const pathname = new URL(route.request().url()).pathname;
+          if (pathname === '/static/public-account-entry.js') {
+            await route.fulfill({contentType: 'text/javascript', body: bundle}); return;
+          }
+          if (pathname === '/static/public-account-callback-bootstrap.js') {
+            await route.fulfill({contentType: 'text/javascript', body: bootstrap}); return;
+          }
+          await route.fulfill({contentType: 'text/html', body: `<!doctype html>
+            <meta name="mesh-public-runner-app" content="v1">
+            <script src="/static/public-account-callback-bootstrap.js"></script>
+            <section class="account-remote"><button id="account-public-sign-in" hidden>Sign in</button>
+            <button id="account-public-sign-out" hidden>Sign out</button>
+            <p id="account-public-auth-status" hidden></p></section>
+            <script type="module" src="/static/public-account-entry.js"></script>`});
+        });
+        await page.route(`${issuer}/app-auth/authorize**`, route => route.fulfill({contentType: 'text/html',
+          body: '<!doctype html><title>Passkey sign-in</title>'}));
+        await page.route(`${issuer}/app-auth/token`, route => route.fulfill({status: 200,
+          contentType: 'application/json', headers: {'cache-control': 'no-store',
+            'access-control-allow-origin': 'https://app.example.test'},
+          body: JSON.stringify({access_token: 'memory-only-token', token_type: 'Bearer', expires_in: 300})}));
+        page.on('request', request => { if (new URL(request.url()).pathname === '/coordination/v1/select')
+          selectionPosts++; });
+        await page.goto(callbackUri);
+        await Promise.all([page.waitForURL(/\/app-auth\/authorize/), page.locator('#account-public-sign-in').click()]);
+        const state = new URL(page.url()).searchParams.get('state');
+        await page.goto(`${callbackUri}#code=one-time-code&state=${state}&iss=${encodeURIComponent(issuer)}`);
+        await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)
+          ?.dataset.i18n === 'account.authSignedInRemote');
+        const outcome = await page.evaluate(() => (window as any).MESH_TEST_LOGIN_DETAIL.selectRegistration(
+          {registrationId: 'reg', runnerId: 'runner'}, new AbortController().signal));
+        assert.equal(outcome, 'unavailable');
+        assert.equal(selectionPosts, 0);
+        await page.getByText('This connection attempt ended.').waitFor({state: 'visible'});
+        const reload = page.getByRole('button', {name: 'Reload to reconnect'});
+        await reload.click();
+        await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)
+          ?.dataset.i18n === 'account.authSignedOut');
+        assert.equal(await page.locator('.account-remote-recovery').count(), 0);
+        await context.close();
+      }
+    } finally { await browser.close(); }
+  });
+
 test('callback bootstrap clears a fragment even without account configuration', {skip}, async () => {
   const bootstrap = await readFile(fileURLToPath(new URL('../static/public-account-callback-bootstrap.js', import.meta.url)));
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));

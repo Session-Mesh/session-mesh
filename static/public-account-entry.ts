@@ -41,6 +41,23 @@ let lifetime = new AbortController();
 let remotePane: ReturnType<typeof mountVerifiedRemotePane> | null = null;
 let interactivePage: {dispose(): void} | null = null;
 let interactiveClaimed = false;
+let interactiveRecovery: HTMLElement | null = null;
+
+function showInteractiveRecovery() {
+  if (!section || interactiveRecovery) return;
+  const notice = document.createElement('div');
+  notice.className = 'account-remote-recovery';
+  const message = document.createElement('p');
+  message.setAttribute('role', 'status');
+  message.textContent = window.MeshI18n?.t('account.remoteRetryRequired') ?? 'account.remoteRetryRequired';
+  const reload = document.createElement('button');
+  reload.type = 'button'; reload.className = 'btn';
+  reload.textContent = window.MeshI18n?.t('account.remoteRetryPage') ?? 'account.remoteRetryPage';
+  reload.addEventListener('click', () => window.location.reload());
+  notice.append(message, reload);
+  section.append(notice);
+  interactiveRecovery = notice;
+}
 
 function authBrowser(href = window.location.href) {
   let transactionStorage: ReturnType<typeof authTransactionStorage>;
@@ -65,6 +82,7 @@ function show(key: string) {
 
 function signedOut(message = 'account.authSignedOut') {
   remotePane?.clear();
+  interactiveRecovery?.remove(); interactiveRecovery = null;
   try { interactivePage?.dispose(); } catch { /* The login lifetime still closes the channel. */ }
   interactivePage = null;
   lifetime.abort(); lifetime = new AbortController();
@@ -83,7 +101,6 @@ function signedIn(access: PublicAccessToken) {
   bearerFetch = createPublicAccountBearerFetch(config!.issuer, () => token);
   if (signIn) signIn.hidden = true;
   if (signOut) signOut.hidden = false;
-  show('account.authSignedIn');
   const currentLifetime = lifetime.signal;
   // The product has no trusted local preselection/continuation adapter yet. Keep
   // selection unpaired until the QR/retained approval path and post-select proof exist.
@@ -91,13 +108,14 @@ function signedIn(access: PublicAccessToken) {
   const chooser = window.MeshUI?.selectRunnerSession;
   const dedicatedInteractive = bridge?.enabled === true && bridge.interactiveMesh === true &&
     !!document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]');
+  show(dedicatedInteractive ? 'account.authSignedInRemote' : 'account.authSignedIn');
   if (bridge?.enabled === true && !bridge.interactiveMesh && section && !remotePane) {
     const host = document.createElement('section');
     host.id = 'account-remote-output';
     (section.parentElement ?? section).append(host);
     remotePane = mountVerifiedRemotePane(host, key => window.MeshI18n?.t?.(key) ?? key);
   }
-  const selectRegistration = bridge?.enabled === true && chooser && (!bridge.interactiveMesh || dedicatedInteractive)
+  const pairedSelection = bridge?.enabled === true && chooser && (!bridge.interactiveMesh || dedicatedInteractive)
     ? createPublicPairedRunnerSelection(bearerFetch, {
       ...bridge,
       chooseSession: (runner, sessions, signal) => chooser(runner, sessions, signal),
@@ -108,10 +126,20 @@ function signedIn(access: PublicAccessToken) {
         interactivePage = await startVerifiedPublicMesh(paired, runner, account, signal,
           options => window.MeshUI!.start!(options));
       },
-      followState: (runner, state, attemptSignal) => window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
-        {detail: {runner, state, attemptSignal}})),
+      followState: (runner, state, attemptSignal) => {
+        if (dedicatedInteractive && state === 'failed') showInteractiveRecovery();
+        window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
+          {detail: {runner, state, attemptSignal}}));
+      },
     }, currentLifetime)
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
+  const selectRegistration: typeof pairedSelection = dedicatedInteractive
+    ? async (runner, signal) => {
+      const state = await pairedSelection(runner, signal);
+      if (state === 'unavailable' && !signal.aborted && !currentLifetime.aborted) showInteractiveRecovery();
+      return state;
+    }
+    : pairedSelection;
   window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
     readDiscovery: async (signal: AbortSignal) => {
       const currentToken = token, currentFetch = bearerFetch;
