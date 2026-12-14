@@ -8,10 +8,14 @@ import type {PublicAccountFetch} from './public-account-bearer.ts';
 import {authTransactionStorage} from './page-persistence.ts';
 
 declare global {
-  interface Window { MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: PublicAuthConfig }
+  interface Window {
+    MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: PublicAuthConfig;
+    MESH_TAKE_PUBLIC_CALLBACK?: () => string | null;
+  }
 }
 
 const config = window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG;
+const callbackHref = window.MESH_TAKE_PUBLIC_CALLBACK?.() ?? null;
 const section = document.querySelector<HTMLElement>('.account-remote');
 const signIn = document.querySelector<HTMLButtonElement>('#account-public-sign-in');
 const signOut = document.querySelector<HTMLButtonElement>('#account-public-sign-out');
@@ -20,7 +24,7 @@ let token: PublicAccessToken | null = null;
 let expiry: ReturnType<typeof setTimeout> | null = null;
 let bearerFetch: PublicAccountFetch | null = null;
 
-function authBrowser() {
+function authBrowser(href = window.location.href) {
   let transactionStorage: ReturnType<typeof authTransactionStorage>;
   try { transactionStorage = authTransactionStorage(window); }
   catch (error) {
@@ -32,7 +36,8 @@ function authBrowser() {
     window.history.replaceState(null, '', window.location.pathname);
     throw new Error('public_account_transaction_storage_unavailable');
   }
-  return {location: window.location, history: window.history, transactionStorage, crypto: window.crypto};
+  return {location: {href, assign: window.location.assign.bind(window.location)},
+    history: window.history, transactionStorage, crypto: window.crypto};
 }
 
 function show(key: string) {
@@ -69,7 +74,7 @@ function signedIn(access: PublicAccessToken) {
   expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
 }
 
-const callbackUrl = new URL(location.href);
+const callbackUrl = new URL(callbackHref ?? location.href);
 const callbackFragment = new URLSearchParams(callbackUrl.hash.slice(1));
 const isCallback = Boolean(callbackUrl.hash &&
   `${callbackUrl.origin}${callbackUrl.pathname}` === config?.redirectUri) ||
@@ -80,7 +85,7 @@ const hosted = document.querySelector('meta[name="mesh-account-host-module"]');
 // pending state before validating config or reaching its first network await.
 let callbackCompletion: Promise<PublicAccessToken> | null = null;
 if (isCallback && config?.enabled === true && !hosted) {
-  try { callbackCompletion = completePublicAccountSignIn(config, authBrowser()); }
+  try { callbackCompletion = completePublicAccountSignIn(config, authBrowser(callbackUrl.href)); }
   catch { /* Report after config and the page controls have been checked below. */ }
 }
 
