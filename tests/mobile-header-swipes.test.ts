@@ -104,22 +104,24 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     assert.equal(await drawer(p), false, 'control-origin');
   },
   'AC-3': async p => {
+    await p.locator('#forge-watch-startup-notice').waitFor();
+    const box = await p.locator('.pane.active .xterm-screen').boundingBox();
+    assert.ok(box);
+    const y = Math.ceil(box.y) + 24;
     await p.evaluate(() => new Promise<void>(resolve => active.term.write(Array.from({length: 150}, (_, i) => 'selectable row ' + i + '\r\n').join(''), resolve)));
     const before = await p.evaluate(() => active.term.buffer.active.viewportY);
-    await touchSequence(p, [[{x:20,y:230}],[{x:20,y:280}],[{x:20,y:380}]]);
+    await touchSequence(p, [[{x:20,y}],[{x:20,y:y+50}],[{x:20,y:y+150}]]);
     await p.waitForFunction(y => active.term.buffer.active.viewportY < y, before, {timeout: 2000});
     assert.ok(await p.evaluate(() => active.term.buffer.active.viewportY) < before, 'vertical edge touch scrolls terminal');
     assert.equal(await drawer(p), false);
     await p.evaluate(() => active.stopGlide());
     const edgeBefore = await p.evaluate(() => active.term.buffer.active.viewportY);
-    await touchSequence(p, [[{x:20,y:230}],[{x:45,y:230}],[{x:65,y:230}],[{x:66,y:260}],[{x:67,y:330}]]);
+    await touchSequence(p, [[{x:20,y}],[{x:45,y}],[{x:65,y}],[{x:66,y:y+30}],[{x:67,y:y+100}]]);
     await p.waitForFunction(y => active.term.buffer.active.viewportY < y, edgeBefore, {timeout: 2000});
     assert.ok(await p.evaluate(() => active.term.buffer.active.viewportY) < edgeBefore,
       'vertical movement after an edge-origin horizontal move scrolls the terminal');
     assert.equal(await drawer(p), false, 'vertical turn rejects the edge navigation gesture');
     await p.evaluate(() => active.stopGlide());
-    const box = await p.locator('.pane.active .xterm-screen').boundingBox();
-    assert.ok(box);
     await touchSequence(p, [[{x:box.x+25,y:box.y+10}]], {delay: 600});
     assert.ok(await p.evaluate(() => active.term.hasSelection()), 'prolonged touch selects terminal text');
     await touchSequence(p, leftSwipe);
@@ -293,7 +295,7 @@ async function run(id: string) {
   if (!process.env.MESH_CHROMIUM) throw new Error('MESH_CHROMIUM is required for acceptance');
   const mesh = new TerminalMesh();
   try {
-    await mesh.start();
+    await mesh.start({forgeWatchUnconfigured: id === 'AC-3'});
     await mesh.newShell('swipe-a');
     await mesh.newShell('swipe-b');
     const page = await mesh.openPage('swipe-a', mobile, undefined, undefined, {phone: true});

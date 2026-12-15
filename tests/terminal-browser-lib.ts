@@ -14,7 +14,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {isBindCollision} from './helpers/bind-retry.ts';
-import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
+import {prepareForgeWatch, prepareStart, serverArgv} from './helpers/harness-backend.ts';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {removeScratch} from './mesh-server-lib.ts';
 import {chromium, type Browser, type Page} from 'playwright-core';
@@ -63,7 +63,7 @@ export class TerminalMesh {
     return path.join(this.runtime, 'session-mesh', 'ptyhost.sock');
   }
 
-  async start(): Promise<void> {
+  async start({forgeWatchUnconfigured = false} = {}): Promise<void> {
     let port = await freePort();
     fs.mkdirSync(this.runtime, {recursive: true, mode: 0o700});
     fs.mkdirSync(this.home, {recursive: true});
@@ -80,6 +80,7 @@ export class TerminalMesh {
     // and the port accepting. The port is free when probed and released before mesh-web binds it: another process can
     // take it in between, and mesh-web then exits with a bind error; it starts again on another port.
     prepareStart(this.confDir);
+    if (!forgeWatchUnconfigured) prepareForgeWatch(this.confDir);
     for (let attempt = 1; ; attempt++) {
       env.MESH_PORT = String(port);
       const first = this.children.length;

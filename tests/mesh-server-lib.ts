@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {prepareStart, serverArgv} from './helpers/harness-backend.ts';
+import {prepareForgeWatch, prepareStart, serverArgv} from './helpers/harness-backend.ts';
 import {OWNER_CHECK, listensFrom} from './helpers/listener-owner.ts';
 import {appendFixturePath} from './fixture-login-path.ts';
 
@@ -151,11 +151,12 @@ export async function stopServer(child: ChildProcess): Promise<void> {
 
 export async function startMesh(prefix: string, extraEnv: NodeJS.ProcessEnv = {},
                                 prepare?: (where: Scratch) => void,
-                                dependencies?: {scratchHome?: typeof scratchHome; runServer?: typeof runServer;
-                                  owns?: typeof listensFrom}): Promise<Mesh> {
-  const where = await (dependencies?.scratchHome ?? scratchHome)(prefix, extraEnv);
+                                options?: {scratchHome?: typeof scratchHome; runServer?: typeof runServer;
+                                  owns?: typeof listensFrom; forgeWatchUnconfigured?: boolean}): Promise<Mesh> {
+  const where = await (options?.scratchHome ?? scratchHome)(prefix, extraEnv);
   prepare?.(where);   // before the server reads anything: files it must find at start
-  const {child, result, output} = await (dependencies?.runServer ?? runServer)(where, REPO, dependencies?.owns);
+  if (!options?.forgeWatchUnconfigured) prepareForgeWatch(where.confDir);
+  const {child, result, output} = await (options?.runServer ?? runServer)(where, REPO, options?.owns);
   if (!result.listened) {
     removeScratch(where.scratch);
     throw new Error(`mesh-web did not listen:\n${result.output}`);
