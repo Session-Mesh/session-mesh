@@ -1,178 +1,71 @@
 # QA Brief — pin-order-review-followup
 
-**Date:** 2026-12-15T00:12:18.845Z
+**Date:** 2026-12-15T01:30:09.116Z
 **Status:** GO ✅
-**Round:** 2 (qualifying 0/5)
+**Round:** 1 (qualifying 0/5), cycle 2
+**Reviewed source:** 073228afdce661b991ecc2583cb9b7e079cc40ea
 
 ## Round state
 
-Cycle 1, round 2. The earlier qualifying NO-GO is retained in rounds_audit; this GO resets qa_no_go_round to zero. No failing cause. Convergence gate passed with no warnings or violations.
+Fresh QA cycle after review cycle 3 GO. The lifecycle CLI selected cycle 2, round 1; no failing cause. The earlier cycle's NO-GO and subsequent GO remain in repository history and archived QA evidence. No prior event was removed from the pipeline ledger. Convergence must pass before this report is persisted.
 
 ## Quality Gates
 
 | Gate | Command | Result | Duration |
 |---|---|---|---|
-| preflight | `scripts/test-local.sh --preflight-only` | PASS, exit 0 | 0.025 s |
-| full | `LANG=C.UTF-8 LANGUAGE=en scripts/test-local.sh` | PASS, exit 0 | 1395.100 s |
-| progress | `npm run check:sessions-progress` | PASS, exit 0 | 0.767 s |
-| lint | `npm run lint:js` | PASS, exit 0 | 0.618 s |
-| focused | `node --experimental-strip-types --test tests/pins-reorder.test.ts tests/pins-reorder-browser.test.ts tests/transport-requests-browser.test.ts` | PASS, exit 0 | 74.872 s |
-| changelog | `node --experimental-strip-types tools/changelog/changelog.ts check` | PASS, exit 0 | 0.045 s |
-| leak | `node --experimental-strip-types tools/leak-guard/cli.ts worktree` | PASS, exit 0 | 29.053 s |
+| preflight | `scripts/test-local.sh --preflight-only` | PASS, exit 0 | 0.026 s |
+| full | `LANG=C.UTF-8 LANGUAGE=en scripts/test-local.sh` | PASS, exit 0 | 1395.036 s |
+| progress | `npm run check:sessions-progress` | PASS, exit 0 | 0.768 s |
+| lint | `npm run lint:js` | PASS, exit 0 | 0.634 s |
+| focused | `node --experimental-strip-types --test tests/pins-reorder.test.ts tests/pins-reorder-browser.test.ts tests/transport-requests-browser.test.ts` | PASS, exit 0 | 73.793 s |
+| changelog | `node --experimental-strip-types tools/changelog/changelog.ts check` | PASS, exit 0 | 0.044 s |
+| leak | `node --experimental-strip-types tools/leak-guard/cli.ts worktree` | PASS, exit 0 | 29.602 s |
 
-Raw logs: qa-preflight.log, qa-full.log, qa-progress.log, qa-lint.log, qa-focused.log, qa-changelog.log and qa-leak.log in the local test artifact directory. Commands use the qualified Node, Chromium and isolated native switch. Full and focused tests use the documented private process namespace so unrelated live sessions do not affect fixture account-switch safety. English locale, umask 022, supported Pi and concurrency 8; production security checks unchanged.
+Raw logs: qa3-preflight.log, qa3-full.log, qa3-progress.log, qa3-lint.log, qa3-focused.log, qa3-changelog.log and qa3-leak.log in the local test artifact directory. Commands use qualified Node/Chromium/native dependencies, English locale and umask 022. Tests use the private process namespace to isolate unrelated live sessions while preserving production account-switch safety.
 
 ## Tests: detail
 
-Raw complete-suite summaries:
+Final complete-suite summaries, verbatim:
 
 ```text
-ℹ tests 148
-ℹ suites 0
-ℹ pass 148
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 55024.93483
-ℹ tests 5
-ℹ suites 1
-ℹ pass 5
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 51.273577
-ℹ tests 7
-ℹ suites 1
-ℹ pass 7
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 46.201397
-ℹ tests 50
-ℹ suites 10
-ℹ pass 50
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 72.877502
-ℹ tests 37
-ℹ suites 5
-ℹ pass 37
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 68.22083
-ℹ tests 79
-ℹ suites 11
-ℹ pass 79
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 14985.745145
-ℹ tests 117
-ℹ suites 1
-ℹ pass 117
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 6020.834988
-ℹ tests 259
-ℹ suites 4
-ℹ pass 250
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 9
-ℹ duration_ms 111321.777618
-ℹ tests 49
-ℹ suites 3
-ℹ pass 49
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 1794.80666
-ℹ tests 173
-ℹ suites 36
-ℹ pass 173
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 932.518564
-ℹ tests 147
-ℹ suites 16
-ℹ pass 147
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 393.465529
-ℹ tests 16
-ℹ suites 0
-ℹ pass 16
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 2347.917238
-ℹ tests 40
-ℹ suites 0
-ℹ pass 40
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 59.402609
-ℹ tests 16
-ℹ suites 0
-ℹ pass 16
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 2274.224454
-ℹ tests 73
-ℹ suites 4
-ℹ pass 73
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 62.678649
-ℹ tests 1
-ℹ suites 0
-ℹ pass 1
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ duration_ms 2562.023693
-ℹ tests 9379
+ℹ tests 9385
 ℹ suites 671
-ℹ pass 9317
+ℹ pass 9323
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 62
-ℹ duration_ms 1072259.449569
+ℹ duration_ms 1071941.932023
+
 ℹ tests 4
 ℹ suites 1
 ℹ pass 4
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
-ℹ duration_ms 37041.031294
+ℹ duration_ms 36968.634027
+
 ℹ tests 5
 ℹ suites 0
 ℹ pass 5
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
-ℹ duration_ms 28653.511552
+ℹ duration_ms 28545.283189
 test-local: PASS
 ```
 
-Explicit behavior checks pass: custom-transport desktop and phone drop, redraw, persistent identity-only ranks, reload, unpin/re-pin rank cleanup, rejected write and retained initial order; accepted shared re-pin immediate DOM; rejected shared addition retains rank; accepted membership survives rank-cleanup storage failure. Existing filtering, cancellation, keyboard and native touch tests remain passing. The custom phone regression uses mouse dragging at a phone viewport; native CHECK-2 provides actual touch coverage. Four added browser cases (two custom layouts and CHECK-12/13), no regression detected. The full suite also passes both corrected store-lock takeover cases: the same SQLite/configuration, SIGKILL, exit-75 refusal, untouched executing row and restart barrier remain checked. Immediate same-port crash restart behavior is outside these fixture assertions and is not certified. The focused pin suite passes 57 cases with zero skips; the progress check passes 50 cases.
+The focused ordering/transport suite passes 63 cases with no skips. All six custom cleanup cases pass across desktop and phone layouts: accepted addition despite rank-write failure, removal plus re-addition, cumulative cleanup failures, rejected explicit reorder, successful cleanup/reorder recovery, external rank notifications and reload after recovery. Existing drag, keyboard, native touch, filtering, cancellation, scope and shared re-pin checks pass. The custom phone drag regression uses mouse input at a phone viewport; CHECK-2 supplies actual native touch coverage. External notification tests dispatch synthetic storage events and make no new native two-tab claim. Failed cleanup remains page-local; reload before storage recovery can still read the retained durable rank.
+
+The complete suite retains the store-lock takeover checks with SIGKILL, same configuration/database, lock-specific refusal and restart barrier. Its successor uses a fresh port; immediate same-port crash restart is not certified. No source was changed during QA.
 
 ## Conditional checks
 
-Task-specific spec: absent; original reorder-pins specification is the contract and its pin checks ran in the complete and focused suites. Code-intel gate: skipped (resolver returned no code-intel block). TUI matrix: not applicable, no production TUI change; real Copilot fixture remains exercised by the full suite.
+Task-specific specification absent; the original ordering specification remains binding and its checks ran. Code-intel gate skipped: resolver reported no code-intel block. Separate TUI matrix not applicable: no production TUI change; existing real Copilot tests ran in the complete suite.
 
 ## Cross-runtime QA
 
-Cross-runtime QA: skipped (review breaker, unchanged runtime version). The availability helper returned skipped-degraded after review cycle 2 returned non-conforming output when its runtime refused shell commands. No output from that failed review is used as evidence.
+Cross-runtime QA skipped by the shared review breaker for the unchanged runtime version. The actual availability helper returned skipped-degraded, source review-go. Review's OpenCode probe stopped at its service usage limit; its output was discarded. This is not a passed independent runtime validation.
 
 ## Verdict
 
-GO — ready for roster-ship. The user explicitly delegated autonomous continuation; technical gates are complete.
+GO — ready for roster-ship. User-authorized autonomous continuation applies; all required available technical gates pass.

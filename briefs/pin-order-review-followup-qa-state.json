@@ -1,23 +1,14 @@
 {
   "task": "pin-order-review-followup",
-  "date": "2026-12-15T00:12:18.845Z",
+  "date": "2026-12-15T01:30:09.116Z",
   "status": "GO",
-  "round": 2,
-  "cycle": 1,
+  "round": 1,
+  "cycle": 2,
   "qa_no_go_round": 0,
   "rounds_audit": [
     {
       "round": 1,
-      "date": "2026-12-14T23:17:33.594Z",
-      "verdict": "NO-GO",
-      "causes": [
-        "gate-failure"
-      ],
-      "qualifying": true
-    },
-    {
-      "round": 2,
-      "date": "2026-12-15T00:12:18.845Z",
+      "date": "2026-12-15T01:30:09.116Z",
       "verdict": "GO",
       "causes": [],
       "qualifying": false
