@@ -32,7 +32,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         await page.goto('http://localhost:3000/');
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         for (const mode of ['valid', 'reconnect', 'reconnect_wrong_key', 'reconnect_wrong_cert',
-          'scoped', 'scoped_interactive', 'public_scoped', 'public_scoped_reconnect',
+          'scoped', 'scoped_interactive', 'public_scoped', 'public_scoped_reconnect', 'public_save_abort',
           'mutated_answer', 'foreign_runner', 'aborted']) {
         const result = await page.evaluate(async (mode: string) => {
           const api = (window as typeof window & {PairedTest: any}).PairedTest;
@@ -43,7 +43,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
             challenge: Uint8Array; approvalInput: Uint8Array; approvalEnvelope: string;
           };
           const reconnect = mode.startsWith('reconnect') || mode === 'public_scoped_reconnect';
-          const publicMode = mode.startsWith('public_scoped');
+          const publicMode = mode.startsWith('public_scoped') || mode === 'public_save_abort';
           const account = publicMode ? 'A'.repeat(43) : 'équipe';
           if (reconnect && !previous) throw new Error('first_pairing_missing');
           const key = reconnect ? previous!.key :
@@ -191,6 +191,10 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
             if (publicMode) {
               let attached!: (value: any) => void;
               const attachment = new Promise<any>(resolve => {attached = resolve;});
+              let saveStarted!: () => void, resumeSave!: () => void;
+              const saving = new Promise<void>(resolve => {saveStarted = resolve;});
+              const heldSave = new Promise<void>(resolve => {resumeSave = resolve;});
+              let attachments = 0;
               const fetcher = async (path: string, init: RequestInit) => {
                 if (path === '/coordination/v1/pairing-context')
                   return Response.json({pairing_account_id: account}, {headers: {'Cache-Control': 'no-store'}});
@@ -219,13 +223,23 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                   await new Promise(resolve => setTimeout(resolve, 10));
                 if (confirm.hidden) throw new Error('qr_provider_prepare_timeout');
                 confirm.click();
-                return resolved;
+                const trusted = await resolved;
+                return mode === 'public_save_abort' && trusted ? {...trusted,
+                  saveVerifiedApproval: async () => {saveStarted(); await heldSave; return true;}} : trusted;
               },
                 chooseSession: async (_runner: any, sessions: any[]) => sessions[0],
-                attachTransport: (value: any) => attached(value), followState: () => {}};
+                attachTransport: (value: any) => {attachments++; attached(value);}, followState: () => {}};
               const state = await api.createPublicPairedRunnerSelection(fetcher, bridge,
                 controller.signal)({registrationId: 'reg', runnerId: 'run'}, controller.signal);
               if (state !== 'pending') throw new Error('public_selection_not_pending');
+              if (mode === 'public_save_abort') {
+                await Promise.race([saving, new Promise((_, reject) =>
+                  setTimeout(() => reject(new Error('approval_save_not_reached')), 10000))]);
+                controller.abort();
+                resumeSave();
+                await new Promise(resolve => setTimeout(resolve, 0));
+                return {cancelledAfterSave: true, attachments, ready, selected, selectionPosts};
+              }
               paired = await Promise.race([attachment, new Promise((_, reject) =>
                 setTimeout(() => reject(new Error('public_attach_timeout')), 10000))]);
             } else paired = await api.connectBrowserSelection(pending, options,
@@ -270,7 +284,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
               legacyPinCalls, selectionPosts};
           } finally {
             connection?.close(); runner.close();
-            if (publicMode) {
+            if (publicMode && mode !== 'public_save_abort') {
               const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog.public-runner-pairing');
               const dialog = dialogs[dialogs.length - 1];
               const close = dialog && [...dialog.querySelectorAll<HTMLButtonElement>('button')].at(-1);
@@ -280,6 +294,14 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
             } else controller.abort();
           }
         }, mode);
+        if (mode === 'public_save_abort') {
+          assert.equal(result.cancelledAfterSave, true);
+          assert.equal(result.attachments, 0, 'cancelled save must not attach a replacement');
+          assert.equal(result.ready, true);
+          assert.equal(result.selected, true);
+          assert.equal(result.selectionPosts, 1);
+          continue;
+        }
         if (mode !== 'valid' && mode !== 'reconnect' && mode !== 'scoped' &&
             mode !== 'scoped_interactive' && mode !== 'public_scoped' &&
             mode !== 'public_scoped_reconnect') {
