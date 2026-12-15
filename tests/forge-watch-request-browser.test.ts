@@ -147,23 +147,35 @@ test('forge watch requests of listed sessions are asked in a dialog and decided'
       assert.deepEqual(decisions, [{path: `/api/forge-watch/requests/${ID(42)}/decision`,
         body: '{"decision":"yes"}', type: 'application/json'}]);
 
+      // The named choice still prompts under host auto-approval and the POST echoes its exact alias.
+      autoApprove = true;
+      await show([{...forRecipient(43, 'info-first', first), account: 'work_a-9'}]);
+      await page.locator('#dlg-forge-watch-request[open]').waitFor();
+      assert.match(await page.locator('#forge-watch-request-description').innerText(),
+        /example\/project#43 on github.com with account “work_a-9”/);
+      await dialog.getByRole('button', {name: 'Approve'}).click();
+      await until(() => decisions.length === 2, 'the named approval');
+      assert.deepEqual(decisions.at(-1), {path: `/api/forge-watch/requests/${ID(43)}/decision`,
+        body: '{"decision":"yes","account":"work_a-9"}', type: 'application/json'});
+      autoApprove = false;
+
       // Refuse, for the other listed session.
-      await show([forRecipient(7, 'info-second', second)]);
+      await show([{...forRecipient(7, 'info-second', second), account: 'community'}]);
       await page.locator('#dlg-forge-watch-request[open]').waitFor();
       assert.match(await page.locator('#forge-watch-request-description').innerText(), /“info-second”.*example\/project#7/);
       await dialog.getByRole('button', {name: 'Refuse'}).click();
-      await until(() => decisions.length === 2, 'the refusal');
+      await until(() => decisions.length === 3, 'the refusal');
       assert.deepEqual(decisions.at(-1), {path: `/api/forge-watch/requests/${ID(7)}/decision`,
         body: '{"decision":"no"}', type: 'application/json'});
 
       // Later posts nothing, and the request is not asked again at once.
-      await show([forRecipient(8, 'info-first', first)]);
+      await show([{...forRecipient(8, 'info-first', first), account: 'community'}]);
       await page.locator('#dlg-forge-watch-request[open]').waitFor();
       await dialog.getByRole('button', {name: 'Later'}).click();
       await page.evaluate(() => refresh());
       await page.waitForTimeout(500);
       assert.equal(await isOpen(), false);
-      assert.equal(decisions.length, 2);
+      assert.equal(decisions.length, 3);
 
       // A 404 answer is said to be answered elsewhere.
       outcomes.set(ID(9), 404);
@@ -172,7 +184,7 @@ test('forge watch requests of listed sessions are asked in a dialog and decided'
       await dialog.getByRole('button', {name: 'Approve'}).click();
       await page.waitForFunction(() => document.querySelector('#flash')?.textContent
         === 'Forge watch request decided elsewhere; your choice changed nothing.');
-      assert.equal(decisions.length, 3);
+      assert.equal(decisions.length, 4);
 
       // A request that leaves the list while shown closes the dialog and says so.
       await show([forRecipient(10, 'info-first', first)]);
@@ -181,7 +193,7 @@ test('forge watch requests of listed sessions are asked in a dialog and decided'
       await page.waitForFunction(() => !(document.querySelector('#dlg-forge-watch-request') as HTMLDialogElement).open);
       await page.waitForFunction(() => document.querySelector('#flash')?.textContent
         === 'This forge watch request is no longer pending; the prompt was closed.');
-      assert.equal(decisions.length, 3);
+      assert.equal(decisions.length, 4);
 
       // Auto-approve: the Mailbox panel says so.
       await context.route(url => url.pathname === '/api/agent-mail/messages', route => route.fulfill({
@@ -199,8 +211,8 @@ test('forge watch requests of listed sessions are asked in a dialog and decided'
       await page.evaluate(() => refresh());
       await envelope.click();
       await note.waitFor();
-      assert.equal(await note.innerText(), 'Forge watch requests are approved automatically on this server for the '
-        + 'hosts its configuration names; no prompt asks about them, except for a watch you stopped.');
+      assert.equal(await note.innerText(), 'This server can approve forge watch requests automatically for configured hosts. '
+        + 'Requests using a named account and requests to resume a stopped watch still require approval.');
       await page.keyboard.press('Escape');
     } finally {
       try { await browser?.close(); } finally { await fixture.close(); }

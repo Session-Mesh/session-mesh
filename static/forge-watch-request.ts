@@ -17,6 +17,7 @@ export type ForgeWatchRequest = Readonly<{
   recipient: Readonly<{ id: string; created: number; agent: string }>;
   request: string;
   host: string;
+  account?: string;
   repository: string;
   number: number;
   created: number;
@@ -32,6 +33,9 @@ export type ForgeWatchRequestPromptPorts = ConsentPromptPorts<ForgeWatchRequest>
 export function validForgeWatchId(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
 }
+export function validForgeWatchAccount(value: unknown): value is string {
+  return typeof value === "string" && value !== "default" && /^[a-z][a-z0-9_-]{0,31}$/.test(value);
+}
 const text = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= limit;
 const stamp = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -46,7 +50,8 @@ export function validForgeWatchRequest(value: unknown): value is ForgeWatchReque
     && text(recipient.id, 256) && stamp(recipient.created) && typeof recipient.agent === "string"
     && text(request.request, 2048) && text(request.host, 253) && text(request.repository, 1024)
     && typeof request.number === "number" && Number.isSafeInteger(request.number) && request.number > 0
-    && stamp(request.created);
+    && stamp(request.created)
+    && (request.account === undefined || validForgeWatchAccount(request.account));
 }
 
 type ListedSession = Readonly<{ name?: unknown; created?: unknown }>;
@@ -65,9 +70,10 @@ export type ForgeWatchTranslate = (key: string, params?: Record<string, string |
 /** The dialog's description: the session, `repository#number`, the host, and what the agent
  * receives once approved. */
 export function describeForgeWatchRequest(request: ForgeWatchRequest, t: ForgeWatchTranslate): string {
-  return t("forgeWatch.requestDescription", {
+  return t(request.account === undefined ? "forgeWatch.requestDescription" : "forgeWatch.namedRequestDescription", {
     session: request.recipient.id, agent: request.recipient.agent,
     target: `${request.repository}#${request.number}`, host: request.host,
+    ...(request.account === undefined ? {} : {account: request.account}),
   });
 }
 

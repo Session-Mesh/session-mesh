@@ -298,3 +298,69 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
       try { await browser?.close(); } finally { await fixture.close(); }
     }
   });
+
+test('Session Info keeps same-URL forge watches distinct by account and grant',
+  {skip, timeout: 60_000}, async () => {
+    const {sessionInfoFixture} = await import('./session-info-lib.ts');
+    const fixture = await sessionInfoFixture(false);
+    const {origin, token} = fixture;
+    const label = 'Watch example/project#42';
+    const url = 'https://github.com/example/project/pull/42';
+    const workGrant = 'a'.repeat(32);
+    const communityGrant = 'b'.repeat(32);
+    const work = {label, url, account: 'work_a-9', revoke: workGrant};
+    const community = {label, url, account: 'community', revoke: communityGrant};
+    let rows: object[] = [community, work];
+    const actions: {path: string; body: string | null}[] = [];
+    let browser;
+    try {
+      browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
+      const context = await browser.newContext({locale: 'en-US'});
+      await context.route('**/api/session-info?**', route => route.fulfill({
+        status: 200, json: {rows}, headers: {'Cache-Control': 'no-store'},
+      }));
+      await context.route('**/api/forge-watch/grants/*/*', async route => {
+        const path = new URL(route.request().url()).pathname;
+        actions.push({path, body: route.request().postData()});
+        const stopped = {label, url, account: work.account, resume: workGrant};
+        rows = [community, path.endsWith('/revoke') ? stopped : work];
+        await route.fulfill({status: 200, json: {ok: true}});
+      });
+      const page = await openSession(context, origin, token);
+      page.on('dialog', dialog => {
+        assert.match(dialog.message(), /with account “work_a-9”/);
+        void dialog.accept();
+      });
+      const disclosure = page.locator('.pane.active .p-provenance');
+      await disclosure.getByLabel('Pane identity', {exact: true}).click();
+      const links = disclosure.getByRole('list', {name: 'Session links'});
+      const workRow = links.getByRole('listitem').filter({hasText: 'Account: work_a-9'});
+      const communityRow = links.getByRole('listitem').filter({hasText: 'Account: community'});
+      const workLink = workRow.getByRole('link', {name: label, exact: true});
+      const communityLink = communityRow.getByRole('link', {name: label, exact: true});
+      assert.equal(await workLink.getAttribute('href'), url);
+      assert.equal(await communityLink.getAttribute('href'), url);
+
+      // Re-render both rows in a different order with the work account's link focused.
+      await workLink.focus();
+      rows = [work, community];
+      await page.evaluate('active.refreshSessionInfo()');
+      assert.equal(await workLink.evaluate(link => link === document.activeElement), true);
+
+      const stop = workRow.getByRole('button', {name: `Stop watching ${label} with account “work_a-9”`});
+      const communityStop = communityRow.getByRole('button', {name: `Stop watching ${label} with account “community”`});
+      await stop.click();
+      const resume = workRow.getByRole('button', {name: `Resume watching ${label} with account “work_a-9”`});
+      await resume.waitFor();
+      assert.equal(await communityStop.getAttribute('data-revoke'), communityGrant);
+      await resume.click();
+      await stop.waitFor();
+      assert.deepEqual(actions, [
+        {path: `/api/forge-watch/grants/${workGrant}/revoke`, body: '{}'},
+        {path: `/api/forge-watch/grants/${workGrant}/resume`, body: '{"account":"work_a-9"}'},
+      ]);
+      assert.equal(await communityStop.getAttribute('data-revoke'), communityGrant);
+    } finally {
+      try { await browser?.close(); } finally { await fixture.close(); }
+    }
+  });

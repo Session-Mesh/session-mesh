@@ -103,20 +103,38 @@ let token_text data =
 
 let canonical_host host = Forge_watch_provider.dns_host host = Some host
 
-let token ~tokens_dir host =
-  if not (canonical_host host) then Error ()
-  else
-    Result.bind
-      (private_read ~max_size:4096 (Forge_watch_provider.token_path ~tokens_dir host))
-      token_text
+let named_dir_safe ~tokens_dir = function
+  | None -> true
+  | Some _ as account ->
+      let safe_dir path =
+        match Unix.lstat path with
+        | info ->
+            info.st_kind = Unix.S_DIR && info.st_uid = Unix.geteuid ()
+            && info.st_perm land 0o022 = 0
+        | exception Unix.Unix_error _ -> false
+      in
+      safe_dir tokens_dir
+      && safe_dir (Forge_watch_provider.token_dir ~tokens_dir account)
 
 (* Whether the host has a credential file, without reading it. *)
-let credential ~tokens_dir host =
-  canonical_host host
+let credential ~tokens_dir ~account host =
+  canonical_host host && named_dir_safe ~tokens_dir account
   &&
-  match Unix.lstat (Forge_watch_provider.token_path ~tokens_dir host) with
-  | info -> info.st_kind = Unix.S_REG
+  match Unix.lstat (Forge_watch_provider.token_path ~tokens_dir ~account host) with
+  | info ->
+      info.st_kind = Unix.S_REG
+      && (account = None
+          || (info.st_uid = Unix.geteuid () && info.st_perm land 0o077 = 0
+              && info.st_perm land 0o400 <> 0 && info.st_size > 0 && info.st_size <= 4096))
   | exception Unix.Unix_error _ -> false
+
+let token ~tokens_dir ~account host =
+  if not (canonical_host host && (account = None || credential ~tokens_dir ~account host))
+  then Error ()
+  else
+    Result.bind
+      (private_read ~max_size:4096 (Forge_watch_provider.token_path ~tokens_dir ~account host))
+      token_text
 
 let tokens_dir conf_dir =
   Filename.concat (Filename.concat conf_dir "forge-watch") "tokens"
@@ -241,12 +259,16 @@ let scoped_execute ~request execute ~meth ~url ~headers ~body =
     else Error "Invalid forge request header"
   else Error "Forge request outside the configured scope"
 
-let scope ~recipient ~binding =
-  let project = digest binding in
+let scope (grant : Store.grant) =
+  let recipient = grant.incarnation in
+  let project = digest grant.request in
+  let resource =
+    digest (grant.grant_id ^ ":" ^ Int64.to_string grant.activation)
+  in
   {
     Host.Policy.subject = digest (Yojson.Safe.to_string (Identity.to_json recipient));
     project;
-    resource = project;
+    resource;
   }
 
 let encode ~fingerprint (state, title, (events : Store.occurrence list)) =
@@ -310,15 +332,20 @@ let connector () =
    request and releases no result. *)
 let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~execute ~with_read
     (grant : Store.grant) =
-  match Forge_watch_provider.canonical grant.request with
-  | None -> ()
-  | Some request ->
+  match Forge_watch_provider.selection grant.request with
+  | None -> false
+  | Some (request, account) ->
       let recipient = grant.incarnation and binding = grant.request in
-      let current () = Option.is_some (granted ~recipient ~binding) in
+      let current () =
+        match granted ~recipient ~binding with
+        | Some (latest : Store.grant) ->
+            latest.grant_id = grant.grant_id && latest.activation = grant.activation
+        | None -> false
+      in
       let ( let* ) = Result.bind in
       let read () =
         let* token =
-          if current () then identity.blocking (fun () -> token ~tokens_dir request.host)
+          if current () then identity.blocking (fun () -> token ~tokens_dir ~account request.host)
           else Error ()
         in
         (* Hash fixed-width digests in request order. Edits can change a
@@ -327,7 +354,7 @@ let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~exe
         let execute ~meth ~url ~headers ~body =
           if not (current ()) then Error "Forge watch revoked"
           else
-            let* data = scoped_execute ~request:binding execute ~meth ~url ~headers ~body in
+            let* data = scoped_execute ~request:request.binding execute ~meth ~url ~headers ~body in
             Buffer.add_string pages (digest url);
             Buffer.add_string pages (digest data);
             Ok data
@@ -336,19 +363,20 @@ let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~exe
         if current () then Ok (encode ~fingerprint:(digest (Buffer.contents pages)) result) else Error ()
       in
       let execute_read _ =
-        match api_routes (Uri.of_string binding) with
+        match api_routes (Uri.of_string request.binding) with
         | None -> Error ()
         | Some (host, _, _) -> with_read host read
       in
       (* Grant_exists: the pair is already connected *)
-      ignore
-        (Host.grant_read connector ~digest:connector_digest ~action
-           (scope ~recipient ~binding) execute_read)
+      current ()
+      && (ignore (Host.grant_read connector ~digest:connector_digest ~action
+                   (scope grant) execute_read);
+          true)
 
 let disconnect connector (grant : Store.grant) =
   ignore
     (Host.revoke connector ~digest:connector_digest ~action
-       (scope ~recipient:grant.incarnation ~binding:grant.request))
+       (scope grant))
 
 let hooks ~now ~store ~granted ~live ~connect ~(identity : G4_routes.backends) ~connector =
   let authorize ~recipient ~binding =
@@ -361,7 +389,7 @@ let hooks ~now ~store ~granted ~live ~connect ~(identity : G4_routes.backends) ~
         connect grant;
         match
           Host.read connector ~digest:connector_digest ~action
-            (scope ~recipient ~binding) `Null
+            (scope grant) `Null
         with
         | Error _ -> Error ()
         | Ok events -> decode ~now ~grant:grant.grant_id events)
@@ -533,8 +561,32 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     | Ok grant -> grant
     | Error _ -> None
   in
-  let connect = connect connector ~tokens_dir ~identity ~granted ~execute ~with_read in
-  let disconnect = disconnect connector in
+  let connected = Hashtbl.create 32 in
+  let grant_key (grant : Store.grant) = (grant.grant_id, grant.activation) in
+  let install = connect connector ~tokens_dir ~identity ~granted ~execute ~with_read in
+  let connect grant =
+    if install grant then Hashtbl.replace connected (grant_key grant) grant
+  in
+  let disconnect grant =
+    disconnect connector grant;
+    Hashtbl.remove connected (grant_key grant)
+  in
+  let reconcile_connector () =
+    match identity.blocking (fun () -> Store.grants store) with
+    | Error _ -> ()
+    | Ok granted_rows ->
+        let current = Hashtbl.create (List.length granted_rows) in
+        List.iter (fun grant -> Hashtbl.replace current (grant_key grant) ()) granted_rows;
+        Hashtbl.to_seq_values connected |> List.of_seq
+        |> List.iter (fun (grant : Store.grant) ->
+            if not (Hashtbl.mem current (grant_key grant)) then
+              (* A resumed watch may have connected after the snapshot. *)
+              match identity.blocking (fun () ->
+                        Store.granted store ~recipient:grant.incarnation ~binding:grant.request) with
+              | Ok (Some latest) when grant_key latest = grant_key grant -> ()
+              | Ok _ -> disconnect grant
+              | Error _ -> ())
+  in
   let load_subscriptions () =
     identity.blocking (fun () -> Store.subscriptions store)
   in
@@ -659,8 +711,9 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
               else
                 let row (display : Store.display) =
                   let ( let* ) = Option.bind in
-                  let* target = Forge_watch_provider.target (Uri.of_string display.url) in
-                  let label, url = Mesh_forge_reads.display target in
+                  let* request, account = Forge_watch_provider.selection display.url in
+                  let label, url = Mesh_forge_reads.display request.target in
+                  let account = Option.map Mesh_forge_watch_api.account_name account in
                   let tooltip =
                     match display.cached with
                     | Some (saved : Store.display_title)
@@ -671,7 +724,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
                      unless its event history is full *)
                   let control = Some display.grant_ref in
                   Some
-                    { Host.Session_info.label; url; tooltip;
+                    { Host.Session_info.label; url; tooltip; account;
                       revoke = (if display.stopped then None else control);
                       resume =
                         (if display.stopped && not display.limit_reached && not display.restart_pending then control
@@ -696,6 +749,8 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
   in
   let poll_once () =
     purge ();
+    (* Baselines and polls can revoke a grant by exceeding the event limit. *)
+    reconcile_connector ();
     match load_subscriptions () with
     | Ok active ->
         (* Failed reads retain their deadlines. Among ties, prioritize watches
@@ -720,9 +775,10 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         (* Order before authorizing or reconciling receipts, since those
            operations can yield before the outbound host lock is acquired. *)
         let serialized_host (sub : Store.subscription) =
-          match api_routes (Uri.of_string sub.binding) with
-          | Some (host, _, _) when is_serialized host -> Some host
-          | _ -> None
+          Option.bind (Forge_watch_provider.selection sub.binding) (fun (request, _) ->
+              match api_routes (Uri.of_string request.binding) with
+              | Some (host, _, _) when is_serialized host -> Some host
+              | _ -> None)
         in
         List.iter (iter_poll_batch ~serialized_host poll) batches;
         (* Then the watches stopped at the event limit, by this pass or by a

@@ -11,7 +11,7 @@ type backend = {
   notice_consent : recipient:Mesh_mail_ids.Identity.t -> binding:string -> bool option;
   session_info : Session_info_route.session Mesh_connector_host.Session_info.provider;
   wake : Mail_wake.t option;
-  credential : string -> bool;
+  credential : account:Mesh_forge_watch_api.account option -> string -> bool;
   auto_approve : string -> bool;
   auto_approve_on : bool;
   live : Mesh_mail_ids.Identity.t -> bool;
@@ -78,17 +78,17 @@ let watch b ~recipient ~binding =
 
 (* Validate and canonicalize, check that the host has a credential file (not
    read here), then the pair's row: nothing reaches the forge before a grant. *)
-let register b ~recipient text =
+let register b ~recipient ~account text =
   match Forge_watch_provider.canonical text with
   | None -> refusal Api.Invalid_request
-  | Some request when not (b.credential request.host) ->
+  | Some request when not (b.credential ~account request.host) ->
       refusal Api.Forge_unconfigured
   | Some request -> (
-      let binding = request.binding in
+      let binding = Forge_watch_provider.binding request account in
       match
         mutate b (fun () ->
             Store.request b.store ~recipient ~binding
-              ~auto:(b.auto_approve request.host) ~now:(b.now ()))
+              ~auto:(account = None && b.auto_approve request.host) ~now:(b.now ()))
       with
       | Error e -> storage_error e
       | Ok (Store.Awaiting_owner grant) ->
@@ -104,7 +104,13 @@ let reply b ~recipient fields =
   match List.sort compare fields with
   | [ ("op", `String "status") ] -> ok [ ("available", `Bool true) ]
   | [ ("op", `String "register"); ("request", `String text) ] ->
-      register b ~recipient text
+      register b ~recipient ~account:None text
+  | [ ("account", `String alias); ("op", `String "register"); ("request", `String text) ] -> (
+      match Api.account alias with
+      | None -> refusal Api.Invalid_request
+      | Some account -> register b ~recipient ~account:(Some account) text)
+  | [ ("account", _); ("op", `String "register"); ("request", `String _) ] ->
+      refusal Api.Invalid_request
   | [ ("op", `String "inbox") ] -> (
       let ( let* ) = Result.bind in
       (* the notices of granted watches, then those of watches stopped at the
@@ -115,17 +121,20 @@ let reply b ~recipient fields =
           b.identity.blocking (fun () -> Store.notices_with_binding b.store ~recipient ~bindings)
         in
         let* stopped =
-          b.identity.blocking (fun () -> Store.limit_notices b.store ~recipient)
+          b.identity.blocking (fun () -> Store.limit_notices_with_binding b.store ~recipient)
         in
         Ok (active, stopped)
       in
       match result with
       | Ok (active, stopped) ->
-          let message (d : Store.delivery) =
-            `Assoc [ ("delivery_id", `String d.id); ("text", `String d.event.text) ]
+          let message (binding, (d : Store.delivery)) =
+            let account = Option.bind (Api.selection binding) (fun (_, account) -> account) in
+            `Assoc
+              ([ ("delivery_id", `String d.id); ("text", `String d.event.text) ]
+               @ Api.account_field account)
           in
-          let granted_message (binding, d) =
-            if granted b ~recipient ~binding then Some (message d) else None
+          let granted_message ((binding, _) as notice) =
+            if granted b ~recipient ~binding then Some (message notice) else None
           in
           ok
             [ ( "messages",
@@ -169,14 +178,25 @@ let handle b agent (ctx : Route_handler.context) =
 
 let not_found = error 404 "not_found"
 
+let selected_account (grant : Store.grant) ~matches =
+  Option.fold ~none:false ~some:(fun (_, account) -> matches account)
+    (Forge_watch_provider.selection grant.request)
+
 (* The owner's answer to a pending request of a live incarnation. After a
    yes, the grant is committed first; the baseline and the watch follow in
    the background (a failure leaves the grant for the agent's next
    register to retry). *)
 let decision b owner ctx =
   with_object ctx (fun fields ->
-      match fields with
-      | [ ("decision", `String (("yes" | "no") as answer)) ] -> (
+      let decision =
+        match List.sort compare fields with
+        | [ ("decision", `String ("yes" | "no" as answer)) ] -> Some (answer, None)
+        | [ ("account", `String account); ("decision", `String ("yes" | "no" as answer)) ] ->
+            Option.map (fun account -> (answer, Some account)) (Api.account account)
+        | _ -> None
+      in
+      match decision with
+      | Some (answer, account) -> (
           let id =
             Route_handler.variable
               Route_registry.post_api_forge_watch_requests_id_decision "id" owner
@@ -185,8 +205,12 @@ let decision b owner ctx =
           | Error e -> storage_error e
           | Ok None -> not_found
           | Ok (Some pending) when not (b.live pending.incarnation) -> not_found
-          | Ok (Some _) -> (
+          | Ok (Some pending) -> (
               let allow = answer = "yes" in
+              if not (selected_account pending ~matches:(fun expected ->
+                  (not allow && account = None) || account = expected))
+              then error 400 "invalid_fields"
+              else
               match
                 mutate b (fun () -> Store.decide b.store ~id ~allow ~now:(b.now ()))
               with
@@ -226,8 +250,14 @@ let revoke b owner ctx =
    leaves the grant for the agent's next register to retry). *)
 let resume b owner ctx =
   with_object ctx (fun fields ->
-      match fields with
-      | [] -> (
+      let account =
+        match fields with
+        | [] -> Some None
+        | [ ("account", `String alias) ] -> Option.map Option.some (Api.account alias)
+        | _ -> None
+      in
+      match account with
+      | Some account -> (
           let id =
             Route_handler.variable Route_registry.post_api_forge_watch_grants_id_resume
               "id" owner
@@ -236,6 +266,8 @@ let resume b owner ctx =
           | Error e -> storage_error e
           | Ok None -> not_found
           | Ok (Some stopped) when not (b.live stopped.incarnation) -> not_found
+          | Ok (Some stopped) when not (selected_account stopped ~matches:(( = ) account)) ->
+              error 400 "invalid_fields"
           | Ok (Some _) -> (
               match mutate b (fun () -> Store.resume_grant b.store ~id ~now:(b.now ())) with
               | Error e -> storage_error e
@@ -248,22 +280,22 @@ let resume b owner ctx =
       | _ -> error 400 "invalid_fields")
 
 let request_json (grant : Store.grant) =
-  match Forge_watch_provider.canonical grant.request with
+  match Forge_watch_provider.selection grant.request with
   | None -> None
-  | Some request ->
+  | Some (request, account) ->
       let host, repository, number = Mesh_forge_reads.parts request.target in
       Some
         (`Assoc
-           [
+           ([
              ("id", `String grant.request_id);
              ("state", `String "pending");
              ("recipient", Mesh_mail_ids.Identity.to_json grant.incarnation);
-             ("request", `String grant.request);
+             ("request", `String request.binding);
              ("host", `String host);
              ("repository", `String repository);
              ("number", `Int number);
              ("created", `Float grant.requested);
-           ])
+           ] @ Api.account_field account))
 
 let requests b =
   Store.requests b.store

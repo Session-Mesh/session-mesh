@@ -917,17 +917,21 @@ connector network requests. Clicking a link opens it without an opener or referr
 The optional native forge watch route accepts only a session token and binds
 registration, inbox and acknowledgement to the authenticated live incarnation.
 A request is an exact URL whose host is validated as a DNS name before it is
-used in any file path. Credentials are one private file per forge host under
-`<MESH_CONF_DIR>/forge-watch/tokens/`, read at each forge read under the private-file
-rules. Forge watch is enabled only when that directory is owned by the user and not
-group- or world-writable.
+used in any file path. Default credentials use a private file per forge host under
+`<MESH_CONF_DIR>/forge-watch/tokens/`. Named credentials use the private
+`tokens/@<alias>/<host>` path. The alias has a bounded ASCII form, and Mesh checks
+directory and file metadata before using that path. Mesh reads only the selected
+credential for each forge read. Forge watch is enabled only when the token directory
+is owned by the user and has no group or world write permission.
 
 The operator decision is an approval in the owner's browser. The decision, stop
 (revoke) and resume routes accept only the owner's browser, with the same-origin
 check; a session token is refused, so an agent cannot approve, stop or resume a
 watch. The other decision is the explicit `MESH_FORGE_WATCH_AUTO_APPROVE` setting,
-read at start. Mesh makes no forge read before an approval. An approval applies to
-one request and one live incarnation, and ends with it. Stopping a watch from the
+read at start. Automatic approval covers default credentials only. Mesh makes no
+forge read before an approval, which binds one URL, one account choice and one live
+incarnation. Approving or resuming a named watch requires its exact alias from the
+owner's UI. Stopping a watch from the
 session's Info stops polls, notices and wakes at once. Only the owner can resume it,
 from Info; a new request of the agent for a stopped watch waits for the owner, also
 under auto-approve. A resumed watch takes a fresh baseline: what happened during the
@@ -938,7 +942,9 @@ requests, automatic approvals included, at 32 per session and 128 in total.
 A host token reads every repository it can reach, and the approval does not narrow
 it. Use a token restricted to the repositories agents may watch: a fine-grained
 GitHub token, or a GitLab project or group token. The approval dialog names the
-repository and the number.
+repository, the number and any selected account. Mesh treats aliases as local labels
+and does not infer a forge identity from token bytes. Rotate a credential for the
+same account in place. Configure a new alias for a different account.
 
 The approval protects against agents acting through Mesh's interfaces. It does not
 protect against a process of the same user that writes the private store or the

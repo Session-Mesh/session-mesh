@@ -6,6 +6,7 @@
 type row = {
   label : string;
   url : string;
+  account : string option;
   tooltip : string option;
   revoke : string option;
       (** What the owner may stop from the row (a forge watch grant id:

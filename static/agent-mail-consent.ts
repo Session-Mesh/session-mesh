@@ -19,7 +19,7 @@ export type ConsentNotice = "withdrawn" | "answeredElsewhere" | null;
 
 export type ConsentGatePorts<Request extends ConsentRequest, Decision extends string> = Readonly<{
   choose: (request: Request, notice: ConsentNotice) => Promise<ConsentChoice<Decision>>;
-  decide: (id: string, decision: Decision) => Promise<"settled" | "stale" | "retry">;
+  decide: (id: string, decision: Decision, request: Request) => Promise<"settled" | "stale" | "retry">;
   withdraw?: (id: string) => void | Promise<void>;
   answeredElsewhere?: () => void;
   now?: () => number;
@@ -120,7 +120,7 @@ async function ask<Request extends ConsentRequest, Decision extends string>(stat
     state.handled.delete(request.id);
     return NEXT;
   }
-  const outcome = await ports.decide(request.id, decision);
+  const outcome = await ports.decide(request.id, decision, request);
   if (outcome === "retry") { state.handled.delete(request.id); skip.add(request.id); }
   if (outcome !== "stale") return NEXT;
   ports.answeredElsewhere?.();

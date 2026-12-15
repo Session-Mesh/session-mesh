@@ -70,8 +70,20 @@ let canonical text =
           | Some target when String.length binding <= 1024 -> Some { binding; host; target }
           | Some _ | None -> None)
 
-(* The credential file of a canonical host. *)
-let token_path ~tokens_dir host = Filename.concat tokens_dir host
+let binding request account = Mesh_forge_watch_api.binding ~request:request.binding account
+
+let selection binding =
+  Option.bind (Mesh_forge_watch_api.selection binding) (fun (url, account) ->
+      match canonical url with
+      | Some request when request.binding = url -> Some (request, account)
+      | _ -> None)
+
+let token_dir ~tokens_dir = function
+  | None -> tokens_dir
+  | Some account -> Filename.concat tokens_dir ("@" ^ Mesh_forge_watch_api.account_name account)
+
+let token_path ~tokens_dir ~account host =
+  Filename.concat (token_dir ~tokens_dir account) host
 
 let poll target ~token execute =
   match Mesh_forge_reads.read target ~token execute with

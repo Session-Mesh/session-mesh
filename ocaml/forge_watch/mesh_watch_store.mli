@@ -9,7 +9,7 @@ type watch
     of an earlier one is answered [Error Revoked]. *)
 
 type approval
-(** The activation of a granted pair, read before its baseline. *)
+(** The grant identity and activation of a granted pair, read before its baseline. *)
 
 type error = Invalid | Storage | Limit | Revoked
 type occurrence = { key : string; text : string }
@@ -49,6 +49,7 @@ type grant = {
       (** the current request, what the owner decides: the grant id for the
           first request of the pair, a new random id each time the agent asks
           again after a stop *)
+  activation : int64;
 }
 
 type answer =
@@ -264,6 +265,9 @@ val notices_with_binding :
   ((string * delivery) list, error) result
 (** Unacknowledged notices of the recipient's active, consented watches of
     [bindings]. *)
+
+val limit_notices_with_binding :
+  t -> recipient:Mesh_mail_ids.Identity.t -> ((string * delivery) list, error) result
 
 val limit_notices :
   t -> recipient:Mesh_mail_ids.Identity.t -> (delivery list, error) result

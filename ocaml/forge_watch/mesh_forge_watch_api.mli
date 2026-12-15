@@ -28,3 +28,11 @@ val pending : string -> Yojson.Safe.t
 
 val pending_id : Yojson.Safe.t -> string option
 (** The id of a {!pending} body whose id is {!valid_grant_id}. *)
+
+type account
+val account : string -> account option
+val account_name : account -> string
+val account_field : account option -> (string * Yojson.Safe.t) list
+val binding : request:string -> account option -> string
+val selection : string -> (string * account option) option
+val binding_limit : int

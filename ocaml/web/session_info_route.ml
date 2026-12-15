@@ -83,6 +83,7 @@ let row_json (row : Info.row) =
     @ Option.to_list (Option.map (fun id -> ("revoke", `String id)) row.revoke)
     @ Option.to_list (Option.map (fun id -> ("resume", `String id)) row.resume)
     @ (if row.automatic then [ ("automatic", `Bool true) ] else [])
+    @ (match row.account with None -> [] | Some account -> [ ("account", `String account) ])
     @ (if row.not_watching_yet then [ ("notWatchingYet", `Bool true) ] else [])
     @ (if row.limit_reached then [ ("limitReached", `Bool true) ] else [])
     @ if row.restart_pending then [ ("restartPending", `Bool true) ] else [])
