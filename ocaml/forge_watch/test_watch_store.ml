@@ -36,6 +36,88 @@ let watch_of store ~recipient ~binding ~baseline =
   ignore (grant_pair store recipient binding);
   register store ~recipient ~binding ~baseline
 
+let signal_history () =
+  let open Mesh_forge_signals in
+  with_path (fun path ->
+      let owner = recipient 1. and binding = "https://github.com/team/repo/pull/42" in
+      let store = ok (open_store path) in
+      let grant = grant_pair store owner binding in
+      let watch = ok (register store ~recipient:owner ~binding ~baseline:[ occurrence "old" ]) in
+      close store;
+      let db = Sqlite3.db_open path in
+      Alcotest.(check string) "fixture has a v7 store with an existing watch" "OK"
+        (Sqlite3.exec db "DROP TABLE watch_signals; PRAGMA user_version=7" |> Sqlite3.Rc.to_string);
+      ignore (Sqlite3.db_close db);
+      let sample id value message = { id; value; message = Some message } in
+      let refs sha target =
+        [ Head, [ sample "head" sha "Push" ]; Target, [ sample "target" target "Retarget" ] ]
+      in
+      let pipeline result message =
+        [ Gitlab_pipelines, [ { id = "47"; value = result; message } ] ]
+      in
+      let workflow id result = [ Github_workflows, [ sample id result "Workflow success" ] ] in
+      let baseline = refs "A" "main" in
+      let scope store watch =
+        List.map (fun (d : delivery) -> d.id, d.event.text) (ok (pending store watch))
+      in
+      let check_messages store watch expected =
+        Alcotest.(check (list string)) "pending notice texts" expected
+          (List.map snd (scope store watch))
+      in
+      let store = ok (open_store path) in
+      ok (observe ~signals:baseline store watch [ occurrence "old"; occurrence "new" ]);
+      check_messages store watch [ "New PR event new" ];
+      ok (observe ~signals:(pipeline "success" (Some "Pipeline success")) store watch []);
+      check_messages store watch [ "New PR event new" ];
+      ok (observe ~signals:(refs "B" "stable") store watch []);
+      close store;
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () ->
+          let previous = [ "New PR event new"; "Push"; "Retarget" ] in
+          check_messages store watch previous;
+          Alcotest.(check bool) "failed write rolls back snapshots and generated notices" true
+            (observe ~signals:baseline store watch [ occurrence "" ] = Error Invalid);
+          check_messages store watch previous;
+          ok (observe ~signals:baseline store watch []);
+          let previous = previous @ [ "Push"; "Retarget" ] in
+          check_messages store watch previous;
+          let timed now signals =
+            ok (observe ~activity:{ fingerprint = "unchanged"; now; closed = false }
+                  ~signals store watch [])
+          in
+          timed 10. (pipeline "success" (Some "Pipeline success"));
+          timed 70. [];
+          Alcotest.(check bool) "unavailable signal leaves open-watch backoff in place" false
+            (ok (due store watch ~now:130.));
+          Alcotest.(check bool) "unavailable signal allows the interval to double" true
+            (ok (due store watch ~now:190.));
+          check_messages store watch previous;
+          timed 190. (pipeline "pending" None);
+          Alcotest.(check bool) "a known pending retry resets the open-watch interval" true
+            (ok (due store watch ~now:250.));
+          check_messages store watch previous;
+          timed 250. (pipeline "success" (Some "Pipeline success"));
+          ok (observe ~signals:[ Github_workflows, [] ] store watch []);
+          ok (observe ~signals:(workflow "51" "1:success") store watch []);
+          let previous = previous @ [ "Pipeline success"; "Workflow success" ] in
+          check_messages store watch previous;
+          ignore (ok (revoke_grant store ~id:grant.grant_id ~now:2.));
+          ignore (ok (resume_grant store ~id:grant.grant_id ~now:3.));
+          let resumed =
+            ok (register ~signals:(refs "Z" "dev" @ workflow "52" "1:success")
+                  store ~recipient:owner ~binding ~baseline:[])
+          in
+          check_messages store resumed previous;
+          Alcotest.(check bool) "earlier activation cannot update the new signal baseline" true
+            (observe ~signals:baseline store watch [] = Error Revoked);
+          ok (observe ~signals:(refs "A" "dev" @ workflow "51" "1:success") store resumed []);
+          check_messages store resumed (previous @ [ "Push" ]);
+          ok (observe ~signals:(workflow "51" "2:success") store resumed []);
+          check_messages store resumed (previous @ [ "Push"; "Workflow success" ]);
+          let ids = List.map fst (scope store resumed) in
+          Alcotest.(check int) "recurring values and resume have unique delivery IDs"
+            (List.length ids) (List.length (List.sort_uniq String.compare ids))))
+
 let lifecycle () =
   with_path (fun path ->
       let store = ok (open_store path) in
@@ -194,7 +276,7 @@ let dispatcher () =
               blocking = (fun f -> f ());
               authorize = (fun ~recipient:_ ~binding:_ -> !allow);
               read = (fun ~recipient:_ ~binding:_ -> Result.map
-                (fun events -> { Dispatch.events; display_title = None; activity = None }) !read);
+                (fun events -> { Dispatch.events; display_title = None; activity = None; signals = [] }) !read);
               deliver =
                 (fun _ d ->
                   sent := d.id :: !sent;
@@ -255,7 +337,7 @@ let dispatcher () =
             (List.length (ok (claimed store watch)));
           let read_revoked ~recipient:_ ~binding:_ =
             allow := false;
-            Ok { Dispatch.events = [ occurrence "new-after-revoke" ]; display_title = None; activity = None }
+            Ok { Dispatch.events = [ occurrence "new-after-revoke" ]; display_title = None; activity = None; signals = [] }
           in
           match Dispatch.poll ~now:(fun () -> 3700.) { hooks with read = read_revoked } store sub with
           | Error Denied ->
@@ -748,7 +830,7 @@ let migrate_v2_store () =
                     result := row.(0) :: !result));
                 !result)
           in
-          Alcotest.(check (list string)) "version 7" [ "7" ] (value "PRAGMA user_version");
+          Alcotest.(check (list string)) "version 8" [ "8" ] (value "PRAGMA user_version");
           Alcotest.(check (list string)) "titles cleared" [ "0" ]
             (value "SELECT count(*) FROM watch_titles");
           Alcotest.(check (list string)) "no grant migrated" [ "0" ]
@@ -952,7 +1034,7 @@ let failed_baseline_listed () =
       | _ -> Alcotest.fail "the failed-baseline grant is listed, not watching yet");
       ignore (ok (Dispatch.register
                     (hooks (fun ~recipient:_ ~binding:_ ->
-                         Ok { Dispatch.events = []; display_title = None; activity = None }))
+                         Ok { Dispatch.events = []; display_title = None; activity = None; signals = [] }))
                     store ~recipient:owner ~binding));
       (match ok (displays store ~recipient:owner) with
       | [ { grant_ref; watching = true; _ } ] when grant_ref = id -> ()
@@ -1024,7 +1106,7 @@ let stale_activation () =
       let owner = recipient 1. in
       let title t = { grant = "g"; title = t } in
       let observation ?(display_title : display_title option) events =
-        Ok { Dispatch.events; display_title; activity = None }
+        Ok { Dispatch.events; display_title; activity = None; signals = [] }
       in
       let hooks ~read : Dispatch.hooks =
         {
@@ -1291,7 +1373,7 @@ let limit_poll () =
           blocking = (fun f -> f ());
           authorize = (fun ~recipient:_ ~binding:_ -> true);
           read = (fun ~recipient:_ ~binding:_ ->
-            Ok { Dispatch.events = !read; display_title = None; activity = None });
+            Ok { Dispatch.events = !read; display_title = None; activity = None; signals = [] });
           deliver = (fun _ _ -> Alcotest.fail "overflow used the ordinary delivery callback");
           receipt = (fun _ _ -> Dispatch.Unknown);
         }
@@ -1454,6 +1536,8 @@ let () =
         [
           Alcotest.test_case "baseline, crash, dedup and revocation" `Quick
             lifecycle;
+          Alcotest.test_case "signal baselines across migration, restart and resume" `Quick
+            signal_history;
           Alcotest.test_case "adaptive polling across restart and resume" `Quick polling_schedule;
           Alcotest.test_case "legacy and atomic display metadata" `Quick display_metadata;
           Alcotest.test_case "poll and reconcile through callbacks" `Quick

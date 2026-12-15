@@ -50,7 +50,9 @@ let paginated_discussions () =
       (discussions 1, ({|"first"|}, first_page));
       (discussions 2, ({|"second"|}, second_page [ note 101 ]));
       (base ^ "/resource_state_events?per_page=100&page=1",
-       ({|"state"|}, {|[{"id":1,"state":"reopened","created_at":"2026-01-01T10:01:00Z"}]|})) ]
+       ({|"state"|}, {|[{"id":1,"state":"reopened","created_at":"2026-01-01T10:01:00Z"}]|}));
+      (base ^ "/approvals", ({|"approvals"|}, {|{"approved_by":[]}|}));
+      (base ^ "/pipelines?per_page=100&page=1", ({|"pipelines"|}, "[]")) ]
   in
   let changed = ref false in
   let send ~meth:_ ~url ~headers ~body:_ =

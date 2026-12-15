@@ -16,13 +16,22 @@ val parts : target -> string * string * int
 
 type kind = Comment | Transition of string
 type event = { stream : string; id : string; at : Ptime.t; kind : kind; url : string }
-type snapshot = { state : string; title : string option; events : event list }
+type snapshot = {
+  state : string;
+  title : string option;
+  events : event list;
+  signals : Mesh_forge_signals.t;
+}
 type error = Failed_read | Incomplete_read | Invalid_response
 
 type executor =
   meth:string -> url:string -> headers:(string * string) list ->
   body:string option -> (string, string) result
 
-val read : target -> token:string -> executor -> (snapshot, error) result
+val github_head : Yojson.Safe.t -> string option
+(** The validated head SHA of a GitHub pull request detail response. *)
+
+val read : ?optional_execute:executor -> target -> token:string -> executor -> (snapshot, error) result
 (** Fetch a snapshot and all selected event streams, or fail the entire poll.
-    The host supplies a scoped, bounded HTTP executor. *)
+    Optional signal streams are omitted when unavailable. The host supplies
+    scoped, bounded HTTP executors. *)

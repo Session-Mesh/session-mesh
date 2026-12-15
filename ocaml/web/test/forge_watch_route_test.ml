@@ -265,7 +265,7 @@ let scoped_transport () =
   in
   assert_scoped
     ~request:"https://gitlab.example/group/sub/repo/-/merge_requests/3"
-    ~allowed:[ gitlab; gitlab ^ "/discussions" ^ page ]
+    ~allowed:[ gitlab; gitlab ^ "/discussions" ^ page; gitlab ^ "/approvals"; gitlab ^ "/pipelines" ^ page ]
     [
       get
         "https://gitlab.example/api/v4/projects/group/sub/repo/merge_requests/3";
@@ -273,7 +273,50 @@ let scoped_transport () =
         "https://gitlab.example/api/v4/projects/group%2Fsub%2Fother/merge_requests/3";
       get
         "https://gitlab.example/api/v4/projects/group%2Fsub%2Frepo/merge_requests/4";
+      get (gitlab ^ "/approvals" ^ page);
+      get (gitlab ^ "/pipelines");
+      get (gitlab ^ "/../pipelines" ^ page);
+      get ("https://gitlab.example/api/v4/projects/group%2Fsub%2Frepo/pipelines" ^ page);
     ]
+
+let scoped_workflows () =
+  let repo = "https://api.github.com/repos/team/repo" in
+  let detail = repo ^ "/pulls/17" in
+  let head = String.make 40 'a' and new_head = String.make 40 'b' in
+  let runs repo sha =
+    repo ^ "/actions/runs?head_sha=" ^ sha ^ "&per_page=100&page=1"
+  in
+  let response_head = ref head and calls = ref [] in
+  let transport ~meth:_ ~url ~headers:_ ~body:_ =
+    calls := !calls @ [ url ];
+    if url = detail then Ok (Printf.sprintf {|{"head":{"sha":%S}}|} !response_head)
+    else Ok "{}"
+  in
+  let connect () =
+    Forge_watch_runtime.scoped_execute ~request:"https://github.com/team/repo/pull/17" transport
+  in
+  let read execute url = Result.is_ok (execute ~meth:"GET" ~url ~headers:[] ~body:None) in
+  let check expect label url execute = Alcotest.(check bool) label expect (read execute url) in
+  let execute = connect () in
+  check false "no workflow is authorized before reading PR details" (runs repo head) execute;
+  check true "authorized PR detail" detail execute;
+  check false "another valid SHA still cannot be read" (runs repo new_head) execute;
+  check false "the same SHA in another repository is refused"
+    (runs "https://api.github.com/repos/other/repo" head) execute;
+  check false "unfiltered workflow listing is refused" (repo ^ "/actions/runs?per_page=100&page=1") execute;
+  check false "additional filters are refused" (runs repo head ^ "&event=push") execute;
+  check false "duplicate head filters are refused" (runs repo head ^ "&head_sha=" ^ head) execute;
+  check true "only the head returned by the PR can be read" (runs repo head) execute;
+  check false "a new read scope has no remembered SHA" (runs repo head) (connect ());
+  response_head := new_head;
+  check true "re-read authorized PR detail" detail execute;
+  check false "a fetched newer head replaces the earlier SHA" (runs repo head) execute;
+  check true "new head is available" (runs repo new_head) execute;
+  response_head := "bad-head";
+  check true "malformed head still permits the PR detail" detail execute;
+  check false "malformed head cannot retain a previous SHA" (runs repo new_head) execute;
+  Alcotest.(check (list string)) "only intended GETs reach the transport"
+    [ detail; runs repo head; detail; runs repo new_head; detail ] !calls
 
 let with_mcp binary ~env address token f =
   let port =
@@ -378,7 +421,7 @@ let reports_storage_limit () =
     {
       Watch.blocking = (fun f -> f ());
       authorize = (fun ~recipient:_ ~binding:_ -> true);
-      read = (fun ~recipient:_ ~binding:_ -> Ok { Watch.events; display_title = None; activity = None });
+      read = (fun ~recipient:_ ~binding:_ -> Ok { Watch.events; display_title = None; activity = None; signals = [] });
       deliver =
         (fun sub delivery ->
           if Store.accept_notice store sub.watch delivery |> ok then
@@ -509,6 +552,8 @@ let downstream_fixture forge ~phase ~withdraw =
         && List.mem url
              [ details ^ "/comments" ^ page 1; details ^ "/reviews" ^ page 1 ]
       then Ok (`List [])
+      else if forge = Gitlab && List.mem url [ details ^ "/approvals"; details ^ "/pipelines" ^ page 1 ] then
+        Error "optional fixture stream unavailable"
       else Alcotest.failf "unexpected local connector request %s" url
     in
     Result.map J.to_string data
@@ -1145,6 +1190,7 @@ let gitlab_provider () =
       Ok
         {|[{"notes":[{"id":7,"created_at":"2026-01-01T10:00:00Z","system":false}]}]|}
     else if url = api ^ "/resource_state_events" ^ page then Ok "[]"
+    else if url = api ^ "/approvals" || url = api ^ "/pipelines" ^ page then Error "not available"
     else Alcotest.failf "unexpected local fixture request %s" url
   in
   let execute = Forge_watch_runtime.scoped_execute ~request transport in
@@ -1155,14 +1201,15 @@ let gitlab_provider () =
   in
   let notice =
     match Forge_watch_provider.poll target ~token:"fixture" execute with
-    | Ok (_, _, [ event ]) -> event
+    | Ok (_, _, [ event ], _) -> event
     | _ -> Alcotest.fail "expected one notice from GitLab"
   in
   Alcotest.(check string)
     "typed GitLab reader decoded the note" "mr-note:7" notice.Store.key;
   Alcotest.(check (list string))
     "typed reader sent only intended encoded requests"
-    [ api; api ^ "/discussions" ^ page; api ^ "/resource_state_events" ^ page ]
+    [ api; api ^ "/discussions" ^ page; api ^ "/resource_state_events" ^ page;
+      api ^ "/approvals"; api ^ "/pipelines" ^ page ]
     (List.rev !calls)
 
 let owner_info ~sw ~env ~master address =
@@ -1703,6 +1750,99 @@ let mcp_forge_watch binary forge () =
                   |> U.to_string)
                 = 32
              && ok (Store.subscriptions store) = [])))
+
+let change_notices binary forge () =
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing:_ ~backend_identity ->
+  let phase = ref Baseline in
+  let page, _, _, _, core = downstream_fixture forge ~phase ~withdraw:(fun () -> ()) in
+  let fixture_host = Option.get (Uri.host (Uri.of_string page)) in
+  private_write (Filename.concat (tokens_of dir) fixture_host) "fixture";
+  let clock = Eio.Stdenv.clock env in
+  let step = ref 0 and now = ref 0. in
+  let head () = String.make 40 (if !step = 0 then 'a' else 'b') in
+  let branch () = if !step = 0 then "main" else "stable" in
+  let approval () = if !step = 0 then 11 else 12 in
+  let pipeline () = if !step = 0 then 21 else 22 in
+  let attempt () = if !step = 3 then 2 else 1 in
+  let status () =
+    match (forge, !step) with
+    | _, 1 -> "pending"
+    | Github, _ -> "completed"
+    | Gitlab, _ -> "success"
+  in
+  let execute ~meth ~url ~headers ~body =
+    let uri = Uri.of_string url in
+    let path = Uri.path uri in
+    let ends suffix = String.ends_with ~suffix path in
+    match forge with
+    | Github when ends "/pulls/17" ->
+        Ok (Printf.sprintf
+              {|{"state":"open","merged":false,"head":{"sha":%S},"base":{"ref":%S,"repo":{"id":55}}}|}
+              (head ()) (branch ()))
+    | Github when ends "/pulls/17/reviews" ->
+        Ok (Printf.sprintf {|[{"state":"APPROVED","body":"","id":%d}]|} (approval ()))
+    | Github when ends "/actions/runs" ->
+        Alcotest.(check (list string)) "Actions request uses the current head"
+          [ head () ] (Uri.query uri |> List.assoc "head_sha");
+        Ok (Printf.sprintf
+              {|{"total_count":1,"workflow_runs":[{"id":%d,"head_sha":%S,"run_attempt":%d,
+                  "event":"pull_request","pull_requests":[{"number":17,"base":{"repo":{"id":55}}}],
+                  "status":%S,"conclusion":%s}]}|}
+              (pipeline ()) (head ()) (attempt ()) (status ())
+              (if !step = 1 then "null" else {|"success"|}))
+    | Gitlab when ends "/merge_requests/3" ->
+        Ok (Printf.sprintf {|{"state":"opened","sha":%S,"target_branch":%S}|} (head ()) (branch ()))
+    | Gitlab when ends "/merge_requests/3/approvals" ->
+        if !step = 2 then (
+          Eio.Time.sleep clock 20.;
+          Error "unresponsive approvals")
+        else Ok (Printf.sprintf {|{"approved_by":[{"user":{"id":%d}}]}|} (approval ()))
+    | Gitlab when ends "/merge_requests/3/pipelines" ->
+        Ok (Printf.sprintf {|[{"id":%d,"status":%S}]|} (pipeline ()) (status ()))
+    | _ -> core ~meth ~url ~headers ~body
+  in
+  let backend, poll =
+    Runtime.prepare ~now:(fun () -> !now) ~sw ~clock ~conf_dir:dir
+      ~identity:backend_identity ~wake:None ~execute ~auto_approve:Runtime.Every_host ()
+    |> ok_string
+  in
+  let address = serve_backend ~env ~sw config backend in
+  with_mcp binary ~env address (issue master ~nonce:old_nonce) (fun rpc ->
+      ignore (watch_call rpc "register" [ ("request", `String page) ]);
+      await_watches clock backend.store 1;
+      let messages () = watch_call rpc "inbox" [] |> U.member "messages" |> U.to_list in
+      let notices label expected =
+        Alcotest.(check (list string)) label (List.sort String.compare expected)
+          (messages () |> List.map (fun msg -> U.member "text" msg |> U.to_string)
+           |> List.sort String.compare)
+      in
+      let tick ?(seconds = 60.) s =
+        step := s;
+        now := !now +. seconds;
+        poll ()
+      in
+      notices "baseline is quiet" [];
+      tick 1;
+      let approval_link =
+        match forge with Github -> page ^ "#pullrequestreview-12" | Gitlab -> page
+      in
+      let changes =
+        [ "Head commit changed: " ^ page; "Target branch changed: " ^ page;
+          "Request approved: " ^ approval_link ]
+      in
+      notices "push, target and approval are delivered while CI waits" changes;
+      tick 2;
+      let result = (match forge with Github -> "Workflow run" | Gitlab -> "Pipeline") ^
+                   " 22 success: " ^ page in
+      let first_completion = result :: changes in
+      notices "completed CI has one result" first_completion;
+      tick 3;
+      let expected_after_retry =
+        match forge with Github -> result :: first_completion | Gitlab -> first_completion
+      in
+      notices "only a distinct completed attempt can add a result" expected_after_retry;
+      tick ~seconds:120. 3;
+      notices "repeated polls deliver each notice once" expected_after_retry)
 
 let named_accounts binary forge () =
   with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw:_ ~listing:_ ~backend_identity ->
@@ -2369,6 +2509,8 @@ let () =
         [
           Alcotest.test_case "configured resource and page scope" `Quick
             scoped_transport;
+          Alcotest.test_case "GitHub workflows use only the authorized PR head" `Quick
+            scoped_workflows;
           Alcotest.test_case "GitLab reader through resource scope" `Quick
             gitlab_provider;
         ] );
@@ -2378,6 +2520,9 @@ let () =
             (mcp_forge_watch binary Github);
           Alcotest.test_case "GitLab watch lifecycle with real MCP" `Quick
             (mcp_forge_watch binary Gitlab);
+          Alcotest.test_case "GitHub changes reach the MCP inbox" `Quick (change_notices binary Github);
+          Alcotest.test_case "GitLab changes reach the MCP inbox despite timeout" `Quick
+            (change_notices binary Gitlab);
           Alcotest.test_case "two named GitHub accounts with real MCP" `Quick (named_accounts binary Github);
           Alcotest.test_case "two named GitLab accounts with real MCP" `Quick (named_accounts binary Gitlab);
         ] );

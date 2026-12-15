@@ -10,6 +10,7 @@ type observation = {
   events : Store.occurrence list;
   display_title : Store.display_title option;
   activity : Store.activity option;
+  signals : Mesh_forge_signals.t;
 }
 
 type hooks = {

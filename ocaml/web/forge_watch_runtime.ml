@@ -16,6 +16,7 @@ let poll_batch_size = 16
 
 (* Count a turn only when a poll reaches the transport past the quota gate. *)
 let poll_send : (unit -> unit) Eio.Fiber.key = Eio.Fiber.create_key ()
+let poll_deadline : float Eio.Fiber.key = Eio.Fiber.create_key ()
 
 let note_poll_send () =
   Option.iter (fun notify -> notify ()) (Eio.Fiber.get poll_send)
@@ -188,6 +189,14 @@ let connector_id = "org.session-mesh.forge-watch"
 let action = connector_id ^ ".read"
 let connector_digest = digest (connector_id ^ "/1")
 
+type api_routes = {
+  host : string;
+  detail : string;
+  singles : string list;
+  paged : string list;
+  workflows : string option;
+}
+
 let api_routes uri =
   match (Uri.host uri, String.split_on_char '/' (Uri.path uri)) with
   | Some host, [ ""; owner; repo; "pull"; number ] ->
@@ -198,14 +207,13 @@ let api_routes uri =
       let pull = repo ^ "/pulls/" ^ number
       and issue = repo ^ "/issues/" ^ number in
       Some
-        ( host,
-          pull,
-          [
+        { host; detail = pull; singles = [ pull ]; workflows = Some (repo ^ "/actions/runs");
+          paged = [
             issue ^ "/comments";
             pull ^ "/comments";
             pull ^ "/reviews";
             issue ^ "/events";
-          ] )
+          ] }
   | Some host, "" :: rest -> (
       match List.rev rest with
       | number :: "merge_requests" :: "-" :: project ->
@@ -213,51 +221,74 @@ let api_routes uri =
           let mr =
             "/api/v4/projects/" ^ project ^ "/merge_requests/" ^ number
           in
-          Some (host, mr, [ mr ^ "/discussions"; mr ^ "/resource_state_events" ])
+          Some
+            { host; detail = mr; singles = [ mr; mr ^ "/approvals" ]; workflows = None;
+              paged = [ mr ^ "/discussions"; mr ^ "/resource_state_events"; mr ^ "/pipelines" ] }
       | _ -> None)
   | _ -> None
 
-let scoped_execute ~request execute ~meth ~url ~headers ~body =
-  let uri = Uri.of_string url in
-  let page_query =
-    match List.sort compare (Uri.query uri) with
-    | [ ("page", [ number ]); ("per_page", [ "100" ]) ] ->
-        Option.fold ~none:false
-          ~some:(fun n -> n >= 1 && n <= 100 && string_of_int n = number)
-          (int_of_string_opt number)
-    | _ -> false
-  in
-  let allowed =
-    match api_routes (Uri.of_string request) with
-    | None -> false
-    | Some (host, target, listings) ->
-        Uri.host uri = Some host
-        && ((Uri.path uri = target && Uri.query uri = [])
-           || (List.mem (Uri.path uri) listings && page_query))
-  in
-  if
-    allowed && meth = "GET" && body = None
-    && Uri.scheme uri = Some "https"
-    && Uri.userinfo uri = None
-    && Uri.port uri = None
-    && Uri.fragment uri = None
-  then
-    let allowed_header (name, value) =
-      List.mem
-        (String.lowercase_ascii name)
-        [
-          "accept";
-          "authorization";
-          "content-type";
-          "private-token";
-          "x-github-api-version";
-        ]
-      && String.for_all (fun c -> c >= ' ' && c <= '~') value
+let scoped_execute ~request execute =
+  let routes = api_routes (Uri.of_string request) in
+  let head = ref None in
+  fun ~meth ~url ~headers ~body ->
+    let uri = Uri.of_string url in
+    let page_query = function
+      | [ ("page", [ number ]); ("per_page", [ "100" ]) ] ->
+          Option.fold ~none:false
+            ~some:(fun n -> n >= 1 && n <= 100 && string_of_int n = number)
+            (int_of_string_opt number)
+      | _ -> false
     in
-    if List.for_all allowed_header headers then
-      execute ~meth ~url ~headers ~body
-    else Error "Invalid forge request header"
-  else Error "Forge request outside the configured scope"
+    let allowed routes =
+      let path = Uri.path uri in
+      let query = List.sort compare (Uri.query uri) in
+      let allowed_workflows =
+        match routes.workflows, !head, query with
+        | Some endpoint, Some head, ("head_sha", [ sha ]) :: page ->
+            path = endpoint && sha = head && page_query page
+        | _ -> false
+      in
+      Uri.host uri = Some routes.host
+      && ((List.mem path routes.singles && Uri.verbatim_query uri = None)
+        || (List.mem path routes.paged && page_query query)
+        || allowed_workflows)
+    in
+    if
+      Option.fold ~none:false ~some:allowed routes && meth = "GET" && body = None
+      && Uri.scheme uri = Some "https"
+      && Uri.userinfo uri = None
+      && Uri.port uri = None
+      && Uri.fragment uri = None
+    then
+      let allowed_header (name, value) =
+        List.mem
+          (String.lowercase_ascii name)
+          [
+            "accept";
+            "authorization";
+            "content-type";
+            "private-token";
+            "x-github-api-version";
+          ]
+        && String.for_all (fun c -> c >= ' ' && c <= '~') value
+      in
+      if List.for_all allowed_header headers then (
+        let github_detail =
+          Option.fold ~none:false
+            ~some:(fun routes -> Option.is_some routes.workflows && Uri.path uri = routes.detail)
+            routes
+        in
+        if github_detail then head := None;
+        let result = execute ~meth ~url ~headers ~body in
+        if github_detail then
+          Result.iter
+            (fun data ->
+              try head := Mesh_forge_reads.github_head (Yojson.Safe.from_string data)
+              with Yojson.Json_error _ -> ())
+            result;
+        result)
+      else Error "Invalid forge request header"
+    else Error "Forge request outside the configured scope"
 
 let scope (grant : Store.grant) =
   let recipient = grant.incarnation in
@@ -271,15 +302,15 @@ let scope (grant : Store.grant) =
     resource;
   }
 
-let encode ~fingerprint (state, title, (events : Store.occurrence list)) =
+let encode ~fingerprint (state, title, (events : Store.occurrence list), signals) =
   `List [ `Bool (state = "closed" || state = "merged"); `String fingerprint;
     (match title with None -> `Null | Some value -> `String value); `List
     (List.map
        (fun (e : Store.occurrence) -> `List [ `String e.key; `String e.text ])
-       events) ]
+       events); Mesh_forge_signals.to_json signals ]
 
 let decode ~now ~grant = function
-  | `List [ `Bool closed; `String fingerprint; title; `List events ] ->
+  | `List [ `Bool closed; `String fingerprint; title; `List events; signals ] ->
       let rec loop acc = function
         | [] -> Ok (List.rev acc)
         | `List [ `String key; `String text ] :: rest ->
@@ -288,7 +319,10 @@ let decode ~now ~grant = function
       in
       let observation display_title =
         let activity = Some { Store.closed; fingerprint; now = now () } in
-        Result.map (fun events -> { Watch.events; display_title; activity }) (loop [] events)
+        match Mesh_forge_signals.of_json signals with
+        | Some signals ->
+            Result.map (fun events -> { Watch.events; display_title; activity; signals }) (loop [] events)
+        | None -> Error ()
       in
       (match title with
        | `Null -> observation None
@@ -330,7 +364,7 @@ let connector () =
 (* The connector's grant for one granted pair. Its executor checks the store
    at each step: a grant revoked meanwhile reads no credential, sends no
    request and releases no result. *)
-let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~execute ~with_read
+let connect connector ~clock ~tokens_dir ~(identity : G4_routes.backends) ~granted ~execute ~with_read
     (grant : Store.grant) =
   match Forge_watch_provider.selection grant.request with
   | None -> false
@@ -351,21 +385,49 @@ let connect connector ~tokens_dir ~(identity : G4_routes.backends) ~granted ~exe
         (* Hash fixed-width digests in request order. Edits can change a
            response without adding a notice or changing the request title. *)
         let pages = Buffer.create 512 in
-        let execute ~meth ~url ~headers ~body =
+        let scoped = scoped_execute ~request:request.binding execute in
+        let checked ~meth ~url ~headers ~body =
           if not (current ()) then Error "Forge watch revoked"
-          else
-            let* data = scoped_execute ~request:request.binding execute ~meth ~url ~headers ~body in
-            Buffer.add_string pages (digest url);
-            Buffer.add_string pages (digest data);
-            Ok data
+          else scoped ~meth ~url ~headers ~body
         in
-        let* result = Forge_watch_provider.poll request.target ~token execute in
+        let execute ~meth ~url ~headers ~body =
+          let* data = checked ~meth ~url ~headers ~body in
+          Buffer.add_string pages (digest url);
+          Buffer.add_string pages (digest data);
+          Ok data
+        in
+        (* Optional streams share a time budget and leave time to record the
+           legacy observation. Their failures do not perturb its fingerprint. *)
+        let optional_deadline = lazy (
+          let limit = Eio.Time.now clock +. 8. in
+          match Eio.Fiber.get poll_deadline with
+          | Some deadline -> min limit (deadline -. 2.)
+          | None -> limit)
+        in
+        let approvals_deadline = lazy (
+          let start = Eio.Time.now clock in
+          start +. ((Lazy.force optional_deadline -. start) /. 2.))
+        in
+        let optional_execute ~meth ~url ~headers ~body =
+          let deadline =
+            if String.ends_with ~suffix:"/approvals" (Uri.path (Uri.of_string url))
+            then Lazy.force approvals_deadline else Lazy.force optional_deadline
+          in
+          let remaining = deadline -. Eio.Time.now clock in
+          if remaining <= 0. then Error "Optional forge read timed out"
+          else
+            match Eio.Time.with_timeout clock remaining (fun () ->
+                Ok (checked ~meth ~url ~headers ~body)) with
+            | Ok read -> read
+            | Error `Timeout -> Error "Optional forge read timed out"
+        in
+        let* result = Forge_watch_provider.poll ~optional_execute request.target ~token execute in
         if current () then Ok (encode ~fingerprint:(digest (Buffer.contents pages)) result) else Error ()
       in
       let execute_read _ =
         match api_routes (Uri.of_string request.binding) with
         | None -> Error ()
-        | Some (host, _, _) -> with_read host read
+        | Some routes -> with_read routes.host read
       in
       (* Grant_exists: the pair is already connected *)
       current ()
@@ -574,7 +636,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
   in
   let connected = Hashtbl.create 32 in
   let grant_key (grant : Store.grant) = (grant.grant_id, grant.activation) in
-  let install = connect connector ~tokens_dir ~identity ~granted ~execute ~with_read in
+  let install = connect connector ~clock ~tokens_dir ~identity ~granted ~execute ~with_read in
   let connect grant =
     if install grant then Hashtbl.replace connected (grant_key grant) grant
   in
@@ -690,10 +752,13 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     in
     let outcome =
       try
+        let timeout = 45. in
+        let deadline = Eio.Time.now clock +. timeout in
         match
-          Eio.Time.with_timeout clock 45. (fun () ->
-              Eio.Fiber.with_binding poll_send on_send (fun () ->
-                  Ok (Watch.poll ~now hooks store sub)))
+          Eio.Time.with_timeout clock timeout (fun () ->
+              Eio.Fiber.with_binding poll_deadline deadline (fun () ->
+                  Eio.Fiber.with_binding poll_send on_send (fun () ->
+                      Ok (Watch.poll ~now hooks store sub))))
         with
         | Ok result -> `Completed result
         | Error `Timeout -> `Timed_out
@@ -788,7 +853,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         let serialized_host (sub : Store.subscription) =
           Option.bind (Forge_watch_provider.selection sub.binding) (fun (request, _) ->
               match api_routes (Uri.of_string request.binding) with
-              | Some (host, _, _) when is_serialized host -> Some host
+              | Some { host; _ } when is_serialized host -> Some host
               | _ -> None)
         in
         List.iter (iter_poll_batch ~serialized_host poll) batches;

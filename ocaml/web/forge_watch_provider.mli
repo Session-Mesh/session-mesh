@@ -33,8 +33,10 @@ val token_dir : tokens_dir:string -> Mesh_forge_watch_api.account option -> stri
 val token_path : tokens_dir:string -> account:Mesh_forge_watch_api.account option -> string -> string
 
 val poll :
+  ?optional_execute:Mesh_forge_reads.executor ->
   Mesh_forge_reads.target ->
   token:string ->
   Mesh_forge_reads.executor ->
-  (string * string option * Mesh_watch_store.occurrence list, unit) result
-(** One complete read: the state, title and the notice occurrences. *)
+  (string * string option * Mesh_watch_store.occurrence list * Mesh_forge_signals.t, unit) result
+(** One complete read yielding state, title, notice occurrences and any
+    available change signals. *)

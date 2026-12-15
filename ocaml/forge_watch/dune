@@ -1,7 +1,12 @@
 (library
+ (name mesh_forge_signals)
+ (modules mesh_forge_signals)
+ (libraries yojson))
+
+(library
  (name mesh_forge_reads)
  (modules mesh_forge_reads)
- (libraries ocaml-github ocaml-gitlab ptime yojson))
+ (libraries mesh_forge_signals ocaml-github ocaml-gitlab ptime yojson))
 
 (test
  (name test_forge_reads)
@@ -21,7 +26,7 @@
 (library
  (name mesh_watch_store)
  (modules mesh_watch_store)
- (libraries sqlite3 unix digestif mesh_agent_mail mesh_forge_watch_api yojson))
+ (libraries sqlite3 unix digestif mesh_agent_mail mesh_forge_signals mesh_forge_watch_api yojson))
 
 (test
  (name test_watch_store)
@@ -31,7 +36,7 @@
 (library
  (name mesh_watch_dispatch)
  (modules mesh_watch_dispatch)
- (libraries mesh_watch_store mesh_agent_mail))
+ (libraries mesh_watch_store mesh_agent_mail mesh_forge_signals))
 
 (library
  (name mesh_forge_notices)

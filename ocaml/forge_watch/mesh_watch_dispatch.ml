@@ -10,6 +10,7 @@ type observation = {
   events : Store.occurrence list;
   display_title : Store.display_title option;
   activity : Store.activity option;
+  signals : Mesh_forge_signals.t;
 }
 
 type hooks = {
@@ -48,7 +49,8 @@ let register hooks store ~recipient ~binding =
       storage
         (hooks.blocking (fun () ->
              Store.register store ~approval ~recipient ~binding ~baseline:baseline.events
-               ?activity:baseline.activity ?display_title:baseline.display_title))
+               ?activity:baseline.activity ?display_title:baseline.display_title
+               ~signals:baseline.signals))
 
 let rec each f = function
   | [] -> Ok ()
@@ -90,7 +92,8 @@ let poll ?(now = Unix.gettimeofday) hooks store (sub : Store.subscription) =
       let* () = authorize () in
       call (fun () ->
           Store.observe ?activity:observation.activity
-            ?display_title:observation.display_title store watch observation.events)
+            ?display_title:observation.display_title ~signals:observation.signals
+            store watch observation.events)
   in
   let* () =
     match observed with
