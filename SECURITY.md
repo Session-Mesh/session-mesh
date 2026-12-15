@@ -951,6 +951,15 @@ protect against a process of the same user that writes the private store or the
 environment of `mesh-web`; such a process could equally write the file that the
 earlier `MESH_FORGE_WATCH_CONFIG` setting used, which is now ignored.
 
+Credential renewal is a separate owner-browser operation. Its mutations use the owner's
+cookie and a same-origin JSON request. The account and credential revision are checked
+against the private files before replacement. GitHub.com replacement checks the account
+identity on the fixed GitHub API. GitLab.com rotation sends one POST to the fixed self-rotation
+endpoint and records a private marker before the request. This prevents a second request
+after an uncertain result. Credential responses bypass the watch cache. The routes return
+neither token values nor raw forge errors. The service writes replacements with private
+permissions and renames them atomically.
+
 The connector uses bounded HTTPS GET calls to the approved
 forge API paths. Mesh never forwards a session token to the forge. Connector
 notices and receipts are stored separately from peer mail. Notice reads and

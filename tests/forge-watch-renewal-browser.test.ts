@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Atacama <contact@atacama.tech>
+
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import path from 'node:path';
+import {test} from 'node:test';
+import {chromium, type Page, type Route} from 'playwright-core';
+import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+
+const chromiumPath = process.env.MESH_CHROMIUM || '';
+const skip = !chromiumPath && !process.env.MESH_REQUIRE_BROWSER ? 'set MESH_CHROMIUM to exercise browser renewal' : false;
+const staticDir = path.resolve(import.meta.dirname, '../static');
+const origin = 'https://mesh.test';
+const api = '/api/forge-watch/credentials';
+const fixtureToken = 'github_pat_fixture_new';
+
+const customEntry = `
+globalThis.MeshUI.start({
+  storagePrefix: 'fixture-adapter',
+  transport: {
+    version: 1, capabilities: {documents: 'unsupported', push: false}, open: async () => {},
+    request: async (target) => new Response(JSON.stringify(target === '/api/sessions' ? {mesh: [], external: [], home: '/tmp'} : {})),
+    openTerminal: () => { throw new Error('unexpected-terminal'); }, onUnavailable: () => () => {}, dispose: () => {},
+  },
+});
+`;
+
+async function servePage(page: Page, credentials: (route: Route) => Promise<void>, custom = false) {
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    assert.equal(url.origin, origin);
+    if (url.pathname === api || url.pathname === api + '/renew') {
+      assert.equal(url.search, '');
+      return credentials(route);
+    }
+    if (url.pathname === '/api/sessions') return route.fulfill({json: {mesh: [], external: [], home: '/tmp'}});
+    if (custom && url.pathname === '/static/local-entry.js') {
+      return route.fulfill({contentType: 'text/javascript', body: customEntry});
+    }
+    const filename = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/static\//, '');
+    const file = path.resolve(staticDir, filename);
+    if (file.startsWith(staticDir + path.sep)) {
+      const body = await readFile(file).catch(() => undefined);
+      if (body) return route.fulfill({path: file, body});
+    }
+    return route.fulfill({status: 404});
+  });
+  await page.goto(origin);
+}
+
+async function openRenewal(page: Page) {
+  await page.locator('#btn-config').click();
+  await page.locator('#btn-forge-watch-credentials').click();
+  return page.locator('#dlg-forge-watch-credentials');
+}
+
+test('renews exact hosted credentials and keeps GitHub token input transient', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    const github = {host: 'github.com', account: 'work', revision: 'a'.repeat(64)};
+    const gitlab = {host: 'gitlab.com', account: 'team', revision: 'b'.repeat(64)};
+    const bodies: unknown[] = [];
+    const consoleText: string[] = [];
+    page.on('console', message => consoleText.push(message.text()));
+    const reads: string[] = [];
+    let rotationArrival: () => void;
+    const rotating = new Promise<void>(resolve => { rotationArrival = resolve; });
+    let finishRotation: () => void;
+    const release = new Promise<void>(resolve => { finishRotation = resolve; });
+    await servePage(page, async route => {
+      if (route.request().method() === 'GET') {
+        reads.push(route.request().url());
+        return route.fulfill({json: {credentials: [
+          {host: 'github.com', revision: 'c'.repeat(64)},
+          {...github, revision: bodies.length ? 'd'.repeat(64) : github.revision}, gitlab, {host: 'forge.invalid', revision: 'self-hosted'},
+        ]}});
+      }
+      assert.equal(route.request().method(), 'POST');
+      assert.equal(route.request().headers()['content-type'], 'application/json');
+      assert.equal(route.request().headers().origin, origin);
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      if (body.host === 'gitlab.com') {
+        rotationArrival!();
+        await release;
+        return route.abort();
+      }
+      if (!body.account) return route.fulfill({status: 422, json: {error: 'github_token_rejected', message: fixtureToken}});
+      return route.fulfill({json: {ok: true}});
+    });
+
+    assert.deepEqual(reads, []);
+    const dialog = await openRenewal(page);
+    const named = dialog.getByRole('button', {name: 'Replace token · github.com · Account work'});
+    const unnamed = dialog.getByRole('button', {name: 'Replace token · github.com · Default account'});
+    const input = dialog.getByLabel('New token', {exact: true});
+    await named.click();
+    assert.equal(await dialog.getByRole('heading', {name: /forge.invalid/}).count(), 0);
+    const create = dialog.getByRole('link', {name: 'Create a GitHub token'});
+    const link = new URL((await create.getAttribute('href'))!);
+    assert.equal(link.origin, 'https://github.com');
+    assert.equal(link.pathname, '/settings/personal-access-tokens/new');
+    assert.equal(link.searchParams.get('expires_in'), '90');
+    assert.equal(link.searchParams.get('pull_requests'), 'read');
+    assert.equal(await create.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(await create.getAttribute('target'), '_blank');
+    assert.equal(await input.getAttribute('type'), 'password');
+
+    await input.fill(fixtureToken);
+    await unnamed.click();
+    assert.equal(await input.inputValue(), '');
+    await input.fill(fixtureToken);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state: 'hidden'});
+    assert.equal(await input.inputValue(), '');
+    assert.deepEqual(bodies, []);
+
+    await page.locator('#btn-forge-watch-credentials').click();
+    await named.click();
+    await input.fill(fixtureToken);
+    assert.ok(!(await page.content()).includes(fixtureToken));
+    await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
+    await dialog.getByText('Credential renewed.', {exact: true}).waitFor();
+    assert.deepEqual(bodies, [{...github, token: fixtureToken}]);
+    assert.equal(reads.length, 3, 'successful renewal refreshes the revision');
+    assert.equal(await input.inputValue(), '');
+    assert.ok(!(await page.content()).includes(fixtureToken));
+    const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, document.cookie, location.href]));
+    assert.ok(!storage.includes(fixtureToken));
+    assert.ok(consoleText.every(message => !message.includes(fixtureToken)));
+
+    await unnamed.click();
+    await input.fill(fixtureToken);
+    await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
+    await dialog.getByText('GitHub rejected the new token.', {exact: true}).waitFor();
+    const defaultRenewal = {host: 'github.com', revision: 'c'.repeat(64), token: fixtureToken};
+    assert.deepEqual(bodies, [{...github, token: fixtureToken}, defaultRenewal]);
+    assert.ok(!(await page.content()).includes(fixtureToken));
+
+    const rotate = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Account team'});
+    assert.match(await dialog.locator('#' + await rotate.getAttribute('aria-describedby')).innerText(), /revokes.*immediately.*other tool.*90 days/);
+    await rotate.click();
+    await rotating;
+    assert.ok(await rotate.isDisabled());
+    await rotate.evaluate(element => (element as HTMLButtonElement).click());
+    finishRotation!();
+    await dialog.getByText(/token may already be revoked/).waitFor();
+    assert.ok(await rotate.isDisabled());
+    assert.deepEqual(bodies, [{...github, token: fixtureToken}, defaultRenewal, gitlab]);
+    await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+    await page.locator('#btn-forge-watch-credentials').click();
+    await rotate.waitFor();
+    assert.ok(await rotate.isDisabled(), 'closing the panel does not permit a second ambiguous rotation');
+    await named.click();
+    await input.fill(fixtureToken);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: false})));
+    await dialog.waitFor({state: 'hidden'});
+    assert.equal(await input.inputValue(), '');
+  } finally { await browser.close(); }
+});
+
+test('French mobile configuration handles missing routes and hides renewal on custom transports', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const mobile = await browser.newPage({locale: 'fr-FR', serviceWorkers: 'block', isMobile: true, hasTouch: true, viewport: {width: 390, height: 780}});
+    let status = 404;
+    await servePage(mobile, route => route.fulfill({status}));
+    await mobile.locator('#btn-menu').click();
+    await mobile.locator('#btn-mobile-actions').click();
+    await mobile.locator('[data-mobile-action="btn-config"]').click();
+    const entry = mobile.getByRole('button', {name: 'Identifiants de suivi de forge', exact: true});
+    await entry.click();
+    const dialog = mobile.getByRole('dialog', {name: 'Identifiants de suivi de forge'});
+    await dialog.getByText('Aucun identifiant ne peut être renouvelé ici.').waitFor();
+    assert.equal(await dialog.locator('.forge-credential').count(), 0);
+    await dialog.getByRole('button', {name: 'Fermer', exact: true}).click();
+    status = 500;
+    await entry.click();
+    await dialog.getByText('Impossible de charger les identifiants de suivi de forge.').waitFor();
+
+    const custom = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    await servePage(custom, async () => assert.fail('custom transport reached owner renewal'), true);
+    await custom.locator('#btn-config').click();
+    await custom.locator('#dlg-config').waitFor();
+    assert.ok(await custom.locator('#btn-forge-watch-credentials').isHidden());
+    await custom.locator('#btn-forge-watch-credentials').evaluate(element => (element as HTMLButtonElement).click());
+    assert.ok(await custom.locator('#dlg-forge-watch-credentials').isHidden());
+  } finally { await browser.close(); }
+});

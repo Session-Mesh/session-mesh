@@ -585,7 +585,7 @@ let cookie master =
     (Option.get (Mesh_generation.parse "0"))
 
 (* A POST of the owner's browser (its cookie) or of another caller. *)
-let owner_post ~sw ~env ~credential ?origin address path body =
+let owner_post ~sw ~env ~credential ?origin ?(content_type = "application/json") address path body =
   let credential =
     match credential with
     | `Cookie master -> "Cookie: mesh_auth=" ^ cookie master ^ "\r\n"
@@ -598,8 +598,8 @@ let owner_post ~sw ~env ~credential ?origin address path body =
   http ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) address
     (Printf.sprintf
        "POST %s HTTP/1.1\r\nHost: localhost\r\n%s%sConnection: close\r\n\
-        Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s"
-       path credential origin (String.length body) body)
+        Content-Type: %s\r\nContent-Length: %d\r\n\r\n%s"
+       path credential origin content_type (String.length body) body)
 
 let decision_path id = "/api/forge-watch/requests/" ^ id ^ "/decision"
 let revoke_path id = "/api/forge-watch/grants/" ^ id ^ "/revoke"
@@ -658,7 +658,7 @@ type harness = {
 
 (* The runtime as mesh-web prepares it, over the scripted forge (GitHub
    request team/repo#17 by default) and a credential tokens/<host>. *)
-let with_runtime ?(forge = Github) ?(auto_approve = Runtime.Off) ?(credential = true) f =
+let with_runtime ?(forge = Github) ?(auto_approve = Runtime.Off) ?(credential = true) ?renew f =
   with_front
   @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing ~backend_identity ->
   let tokens = tokens_of dir in
@@ -673,7 +673,7 @@ let with_runtime ?(forge = Github) ?(auto_approve = Runtime.Off) ?(credential = 
   let time = ref 0. in
   let backend, poll_once =
     Runtime.prepare ~now:(fun () -> !time) ~sw ~clock:(Eio.Stdenv.clock env) ~conf_dir:dir
-      ~identity:backend_identity ~wake:None ~execute ~auto_approve
+      ~identity:backend_identity ~wake:None ~execute ~auto_approve ?renew
       ~log:(fun line -> logs := line :: !logs) ()
     |> ok_string
   in
@@ -1902,6 +1902,209 @@ let named_accounts binary forge () =
       poll ();
       Alcotest.(check (list string)) "missing selected token sends no fallback request" [] !sent)
 
+let credentials_path = "/api/forge-watch/credentials"
+
+let credential_get h auth =
+  http ~sw:h.sw ~net:(Eio.Stdenv.net h.env) ~clock:(Eio.Stdenv.clock h.env) h.address
+    (Printf.sprintf "GET %s HTTP/1.1\r\nHost: localhost\r\n%sConnection: close\r\n\r\n"
+       credentials_path auth)
+
+let credential_list h =
+  let code, body = credential_get h ("Cookie: mesh_auth=" ^ cookie h.master ^ "\r\n") in
+  Alcotest.(check int) "owner enumeration" 200 code;
+  J.from_string body |> U.member "credentials" |> U.to_list
+
+let renewal_body ?token h ~host account =
+  let row =
+    List.find
+      (fun row -> U.member "host" row = `String host
+                  && U.member "account" row = Option.fold ~none:`Null ~some:(fun a -> `String a) account)
+      (credential_list h)
+  in
+  let fields = U.to_assoc row in
+  J.to_string (`Assoc (fields @ Option.fold ~none:[] ~some:(fun t -> [ "token", `String t ]) token))
+
+let credential_post h ?(credential = `Cookie h.master) ?(origin = "http://localhost") ?content_type body =
+  owner_post ~sw:h.sw ~env:h.env ~credential ~origin ?content_type h.address
+    (credentials_path ^ "/renew") body
+
+let credential_error label status code response =
+  Alcotest.(check int) label status (fst response);
+  let expected = J.to_string (`Assoc [ "ok", `Bool false; "error", `String code ]) in
+  Alcotest.(check string) label expected (snd response)
+
+let renewal_requests () =
+  let module Credentials = Forge_watch_credentials in
+  let check operation meth url body auth_header auth_value =
+    let actual_meth, actual_url, actual_body, headers = Credentials.request operation in
+    Alcotest.(check bool) "fixed HTTP method" true (actual_meth = meth);
+    Alcotest.(check string) "fixed HTTPS destination" url actual_url;
+    Alcotest.(check (option string)) "fixed body" body actual_body;
+    let headers = headers "fixture" in
+    Alcotest.(check (option string)) "provider-specific authentication header"
+      (Some auth_value) (List.assoc_opt auth_header headers);
+    if Option.is_some body then
+      Alcotest.(check (option string)) "JSON rotation body"
+        (Some "application/json") (List.assoc_opt "Content-Type" headers)
+  in
+  check Credentials.Github_user `GET "https://api.github.com/user"
+    None "Authorization" "Bearer fixture";
+  check Credentials.Gitlab_self `GET "https://gitlab.com/api/v4/personal_access_tokens/self"
+    None "PRIVATE-TOKEN" "fixture";
+  check (Credentials.Gitlab_rotate "1970-04-01") `POST
+    "https://gitlab.com/api/v4/personal_access_tokens/self/rotate"
+    (Some {|{"expires_at":"1970-04-01"}|}) "PRIVATE-TOKEN" "fixture"
+
+let renew_github () =
+  let calls = ref [] and during = ref (fun () -> ()) in
+  let renew operation ~token =
+    Alcotest.(check bool) "only authenticated user lookup"
+      true (operation = Forge_watch_credentials.Github_user);
+    calls := !calls @ [ token ];
+    !during ();
+    match token with
+    | "ghp_fixture" | "github_pat_fixture_new" -> Ok (200, {|{"id":42,"login":"fixture-user"}|})
+    | "ghp_fixture_other_user" -> Ok (200, {|{"id":43}|})
+    | _ -> Ok (401, "a fixture secret from the forge")
+  in
+  with_runtime ~renew (fun h ->
+      Unix.chmod h.tokens 0o755;
+      let target = Filename.concat h.tokens "github.com" in
+      private_write target "ghp_fixture";
+      let alias = Filename.concat h.tokens "@work" in
+      private_directory alias;
+      private_write (Filename.concat alias "github.com") "fixture-other";
+      Unix.symlink target (Filename.concat h.tokens "gitlab.com");
+      private_write (Filename.concat h.tokens "elsewhere.example") "fixture-elsewhere";
+      let rows = credential_list h in
+      Alcotest.(check int) "default and named public credentials only" 2 (List.length rows);
+      Alcotest.(check bool) "responses expose only selection and revision" true
+        (List.for_all (fun row ->
+             let keys = U.to_assoc row |> List.map fst |> List.sort String.compare in
+             keys = [ "host"; "revision" ] || keys = [ "account"; "host"; "revision" ]) rows);
+      let proposal token = renewal_body ~token h ~host:"github.com" None in
+      let body = proposal "github_pat_fixture_new" in
+      let session = issue h.master ~nonce:old_nonce in
+      Alcotest.(check int) "session token cannot list credentials" 401
+        (fst (credential_get h ("Authorization: MeshSession " ^ session ^ "\r\n")));
+      Alcotest.(check int) "session token cannot renew" 401
+        (fst (credential_post h ~credential:(`Session session) body));
+      Alcotest.(check int) "anonymous browser cannot renew" 401
+        (fst (credential_post h ~credential:`Nothing body));
+      Alcotest.(check int) "foreign origin cannot renew" 403
+        (fst (credential_post h ~origin:"https://another.example" body));
+      credential_error "origin must be explicit" 403 "denied"
+        (credential_post h ~origin:"" body);
+      credential_error "media type must be JSON" 415 "invalid_fields"
+        (credential_post h ~content_type:"text/plain" body);
+      Alcotest.(check int) "duplicate Origin cannot renew" 403
+        (fst (credential_post h ~origin:"http://localhost\r\nOrigin: http://localhost" body));
+      credential_error "foreign token format rejected before upstream" 400 "invalid_fields"
+        (credential_post h (proposal "fixture-wrong-forge"));
+      let duplicate = "{\"host\":\"github.com\"," ^ String.sub body 1 (String.length body - 1) in
+      credential_error "duplicate keys are refused" 400 "invalid_fields" (credential_post h duplicate);
+      credential_error "cap enforced" 413 "too_large" (credential_post h (String.make 8193 'x'));
+      Alcotest.(check int) "rejected requests send nothing" 0 (List.length !calls);
+      credential_error "different identity" 422 "github_account_mismatch"
+        (credential_post h (proposal "ghp_fixture_other_user"));
+      credential_error "invalid replacement is sanitized" 422 "github_token_rejected"
+        (credential_post h (proposal "ghp_fixture_rejected"));
+      credential_error "reuse cannot renew expiry" 422 "github_token_rejected"
+        (credential_post h (proposal "ghp_fixture"));
+      let inode = (Unix.stat target).st_ino in
+      calls := [];
+      during := (fun () ->
+          during := (fun () -> ());
+          credential_error "concurrent renewal fails before transport" 409 "renewal_busy"
+            (credential_post h body));
+      Alcotest.(check int) "verified replacement is installed" 200 (fst (credential_post h body));
+      Alcotest.(check (list string)) "both tokens used only for identity checks"
+        [ "ghp_fixture"; "github_pat_fixture_new" ] !calls;
+      Alcotest.(check int) "replacement mode" 0o600 (Unix.stat target).st_perm;
+      Alcotest.(check bool) "credential replaced atomically" true ((Unix.stat target).st_ino <> inode);
+      Alcotest.(check string) "polling reads new credential" "github_pat_fixture_new"
+        (ok (Runtime.token ~tokens_dir:h.tokens ~account:None "github.com"));
+      credential_error "replayed proposal cannot replace the file" 409 "credential_changed"
+        (credential_post h body);
+      let changed = proposal "ghp_fixture_rejected" in
+      private_write target "fixture-manual-change";
+      credential_error "stale proposal after local change" 409 "credential_changed"
+        (credential_post h changed);
+      credential_error "unverifiable old token disables renewal" 422 "github_identity_unverified"
+        (credential_post h (proposal "github_pat_fixture_new"));
+      Alcotest.(check string) "keep manually configured token" "fixture-manual-change"
+        (ok (Runtime.token ~tokens_dir:h.tokens ~account:None "github.com")))
+
+let renew_gitlab () =
+  let ready = {|{"active":true,"scopes":["read_api","self_rotate"]}|} in
+  let preflight = ref (fun _ -> Ok (200, ready))
+  and rotate = ref (fun () -> Ok (200, {|{"token":"fixture-rotated"}|}))
+  and posts = ref 0 in
+  let renew operation ~token =
+    match operation with
+    | Forge_watch_credentials.Gitlab_self -> !preflight token
+    | Forge_watch_credentials.Gitlab_rotate date ->
+        Alcotest.(check string) "rotation uses the configured current token" "fixture-gitlab" token;
+        Alcotest.(check string) "expiry is 90 UTC days later" "1970-04-01" date;
+        incr posts;
+        !rotate ()
+    | Forge_watch_credentials.Github_user -> Alcotest.fail "unexpected GitHub request"
+  in
+  with_runtime ~renew (fun h ->
+      let alias = Filename.concat h.tokens "@work" in
+      private_directory alias;
+      let target = Filename.concat alias "gitlab.com"
+      and recovery = Filename.concat alias ".gitlab.com.renewal" in
+      private_write target "fixture-gitlab";
+      let body () = renewal_body h ~host:"gitlab.com" (Some "work") in
+      let original = body () in
+      preflight := (fun _ -> Ok (200, {|{"active":true,"scopes":["read_api"]}|}));
+      credential_error "missing rotation scope" 422 "gitlab_rotation_rejected"
+        (credential_post h original);
+      Alcotest.(check int) "failed preflight causes no POST" 0 !posts;
+      Alcotest.(check bool) "failed preflight cleans staging" false (Sys.file_exists recovery);
+      preflight := (fun _ ->
+          Unix.rename recovery (recovery ^ ".moved");
+          private_write recovery "fixture-unrelated-file";
+          Ok (200, ready));
+      credential_error "replaced staging prevents upstream mutation" 503 "credential_write_failed"
+        (credential_post h original);
+      Alcotest.(check int) "replaced stage causes no POST" 0 !posts;
+      Alcotest.(check string) "another actor's file is preserved" "fixture-unrelated-file"
+        (In_channel.with_open_bin recovery In_channel.input_all);
+      Unix.unlink recovery;
+      preflight := (fun _ -> Ok (200, ready));
+      Alcotest.(check int) "GitLab self-rotation installs new token" 200 (fst (credential_post h original));
+      Alcotest.(check int) "exactly one POST" 1 !posts;
+      Alcotest.(check int) "replacement mode" 0o600 (Unix.stat target).st_perm;
+      Alcotest.(check bool) "successful install moves staging file" false (Sys.file_exists recovery);
+      let selected = Some (Option.get (Mesh_forge_watch_api.account "work")) in
+      let read () = ok (Runtime.token ~tokens_dir:h.tokens ~account:selected "gitlab.com") in
+      Alcotest.(check string) "watch reads replacement via selected alias" "fixture-rotated" (read ());
+      credential_error "old browser revision cannot rotate a newer token" 409 "credential_changed"
+        (credential_post h original);
+      Alcotest.(check int) "no second POST" 1 !posts;
+      private_write target "fixture-gitlab";
+      rotate := (fun () -> Error ());
+      credential_error "network loss is an unknown rotation outcome" 502 "gitlab_rotation_unknown"
+        (credential_post h (body ()));
+      Alcotest.(check int) "one attempted POST" 2 !posts;
+      Alcotest.(check int) "unknown outcome leaves empty marker" 0 (Unix.stat recovery).st_size;
+      credential_error "unknown outcome blocks subsequent rotation" 503 "gitlab_recovery_required"
+        (credential_post h (body ()));
+      Alcotest.(check int) "no retry while recovery is required" 2 !posts;
+      Unix.unlink recovery;
+      rotate := (fun () ->
+          private_write target "fixture-manual-replacement";
+          Ok (200, {|{"token":"fixture-for-recovery"}|}));
+      credential_error "manual change after POST keeps recovered token" 503 "gitlab_recovery_required"
+        (credential_post h (body ()));
+      Alcotest.(check string) "manual credential preserved" "fixture-manual-replacement" (read ());
+      Alcotest.(check int) "recovery marker is private" 0o600 (Unix.stat recovery).st_perm;
+      Alcotest.(check string) "recovery retains returned token" "fixture-for-recovery\n"
+        (In_channel.with_open_bin recovery In_channel.input_all);
+      Alcotest.(check int) "watch GET transport was never used for renewals" 0 (List.length !(h.calls)))
+
 let () =
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in
   let argv =
@@ -1933,6 +2136,9 @@ let () =
           Alcotest.test_case "canonical binding and host file name" `Quick canonical_binding;
           Alcotest.test_case "private credential and directory rules" `Quick credential_files;
           Alcotest.test_case "auto-approve setting" `Quick auto_approve_setting;
+          Alcotest.test_case "renewal methods, destinations and headers" `Quick renewal_requests;
+          Alcotest.test_case "owner-only GitHub replacement" `Quick renew_github;
+          Alcotest.test_case "GitLab rotation and recovery" `Quick renew_gitlab;
         ] );
       ( "poll scheduling",
         [ Alcotest.test_case "bounded deadline-ordered sweep" `Quick poll_schedule;

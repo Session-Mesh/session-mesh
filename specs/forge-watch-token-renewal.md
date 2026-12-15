@@ -1,0 +1,40 @@
+# Renew forge watch credentials
+
+The owner can renew each configured GitHub.com and GitLab.com credential from the local Mesh
+interface. Each row identifies the exact host and, where one is configured, the account alias.
+This change builds on the named accounts in #724.
+
+## Behavior
+
+- The credentials dialog reads only existing private credential entries. It returns host, optional
+  alias and a revision that identifies the file selected for replacement. It exposes no token or
+  filesystem path. A stale revision must be refreshed before a new replacement is attempted.
+- For GitHub.com, the page opens GitHub's fine-grained token form with Pull requests read access
+  and a 90-day expiration preselected. The owner selects the repositories on GitHub and pastes the
+  replacement in Mesh. Mesh uses the fixed GitHub `GET /user` endpoint to confirm that the old and
+  new tokens identify the same GitHub account before an atomic replacement. This checks identity.
+  Repository access and organization approval still depend on the permissions granted on GitHub.
+  When the old identity cannot be verified, the UI directs the owner to the manual file workflow.
+- For GitLab.com, an explicit action requests a 90-day replacement through the fixed GitLab
+  personal access token self-rotation endpoint. The old token is revoked immediately. Before
+  posting, Mesh checks that the current token is active and eligible, reserves a private
+  destination and prevents concurrent operations on the credential. Mesh makes one rotation
+  request and never retries it after an uncertain outcome. A private marker allows operator
+  recovery if the result is uncertain or the replacement could not be installed.
+- Successful renewal changes the file read by existing watches on the selected account. Watch
+  identities, approvals, and poll schedules are preserved. No server restart is needed.
+  Other forge hosts retain their existing private-file workflow.
+
+## Security and verification
+
+- Credential management is available only through the authenticated owner browser. Mutations
+  require the browser's same-origin JSON request. The session-authenticated watch API and its
+  GET-only connector scope remain separate.
+- Mesh sends the token only to its fixed provider endpoint over HTTPS. Credential validation
+  and rotation responses bypass the watch response cache. The browser clears its replacement
+  input and the server returns bounded error codes without returning a secret.
+- Record live filesystem metadata to reject stale replacements and preserve manually changed
+  credentials. The new file is private and becomes visible via atomic rename.
+- Native fixtures exercise same-account replacement, stale revisions, browser authorization,
+  immediate rotation, lost responses and secure local recovery. Browser fixtures exercise
+  provider-specific actions, exact account selection and display of sanitized errors.

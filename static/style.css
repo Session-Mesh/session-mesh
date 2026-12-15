@@ -1677,3 +1677,12 @@ body.accounting #btn-new { display: none !important; }
 .public-runner-pairing textarea { box-sizing: border-box; display: block; width: 100%; margin: 0.75rem 0; }
 .public-runner-pairing button { margin: 0.5rem 0.5rem 0 0; }
 .public-runner-pin { overflow-wrap: anywhere; font-family: monospace; }
+
+#btn-forge-watch-credentials { align-self: flex-start; margin-bottom: 12px; }
+#dlg-forge-watch-credentials { width: min(540px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); box-sizing: border-box; overflow: auto; }
+.forge-credential { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.forge-credential h3 { margin: 0 0 8px; font-size: 15px; }
+.forge-credential p { margin: 8px 0; }
+.forge-credential p:empty, #forge-watch-credentials-status:empty { margin: 0; }
+#forge-watch-github-form:not([hidden]) { display: grid; justify-items: start; gap: 8px; }
+#forge-watch-github-token { width: min(100%, 320px); box-sizing: border-box; }

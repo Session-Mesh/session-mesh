@@ -189,6 +189,20 @@ decides. A watch stopped at its event limit is a row with
 reached". Named watches also include `account` and retain the same bare forge URL. Rows of
 other providers have none of these forge watch fields.
 
+### Credential renewal
+
+The local owner interface uses `GET /api/forge-watch/credentials` to list the supported
+credential files. The response is `{"credentials":[{"host":"github.com","revision":"<opaque>"}]}`.
+Named accounts also include `account`. Entries are limited to GitHub.com and GitLab.com.
+
+`POST /api/forge-watch/credentials/renew` requires the owner's browser cookie, a same-origin
+JSON request, and the exact `host`, `account` when named, and `revision` from the listing.
+For GitHub.com add the replacement in `token`. For GitLab.com omit `token` so Mesh requests
+rotation from GitLab. The response is `{"ok":true}` or a fixed error code. It never includes a
+credential or a raw forge response. On a stale revision fetch the listing again. After an
+uncertain GitLab rotation, follow the local recovery instructions in
+[Forge watch configuration](configuration.md#renew-a-credential).
+
 ## Configuration
 
 | Variable | Default | Effect |

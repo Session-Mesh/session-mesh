@@ -639,6 +639,14 @@ let post_api_forge_watch_grants_id_resume =
     (Parts [ Literal "/api/forge-watch/grants/"; Variable "id"; Literal "/resume" ])
     Auth.Owner_browser
 
+let get_api_forge_watch_credentials =
+  make Http_method.Get ~head:true
+    (Parts [ Literal "/api/forge-watch/credentials" ]) Auth.Owner_browser
+
+let post_api_forge_watch_credentials_renew =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/credentials/renew" ]) Auth.Owner_browser
+
 let native_only =
   [
     Route.Route post_api_session_actions_operator_restart;
@@ -649,6 +657,8 @@ let native_only =
     Route.Route post_api_forge_watch_requests_id_decision;
     Route.Route post_api_forge_watch_grants_id_revoke;
     Route.Route post_api_forge_watch_grants_id_resume;
+    Route.Route get_api_forge_watch_credentials;
+    Route.Route post_api_forge_watch_credentials_renew;
   ]
 
 let get_ws_name =
