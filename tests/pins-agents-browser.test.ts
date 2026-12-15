@@ -1095,8 +1095,9 @@ describe('pins of every History agent', {skip}, () => {
       await desktop.locator(`#list .item[data-id="${spec.id}"]`).click({button: 'right'});
       await desktop.getByRole('menuitem', {name: 'This device only', exact: true}).click();
       const row = desktop.locator(`.pin-row[data-pin-key="${spec.type}:${spec.session_id}"]`);
-      await row.getByRole('button', {name: 'Share with all devices', exact: true}).click();
-      await row.getByRole('button', {name: 'Keep on this device', exact: true}).waitFor();
+      const name = `Share ${spec.id} across devices`;
+      await row.getByRole('button', {name, exact: true, pressed: false}).click();
+      await row.getByRole('button', {name, exact: true, pressed: true}).waitFor();
     }
 
     const expected = [...specs].reverse().map(spec => ({agent: spec.type, id: spec.session_id, label: spec.id}));
@@ -1122,7 +1123,7 @@ describe('pins of every History agent', {skip}, () => {
     for (const spec of specs) {
       const row = pins.locator(`.pin-row[data-pin-key="${spec.type}:${spec.session_id}"]`);
       assert.equal(await row.isVisible(), true);
-      assert.match(await row.locator('.meta').innerText(), /All devices/);
+      assert.equal(await row.getByRole('button', {name: `Share ${spec.id} across devices`, exact: true, pressed: true}).isVisible(), true);
     }
   });
 });

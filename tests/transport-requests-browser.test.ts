@@ -611,7 +611,7 @@ return {routes, documents: 'unsupported'};`);
         await rows.first().waitFor();
         assert.deepEqual(await visibleOrder(), ids);
         const dropLastFirst = async () => {
-          const source = rows.nth(2).locator('.pin-drag-handle');
+          const source = rows.nth(2).locator('.pin-open');
           await source.evaluate(async el => {
             await Promise.all(el.closest('#side')!.getAnimations().map(animation => animation.finished.catch(() => {})));
           });
@@ -702,7 +702,7 @@ return {routes, documents: 'unsupported'};`);
           assert.deepEqual(await visibleOrder(), [ids[2], ids[0], ids[1]], 'successive cleanup failures accumulate');
           assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinOrder.v1')), retained);
           const moveFirstDown = async () => {
-            await rows.first().locator('.pin-drag-handle').focus();
+            await rows.first().locator('.pin-open').focus();
             await page.keyboard.press('Space');
             await page.keyboard.press('ArrowDown');
             await page.keyboard.press('Enter');
@@ -718,7 +718,7 @@ return {routes, documents: 'unsupported'};`);
             assert.deepEqual(JSON.parse((await page.evaluate(() => localStorage.getItem('adapter.pinOrder.v1')))!), []);
           }
           if (cleanup !== 'remove and add') {
-            // External redraws deliberately wait while a pin grip keeps focus.
+            // External redraws wait while the pinned session button keeps focus.
             await page.locator('#filter').focus();
             await page.evaluate(order => {
               localStorage.setItem('adapter.pinOrder.v1', JSON.stringify(order));
