@@ -4,6 +4,8 @@
 // MESH_CHROMIUM: required by the real-browser/native fixture and discovered by browser shards.
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import {createServer} from 'node:http';
 import {promisify} from 'node:util';
 import {NativeEditorBuffer} from '../checks/dictation-native-editor.ts';
@@ -72,6 +74,25 @@ async function componentChecks(file: string, pattern: string, expected: number):
   assert.doesNotMatch(result.stdout, /^(?:not ok |ok \d+ - .* # (?:SKIP|TODO)\b)/im);
   console.log(`Component checks executed: ${file}: ${expected} passed, 0 failed/skipped/todo`);
 }
+
+nativeTest('native fixture retains the primary failure when cleanup also fails', async () => {
+  const primary = new Error('controlled body failure');
+  let entered = false;
+  await assert.rejects(withNativeEditor(async f => {
+    entered = true;
+    const socket = path.join(f.mesh.home, 'run/session-mesh/ptyhost.sock');
+    assert.ok(fs.lstatSync(socket).isSocket(), 'only this fixture owns the socket being removed');
+    fs.unlinkSync(socket);
+    throw primary;
+  }), error => {
+    assert.equal(entered, true, 'the controlled body ran before the cleanup failed');
+    assert.ok(error instanceof AggregateError);
+    assert.equal(error.cause, primary);
+    assert.equal(error.errors[0], primary);
+    assert.ok(error.errors.slice(1).some(value => value?.code === 'ENOENT'), 'cleanup failure remains visible');
+    return true;
+  });
+});
 
 nativeTest('AC-1: paste mode and control safety', async () => {
   // Deterministic validation and write-boundary checks use the shipped
