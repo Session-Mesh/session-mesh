@@ -74,7 +74,9 @@ When the native web binary includes the GitHub and GitLab forge clients, forge w
 at start if `<MESH_CONF_DIR>/forge-watch/tokens/` exists. The directory must be owned by the
 user running `mesh-web` and must not be group- or world-writable. Create it before starting
 `mesh-web`. If the directory is missing or unsuitable, the main Mesh page shows a setup notice
-to the owner. If forge watch fails to start, the notice points to the `mesh-web` startup logs.
+to the owner. The missing-directory notice links to token creation for GitHub.com and GitLab.com,
+with `read_api` preselected on GitLab.com. If forge watch fails to start, the notice points to
+the `mesh-web` startup logs.
 Enabling or disabling it needs a restart of `mesh-web`. An MCP server started after that advertises the `watch` tools;
 a session whose MCP server started earlier does not list them.
 

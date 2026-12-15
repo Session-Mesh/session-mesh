@@ -2722,8 +2722,9 @@
     "one": "Read by {n} local client",
     "other": "Read by {n} local clients"
   },
-  "forgeWatch.startupCredentialsMissing": "Forge watch is off. In the Mesh configuration directory, create forge-watch/tokens with permissions 0700. Put a read-only token in a private file (0600) named after the forge host, for example github.com, then restart mesh-web.",
+  "forgeWatch.startupCredentialsMissing": "Forge watch is off. In the Mesh configuration directory, create forge-watch/tokens with permissions 0700. Put a read-only token in a private file (0600) named after the forge host, such as github.com or gitlab.com, then restart mesh-web.",
   "forgeWatch.createGitHubToken": "Create a GitHub token",
+  "forgeWatch.createGitLabToken": "Create a GitLab personal token",
   "forgeWatch.startupCredentialsDirectory": "Forge watch is off. Check that forge-watch/tokens in the Mesh configuration directory is a directory owned by the user running mesh-web and writable only by that user, then restart mesh-web.",
   "forgeWatch.startupFailed": "Forge watch failed to start. Check the mesh-web startup logs, then restart mesh-web after fixing the reported problem.",
   "forgeWatch.requestTitle": "An agent asks to watch a forge request",

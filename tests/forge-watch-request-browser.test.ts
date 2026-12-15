@@ -60,19 +60,24 @@ test('the startup notice shows only known forge watch setup problems',
       await notice.waitFor();
       assert.match(await notice.innerText(),
         /Forge watch is off.*forge-watch\/tokens.*0700.*read-only token.*private file \(0600\).*github\.com.*restart mesh-web/s);
-      const link = notice.getByRole('link', {name: 'Create a GitHub token'});
-      assert.equal(await link.getAttribute('href', {timeout: 3000}),
-        'https://github.com/settings/personal-access-tokens/new');
-      assert.equal(await link.getAttribute('target'), '_blank');
-      assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+      const links = [
+        ['Create a GitHub token', 'https://github.com/settings/personal-access-tokens/new'],
+        ['Create a GitLab personal token', 'https://gitlab.com/-/user_settings/personal_access_tokens?scopes=read_api'],
+      ] as const;
+      for (const [name, href] of links) {
+        const link = notice.getByRole('link', {name});
+        assert.equal(await link.getAttribute('href', {timeout: 3000}), href);
+        assert.equal(await link.getAttribute('target'), '_blank');
+        assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+      }
       const show = async (settings: object) => { forgeWatch = settings; await page.evaluate(() => refresh()); };
 
       await show({enabled: false, startupNotice: 'credentials-directory'});
       assert.match(await notice.innerText(), /Forge watch is off.*writable only by that user.*restart mesh-web/);
-      assert.equal(await link.isVisible(), false);
+      assert.equal(await notice.getByRole('link').count(), 0);
       await show({enabled: false, startupNotice: 'startup-failed'});
       assert.match(await notice.innerText(), /Forge watch failed to start.*startup logs/);
-      assert.equal(await link.isVisible(), false);
+      assert.equal(await notice.getByRole('link').count(), 0);
       await show({enabled: true, autoApprove: false});
       assert.equal(await notice.isVisible(), false);
       await show({enabled: false, autoApprove: false});
