@@ -152,8 +152,8 @@ export class ManagedV1PtyWriter {
           const value = object(next.payload);
           if (Object.keys(value).length !== 3 || !Object.hasOwn(value, 'rows') ||
               !Object.hasOwn(value, 'cols') || !Object.hasOwn(value, 'owner') ||
-              !Number.isSafeInteger(value.rows) || (value.rows as number) < 2 || (value.rows as number) > 1000 ||
-              !Number.isSafeInteger(value.cols) || (value.cols as number) < 2 || (value.cols as number) > 1000 ||
+              !Number.isSafeInteger(value.rows) || (value.rows as number) < 2 || (value.rows as number) > 65535 ||
+              !Number.isSafeInteger(value.cols) || (value.cols as number) < 2 || (value.cols as number) > 65535 ||
               (value.owner !== 'you' && value.owner !== 'other' && value.owner !== 'none'))
             throw new Error('interactive_host_reply_invalid');
           this.lastSize = {rows: value.rows as number, cols: value.cols as number,

@@ -138,6 +138,25 @@ test('a native size report during input remains visible', async () => {
   } finally { await f.close(); }
 });
 
+test('native metadata above the render cap does not close an acknowledged writer', async () => {
+  const f = await fixture((kind, body, socket) => {
+    if (kind === 'C') socket.write(Buffer.concat([
+      frame('C', {ok: true, pty_capabilities: ['acknowledged_input_v2'],
+        input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}),
+      frame('S', {rows: 65535, cols: 1001, owner: 'other'}),
+    ]));
+    if (kind === 'R') socket.write(frame('C', {resize_ack_v1: true, accepted: false,
+      seq: JSON.parse(body.toString()).resize_ack_v1, created: 12, slot: 1, generation: 2}));
+  });
+  try {
+    const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
+    assert.deepEqual(await writer.resize(24, 80),
+      {accepted: false, rows: 65535, cols: 1001, owner: 'other'});
+    assert.equal(writer.isOpen(), true);
+    writer.close();
+  } finally { await f.close(); }
+});
+
 test('a refused resize returns the last native size and owner without inventing the requested size', async () => {
   let resizeCount = 0;
   const f = await fixture((kind, body, socket) => {
