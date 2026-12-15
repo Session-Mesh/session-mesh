@@ -67,6 +67,7 @@ val selected_pi_transcript : environ:environ -> home:string -> string -> string 
 (** {1 The resume command} *)
 
 val resume_argv :
+  ?strict:bool ->
   install:Launch_install.t ->
   fs:Launch_fs.t ->
   environ:environ ->

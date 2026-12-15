@@ -124,6 +124,9 @@ val post_api_session_actions_self_request : Auth.agent Auth.request Route.t
 val post_api_session_actions_operator_switch :
   Auth.browser_owner Auth.request Route.t
 
+val post_api_session_actions_operator_restart :
+  Auth.browser_owner Auth.request Route.t
+
 val get_api_session_actions_operator_switch_request_id :
   Auth.browser_owner Auth.request Route.t
 
@@ -204,11 +207,9 @@ val post_api_forge_watch_grants_id_revoke : Auth.browser_owner Auth.request Rout
 val post_api_forge_watch_grants_id_resume : Auth.browser_owner Auth.request Route.t
 
 val native_only : Route.packed list
-(** The routes above that [server.py] never had: the operator's side of the
-    local session extension and the owner's forge watch decisions, answered
-    by [mesh-web] alone. They are in {!all}
-    (admission needs them) and are the only routes of {!all} absent from
-    [server.py]'s table. *)
+(** Browser-only routes served by [mesh-web] that the old server did not
+    expose: operator restart, forge watch decisions and the local session extension. They are
+    included in {!all} for admission. *)
 
 val get_ws_name : Auth.owner Auth.request Route.t
 val get_favicon_svg : Auth.unauthenticated Auth.request Route.t

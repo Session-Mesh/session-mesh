@@ -18,6 +18,9 @@ type json = Yojson.Safe.t
 val agent_types : string list
 (** [server.AGENT_TYPES]: the agent types a launch preset names. *)
 
+val supports : json -> string -> bool
+(** A capability from a well-formed PTY host list row. *)
+
 val valid_host_list : json -> json list option
 (** [_valid_ptyhost_list]: the items when the reply is a list whose every item
     has the shape of [Session.info()] (a non-empty name, a positive integer pid,

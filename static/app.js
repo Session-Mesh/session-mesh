@@ -6541,7 +6541,7 @@ function openSession(id, opts = {}) {
 
 // ---- the menu of a session in the sidebar: right click, long press on a phone,
 // or the menu key / Shift+F10 on a focused item. A mesh session can be renamed,
-// filed in a folder, shown in a new column or closed; an outside one (not ours to
+// filed in a folder, shown in a new column, restarted or closed. An outside one (not ours to
 // rename, file or kill) can only be opened. History rows have no menu.
 let ctxMenu = null;   // { el, id } while open
 let swallowClick = false;   // the click that ends a long press must not open the session
@@ -6621,11 +6621,64 @@ function folderEntries(id) {
   ];
 }
 
+const restartingSessions = new Set();
+
+function restartSelection(session) {
+  const agent = session?.agent;
+  const identity = agent?.identity_source;
+  if (session?.kind !== "mesh" || !rowAuthoritative(session) || outputOnlyTerminal()
+      || session.restart_capable !== true
+      || agent?.foreground !== true || agent.provisional || !Array.isArray(agent.argv) || !agent.argv.length
+      || !Number.isInteger(agent.pid) || agent.pid <= 0
+      || typeof agent.session_id !== "string" || !agent.session_id
+      || identity === "history_cwd" || identity === "cwd_unique"
+      || (typeof identity === "string" && identity.startsWith("unique_"))
+      || !Number.isFinite(session.created)) return null;
+  return { id: session.name, created: session.created, conversation: agent.session_id, pid: agent.pid };
+}
+
+async function restartFromMenu(session, selection) {
+  const name = label(session);
+  if (restartingSessions.has(selection.id)) return;
+  if (!localMeshEffectsAllowed()
+      || JSON.stringify(restartSelection(find(session.id))) !== JSON.stringify(selection)) {
+    flash(t("restart.selectionChanged", { name }));
+    return;
+  }
+  if (!confirm(t("restart.confirm", { name }))) return;
+  restartingSessions.add(selection.id);
+  flash(t("restart.pending", { name }));
+  try {
+    const response = await requestLocal("/api/session-actions/operator/restart", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(selection),
+    });
+    if (response.status >= 500) {
+      flash(t("restart.unknown", { name }));
+      return;
+    }
+    if (!response.ok) {
+      flash(t("restart.failed", { name, reason: serverText(await response.text()) }));
+      return;
+    }
+    const outcome = await response.json();
+    if (outcome.state === "completed") flash(t("restart.done", { name }));
+    else if (outcome.state === "failed" && typeof outcome.result?.error === "string")
+      flash(t("restart.failed", { name, reason: serverText(outcome.result.error) }));
+    else flash(t("restart.unknown", { name }));
+  } catch {
+    flash(t("restart.unknown", { name }));
+  } finally {
+    restartingSessions.delete(selection.id);
+    void refresh();
+  }
+}
+
 function menuEntries(id) {
   const s = find(id);
   if (!localMeshEffectsAllowed()) return [];
   const pin = s?.kind === "mesh" ? pinIdentity(s) : null;
   const saved = pin && findPin(pin.agent, pin.id);
+  const restart = restartSelection(s);
   // A session not yet observed by the server is offered nothing that changes or ends it.
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return [
     { label: t("menu.openInColumn"), run: () => openInNewColumn(id) },
@@ -6645,6 +6698,8 @@ function menuEntries(id) {
       run: () => restorePiFullscreenScroll(id, s.created) }] : []),
     { label: t("menu.redraw"), run: () => redrawSession(id) },
     { label: t("menu.resetModes"), run: () => recoverTerminalModes(id) },
+    ...(restart && !restartingSessions.has(restart.id)
+      ? [{ label: t("menu.restartSession"), run: () => restartFromMenu(s, restart) }] : []),
     { label: t("menu.closeSession"), danger: true, run: () => closeSession(id) },
   ];
   if (s) return [

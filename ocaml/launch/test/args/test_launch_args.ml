@@ -82,6 +82,30 @@ let codex_tail =
     "tui.raw_output_mode=false";
   ]
 
+let test_strict_resume () =
+  let strict argv =
+    Launch_resume.resume_argv ~strict:true (Lazy.force bare_install) fs Codex argv conv
+  in
+  List.iter
+    (fun argv ->
+      match strict argv with
+      | Error (Launch_resume.Refused (Launch_grammar.Strict Launch_grammar.Unknown_launcher)) -> ()
+      | _ -> Alcotest.fail "strict resume must refuse an unknown launcher")
+    [ []; [ "unknown-wrapper"; "--model"; "o3" ] ];
+  (match strict [ "codex"; "--future-option" ] with
+  | Error (Launch_resume.Refused (Launch_grammar.Strict Launch_grammar.Unknown_option)) -> ()
+  | _ -> Alcotest.fail "strict resume must refuse an unknown option");
+  (match Launch_resume.resume_argv ~strict:true (Lazy.force bare_install) fs Claude
+     [ "claude"; "--prompt-suggestions"; "off" ] conv with
+  | Error (Launch_resume.Refused (Launch_grammar.Strict (Launch_grammar.Dropped_setting "--prompt-suggestions"))) -> ()
+  | _ -> Alcotest.fail "strict resume must refuse a setting it cannot preserve");
+  match strict [ "codex"; "--model"; "o3" ] with
+  | Ok args ->
+      Alcotest.(check words) "model preserved"
+        ([ "codex"; "resume"; sid; "--model"; "o3" ] @ codex_tail)
+        (Launch_resume.Arg.render args)
+  | Error error -> Alcotest.fail (Launch_resume.message error)
+
 let test_codex_bypass () =
   Alcotest.(check words)
     "never added, a recorded copy is removed"
@@ -732,6 +756,7 @@ let () =
         [
           Alcotest.test_case "codex additions" `Quick test_codex_bypass;
           Alcotest.test_case "resume vectors" `Quick test_resume;
+          Alcotest.test_case "strict resume" `Quick test_strict_resume;
           Alcotest.test_case "claude settings" `Quick test_claude_settings;
           Alcotest.test_case "copilot strict JSON" `Quick test_copilot_strict;
           Alcotest.test_case "JSON, floats, TOML integers" `Quick

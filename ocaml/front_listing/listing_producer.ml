@@ -181,6 +181,16 @@ let mesh_row config d (s : json) org =
     | _ -> d
   in
   let notice = Rows.session_notice s in
+  let agent = member "agent" d in
+  let restart =
+    match (known_agent, member "pid" agent) with
+    | (`String ("claude" | "codex") as kind), (`Int pid as process)
+      when pid > 0 && member "type" agent = kind && member "foreground" agent = `Bool true
+           && process <> member "pid" s && notice = `Null
+           && Rows.supports s "agent_relaunch_v1" && Rows.supports s "agent_relaunch_bound_v1" ->
+        [ ("restart_capable", `Bool true) ]
+    | _ -> []
+  in
   let d =
     update
       ([
@@ -199,6 +209,7 @@ let mesh_row config d (s : json) org =
          ("notice", notice);
        ]
       @ Rows.account_fields accounts s
+      @ restart
       @ Rows.org_fields org (name_of s))
       d
   in

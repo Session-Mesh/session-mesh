@@ -20,7 +20,7 @@ const sleeper = process.platform === 'darwin'
 // in a folder holding a file .hup-log, a watcher in the agent's process group (not named codex, not holding the
 // rollout) appends the agent's pid to <log>.<session>.hup on each SIGHUP the group gets, and ends with the agent: a
 // test sees that a stop has begun.
-export const fakeCodex = (logFile: string, real: string) => [
+export const fakeCodex = (logFile: string, real: string, keepArguments = false) => [
   '#!/bin/sh',
   'if [ "$1" = --version ]; then echo "codex-cli 0.135.0"; exit 0; fi',
   'umask 077',   // the fake writes credentials-adjacent rollouts under a private Codex home
@@ -40,16 +40,16 @@ export const fakeCodex = (logFile: string, real: string) => [
   `  printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s"}}\\n' "$id" "$(pwd -P)" >> "$rollout"; exec '${real}/codex' 300;;`,
   'esac',
   `printf '{"type":"session_meta","payload":{"id":"%s","home":"%s"}}\\n' "$id" "\${CODEX_HOME-default}" >> "$rollout"`,
-  `exec 3<"$rollout"; exec '${real}/codex' 300`, ''].join('\n');
+  `exec 3<"$rollout"; exec '${real}/codex' ${keepArguments ? '"$@"' : '300'}`, ''].join('\n');
 
 /** Install the fake in ``bin`` (its log is ``bin/launches.log``): the PATH to give the server and the PTY host. */
-export function installFakeCodex(bin: string): {log: string; PATH: string} {
+export function installFakeCodex(bin: string, argumentPreservingSleeper?: string): {log: string; PATH: string} {
   const log = path.join(bin, 'launches.log');
   const real = path.join(bin, 'real');   // a `sleep` named codex: the process the listing recognises
   fs.mkdirSync(real);
-  fs.copyFileSync(sleeper, path.join(real, 'codex'));
+  fs.copyFileSync(argumentPreservingSleeper ?? sleeper, path.join(real, 'codex'));
   fs.chmodSync(path.join(real, 'codex'), 0o755);
-  fs.writeFileSync(path.join(bin, 'codex'), fakeCodex(log, real), {mode: 0o755});
+  fs.writeFileSync(path.join(bin, 'codex'), fakeCodex(log, real, argumentPreservingSleeper !== undefined), {mode: 0o755});
   return {log, PATH: `${bin}:${process.env.PATH}`};
 }
 

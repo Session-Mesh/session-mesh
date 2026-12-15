@@ -47,6 +47,8 @@ module Env = struct
       ];
     value_outcome (stub "create")
 
+  let approve_operator_restart _ = failwith "operator restart is tested through the native front"
+
   let own id source =
     record [ `String "own"; `String id; source ];
     Result.map opt (outcome (stub "own"))

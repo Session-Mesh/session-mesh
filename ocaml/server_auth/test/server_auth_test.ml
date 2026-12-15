@@ -719,6 +719,7 @@ let python_routes () =
    Route_registry.native_only as well, and the other way round. *)
 let native_only_routes =
   [
+    "POST /api/session-actions/operator/restart";
     "GET /api/local-clients";
     "POST /api/local-clients/pairing";
     "POST /api/local-clients/grant";

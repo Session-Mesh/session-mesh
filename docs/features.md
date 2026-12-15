@@ -521,6 +521,15 @@ but before its bound stop, a fresh observable idle check refuses the operator's 
 stopping it; this is not an atomic checkpoint against every possible new input. A default-account
 source requires a recorded context revision; an unbound default session cannot use the picker.
 
+## Restarting a running agent
+
+Open the session menu with a right-click, a long press, or Shift+F10, then choose **Restart** and
+confirm. Mesh stops the foreground Claude Code or Codex process and sends the resume command in the
+same terminal, keeping the open pane, conversation, account and launch settings. Restart can
+interrupt work in progress. It requires an identified conversation and a PTY host that can stop
+the selected process safely. If Mesh cannot confirm the restart, check the terminal before trying
+again.
+
 ## Organising the sidebar
 
 - **Folders.** "+ Folder" creates a folder. Drag a session onto a folder to file it, onto another

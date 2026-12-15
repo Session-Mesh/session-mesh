@@ -25,11 +25,11 @@ let max_terminal_requests = 256
 let ttl = 15. *. 60.
 let claim_ttl = 45.
 
-let active_states =
-  [
-    "pending"; "claimed"; "approved"; "approved_options_v1"; "executing"; "settings_approved"; "settings_executing";
-    "native_approved"; "native_executing";
-  ]
+(* Older servers must never pick up an operator restart as a plain approved
+   agent request. They would skip its conversation and process bindings. *)
+let approved_states = [ "approved"; "approved_options_v1"; "settings_approved"; "native_approved"; "operator_restart_approved" ]
+let executing_states = [ "executing"; "settings_executing"; "native_executing"; "operator_restart_executing" ]
+let active_states = [ "pending"; "claimed" ] @ approved_states @ executing_states
 
 let terminal_states = [ "rejected"; "completed"; "failed"; "execution_unknown" ]
 let switchable_agents = [ "claude"; "codex"; "pi"; "opencode" ]
@@ -301,8 +301,8 @@ let text (row : Sqlite3.Data.t array) i = match row.(i) with TEXT s -> Some s | 
 let real (row : Sqlite3.Data.t array) i = match row.(i) with FLOAT f -> Some f | INT i -> Some (Int64.to_float i) | _ -> None
 
 let public_state = function
-  | "settings_approved" | "approved_options_v1" | "native_approved" -> "approved"
-  | "settings_executing" | "native_executing" -> "executing"
+  | state when List.mem state approved_states -> "approved"
+  | state when List.mem state executing_states -> "executing"
   | s -> s
 
 (* [Requests._row] *)
@@ -334,9 +334,10 @@ let prune db now =
      NULL WHERE state = 'claimed' AND claim_expires_at <= ?"
     [ F now ];
   exec db
-    "UPDATE session_requests SET state = 'failed', result_json = ?, terminal_at = ? WHERE state IN ('approved', \
-     'approved_options_v1', 'settings_approved', 'native_approved') AND created_at + ? <= ?"
-    [ P (encode (`Assoc [ ("error", `String "Authorization expired before execution") ])); F now; I (int_of_float ttl); F now ];
+    ("UPDATE session_requests SET state = 'failed', result_json = ?, terminal_at = ? WHERE state IN ("
+    ^ slots approved_states ^ ") AND created_at + ? <= ?")
+    ([ P (encode (`Assoc [ ("error", `String "Authorization expired before execution") ])); F now ]
+    @ strings approved_states @ [ I (int_of_float ttl); F now ]);
   exec db
     "DELETE FROM session_requests WHERE (state IN ('pending', 'claimed') AND created_at + ? <= ?) OR (state IN \
      ('rejected', 'completed', 'failed', 'execution_unknown')  AND terminal_at + ? <= ? AND NOT \
@@ -449,9 +450,10 @@ let connect t =
          state = 'approved'"
         [ P (encode (`Assoc [ ("error", `String "Settings approval invalidated during upgrade") ])); F (t.clock ()) ];
       exec db
-        "UPDATE session_requests SET state = 'execution_unknown', result_json = ?, terminal_at = ? WHERE state IN \
-         ('executing', 'settings_executing', 'native_executing')"
-        [ P (encode (`Assoc [ ("error", `String "Execution result unknown after restart") ])); F (t.clock ()) ];
+        ("UPDATE session_requests SET state = 'execution_unknown', result_json = ?, terminal_at = ? WHERE state IN ("
+        ^ slots executing_states ^ ")")
+        ([ P (encode (`Assoc [ ("error", `String "Execution result unknown after restart") ])); F (t.clock ()) ]
+        @ strings executing_states);
       prune db (t.clock ()))
 
 let close_db t =
@@ -635,8 +637,8 @@ let validate source body ~enabled_agent ~resumable ~current_account ~conversatio
 let opt_param = function `String s -> P s | `Null -> N | j -> P (Yojson.Safe.to_string j)
 let state_params = strings active_states
 
-let create t ~source body ~enabled_agent ~resumable ?current_account ?conversation ?switch_binding
-    ?(unique_active_switch = false) () =
+let create_request ~operator_restart t ~source body ~enabled_agent ~resumable ?current_account ?conversation
+    ?switch_binding ?(unique_active_switch = false) () =
   match validate source body ~enabled_agent ~resumable ~current_account ~conversation ~switch_binding with
   | exception Value_error m -> Error m
   | action, preset, name, model, effort, account, from_account, binding -> (
@@ -653,12 +655,14 @@ let create t ~source body ~enabled_agent ~resumable ?current_account ?conversati
                 ("SELECT count(*) FROM session_requests WHERE state IN (" ^ slots active_states ^ ") AND source_json = ?")
                 (state_params @ [ P source_json ])
             in
-            if unique_active_switch then begin
+            if unique_active_switch || operator_restart then begin
+              let states =
+                if operator_restart then approved_states @ executing_states else active_states
+              in
               let rows =
                 query db
-                  ("SELECT source_json FROM session_requests WHERE action = 'switch_account' AND state IN ("
-                 ^ slots active_states ^ ")")
-                  state_params
+                  ("SELECT source_json FROM session_requests WHERE action = ? AND state IN (" ^ slots states ^ ")")
+                  (P (if operator_restart then "restart" else "switch_account") :: strings states)
               in
               if
                 List.exists
@@ -666,25 +670,35 @@ let create t ~source body ~enabled_agent ~resumable ?current_account ?conversati
                     let stored = decode row.(0) in
                     List.for_all (fun k -> G7b_py.eq (get_null stored k) (G7b_py.item source k)) [ "id"; "created"; "agent" ])
                   rows
-              then invalid "An account switch is already pending for this session"
+              then
+                invalid
+                  (if operator_restart then "A restart is already in progress for this session"
+                   else "An account switch is already pending for this session")
             end;
             if active >= max_active_requests then invalid "Too many active session requests";
             if for_source >= max_active_per_source then invalid "Too many active requests for this session";
             exec db
               "INSERT INTO session_requests (id, action, source_json, preset, requested_name, model, account, \
                from_account, effort, conversation, switch_binding_json, state, created_at) VALUES (?, ?, ?, ?, ?, ?, \
-               ?, ?, ?, ?, ?, 'pending', ?)"
+               ?, ?, ?, ?, ?, ?, ?)"
               [
                 P request_id; P action; P source_json; opt_param preset; opt_param name;
                 (match model with Some m -> P m | None -> N); opt_param account; opt_param from_account;
                 opt_param effort; (match conversation with Some c -> P c | None -> N);
-                (match binding with Some b -> P (encode b) | None -> N); F now;
+                (match binding with Some b -> P (encode b) | None -> N);
+                P (if operator_restart then "operator_restart_approved" else "pending"); F now;
               ];
             select db request_id)
       with
       | Some row -> Ok (row_json row)
       | None -> raise (Store_failed "inserted row missing")
       | exception Value_error m -> Error m)
+
+let create = create_request ~operator_restart:false
+
+let approve_operator_restart t ~source ~resumable =
+  create_request ~operator_restart:true t ~source (`Assoc [ ("action", `String "restart") ])
+    ~enabled_agent:(fun _ -> false) ~resumable ()
 
 let read_row t id = sql_failed @@ fun () -> Option.map row_json (transaction t (fun db -> prune db (t.clock ()); select db id))
 
@@ -693,18 +707,16 @@ let own t id source =
 
 let status t id = read_row t id
 
-let listing t sql =
+let listing ?(params = []) t sql =
   sql_failed @@ fun () ->
-  List.map row_json (transaction t (fun db -> prune db (t.clock ()); query db sql []))
+  List.map row_json (transaction t (fun db -> prune db (t.clock ()); query db sql params))
 
 let pending t =
   listing t ("SELECT " ^ columns ^ " FROM session_requests WHERE state IN ('pending', 'claimed') ORDER BY created_at, id")
 
 let approved t =
-  listing t
-    ("SELECT " ^ columns
-   ^ " FROM session_requests WHERE state IN ('approved', 'approved_options_v1', 'settings_approved', \
-      'native_approved') ORDER BY created_at, id")
+  listing ~params:(strings approved_states) t
+    ("SELECT " ^ columns ^ " FROM session_requests WHERE state IN (" ^ slots approved_states ^ ") ORDER BY created_at, id")
 
 type claim = { request : json; tab_nonce : string; claim_nonce : string; lease_expires_at : json }
 
@@ -815,10 +827,10 @@ let begin_execution t request_id =
   transaction t (fun db ->
       prune db (t.clock ());
       exec db
-        "UPDATE session_requests SET state = CASE WHEN action = 'settings' THEN 'settings_executing' WHEN state = \
-         'native_approved' THEN 'native_executing' ELSE 'executing' END WHERE id = ? AND state IN ('approved', \
-         'approved_options_v1', 'settings_approved', 'native_approved')"
-        [ P request_id ];
+        ("UPDATE session_requests SET state = CASE WHEN action = 'settings' THEN 'settings_executing' WHEN state = \
+          'native_approved' THEN 'native_executing' WHEN state = 'operator_restart_approved' THEN \
+          'operator_restart_executing' ELSE 'executing' END WHERE id = ? AND state IN (" ^ slots approved_states ^ ")")
+        (P request_id :: strings approved_states);
       if Sqlite3.changes db <> 1 then None
       else
         match select db request_id with
@@ -845,9 +857,9 @@ let finish t request_id ~result ~error ~detail =
   sql_failed @@ fun () ->
   transaction t (fun db ->
       exec db
-        "UPDATE session_requests SET state = ?, result_json = ?, terminal_at = ? WHERE id = ? AND state IN \
-         ('executing', 'settings_executing', 'native_executing')"
-        [ P state; P (encode value); F now; P request_id ];
+        ("UPDATE session_requests SET state = ?, result_json = ?, terminal_at = ? WHERE id = ? AND state IN ("
+        ^ slots executing_states ^ ")")
+        ([ P state; P (encode value); F now; P request_id ] @ strings executing_states);
       if Sqlite3.changes db <> 1 then None
       else begin
         prune db now;

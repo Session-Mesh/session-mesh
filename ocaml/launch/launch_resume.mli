@@ -83,6 +83,7 @@ val codex_args : string list -> Arg.t list
     not add the hook-trust bypass: Codex's own prompt applies. *)
 
 val resume_argv :
+  ?strict:bool ->
   install ->
   fs ->
   Launch_agent.Resumable.t ->

@@ -85,6 +85,7 @@ module type ENV = sig
     (json, string) result G7b_error.r
 
   val own : string -> json -> json option G7b_error.r
+  val approve_operator_restart : json -> (json, string) result G7b_error.r
   val status : string -> json option G7b_error.r
   val existing_decision : string -> approve:bool -> claim_nonce:string -> json option G7b_error.r
 
@@ -490,12 +491,35 @@ module Make (E : ENV) = struct
                             json_reply ~no_store:true (`Assoc [ ("ok", `Bool true) ])))
                 | _ -> Error (conflict "Original terminal not found; fence was not released"))
 
-  (* ---- the operator's switch ---- *)
+  (* ---- browser-initiated actions ---- *)
 
   let browser_only r =
     let* owner = E.owner_cookie r in
     let site = Option.value (header r "Sec-Fetch-Site") ~default:"same-origin" in
     if (not (E.same_origin r)) || not (site = "same-origin" || site = "none") then Error (http Forbidden) else Ok owner
+
+  let operator_restart r =
+    let* _owner = browser_only r in
+    let invalid = Error (bad_request "Invalid restart selection") in
+    if r.query <> [] || content_type r <> "application/json" || String.length r.body > 4096 then invalid
+    else
+      match accounts_unique_object r.body with
+      | Some body when keys_of body = [ "conversation"; "created"; "id"; "pid" ] -> (
+          let created = G7b_py.item body "created" in
+          match (G7b_py.item body "id", G7b_py.item body "conversation", G7b_py.item body "pid") with
+          | ((`String name as id), (`String _ as conversation), (`Int process as pid))
+            when G7b_body.valid_name name && positive_number created && conversation_re conversation && process > 0 ->
+              let* source = W.operator_restart_source ~id ~created ~conversation ~pid in
+              let* approved = E.approve_operator_restart source in
+              (match approved with
+              | Error message -> Error (conflict message)
+              | Ok item ->
+                  let* result = E.run_scheduled (str_of (G7b_py.item item "id")) in
+                  json_reply ~no_store:true
+                    (`Assoc
+                       [ ("state", G7b_py.get_or_null result "state"); ("result", G7b_py.get_or_null result "result") ]))
+          | _ -> invalid)
+      | _ -> invalid
 
   let operator_switch_status r =
     let* _owner = browser_only r in

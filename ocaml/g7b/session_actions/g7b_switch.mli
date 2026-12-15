@@ -61,7 +61,7 @@ module type ENV = sig
   (* a restart or settings change *)
   val restart_profile_context : source:json -> account:string option -> known_agent:string -> context option G7b_error.r
   val conversation_found_in_root : root:json -> kind:string -> sid:json -> bool G7b_error.r
-  val resume_argv : json -> context option -> string list G7b_error.r
+  val resume_argv : ?strict:bool -> json -> context option -> string list G7b_error.r
   val settings_process_binding : source:json -> json -> json G7b_error.r
 
   val settings_program : mode:string -> agent:string -> argv:json -> (string * json) list -> json G7b_error.r
@@ -162,6 +162,7 @@ module Make (E : ENV) : sig
   val session_action_entry : json -> json -> json option
   val session_control_conversation : json -> json option -> json option
   val session_control_entry : json -> json option G7b_error.r
+  val operator_restart_source : id:json -> created:json -> conversation:json -> pid:json -> json G7b_error.r
 
   val switch_target : json -> string -> json G7b_error.r
   (** [_switch_target(name, kind)]: [{"id", "label"}]. *)

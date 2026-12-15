@@ -313,6 +313,11 @@ let post_api_session_actions_operator_switch =
     (Parts [ Literal "/api/session-actions/operator/switch" ])
     Auth.Owner_browser
 
+let post_api_session_actions_operator_restart =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/session-actions/operator/restart" ])
+    Auth.Owner_browser
+
 let get_api_session_actions_operator_switch_request_id =
   make Http_method.Get ~head:true
     (Parts
@@ -636,6 +641,7 @@ let post_api_forge_watch_grants_id_resume =
 
 let native_only =
   [
+    Route.Route post_api_session_actions_operator_restart;
     Route.Route get_api_local_clients;
     Route.Route post_api_local_clients_pairing;
     Route.Route post_api_local_clients_grant;

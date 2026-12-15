@@ -37,7 +37,7 @@ module type ENV = sig
   val new_session : G7b_launch.start -> string G7b_error.r
   val restart_profile_context : source:json -> account:string option -> known_agent:string -> context option G7b_error.r
   val conversation_found_in_root : root:json -> kind:string -> sid:json -> bool G7b_error.r
-  val resume_argv : json -> context option -> string list G7b_error.r
+  val resume_argv : ?strict:bool -> json -> context option -> string list G7b_error.r
   val settings_process_binding : source:json -> json -> json G7b_error.r
   val settings_program : mode:string -> agent:string -> argv:json -> (string * json) list -> json G7b_error.r
   val conversation_found : kind:string -> sid:json -> account:string option -> bool G7b_error.r
@@ -285,6 +285,18 @@ module Make (E : ENV) = struct
     let* listed = E.host (G7b_host.op "list" []) in
     guard @@ fun () -> Ok (session_action_entry (E.describe listed) source)
 
+  let operator_restart_entry source entry =
+    match (entry, session_control_conversation source entry) with
+    | Some entry, Some conversation ->
+        let agent = G7b_py.item entry "agent" in
+        if
+          G7b_py.eq conversation (G7b_py.item source "restart_conversation")
+          && G7b_py.is_true (G7b_py.get_or_null agent "foreground")
+          && G7b_py.eq (G7b_py.get_or_null agent "pid") (G7b_py.item source "agent_pid")
+        then Ok entry
+        else Error (conflict "The foreground conversation changed; nothing was stopped")
+    | _ -> Error (conflict "An exact foreground conversation is required to restart")
+
   (* ---- the target account of a switch ---- *)
 
   let resolve_refusal (exc : accounts_failure) name kind unknown =
@@ -390,6 +402,30 @@ module Make (E : ENV) = struct
         G7b_py.eq (G7b_py.item item "name") (G7b_py.item source "id")
         && G7b_py.eq (G7b_py.item item "created") (G7b_py.item source "created"))
       (G7b_py.list_items listed)
+
+  let operator_restart_source ~id ~created ~conversation ~pid =
+    let* listed = E.host (G7b_host.op "list" []) in
+    guard @@ fun () ->
+    match find_raw listed (`Assoc [ ("id", id); ("created", created) ]) with
+    | None -> Error (conflict "The session changed; nothing was stopped")
+    | Some raw ->
+        let kind = G7b_py.get_or_null (G7b_py.meta raw) "known_agent" in
+        if
+          not (List.mem kind [ `String "claude"; `String "codex" ])
+          || not (G7b_relaunch.relaunches_bound_in_place raw)
+          || G7b_py.eq pid (G7b_py.get_or_null raw "pid")
+        then Error (conflict "This session cannot restart its agent in place")
+        else
+          let fields =
+            [
+              ("id", id); ("created", created); ("agent", kind); ("cwd", G7b_py.item raw "cwd");
+              ("restart_conversation", conversation); ("agent_pid", pid);
+            ]
+          in
+          let source = `Assoc fields in
+          let* entry = operator_restart_entry source (session_action_entry (E.describe listed) source) in
+          let* binding = E.settings_process_binding ~source:raw (G7b_py.item entry "agent") in
+          Ok (`Assoc (fields @ [ ("agent_incarnation", G7b_py.item binding "agent_incarnation") ]))
 
   let switch_request source body =
     guard @@ fun () ->
@@ -889,6 +925,9 @@ module Make (E : ENV) = struct
     | Some raw -> (
         let action = G7b_py.item item "action" in
         let settings_requested = G7b_py.eq action (`String "settings") in
+        let operator_restart =
+          G7b_py.eq action (`String "restart") && G7b_py.get_or_null source "restart_conversation" <> `Null
+        in
         let raw_cwd () = str_of (G7b_py.item raw "cwd") in
         let* () =
           if settings_requested then Ok ()
@@ -941,6 +980,9 @@ module Make (E : ENV) = struct
           | None -> Error (conflict "Agent to resume unavailable")
           | Some entry -> (
               let agent = G7b_py.item entry "agent" in
+              let* () =
+                if operator_restart then Result.map ignore (operator_restart_entry source (Some entry)) else Ok ()
+              in
               let account = session_account raw in
               let kind = str_of (G7b_py.item source "agent") in
               let* context = E.restart_profile_context ~source:raw ~account ~known_agent:kind in
@@ -960,12 +1002,33 @@ module Make (E : ENV) = struct
                         in
                         if found then Ok () else refused
                     else Ok ()
+                | None when operator_restart ->
+                    let sid = G7b_py.item source "restart_conversation" in
+                    let* found = E.conversation_found ~kind ~sid ~account in
+                    if found then Ok ()
+                    else Error (conflict "The conversation is unavailable in the current account; nothing was stopped")
                 | Some _ | None -> Ok ()
               in
-              let* argv = E.resume_argv agent context in
+              let* argv = E.resume_argv ~strict:operator_restart agent context in
               guard @@ fun () ->
               let* cwd, argv, settings_guard, settings_binding =
-                if settings_requested then
+                if operator_restart then
+                  let cwd = G7b_py.item entry "cwd" in
+                  let restart_guard () =
+                    let* current = session_control_entry source in
+                    let* current = operator_restart_entry source current in
+                    let current_agent = G7b_py.item current "agent" in
+                    if
+                      G7b_py.eq (G7b_py.item current "cwd") cwd
+                      && G7b_py.eq (G7b_py.get_or_null current_agent "argv") (G7b_py.get_or_null agent "argv")
+                    then Ok ()
+                    else Error (conflict "The agent's launch context changed; nothing was stopped")
+                  in
+                  let* binding = E.settings_process_binding ~source:raw agent in
+                  if G7b_py.eq (G7b_py.item binding "agent_incarnation") (G7b_py.item source "agent_incarnation")
+                  then Ok (str_of cwd, argv, Some restart_guard, Some binding)
+                  else Error (conflict "The foreground conversation changed; nothing was stopped")
+                else if settings_requested then
                   let wanted = G7b_py.item item "conversation" in
                   if
                     (not (G7b_py.truthy wanted))

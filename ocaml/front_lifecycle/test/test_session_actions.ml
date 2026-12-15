@@ -407,6 +407,49 @@ let terminal_result_is_retained_when_fence_storage_is_inaccessible () =
 
 let open_at path = Db.open_store ~retain_terminal:(fun _ -> false) path
 
+let operator_restart_states () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  let path = Filename.concat dir "session-requests.sqlite3" in
+  let with_store f =
+    match open_at path with
+    | Error _ -> Alcotest.fail "open"
+    | Ok store -> Fun.protect ~finally:(fun () -> Db.close store) (fun () -> f store)
+  in
+  let id =
+    with_store (fun store ->
+        let resumable = String.equal "codex" in
+        let source = `Assoc [ ("id", `String "a1"); ("created", `Float 1.); ("agent", `String "codex") ] in
+        ignore (Result.get_ok (Db.create store ~source (`Assoc [ ("action", `String "restart") ])
+          ~enabled_agent:resumable ~resumable ()));
+        let row = Result.get_ok (Db.approve_operator_restart store ~source ~resumable) in
+        Alcotest.(check int) "only the agent request is pending" 1 (List.length (Db.pending store));
+        Alcotest.(check bool) "second operator restart refused" true
+          (Result.is_error (Db.approve_operator_restart store ~source ~resumable));
+        Alcotest.(check (list json)) "approved for startup" [ row ] (Db.approved store);
+        match G7b_py.item row "id" with `String id -> id | _ -> Alcotest.fail "missing request id")
+  in
+  let stored_state expected =
+    let db = Sqlite3.db_open ~mode:`READONLY path in
+    Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) @@ fun () ->
+    let states = ref [] in
+    let result =
+      Sqlite3.exec db
+        ~cb:(fun row _ -> states := row.(0) :: !states)
+        "SELECT state FROM session_requests WHERE state <> 'pending'"
+    in
+    Alcotest.(check bool) "state query succeeded" true (Sqlite3.Rc.is_success result);
+    Alcotest.(check (list (option string))) "on-disk state" [ Some expected ] !states
+  in
+  stored_state "operator_restart_approved";
+  with_store (fun store ->
+      Alcotest.(check int) "reopened approval is scheduled once" 1 (List.length (Db.approved store));
+      Alcotest.(check bool) "execution begins" true (Option.is_some (Db.begin_execution store id)));
+  stored_state "operator_restart_executing";
+  with_store (fun store ->
+      let row = Option.get (Db.status store id) in
+      Alcotest.check json "interrupted restart is uncertain" (`String "execution_unknown") (G7b_py.item row "state"))
+
 let refused label expected path =
   match open_at path with
   | Error (Db.Refused m) -> Alcotest.(check string) label expected m
@@ -1335,5 +1378,7 @@ let () =
           Alcotest.test_case "replays one approved launch" `Quick decision_replays_one_approved_launch;
           Alcotest.test_case "a refusal names its conflict" `Quick decision_refusals;
         ] );
-      ("startup", [ Alcotest.test_case "recovers approved work" `Quick startup_recovers_approved_work ]);
+      ("startup",
+       [ Alcotest.test_case "recovers approved work" `Quick startup_recovers_approved_work;
+         Alcotest.test_case "operator restart states survive reopen" `Quick operator_restart_states ]);
     ]
