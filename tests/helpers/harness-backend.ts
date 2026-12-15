@@ -40,3 +40,11 @@ export function ensureMasterToken(confDir: string): void {
 export function prepareStart(confDir: string): void {
   ensureMasterToken(confDir);
 }
+
+/** General UI fixtures start without setup notices. This empty directory supplies no forge credentials. */
+export function prepareForgeWatch(confDir: string): void {
+  const forgeWatch = path.join(confDir, 'forge-watch');
+  if (!fs.lstatSync(forgeWatch, {throwIfNoEntry: false})) {
+    fs.mkdirSync(path.join(forgeWatch, 'tokens'), {recursive: true, mode: 0o700});
+  }
+}
