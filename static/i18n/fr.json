@@ -2737,6 +2737,9 @@
     "one": "Lue par {n} client local",
     "other": "Lue par {n} clients locaux"
   },
+  "forgeWatch.startupCredentialsMissing": "Le suivi de forge est désactivé. Dans le dossier de configuration de Mesh, créez forge-watch/tokens avec les droits 0700. Placez un jeton en lecture seule dans un fichier privé (0600) nommé d’après l’hôte de la forge, par exemple github.com, puis redémarrez mesh-web.",
+  "forgeWatch.startupCredentialsDirectory": "Le suivi de forge est désactivé. Vérifiez que forge-watch/tokens, dans le dossier de configuration de Mesh, est un dossier qui appartient au compte qui exécute mesh-web et que seul ce compte peut y écrire. Redémarrez ensuite mesh-web.",
+  "forgeWatch.startupFailed": "Le suivi de forge n’a pas pu démarrer. Consultez les journaux de démarrage de mesh-web, puis redémarrez-le après avoir corrigé le problème signalé.",
   "forgeWatch.requestTitle": "Un agent demande à suivre une demande de forge",
   "forgeWatch.requestDescription": "La session Mesh « {session} » ({agent}) demande à suivre {target} sur {host}. Une fois approuvée, son agent reçoit les commentaires et les changements d’état de cette demande.",
   "forgeWatch.requestHint": "Rien n’est suivi tant que tu n’approuves pas.",

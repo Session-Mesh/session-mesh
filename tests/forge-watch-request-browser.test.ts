@@ -39,6 +39,45 @@ async function openSession(ctx: BrowserContext, origin: string, token: string): 
   return page;
 }
 
+test('the startup notice shows only known forge watch setup problems',
+  {skip, timeout: 90_000}, async () => {
+    const {sessionInfoFixture} = await import('./session-info-lib.ts');
+    const fixture = await sessionInfoFixture(false);
+    let browser;
+    try {
+      browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
+      const context = await browser.newContext({locale: 'en-US'});
+      let forgeWatch: object = {enabled: false, startupNotice: 'credentials-missing'};
+      await context.route(url => url.pathname === '/api/sessions', async route => {
+        const response = await route.fetch();
+        await route.fulfill({response, json: {...await response.json(), forgeWatch}});
+      });
+      const login = await context.request.post(fixture.origin + '/login', {form: {token: fixture.token}});
+      assert.ok(login.ok());
+      const page = await context.newPage();
+      await page.goto(fixture.origin);
+      const notice = page.getByRole('status').locator('#forge-watch-startup-notice');
+      await notice.waitFor();
+      assert.match(await notice.innerText(),
+        /Forge watch is off.*forge-watch\/tokens.*0700.*read-only token.*private file \(0600\).*github\.com.*restart mesh-web/s);
+      const show = async (settings: object) => { forgeWatch = settings; await page.evaluate(() => refresh()); };
+
+      await show({enabled: false, startupNotice: 'credentials-directory'});
+      assert.match(await notice.innerText(), /Forge watch is off.*writable only by that user.*restart mesh-web/);
+      await show({enabled: false, startupNotice: 'startup-failed'});
+      assert.match(await notice.innerText(), /Forge watch failed to start.*startup logs/);
+      await show({enabled: true, autoApprove: false});
+      assert.equal(await notice.isVisible(), false);
+      await show({enabled: false, autoApprove: false});
+      assert.equal(await notice.isVisible(), false);
+      await show({enabled: false, startupNotice: 'unexpected-server-text'});
+      assert.equal(await notice.isVisible(), false);
+    } finally {
+      await browser?.close();
+      await fixture.close();
+    }
+  });
+
 test('forge watch requests of listed sessions are asked in a dialog and decided',
   {skip, timeout: 90_000}, async () => {
     assert.ok(CHROMIUM, 'Chromium is required');
