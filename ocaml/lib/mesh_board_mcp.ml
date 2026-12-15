@@ -2185,7 +2185,8 @@ let watch_group client =
          has not decided, the answer is pending: call watch.register again \
          later with the same URL and account selection to learn the decision, and do not ask the \
          owner in chat. Once approved, the answer is the watch id and the \
-         request's new comments and status changes reach watch.inbox."
+         request's new comments, state changes, observed pushes and target branch changes, \
+         approvals, and available CI results reach watch.inbox."
       ~input_schema:
         (Mcp_kit.Schema.object_ ~additional_properties:false
            ~properties:[ ("request", Mcp_kit.Schema.string ()); ("account", Mcp_kit.Schema.string ()) ]
