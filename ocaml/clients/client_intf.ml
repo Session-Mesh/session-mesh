@@ -70,6 +70,9 @@ module type CLIENT = sig
   end
 
   module Observation : sig
+    val notices : (string * string) list
+    (** Pure owned notice codes and their i18n message keys. Presentation only;
+        a startup notice needs no discovered foreground or action authority. *)
     type t
     type view
     val create : environment -> t

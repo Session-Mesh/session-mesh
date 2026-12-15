@@ -52,14 +52,9 @@ let meta raw = match member "meta" raw with `Assoc fields -> fields | _ -> []
 let meta_get raw key =
   Option.value ~default:`Null (List.assoc_opt key (meta raw))
 
-let opencode_unsupported_notice = "opencode-unsupported"
-let opencode_unreadable_notice = "opencode-unreadable"
-
-let session_notice raw =
+let session_notice ~known_notice raw =
   match meta_get raw "notice" with
-  | `String n as v
-    when n = opencode_unsupported_notice || n = opencode_unreadable_notice ->
-      v
+  | `String n as v when known_notice n -> v
   | _ -> `Null
 
 (* [ptyhost.supports]: a well-formed, duplicate-free list of strings *)
@@ -215,7 +210,7 @@ let org_fields org name =
 
 let name_of raw = match member "name" raw with `String s -> s | _ -> ""
 
-let member_row ~known_client ~known ~org accounts raw =
+let member_row ~known_client ~known_notice ~known ~org accounts raw =
   let name = name_of raw in
   let created = member "created" raw in
   let entry =
@@ -229,7 +224,7 @@ let member_row ~known_client ~known ~org accounts raw =
     | Some e -> (member "agent" e, member "cmd" e)
     | None -> (`Null, `Null)
   in
-  let notice = session_notice raw in
+  let notice = session_notice ~known_notice raw in
   let kind = meta_get raw "known_agent" in
   let agent =
     match (entry_agent, notice) with

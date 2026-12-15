@@ -17,6 +17,7 @@ declare function addPin(agent: string, id: string, label: string, guessed?: bool
 declare function requestPins(): Promise<string>;
 declare function refresh(): Promise<void>;
 declare const pinReorder: {active(): boolean};
+declare const clientCatalogue: import('../static/client-presentation.ts').Catalogue | null;
 
 type Pin = {agent: string; id: string; label: string; guessed?: true; scope?: string};
 type Fixture = {page: Page; pins: Pin[]; mutations: string[]; activeId: string | null};
@@ -173,6 +174,11 @@ async function seed(page: Page, rows: Pin[]): Promise<void> {
     localStorage.setItem('mesh.pinnedSessions', JSON.stringify(value));
     renderList(true);
   }, rows);
+}
+
+async function declaredHistory(page: Page, agent: string): Promise<void> {
+  // Stored pins render before the first accepted capability catalogue. New membership needs its declaration.
+  await page.waitForFunction(agent => clientCatalogue?.get(agent)?.history?.support === 'supported', agent);
 }
 
 async function reloadOrder(page: Page, expected: string[], mobile = false): Promise<void> {
@@ -571,6 +577,11 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-9': {check: async f => {
     const {page} = f;
+    await declaredHistory(page, pins[0]!.agent);
+    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
+    assert.equal(await page.evaluate(() => pinReorder.active()), true, 'assistive detail-zero click picks up without a preceding keydown');
+    await page.evaluate(() => pinReorder.cancel());
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'the assistive pickup can be cancelled');
     await (await pinButton(page, 'pin Gamma')).focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
@@ -697,6 +708,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-12': {check: async f => {
     const {page} = f;
+    await declaredHistory(page, pins[0]!.agent);
     await row(page, 'pin Alpha').locator('.pin-scope').click();
     await page.waitForFunction(id => pinnedSessions().find(pin => pin.id === id)?.scope === 'shared', pins[0]!.id);
     await mouseDrop(page, 'pin Gamma', 'pin Alpha');
@@ -709,12 +721,16 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     await waitOrder(page, ['pin Gamma', 'pin Beta']);
     const retained = await page.evaluate(() => localStorage.getItem('mesh.pinOrder.v1'));
     assert.ok(JSON.parse(retained!).includes('claude:' + pins[0]!.id));
+    let refusedPosts = 0;
     await page.route('**/api/pins', async route => {
-      if (route.request().method() === 'POST') await route.fulfill({status: 503, json: {error: 'unavailable'}});
-      else await route.continue();
+      if (route.request().method() === 'POST') {
+        refusedPosts++;
+        await route.fulfill({status: 503, json: {error: 'unavailable'}});
+      } else await route.continue();
     });
     try {
       await page.evaluate(pin => addPin(pin.agent, pin.id, pin.label), pins[0]!);
+      assert.equal(refusedPosts, 1, 'the supported addition reached the actual refused POST');
       assert.deepEqual(await names(page), ['pin Gamma', 'pin Beta'], 'rejected addition leaves membership unchanged');
       assert.equal(await page.evaluate(() => localStorage.getItem('mesh.pinOrder.v1')), retained,
         'rejected addition keeps the retained rank');
@@ -728,6 +744,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   }},
   'CHECK-13': {check: async f => {
     const {page} = f;
+    await declaredHistory(page, pins[0]!.agent);
     await seed(page, [pins[2]!, pins[1]!]);
     const retained = JSON.stringify([pins[2]!, pins[0]!, pins[1]!].map(pin => pin.agent + ':' + pin.id));
     await page.evaluate(value => {

@@ -240,12 +240,13 @@
  (libraries mesh_web_front mesh_front_state mesh_pty_client mesh_server_auth alcotest))
 (test
  (name native_g4_g7a_test)
- (modules native_g4_g7a_test)
+ (modules native_g4_g7a_test mail_fixture_client)
  (flags
   (:standard -open Mesh_server_auth))
  (build_if %{lib-available:cohttp-eio})
  (libraries
   mesh_web_front
+  mesh_clients
   mesh_server_auth
   mesh_agent_mail
   alcotest
@@ -379,6 +380,12 @@
 
 ; Independent CLIENT fixture shared with the client contract tests, never installed.
 (copy_files ../../clients/test/fixture_client.ml)
+
+; Give the G4 test its own module; Dune owns fixture_client in shared_pins_test.
+(rule
+ (target mail_fixture_client.ml)
+ (deps fixture_client.ml)
+ (action (copy %{deps} %{target})))
 
 (test
  (name shared_pins_test)

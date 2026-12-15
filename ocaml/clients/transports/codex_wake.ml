@@ -11,6 +11,9 @@ module Agents = Mesh_discover.Agents
 
 type json = Yojson.Safe.t
 
+type refusal = Account_refused | Home_mismatch
+type resolution = Exact of string * string option | Refused of refusal | Awaiting
+
 type deps = {
   conf_dir : string;
   getenv : string -> string option;
@@ -24,6 +27,7 @@ type t = {
   deps : deps;
   queue : Queue.t;
   enabled : bool;
+  inspect_process : (int -> (string * string) option) option;
   mutable refused : (string * float * string) list;
       (** the refusals already logged, one line per incarnation and reason *)
 }
@@ -316,28 +320,30 @@ let same_folder a b =
    reason] when the Codex holding the conversation does not run in the home
    its account declares. Blocking (/proc); [candidates] are
    [(name, created, pid, declared)]. *)
-let threads ~require_idle candidates =
-  match table () with
-  | None -> []
-  | Some procs ->
-      List.filter_map
+let threads ?inspect_process ~require_idle candidates =
+  let inspect = match inspect_process with
+    | Some inspect -> inspect
+    | None -> (match table () with
+        | None -> (fun _ -> None)
+        | Some procs -> exact_thread ~require_idle:false procs)
+  in
+      List.map
         (fun (name, created, pid, declared) ->
-          match exact_thread ~require_idle procs pid with
-          | None -> None
-          | Some (thread, path) ->
-              let checked =
-                match declared with
-                | Error reason -> Error reason
-                | Ok { folder; codex_home } -> (
+          let checked, reason = match declared with
+            | Error reason -> Refused Account_refused, Some reason
+            | Ok { folder; codex_home } -> (match inspect pid with
+                | None -> Awaiting, None
+                | Some (thread, _) when not (Queue.is_thread thread) -> Awaiting, None
+                | Some (thread, path) -> (
                     match rollout_home path with
                     | Some used when same_folder used folder ->
-                        Ok (thread, codex_home)
+                        if require_idle && not (rollout_idle path) then Awaiting, None
+                        else Exact (thread, codex_home), None
                     | Some _ | None ->
-                        Error
-                          "its Codex runs in another home than its account \
-                           declares")
-              in
-              Some (name, created, checked))
+                        Refused Home_mismatch, Some
+                          "its Codex runs in another home than its account declares"))
+          in
+          (name, created, checked, reason))
         candidates
 
 (* ------------------------------------------------------------ the process *)
@@ -487,27 +493,28 @@ let checked_threads ~require_idle t listed wanted =
   in
   if candidates = [] then []
   else
-    List.filter_map
-      (fun (name, created, checked) ->
-        match checked with
-        | Ok (thread, codex_home) -> Some (name, created, thread, codex_home)
-        | Error reason ->
+    List.map
+      (fun (name, created, checked, reason) ->
+        (match reason with
+        | None -> ()
+        | Some reason ->
             let key = (name, created, reason) in
             if not (List.mem key t.refused) then (
               t.refused <- key :: t.refused;
               t.deps.log
                 (Printf.sprintf "codex queue wake: %s is not woken: %s" name
-                   reason));
-            None)
-      (t.deps.blocking (fun () -> threads ~require_idle candidates))
+                   reason)));
+        (name, created, checked))
+      (t.deps.blocking (fun () -> threads ?inspect_process:t.inspect_process ~require_idle candidates))
 
-let create deps =
+let create ?inspect_process deps =
   let enabled = Queue.enabled deps.getenv in
   let self = ref None in
   let t =
     {
       deps;
       enabled;
+      inspect_process;
       refused = [];
       queue =
         Queue.create ~enabled ~limit:(Queue.limit deps.getenv)
@@ -523,9 +530,10 @@ let create deps =
                 match (deps.host_list (), !self) with
                 | Some (`List listed), Some t ->
                     List.find_map
-                      (fun (n, c, th, home) ->
-                        if n = name && Float.equal c created then Some (th, home)
-                        else None)
+                      (fun (n, c, resolution) ->
+                        match resolution with
+                        | Exact (th, home) when n = name && Float.equal c created -> Some (th, home)
+                        | Exact _ | Refused _ | Awaiting -> None)
                       (checked_threads ~require_idle:true t listed [ (name, created) ])
                 | _ -> None);
             run =
@@ -546,7 +554,7 @@ let create deps =
 
 let enabled t = t.enabled
 
-let exact_for t ~listed ~live =
+let resolutions_for t ~listed ~live =
   if not t.enabled then []
   else begin
     let pair item =
@@ -576,12 +584,20 @@ let exact_for t ~listed ~live =
       | Some p when p <> "" -> p
       | _ -> "/usr/bin:/bin"
     in
-    if codex_live = [] || which ~path "codex" = None then []
-    else
-      List.map
-        (fun (n, c, th, _) -> (n, c, th))
-        (checked_threads ~require_idle:false t listed codex_live)
+    let available = which ~path "codex" <> None in
+    List.map (fun (name, created, resolution) ->
+      let resolution = match resolution with
+        | Exact _ when not available -> Awaiting
+        | Exact _ | Refused _ | Awaiting -> resolution
+      in
+      (name, created, resolution))
+      (checked_threads ~require_idle:false t listed codex_live)
   end
+
+let exact_for t ~listed ~live =
+  List.filter_map (fun (name, created, resolution) -> match resolution with
+    | Exact (thread, _) -> Some (name, created, thread)
+    | Refused _ | Awaiting -> None) (resolutions_for t ~listed ~live)
 
 let post t (request : Mesh_agent_wake.request) ~wake =
   let thread =

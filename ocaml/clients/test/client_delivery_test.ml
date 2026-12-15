@@ -15,7 +15,7 @@ let with_directory f =
 
 let runtime ?(codex_enabled = false) ?(host = fun _ -> Error (Pty_error.Transport Pty_error.Not_sent))
     ?(still_idle = fun ~name:_ ~generation:_ -> true) ?(changed = fun () -> ())
-    ?(broadcast = fun () -> ()) directory =
+    ?(broadcast = fun () -> ()) ?codex directory =
   let state_file = open_out_bin (Filename.concat directory "wake-lines.json") in
   output_string state_file {|{"version":1,"lines":[]}|};
   close_out state_file;
@@ -27,7 +27,7 @@ let runtime ?(codex_enabled = false) ?(host = fun _ -> Error (Pty_error.Transpor
       send = (fun ~path:_ _ -> true);
     }
   in
-  let codex =
+  let codex = match codex with Some codex -> codex | None ->
     Codex_wake.create {
       conf_dir = directory;
       getenv = (function "MESH_CODEX_QUEUE_WAKE" -> if codex_enabled then None else Some "0" | _ -> None);
@@ -150,6 +150,107 @@ let target_readiness_is_backend_owned () =
     (Client_delivery.Unsupported.connect unsupported (identity "new-client")
      = Error Client_delivery.Stream_unsupported)
 
+let refused_codex_account_is_not_waiting () =
+  with_directory @@ fun directory ->
+  let binary = Filename.concat directory "codex" in
+  Out_channel.with_open_bin binary (fun out -> output_string out "#!/bin/sh\nexit 0\n");
+  Unix.chmod binary 0o700;
+  let codex = Codex_wake.create {
+    conf_dir = directory;
+    getenv = (function "HOME" | "PATH" -> Some directory | _ -> None);
+    host_list = (fun () -> None);
+    blocking = (fun f -> f ()); account_home = (fun _ -> None); log = ignore;
+  } in
+  let rt = runtime ~codex directory in
+  let client = Client_delivery.Codex.create rt in
+  let identity = Option.get (Identity.make
+    ~name:(Option.get (Name.of_string "session"))
+    ~created:(Option.get (Stamp.of_float 123.)) ~agent:"codex") in
+  let host = `Assoc ["name", `String "session"; "created", `Float 123.;
+    "pid", `Int (Unix.getpid ()); "meta", `Assoc ["account", `String "undeclared"]] in
+  Client_delivery.Codex.observe client {listed = [host]; live = [identity]};
+  let result = Client_delivery.Codex.target client
+    {identity; host; idle_since = None; idle_generation = None; turn = None} in
+  Alcotest.(check bool) "a refused account is unsupported, not awaiting discovery" true
+    (result.readiness = Client_delivery.Unsupported);
+  Unix.unlink binary;
+  Client_delivery.Codex.observe client {listed = [host]; live = [identity]};
+  Alcotest.(check bool) "an unavailable executable cannot disguise an account refusal" true
+    ((Client_delivery.Codex.target client
+      {identity; host; idle_since = None; idle_generation = None; turn = None}).readiness
+      = Client_delivery.Unsupported)
+
+let codex_observation_keeps_account_and_idle_guards () =
+  with_directory @@ fun directory ->
+  let dirs = List.fold_left (fun paths name ->
+    let parent = match paths with [] -> directory | path :: _ -> path in
+    Filename.concat parent name :: paths) [] ["sessions"; "2026"; "12"; "15"] in
+  List.iter (fun path -> Unix.mkdir path 0o700) (List.rev dirs);
+  let stray = Filename.concat directory "stray" in
+  Unix.mkdir stray 0o700;
+  let thread = "0193a3c4-1b2c-7d3e-8f40-5a6b7c8d9e01" in
+  let rollout = Filename.concat (List.hd dirs) ("rollout-" ^ thread ^ ".jsonl") in
+  Fun.protect ~finally:(fun () ->
+    (try Unix.unlink rollout with Unix.Unix_error (Unix.ENOENT, _, _) -> ());
+    List.iter Unix.rmdir dirs; Unix.rmdir stray) @@ fun () ->
+  Out_channel.with_open_bin rollout (fun out -> output_string out
+    {|{"type":"session_meta","payload":{}}
+{"type":"event_msg","payload":{"type":"task_started","turn_id":"working"}}
+|});
+  let binary = Filename.concat directory "codex" in
+  Out_channel.with_open_bin binary (fun out -> output_string out "#!/bin/sh\nexit 0\n");
+  Unix.chmod binary 0o700;
+  let observed = ref None and declared = ref directory in
+  let host = `Assoc ["name", `String "session"; "created", `Float 123.;
+    "pid", `Int 42; "meta", `Assoc ["account", `String "work"]] in
+  let codex = Codex_wake.create ~inspect_process:(fun _ -> !observed) {
+    conf_dir = directory;
+    getenv = (function "HOME" | "PATH" -> Some directory | _ -> None);
+    host_list = (fun () -> Some (`List [host]));
+    blocking = (fun f -> f ()); account_home = (fun _ -> Some !declared); log = ignore;
+  } in
+  let client = Client_delivery.Codex.create (runtime ~codex directory) in
+  let req = request "codex" in
+  let identity = Option.get (Identity.make ~name:req.name ~created:req.created ~agent:"codex") in
+  let observe () = Client_delivery.Codex.observe client {listed = [host]; live = [identity]} in
+  let target () = Client_delivery.Codex.target client
+    {identity; host; idle_since = None; idle_generation = None; turn = None} in
+  observe ();
+  Alcotest.(check bool) "valid account with no rollout is still waiting" true
+    ((target ()).readiness = Client_delivery.Waiting);
+  observed := Some (thread, Filename.concat stray ("sessions/2026/12/15/rollout-" ^ thread ^ ".jsonl"));
+  observe ();
+  Alcotest.(check bool) "observed wrong-home rollout is unsupported" true
+    ((target ()).readiness = Client_delivery.Unsupported);
+  observed := Some (thread, rollout);
+  observe ();
+  let ready = target () in
+  Alcotest.(check bool) "corrected observation revalidates the same incarnation" true
+    (ready.readiness = Client_delivery.Ready);
+  let send () = Client_delivery.Codex.send client {req with extras = ready.extras} in
+  Alcotest.(check bool) "actual active rollout refuses before submission" true
+    (match (send ()).delivery with Client_signal.Deferred _ -> true | _ -> false);
+  let state = Filename.concat directory "codex-queue-wakes.json" in
+  Alcotest.(check bool) "busy refusal recorded no queue attempt" false (Sys.file_exists state);
+  Out_channel.with_open_gen [Open_wronly; Open_append; Open_binary] 0o600 rollout
+    (fun out -> output_string out {|{"type":"event_msg","payload":{"type":"task_complete","turn_id":"working"}}
+|});
+  declared := stray;
+  Alcotest.(check bool) "send rechecks account home after ready observation" true
+    (match (send ()).delivery with Client_signal.Deferred _ -> true | _ -> false);
+  Alcotest.(check bool) "changed home recorded no attempt" false (Sys.file_exists state);
+  declared := directory;
+  observed := Some ("0193a3c4-1b2c-7d3e-8f40-5a6b7c8d9e02", rollout);
+  Alcotest.(check bool) "send rechecks the current conversation" true
+    (match (send ()).delivery with Client_signal.Deferred _ -> true | _ -> false);
+  Alcotest.(check bool) "changed conversation recorded no attempt" false (Sys.file_exists state);
+  observed := Some (thread, rollout);
+  Alcotest.(check bool) "idle queue acceptance is submitted, never received" true
+    (match (send ()).delivery with Client_signal.Submitted {accepted = true; _} -> true | _ -> false);
+  let entries = Yojson.Safe.from_file state |> Yojson.Safe.Util.member "entries" |> Yojson.Safe.Util.to_assoc in
+  Alcotest.(check (list string)) "original pending notification owns the one attempt"
+    [Hex32.to_string req.notification_id] (List.map fst entries)
+
 let () =
   Alcotest.run "client delivery" [
     ("Claude fallback", [
@@ -162,5 +263,7 @@ let () =
     ]);
     ("Target readiness", [
       Alcotest.test_case "backend readiness distinctions" `Quick target_readiness_is_backend_owned;
+      Alcotest.test_case "refused Codex account" `Quick refused_codex_account_is_not_waiting;
+      Alcotest.test_case "Codex observation and final guards" `Quick codex_observation_keeps_account_and_idle_guards;
     ]);
   ]

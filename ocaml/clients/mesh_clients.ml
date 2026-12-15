@@ -20,6 +20,7 @@ module type DEFINITION = sig
   val settings : Mesh_agent_settings.backend option
   module Signal : Client_delivery.S
   val inspection : (Mesh_agent_roots.t -> Mesh_agent.adapter) option
+  val notices : (string * string) list
 end
 
 (* These kernels already contain the audited parsing and policy rules. Bind
@@ -98,6 +99,7 @@ module Make (D : DEFINITION) : CLIENT = struct
   end
 
   module Observation = struct
+    let notices = D.notices
     type t = Mesh_agent_discover.t
     type view = Mesh_agent_discover.view
     let create { home; cache_dir; getenv } =
@@ -174,6 +176,7 @@ module Make (D : DEFINITION) : CLIENT = struct
 end
 
 module Claude = Make (struct
+  let notices = []
   let manual_resume = Some [ Literal "claude"; Literal "--resume"; Conversation ]
   let newline = Ordinary
   let scroll_recovery = No_recovery
@@ -193,6 +196,7 @@ module Claude = Make (struct
 end)
 
 module Codex = Make (struct
+  let notices = []
   let manual_resume = Some [ Literal "codex"; Literal "resume"; Conversation ]
   let newline = Line_feed
   let scroll_recovery = Raw_scrollback_on { menu = "paneActions.action.raw"; mobile = "mobile.rawScrollback"; replaced = "terminal.codexRawRequested"; restored = "terminal.codexRawRequested" }
@@ -212,6 +216,9 @@ module Codex = Make (struct
 end)
 
 module Opencode = Make (struct
+  let notices = [
+    "opencode-unsupported", "list.opencodeUnsupportedNotice";
+    "opencode-unreadable", "list.opencodeUnreadableNotice" ]
   let manual_resume = Some [ Literal "opencode"; Literal "--session"; Conversation ]
   let newline = Ordinary
   let scroll_recovery = Fullscreen_mouse { menu = "menu.restoreOpenCodeScroll"; mobile = "mobile.openCodeScroll"; replaced = "terminal.openCodeReplaced"; restored = "terminal.openCodeScrollRestored" }
@@ -231,6 +238,7 @@ module Opencode = Make (struct
 end)
 
 module Agy = Make (struct
+  let notices = []
   let manual_resume = Some [ Literal "agy"; Literal "--conversation"; Conversation ]
   let newline = Ordinary
   let scroll_recovery = Fullscreen_mouse { menu = "menu.restoreAgyScroll"; mobile = "mobile.agyScroll"; replaced = "terminal.agyReplaced"; restored = "terminal.agyScrollRestored" }
@@ -250,6 +258,7 @@ module Agy = Make (struct
 end)
 
 module Copilot = Make (struct
+  let notices = []
   let manual_resume = Some [ Literal "copilot"; Prefixed_conversation "--resume=" ]
   let newline = Ordinary
   let scroll_recovery = Fullscreen_mouse { menu = "menu.restoreCopilotScroll"; mobile = "mobile.copilotScroll"; replaced = "terminal.copilotReplaced"; restored = "terminal.copilotScrollRestored" }
@@ -269,6 +278,7 @@ module Copilot = Make (struct
 end)
 
 module Gemini = Make (struct
+  let notices = []
   let manual_resume = Some [ Literal "gemini"; Literal "--resume"; Conversation ]
   let newline = Ordinary
   let scroll_recovery = No_recovery
@@ -288,6 +298,7 @@ module Gemini = Make (struct
 end)
 
 module Pi = Make (struct
+  let notices = []
   let manual_resume = Some [ Literal "pi"; Literal "--session"; Conversation ]
   let newline = Ordinary
   let scroll_recovery = Fullscreen_mouse { menu = "menu.restorePiScroll"; mobile = "mobile.piScroll"; replaced = "terminal.piReplaced"; restored = "terminal.piScrollRestored" }
@@ -307,6 +318,7 @@ module Pi = Make (struct
 end)
 
 module Vibe = Make (struct
+  let notices = []
   let manual_resume = Some [ Literal "vibe"; Literal "--resume"; Conversation ]
   let newline = Ordinary
   let scroll_recovery = No_recovery

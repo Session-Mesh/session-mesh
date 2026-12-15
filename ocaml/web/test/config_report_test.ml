@@ -144,6 +144,16 @@ let claude_layout () =
   Alcotest.(check string) "relative home" "null"
     (Yojson.Safe.to_string (Config_report.claude_config_layout ~getenv:(fun _ -> Some "relative")))
 
+let check_observation_catalogue clients =
+  List.iter (fun client ->
+    let open Yojson.Safe.Util in
+    let notices = if member "name" client = `String "opencode" then [
+      `Assoc ["code", `String "opencode-unsupported"; "message_key", `String "list.opencodeUnsupportedNotice"];
+      `Assoc ["code", `String "opencode-unreadable"; "message_key", `String "list.opencodeUnreadableNotice"] ] else [] in
+    Alcotest.(check string) "complete observation notice ownership"
+      (Yojson.Safe.to_string (`Assoc ["notices", `List notices]))
+      (client |> member "observation" |> Yojson.Safe.to_string)) clients
+
 let check_account_catalogue clients =
   let policy mode backend label = `Assoc ["mode", `String mode; "backend", `String backend; "label", `String label] in
   let expected = [
@@ -180,6 +190,7 @@ let presentation_report () =
     ~launch_settings ~launch:`Null ~runner_settings:`Null in
 let clients = Yojson.Safe.Util.(answer |> member "client_capabilities" |> member "clients" |> to_list) in
 check_account_catalogue clients;
+check_observation_catalogue clients;
 Alcotest.(check int) "report carries eight history declarations" 8 (List.length clients);
 List.iter (fun client ->
   let open Yojson.Safe.Util in

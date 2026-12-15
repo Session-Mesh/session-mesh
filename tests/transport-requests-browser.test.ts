@@ -41,6 +41,7 @@ import {build} from 'esbuild';
 import {chromium, type Browser, type Page} from 'playwright-core';
 import {BROWSER_LOCALE, chromiumLaunchOptions} from './helpers/browser-launch.ts';
 import type {RecordedRequest, createTestTransport} from './helpers/test-transport.ts';
+import {parse, historySupported, idleObservable, manualResume, newline, recovery} from '../static/client-presentation.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const STATIC = path.join(ROOT, 'static');
@@ -113,13 +114,38 @@ globalThis.startMessage = started.then(() => null, error => error?.message ?? nu
 // Bytes no UTF-8 decoder would round-trip.
 const BINARY = [0, 255, 254, 128, 192, 193, 10, 13, 0, 200, 1, 2, 3, 0xc3, 0x28, 0xff];
 
+// Facts owned by this adapter fixture, independently of the native registry. History admission
+// carries neither a manual command nor observable-idle, terminal recovery or account authority.
+const PIN_FEATURE_MATRIX = [
+  ['claude', 'supported'], ['codex', 'supported'], ['fixture-history', 'supported'],
+  ['fixture-unavailable', 'unavailable'], ['fixture-unknown', 'unknown'],
+] as const;
+const PIN_DECLARATIONS = {version: 1, clients: PIN_FEATURE_MATRIX.map(([name, support]) => ({name,
+  activity: {idle_support: 'unavailable'}, terminal: {newline: 'ordinary', scroll_recovery: null},
+  history: {support, manual_resume: null},
+}))};
+
+test('adapter pin declarations match the independent History feature matrix only', () => {
+  const catalogue = parse(PIN_DECLARATIONS);
+  assert.ok(catalogue);
+  for (const [name, support] of PIN_FEATURE_MATRIX) {
+    assert.equal(historySupported(catalogue, name), support === 'supported');
+    assert.equal(idleObservable(catalogue, name), false);
+    assert.equal(manualResume(catalogue, name, 'fixture-conv-0001'), null);
+    assert.equal(newline(catalogue, {agent: {type: name}}), '\x1b\r');
+    assert.equal(recovery(catalogue, {kind: 'mesh', agent: {type: name, foreground: true}}), null);
+    assert.equal(catalogue.get(name)?.account, undefined);
+  }
+  assert.equal(historySupported(catalogue, 'not-advertised'), false);
+});
+
 // Routes, as page code: a listing with one session whose label needs multibyte characters split across
 // the chunk boundaries, uploads, and a document description.
 const ROUTES = `
 const json = (value, status = 200) => new Response(JSON.stringify(value), {status, headers: {'Content-Type': 'application/json'}});
 const listing = () => ({mesh: [{id: 'alpha', name: 'alpha', kind: 'mesh', created: 1234, pty_capabilities: ['acknowledged_input_v1'],
   cwd: '/tmp/alpha', pid: 7, label: 'Été ✓ alpha'}], external: [], home: '/tmp', now: Date.now() / 1000,
-  management: {state: 'observed', sessions: []}});
+  management: {state: 'observed', sessions: []}, client_capabilities: ${JSON.stringify(PIN_DECLARATIONS)}});
 const chunks = (value) => {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   const parts = [];
@@ -152,6 +178,7 @@ declare const testRoutes: Record<string, (request: RecordedRequest) => unknown>;
 declare const startOutcome: Promise<string>;
 declare const startMessage: Promise<string | null>;
 declare const started: Promise<{dispose(): void; refresh(): Promise<void>}>;
+declare function setPinCatalogue(value: unknown): void;
 declare const MeshUI: {start(options: Record<string, unknown>): Promise<unknown>};
 declare const unauthenticatedCalls: number;
 declare const active: {conn?: {initializing: boolean}} | null;
@@ -271,6 +298,45 @@ describe('transport adapter requests', {skip}, () => {
   };
 
   for (const layout of LAYOUTS) {
+    test(`${layout.name}: pin declarations qualify new offers without discarding stored pins`, {timeout: 30_000}, async () => {
+      const from = reached.length;
+      const legacy = {agent: 'claude', id: 'legacy-conv-0001'};
+      const {page, errors} = await open(layout, `
+localStorage.setItem('adapter.pinnedSessions', JSON.stringify(${JSON.stringify([legacy])}));
+let catalogue;
+globalThis.setPinCatalogue = value => { catalogue = value; };
+routes['/api/sessions'] = () => { const body = listing(); delete body.client_capabilities;
+  if (catalogue !== undefined) body.client_capabilities = catalogue;
+  return json(body); };
+return {routes, documents: 'unsupported'};`);
+      try {
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{...legacy, scope: 'device'}]);
+        const stored = await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions'));
+        await page.evaluate(() => addPin('fixture-history', 'fixture-conv-0001', 'unadvertised', false, 'device'));
+        assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')), stored,
+          'missing metadata permits reading saved pins but does not offer a new one');
+        await page.evaluate(async declarations => { setPinCatalogue(declarations); await (await started).refresh(); }, PIN_DECLARATIONS);
+        await page.evaluate(() => addPin('fixture-history', 'fixture-conv-0001', 'transient label', false, 'device'));
+        assert.deepEqual(await page.evaluate(() => pinnedSessions()), [
+          {agent: 'fixture-history', id: 'fixture-conv-0001', scope: 'device'}, {...legacy, scope: 'device'},
+        ]);
+        for (const agent of ['fixture-unavailable', 'fixture-unknown', 'not-advertised']) {
+          await page.evaluate(agent => addPin(agent, 'fixture-other-0001', agent, false, 'device'), agent);
+        }
+        const accepted = await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions'));
+        assert.deepEqual(JSON.parse(accepted!), [{agent: 'fixture-history', id: 'fixture-conv-0001'}, legacy],
+          'only declared support can create a pin, and adapter storage keeps identities only');
+        await page.evaluate(async () => { setPinCatalogue({version: 2, clients: []}); await (await started).refresh(); });
+        await page.evaluate(() => addPin('fixture-history', 'fixture-other-0001', 'malformed metadata', false, 'device'));
+        assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinnedSessions')), accepted,
+          'malformed metadata neither creates offers nor erases accepted stored identities');
+        assert.equal((await page.evaluate(() => pinnedSessions())).length, 2);
+        assertNoBypass(from);
+        assert.deepEqual(errors, []);
+      } finally { await page.context().close(); }
+    });
+
     test(`${layout.name}: workflows use the adapter; terminals open through it; documents are reported, not opened`, {timeout: 60_000}, async () => {
       const from = reached.length;
       const {page, errors, sockets} = await open(layout, `return {routes, documents: 'unsupported'};`);

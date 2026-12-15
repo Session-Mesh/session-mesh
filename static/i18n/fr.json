@@ -464,7 +464,6 @@
   "detail.nowHintRest": "fait la même chose tout de suite : une tâche en cours est interrompue.",
   "detail.pendingButton": "⏳ Relance dès qu'il est idle…",
   "detail.pendingHint": "Ce panneau basculera tout seul sur la session relancée.",
-  "detail.piHint": "Pi n'indique pas de façon fiable qu'il est inactif : seule la relance manuelle est proposée.",
   "detail.noIdleHint": "Cet agent n'indique pas de façon fiable qu'il est inactif : seule la relance manuelle est proposée.",
   "detail.pid": "pid {pid}",
   "detail.resumeNow": "Relancer maintenant",
@@ -2758,6 +2757,7 @@
   "runnerPairing.interactiveConsent": "Saisie et redimensionnement jusqu’à la déconnexion ? Tapez la commande exacte ou deny.",
   "runnerPairing.session": "Session",
   "runnerPairing.incarnation": "Incarnation",
+  "list.clientNoticeUnavailable": "L’explication de cet avis du client est indisponible. Actualisez pour recharger les informations des clients.",
   "paneActions.header.localReaders": {
     "one": "Lue par {n} client local",
     "other": "Lue par {n} clients locaux"

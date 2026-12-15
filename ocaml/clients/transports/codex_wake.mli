@@ -58,9 +58,22 @@ type deps = {
   log : string -> unit;
 }
 
-val create : deps -> t
+val create : ?inspect_process:(int -> (string * string) option) -> deps -> t
+(** The optional trusted OCaml process observation adapter is for controlled
+    fixtures. The default checks the real process tree, foreground and exact
+    open rollout. Account/home and final rollout-idle checks always follow the
+    observation. No environment or request field selects an adapter. *)
 
 val enabled : t -> bool
+
+type refusal = Account_refused | Home_mismatch
+type resolution = Exact of string * string option | Refused of refusal | Awaiting
+
+val resolutions_for :
+  t -> listed:Yojson.Safe.t list -> live:Yojson.Safe.t list -> (string * float * resolution) list
+(** Current exact observations, explicit account/home refusals and discovery
+    still in progress. A missing process/rollout remains [Awaiting]; refusals
+    are not remembered as permanent readiness decisions across observations. *)
 
 val exact_for :
   t -> listed:Yojson.Safe.t list -> live:Yojson.Safe.t list -> (string * float * string) list

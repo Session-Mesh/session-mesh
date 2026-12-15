@@ -398,7 +398,11 @@ const manual = new Map<string, Record<string, unknown>[]>([
   const expected = {version: 1, clients: policies.map(([name, idle_support, newline, scroll_recovery]) =>
     ({name, activity: {idle_support}, terminal: {newline, scroll_recovery},
       history: {support: 'supported', manual_resume: manual.get(name as string)},
-      ...accounts.get(name as string)!}))};
+      ...accounts.get(name as string)!,
+      observation: {notices: name === 'opencode' ? [
+        {code: 'opencode-unsupported', message_key: 'list.opencodeUnsupportedNotice'},
+        {code: 'opencode-unreadable', message_key: 'list.opencodeUnreadableNotice'},
+      ] : []}}))};
   assert.deepEqual(value.client_capabilities, expected, 'complete declared client presentation catalogue');
   // All descriptor strings are plain keys/operation names; assert the exact
   // serialized field rather than reformatting the historical response body.

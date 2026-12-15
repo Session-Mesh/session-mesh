@@ -42,9 +42,9 @@ val member : string -> json -> json
 val meta : json -> (string * json) list
 (** [raw.get("meta") or {}] for a validated host item. *)
 
-val session_notice : json -> json
-(** [_session_notice]: the meta's notice when it is one of the two OpenCode
-    notices, [`Null] otherwise. *)
+val session_notice : known_notice:(string -> bool) -> json -> json
+(** The meta's notice when owned by the current describer's registry, [`Null]
+    otherwise. Startup display needs no foreground or permission to act. *)
 
 val terminal_input_capabilities : json -> json
 (** [_terminal_input_capabilities]: [acknowledged_input_v2] (with a positive
@@ -79,6 +79,7 @@ val org_fields :
 
 val member_row :
   known_client:(string -> bool) ->
+  known_notice:(string -> bool) ->
   known:((string * json) * json) list ->
   org:(string * Organize_core.meta) list ->
   accounts ->

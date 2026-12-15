@@ -633,6 +633,8 @@ module Double (H : G7b_host.HOST) : Front_session_actions.PENDING = struct
   let stored_options _ = Ok []
   let agent_type p = Ok p
   let effective_launch _ options = Ok ("codex" :: options)
+  let client_policy = Client_registry.policy Mesh_clients.registry
+  let choose_session = Client_registry.choose_session Mesh_clients.registry
 
   let new_session (start : G7b_launch.start) =
     launched := start.base :: !launched;

@@ -107,6 +107,7 @@ let membership config raw =
     let rows =
       List.map
         (Rows.member_row ~known_client:(Listing_describe.known_client config.describe)
+          ~known_notice:(Listing_describe.known_notice config.describe)
           ~known ~org:org.Organize_core.view_sessions accounts)
         fresh
     in
@@ -182,7 +183,7 @@ let mesh_row config d (s : json) org =
         | Some _ | None -> d)
     | _ -> d
   in
-  let notice = Rows.session_notice s in
+  let notice = Rows.session_notice ~known_notice:(Listing_describe.known_notice config.describe) s in
   let agent = member "agent" d in
   let restart =
     match (known_agent, member "pid" agent) with

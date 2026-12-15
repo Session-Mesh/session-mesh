@@ -16,6 +16,7 @@
   mesh_g7b_restore
   mesh_g7b_session_actions
   mesh_front_state
+  mesh_clients
   mesh_board_store
   digestif
   mesh_lifecycle

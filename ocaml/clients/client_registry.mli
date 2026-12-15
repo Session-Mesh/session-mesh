@@ -42,6 +42,9 @@ val create : ?required:string list -> declaration list -> t
 val declarations : t -> declaration list
 val known : t -> string -> bool
 (** Pure declaration membership, not discovered identity or account/input authority. *)
+val notice_message : t -> code:string -> string option
+(** Pure lookup of a uniquely owned observation notice's i18n key. No runtime
+    initialization, discovered foreground or action permission is implied. *)
 val client_capabilities : t -> Yojson.Safe.t
 (** Pure presentation catalogue; never initializes client runtime state or grants input authority. *)
 val history_capability : t -> name:string -> Mesh_agentcap.status option
