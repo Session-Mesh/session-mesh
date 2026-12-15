@@ -16,22 +16,14 @@ let ok_string = function Ok x -> x | Error error -> Alcotest.fail error
 
 let poll_schedule () =
   let items = List.init 40 Fun.id in
-  let next, first = Runtime.poll_batches ~cursor:0 items in
-  Alcotest.(check int) "next sweep advances by one bounded batch" 16 next;
   Alcotest.(check (list (list int))) "sweep chunks are bounded and ordered"
     [ List.init 16 Fun.id; List.init 16 (fun i -> i + 16); [ 32; 33; 34; 35; 36; 37; 38; 39 ] ]
-    first;
-  let next, second = Runtime.poll_batches ~cursor:next items in
-  Alcotest.(check int) "cursor advances on the round-robin ring" 32 next;
-  Alcotest.(check int) "the first bounded batch rotates" 16
-    (List.hd (List.hd second));
-  Alcotest.(check bool) "every batch stays bounded" true
-    (List.for_all (fun batch -> List.length batch <= Runtime.poll_batch_size) second);
+    (Runtime.poll_batches ~compare:Int.compare items);
   let deadline item = if item = 39 || item = 2 then 60. else 120. in
   let compare a b = Float.compare (deadline a) (deadline b) in
-  let _, prioritized = Runtime.poll_batches ~compare ~cursor:32 items in
-  Alcotest.(check (list int)) "oldest deadlines come first and ties rotate"
-    [ 39; 2 ]
+  let prioritized = Runtime.poll_batches ~compare items in
+  Alcotest.(check (list int)) "oldest deadlines come first"
+    [ 2; 39 ]
     (List.take 2 (List.hd prioritized))
 
 let poll_host_order () =
@@ -537,6 +529,56 @@ let tokens_of dir =
   let tokens = Runtime.tokens_dir dir in
   private_directory tokens;
   tokens
+
+let poll_quota_ties () =
+  with_front
+  @@ fun ~dir ~raw_master:_ ~master:_ ~config:_ ~env ~sw ~listing:_ ~backend_identity ->
+  private_write (Filename.concat (tokens_of dir) "github.com") "fixture";
+  let now = ref 0. and calls = ref [] in
+  let send ~meth:_ ~url ~headers:_ ~body:_ =
+    calls := Uri.path (Uri.of_string url) :: !calls;
+    let header = function
+      | "x-ratelimit-limit" -> Some "2"
+      | "x-ratelimit-remaining" -> Some "1"
+      | "x-ratelimit-reset" -> Some (string_of_int (int_of_float !now + 3600))
+      | _ -> None
+    in
+    Ok (200, header, {|{"state":"open","merged":false,"title":"Fixture"}|})
+  in
+  let now_value () = !now in
+  let execute, with_read, is_serialized =
+    Forge_watch_http.wrap ~on_send:Runtime.note_poll_send ~now:now_value send
+  in
+  let backend, poll =
+    Runtime.prepare ~now:now_value ~sw ~clock:(Eio.Stdenv.clock env) ~conf_dir:dir
+      ~identity:backend_identity ~wake:None ~execute ~with_read ~is_serialized ()
+    |> ok_string
+  in
+  let store = backend.Forge_watch_route.store and recipient = identity 1 in
+  List.iter
+    (fun number ->
+      let binding = Printf.sprintf "https://github.com/team/repo/pull/%d" number in
+      ignore (ok (Store.request store ~recipient ~binding ~auto:true ~now:!now));
+      ignore (ok (Store.register store ~recipient ~binding ~baseline:[])))
+    [ 17; 18 ];
+  let deadlines () =
+    ok (Store.subscriptions store)
+    |> List.map (fun (sub : Store.subscription) -> sub.next_poll)
+  in
+  let first = "/repos/team/repo/pulls/17" and second = "/repos/team/repo/pulls/18" in
+  for minute = 0 to 120 do
+    now := float_of_int (minute * 60);
+    poll ();
+    let expected =
+      if minute < 60 then [ first ]
+      else if minute < 120 then [ first; second ]
+      else [ first; second; first ]
+    in
+    Alcotest.(check (list string)) "only one request per window, with turns rotating"
+      expected (List.rev !calls);
+    Alcotest.(check (list (float 0.))) "partial snapshots keep both watches overdue"
+      [ 0.; 0. ] (deadlines ())
+  done
 
 let cookie master =
   Mesh_server_auth.Master_token.cookie_value master
@@ -1696,7 +1738,8 @@ let () =
           Alcotest.test_case "auto-approve setting" `Quick auto_approve_setting;
         ] );
       ( "poll scheduling",
-        [ Alcotest.test_case "bounded rotating sweep" `Quick poll_schedule;
+        [ Alcotest.test_case "bounded deadline-ordered sweep" `Quick poll_schedule;
+          Alcotest.test_case "tied watches rotate across quota resets" `Quick poll_quota_ties;
           Alcotest.test_case "quota-constrained host order" `Quick poll_host_order ] );
       ( "transport",
         [
