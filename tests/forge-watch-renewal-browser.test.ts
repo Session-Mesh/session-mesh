@@ -107,7 +107,7 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     assert.equal(link.pathname, '/settings/personal-access-tokens/new');
     assert.equal(link.searchParams.get('expires_in'), '90');
     assert.equal(link.searchParams.get('pull_requests'), 'read');
-    assert.equal(link.searchParams.get('checks'), 'read');
+    assert.equal(link.searchParams.get('actions'), 'read');
     assert.equal(await create.getAttribute('rel'), 'noopener noreferrer');
     assert.equal(await create.getAttribute('target'), '_blank');
     assert.equal(await input.getAttribute('type'), 'password');

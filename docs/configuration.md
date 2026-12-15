@@ -92,7 +92,7 @@ GitHub Enterprise or GitLab API paths.
 
 A token reads every repository it can reach. Use one restricted to the repositories agents may
 watch: a fine-grained GitHub token, or a GitLab project or group token. On GitHub, give the token
-Checks read access to receive CI results. On GitLab, `read_api` can read approval and pipeline
+Actions read access to receive workflow results. On GitLab, `read_api` can read approval and pipeline
 data where the account can see it.
 
 ### Several accounts on one forge
@@ -117,7 +117,7 @@ the same API host.
 In the local Mesh interface, open **Configuration** and choose **Forge watch credentials**.
 Select the row for the host and account you want to renew.
 
-- **GitHub.com** opens the fine-grained token form with Pull requests and Checks read access, and
+- **GitHub.com** opens the fine-grained token form with Pull requests and Actions read access, and
   a 90-day expiration. Select the repositories on GitHub, then enter the replacement into
   Mesh. Mesh checks that the new token and the current token belong to the same GitHub account.
   Use the private-file setup above to recover an expired token whose identity Mesh cannot verify.
