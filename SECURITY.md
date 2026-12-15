@@ -968,8 +968,8 @@ available for inspection. After a successful installation Mesh checks and syncs 
 If cleanup is uncertain, it directs the owner to verify the credential and marker.
 
 The connector uses bounded HTTPS GET calls to the approved forge API paths. GitLab CI and
-approval reads use paths under the exact merge request. On GitHub, the connector reads check
-suites under the authorized repository and the head commit obtained from that pull request
+approval reads use paths under the exact merge request. On GitHub, the connector filters Actions
+workflow runs in the authorized repository by the head commit obtained from that pull request
 in the same poll. Every call checks the watch activation. Mesh never forwards a session token
 to the forge. Connector
 notices and receipts are stored separately from peer mail. Notice reads and
