@@ -969,7 +969,7 @@
   "pins.renameLabelStale": "Rename saved, but the pinned label could not be updated",
   "pins.shareAcrossDevices": "Share {label} across devices",
   "pins.storageUnavailable": "Could not save the pin change",
-  "pins.reorderHelp": "Click or press Enter to open. Drag to reorder, or press Space to pick up, Up or Down to move, Space or Enter to drop, and Escape to cancel. Order is saved in this browser.",
+  "pins.reorderHelp": "Click or press Enter to open. Drag the row with a mouse or use the touch handle. With the keyboard, press Space to pick up, Up or Down to move, Space or Enter to drop, and Escape to cancel. Order is saved in this browser.",
   "pins.reorder.pickup": "Picked up {label}, position {position} of {total}",
   "pins.reorder.move": "{label}, position {position} of {total}",
   "pins.reorder.drop": "Moved {label} to position {position} of {total}",

@@ -63,7 +63,7 @@ async function mouseDrop(page: Page, from: string, to: string, fraction = 0.1): 
 }
 
 async function touchDrag(page: Page, from: string, to: string, cancel = false): Promise<void> {
-  const source = await position(await pinButton(page, from));
+  const source = await position(row(page, from).locator('.pin-drag-handle'));
   const destination = await position(row(page, to), 0.1);
   const cdp = await page.context().newCDPSession(page);
   try {
@@ -184,7 +184,7 @@ async function reloadOrder(page: Page, expected: string[], mobile = false): Prom
 const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture: Fixture) => Promise<void>}> = {
   'CHECK-1': {check: async f => {
     const {page} = f;
-    assert.equal(await page.locator('.pin-drag-handle').count(), 0, 'there is no separate grip');
+    assert.equal(await page.locator('.pin-drag-handle:visible').count(), 0, 'the touch handle stays hidden on mouse-only devices');
     await (await pinButton(page, 'pin Gamma')).focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
@@ -460,7 +460,7 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     };
     const edgeDrag = async () => {
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
-      const start = await position(await pinButton(page, many[0]!.label));
+      const start = await position(row(page, many[0]!.label).locator('.pin-drag-handle'));
       const list = await page.locator('#list').boundingBox();
       assert.ok(list);
       const end = {x: start.x, y: Math.min(800, list.y + list.height) - 6};
@@ -525,13 +525,16 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
         await settledScroll(page);
         await noOrderWrites(page);
       }
-      // The action column still allows native scrolling after each interrupted drag.
+      // A swipe on the label scrolls the overflowing list without picking up a pin.
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
-      const scrollStart = await position(row(page, many[2]!.label).locator('.pin-scope'));
+      const scrollStart = await position(row(page, many[2]!.label).locator('.name'));
       await send('touchStart', [scrollStart]);
       for (let i = 1; i <= 8; i++) await send('touchMove', [{x: scrollStart.x, y: scrollStart.y - i * 22}]);
+      assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a label swipe never picks up a pin');
       await send('touchEnd', []);
-      assert.ok(await page.locator('#list').evaluate(el => el.scrollTop) > 40, 'touch scroll from the action column still works');
+      await page.waitForFunction(() => document.querySelector('#list')!.scrollTop > 40);
+      await waitOrder(page, many.map(p => p.label));
+      await noOrderWrites(page);
       await page.waitForTimeout(300);
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
       const press = await position(row(page, many[1]!.label).locator('.item'));
@@ -539,6 +542,8 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await page.waitForTimeout(550);
       assert.equal(await page.locator('.ctx-menu').count(), 1, 'long press on the session button opens the existing menu');
       await send('touchEnd', []);
+      assert.equal(await page.locator('.ctx-menu').count(), 1, 'lifting the finger leaves the menu open');
+      await waitOrder(page, many.map(p => p.label));
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('.ctx-menu').count(), 0);
       await noOrderWrites(page);

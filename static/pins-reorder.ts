@@ -60,7 +60,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
   const doc = list.ownerDocument;
   const win = doc.defaultView!;
   let state: Gesture | null = null;
-  let pendingPress: {button: HTMLElement; id: number; x: number; y: number} | null = null;
+  let pendingPress: {button: HTMLElement; id: number; x: number; y: number; canDrag: boolean; onButton: boolean} | null = null;
   let pendingTap: {button: HTMLElement; id: number} | null = null;
   let suppressClick: number | null = null;
   let keyboardActivation: {key: string} | null = null;
@@ -228,16 +228,19 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (state?.kind === 'keyboard') finish(false, false, true);
     if (state?.kind === 'pointer' && event.pointerId !== state.pointer) finish(false, true);
     pendingPress = null;
-    const button = pinButton(event.target);
+    const handle = event.target instanceof Element && event.target.closest('.pin-drag-handle');
+    const button = handle ? handle.closest('.pin-row')?.querySelector<HTMLElement>('.pin-open') : pinButton(event.target);
     if (!event.isPrimary || event.button !== 0 || !button || !list.contains(button)) return;
     // Let the ordinary click, focus and context-menu handlers see a stationary press.
-    pendingPress = {button, id: event.pointerId, x: event.clientX, y: event.clientY};
+    pendingPress = {button, id: event.pointerId, x: event.clientX, y: event.clientY,
+      canDrag: !!handle || event.pointerType === 'mouse', onButton: !handle};
   }, true);
   doc.addEventListener('pointermove', event => {
     let gesture = state;
     const press = pendingPress;
     if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
       pendingPress = null;
+      if (!press.canDrag) return;
       suppressClick = event.pointerId;
       gesture = begin(press.button, 'pointer', event) ?? null;
     }
@@ -250,7 +253,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     const press = pendingPress;
     if (press?.id === event.pointerId) {
       pendingPress = null;
-      if (event.pointerType === 'touch' && options.canStart()
+      if (press.onButton && event.pointerType === 'touch' && options.canStart()
         && pinButton(doc.elementFromPoint(event.clientX, event.clientY)) === press.button) {
         const tap = {button: press.button, id: press.id};
         pendingTap = tap;

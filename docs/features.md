@@ -537,7 +537,7 @@ source requires a recorded context revision; an unbound default session cannot u
 - **Pins.** Choose "Pin on all devices" in the session menu or on a history card to keep the
   conversation in "Pinned sessions" on every browser connected to this Mesh. Unpinning it removes
   the shared pin across devices. Choose "This device only" to keep a pin in the current browser.
-  Each pinned row shows its scope and has a button to change it. A newer device-only choice in
+  Each pinned row has a share button that shows and changes its scope. A newer device-only choice in
   another tab survives a pending switch to shared. Pins saved before the upgrade
   stay on their original device until you share them. Pins remain visible after a session ends. The
   session menu offers the pin when Mesh knows the conversation id: the one the agent's hooks or process
@@ -556,11 +556,11 @@ source requires a recorded context revision; an unbound default session cannot u
   resumed (and says "not found" if the agent's store no longer holds it). Resume from the card follows the
   rules of the History section above. Pins made by earlier versions for Copilot and OpenCode keep working:
   they open a card too. Live pins show the session's status and location. The share icon below
-  Unpin is highlighted for shared pins and muted for pins kept on this device. Drag a pinned
-  session by its row to move it. The order stays in this browser after reopening Sessions or
-  reloading, including with a custom transport. A newly pinned or re-pinned conversation appears
-  first. A tap opens the session. On a phone, start a scroll outside the session button or
-  long press it to open the session menu. With a search filter, dropping a pin inserts it before
+  Unpin is highlighted for shared pins and muted for pins kept on this device. Drag a pinned row
+  with the mouse or use the handle on a touchscreen. The order stays in this browser after
+  reopening Sessions or reloading, including with a custom transport. A newly pinned or re-pinned conversation appears
+  first. On a touchscreen, swipe over a session title to scroll, tap to open the session or
+  long press to open the session menu. With a search filter, dropping a pin inserts it before
   or after the target in the complete list. With the keyboard, focus the session, press Space to
   pick it up, use Up/Down, then press Space or Enter to drop it. Escape cancels the move. Enter
   opens the focused session when no move is in progress.
