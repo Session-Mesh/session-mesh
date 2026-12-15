@@ -29,6 +29,24 @@ function macosBody(): string {
   return job.block.map((line) => line.raw).join('\n');
 }
 
+const NODE_NATIVE_IMAGES = [
+  ['MESH_PTYHOST_CMD', 'mesh_ptyhost_main.exe'],
+  ['MESH_MESH_HISTORY_CMD', 'mesh_history_main.exe'],
+  ['MESH_LOGOUT_ALL_CMD', 'mesh_logout_all_main.exe'],
+] as const;
+
+function assertNodeBuildImages(workflow: string): void {
+  const step = workflow.split(/\n {6}- /).find((item) => item.startsWith('name: Node tests (macOS list)\n'));
+  assert.ok(step, 'Node tests step is missing');
+  const invocation = step.indexOf('node --experimental-strip-types --test');
+  assert.ok(invocation >= 0, 'Node test invocation is missing');
+  for (const [variable, target] of NODE_NATIVE_IMAGES) {
+    const declaration = `export ${variable}="$PWD/ocaml/_build/default/bin/${target}"`;
+    const position = step.indexOf(declaration);
+    assert.ok(position >= 0 && position < invocation, `${variable} must select the default build before Node starts`);
+  }
+}
+
 // The workflow with `from` replaced by `to` once, inside the macOS job only.
 function mutated(from: string, to: string): string {
   const start = text.indexOf('\n  macos:\n');
@@ -142,9 +160,31 @@ describe('the informational macOS job', () => {
     assert.match(body, /release-check-macos\.sh links [^\n]*(?:\\\n[^\n]*)*"\$bin\/mesh-web"/);
   });
 
-  test('selects the installed native conversation registry for server tests', () => {
-    assert.ok(macosBody().includes('MESH_MESH_HISTORY_CMD=$bin/mesh-history'));
+  test('preserves installed native commands for the build and release checks', () => {
+    const build = macosBody().split(/\n {6}- /).find((item) => item.startsWith('name: Build and install '));
+    assert.ok(build, 'build and install step is missing');
+    for (const [variable, name] of [['MESH_PTYHOST_CMD', 'mesh-ptyhost'],
+      ['MESH_MESH_HISTORY_CMD', 'mesh-history'], ['MESH_LOGOUT_ALL_CMD', 'mesh-logout-all']]) {
+      assert.ok(build.includes(`echo "${variable}=$bin/${name}" >> "$GITHUB_ENV"`), variable);
+    }
   });
+
+  test('selects one default build for Node instead of mixing installed release and dev images', () => {
+    assertNodeBuildImages(text);
+  });
+
+  for (const [variable, target] of NODE_NATIVE_IMAGES) {
+    test(`rejects Node inheriting the installed ${variable} even while its build-phase export remains`, () => {
+      const declaration = `          export ${variable}="$PWD/ocaml/_build/default/bin/${target}"\n`;
+      const start = text.indexOf('      - name: Node tests (macOS list)\n');
+      assert.ok(start >= 0, 'Node tests step is missing');
+      const nodeStep = text.slice(start);
+      assert.ok(nodeStep.includes(declaration), `${variable} Node export is missing`);
+      const withoutNodeExport = text.slice(0, start) + nodeStep.replace(declaration, '');
+      assert.ok(withoutNodeExport.includes(`echo "${variable}=$bin/`), 'the installed build-phase export remains');
+      assert.throws(() => assertNodeBuildImages(withoutNodeExport), new RegExp(variable));
+    });
+  }
 
   test('builds the launch helpers probe before the core Dune shard', () => {
     const body = macosBody();

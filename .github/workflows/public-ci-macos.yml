@@ -221,6 +221,11 @@ jobs:
           source scripts/test-tmpdir.sh
           export TMPDIR=/private/tmp
           mesh_prepare_test_tmpdir
+          # Native tests rebuild the default dev images after the release-profile install.
+          # Keep Node's overrides in the same build as its other native target fallbacks.
+          export MESH_PTYHOST_CMD="$PWD/ocaml/_build/default/bin/mesh_ptyhost_main.exe"
+          export MESH_MESH_HISTORY_CMD="$PWD/ocaml/_build/default/bin/mesh_history_main.exe"
+          export MESH_LOGOUT_ALL_CMD="$PWD/ocaml/_build/default/bin/mesh_logout_all_main.exe"
           files=()
           while IFS= read -r file; do files+=("$file"); done < "$list"
           node --experimental-strip-types --test --test-concurrency=4 -- "${files[@]}"
