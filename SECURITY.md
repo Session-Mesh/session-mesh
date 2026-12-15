@@ -967,8 +967,11 @@ rename, Mesh reports the uncertainty. For GitLab the separate private recovery m
 available for inspection. After a successful installation Mesh checks and syncs marker removal.
 If cleanup is uncertain, it directs the owner to verify the credential and marker.
 
-The connector uses bounded HTTPS GET calls to the approved
-forge API paths. Mesh never forwards a session token to the forge. Connector
+The connector uses bounded HTTPS GET calls to the approved forge API paths. GitLab CI and
+approval reads use paths under the exact merge request. On GitHub, the connector reads check
+suites under the authorized repository and the head commit obtained from that pull request
+in the same poll. Every call checks the watch activation. Mesh never forwards a session token
+to the forge. Connector
 notices and receipts are stored separately from peer mail. Notice reads and
 wakes require a current approval for a live incarnation. When a watch stops at
 its event-history limit, Mesh revokes the grant and can still let the same live

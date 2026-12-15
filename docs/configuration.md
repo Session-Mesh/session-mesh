@@ -91,7 +91,9 @@ OS trust store. The pilot supports GitHub.com, GitLab.com and HTTPS hostnames wi
 GitHub Enterprise or GitLab API paths.
 
 A token reads every repository it can reach. Use one restricted to the repositories agents may
-watch: a fine-grained GitHub token, or a GitLab project or group token.
+watch: a fine-grained GitHub token, or a GitLab project or group token. On GitHub, give the token
+Checks read access to receive CI results. On GitLab, `read_api` can read approval and pipeline
+data where the account can see it.
 
 ### Several accounts on one forge
 
@@ -115,8 +117,8 @@ the same API host.
 In the local Mesh interface, open **Configuration** and choose **Forge watch credentials**.
 Select the row for the host and account you want to renew.
 
-- **GitHub.com** opens the fine-grained token form with Pull requests read access and a 90-day
-  expiration preselected. Select the repositories on GitHub, then enter the replacement into
+- **GitHub.com** opens the fine-grained token form with Pull requests and Checks read access, and
+  a 90-day expiration. Select the repositories on GitHub, then enter the replacement into
   Mesh. Mesh checks that the new token and the current token belong to the same GitHub account.
   Use the private-file setup above to recover an expired token whose identity Mesh cannot verify.
 - **GitLab.com** can rotate the current token before expiration if it has `self_rotate` permission.
@@ -154,9 +156,10 @@ Other forge hosts continue to use the private-file setup.
    repository, the number and the host. A pending request makes no forge request.
 3. The owner approves or refuses. If the owner chooses Later, the dialog comes back after
    60 seconds.
-4. After approval the watch starts at once, with no restart. Existing comments form a
-   baseline. Mesh polls each active watch and adds a notice for each later comment or status
-   event. If the baseline read fails, the approval stays and the agent's next `watch.register`
+4. After approval the watch starts at once, with no restart. The first successful poll
+   establishes the baseline. Mesh adds notices for later comments and state changes, observed
+   pushes and target branch changes, approvals, and available CI results. If the baseline
+   read fails, the approval stays and the agent's next `watch.register`
    retries it.
 5. The agent reads notices with `watch.inbox` and dismisses them with `watch.ack`.
    `watch.register` returns the ID of an existing active watch even during a forge outage.
@@ -183,6 +186,13 @@ Mesh checks open requests after one minute. Each unchanged check doubles the del
 up to one hour. A change returns an open request to one minute. Closed and merged
 requests are checked hourly, so a comment or reopening may take an hour to appear.
 The schedule survives a restart. Checks run on the next polling pass after the delay.
+
+Push and target branch notices report the difference between successive observations of
+the head commit and target branch. Several intermediate changes may be combined or missed
+if they occur between two polls. An existing watch establishes its first baseline for any
+newly available event type without replaying its history. Access to CI and approvals depends
+on the configured token and forge. When an optional signal is unavailable, the watch can
+still deliver other events.
 
 Mesh revalidates each page with its ETag when available. It keeps up to 32 MiB of
 response bodies in memory. A restart clears this cache. Low remaining quota pauses

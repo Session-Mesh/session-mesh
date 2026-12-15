@@ -1104,8 +1104,9 @@ as a tooltip and to screen readers.
 ## Watch a pull or merge request
 
 An agent can ask to watch a specific GitHub pull request or GitLab merge request with the
-`mesh-board` watch tools. The owner approves the request in the page. New comments and status
-changes then appear in that session's watch inbox. An agent can choose a configured account
+`mesh-board` watch tools. The owner approves the request in the page. New comments, state
+changes, changes to the head commit or target branch, approvals, and available CI results
+appear in that session's watch inbox. An agent can choose a configured account
 by alias when several accounts use the same forge. The session's **Info** lists its watches;
 the owner can stop one there, and resume it later. Checks slow from once a minute to
 once an hour while a request is quiet. Closed and merged requests are checked hourly. See
