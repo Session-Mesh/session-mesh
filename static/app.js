@@ -5698,6 +5698,7 @@ function pinnedHtml(query) {
       const changeLabel = t(scope === "device" ? "pins.makeShared" : "pins.makeDevice");
       const key = esc(Progress.pinKey(p));
       return `<div class="pin-row" data-pin-key="${key}">
+        <span class="pin-drag-handle" aria-hidden="true">⠿</span>
         <button type="button" class="item hitem pin-open" data-id="${esc(id)}" data-pin-key="${key}" aria-describedby="pin-reorder-help">
           <div class="top"><span class="dot ${st}" aria-hidden="true"></span><span class="name">${esc(shownLabel)}</span>${live ? accountBadgeHtml(live) : ""}<span class="tag">${esc(p.agent)}</span></div>
           <div class="meta">${meta}</div>
@@ -6737,8 +6738,9 @@ $("#list").addEventListener("keydown", (e) => {
     if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancel();
   });
   for (const type of ["pointerup", "pointercancel"]) $("#list").addEventListener(type, () => { if (!ctxMenu) cancel(); });
-  $("#list").addEventListener("click", (e) => {
-    if (!swallowClick) return;
+  // The menu can cover the press point before the browser dispatches its click.
+  document.addEventListener("click", (e) => {
+    if (!swallowClick || !e.target.closest?.("#list, .ctx-menu")) return;
     swallowClick = false;
     e.stopImmediatePropagation();
     e.preventDefault();
@@ -8311,7 +8313,7 @@ syncMobileChrome();
 {
   let gesture = null;
   const pointers = new Set();
-  const excluded = target => target.closest('input,textarea,select,button,a,[contenteditable],iframe,dialog,.project-followup,.project-followup-chart,#keys,#line,.gutter,.pane-resize,.p-actions');
+  const excluded = target => target.closest('input,textarea,select,button,a,[contenteditable],iframe,dialog,.project-followup,.project-followup-chart,#keys,#line,.gutter,.pane-resize,.p-actions,.pin-drag-handle');
   const selected = () => String(getSelection() ?? '') || active?.term?.hasSelection();
   const reset = () => { gesture = null; };
   document.addEventListener('pointerdown', event => {
