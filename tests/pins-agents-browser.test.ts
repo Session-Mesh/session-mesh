@@ -1226,7 +1226,7 @@ test('a valid shared snapshot survives local confirmed-unpin cleanup failure', {
   });
   try {
     assert.equal(await page.evaluate(() => requestPins()), 'applied');
-    assert.match(await page.locator('.pinned-sessions .meta').innerText(), /All devices/);
+    assert.equal(await page.locator('.pinned-sessions .pin-scope').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.evaluate(({agent, id}) => sharedPins.some(row => row.agent === agent && row.id === id), pin), true,
       'the validated server snapshot is installed despite failed local cleanup');
     assert.deepEqual(await page.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
