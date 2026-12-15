@@ -104,6 +104,20 @@ test('a later native size report follows its correlated resize ACK on the wire',
   f.control.close();
 });
 
+test('a refused native size above the render cap remains valid metadata', async () => {
+  const f = fixture();
+  f.writer.resize = async () => ({accepted: false, rows: 65535, cols: 1001, owner: 'other'});
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  f.receive(JSON.stringify({v: 3, t: 'resize', seq: 1, rows: 24, cols: 80}));
+  await until(() => f.sent.length === 2);
+  assert.deepEqual(f.sent[1], {v: 3, t: 'resize_ack', seq: 1,
+    rows: 24, cols: 80, accepted: false, actual_rows: 65535, actual_cols: 1001,
+    owner: 'other'});
+  assert.equal(f.channel.readyState, 'open');
+  f.control.close();
+});
+
 test('native reports fail closed before sending when the DataChannel is backed up', async () => {
   const f = fixture();
   f.receive(request);

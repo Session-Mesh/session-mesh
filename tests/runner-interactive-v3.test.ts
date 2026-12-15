@@ -59,6 +59,31 @@ test('authenticated size reports update the listener independently of a pending 
   assert.equal(item.closed, 1);
 });
 
+test('native metadata through 65535 is accepted while outgoing resize remains capped at 1000', async () => {
+  const item = fixture();
+  const requested = item.control.request();
+  item.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
+  assert.equal(await requested, true);
+  const reports: unknown[] = [];
+  item.control.setSizeListener((size, beforeAck) => reports.push({size, beforeAck}));
+  assert.equal(item.control.receive(JSON.stringify({v: 3, t: 'size_report', ...session,
+    rows: 65535, cols: 1001, owner: 'other'})), true);
+  assert.deepEqual(reports, [{size: {rows: 65535, cols: 1001, owner: 'other'}, beforeAck: false}]);
+  assert.throws(() => item.control.resize(1001, 80), /size_invalid/);
+  const pending = item.control.resize(24, 80);
+  item.control.receive(JSON.stringify({v: 3, t: 'size_report', ...session,
+    rows: 3000, cols: 4000, owner: 'other'}));
+  item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
+    rows: 24, cols: 80, accepted: false, actual_rows: 65535, actual_cols: 1001,
+    owner: 'other'}));
+  item.control.receive(JSON.stringify({v: 3, t: 'size_report', ...session,
+    rows: 5000, cols: 6000, owner: 'other'}));
+  assert.deepEqual(await pending, {accepted: false, rows: 65535, cols: 1001, owner: 'other'});
+  assert.deepEqual(reports[1], {size: {rows: 3000, cols: 4000, owner: 'other'}, beforeAck: true});
+  assert.deepEqual(reports[2], {size: {rows: 5000, cols: 6000, owner: 'other'}, beforeAck: false});
+  item.control.close();
+});
+
 test('refusal, wrong incarnation and unexpected ACK close without replay', async () => {
   const refused = fixture();
   const first = refused.control.request();
@@ -131,6 +156,7 @@ test('resize ACK with substituted dimensions closes without publishing a size', 
 test('a refused resize without trustworthy actual geometry closes the channel', async () => {
   for (const extra of [{actual_rows: 40, actual_cols: 120},
     {actual_rows: 1, actual_cols: 120, owner: 'other'},
+    {actual_rows: 65536, actual_cols: 120, owner: 'other'},
     {actual_rows: 40, actual_cols: 120, owner: 'foreign'}]) {
     const item = fixture();
     const grant = item.control.request();

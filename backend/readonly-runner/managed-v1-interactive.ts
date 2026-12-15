@@ -120,7 +120,8 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
       let actual: Awaited<ReturnType<Writer['resize']>>;
       try { actual = await writer.resize(control.rows, control.cols); }
       catch (error) { resizeInFlight = false; deferredSize = null; throw error; }
-      const dimension = (value: number) => Number.isSafeInteger(value) && value >= 2 && value <= 1000;
+      // The command is capped at 1000, but native S metadata may be larger.
+      const dimension = (value: number) => Number.isSafeInteger(value) && value >= 2 && value <= 65535;
       if (!actual || typeof actual.accepted !== 'boolean' || !dimension(actual.rows) ||
           !dimension(actual.cols) || !['you', 'other', 'none'].includes(actual.owner) ||
           (actual.accepted && (actual.rows !== control.rows || actual.cols !== control.cols ||

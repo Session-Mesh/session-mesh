@@ -21,7 +21,8 @@ const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 const exact = (value: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
-const dimension = (value: number) => Number.isSafeInteger(value) && value >= 2 && value <= MAX_DIMENSION;
+const dimension = (value: number, maximum = MAX_DIMENSION) =>
+  Number.isSafeInteger(value) && value >= 2 && value <= maximum;
 const encode = (data: Uint8Array): string => btoa(String.fromCharCode(...data))
   .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 
@@ -32,7 +33,7 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
     throw new TypeError('runner_interactive_scope_invalid');
   let state: 'idle' | 'waiting' | 'granted' | 'closed' = 'idle';
   let pending: Pending | null = null, nextInputSeq = 1, nextResizeSeq = 1;
-  let sizeListener: ((size: RunnerSizeReport) => void) | null = null;
+  let sizeListener: ((size: RunnerSizeReport, beforeResizeAck: boolean) => void) | null = null;
   const unavailable = () => new Error('runner_interactive_unavailable');
   const close = () => {
     if (state === 'closed') return;
@@ -66,7 +67,7 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
   return {
     get state() { return state; },
     close,
-    setSizeListener(listener: ((size: RunnerSizeReport) => void) | null): void {
+    setSizeListener(listener: ((size: RunnerSizeReport, beforeResizeAck: boolean) => void) | null): void {
       if (state !== 'granted') throw unavailable();
       sizeListener = listener;
     },
@@ -104,12 +105,13 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
       if (state === 'granted' && frame.t === 'size_report') {
         if (!exact(frame, ['v', 't', 'name', 'created', 'rows', 'cols', 'owner']) ||
             frame.name !== session.name || frame.created !== session.created ||
-            !dimension(frame.rows as number) || !dimension(frame.cols as number) ||
+            !dimension(frame.rows as number, 65535) || !dimension(frame.cols as number, 65535) ||
             !['you', 'other', 'none'].includes(frame.owner as string)) {
           close(); throw new TypeError('runner_interactive_frame_invalid');
         }
         try { sizeListener?.({rows: frame.rows as number,
-          cols: frame.cols as number, owner: frame.owner as RunnerResizeResult['owner']}); }
+          cols: frame.cols as number, owner: frame.owner as RunnerResizeResult['owner']},
+        pending?.kind === 'resize'); }
         catch { close(); throw new TypeError('runner_interactive_frame_invalid'); }
         return true;
       }
@@ -132,8 +134,8 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
             typeof frame.accepted === 'boolean' &&
             (current.kind !== 'resize' || (dimension(frame.rows as number) && dimension(frame.cols as number) &&
               frame.rows === current.size?.rows && frame.cols === current.size?.cols &&
-              (frame.accepted || (dimension(frame.actual_rows as number) &&
-                dimension(frame.actual_cols as number) && ['you', 'other', 'none'].includes(frame.owner as string)))))) {
+              (frame.accepted || (dimension(frame.actual_rows as number, 65535) &&
+                dimension(frame.actual_cols as number, 65535) && ['you', 'other', 'none'].includes(frame.owner as string)))))) {
           if (current.kind === 'resize') nextResizeSeq++;
           else if (frame.accepted) nextInputSeq++;
           settle(current.kind === 'resize' ? {accepted: frame.accepted,

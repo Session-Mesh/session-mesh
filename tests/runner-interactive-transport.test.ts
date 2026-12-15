@@ -25,7 +25,8 @@ function fixture() {
   let sourceEvents: TerminalEvents | null = null;
   let sourceOpened = 0, requests = 0, consents = 0, closed = 0;
   const controls: unknown[] = [];
-  let sizeListener: ((size: {rows: number; cols: number; owner: 'you' | 'other' | 'none'}) => void) | null = null;
+  let sizeListener: ((size: {rows: number; cols: number; owner: 'you' | 'other' | 'none'},
+    beforeResizeAck: boolean) => void) | null = null;
   const control = {
     state: 'granted' as const, close() {controls.push('close');},
     setSizeListener(listener: typeof sizeListener) {sizeListener = listener;},
@@ -51,7 +52,8 @@ function fixture() {
   const connection = {session, transport, close() {closed++;},
     async requestInteractive(_signal: AbortSignal) {consents++; return control;}} as unknown as BrowserRunnerConnection;
   return {connection, control, controls,
-    sizeReport(size: {rows: number; cols: number; owner: 'you' | 'other' | 'none'}) {sizeListener?.(size);},
+    sizeReport(size: {rows: number; cols: number; owner: 'you' | 'other' | 'none'},
+      beforeResizeAck = false) {sizeListener?.(size, beforeResizeAck);},
     frame(frame: string | ArrayBuffer) {sourceEvents?.frame(frame);},
     get sourceOpened() {return sourceOpened;}, get requests() {return requests;},
     get consents() {return consents;}, get closed() {return closed;}};
@@ -190,6 +192,29 @@ test('a size report received during resize is published after its ACK geometry',
   await flush();
   assert.deepEqual(sizes.map(frame => JSON.parse(frame)), [
     {t: 's', rows: 24, cols: 80, owner: 'you'},
+    {t: 's', rows: 50, cols: 140, owner: 'other'},
+  ]);
+  bridge.dispose();
+});
+
+test('a size report preceding a refused resize ACK cannot overwrite its newer native geometry', async () => {
+  const f = fixture();
+  f.control.resize = async () => {
+    f.sizeReport({rows: 40, cols: 120, owner: 'other'}, true);
+    return {accepted: false, rows: 50, cols: 140, owner: 'other'};
+  };
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const sizes: string[] = [];
+  const channel = bridge.openTerminal(spec, {opened() {}, frame(data) {
+    if (typeof data === 'string' && data.startsWith('{"t":"s"')) sizes.push(data);
+  }, closed() {}});
+  await flush();
+  channel.send(JSON.stringify({t: 'r', rows: 24, cols: 80}));
+  await flush();
+  assert.deepEqual(sizes.map(frame => JSON.parse(frame)), [
+    {t: 's', rows: 40, cols: 120, owner: 'other'},
     {t: 's', rows: 50, cols: 140, owner: 'other'},
   ]);
   bridge.dispose();

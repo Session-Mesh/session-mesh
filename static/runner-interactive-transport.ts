@@ -92,9 +92,13 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
       control.close();
       throw new Error('runner_control_unavailable');
     }
-    control.setSizeListener?.(size => {
+    control.setSizeListener?.((size, beforeResizeAck) => {
       if (closed) return;
-      if (!opened || !uiEvents || resizeInFlight) { latestSizeReport = size; return; }
+      // Reports preceding the wire ACK belong before its correlated geometry.
+      // Only a report received after that ACK waits for the async UI relay.
+      if (!opened || !uiEvents || (resizeInFlight && !beforeResizeAck)) {
+        latestSizeReport = size; return;
+      }
       try { uiEvents.frame(JSON.stringify({t: 's', ...size})); } catch { close(); }
     });
   } catch (error) { close(); throw error; }
