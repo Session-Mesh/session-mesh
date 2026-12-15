@@ -8024,6 +8024,7 @@ function markProvisional(p, unlisted) {
 
 function applyInventorySnapshot(issue, { next, identities }) {
   let observedInventory = false;
+  let catalogueChanged = false;
   try {
     if (identities !== null) {
       if (!paneTargets.applyInventory(issue, identities)) return;
@@ -8032,7 +8033,9 @@ function applyInventorySnapshot(issue, { next, identities }) {
     lastListing = next;
     inventoryLoaded = true;
     hostSilence.update(next, data.mesh, observedInventory);   // `data` is still the previous listing here
-    clientCatalogue = ClientPresentation.parse(next.client_capabilities);
+    const nextCatalogue = ClientPresentation.parse(next.client_capabilities);
+    catalogueChanged = !ClientPresentation.sameCatalogue(clientCatalogue, nextCatalogue);
+    clientCatalogue = nextCatalogue;
     data = next;
     // Cached complete listings can predate the receipt, even when requested later.
     // Retain it until observed, or 30 seconds bound a competing edit. A different
@@ -8066,7 +8069,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
   markSeen();   // before the panes and the list are drawn
   invalidateReplacedDemoPanes();
   consumeOpens();
-  syncPanesWithListing(observedInventory);
+  syncPanesWithListing(observedInventory, catalogueChanged);
   if (observedInventory) { inventoryObserved = true; settleProvisionalPanes(); }
   if (localMeshEffectsAllowed()) checkDemoSceneUpdates();
   listBatch.request();   // one sidebar render per frame, however many answers arrive in it
@@ -8094,7 +8097,7 @@ function consumeOpens() {
 }
 
 // The panes after a listing: an adopted session followed, an ended terminal attached again, headers redrawn.
-function syncPanesWithListing(observedInventory) {
+function syncPanesWithListing(observedInventory, catalogueChanged) {
   const reconciliation = observedInventory ? data.session_listing_reconciliation : null;
   const identities = (values) => new Set((values ?? []).map(({name, created}) => JSON.stringify([name, created])));
   const revoked = identities(reconciliation?.revoked);
@@ -8120,7 +8123,7 @@ function syncPanesWithListing(observedInventory) {
     }
     if (isHist(p.id)) {
       p.header();
-      if (p.hist?.d && (liveOf(p.hist.d.id, p.hist.d.agent)?.id || null) !== p.hist.live) p.renderHist();
+      if (p.hist?.d && (catalogueChanged || (liveOf(p.hist.d.id, p.hist.d.agent)?.id || null) !== p.hist.live)) p.renderHist();
       continue;
     }
     const s = find(p.id);

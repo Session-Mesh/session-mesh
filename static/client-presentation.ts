@@ -166,6 +166,16 @@ export function parse(value: unknown): Catalogue | null {
   } catch { return null; }
 }
 
+/** Compare normalized declarations by client identity, independent of snapshot object identity. */
+export function sameCatalogue(left: Catalogue | null, right: Catalogue | null): boolean {
+  if (left === right) return true;
+  if (!left || !right || left.values().length !== right.values().length) return false;
+  return left.values().every(client => {
+    const other = right.get(client.name);
+    return other !== undefined && JSON.stringify(client) === JSON.stringify(other);
+  });
+}
+
 /** Preset aliases belong to their declaration; their identity is not a backend name. */
 export function presetOwner(catalogue: Catalogue | null, preset: unknown): ClientPresentation | undefined {
   return typeof preset === 'string' ? catalogue?.values().find(client => client.presets?.includes(preset)) : undefined;

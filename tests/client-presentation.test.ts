@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as Presentation from '../static/client-presentation.ts';
 import {parse, newline, recovery, idleObservable, historyAddress, historySupported, historyFilterEnabled, manualResume,
   presetOwner, defaultAccount, aliasAvailable, aliasLabel, managedProfile, accountLoadRequired, noticeMessage} from '../static/client-presentation.ts';
 
@@ -25,6 +26,19 @@ const declaration = (name = 'fixture-cli', mode = 'line-feed', operation: string
       replaced: 'fixture.replaced', restored: 'fixture.restored'}}}});
 const wire = (...clients: unknown[]) => ({version: 1, clients});
 const session = (type = 'fixture-cli', foreground: unknown = true) => ({kind: 'mesh', agent: {type, foreground}});
+
+test('normalized catalogues compare equal across clones and client order, while policy changes do not', () => {
+  const first = wire(declaration(), declaration('second-cli'));
+  const a = parse(first), clone = parse(structuredClone(first));
+  assert.ok(a); assert.ok(clone);
+  assert.equal(Presentation.sameCatalogue(a, clone), true);
+  assert.equal(Presentation.sameCatalogue(a, parse(wire(...first.clients.toReversed()))), true);
+  assert.equal(Presentation.sameCatalogue(null, null), true);
+  assert.equal(Presentation.sameCatalogue(a, null), false);
+  assert.equal(Presentation.sameCatalogue(null, a), false);
+  assert.equal(Presentation.sameCatalogue(a, parse(wire(declaration()))), false);
+  assert.equal(Presentation.sameCatalogue(a, parse(wire(declaration('fixture-cli', 'ordinary'), declaration('second-cli')))), false);
+});
 
 test('mailbox offers are immutable, optional v1 presentation declarations', () => {
   const source = {...declaration(), mailbox: {owner_panel: true}};
