@@ -99,7 +99,7 @@ type serialized_host = {
   mutable until : float;
 }
 
-let wrap ~now send =
+let wrap ?(on_send = fun () -> ()) ~now send =
   let find, save, remove = cache () in
   let pauses = Hashtbl.create 8 in
   let serialized = Hashtbl.create 8 in
@@ -137,6 +137,7 @@ let wrap ~now send =
         | None -> headers
         | Some page -> ("If-None-Match", page.tag) :: headers
       in
+      on_send ();
       let* status, header, content = send ~meth ~url ~headers ~body in
       let time = now () in
       let pause = pause_until ~now:time status header in
