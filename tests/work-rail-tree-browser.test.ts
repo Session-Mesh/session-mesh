@@ -219,7 +219,9 @@ async function backAndKept(page: Page, phone: boolean, width: number): Promise<v
   await showRail(page, phone);
   await expanded(page, kept, 'after the Sessions');
   await page.reload();
-  await toProjects(page, phone);
+  // Reload restores the saved Projects view after bootMesh. Opening the Sessions
+  // drawer before that restore races with setProjects(true), which closes it.
+  await page.waitForFunction(() => document.body.classList.contains('projecting'));
   await showRail(page, phone);
   await expanded(page, kept, 'after a reload');
   assert.match(await page.evaluate(key => sessionStorage.getItem(key) ?? '', KEY), /"rail":\[/);
