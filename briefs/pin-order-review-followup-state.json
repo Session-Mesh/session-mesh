@@ -1,7 +1,7 @@
 {
   "task": "pin-order-review-followup",
   "mode": "fast",
-  "current_phase": "implement",
+  "current_phase": "qa",
   "events": [
     {
       "phase": "intake",
@@ -44,6 +44,18 @@
       "outcome": "COMPLETED",
       "at": "2026-12-14T23:43:24.839Z",
       "by": "roster-implement"
+    },
+    {
+      "phase": "review",
+      "outcome": "GO",
+      "at": "2026-12-14T23:47:08.360Z",
+      "by": "roster-review"
+    },
+    {
+      "phase": "qa",
+      "outcome": "GO",
+      "at": "2026-12-15T00:12:36.019Z",
+      "by": "roster-qa"
     }
   ]
 }
