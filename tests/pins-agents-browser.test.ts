@@ -22,6 +22,7 @@ const skip = !CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not
 declare function refresh(): Promise<void>;
 declare function renderList(force?: boolean): void;
 declare const data: {mesh: unknown[]};
+declare const clientCatalogue: import('../static/client-presentation.ts').Catalogue | null;
 declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): Promise<void> | void;
 declare function removePin(agent: string, id: string, scope: string): Promise<void> | void;
 declare function setPinScope(agent: string, id: string, scope: string): Promise<void> | void;
@@ -86,6 +87,11 @@ after(async () => {
   await browser?.close();
 });
 
+async function waitForPinCatalogue(page: Page): Promise<void> {
+  await page.waitForFunction(names => names.every(name => clientCatalogue?.get(name)?.history?.support === 'supported'),
+    Object.keys(IDS), {timeout: READY_TIMEOUT_MS});
+}
+
 async function board(specs: Spec[], locale = 'en'): Promise<{page: Page; errors: string[]}> {
   sessions = specs;
   const context = await browser.newContext({locale, viewport: {width: 1400, height: 900}});
@@ -113,6 +119,7 @@ async function board(specs: Spec[], locale = 'en'): Promise<{page: Page; errors:
   assert.ok(login.ok(), `pin fixture login returned ${login.status()}`);
   await page.goto(`${lab.base}/`);
   await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
+  await waitForPinCatalogue(page);
   if (specs.length) await page.locator(`#list .item[data-id="${specs[0]!.id}"]`).waitFor({timeout: READY_TIMEOUT_MS});
   return {page, errors};
 }
@@ -287,14 +294,23 @@ describe('pins of every History agent', {skip}, () => {
     assert.equal(await page.evaluate(() => pinnedSessions().length), 0);
   });
 
-  test('stored pins of the earlier format still open, an unknown agent or a bad id is ignored', async () => {
+  test('stored pins retain valid client addresses while malformed conversation ids are rejected', async () => {
     const {page} = await board([]);
     await page.evaluate(({uuid, oc}) => localStorage.setItem('mesh.pinnedSessions', JSON.stringify([
       {agent: 'copilot', id: uuid, label: 'old copilot', cwd: '/tmp'}, {agent: 'opencode', id: oc, label: 'old opencode', cwd: '/tmp'},
       {agent: 'unknown', id: uuid, label: 'u'}, {agent: 'gemini', id: '--x', label: 'bad'}])), {uuid: UUID, oc: OPENCODE_ID});
     await page.evaluate(() => syncPins());
-    assert.deepEqual((await page.evaluate(() => pinnedSessions())).map(p => p.label), ['old copilot', 'old opencode']);
-    assert.deepEqual((await page.evaluate(() => pinnedSessions())).map(p => p.scope), ['device', 'device']);
+    assert.deepEqual((await page.evaluate(() => pinnedSessions())).map(p => p.label), ['old copilot', 'old opencode', 'u']);
+    assert.deepEqual((await page.evaluate(() => pinnedSessions())).map(p => p.scope), ['device', 'device', 'device']);
+    await page.evaluate(() => renderList(true));
+    const detailPath = `/api/history/unknown/${UUID}`;
+    const [response] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === detailPath && response.request().method() === 'GET'),
+      page.locator(`.pinned-sessions .item[data-id="h:unknown:${UUID}"]`).click(),
+    ]);
+    assert.equal(response.status(), 400, 'the real server still refuses an unsupported client');
+    assert.equal(await page.locator('.detail [data-hact="resume"], .detail [data-hact="delete"]').count(), 0);
+    assert.equal((await page.evaluate(() => pinnedSessions())).length, 3, 'a read refusal never erases saved addresses');
   });
 
   test('a pin stored as {agent, id} by another transport adapter is kept, shown with its id', async () => {
@@ -366,6 +382,7 @@ describe('pins of every History agent', {skip}, () => {
     await page.evaluate(() => syncPins());
     const other = await page.context().newPage();
     await other.goto(lab.base);
+    await waitForPinCatalogue(other);
     await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
     await other.evaluate(() => syncPins());
     const pin = {agent: 'pi', id: 'd52aab9e-0863-47bb-b659-106fe5f74db2', label: 'cross-tab stale read'};
@@ -422,6 +439,7 @@ describe('pins of every History agent', {skip}, () => {
       await page.evaluate(() => syncPins());
       const other = await page.context().newPage();
       await other.goto(lab.base);
+      await waitForPinCatalogue(other);
       await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
       await other.evaluate(() => syncPins());
       const pin = {agent: 'pi', id: transition === 'demotion'
@@ -457,14 +475,15 @@ describe('pins of every History agent', {skip}, () => {
       try {
         await page.evaluate(([agent, id, scope]) => { void setPinScope(agent!, id!, scope!); },
           [pin.agent, pin.id, transition === 'demotion' ? 'device' : 'shared']);
-        await waitForRouteCapture(postCaptured.promise, 'held pin mutation');
+        await waitForRouteCapture(postCaptured.promise, `stale ${transition} POST`);
         const previousGeneration = await page.evaluate(() => pinsRequestGeneration);
         const otherPin = {agent: 'codex', id: 'e32aab9e-0863-47bb-b659-106fe5f74db2', label: 'other tab change'};
         await other.evaluate(row => addPin(row.agent, row.id, row.label, false, 'shared'), otherPin);
         await other.evaluate(() => pinQueue);
         await page.waitForFunction(previous => pinsRequestGeneration > previous, previousGeneration);
         releasePost();
-        await waitForRouteCapture(getCaptured.promise, 'authoritative pins read'); // the stale write response must trigger an authoritative read before this resolves
+        // The stale write response must trigger an authoritative read before this resolves.
+        await waitForRouteCapture(getCaptured.promise, `stale ${transition} reconciliation GET`);
         const local = await page.evaluate(id => JSON.parse(localStorage.getItem('mesh.pinnedSessions') || '[]')
           .find((row: {id: string}) => row.id === id), pin.id);
         assert.ok(local, 'the device copy is retained until the shared snapshot is reconciled');
@@ -530,6 +549,7 @@ describe('pins of every History agent', {skip}, () => {
     const {page} = await board([]);
     const other = await page.context().newPage();
     await other.goto(lab.base);
+    await waitForPinCatalogue(other);
     await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
     const pin = {agent: 'pi', id: 'e62aab9e-0863-47bb-b659-106fe5f74db2', label: 'confirmed removal'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
@@ -571,6 +591,7 @@ describe('pins of every History agent', {skip}, () => {
     await page.evaluate(() => syncPins());
     const other = await page.context().newPage();
     await other.goto(lab.base);
+    await waitForPinCatalogue(other);
     await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
     await other.evaluate(() => syncPins());
     const pin = {agent: 'pi', id: 'e42aab9e-0863-47bb-b659-106fe5f74db2', label: 'refused cross-tab unpin'};
@@ -631,6 +652,7 @@ describe('pins of every History agent', {skip}, () => {
     const {page} = await board([]);
     const tab = await page.context().newPage();
     await tab.goto(lab.base);
+    await waitForPinCatalogue(tab);
     const intentId = 'dddddddd-eeee-ffff-aaaa-bbbbbbbbbbbb';
     const shared = {agent: 'pi', id: intentId, label: 'in flight'};
     await Promise.all([page, tab].map(current => current.evaluate(() => localStorage.removeItem(pinsKey()))));
@@ -666,6 +688,7 @@ describe('pins of every History agent', {skip}, () => {
     const {page} = await board([]);
     const tab = await page.context().newPage();
     await tab.goto(`${lab.base}/`);
+    await waitForPinCatalogue(tab);
     await page.evaluate(id => addPin('pi', id, 'private label', true, 'device'), UUID);
     const writes: string[] = [];
     page.on('request', request => {
@@ -715,6 +738,7 @@ describe('pins of every History agent', {skip}, () => {
       const {page} = await board([]);
       const tab = await page.context().newPage();
       await tab.goto(lab.base);
+      await waitForPinCatalogue(tab);
       await tab.evaluate(() => syncPins());
       const pin = {agent: 'pi', id: UUID, label: 'testing scope', guessed: true};
       if (operation === 'unpin') {
@@ -768,6 +792,7 @@ describe('pins of every History agent', {skip}, () => {
       await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
       const tab = await page.context().newPage();
       await tab.goto(lab.base);
+      await waitForPinCatalogue(tab);
       await Promise.all([page, tab].map(p => p.evaluate(() => syncPins())));
       // The timer is useful in normal tabs but can race the controlled, held replies below.
       await Promise.all([page, tab].map(p => p.evaluate(() => clearInterval(pinsSyncTimer))));
@@ -891,6 +916,7 @@ describe('pins of every History agent', {skip}, () => {
     const {page} = await board([]);
     const tab = await page.context().newPage();
     await tab.goto(lab.base);
+    await waitForPinCatalogue(tab);
     await tab.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
     await tab.evaluate(() => { clearInterval(pinsSyncTimer); return pendingPinsRefresh ?? pinQueue; });
     const pin = {agent: 'pi', id: 'cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa', label: 'same incarnation data', guessed: true};

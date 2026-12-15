@@ -252,22 +252,23 @@ module Claude = struct
 end
 
 module Codex = struct
-  type t = runtime * Codex_wake.t * (string * float * string) list ref
+  type t = runtime * Codex_wake.t * (string * float * Codex_wake.resolution) list ref
   let create rt = (rt, rt.codex, ref [])
   let policy = Signal.Native_only Signal.Codex_queue
   let send (_, t, _) r = run_codex t r
   let observe (_, codex, exact) observation =
-    exact := Codex_wake.exact_for codex ~listed:observation.listed
+    exact := Codex_wake.resolutions_for codex ~listed:observation.listed
       ~live:(List.map Identity.to_json observation.live)
   let target (_, codex, exact) facts =
     if not (Codex_wake.enabled codex) then { readiness = Unsupported; extras = [] }
     else
-      match List.find_map (fun (name, created, thread) ->
+      match List.find_map (fun (name, created, resolution) ->
         if name = identity_name facts.identity && Float.equal created (identity_created facts.identity)
-        then Some thread else None) !exact with
-      | Some thread -> { readiness = Ready;
+        then Some resolution else None) !exact with
+      | Some (Codex_wake.Exact (thread, _)) -> { readiness = Ready;
           extras = ["wake_codex", `Assoc ["thread", `String thread]] }
-      | None -> { readiness = Waiting; extras = [] }
+      | Some (Refused _) -> { readiness = Unsupported; extras = [] }
+      | Some Awaiting | None -> { readiness = Waiting; extras = [] }
   let unconfirmed (_, codex, _) = Codex_wake.unconfirmed codex
   let note_inbox_read (_, codex, _) ~name ~created = Codex_wake.note_inbox_read codex ~name ~created
   let sweep _ = ()

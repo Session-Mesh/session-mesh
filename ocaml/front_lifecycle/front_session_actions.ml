@@ -269,12 +269,9 @@ type agent = Auth.agent Auth.request
 (* who the route's guard proved the caller to be *)
 type caller = Agent_caller of agent | Owner_caller of owner | Browser_caller of browser * bool
 
-(* [_agent_mail_live]: the sessions whose agent has a mailbox *)
-let agent_mail_presets = [ "claude"; "codex"; "pi"; "opencode"; "gemini"; "agy"; "copilot"; "vibe" ]
-
 let session_notice raw =
   match G7b_py.get_or_null (G7b_py.meta raw) "notice" with
-  | `String ("opencode-unsupported" | "opencode-unreadable") -> true
+  | `String code -> Option.is_some (Client_registry.notice_message Mesh_clients.registry ~code)
   | _ -> false
 
 let agent_mail_live listed =
@@ -289,7 +286,7 @@ let agent_mail_live listed =
              match G7b_py.get_or_null meta "known_agent" with a when G7b_py.truthy a -> a | _ -> G7b_py.get_or_null meta "agent"
            in
            match agent with
-           | `String a when List.mem a agent_mail_presets && not (session_notice item) ->
+           | `String a when Client_registry.known Mesh_clients.registry a && not (session_notice item) ->
                Some (`Assoc [ ("id", G7b_py.item item "name"); ("created", G7b_py.item item "created"); ("agent", agent) ])
            | _ -> None)
          (G7b_py.list_items listed))

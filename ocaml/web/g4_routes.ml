@@ -16,13 +16,6 @@ type backends = {
   blocking : 'a. (unit -> 'a) -> 'a;
 }
 
-(* AGENT_MAIL_PRESETS *)
-let mail_presets =
-  Client_registry.declarations Mesh_clients.registry
-  |> List.map (fun (module Client : Client_intf.CLIENT) -> Client.name)
-
-(* agentmcp.OPENCODE_UNSUPPORTED_NOTICE, OPENCODE_UNREADABLE_NOTICE *)
-let notices = [ "opencode-unsupported"; "opencode-unreadable" ]
 let get = Pyjson.get
 
 let positive_int (v : json) =
@@ -57,7 +50,7 @@ let valid_item (item : json) =
       && match field "meta" with Some (`Assoc _) -> true | _ -> false)
   | _ -> false
 
-let mail_live (listed : json) =
+let mail_live ?(registry = Mesh_clients.registry) (listed : json) =
   match listed with
   | `List items when List.for_all valid_item items ->
       Ok
@@ -71,7 +64,7 @@ let mail_live (listed : json) =
              in
              let in_presets =
                match agent with
-               | Some (`String a) -> List.mem a mail_presets
+               | Some (`String a) -> Client_registry.known registry a
                | Some (`List _ | `Assoc _) ->
                    (* [] in frozenset(...): TypeError *)
                    invalid_arg "unhashable agent"
@@ -79,7 +72,7 @@ let mail_live (listed : json) =
              in
              let notice =
                match get meta "notice" with
-               | Some (`String n) -> List.mem n notices
+               | Some (`String code) -> Option.is_some (Client_registry.notice_message registry ~code)
                | Some _ | None -> false
              in
              if in_presets && not notice then

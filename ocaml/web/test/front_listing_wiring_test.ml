@@ -61,6 +61,16 @@ let stand_in_host ~sw ~net ~path ~reply =
 
 let rows_of payload = Json.from_string payload |> Jx.member "mesh" |> Jx.to_list
 
+let check_observation_catalogue clients =
+  List.iter (fun client ->
+    let open Yojson.Safe.Util in
+    let notices = if member "name" client = `String "opencode" then [
+      `Assoc ["code", `String "opencode-unsupported"; "message_key", `String "list.opencodeUnsupportedNotice"];
+      `Assoc ["code", `String "opencode-unreadable"; "message_key", `String "list.opencodeUnreadableNotice"] ] else [] in
+    Alcotest.(check string) "complete observation notice ownership"
+      (Yojson.Safe.to_string (`Assoc ["notices", `List notices]))
+      (client |> member "observation" |> Yojson.Safe.to_string)) clients
+
 let check_account_catalogue clients =
   let policy mode backend label = `Assoc ["mode", `String mode; "backend", `String backend; "label", `String label] in
   let expected = [
@@ -140,6 +150,7 @@ let test_listing () =
     (Json.to_string (List.assoc "client_capabilities" top));
 let pending_clients = List.assoc "client_capabilities" top |> Jx.member "clients" |> Jx.to_list in
 check_account_catalogue pending_clients;
+check_observation_catalogue pending_clients;
 Alcotest.(check int) "pending membership carries History declarations" 8 (List.length pending_clients);
 List.iter (fun client -> Alcotest.(check string) "pending History support" "supported"
   (client |> Jx.member "history" |> Jx.member "support" |> Jx.to_string)) pending_clients;
@@ -157,6 +168,7 @@ List.iter (fun client -> Alcotest.(check string) "pending History support" "supp
       (Json.to_string (Jx.member "client_capabilities" (Json.from_string payload)));
 let clients = Json.from_string payload |> Jx.member "client_capabilities" |> Jx.member "clients" |> Jx.to_list in
 check_account_catalogue clients;
+check_observation_catalogue clients;
 let copilot = List.find (fun client -> Jx.member "name" client = `String "copilot") clients in
 Alcotest.(check string) "observed concatenated manual argv"
   {|[{"literal":"copilot"},{"conversation_prefix":"--resume="}]|}
@@ -211,7 +223,41 @@ Alcotest.(check string) "observed concatenated manual argv"
       Alcotest.(check bool) "provenance never grants account switch qualification" true
         (Jx.member "switch_qualified" row <> `Bool true)) (pending @ observed))
     [`String "codex", `String "codex"; `String "claude", `Null;
-      `String "codex-yolo", `Null; `String "unregistered", `Null; `Null, `Null]
+      `String "codex-yolo", `Null; `String "unregistered", `Null; `Null, `Null];
+  (* Notice admission, unlike live terminal authority, must work before an
+     agent is discovered and must follow this composition's own registry. *)
+  let module Notice_client = struct
+    include Mesh_clients.Codex
+    module Observation = struct
+      include Mesh_clients.Codex.Observation
+      let notices = ["fixture-startup", "fixture.startupNotice"]
+    end
+  end in
+  let registry = Client_registry.create ~required:[] [(module Notice_client)] in
+  let describe = Listing_describe.create_with_registry ~registry ~home:dir ~cache_dir:None
+    ~getenv ~self_pid:(Unix.getpid ()) in
+  let custom = { producer_config with describe } in
+  let module Notices = (val Listing_producer.make custom) in
+  List.iter (fun (notice, expected) ->
+    let raw = host_list "notice-startup" |> Json.from_string |> Jx.to_list |> List.map (function
+      | `Assoc fields -> `Assoc (List.map (fun (key, value) ->
+          key, if key = "meta" then `Assoc ["notice", notice] else value) fields)
+      | _ -> assert false) in
+    let pending, top = (Notices.membership raw).build raw in
+    Alcotest.(check string) "custom notice projection in pending listing"
+      (Json.to_string (Client_registry.client_capabilities registry))
+      (Json.to_string (List.assoc "client_capabilities" top));
+    let observed = Listing_producer.describe_with_hooks custom ~prune:false raw in
+    List.iter (fun row ->
+      Alcotest.(check bool) "startup notice follows the custom registry" true
+        (Jx.member "notice" row = expected);
+      Alcotest.(check bool) "startup notice does not require launch provenance" true
+        (Jx.member "known_agent" row = `Null);
+      Alcotest.(check bool) "startup notice never grants agent or switch authority" true
+        (Jx.member "agent" row = `Null && Jx.member "switch_qualified" row <> `Bool true)) (pending @ observed))
+    [`String "fixture-startup", `String "fixture-startup";
+      `String "opencode-unsupported", `Null; `String "opencode-unreadable", `Null;
+      `String "unowned", `Null; `Null, `Null; `Int 1, `Null]
 
 let () =
   Alcotest.run "front_listing_wiring"

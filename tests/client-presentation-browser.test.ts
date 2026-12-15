@@ -20,18 +20,24 @@ declare function hasFullscreenScrollRecovery(row: any): boolean;
 declare function requestLocal(path: string): Promise<Response>;
 declare function pinIdentity(row: any): unknown;
 declare function pinnedSessions(): {agent: string; id: string; scope: string}[];
+declare const newAccountsReady: boolean;
+declare const store: {set(key: string, value: unknown): void};
+declare function retryAccounts(): Promise<void>;
 declare global { var __policyData: string[]; }
 
 type State = {agent: string | null; foreground?: boolean | undefined; revision: number;
   metadata: 'valid' | 'missing' | 'null' | 'duplicate' | 'version' | 'replacement'; fakeRaw: boolean;
-  history: 'supported' | 'unavailable' | 'unknown'};
+  history: 'supported' | 'unavailable' | 'unknown'; accountMode: 'configuration' | 'prepared' | 'receipt'; notice?: string};
 let state: State;
 const mesh = new TerminalMesh({EIO_BACKEND: 'posix'});
-const labels = {menu: 'Fixture restore', mobile: 'Fixture scrolling', replaced: 'Fixture replaced', restored: 'Fixture restored'};
-const fake = (raw: boolean, support: State['history'] = 'supported') => ({name: 'fixture-cli', activity: {idle_support: 'observable'}, terminal: {
+const labels = {menu: 'Fixture restore', mobile: 'Fixture scrolling', replaced: 'Fixture replaced', restored: 'Fixture restored', notice: 'Fixture startup notice'};
+const fake = (raw: boolean, support: State['history'] = 'supported', mode: State['accountMode'] = 'configuration') => ({name: 'fixture-cli', activity: {idle_support: 'observable'}, terminal: {
   newline: 'line-feed', scroll_recovery: {operation: raw ? 'raw-scrollback-on' : 'fullscreen-mouse', text: {
     menu: 'fixture.menu', mobile: 'fixture.mobile', replaced: 'fixture.replaced', restored: 'fixture.restored'}}},
-  history: {support, manual_resume: [{literal: 'fixture-cli'}, {literal: 'resume'}, {conversation: true}]}});
+  history: {support, manual_resume: [{literal: 'fixture-cli'}, {literal: 'resume'}, {conversation: true}]},
+  observation: {notices: [{code: 'fixture-startup-unavailable', message_key: 'fixture.notice'}]},
+  presets: ['fixture-cli', 'fixture-cli-alternate'],
+  account: {profile_policy: {mode, backend: 'fixture-v2', label: 'Fixture display'}, managed_launch: true}});
 
 function trace(): void {
   window.__policyData = [];
@@ -42,7 +48,7 @@ function trace(): void {
   };
 }
 async function open(phone = false): Promise<Page> {
-  state = {agent: 'claude', foreground: true, revision: 1, metadata: 'valid', fakeRaw: false, history: 'supported'};
+  state = {agent: 'claude', foreground: true, revision: 1, metadata: 'valid', fakeRaw: false, history: 'supported', accountMode: 'configuration'};
   return mesh.openPage('policy', phone ? {width: 390, height: 800} : {width: 1280, height: 800}, trace, undefined, {
     phone, routes: async page => {
       await page.route('**/static/i18n/en.json*', async route => {
@@ -55,13 +61,13 @@ async function open(phone = false): Promise<Page> {
         const response = await route.fetch({url: withoutSince(route.request().url())});
         const listing = await response.json();
         listing.mesh = listing.mesh.filter((row: any) => row.name === 'policy').map((row: any) => ({...row,
-          known_agent: 'codex', agent: state.agent === null ? null : {type: state.agent, foreground: state.foreground,
+          known_agent: 'codex', notice: state.notice, agent: state.agent === null ? null : {type: state.agent, foreground: state.foreground,
             status: 'idle', session_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'}}));
         listing.external = [{id: 't90000', kind: 'external', pid: 90000, tty: '/dev/pts/fixture', host: 'Fixture',
           cwd: mesh.home, cmd: state.agent ?? 'shell', agent: state.agent === null ? null : {type: state.agent,
             status: 'idle', session_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'}}];
         const catalogue = listing.client_capabilities;
-        catalogue.clients.push(fake(state.fakeRaw, state.history));
+        catalogue.clients.push(fake(state.fakeRaw, state.history, state.accountMode));
         if (state.metadata === 'missing') delete listing.client_capabilities;
         if (state.metadata === 'null') listing.client_capabilities = null;
         if (state.metadata === 'duplicate') catalogue.clients.push(fake(false));
@@ -94,6 +100,113 @@ describe('declared client presentation in a real terminal page', {skip}, () => {
   afterEach(() => mesh.closePages());
   after(() => mesh.stop());
 
+  test('startup notice ownership resolves without a discovered agent and missing metadata stays explicit', async () => {
+    const page = await open();
+    const hasNotice = async (text: string) => {
+      await page.waitForFunction(text => document.querySelector('#list .item[data-id="policy"]')?.textContent?.includes(text), text);
+      assert.equal(await page.evaluate(() => find('policy').agent ?? null), null);
+      assert.deepEqual(await page.evaluate(() => window.__policyData), [], 'an explanation grants no input authority');
+    };
+    await update(page, {agent: null, foreground: undefined, notice: 'fixture-startup-unavailable'});
+    await hasNotice(labels.notice);
+    const fallback = 'Client notice explanation is unavailable. Refresh to reload client information.';
+    for (const metadata of ['missing', 'null', 'duplicate', 'version', 'replacement'] as const) {
+      await update(page, {metadata}); await hasNotice(fallback);
+    }
+    await update(page, {metadata: 'valid'}); await hasNotice(labels.notice);
+    await update(page, {notice: 'unknown-startup-notice'}); await hasNotice(fallback);
+    await update(page, {notice: 'opencode-unsupported'});
+    await hasNotice('This OpenCode version is not supported by session-mesh (1.x and 2.x are): launched without messaging or state tracking');
+    await update(page, {notice: 'opencode-unreadable'});
+    await hasNotice('OpenCode was not found or its version could not be read: launched without messaging or state tracking');
+  });
+
+  test('dialog account declarations select independent aliases and canonical managed offers without changing live policy', async () => {
+    const page = await open();
+    await update(page, {agent: 'fixture-cli'});
+    const badge = page.locator('#list .item[data-id="policy"] .account-badge');
+    assert.equal(await badge.textContent(), 'Mesh default');
+    const posts: Record<string, unknown>[] = [];
+    await page.route('**/api/new', async route => {
+      posts.push(route.request().postDataJSON());
+      await route.fulfill({status: 409, body: 'fixture refusal'});
+    });
+    let metadata = true;
+    const offer = {backend: 'fixture-v2', id: `p-${'a'.repeat(16)}`, context_revision: 'b'.repeat(64),
+      label: 'Managed fixture', managed: true, enabled: true};
+    await page.route('**/api/config', async route => {
+      const response = await route.fetch();
+      const config = await response.json();
+      const declaration = fake(false, 'supported', 'receipt');
+      declaration.terminal.newline = 'ordinary';
+      config.client_capabilities = metadata ? {version: 1, clients: [declaration]} : null;
+      config.accounts = [{id: 'work', label: 'Generic', 'fixture-cli': true,
+        backend_labels: {'fixture-v2': 'Declared backend label', 'fixture-cli': 'Wrong backend'}}];
+      config.managed_profile_offers = [offer, {...offer, id: `p-${'c'.repeat(16)}`, backend: 'wrong-backend'}];
+      await route.fulfill({response, json: config});
+    });
+    // Independent extension preset: exercise the existing dialog without advertising a native ninth backend.
+    await page.locator('#form-new input[name=preset][value=claude]').evaluate(input => { (input as HTMLInputElement).value = 'fixture-cli'; });
+    await page.evaluate(() => { store.set('preset', 'fixture-cli'); store.set('account', ''); });
+    await page.locator('#btn-new').click();
+    await page.waitForFunction(() => newAccountsReady);
+    const form = page.locator('#form-new'), account = form.locator('select[name=account]');
+    await account.selectOption('work');
+    assert.equal(await account.locator('option:checked').textContent(), 'Declared backend label');
+    const submit = async () => {
+      await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/new'),
+        form.locator('button[value=ok]').click()]);
+    };
+    await submit();
+    assert.equal(posts[0]?.account, 'work');
+    assert.equal(posts[0]?.preset, 'fixture-cli');
+    assert.equal(await account.locator('option[value^="managed:"]').count(), 1, 'only a declared backend offer is available');
+    await account.selectOption(`managed:fixture-v2:${offer.id}`);
+    await submit();
+    assert.deepEqual(posts[1]?.managed_profile, {backend: offer.backend, id: offer.id, context_revision: offer.context_revision});
+    assert.equal(Object.hasOwn(posts[1]!, 'account'), false);
+    assert.equal(Object.hasOwn(posts[1]!, 'options'), false);
+    assert.equal(Object.hasOwn(posts[1]!, 'command'), false);
+    metadata = false;
+    await page.evaluate(() => retryAccounts());
+    assert.equal(await account.inputValue(), `managed:fixture-v2:${offer.id}`, 'unknown metadata retains the explicit reference');
+    assert.equal(await account.locator('option:checked').evaluate(option => (option as HTMLOptionElement).disabled), true);
+    await form.locator('button[value=ok]').click();
+    await page.locator('#new-err').filter({hasText: 'Managed profile unavailable or changed'}).waitFor();
+    assert.equal(posts.length, 2, 'missing declarations never silently launch the default account');
+    assert.equal(await page.evaluate(() => active.newlineSeq()), '\n', 'config policy never replaces live terminal metadata');
+    assert.equal(await badge.textContent(), 'Mesh default', 'config policy never replaces live account presentation');
+  });
+
+  test('prepared defaults use live declaration policy while selected or remembered aliases still await config', async () => {
+    const page = await open();
+    await update(page, {agent: 'fixture-cli', accountMode: 'prepared'});
+    const badge = page.locator('#list .item[data-id="policy"] .account-badge');
+    // Inventory acceptance precedes the frame-batched sidebar render.
+    await badge.waitFor({state: 'detached'});
+    assert.equal(await badge.count(), 0);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/config', async route => { await held; await route.fulfill({json: {accounts: [], client_capabilities: null}}); });
+    const posts: unknown[] = [];
+    await page.route('**/api/new', async route => { posts.push(route.request().postDataJSON()); await route.fulfill({status: 409, body: 'fixture refusal'}); });
+    try {
+      await page.locator('#form-new input[name=preset][value=claude]').evaluate(input => { (input as HTMLInputElement).value = 'fixture-cli'; });
+      await page.evaluate(() => { store.set('preset', 'fixture-cli'); store.set('account', ''); });
+      await page.locator('#btn-new').click();
+      assert.equal(await page.evaluate(() => newAccountsReady), false);
+      await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === '/api/new'),
+        page.locator('#form-new button[value=ok]').click()]);
+      assert.equal(posts.length, 1, 'a prepared default needs no alias discovery');
+      await page.locator('#form-new [data-close-dialog]').click();
+      await page.evaluate(() => store.set('account', 'remembered-work'));
+      await page.locator('#btn-new').click();
+      await page.locator('#form-new button[value=ok]').click();
+      await page.locator('#new-err').filter({hasText: 'Loading'}).waitFor();
+      assert.equal(posts.length, 1, 'remembered aliases retain the loading guard');
+    } finally { release(); }
+  });
+
   test('an independent history declaration controls new offers while saved pins remain readable without metadata', async () => {
     const page = await open();
     const sid = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
@@ -109,6 +222,8 @@ describe('declared client presentation in a real terminal page', {skip}, () => {
       assert.equal(await page.evaluate(() => pinIdentity(find('policy'))), null);
       assert.deepEqual(await page.evaluate(() => pinnedSessions()), saved, 'capability changes never erase saved pins');
     }
+    // A focused sidebar row intentionally keeps its DOM identity until focus leaves.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await update(page, {agent: null, metadata: 'missing'});
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), saved);
     const detailPath = `/api/history/fixture-cli/${sid}`;
@@ -121,7 +236,10 @@ describe('declared client presentation in a real terminal page', {skip}, () => {
       tin: 0, tcr: 0, tcw: 0, resumable: false, deletable: false,
     }}));
     const row = page.locator('.pinned-sessions .item');
-    await row.click();
+    const address = `h:fixture-cli:${sid}`;
+    await page.waitForFunction(expected => document.querySelector<HTMLElement>('.pinned-sessions .item')?.dataset.id === expected, address);
+    assert.equal(await row.getAttribute('data-id'), address, 'the rendered pin no longer targets the live session');
+    await Promise.all([page.waitForRequest(request => new URL(request.url()).pathname === detailPath && request.method() === 'GET'), row.click()]);
     const card = page.locator('.detail .card.hist');
     await card.getByRole('heading', {name: 'Saved fixture conversation', exact: true}).waitFor();
     assert.equal(await card.locator('[data-hact="copy"]').count(), 0, 'missing metadata does not invent a copied command');
@@ -133,6 +251,11 @@ describe('declared client presentation in a real terminal page', {skip}, () => {
       `cd '/fixture project' && fixture-cli resume ${sid}`);
     assert.equal(await card.locator('[data-hact="resume"], [data-hact="delete"]').count(), 0);
     assert.deepEqual(requests, [`GET ${detailPath}`], 'the declared copy template grants no resume or delete authority');
+    await update(page, {metadata: 'duplicate'});
+    await row.click();
+    assert.equal(await card.locator('[data-hact="copy"]').count(), 0, 'malformed metadata removes the cached card copy offer on reselect');
+    assert.equal(await card.locator('[data-hact="resume"], [data-hact="delete"]').count(), 0);
+    assert.deepEqual(requests, [`GET ${detailPath}`], 'rerendering cached details does not fetch or authorize another operation');
     assert.deepEqual(await page.evaluate(() => window.__policyData), [], 'history metadata and navigation emit no PTY input');
   });
 

@@ -356,6 +356,30 @@ export function scanFiles(files: string[]): ScanResult {
 }
 
 const show = (findings: Finding[]) => findings.map(f => `${f.file}:${f.line} [${f.rule}] ${JSON.stringify(f.text)}`).join('\n');
+// Only the CLIENT declaration's public text slots count as native references,
+// never arbitrary OCaml strings, comments, client names or notice wire codes.
+function clientMessageKeys(source: string): Set<string> {
+  let code = '', comments = 0, quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    const pair = source.slice(i, i + 2), char = source[i]!;
+    if (!quoted && pair === '(*') { comments++; code += '  '; i++; }
+    else if (comments && pair === '*)') { comments--; code += '  '; i++; }
+    else if (comments) code += char === '\n' ? '\n' : ' ';
+    else {
+      code += char;
+      if (quoted && char === '\\') code += source[++i] ?? '';
+      else if (char === '"') quoted = !quoted;
+    }
+  }
+  const keys = new Set<string>();
+  for (const match of code.matchAll(/\blet\s+scroll_recovery\s*=\s*(?:Raw_scrollback_on|Fullscreen_mouse)\s*\{([^}]+)\}/g)) {
+    for (const field of match[1]!.matchAll(/\b(?:menu|mobile|replaced|restored)\s*=\s*"([^"\\]*)"/g)) keys.add(field[1]!);
+  }
+  for (const match of code.matchAll(/\blet\s+notices\s*=\s*\[([^\]]*)\]/g)) {
+    for (const pair of match[1]!.matchAll(/"[^"\\]*"\s*,\s*"([^"\\]*)"/g)) keys.add(pair[1]!);
+  }
+  return keys;
+}
 const placeholders = (value: string | Record<string, string>) =>
   [...new Set([...(typeof value === 'string' ? [value] : Object.values(value)).join(' ').matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(m => m[1]))].sort();
 
@@ -438,13 +462,14 @@ if (only) {
     const runnerSource = ['runner.ts', 'runner-display.ts']
       .map(file => fs.readFileSync(path.join(ROOT, 'backend', 'readonly-runner', file), 'utf8')).join('\n');
     const runnerKeys = [...runnerSource.matchAll(/\bstrings\[['"]([^'"]+)['"]\]/g)].map(match => match[1]);
+    const clientKeys = clientMessageKeys(fs.readFileSync(path.join(ROOT, 'ocaml', 'clients', 'mesh_clients.ml'), 'utf8'));
 
     test('no displayed literal outside the catalogs', () => {
       assert.equal(result.findings.length, 0, `${result.findings.length} literal(s) outside the catalogs:\n${show(result.findings)}`);
     });
 
     test('every key named by the interface exists in English', () => {
-      const unknown = [...result.keys, ...runnerKeys].filter(key => !(key in english));
+      const unknown = [...result.keys, ...runnerKeys, ...clientKeys].filter(key => !(key in english));
       assert.deepEqual(unknown, [], `unknown keys:\n${unknown.join('\n')}`);
       for (const prefix of result.prefixes) {
         assert.ok(Object.keys(english).some(key => key.startsWith(prefix)), `no key starts with ${prefix}`);
@@ -453,7 +478,7 @@ if (only) {
 
     test('every catalog key is used', () => {
       // named by a translator call, by the server table, or held in a table of keys
-      const used = (key: string) => result.keys.has(key) || serverKeys.includes(key) || runnerKeys.includes(key)
+      const used = (key: string) => result.keys.has(key) || serverKeys.includes(key) || runnerKeys.includes(key) || clientKeys.has(key)
         || result.literals?.has(key)
         || [...result.prefixes].some(prefix => prefix && key.startsWith(prefix));
       const unused = Object.keys(english).filter(key => !used(key));
@@ -484,6 +509,26 @@ if (only) {
         {findings: [], keys: new Set(), prefixes: new Set()});
       assert.deepEqual(html.findings.map(f => f.rule), ['title without data-i18n-title', 'text without data-i18n']);
       assert.deepEqual([...html.keys].sort(), ['a', 'b']);
+    });
+
+    test('native client references come only from the actual presentation declaration slots', () => {
+      const keys = clientMessageKeys(`
+        (* let notices = ["ignored-code", "comment.key"] (* nested comment *) *)
+        let name = "unrelated.key"
+        let labels = ["arbitrary.key"]
+        let scroll_recovery = Fullscreen_mouse {menu = "menu.real"; mobile = "mobile.real";
+          replaced = "terminal.replaced"; restored = "terminal.restored"}
+        let scroll_recovery = Raw_scrollback_on {menu = "menu.raw"; mobile = "mobile.raw";
+          replaced = "terminal.raw"; restored = "terminal.raw"}
+        let notices = ["wire-code", "list.realNotice"]
+      `);
+      assert.deepEqual([...keys].sort(), ['list.realNotice', 'menu.raw', 'menu.real', 'mobile.raw', 'mobile.real',
+        'terminal.raw', 'terminal.replaced', 'terminal.restored']);
+      assert.equal(keys.has('wire-code'), false);
+      assert.equal(keys.has('comment.key'), false);
+      assert.equal(keys.has('arbitrary.key'), false);
+      assert.equal(clientMessageKeys('let notices = ["code", "unknown.actualReference"]').has('unknown.actualReference'), true,
+        'unknown declared keys are collected so the catalog existence check can fail');
     });
 
     test('a key family is named by a template or a concatenation, not by a bare variable', () => {

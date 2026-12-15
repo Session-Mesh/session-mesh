@@ -38,6 +38,7 @@ let create_with_registry ~registry ~home ~cache_dir ~getenv ~self_pid =
   make ~registry ~claude_root:(fun _ -> None) ~home ~cache_dir ~getenv ~self_pid
 let client_capabilities t = Client_registry.client_capabilities t.registry
 let known_client t = Client_registry.known t.registry
+let known_notice t code = Option.is_some (Client_registry.notice_message t.registry ~code)
 
 type round = { table : Round.t; views : (string * Client_registry.view) list }
 

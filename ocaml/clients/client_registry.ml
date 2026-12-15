@@ -14,6 +14,11 @@ let valid_name text =
 let valid_text_key text =
   String.length text > 0 && String.length text <= 128
   && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '.' | '-' | '_' -> true | _ -> false) text
+let valid_notice_code text =
+  let length = String.length text in
+  length > 0 && length <= 64
+  && (match text.[0] with 'a' .. 'z' -> true | _ -> false)
+  && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) text
 let recovery_text = function
   | Client_intf.No_recovery -> None
   | Raw_scrollback_on text | Fullscreen_mouse text -> Some text
@@ -59,6 +64,8 @@ let create ?(required = builtin_names) declarations =
           invalid_arg "Client_registry: invalid terminal presentation text") (recovery_text C.Terminal.scroll_recovery);
       if not (valid_manual_resume C.Resume.manual_resume) then
         invalid_arg "Client_registry: invalid manual resume template";
+      if List.exists (fun (code, key) -> not (valid_notice_code code && valid_text_key key)) C.Observation.notices then
+        invalid_arg "Client_registry: invalid observation notice";
       let typed_notice = Client_signal.has_terminal C.Signal.policy in
       if C.Terminal.typed_notice <> typed_notice then
         invalid_arg "Client_registry: inconsistent signal fallback declaration";
@@ -75,6 +82,9 @@ let create ?(required = builtin_names) declarations =
   let presets = List.concat_map (fun (module C : Client_intf.CLIENT) -> C.presets) declarations in
   if List.length presets <> List.length (List.sort_uniq String.compare presets) then
     invalid_arg "Client_registry: duplicate launch presets";
+  let notices = List.concat_map (fun (module C : Client_intf.CLIENT) -> List.map fst C.Observation.notices) declarations in
+  if List.length notices <> List.length (List.sort_uniq String.compare notices) then
+    invalid_arg "Client_registry: duplicate observation notice";
   let kernels = List.concat_map (fun (module C : Client_intf.CLIENT) -> C.Host.kernel_names) declarations in
   if List.exists (fun name -> name = "" || String.contains name '\000') kernels
      || List.length kernels <> List.length (List.sort_uniq String.compare kernels) then
@@ -84,6 +94,8 @@ let create ?(required = builtin_names) declarations =
 let declarations t = t
 let known t name =
   List.exists (fun (module C : Client_intf.CLIENT) -> C.name = name) t
+let notice_message t ~code =
+  List.find_map (fun (module C : Client_intf.CLIENT) -> List.assoc_opt code C.Observation.notices) t
 
 let history_capability t ~name =
   List.find_map (fun (module C : Client_intf.CLIENT) ->
@@ -129,7 +141,9 @@ let client_capabilities t =
       "history", `Assoc ["support", `String (Mesh_agentcap.status_name (C.Entry.capability Mesh_agentcap.History));
         "manual_resume", manual_resume];
       "presets", `List (List.map (fun preset -> `String preset) C.presets);
-      "account", `Assoc ["profile_policy", profile_policy; "managed_launch", `Bool C.Account.managed_launch]]) t in
+      "account", `Assoc ["profile_policy", profile_policy; "managed_launch", `Bool C.Account.managed_launch];
+      "observation", `Assoc ["notices", `List (List.map (fun (code, key) ->
+        `Assoc ["code", `String code; "message_key", `String key]) C.Observation.notices)]]) t in
   `Assoc ["version", `Int 1; "clients", `List clients]
 
 let policy t ~known_agent =

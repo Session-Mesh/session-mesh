@@ -5725,7 +5725,7 @@ function pinnedHtml(query) {
 const shortAccountLabel = (value) => [...String(value)].slice(0, 24).join("");
 const accountLabel = (s) => (typeof s?.account === "string" && s.account ? [...String(s.account_label || s.account)].slice(0, 24).join("")
   : (s?.account == null || s.account === "") && s?.kind === "mesh"
-    && ["claude", "codex"].includes(s.agent?.type || s.known_agent) ? t("list.accountDefault") : "");
+    && ClientPresentation.defaultAccount(clientCatalogue, s) ? t("list.accountDefault") : "");
 const accountTitle = (s, shown) => s?.account ? t("list.accountTitle", { label: shown }) : t("list.accountDefaultTitle");
 // Keep the colors of active aliases; returning aliases reuse their saved color
 // when it is free. The registry is browser-local and scoped to this Mesh.
@@ -5847,8 +5847,7 @@ function itemHtml(s, opts = {}) {
   const row = `<button class="item ${here ? "sel" : shown ? "shown" : ""}${s.folder ? " in-folder" : ""}${mine ? ` ${st}` : ""}${rowSt === "ready" ? "" : ` row-${rowSt}`}" data-id="${esc(s.id)}"${opts.todo ? "" : drag}>
     <div class="top"><span class="dot ${rowSt === "ready" ? st : "pending"}" aria-hidden="true"></span><span class="name">${esc(label(s))}</span>${accountBadgeHtml(s)}${changed ? `<span class="board-badge" aria-label="${esc(t("list.boardModified"))}" title="${esc(t("list.boardModified"))}"></span>` : ""}${readers ? `<span class="tag local-readers" role="img" aria-label="${esc(readersLabel)}" title="${esc(readersLabel)}">\u{1F441} ${readers}</span>` : ""}${s.pending ? `<span class="tag" title="${esc(t("list.pendingRestart"))}">⏳</span>` : ""}${s.wake_unconfirmed === true ? `<span class="tag wake-unconfirmed" role="img" aria-label="${esc(t("list.wakeUnconfirmed"))}" title="${esc(t("list.wakeUnconfirmed"))}">✉?</span>` : ""}${questionBadgeHtml(s)}${tag}<span class="ago">${esc(ago(lastSeen(s)))}</span></div>
     <div class="meta">${rowBadge}${stText}${esc(where)} ${voiceBadge}</div>
-    ${s.notice === "opencode-unsupported" ? `<div class="last">${esc(t("list.opencodeUnsupportedNotice"))}</div>` : ""}
-    ${s.notice === "opencode-unreadable" ? `<div class="last">${esc(t("list.opencodeUnreadableNotice"))}</div>` : ""}
+    ${typeof s.notice === "string" && s.notice ? `<div class="last">${esc(t(ClientPresentation.noticeMessage(clientCatalogue, s.notice) || "list.clientNoticeUnavailable"))}</div>` : ""}
     ${preview ? `<div class="last">${esc(preview)}</div>` : ""}
   </button>`;
   if (!Progress.RETRYABLE.has(rowSt)) return row;
@@ -6453,8 +6452,10 @@ function openSession(id, opts = {}) {
       there.cachedTerminalMoveBlockedId = null;
       there.attach(id, {focusTerminal: focus});
     }
-    if (isHist(id) && there.hist?.key !== id) there.showHist(id);
-    else if (focus) there.focusSelectedTerminal();
+    if (isHist(id)) {
+      if (there.hist?.key !== id) there.showHist(id);
+      else there.renderHist();   // cached details, current declared display offers; no new request
+    } else if (focus) there.focusSelectedTerminal();
     return;
   }
   // A restored workspace can have a pane but no selected pane yet. Sidebar
@@ -11496,6 +11497,7 @@ let newDialogGeneration = 0;
 const currentNewDialog = (generation) => generation === newDialogGeneration && dlg.open && localMeshEffectsAllowed();
 let newAccountsReady = false, newAccountsFailed = false;
 let newManagedAccountSelection;
+let newAccountCatalogue = null;
 
 const accountRetry = document.createElement("button");
 accountRetry.type = "button"; accountRetry.className = "btn ghost sm"; accountRetry.hidden = true;
@@ -11531,6 +11533,8 @@ async function openNew() {
   const rememberedAccount = newManagedAccountSelection ?? (typeof storedAccount === "string" ? storedAccount : "");
   const pendingManaged = rememberedAccount.startsWith("managed:");
   newAccounts = [];
+  // Only immutable declaration policy seeds this dialog; aliases and offers come from its config request.
+  newAccountCatalogue = clientCatalogue;
   managedOffers = new Map();
   form.account.replaceChildren(new Option(t("new.accountDefault"), ""));
   if (pendingManaged) {
@@ -11577,6 +11581,7 @@ async function openNew() {
       const config = await readJson("/api/config", { cache: "no-store", signal: AbortSignal.timeout(10000) });
       if (!current() || request !== requestGeneration) return;
       if (!Array.isArray(config?.accounts) || ("accounts_available" in config && config.accounts_available !== true)) throw new Error();
+      newAccountCatalogue = ClientPresentation.parse(config.client_capabilities);
       rememberLaunchOptions(config.launch);
       fillAccounts(config.accounts, config.managed_profile_offers,
         keepCurrentSelection ? form.account.value : rememberedAccount);
@@ -11659,7 +11664,6 @@ async function saveAgentOptions(preset, options, token, generation, revision) {
 // sorted by label (the file's order among equal labels); the last alias chosen on this device is chosen
 // again. An alias remembered here but no longer declared stays chosen, greyed, so that the session is refused
 // instead of starting under the default account. The page sends an alias id, never a folder.
-const ACCOUNT_PRESETS = { claude: "claude", codex: "codex", "codex-yolo": "codex", opencode: "opencode", pi: "pi" };
 let newAccounts = [];
 let managedOffers = new Map();
 function fillAccounts(accounts, managed = [], last = form.account.value) {
@@ -11669,10 +11673,7 @@ function fillAccounts(accounts, managed = [], last = form.account.value) {
   const select = form.account;
   managedOffers = new Map();
   for (const p of Array.isArray(managed) ? managed : []) {
-    if (p?.backend !== "codex" || p.managed !== true || p.enabled !== true ||
-        typeof p.id !== "string" || !/^p-[a-f0-9]{16}$/.test(p.id) ||
-        typeof p.context_revision !== "string" || !/^[a-f0-9]{64}$/.test(p.context_revision) ||
-        typeof p.label !== "string") continue;
+    if (!newAccountCatalogue?.values().some(client => ClientPresentation.managedProfile(newAccountCatalogue, client.name, p))) continue;
     managedOffers.set(`managed:${p.backend}:${p.id}`, p);
   }
   const available = managedOffers.has(last) || newAccounts.some((a) => a.id === last);
@@ -11688,18 +11689,18 @@ function fillAccounts(accounts, managed = [], last = form.account.value) {
   if ([t("common.loading"), t("new.accountLoadFailed")].includes($("#new-err").textContent)) $("#new-err").textContent = "";
 }
 function syncAccountChoice() {
-  const agent = ACCOUNT_PRESETS[form.preset.value], offered = form.account.options.length > 1;
+  const owner = ClientPresentation.presetOwner(newAccountCatalogue, form.preset.value), offered = form.account.options.length > 1;
   $("#new-account-row").hidden = !offered;
-  form.account.disabled = !offered || !agent;
+  form.account.disabled = !offered || !owner?.account?.profilePolicy;
   for (const option of form.account.options) {
     if (option.value.startsWith("managed:")) {
-      option.disabled = !managedOffers.has(option.value) || form.preset.value !== "codex";
+      option.disabled = !ClientPresentation.managedProfile(newAccountCatalogue, form.preset.value, managedOffers.get(option.value));
       continue;
     }
     const account = newAccounts.find((a) => a.id === option.value);
-    option.disabled = !!option.value && !!agent && (!!option.dataset.gone || !account?.[agent]);
+    option.disabled = !!option.value && (!!option.dataset.gone || !ClientPresentation.aliasAvailable(newAccountCatalogue, form.preset.value, account));
     if (account) {
-      const label = account.backend_labels?.[agent === "opencode" ? "opencode-v2" : agent];
+      const label = ClientPresentation.aliasLabel(newAccountCatalogue, form.preset.value, account);
       option.textContent = shortAccountLabel(typeof label === "string" ? label : account.label);
     }
   }
@@ -11707,18 +11708,19 @@ function syncAccountChoice() {
 // The alias to send: {} for the default account (or an agent without aliases), {id}, or {refused: message} when the
 // chosen alias has no folder for this agent or is no longer declared. A greyed option stays selected but FormData
 // leaves it out: it must never become the default account silently.
-const ACCOUNT_AGENT_NAMES = { claude: "Claude", codex: "Codex", opencode: "OpenCode", pi: "Pi" };
 function accountChoice() {
-  const agent = ACCOUNT_PRESETS[form.preset.value], option = form.account.selectedOptions[0];
-  if (!agent) return {};
+  const owner = ClientPresentation.presetOwner(newAccountCatalogue, form.preset.value), option = form.account.selectedOptions[0];
+  if (!knownAgentPreset(form.preset.value)) return {};
   if (option?.value.startsWith("managed:")) {
     const p = managedOffers.get(option.value);
-    if (!p || option.disabled || form.preset.value !== "codex") return {refused: t("new.managedProfileRefused")};
-    return {managed: {backend: p.backend, id: p.id, context_revision: p.context_revision}, selection: option.value};
+    const managed = ClientPresentation.managedProfile(newAccountCatalogue, form.preset.value, p);
+    if (!managed || option.disabled) return {refused: t("new.managedProfileRefused")};
+    return {managed, selection: option.value};
   }
-  if (form.account.disabled || !agent || !option?.value) return {};
+  if (!option?.value) return {};
   if (option.dataset.gone) return { refused: t("new.accountGone", { id: option.value }) };
-  if (option.disabled) return { refused: t("server.accountNoFolder", { label: option.text, agent: ACCOUNT_AGENT_NAMES[agent] }) };
+  if (option.disabled || !owner?.account?.profilePolicy) return { refused: t("server.accountNoFolder", {
+    label: option.text, agent: owner?.account?.profilePolicy?.label || owner?.name || form.preset.value }) };
   return { id: option.value };
 }
 
@@ -11877,8 +11879,8 @@ async function submitNew(generation) {
     if (generation === newDialogGeneration) showCreatedSession(pending.id);
     return;
   }
-  if (ACCOUNT_PRESETS[form.preset.value] && !newAccountsReady
-      && (form.preset.value !== "pi" || form.account.value || store.get("account", ""))) {
+  if (knownAgentPreset(form.preset.value) && !newAccountsReady
+      && ClientPresentation.accountLoadRequired(newAccountCatalogue, form.preset.value, form.account.value, store.get("account", ""))) {
     $("#new-err").textContent = t(newAccountsFailed ? "new.accountLoadFailed" : "common.loading");
     return;
   }

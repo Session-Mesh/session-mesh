@@ -64,6 +64,8 @@ function page(inventory: (page: Page) => Loader): Page {
   }) as Page;
   for (const name of EFFECTS) context[name] = () => calls.push(name);
   vm.runInContext(read('pane-actions.js'), context);
+  context.ClientPresentation = context.MeshPaneActions.clientPresentation;
+  context.clientCatalogue = null;
   vm.runInContext(read('sessions-progress.js'), context);
   context.Progress = context.MeshSessionsProgress;
   context.paneTargets = context.MeshPaneActions.createTargetRegistry();
@@ -89,6 +91,32 @@ function capture(context: Page, created: number) {
 }
 
 describe('inventory pipeline', () => {
+  test('only an accepted inventory replaces the real presentation catalogue snapshot', async () => {
+    const catalogue = (name: string) => ({version: 1, clients: [{name,
+      activity: {idle_support: 'observable'}, terminal: {newline: 'line-feed', scroll_recovery: null}}]});
+    let next: Outcome = {kind: 'loaded', value: {...snapshot(1), client_capabilities: catalogue('fixture-one')}};
+    const context = page(() => async () => next);
+    await context.startInventory(context.meshContext);
+    const session = {agent: {type: 'fixture-one'}};
+    assert.equal(context.ClientPresentation.newline(context.clientCatalogue, session), '\n');
+    const first = context.clientCatalogue;
+    for (const refused of [{kind: 'failed', status: 503},
+      {kind: 'loaded', value: {mesh: [], external: null, client_capabilities: catalogue('fixture-two')}}]) {
+      next = refused;
+      await context.refresh();
+      assert.equal(context.clientCatalogue, first, 'a failed or invalid inventory cannot replace metadata');
+    }
+    next = {kind: 'loaded', value: {...snapshot(1), client_capabilities: catalogue('fixture-two')}};
+    await context.refresh();
+    assert.equal(context.ClientPresentation.newline(context.clientCatalogue, session), '\x1b\r', 'old declaration is removed');
+    assert.equal(context.ClientPresentation.newline(context.clientCatalogue, {agent: {type: 'fixture-two'}}), '\n');
+    for (const metadata of [undefined, {version: 2, clients: []}]) {
+      next = {kind: 'loaded', value: {...snapshot(1), client_capabilities: metadata}};
+      await context.refresh();
+      assert.equal(context.clientCatalogue, null, 'accepted missing or malformed metadata clears specialized policy');
+      assert.equal(context.data.portfolio.created, 1, 'generic inventory remains applied');
+    }
+  });
   test('an observed inventory refreshes Session Info and a failed inventory clears it', async () => {
     let next: Outcome = {kind: 'loaded', value: snapshot(1)};
     const context = page(() => async () => next);

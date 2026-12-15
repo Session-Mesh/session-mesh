@@ -16,12 +16,24 @@ export interface History {
   readonly support: HistorySupport;
   readonly manualResume: readonly ManualResumeWord[] | null;
 }
+export interface ProfilePolicy {
+  readonly mode: 'configuration' | 'prepared' | 'receipt';
+  readonly backend: string;
+  readonly label: string;
+}
+export interface Account {
+  readonly profilePolicy: ProfilePolicy | null;
+  readonly managedLaunch: boolean;
+}
 export interface ClientPresentation {
   readonly name: string;
   readonly idle: IdleSupport;
   readonly newline: 'ordinary' | 'line-feed';
   readonly recovery: Recovery | null;
   readonly history?: History;
+  readonly presets?: readonly string[];
+  readonly account?: Account;
+  readonly observation?: Readonly<{notices: readonly Readonly<{code: string; messageKey: string}>[]}>;
 }
 export interface Catalogue {
   get(name: unknown): ClientPresentation | undefined;
@@ -38,9 +50,26 @@ export function historyAddress(value: unknown): {agent: string; id: string} | nu
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (value: Record<string, unknown>, key: string): unknown => Object.hasOwn(value, key) ? value[key] : undefined;
-const key = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9._-]{1,128}$/.test(value);
+const key = (value: unknown): value is string => typeof value === 'string'
+  && /^[a-zA-Z0-9._-]{1,128}$/.exec(value)?.[0] === value;
 const argvText = (value: unknown): value is string => typeof value === 'string'
   && !value.includes('\0') && new TextEncoder().encode(value).length <= 4096;
+const clientName = (value: unknown): value is string => typeof value === 'string'
+  && /^[a-z][a-z0-9-]{0,31}$/.test(value) && !/[\r\n]/.test(value);
+
+function parseAccount(value: unknown): Account | null {
+  if (!record(value) || typeof own(value, 'managed_launch') !== 'boolean') return null;
+  const raw = own(value, 'profile_policy');
+  let profilePolicy: ProfilePolicy | null = null;
+  if (raw !== null) {
+    if (!record(raw)) return null;
+    const mode = own(raw, 'mode'), backend = own(raw, 'backend'), label = own(raw, 'label');
+    if ((mode !== 'configuration' && mode !== 'prepared' && mode !== 'receipt') || !clientName(backend)
+        || typeof label !== 'string' || label.length === 0 || !argvText(label)) return null;
+    profilePolicy = Object.freeze({mode, backend, label});
+  }
+  return Object.freeze({profilePolicy, managedLaunch: own(value, 'managed_launch') === true});
+}
 
 function parseHistory(value: unknown): History | null {
   if (!record(value)) return null;
@@ -70,6 +99,8 @@ export function parse(value: unknown): Catalogue | null {
     const clients = own(value, 'clients');
     if (!Array.isArray(clients)) return null;
     const policies = new Map<string, ClientPresentation>();
+    const presetNames = new Set<string>();
+    const noticeCodes = new Set<string>();
     for (const raw of clients) {
       if (!record(raw)) return null;
       const name = own(raw, 'name'), activity = own(raw, 'activity'), terminal = own(raw, 'terminal');
@@ -90,7 +121,37 @@ export function parse(value: unknown): Catalogue | null {
       }
       const history = Object.hasOwn(raw, 'history') ? parseHistory(own(raw, 'history')) : undefined;
       if (history === null) return null;
-      policies.set(name, Object.freeze({name, idle, newline, recovery, ...(history ? {history} : {})}));
+      let presets: readonly string[] | undefined;
+      if (Object.hasOwn(raw, 'presets')) {
+        const values = own(raw, 'presets');
+        if (!Array.isArray(values) || values.length === 0) return null;
+        const names: string[] = [];
+        for (const preset of values) {
+          if (!clientName(preset) || presetNames.has(preset)) return null;
+          presetNames.add(preset); names.push(preset);
+        }
+        presets = Object.freeze(names);
+      }
+      const account = Object.hasOwn(raw, 'account') ? parseAccount(own(raw, 'account')) : undefined;
+      if (account === null) return null;
+      let observation: ClientPresentation['observation'];
+      if (Object.hasOwn(raw, 'observation')) {
+        const section = own(raw, 'observation');
+        if (!record(section)) return null;
+        const values = own(section, 'notices');
+        if (!Array.isArray(values)) return null;
+        const notices: {code: string; messageKey: string}[] = [];
+        for (const value of values) {
+          if (!record(value)) return null;
+          const code = own(value, 'code'), messageKey = own(value, 'message_key');
+          if (typeof code !== 'string' || /^[a-z][a-z0-9-]{0,63}$/.exec(code)?.[0] !== code
+              || !key(messageKey) || noticeCodes.has(code)) return null;
+          noticeCodes.add(code); notices.push(Object.freeze({code, messageKey}));
+        }
+        observation = Object.freeze({notices: Object.freeze(notices)});
+      }
+      policies.set(name, Object.freeze({name, idle, newline, recovery, ...(history ? {history} : {}),
+        ...(presets ? {presets} : {}), ...(account ? {account} : {}), ...(observation ? {observation} : {})}));
     }
     const values = Object.freeze([...policies.values()]);
     return Object.freeze({get: (name: unknown) => typeof name === 'string' ? policies.get(name) : undefined,
@@ -98,10 +159,61 @@ export function parse(value: unknown): Catalogue | null {
   } catch { return null; }
 }
 
+/** Preset aliases belong to their declaration; their identity is not a backend name. */
+export function presetOwner(catalogue: Catalogue | null, preset: unknown): ClientPresentation | undefined {
+  return typeof preset === 'string' ? catalogue?.values().find(client => client.presets?.includes(preset)) : undefined;
+}
+/** Provenance is sufficient for a label only, never for terminal operation selection. */
+export function defaultAccount(catalogue: Catalogue | null, session: unknown): boolean {
+  if (!record(session) || own(session, 'kind') !== 'mesh') return false;
+  const agent = own(session, 'agent');
+  const name = record(agent) && own(agent, 'type') || own(session, 'known_agent');
+  return catalogue?.get(name)?.account?.profilePolicy?.mode === 'configuration';
+}
+export function aliasAvailable(catalogue: Catalogue | null, preset: unknown, alias: unknown): boolean {
+  const owner = presetOwner(catalogue, preset);
+  return !!owner?.account?.profilePolicy && record(alias) && own(alias, owner.name) === true;
+}
+export function aliasLabel(catalogue: Catalogue | null, preset: unknown, alias: unknown): string | undefined {
+  if (!record(alias)) return undefined;
+  const policy = presetOwner(catalogue, preset)?.account?.profilePolicy;
+  const labels = own(alias, 'backend_labels');
+  const label = policy && record(labels) ? own(labels, policy.backend) : undefined;
+  const fallback = own(alias, 'label');
+  return typeof label === 'string' ? label : typeof fallback === 'string' ? fallback : undefined;
+}
+/** Prepared defaults need no alias lookup; selected or remembered identities always wait for discovery. */
+export function accountLoadRequired(catalogue: Catalogue | null, preset: unknown, selected: unknown, remembered: unknown): boolean {
+  if (selected || remembered) return true;
+  const policy = presetOwner(catalogue, preset)?.account?.profilePolicy;
+  return policy !== null && policy?.mode !== 'prepared';
+}
+/** Return only the closed launch reference; the caller must also require membership in its current offers. */
+export function managedProfile(catalogue: Catalogue | null, preset: unknown, offer: unknown):
+    {backend: string; id: string; context_revision: string} | null {
+  const owner = presetOwner(catalogue, preset), policy = owner?.account?.profilePolicy;
+  if (!owner || preset !== owner.name || owner.account?.managedLaunch !== true || !policy || !record(offer)
+      || own(offer, 'backend') !== policy.backend || own(offer, 'managed') !== true || own(offer, 'enabled') !== true) return null;
+  const id = own(offer, 'id'), revision = own(offer, 'context_revision');
+  return typeof id === 'string' && /^p-[a-f0-9]{16}$/.test(id) && !/[\r\n]/.test(id)
+    && typeof revision === 'string' && /^[a-f0-9]{64}$/.test(revision) && !/[\r\n]/.test(revision)
+    && typeof own(offer, 'label') === 'string' ? {backend: policy.backend, id, context_revision: revision} : null;
+}
+
 export function policy(catalogue: Catalogue | null, session: unknown): ClientPresentation | undefined {
   if (!record(session)) return undefined;
   const agent = own(session, 'agent');
   return record(agent) ? catalogue?.get(own(agent, 'type')) : undefined;
+}
+
+/** An owned startup explanation, independent of discovered agent and input authority. */
+export function noticeMessage(catalogue: Catalogue | null, code: unknown): string | null {
+  if (typeof code !== 'string') return null;
+  for (const client of catalogue?.values() ?? []) {
+    const notice = client.observation?.notices.find(notice => notice.code === code);
+    if (notice) return notice.messageKey;
+  }
+  return null;
 }
 /** Matches the former newline selector: type only, with ordinary ESC CR fallback. */
 export function newline(catalogue: Catalogue | null, session: unknown): string {

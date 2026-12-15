@@ -595,6 +595,140 @@ let codex_failed_verification_releases_claim () =
   Alcotest.(check bool) "same notice immediately available for retry" true
     (store_ok (Store.claim_notice_wake store watch ~now:100.) <> None)
 
+type codex_peer = Refused_account | Refused_home | Late_discovery
+
+let codex_peer_does_not_block_idle_recipient peer () =
+  with_directory @@ fun directory ->
+  let home = Filename.concat directory "home" in
+  let stray = Filename.concat directory "stray" in
+  let dirs = [home; Filename.concat home "sessions";
+    Filename.concat home "sessions/2026"; Filename.concat home "sessions/2026/12";
+    Filename.concat home "sessions/2026/12/15"; stray] in
+  List.iter (fun path -> Unix.mkdir path 0o700) dirs;
+  let thread = "0193a3c4-1b2c-7d3e-8f40-5a6b7c8d9e01"
+  and other_thread = "0193a3c4-1b2c-7d3e-8f40-5a6b7c8d9e02" in
+  let rollout id = Filename.concat home ("sessions/2026/12/15/rollout-" ^ id ^ ".jsonl") in
+  let paths = [rollout thread; rollout other_thread] in
+  Fun.protect ~finally:(fun () -> List.iter Unix.unlink paths; List.iter Unix.rmdir (List.rev dirs)) @@ fun () ->
+  let write path body = Out_channel.with_open_bin path (fun out -> output_string out body) in
+  let session_meta = "{\"type\":\"session_meta\",\"payload\":{}}\n" in
+  write (rollout thread) (session_meta ^
+    "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"busy\"}}\n");
+  write (rollout other_thread) session_meta;
+  let queue_log = Filename.concat directory "queue.log" in
+  let binary = Filename.concat directory "codex" in
+  write binary (Printf.sprintf "#!/bin/sh\nprintf '%%s\\n' \"$*\" >> '%s'\n" queue_log);
+  Unix.chmod binary 0o700;
+  Eio_mock.Backend.run @@ fun () ->
+  Eio.Switch.run @@ fun sw ->
+  let clock = Eio_mock.Clock.make () in
+  let mono () = Eio.Time.now clock in
+  let hub = create_hub clock in
+  Front_state.start ~sw hub;
+  Fun.protect ~finally:(fun () -> Front_state.shutdown hub) @@ fun () ->
+  let alpha = session ~name:"alpha" ~created:1. ~agent:"gemini"
+  and beta = session ~name:"beta" ~created:2. ~agent:"codex"
+  and other = session ~name:"other" ~created:3. ~agent:"codex" in
+  let live = Mail.Live.make ~listed_at:infinity [alpha; beta; other] in
+  let mail = Mail.create {file = Filename.concat directory "agent-mail.json";
+    now = (fun () -> 1000.); token = Mail.default_token; offers = (fun () -> None)} in
+  List.iter (fun target ->
+    ignore (mail_ok (Mail.Agent.send mail ~source:alpha ~target ~kind:"message" ~text:"notice" ~live ())))
+    [beta; other];
+  List.iter (fun (request : Mail.consent_request) -> ignore (mail_ok (Mail.Owner.decide mail
+    ~request_id:(Mesh_mail_ids.Hex32.to_string request.Mesh_agent_mail.id) ~decision:"yes" ())))
+    (mail_ok (Mail.Owner.consent_projection mail)).requests;
+  let notification target = match mail_ok (Mail.Dispatch.claim_wake mail ~target ~live) with
+    | Some wake -> Mesh_mail_ids.Hex32.to_string wake.notification_id
+    | None -> Alcotest.fail "original pending notification"
+  in
+  let beta_id = notification beta and other_id = notification other in
+  let listed name pid created account =
+    let row = listed_session ~name ~pid ~created ~agent:"codex" ~nonce:(String.make 32 'a') ~capable:false in
+    match row with
+    | `Assoc fields -> `Assoc (("meta", `Assoc (["agent", `String "codex"; "nonce", `String (String.make 32 'a')]
+        @ account)) :: List.remove_assoc "meta" fields)
+    | _ -> assert false
+  in
+  let rows = [listed_session ~name:"alpha" ~pid:1 ~created:1. ~agent:"gemini"
+      ~nonce:(String.make 32 'b') ~capable:false;
+    listed "beta" 2 2. [];
+    listed "other" 3 3. (if peer = Refused_account then ["account", `String "ghost"] else [])] in
+  let discoveries = ref false and listings = ref [] and host_writes = ref 0 in
+  let host request = match Json.member "op" request with
+    | `String "list" -> listings := mono () :: !listings; Host_request.Reply (`List rows)
+    | _ -> incr host_writes; Host_request.Refused "no terminal fallback permitted"
+  in
+  let getenv = function
+    | "HOME" | "CODEX_HOME" -> Some home
+    | "PATH" -> Some directory
+    | _ -> None
+  in
+  let inspect_process = function
+    | 2 -> Some (thread, rollout thread)
+    | 3 when peer = Refused_home -> Some (other_thread,
+        Filename.concat stray ("sessions/2026/12/15/rollout-" ^ other_thread ^ ".jsonl"))
+    | 3 when peer <> Late_discovery || !discoveries -> Some (other_thread, rollout other_thread)
+    | _ -> None
+  in
+  let codex = Codex_wake.create ~inspect_process {
+    conf_dir = directory; getenv;
+    host_list = (fun () -> Some (`List rows)); blocking = (fun f -> f ());
+    account_home = (fun _ -> None); log = ignore;
+  } in
+  ignore (seed_poster directory);
+  let wake = Mail_wake.create {
+    environment = {home; cache_dir = None; getenv}; hub; mail; host; mono;
+    blocking = (fun f -> f ());
+    within = (fun seconds f -> Eio.Time.with_timeout clock seconds (fun () -> Ok (f ())) = Ok ());
+    log = (fun message -> Alcotest.fail message);
+    claude = new_poster directory ~clock:mono ~send:(fun ~path:_ _ -> false); codex;
+  } in
+  let rec await label ready remaining =
+    if not (ready ()) then begin
+      if remaining = 0 then Alcotest.failf "%s (dispatch times: %s)" label
+        (String.concat "," (List.rev_map string_of_float !listings));
+      Eio.Fiber.yield (); await label ready (remaining - 1)
+    end
+  in
+  let queue_calls () = if Sys.file_exists queue_log then
+    In_channel.with_open_bin queue_log In_channel.input_all |> String.split_on_char '\n'
+    |> List.filter (fun line -> line <> "") else [] in
+  let state = Filename.concat directory "codex-queue-wakes.json" in
+  Mail_wake.start ~sw wake;
+  await "initial dispatch" (fun () -> !listings <> []) 100;
+  Mail_wake.mutate wake (fun () -> ());
+  Alcotest.(check bool) "busy and undiscovered/refused targets created no attempt" false (Sys.file_exists state);
+  if peer <> Late_discovery then begin
+    for tick = 1 to 3 do
+      Eio_mock.Clock.set_time clock (float_of_int tick);
+      for _ = 1 to 100 do Eio.Fiber.yield () done;
+      Mail_wake.mutate wake (fun () -> ())
+    done
+  end;
+  (* Readiness changes only: no inbox poll, new mail, trigger or new turn. *)
+  discoveries := true;
+  Out_channel.with_open_gen [Open_wronly; Open_append; Open_binary] 0o600 (rollout thread)
+    (fun out -> output_string out "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"busy\"}}\n");
+  let due = if peer = Late_discovery then 1. else 4. in
+  Eio_mock.Clock.set_time clock due;
+  let expected = if peer = Late_discovery then 2 else 1 in
+  await "same pending notices submit at the next retry" (fun () -> List.length (queue_calls ()) = expected) 100;
+  Mail_wake.mutate wake (fun () -> ());
+  Alcotest.(check int) "Codex never used terminal input" 0 !host_writes;
+  Alcotest.(check bool) "receiver got its exact thread" true
+    (List.exists (fun line -> line = "queue --thread " ^ thread ^ " --message " ^ Mesh_agent_wake.Codex_queue.queue_text) (queue_calls ()));
+  let entries = Yojson.Safe.from_file state |> Json.member "entries" |> Json.to_assoc |> List.map fst |> List.sort compare in
+  let wanted = List.sort compare (if peer = Late_discovery then [beta_id; other_id] else [beta_id]) in
+  Alcotest.(check (list string)) "exact original notifications, no duplicates" wanted entries;
+  Alcotest.(check bool) "accepted recipient no longer has a pending wake" true
+    (mail_ok (Mail.Dispatch.claim_wake mail ~target:beta ~live) = None);
+  Alcotest.(check bool) "refused peer remains unsent; late peer was delivered" (peer <> Late_discovery)
+    (mail_ok (Mail.Dispatch.claim_wake mail ~target:other ~live) <> None);
+  Eio_mock.Clock.set_time clock (due +. 1.);
+  Eio.Fiber.yield ();
+  Alcotest.(check int) "subsequent clock progress never resubmits" expected (List.length (queue_calls ()))
+
 let () =
   Alcotest.run "native mail wake runtime"
     [
@@ -606,6 +740,12 @@ let () =
         ] );
       ( "dispatcher",
         [
+          Alcotest.test_case "refused Codex account cannot back off another recipient" `Quick
+            (codex_peer_does_not_block_idle_recipient Refused_account);
+          Alcotest.test_case "refused Codex home cannot back off another recipient" `Quick
+            (codex_peer_does_not_block_idle_recipient Refused_home);
+          Alcotest.test_case "late Codex discovery retries both original notices automatically" `Quick
+            (codex_peer_does_not_block_idle_recipient Late_discovery);
           Alcotest.test_case "capability retry holds its deadline" `Quick
             (trigger_storm Capability);
           Alcotest.test_case "transport retry holds its deadline" `Quick

@@ -213,6 +213,87 @@ let mail_live () =
     (Invalid_argument "unhashable agent") (fun () ->
       ignore (G4_routes.mail_live (`List [ item "a" [ ("agent", `List []) ] ])))
 
+let registry_mail_live () =
+  let item name meta = `Assoc [
+    "name", `String name; "pid", `Int 17; "cwd", `String "/fixture";
+    "created", `Float 123.5; "activity", `Int 124; "attached", `Int 0;
+    "meta", `Assoc meta] in
+  let identity name agent = `Assoc [
+    "id", `String name; "created", `Float 123.5; "agent", `String agent] in
+  let check registry label rows expected =
+    match G4_routes.mail_live ~registry (`List rows) with
+    | Error () -> Alcotest.fail (label ^ ": valid fixture list refused")
+    | Ok actual -> Alcotest.(check string) label
+        (Yojson.Safe.to_string (`List expected)) (Yojson.Safe.to_string (`List actual))
+  in
+  let registry = Client_registry.create ~required:[] [(module Mail_fixture_client.Client)] in
+  let fake = `String "fixture-cli" in
+  check registry "independent client, provenance fallback and exact incarnation" [
+    item "direct" ["agent", fake];
+    item "provenance" ["agent", `String "shell"; "known_agent", fake];
+    item "global" ["agent", `String "claude"];
+    item "shell" ["agent", `String "shell"];
+    item "unknown" ["agent", `String "unknown"];
+    item "wrong-provenance" ["agent", fake; "known_agent", `String "codex"];
+  ] [identity "direct" "fixture-cli"; identity "provenance" "fixture-cli"];
+  List.iter (fun value ->
+    check registry "falsy provenance retains existing agent fallback"
+      [item "fallback" ["agent", fake; "known_agent", value]]
+      [identity "fallback" "fixture-cli"])
+    [`Null; `Bool false; `Int 0; `String ""; `List []; `Assoc []];
+  check registry "only notices owned by this actual registry exclude live mail" [
+    item "owned" ["agent", fake; "notice", `String "fixture-observation-unavailable"];
+    item "unknown" ["agent", fake; "notice", `String "unknown-notice"];
+    item "builtin-unowned" ["agent", fake; "notice", `String "opencode-unsupported"];
+    item "no-identity" ["notice", `String "fixture-observation-unavailable"];
+    item "shell-owned" ["agent", `String "shell"; "notice", `String "fixture-observation-unavailable"];
+  ] [identity "unknown" "fixture-cli"; identity "builtin-unowned" "fixture-cli"];
+  List.iter (fun value ->
+    check registry "malformed notice never invents owned status"
+      [item "notice" ["agent", fake; "notice", value]] [identity "notice" "fixture-cli"])
+    [`Null; `Int 1; `List []; `Assoc []];
+  let subset = Client_registry.create ~required:[] [(module Mesh_clients.Codex)] in
+  check subset "custom subset never consults global client membership" [
+    item "codex" ["agent", `String "codex"];
+    item "claude" ["agent", `String "claude"];
+    item "alias" ["agent", `String "codex-yolo"];
+    item "fake" ["agent", fake]
+  ] [identity "codex" "codex"];
+  let builtins = ["claude"; "codex"; "opencode"; "agy"; "copilot"; "gemini"; "pi"; "vibe"] in
+  check Mesh_clients.registry "all eight existing live mail types retained"
+    (List.map (fun agent -> item agent ["agent", `String agent]) builtins)
+    (List.map (fun agent -> identity agent agent) builtins);
+  List.iter (fun code ->
+    check Mesh_clients.registry "existing owned startup notices exclude every live mail type"
+      (List.map (fun agent -> item agent ["agent", `String agent; "notice", `String code]) builtins) [])
+    ["opencode-unsupported"; "opencode-unreadable"];
+  Alcotest.(check bool) "whole-list validation still precedes client selection" true
+    (G4_routes.mail_live ~registry (`List [item "valid" ["agent", fake]; `Assoc ["name", `String "invalid"]]) = Error ());
+  Alcotest.(check bool) "an empty registry does not grant mail to builtin names" true
+    (G4_routes.mail_live ~registry:(Client_registry.create ~required:[] [])
+      (`List [item "builtin" ["agent", `String "codex"]]) = Ok [])
+
+let mail_live_python_compat () =
+  let registry = Client_registry.create ~required:[] [(module Mail_fixture_client.Client)] in
+  let item meta = `Assoc ["name", `String "same"; "pid", `Int 17; "cwd", `String "/";
+    "created", `Int 123; "activity", `Int 124; "attached", `Int 0; "meta", `Assoc meta] in
+  List.iter (fun agent ->
+    Alcotest.check_raises "unhashable agent still raises before owned notice filtering"
+      (Invalid_argument "unhashable agent") (fun () -> ignore (G4_routes.mail_live ~registry
+        (`List [item ["agent", agent; "notice", `String "fixture-observation-unavailable"]]))))
+    [`List []; `List [`String "fixture-cli"]; `Assoc []; `Assoc ["key", `Int 1]];
+  List.iter (fun known ->
+    Alcotest.check_raises "truthy unhashable known_agent still outranks agent"
+      (Invalid_argument "unhashable agent") (fun () -> ignore (G4_routes.mail_live ~registry
+        (`List [item ["agent", `String "fixture-cli"; "known_agent", known]]))))
+    [`List [`String "fixture-cli"]; `Assoc ["key", `Int 1]];
+  List.iter (fun agent -> Alcotest.(check bool) "hashable non-string agent retains refusal" true
+    (G4_routes.mail_live ~registry (`List [item ["agent", agent]]) = Ok []))
+    [`Null; `Int 1; `Bool true];
+  Alcotest.(check bool) "integer incarnation is preserved without reconstruction" true
+    (G4_routes.mail_live ~registry (`List [item ["agent", `String "fixture-cli"]]) =
+      Ok [`Assoc ["id", `String "same"; "created", `Int 123; "agent", `String "fixture-cli"]])
+
 let () =
   Alcotest.run "native_g4_g7a"
     [
@@ -226,5 +307,7 @@ let () =
           Alcotest.test_case "float()" `Quick py_float;
           Alcotest.test_case "request.query" `Quick query;
           Alcotest.test_case "_agent_mail_live" `Quick mail_live;
+          Alcotest.test_case "registry-owned live mail clients and notices" `Quick registry_mail_live;
+          Alcotest.test_case "live mail Python compatibility" `Quick mail_live_python_compat;
         ] );
     ]

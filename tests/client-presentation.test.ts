@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {parse, newline, recovery, idleObservable, historyAddress, historySupported, historyFilterEnabled, manualResume} from '../static/client-presentation.ts';
+import {parse, newline, recovery, idleObservable, historyAddress, historySupported, historyFilterEnabled, manualResume,
+  presetOwner, defaultAccount, aliasAvailable, aliasLabel, managedProfile, accountLoadRequired, noticeMessage} from '../static/client-presentation.ts';
 
 test('saved history addresses retain bounded client and conversation identities independently of support metadata', () => {
   for (const [agent, id] of [
@@ -24,6 +25,152 @@ const declaration = (name = 'fixture-cli', mode = 'line-feed', operation: string
       replaced: 'fixture.replaced', restored: 'fixture.restored'}}}});
 const wire = (...clients: unknown[]) => ({version: 1, clients});
 const session = (type = 'fixture-cli', foreground: unknown = true) => ({kind: 'mesh', agent: {type, foreground}});
+
+test('owned startup notices are immutable explanations independent of discovered agent policy', () => {
+  const notices = [{code: 'fixture-startup-unavailable', message_key: 'fixture.startupUnavailable'}];
+  const catalogue = parse(wire({...declaration(), observation: {notices}}));
+  assert.ok(catalogue);
+  assert.equal(noticeMessage(catalogue, notices[0]!.code), 'fixture.startupUnavailable');
+  notices[0]!.message_key = 'fixture.changed'; notices.push({...notices[0]!, code: 'fixture-other'});
+  assert.equal(noticeMessage(catalogue, 'fixture-startup-unavailable'), 'fixture.startupUnavailable');
+  assert.equal(noticeMessage(catalogue, 'fixture-other'), null);
+  assert.equal(noticeMessage(catalogue, 'opencode-unreadable'), null, 'no builtin code inference');
+  assert.equal(noticeMessage(null, 'fixture-startup-unavailable'), null);
+  assert.ok(Object.isFrozen(catalogue.get('fixture-cli')!.observation!.notices[0]));
+  assert.equal(recovery(catalogue, {kind: 'mesh', agent: null, notice: 'fixture-startup-unavailable'}), null);
+  assert.ok(parse(wire(declaration())), 'old v1 without notice metadata remains readable');
+  assert.ok(parse(wire({...declaration(), observation: {notices: []}})));
+});
+
+test('malformed or multiply owned notices invalidate the entire capability snapshot', () => {
+  const notice = {code: 'fixture-notice', message_key: 'fixture.notice'};
+  for (const observation of [null, [], {}, {notices: null}, {notices: [null]},
+    ...['', 'Notice', '0notice', 'notice_key', 'notice\n', 'x'.repeat(65)].map(code => ({notices: [{...notice, code}]})),
+    ...['', 'fixture key', 'fixture.key\n', 'x'.repeat(129)].map(message_key => ({notices: [{...notice, message_key}]})),
+    {notices: [notice, notice]}]) {
+    assert.equal(parse(wire({...declaration(), observation})), null, JSON.stringify(observation));
+  }
+  assert.equal(parse(wire({...declaration(), observation: {notices: [notice]}},
+    {...declaration('other-cli'), observation: {notices: [notice]}})), null, 'ownership is globally unique');
+});
+
+const accountDeclaration = (name = 'fixture-cli', mode = 'configuration', backend = 'fixture-v2') => ({
+  ...declaration(name), presets: [name, `${name}-alternate`],
+  account: {profile_policy: {mode, backend, label: 'Fixture display'}, managed_launch: true},
+});
+
+test('optional account declarations snapshot presets and all policy modes without builtin inference', () => {
+  for (const mode of ['configuration', 'prepared', 'receipt']) {
+    const source = accountDeclaration('independent-cli', mode);
+    const catalogue = parse(wire(source));
+    assert.ok(catalogue);
+    assert.equal(presetOwner(catalogue, 'independent-cli-alternate')?.name, 'independent-cli');
+    assert.equal(presetOwner(catalogue, 'codex'), undefined);
+    assert.equal(defaultAccount(catalogue, {kind: 'mesh', known_agent: 'independent-cli'}), mode === 'configuration');
+    assert.equal(defaultAccount(catalogue, {kind: 'external', agent: {type: 'independent-cli'}}), false);
+    assert.equal(defaultAccount(catalogue, {kind: 'mesh', known_agent: 'independent-cli', agent: {type: 'unknown'}}), false);
+    source.presets.push('late-preset'); source.account.profile_policy.label = 'Changed';
+    assert.equal(presetOwner(catalogue, 'late-preset'), undefined);
+    assert.equal(catalogue.get('independent-cli')?.account?.profilePolicy?.label, 'Fixture display');
+    assert.ok(Object.isFrozen(catalogue.get('independent-cli')?.presets));
+    assert.ok(Object.isFrozen(catalogue.get('independent-cli')?.account?.profilePolicy));
+  }
+  const older = parse(wire(declaration('claude')));
+  assert.ok(older);
+  assert.equal(older.get('claude')?.account, undefined);
+  assert.equal(defaultAccount(older, {kind: 'mesh', known_agent: 'claude'}), false);
+  const none = parse(wire({...accountDeclaration(), account: {profile_policy: null, managed_launch: false}}));
+  assert.equal(none?.get('fixture-cli')?.account?.profilePolicy, null);
+});
+
+test('malformed recognized account or preset metadata invalidates the entire catalogue', () => {
+  for (const account of [null, {}, {profile_policy: null, managed_launch: 1},
+    {profile_policy: null, managed_launch: 'true'}, {profile_policy: undefined, managed_launch: false},
+    ...[{mode: 'unsupported', backend: 'fixture', label: 'Fixture'}, {mode: 'prepared', backend: 'Bad', label: 'Fixture'},
+      {mode: 'receipt', backend: 'fixture', label: ''}, {mode: 'configuration', backend: 'fixture', label: 'a\0b'}]
+      .map(profile_policy => ({profile_policy, managed_launch: true}))]) {
+    assert.equal(parse(wire({...accountDeclaration(), account})), null);
+  }
+  for (const presets of [null, [], ['fixture-cli', 'fixture-cli'], ['Bad'], ['fixture\n'], ['fixture\r'], [true]]) {
+    assert.equal(parse(wire({...accountDeclaration(), presets})), null);
+  }
+  assert.equal(parse(wire(accountDeclaration(), {...accountDeclaration('other'), presets: ['fixture-cli']})), null);
+  const inherited = Object.create({managed_launch: true}); inherited.profile_policy = null;
+  assert.equal(parse(wire({...accountDeclaration(), account: inherited})), null);
+});
+
+test('existing profile modes retain their backend labels and configuration-only default badges', () => {
+  const facts = [
+    ['claude', 'configuration', 'claude', 'Claude'], ['codex', 'configuration', 'codex', 'Codex'],
+    ['opencode', 'receipt', 'opencode-v2', 'OpenCode'], ['pi', 'prepared', 'pi', 'Pi'],
+  ] as const;
+  const catalogue = parse(wire(...facts.map(([name, mode, backend, label]) => ({...accountDeclaration(name, mode, backend),
+    account: {profile_policy: {mode, backend, label}, managed_launch: name === 'codex'}})),
+  ...['agy', 'copilot', 'gemini', 'vibe'].map(name => ({...declaration(name), presets: [name],
+    account: {profile_policy: null, managed_launch: false}}))));
+  assert.ok(catalogue);
+  for (const [name, mode, backend, label] of facts) {
+    assert.equal(defaultAccount(catalogue, {kind: 'mesh', known_agent: name}), mode === 'configuration');
+    assert.equal(aliasAvailable(catalogue, name, {[name]: true}), true);
+    assert.equal(aliasLabel(catalogue, name, {label: 'Fallback', backend_labels: {[backend]: label}}), label);
+  }
+  for (const name of ['agy', 'copilot', 'gemini', 'vibe']) {
+    assert.equal(defaultAccount(catalogue, {kind: 'mesh', known_agent: name}), false);
+    assert.equal(aliasAvailable(catalogue, name, {[name]: true}), false);
+  }
+  const constructor = parse(wire(accountDeclaration('constructor')));
+  assert.equal(aliasAvailable(constructor, 'constructor', {}), false, 'Object.prototype is not an alias capability');
+  assert.equal(aliasAvailable(constructor, 'constructor', {constructor: true}), true);
+});
+
+test('alias availability uses own strict booleans and declared backend labels', () => {
+  const catalogue = parse(wire(accountDeclaration()));
+  const alias = {id: 'work', label: 'Generic', 'fixture-cli': true,
+    backend_labels: {'fixture-v2': 'Backend display', 'fixture-cli': 'Wrong backend'}};
+  assert.equal(aliasAvailable(catalogue, 'fixture-cli-alternate', alias), true);
+  assert.equal(aliasLabel(catalogue, 'fixture-cli-alternate', alias), 'Backend display');
+  for (const value of [false, 1, 'true', {}, undefined]) {
+    assert.equal(aliasAvailable(catalogue, 'fixture-cli', {...alias, 'fixture-cli': value}), false);
+  }
+  assert.equal(aliasAvailable(catalogue, 'fixture-cli', Object.create(alias)), false);
+  assert.equal(aliasLabel(catalogue, 'fixture-cli', {...alias, backend_labels: Object.create(alias.backend_labels)}), 'Generic');
+  assert.equal(aliasAvailable(null, 'fixture-cli', alias), false);
+  assert.equal(aliasAvailable(parse(wire(declaration())), 'fixture-cli', alias), false);
+});
+
+test('managed launches intersect canonical name, declared presets, policy backend and strict current offer facts', () => {
+  const source = accountDeclaration('independent-cli');
+  const catalogue = parse(wire(source));
+  const offer = {backend: 'fixture-v2', id: `p-${'a'.repeat(16)}`, context_revision: 'b'.repeat(64),
+    managed: true, enabled: true, label: 'Managed', roots: {config: '/private'}};
+  assert.deepEqual(managedProfile(catalogue, 'independent-cli', offer),
+    {backend: offer.backend, id: offer.id, context_revision: offer.context_revision});
+  assert.equal(managedProfile(catalogue, 'independent-cli-alternate', offer), null);
+  for (const change of [{backend: 'codex'}, {enabled: 1}, {managed: 'true'}, {id: 'p-123'},
+    {context_revision: 'b'.repeat(64) + '\n'}, {label: undefined}]) {
+    assert.equal(managedProfile(catalogue, 'independent-cli', {...offer, ...change}), null);
+  }
+  assert.equal(managedProfile(catalogue, 'independent-cli', Object.create(offer)), null);
+  assert.equal(managedProfile(parse(wire({...source, presets: ['independent-cli-alternate']})), 'independent-cli', offer), null);
+  assert.equal(managedProfile(parse(wire({...source, account: {...source.account, managed_launch: false}})), 'independent-cli', offer), null);
+  assert.equal(managedProfile(null, 'independent-cli', offer), null);
+  const codex = parse(wire({...accountDeclaration('codex', 'configuration', 'codex'), presets: ['codex', 'codex-yolo']}));
+  assert.ok(managedProfile(codex, 'codex', {...offer, backend: 'codex'}));
+  assert.equal(managedProfile(codex, 'codex-yolo', {...offer, backend: 'codex'}), null);
+});
+
+test('prepared defaults may precede alias discovery but remembered and selected identities always wait', () => {
+  for (const mode of ['configuration', 'prepared', 'receipt']) {
+    const catalogue = parse(wire(accountDeclaration('independent-cli', mode)));
+    assert.equal(accountLoadRequired(catalogue, 'independent-cli', '', ''), mode !== 'prepared');
+    assert.equal(accountLoadRequired(catalogue, 'independent-cli', 'work', ''), true);
+    assert.equal(accountLoadRequired(catalogue, 'independent-cli', '', 'work'), true);
+    assert.equal(accountLoadRequired(catalogue, 'independent-cli', 'managed:fixture-v2:p-123', ''), true);
+  }
+  assert.equal(accountLoadRequired(null, 'independent-cli', '', ''), true);
+  assert.equal(accountLoadRequired(parse(wire({...accountDeclaration(), account: {profile_policy: null, managed_launch: false}})),
+    'fixture-cli', '', ''), false);
+});
 
 test('history filter preferences retain old choices and distinguish client names from exec/live options', () => {
   const choices = {claude: false, codex: true, exec: false, live: false, 'agent:fixture-cli': false};

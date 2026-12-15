@@ -192,9 +192,14 @@ test('the front lists the pending session requests, on a real PTY host', {timeou
         answer = await listing(f, auth);
         return answer.status === 200 && requestsOf(answer).length === count;
       });
-      texts.push(mask(i, rawMember(answer!.body, 'sessionRequests')));
-      for (const secret of ['claim-secret-', 'conv-secret-', 'switch_binding', '"conversation"', 'c'.repeat(32), TAB])
+      const requestProjection = rawMember(answer!.body, 'sessionRequests');
+      texts.push(mask(i, requestProjection));
+      for (const secret of ['claim-secret-', 'conv-secret-', 'switch_binding', 'c'.repeat(32), TAB])
         assert.ok(!answer!.body.includes(secret), `${f.side.label}: ${name}: the listing shows ${secret}`);
+      // Private request fields must stay out of this exact projection. The
+      // public catalogue separately declares argv placeholders {conversation:true}.
+      for (const field of ['"conversation"', '"switch_binding"'])
+        assert.ok(!requestProjection.includes(field), `${f.side.label}: ${name}: the request projection shows ${field}`);
     }
     if (process.env.REQ_DEBUG) console.log(name, texts[0]);
     return texts;

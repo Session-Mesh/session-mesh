@@ -17,6 +17,40 @@ let cookie = '';
 let body = '';
 let report: Record<string, any> = {};
 
+// Public declarations, independently specified like web-front-config.test.ts.
+// Comparing the entire value also rejects extra roots, environment and secrets.
+function clientCapabilities() {
+  const profile = (mode: string, backend: string, label: string) => ({mode, backend, label});
+  const fullscreen = (name: string, key: string) => ({operation: 'fullscreen-mouse', text: {
+    menu: `menu.restore${name}Scroll`, mobile: `mobile.${key}Scroll`,
+    replaced: `terminal.${key}Replaced`, restored: `terminal.${key}ScrollRestored`,
+  }});
+  const row = (name: string, idle: string, newline: string, recovery: unknown, manual: object[],
+    policy: unknown = null, presets = [name], managed = false, notices: object[] = []) => ({name,
+    activity: {idle_support: idle}, terminal: {newline, scroll_recovery: recovery},
+    history: {support: 'supported', manual_resume: manual}, presets,
+    account: {profile_policy: policy, managed_launch: managed}, observation: {notices}});
+  const manual = (binary: string, option: string) => [{literal: binary}, {literal: option}, {conversation: true}];
+  return {version: 1, clients: [
+    row('claude', 'observable', 'ordinary', null, manual('claude', '--resume'), profile('configuration', 'claude', 'Claude')),
+    row('codex', 'observable', 'line-feed', {operation: 'raw-scrollback-on', text: {
+      menu: 'paneActions.action.raw', mobile: 'mobile.rawScrollback',
+      replaced: 'terminal.codexRawRequested', restored: 'terminal.codexRawRequested',
+    }}, manual('codex', 'resume'), profile('configuration', 'codex', 'Codex'), ['codex', 'codex-yolo'], true),
+    row('opencode', 'observable', 'ordinary', fullscreen('OpenCode', 'openCode'), manual('opencode', '--session'),
+      profile('receipt', 'opencode-v2', 'OpenCode'), ['opencode'], false, [
+        {code: 'opencode-unsupported', message_key: 'list.opencodeUnsupportedNotice'},
+        {code: 'opencode-unreadable', message_key: 'list.opencodeUnreadableNotice'},
+      ]),
+    row('agy', 'unavailable', 'ordinary', fullscreen('Agy', 'agy'), manual('agy', '--conversation')),
+    row('copilot', 'unavailable', 'ordinary', fullscreen('Copilot', 'copilot'),
+      [{literal: 'copilot'}, {conversation_prefix: '--resume='}]),
+    row('gemini', 'unavailable', 'ordinary', null, manual('gemini', '--resume')),
+    row('pi', 'unreliable', 'ordinary', fullscreen('Pi', 'pi'), manual('pi', '--session'), profile('prepared', 'pi', 'Pi')),
+    row('vibe', 'unavailable', 'ordinary', null, manual('vibe', '--resume')),
+  ]};
+}
+
 before(async () => {
   lab = await AgentMesh.start('cfg-', ['alpha']);
   ({mesh, cookie} = lab);
@@ -113,7 +147,8 @@ describe('GET /api/config', () => {
     // accounts: the operator's aliases as {id, label, claude, codex}, never a folder (session-accounts.test.ts)
     assert.deepEqual(report.accounts, []);
     assert.equal(typeof report.accounts_available, 'boolean');
-    assert.deepEqual(Object.keys(report).sort(), ['accounts', 'accounts_available', 'agents', 'capabilities', 'claude_config_layout', 'elevation', 'host', 'launch', 'network', 'notifications', 'paths', 'runner_settings', 'version']);
+    assert.deepEqual(Object.keys(report).sort(), ['accounts', 'accounts_available', 'agents', 'capabilities', 'claude_config_layout', 'client_capabilities', 'elevation', 'host', 'launch', 'network', 'notifications', 'paths', 'runner_settings', 'version']);
+    assert.deepEqual(report.client_capabilities, clientCapabilities(), 'complete public client declarations, with no private policy fields');
     assert.deepEqual(report.capabilities, {account_settings: true});
   });
 });

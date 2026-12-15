@@ -28,6 +28,9 @@ val client_capabilities : t -> json
 (** Presentation policy from the same registry used to classify discovered processes. *)
 val known_client : t -> string -> bool
 (** Declaration membership in this describer's registry. For provenance display only. *)
+val known_notice : t -> string -> bool
+(** Notice ownership in this describer's registry, including startup notices
+    without a discovered agent. Presentation admission only. *)
 
 type round
 (** One process table ([discover.snapshot]) and its listing scope

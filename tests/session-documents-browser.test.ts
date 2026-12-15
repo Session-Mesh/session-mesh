@@ -748,11 +748,41 @@ describe('session documents', {skip}, () => {
     assert.equal(fetched.length, 1);
   });
 
+  for (const agent of ['gemini', 'fixture-doc-agent'])
+    test(`a document shows ${agent} history without starting a session`, async () => {
+      const target = `h:${agent}:${SID}`;
+      const fetched: string[] = [], actions: string[] = [];
+      await page.route(`**/api/history/${agent}/*`, async route => {
+        fetched.push(route.request().url());
+        assert.equal(route.request().method(), 'GET');
+        await route.fulfill({json: {...transcript(SID), agent}});
+      });
+      const doc = writeDoc(homeDir, `p4b/goto/${agent}.html`, ASKING_PAGE);
+      await showAskingDocument(doc);
+      const before = (await mesh.hostList()).map(({name, pid, created}) => ({name, pid, created}));
+      page.on('request', request => {
+        const url = new URL(request.url());
+        if (request.method() === 'POST' && (url.pathname === '/api/new' || url.pathname === '/api/history/resume'
+          || url.pathname.startsWith('/api/session-actions/'))) actions.push(url.pathname);
+      });
+      // Same signed-in document token, physical keyboard click and frame focus
+      // witness as the existing security cases; only History name syntax varies.
+      await postOnClick(`[{smesh: 'goto-session', agent: '${agent}', id: '${SID}', token: t}]`, true);
+      await page.waitForFunction(id => active?.id === id, target, {timeout: 5000});
+      await cardShown();
+      assert.equal(fetched.length, 1);
+      assert.ok(fetched[0]!.endsWith(`/api/history/${agent}/${SID}`));
+      assert.ok(await page.evaluate(id => panes.some(p => p.id === id), webId(doc)), 'the requesting document remains open');
+      assert.deepEqual(actions, [], 'History navigation never submits a resume, new-session or session action');
+      assert.deepEqual((await mesh.hostList()).map(({name, pid, created}) => ({name, pid, created})), before,
+        'History navigation creates no PTY');
+    });
+
   const malformed: [string, string][] = [
     ['wrong-token', `[{smesh: 'hello', token: 'x' + t}, {smesh: 'goto-session', ${GOTO}, token: 'x' + t}]`],
     ['missing-token', `[{smesh: 'hello'}, {smesh: 'goto-session', ${GOTO}}]`],
     ['extra-key', `[{smesh: 'hello', token: t, extra: 1}, {smesh: 'goto-session', ${GOTO}, token: t, extra: 1}]`],
-    ['bad-agent', `[{smesh: 'goto-session', agent: 'gemini', id: '${SID}', token: t}]`],
+    ['bad-agent', `[{smesh: 'goto-session', agent: '../gemini', id: '${SID}', token: t}]`],
     ['bad-id', "[{smesh: 'goto-session', agent: 'claude', id: '../short', token: t}]"],
   ];
   for (const [label, messages] of malformed)

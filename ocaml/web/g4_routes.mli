@@ -72,9 +72,11 @@ val valid_item : json -> bool
 
 (** {1 For the tests} *)
 
-val mail_live : json -> (json list, unit) result
+val mail_live : ?registry:Client_registry.t -> json -> (json list, unit) result
 (** [_agent_mail_live]: the [{id, created, agent}] of each listed agent session
     that has a mailbox; [Error] when the reply does not have the PTY host's list
-    shape ([_valid_ptyhost_list]).
+    shape ([_valid_ptyhost_list]). Client and notice membership derive from
+    [registry], defaulting to the current compiled composition. An owned startup
+    notice excludes a session from mail liveness; it never grants authority.
     @raise Invalid_argument
       for an agent field that Python cannot hash (its [TypeError], a 500). *)

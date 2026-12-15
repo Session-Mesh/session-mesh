@@ -110,6 +110,9 @@ for (const lateConfig of [false, true]) test(lateConfig
     const publicConfig = await listed.json();
     assert.deepEqual(publicConfig.capabilities.profile_provision, ['codex']);
     assert.deepEqual(publicConfig.managed_profile_offers,[a,b]);
+    const codexDeclaration = publicConfig.client_capabilities.clients.find((client:{name:string}) => client.name === 'codex');
+    assert.deepEqual(codexDeclaration.presets, ['codex', 'codex-yolo']);
+    assert.deepEqual(codexDeclaration.account, {profile_policy: {mode:'configuration', backend:'codex', label:'Codex'}, managed_launch:true});
     assert.ok(!JSON.stringify(publicConfig.managed_profile_offers).includes(raw.profiles[0].roots.config));
     const marker = path.join(raw.profiles[0].roots.config,'managed-private.txt');
     fs.writeFileSync(marker,'synthetic private marker',{mode:0o600});
@@ -184,6 +187,17 @@ for (const lateConfig of [false, true]) test(lateConfig
       await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
       assert.equal(await form.locator('select[name=account]').inputValue(), `managed:codex:${a.id}`);
     }
+    // Sharing the owner's managed declaration does not make an alternate preset canonical.
+    const launchesBeforeAlternate = launches.length;
+    await form.locator('label:has(input[name=preset][value=codex-yolo])').click();
+    assert.equal(await form.locator('select[name=account]').inputValue(), `managed:codex:${a.id}`, 'the alternate preset retains the explicit reference');
+    // Playwright's isDisabled follows the enclosing label to its select; inspect the option itself.
+    assert.equal(await form.locator('select[name=account] option:checked').evaluate(option => (option as HTMLOptionElement).disabled), true);
+    await form.locator('button[value=ok]').click();
+    await page.locator('#new-err').filter({hasText:'Managed profile unavailable or changed'}).waitFor();
+    assert.equal(launches.length, launchesBeforeAlternate, 'the alternate preset sends no managed launch');
+    assert.equal(await form.locator('select[name=account]').inputValue(), `managed:codex:${a.id}`);
+    await form.locator('label:has(input[name=preset][value=codex])').click();
     // Shell and custom have no account selector. A previously selected managed
     // profile must not block them or be sent as a default/managed account.
     for (const preset of ['shell', 'custom']) {

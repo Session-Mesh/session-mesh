@@ -811,6 +811,7 @@ let account_presentation () =
   let org : Organize_core.meta = { label = `Null; folder = `Null; rank = None } in
   let pending kind =
     Listing_rows.member_row ~known_client:(Listing_describe.known_client describer)
+      ~known_notice:(Listing_describe.known_notice describer)
       ~known:[] ~org:["pending", org]
       (Listing_rows.no_accounts ~native_profile_mode:(fun () -> false))
       (`Assoc ["name", `String "pending"; "created", `Int 1;
@@ -820,6 +821,97 @@ let account_presentation () =
   Alcotest.(check bool) "provenance never synthesizes observed agent" true (member "agent" row = `Null);
   List.iter (fun kind -> Alcotest.(check bool) "unregistered pending provenance is absent" true
     (member "known_agent" (pending kind) = `Null)) [`String "codex"; `String "unknown"; `Null; `Int 3]
+
+let observation_notices () =
+  let open Yojson.Safe.Util in
+  let encoded notices = `Assoc ["notices", `List (List.map (fun (code, key) ->
+    `Assoc ["code", `String code; "message_key", `String key]) notices)] in
+  let builtin = ["opencode-unsupported", "list.opencodeUnsupportedNotice";
+    "opencode-unreadable", "list.opencodeUnreadableNotice"] in
+  let rows = Registry.client_capabilities Mesh_clients.registry |> member "clients" |> to_list in
+  List.iter2 (fun (module C : Client_intf.CLIENT) row ->
+    let expected = if C.name = "opencode" then builtin else [] in
+    Alcotest.(check (list (pair string string))) "explicit builtin notice ownership" expected C.Observation.notices;
+    Alcotest.(check string) "complete observation descriptor"
+      (Yojson.Safe.to_string (encoded expected)) (row |> member "observation" |> Yojson.Safe.to_string)) declarations rows;
+  List.iter (fun (code, key) -> Alcotest.(check (option string)) "builtin message key unchanged"
+    (Some key) (Registry.notice_message Mesh_clients.registry ~code)) builtin;
+  let initialized = ref 0 in
+  let module Pure = struct
+    include Fixture_client.Client
+    module Observation = struct
+      include Fixture_client.Client.Observation
+      let create _ = incr initialized; failwith "notice validation initialized observation"
+    end
+    module Signal = struct include Fixture_client.Client.Signal let create _ = incr initialized; failwith "notice validation initialized signal" end
+  end in
+  let registry = Registry.create ~required:[] [(module Pure)] in
+  let code = "fixture-observation-unavailable" and key = "fixture.observationUnavailable" in
+  Alcotest.(check (option string)) "independent client's own notice" (Some key) (Registry.notice_message registry ~code);
+  Alcotest.(check (option string)) "custom registry never falls back to builtin notices" None
+    (Registry.notice_message registry ~code:"opencode-unsupported");
+  let projected = Registry.client_capabilities registry |> member "clients" |> to_list |> List.hd in
+  Alcotest.(check string) "independent notice projected without runtime state"
+    (Yojson.Safe.to_string (encoded [code, key])) (projected |> member "observation" |> Yojson.Safe.to_string);
+  let with_notices declared_notices =
+    let module Custom = struct
+      include Pure
+      module Observation = struct include Pure.Observation let notices = declared_notices end
+    end in
+    Registry.create ~required:[] [(module Custom)]
+  in
+  List.iter (fun invalid_code ->
+    Alcotest.check_raises "invalid code rejected at registration"
+      (Invalid_argument "Client_registry: invalid observation notice")
+      (fun () -> ignore (with_notices [invalid_code, key])))
+    [""; "0notice"; "Notice"; "notice_key"; "notice key"; "<notice>";
+      String.make 65 'x'; "notice\000key"; "notice\255"];
+  List.iter (fun invalid_key ->
+    Alcotest.check_raises "invalid message key rejected at registration"
+      (Invalid_argument "Client_registry: invalid observation notice")
+      (fun () -> ignore (with_notices [code, invalid_key])))
+    [""; "notice key"; "<notice>"; String.make 129 'x'; "notice\000key"; "notice\255"];
+  Alcotest.check_raises "duplicate code within one owner rejected"
+    (Invalid_argument "Client_registry: duplicate observation notice")
+    (fun () -> ignore (with_notices [code, key; code, "fixture.otherMessage"]));
+  let module Other = struct
+    include Pure
+    let name = "other-fixture"
+    let presets = [name]
+    module Host = struct include Pure.Host let kernel_names = [name] end
+  end in
+  Alcotest.check_raises "duplicate code across distinct owners rejected"
+    (Invalid_argument "Client_registry: duplicate observation notice")
+    (fun () -> ignore (Registry.create ~required:[] [(module Pure); (module Other)]));
+  let boundary = with_notices [String.make 64 'x', String.make 128 'K'; "constructor", key; "other-notice", key] in
+  Alcotest.(check (option string)) "valid boundary lengths remain accepted" (Some (String.make 128 'K'))
+    (Registry.notice_message boundary ~code:(String.make 64 'x'));
+  Alcotest.(check (option string)) "valid code is not banned for prototype spelling" (Some key)
+    (Registry.notice_message boundary ~code:"constructor");
+  Alcotest.(check int) "validation and projection initialize no runtime" 0 !initialized;
+  let describer = Listing_describe.create_with_registry
+    ~registry:(Registry.create ~required:[] [(module Fixture_client.Client)])
+    ~home:"/fixture" ~cache_dir:None ~getenv:(fun _ -> None) ~self_pid:0 in
+  let known_notice = Listing_describe.known_notice describer in
+  let raw notice = `Assoc ["name", `String "startup"; "created", `Int 1;
+    "meta", `Assoc ["notice", notice]] in
+  let provisional = `Assoc ["agent", `Assoc ["type", `String "fixture-cli"; "foreground", `Bool true]] in
+  let org : Organize_core.meta = { label = `Null; folder = `Null; rank = None } in
+  let pending notice = Listing_rows.member_row
+    ~known_client:(Listing_describe.known_client describer) ~known_notice
+    ~known:[(("startup", `Int 1), provisional)] ~org:["startup", org]
+    (Listing_rows.no_accounts ~native_profile_mode:(fun () -> false)) (raw notice) in
+  let startup = pending (`String code) in
+  Alcotest.(check bool) "owned startup notice needs no discovered identity or provenance" true
+    (member "notice" startup = `String code && member "known_agent" startup = `Null);
+  Alcotest.(check bool) "owned notice removes untrustworthy provisional observation" true
+    (member "agent" startup = `Null);
+  List.iter (fun notice ->
+    Alcotest.(check bool) "unknown or malformed notice is not admitted" true
+      (Listing_rows.session_notice ~known_notice (raw notice) = `Null);
+    Alcotest.(check bool) "unowned notice cannot suppress an existing provisional observation" true
+      (member "agent" (pending notice) <> `Null))
+    [`String "opencode-unsupported"; `String "unknown"; `Null; `Int 1; `List []; `Assoc []]
 
 let history_declarations () =
   let open Client_intf in
@@ -918,7 +1010,7 @@ let () = Alcotest.run "client declarations" [
     "private runtime caches", `Quick, preparation_cache_isolation;
     "Vibe metadata without hooks", `Quick, preparation_vibe_metadata;
   ]);
-  ("registry", [ "account presentation and actual provenance registry", `Quick, account_presentation; "history declarations and display templates", `Quick, history_declarations; "presentation catalogue", `Quick, presentation_catalogue; "complete declarations", `Quick, registry_validation; "registered process discovery", `Quick, process_discovery;
+  ("registry", [ "owned observation notices and startup admission", `Quick, observation_notices; "account presentation and actual provenance registry", `Quick, account_presentation; "history declarations and display templates", `Quick, history_declarations; "presentation catalogue", `Quick, presentation_catalogue; "complete declarations", `Quick, registry_validation; "registered process discovery", `Quick, process_discovery;
     "open launch catalogue", `Quick, launch_catalogue;
     "host identity and capability policy", `Quick, host_policy;
     "registered activity policy", `Quick, activity_policy;

@@ -90,6 +90,7 @@ module Client : Client_intf.CLIENT = struct
       Ok (Option.get (Client_command.of_argv [ name; "resume"; Launch_argv.conversation_text conversation ]))
   end
   module Observation = struct
+    let notices = [ "fixture-observation-unavailable", "fixture.observationUnavailable" ]
     type t = { home : string; mutable rounds : int }
     type view = { source : string; generation : int }
     let create (env : Client_intf.environment) = { home = env.home; rounds = 0 }
