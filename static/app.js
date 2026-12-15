@@ -5237,9 +5237,14 @@ function devicePins() {
   return storedDevicePins().map(({_generation, ...p}) => ({...p, scope: "device"}));
 }
 function samePin(a, b) { return a.agent === b.agent && a.id === b.id; }
+// Custom membership can be saved even when rank cleanup cannot. Keep that cleanup
+// for this page until a successful rank write or another tab supplies a new order.
+let customPinOrderFallback = null;
+const pinOrder = () => !persistsInBrowser() && customPinOrderFallback !== null
+  ? customPinOrderFallback : store.get("pinOrder.v1", []);
 function pinnedSessions() {
   const device = devicePins();
-  if (!persistsInBrowser()) return Progress.orderPins(device, store.get("pinOrder.v1", []));
+  if (!persistsInBrowser()) return Progress.orderPins(device, pinOrder());
   // A device pin requested while the shared list is unknown is only an intent until
   // a successful read establishes that it does not shadow a shared pin.
   const local = device.filter(p => !p.pendingUnshare && !p.pendingDevicePin);
@@ -5260,14 +5265,20 @@ function savePinOrder(order) {
   if (localActionUnavailable()) return false;
   try { localStorage.setItem(`${meshContext.storagePrefix}.pinOrder.v1`, JSON.stringify(order)); }
   catch { flash(t("pins.storageUnavailable")); return false; }
+  customPinOrderFallback = null;
   return true;
 }
 function forgetPinOrder(agent, id) {
-  const order = store.get("pinOrder.v1", []), key = Progress.pinKey({agent, id});
+  const order = pinOrder(), key = Progress.pinKey({agent, id});
   if (!Array.isArray(order) || !order.includes(key)) return;
+  const cleaned = order.filter(saved => saved !== key);
   // Membership changes remain valid if preference storage is unavailable.
-  try { localStorage.setItem(`${meshContext.storagePrefix}.pinOrder.v1`, JSON.stringify(order.filter(saved => saved !== key))); }
-  catch {}
+  try {
+    localStorage.setItem(`${meshContext.storagePrefix}.pinOrder.v1`, JSON.stringify(cleaned));
+    customPinOrderFallback = null;
+  } catch {
+    if (!persistsInBrowser()) customPinOrderFallback = cleaned;
+  }
 }
 function findPin(agent, id) { return pinnedSessions().find(p => samePin(p, {agent, id})); }
 function writeDevicePin(pin, remove = false) {
@@ -5527,6 +5538,7 @@ function removePin(agent, id, scope) {
 window.addEventListener("storage", e => {
   if (!meshContext) return;
   if (e.key === null || e.key === `${meshContext.storagePrefix}.pinOrder.v1`) {
+    customPinOrderFallback = null;
     pinReorder.refresh();
     pinFeedback(false);
   } else if (e.key === pinsKey()) pinFeedback(false);
