@@ -1751,10 +1751,19 @@ let named_accounts binary forge () =
   let register account rpc = watch_call rpc "register" (chosen account) in
   let pending account rpc = register account rpc |> U.member "pending" |> U.member "id" |> U.to_string in
   let watch account rpc = register account rpc |> U.member "watch_id" |> U.to_string in
+  let inbox rpc = watch_call rpc "inbox" [] |> U.member "messages" |> U.to_list in
   let notice_accounts rpc =
-    watch_call rpc "inbox" [] |> U.member "messages" |> U.to_list
+    inbox rpc
     |> List.map (fun entry -> U.member "account" entry |> U.to_string)
     |> List.sort_uniq String.compare
+  in
+  let notice_ids account rpc =
+    inbox rpc
+    |> List.filter_map (fun entry ->
+           if U.member "account" entry = `String account then
+             Some (U.member "delivery_id" entry |> U.to_string)
+           else None)
+    |> List.sort String.compare
   in
   let check_credential account =
     Alcotest.(check (list string)) "only the selected account reached the forge"
@@ -1762,7 +1771,7 @@ let named_accounts binary forge () =
     sent := []
   in
   let home_id, work_watch =
-    with_server (fun backend _ owner address sw rpc ->
+    with_server (fun backend poll owner address sw rpc ->
         let home_id = pending "home" rpc and work_id = pending "work" rpc in
         Alcotest.(check bool) "same URL gives distinct approval requests" true (home_id <> work_id);
         let malformed = watch_raw rpc "register" (chosen "../work") in
@@ -1798,15 +1807,29 @@ let named_accounts binary forge () =
         Alcotest.(check int) "wrong alias cannot approve a named request" 400
           (fst (owner (decision_path home_id) {|{"decision":"yes","account":"work"}|}));
         Alcotest.(check int) "rejected decisions never read the forge" 0 (List.length !calls);
-        Alcotest.(check int) "approve home" 200
-          (fst (owner (decision_path home_id) {|{"decision":"yes","account":"home"}|}));
-        await_watches clock backend.store 1;
-        check_credential "fixture-home";
         Alcotest.(check int) "approve work" 200
           (fst (owner (decision_path work_id) {|{"decision":"yes","account":"work"}|}));
-        await_watches clock backend.store 2;
+        await_watches clock backend.store 1;
         check_credential "fixture-work";
         let work_watch = watch "work" rpc in
+        Alcotest.(check int) "deny only home" 200
+          (fst (owner (decision_path home_id) {|{"decision":"no","account":"home"}|}));
+        let refusal = watch_raw rpc "register" (chosen "home") in
+        Alcotest.(check bool) "only home reports the refusal" true
+          (U.member "isError" refusal = `Bool true
+           && U.member "error" (U.member "structuredContent" refusal) = `String "refused");
+        Alcotest.(check string) "work watch survives home denial" work_watch (watch "work" rpc);
+        Alcotest.(check (list string)) "denial and retries send no request" [] !sent;
+        time := 60.;
+        poll ();
+        check_credential "fixture-work";
+        let next_home_id = pending "home" rpc in
+        Alcotest.(check bool) "home must obtain a fresh approval" true
+          (next_home_id <> home_id);
+        Alcotest.(check int) "approve home" 200
+          (fst (owner (decision_path next_home_id) {|{"decision":"yes","account":"home"}|}));
+        await_watches clock backend.store 2;
+        check_credential "fixture-home";
         Alcotest.(check bool) "same URL gives distinct watch IDs" true
           (watch "home" rpc <> work_watch);
         let code, body = owner_info ~sw ~env ~master address in
@@ -1816,19 +1839,45 @@ let named_accounts binary forge () =
            && List.for_all (fun row -> U.member "url" row = `String url) rows
            && List.sort String.compare (List.map (fun row -> U.member "account" row |> U.to_string) rows)
               = [ "home"; "work" ]);
-        (home_id, work_watch))
+        (next_home_id, work_watch))
   in
   with_server (fun backend poll owner _ _ rpc ->
       Alcotest.(check string) "work watch survives restart" work_watch (watch "work" rpc);
       private_write work "fixture-rotated";
       phase := New_events;
-      time := 60.;
+      time := 180.;
       poll ();
       Alcotest.(check (list string)) "each credential polls freely after restart"
         [ "fixture-home"; "fixture-rotated" ] (List.sort_uniq String.compare !sent);
       sent := [];
       Alcotest.(check (list string)) "both accounts can collect independent events"
         [ "home"; "work" ] (notice_accounts rpc);
+      let watch_handle id =
+        ok (Store.subscriptions backend.store)
+        |> List.find_map (fun (sub : Store.subscription) ->
+               if Store.id sub.watch = id then Some sub.watch else None)
+        |> Option.get
+      in
+      let home_handle = watch_handle (watch "home" rpc)
+      and work_handle = watch_handle work_watch in
+      let home_ids = notice_ids "home" rpc and work_ids = notice_ids "work" rpc in
+      let claim_wake handle at =
+        ok (Store.claim_notice_wake backend.store handle ~now:at)
+        |> Option.map (fun (_, ids, _) -> List.sort String.compare ids)
+      in
+      let check_wake = Alcotest.(check (option (list string))) in
+      check_wake "home wake claims only its own deliveries" (Some home_ids)
+        (claim_wake home_handle !time);
+      List.iter
+        (fun id -> ignore (watch_call rpc "ack" [ ("delivery_id", `String id) ]))
+        home_ids;
+      Alcotest.(check (list string)) "home acknowledgements leave work deliveries unread"
+        work_ids (notice_ids "work" rpc);
+      Alcotest.(check (list string)) "home deliveries were acknowledged" [] (notice_ids "home" rpc);
+      check_wake "work still independently claims only its own wake deliveries"
+        (Some work_ids) (claim_wake work_handle !time);
+      check_wake "acknowledged home deliveries remain ineligible after the lease expires"
+        None (claim_wake home_handle (!time +. 3600.));
       Alcotest.(check int) "stop only home" 200 (fst (owner (revoke_path home_id) "{}"));
       await_watches clock backend.store 1;
       Alcotest.(check (list string)) "work events remain after revoking home"
@@ -1843,7 +1892,7 @@ let named_accounts binary forge () =
       check_credential "fixture-home";
       Alcotest.(check int) "stop home again" 200 (fst (owner (revoke_path home_id) "{}"));
       Unix.unlink work;
-      time := 3660.;
+      time := 3780.;
       poll ();
       Alcotest.(check (list string)) "missing selected token sends no fallback request" [] !sent)
 
