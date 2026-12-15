@@ -41,17 +41,24 @@ let run ?(env = []) ?input argv =
     Option.map
       (fun text ->
         let read, write = Unix.pipe ~cloexec:true () in
-        let channel = Unix.out_channel_of_descr write in
-        output_string channel text;
-        close_out channel;
-        read)
+        (read, write, text))
       input
   in
   let child =
     Unix.create_process_env exe argv environment
-      (Option.value input_pipe ~default:Unix.stdin) out_write err_write
+      (Option.fold ~none:Unix.stdin
+         ~some:(fun (read, _, _) -> read) input_pipe)
+      out_write err_write
   in
-  Option.iter Unix.close input_pipe;
+  (* Start the reader before filling stdin: even the deliberately oversized
+     request can exceed the capacity of a pipe on a busy host. *)
+  Option.iter
+    (fun (read, write, text) ->
+      Unix.close read;
+      let channel = Unix.out_channel_of_descr write in
+      Fun.protect ~finally:(fun () -> close_out channel)
+        (fun () -> output_string channel text))
+    input_pipe;
   Unix.close out_write;
   Unix.close err_write;
   let stdout_text = read_all out_read in
