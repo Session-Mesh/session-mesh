@@ -33,6 +33,7 @@ let failing_mail ~sw:_ ~env ~(config : Front_env.t) =
   let wake =
     Mail_wake.create
       {
+        environment = { home = Mesh_pycompat.expanduser ~environ:Sys.getenv_opt "~"; cache_dir = None; getenv = Sys.getenv_opt };
         hub;
         mail;
         host;

@@ -101,11 +101,13 @@ let run_settings_program t ~mode ~agent ~argv settings =
     Eio.Semaphore.acquire t.settings_slots;
     Fun.protect ~finally:(fun () -> Eio.Semaphore.release t.settings_slots) @@ fun () ->
     guard @@ fun () ->
-    let kind =
-      match Launch_agent.Resumable.of_string agent with Some k -> k | None -> crash ("KeyError: " ^ agent)
-    in
+    let module Client = (val match Client_registry.named Mesh_clients.registry agent with
+      | Some declaration -> declaration | None -> crash ("KeyError: " ^ agent)) in
     let argv = List.map str (G7b_py.list_items argv) in
-    let options, tail = Launch_grammar.settings_option_groups kind ~saved:(mode = "inspect") argv in
+    let options, tail = match Client.Settings.option_groups ~saved:(mode = "inspect") argv with
+      | Ok groups -> groups
+      | Error (Client_intf.Unsupported_settings _ | Settings_error _) -> crash ("KeyError: " ^ agent)
+    in
     if mode = "apply" && tail <> [] then Error (conflict "Unread launch arguments prevent a settings change")
     else
       match t.platform with
@@ -166,219 +168,56 @@ let process_binding (module H : G7b_host.HOST) ~source agent =
         | _ -> Error unavailable_identity)
   | _ -> Error (conflict "The requesting foreground agent is unavailable; nothing was stopped")
 
-module Ctx = Session_opencode_effects.Ctx
+let overlay_matches = Client_account.overlay_matches
+let confirm_darwin_context = Client_account.confirm_darwin_context
+let observe_default = Client_account.observe_default
+  ~proc:(module Session_opencode_effects.Proc) ~platform:sys_platform
 
-(* pimcp.profile_overlay_matches: the private overlay made for this profile *)
-let overlay_matches ~overlay ~conf_dir ~profile =
-  let root = Filename.concat conf_dir "pi-agent-overlays" in
-  let realpath p = Result.to_option (Launch_settings.realpath ~strict:true p) in
-  let private_dir p =
-    match Unix.lstat p with
-    | s -> s.Unix.st_kind = Unix.S_DIR && s.st_uid = Unix.geteuid () && s.st_perm land 0o7777 = 0o700
-    | exception Unix.Unix_error _ -> false
-  in
-  (not (Filename.is_relative overlay))
-  && (match (realpath (Filename.dirname overlay), realpath root) with Some a, Some b -> a = b | _ -> false)
-  && private_dir root && private_dir overlay
-  && match Unix.readlink (Filename.concat overlay "sessions") with
-     | target -> target = Filename.concat profile "sessions"
-     | exception Unix.Unix_error _ -> false
+let merge context extra = match context with
+  | `Assoc l -> `Assoc (List.filter (fun (k, _) -> not (List.mem_assoc k extra)) l @ extra)
+  | _ -> crash "TypeError: context"
 
-exception Unbound
+let account_runtime t host : Client_account.runtime = {
+    proc = (module Session_opencode_effects.Proc);
+    platform = sys_platform;
+    process_env = t.deps.Launch_owner.process_env;
+    conf_dir = t.conf_dir;
+    profile = (fun ~account ~agent ~revision ->
+      Result.map (Option.map Launch_owner.launch_context_json)
+        (Launch_accounts.profile_launch_context t.deps.Launch_owner.accounts
+          ~account:(Some account) ~agent:(Some agent) ~expected_revision:revision));
+    bind_process = (fun ~source observed -> process_binding host ~source observed);
+    query_process = (fun ~request args ->
+      Result.map (function Ok answer -> Some answer | Error _ -> None)
+        (run_accounts_program t ~request args));
+    blocking_bool = (fun ~label f -> Eio_unix.run_in_systhread ~label f);
+  }
 
-let pid_of observed = match field "pid" observed with `Int p when p > 0 -> p | _ -> raise Unbound
-
-let binding_fields (b : Account_context.binding) =
-  [ ("process_pid", `Int b.pid); ("process_start", `String b.process_start) ]
-
-let merge context extra = match context with `Assoc l -> `Assoc (List.filter (fun (k, _) -> not (List.mem_assoc k extra)) l @ extra) | _ -> crash "TypeError: context"
-
-let profile_context t ~account ~agent ~revision =
-  Result.map
-    (Option.map Launch_owner.launch_context_json)
-    (Launch_accounts.profile_launch_context t.deps.Launch_owner.accounts ~account:(Some account) ~agent:(Some agent)
-       ~expected_revision:revision)
-
-let changed = conflict "Account profile context changed; nothing was stopped"
-
-let string_list j = List.map str (G7b_py.list_items j)
-
-let default_unavailable = conflict "Default account context is unavailable; nothing was stopped"
-
-(* Darwin exposes only a yes/no confirmation, never the process environment. *)
-let confirm_darwin_context ~configuration_only ~confirm ~kind ~context ~environ =
-  match Account_context.profile_environment_keys kind with
-  | Error _ -> Error default_unavailable
-  | Ok (variable, overrides) ->
-      let overrides = if configuration_only then [] else overrides in
-      let root = str (field "config" (field "roots" context)) in
-      let implicit = if kind = "claude" then
-          match field "HOME" (field "env" context) with `String h -> Some h | _ -> None
-        else None in
-      let fallback =
-        if field "id" context <> `String "default" then None
-        else if kind = "claude" then implicit
-        else match List.assoc_opt "HOME" environ with
-          | Some home -> (match Account_context.default_context kind [ ("HOME", home) ] with
-              | Ok c when c.root = root -> Some home | Ok _ | Error _ -> None)
-          | None -> None
-      in
-      let* matched = if implicit <> None then Ok false
-        else confirm ~key:variable ~expected:root ~unset:overrides in
-      let* matched = if matched then Ok true else match fallback with
-        | Some home -> confirm ~key:"HOME" ~expected:home ~unset:(variable :: overrides)
-        | None -> Ok false
-      in
-      if matched then Ok () else Error default_unavailable
-
-let darwin_switch_observation t host ~configuration_only ~source ~observed ~kind ~context =
-  match source with
-  | None -> Error default_unavailable
-  | Some source ->
-      let* identity = process_binding host ~source observed in
-      let pid = field "agent_pid" identity and incarnation = field "agent_incarnation" identity in
-      let confirm ~key ~expected ~unset =
-        let request = `Assoc [ ("key", `String key); ("expected", `String expected);
-                              ("unset", `List (List.map (fun k -> `String k) (List.sort_uniq String.compare unset))) ] in
-        let* answer = run_accounts_program t ~request [ "confirm-environment"; str pid; str incarnation ] in
-        match answer with
-        | Ok (`Assoc [ ("matches", `Bool b) ]) -> Ok b
-        | Ok _ | Error _ -> Error default_unavailable
-      in
-      let* () = confirm_darwin_context ~configuration_only ~confirm ~kind ~context ~environ:t.deps.Launch_owner.process_env in
-      Ok (merge context [ ("process_pid", pid); ("process_start", incarnation) ])
-
-(* accountswitch.process_default_context of the observed foreground agent, read in [proc_root] *)
-let observe_default ?(configuration_only = false) ~proc_root ~kind observed =
-  match observed with
-  | None -> Ok None
-  | Some observed -> (
-      try
-        if field "type" observed <> `String kind || field "foreground" observed <> `Bool true then raise Unbound;
-        (* Darwin uses [darwin_switch_observation], without procfs. *)
-        if sys_platform = "darwin" then raise Unbound;
-        let selected = if configuration_only then
-            match Ctx.process_environment ~proc_root ~pid:(pid_of observed)
-                    ~selected:["HOME"; (if kind = "codex" then "CODEX_HOME" else "CLAUDE_CONFIG_DIR")] with
-            | Error e -> Error e
-            | Ok (values, binding) -> Result.map (fun c -> c, binding) (Account_context.default_context kind values)
-          else Ctx.process_default_context ~proc_root ~kind ~pid:(pid_of observed)
-        in
-        match selected with
-        | Ok (c, b) -> Ok (Some (c, b))
-        | Error _ -> raise Unbound
-      with Unbound -> Error default_unavailable)
-
-(* [_switch_profile_context(account, agent, expected_revision, observed_agent, source)] *)
-let profile_switch_context t host ~account ~kind ~(revision : json) ?observed ?(source : json option)
+let profile_switch_context t host ~account ~kind ~revision ?observed ?source
     ?(configuration_only = false) () =
-  let account = match account with `String a -> a | other -> G7b_py.to_str other in
-  let revision = match revision with `String r -> Some r | _ -> None in
-  let environ = t.deps.Launch_owner.process_env in
-  let result = match kind with
-  | "opencode" -> (
-      if account = "default" then Error (conflict "OpenCode switching requires two named profiles")
-      else
-        let* context = profile_context t ~account ~agent:kind ~revision in
-        match (context, observed) with
-        | None, _ -> Error changed
-        | Some context, None -> Ok context
-        | Some context, Some observed -> (
-            try
-              if field "type" observed <> `String "opencode" || field "foreground" observed <> `Bool true || sys_platform <> "linux"
-              then raise Unbound;
-              let expected = match field "env" context with `Assoc l -> List.map (fun (k, v) -> (k, str v)) l | _ -> [] in
-              let unset = List.filter (fun k -> k <> "OPENCODE_CONFIG_CONTENT") (string_list (field "unset" context)) in
-              match Ctx.process_environment ~proc_root:"/proc" ~pid:(pid_of observed) ~selected:(List.map fst expected @ unset) with
-              | Error _ -> raise Unbound
-              | Ok (values, binding) ->
-                  if
-                    List.exists (fun (k, v) -> List.assoc_opt k values <> Some v) expected
-                    || List.exists (fun k -> match List.assoc_opt k values with Some v -> v <> "" | None -> false) unset
-                  then raise Unbound;
-                  Ok (merge context (binding_fields binding))
-            with Unbound -> Error changed))
-  | "pi" -> (
-      if account = "default" then Error (conflict "Pi switching requires two named profiles")
-      else
-        let* context = profile_context t ~account ~agent:kind ~revision in
-        guard @@ fun () ->
-        let context = match context with Some c -> c | None -> crash "TypeError: 'NoneType' object is not subscriptable" in
-        match observed with
-        | None -> Ok context
-        | Some observed -> (
-            if field "type" observed <> `String "pi" || field "foreground" observed <> `Bool true then
-              Error (conflict "Foreground Pi process unavailable; nothing was stopped")
-            else
-              let overrides = string_list (field "unset" context) in
-              let roots = field "roots" context in
-              try
-                let history = match field "history" roots with `String h -> h | _ -> raise Unbound in
-                (* the macOS observation (_darwin observe-pi-overlay) is not ported *)
-                if sys_platform <> "linux" then raise Unbound;
-                match
-                  Ctx.process_environment ~proc_root:"/proc" ~pid:(pid_of observed)
-                    ~selected:([ "PI_CODING_AGENT_DIR"; "PI_CODING_AGENT_SESSION_DIR" ] @ overrides)
-                with
-                | Error _ -> raise Unbound
-                | Ok (values, binding) ->
-                    if
-                      List.exists (fun k -> match List.assoc_opt k values with Some v -> v <> "" | None -> false) overrides
-                      || List.assoc_opt "PI_CODING_AGENT_SESSION_DIR" values <> Some history
-                    then raise Unbound;
-                    let overlay = Option.value (List.assoc_opt "PI_CODING_AGENT_DIR" values) ~default:"" in
-                    let config = str (field "config" roots) in
-                    if not (Eio_unix.run_in_systhread ~label:"pi-overlay" (fun () -> overlay_matches ~overlay ~conf_dir:t.conf_dir ~profile:config))
-                    then raise Unbound;
-                    Ok (merge context (binding_fields binding))
-              with Unbound -> Error (conflict "Pi account context unavailable; nothing was stopped")))
-  | ("claude" | "codex") when sys_platform = "darwin" && Option.is_some observed ->
-      let observed = Option.get observed in
-      if field "type" observed <> `String kind || field "foreground" observed <> `Bool true then Error default_unavailable
-      else
-        let* context = if account = "default" then
-            Launch_effects.default_switch_context ~environ ~agent:kind ~expected_revision:revision
-          else let* context = profile_context t ~account ~agent:kind ~revision in
-            match context with Some c -> Ok c | None -> Error changed
-        in
-        darwin_switch_observation t host ~configuration_only ~source ~observed ~kind ~context
-  | _ -> (
-      let unavailable = default_unavailable in
-      match observe_default ~configuration_only ~proc_root:"/proc" ~kind observed with
-      | Error e -> Error e
-      | Ok selected -> (
-          if account <> "default" then
-            let* context = profile_context t ~account ~agent:kind ~revision in
-            guard @@ fun () ->
-            match selected with
-            | None -> Ok (match context with Some c -> c | None -> `Null)
-            | Some ((c : Account_context.context), b) ->
-                let context = match context with Some c -> c | None -> crash "TypeError: 'NoneType' object is not subscriptable" in
-                if field "config" (field "roots" context) <> `String c.root then Error unavailable
-                else Ok (merge context (binding_fields b))
-          else
-            match selected with
-            | None -> Launch_effects.default_switch_context ~environ ~agent:kind ~expected_revision:revision
-            | Some ((c : Account_context.context), b) ->
-                (* Reuse the launch constructor with the observed store and layout,
-                   never with the current service environment. *)
-                let selected = match c.claude_home with
-                  | Some home -> [ ("HOME", home) ]
-                  | None -> [ ((if kind = "codex" then "CODEX_HOME" else "CLAUDE_CONFIG_DIR"), c.root) ]
-                in
-                let* context = Launch_effects.default_switch_context ~environ:selected ~agent:kind ~expected_revision:revision in
-                Ok (merge context (binding_fields b))))
+  let runtime = account_runtime t host in
+  let declaration : (module Client_account.S) = match Mesh_clients.named kind with
+    | Some (module C) -> (module C.Account)
+    | None -> (module Client_account.Make (struct let name = kind end))
   in
-  Result.map (fun context -> if configuration_only then Launch_effects.configuration_launch_context context else context) result
+  let module Account = (val declaration) in
+  match observed with
+  | None -> Result.map Account.target_json
+      (Account.target runtime ~account ~revision ~configuration_only)
+  | Some observed -> Result.map Account.source_json
+      (Account.observe_source runtime ~account ~revision ~configuration_only ~observed ~source)
+
 
 (* the layout of _conversation_layout: the folder variable and the home folder *)
 let found_conversation t ~kind ~sid ~account =
   guard @@ fun () ->
+  let module Client = (val match Client_registry.named Mesh_clients.registry kind with
+    | Some declaration -> declaration
+    | None -> crash "TypeError: cannot unpack non-iterable NoneType object") in
   let variable, default =
-    match kind with
-    | "claude" -> ("CLAUDE_CONFIG_DIR", ".claude")
-    | "codex" -> ("CODEX_HOME", ".codex")
-    | _ -> crash "TypeError: cannot unpack non-iterable NoneType object"
+    match Client.Conversation.configuration_layout with
+    | Some layout -> layout
+    | None -> crash "TypeError: cannot unpack non-iterable NoneType object"
   in
   let sid = str sid in
   let root =
@@ -396,29 +235,21 @@ let found_conversation t ~kind ~sid ~account =
              { G5_aliases.accounts = accounts.Front_config.declared; launch_profiles = accounts.launch_profiles }
              ~account ~kind)
   in
-  Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () -> Restore_launch.conversation_found_in_root ~root ~kind ~sid))
+  Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () -> Client.Conversation.found_in_root ~root ~sid))
 
 let has_conversation t ~kind ~sid context =
   guard @@ fun () ->
   let sid = str sid in
-  let roots = field "roots" context in
-  match kind with
-  | "pi" ->
-      let history = match field "history" roots with `String h -> Some h | _ -> crash "KeyError: 'history'" in
-      Ok
-        (Eio_unix.run_in_systhread ~label:"conversation" (fun () ->
-             Restore_launch.pi_session_path ~environ:t.deps.Launch_owner.process_env
-               ~home:(Mesh_pycompat.expanduser ~environ:t.deps.getenv "~") sid history
-             <> None))
-  | "opencode" ->
-      let environ = Session_opencode_effects.profile_environ ~process_env:t.deps.Launch_owner.process_env context in
-      let home = Mesh_pycompat.expanduser ~environ:t.deps.getenv "~" in
-      Ok
-        (Eio_unix.run_in_systhread ~label:"conversation" (fun () ->
-             Mesh_agent_discover.opencode_session_exists ~home ~environ sid))
-  | _ ->
-      let root = match field "config" roots with `String r -> Some r | _ -> crash "KeyError: 'config'" in
-      Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () -> Restore_launch.conversation_found_in_root ~root ~kind ~sid))
+  let module Conversation = (val match Client_registry.named Mesh_clients.registry kind with
+    | Some (module Client) -> (module Client.Conversation : Client_conversation.S)
+    | None -> (module Client_conversation.Unsupported)) in
+  let home = Mesh_pycompat.expanduser ~environ:t.deps.getenv "~" in
+  let context = match Conversation.context ~home ~environ:t.deps.Launch_owner.process_env context with
+    | Ok context -> context
+    | Error (Client_conversation.Missing_root key) -> crash ("KeyError: '" ^ key ^ "'")
+    | Error Invalid_profile -> crash "KeyError: a launch context without its env and unset"
+  in
+  Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () -> Conversation.exists context ~sid))
 
 (* ------------------------------------------- the listing's sessionRequests *)
 
@@ -474,10 +305,7 @@ let listed_requests t items = List.map (fun item -> with_launch_options t (with_
 let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING) =
   let d = t.deps in
   let launch_settings () = (Front_config.call d.Launch_owner.config_hub Front_config.Launch).settings in
-  let presets () =
-    let enabled = Launch_settings.enabled_agents (launch_settings ()) in
-    List.filter (fun (p, _) -> List.mem p enabled) d.catalogue
-  in
+  let catalogue () = Launch_owner.client_catalogue d in
   let accounts_state () =
     let a = View_accounts.accounts t.view in
     { G5_aliases.accounts = a.Front_config.declared; launch_profiles = a.launch_profiles }
@@ -500,19 +328,9 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
     let is_dir p = try Sys.is_directory p with Sys_error _ -> false
     let allows_cwd cwd = Launch_settings.allows_cwd (launch_settings ()) cwd = Ok true
 
-    let agent_enabled p =
-      match Launch_agent.Preset.of_string p with Some p -> List.mem_assoc p (presets ()) | None -> false
+    let agent_enabled preset = List.mem preset (Client_catalogue.presets (catalogue ()))
 
-    let resumable a =
-      List.exists
-        (fun (p, _) ->
-          let agent = Launch_agent.Agent.to_string (Launch_agent.Agent.of_preset p) in
-          agent = a
-          &&
-          match Mesh_agentcap.agent_of_string agent with
-          | Some ag -> Mesh_agentcap.status ag Mesh_agentcap.Resume = Mesh_agentcap.Supported
-          | None -> false)
-        (presets ())
+    let resumable agent = List.mem agent (Client_catalogue.resumable (catalogue ()))
 
     (* the operator's switch: discover.proc_start of the process the browser named (read in /proc off the loop, as
        the listing reads it), and the profile helper's public listing on the launch owner's helper slots *)
@@ -551,29 +369,21 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
     let stored_options = Launch_owner.stored_options d
 
     let agent_type preset =
-      match Launch_agent.Preset.of_string preset with
-      | Some p -> Ok (Launch_agent.Agent.to_string (Launch_agent.Agent.of_preset p))
+      match Client_catalogue.agent_type (catalogue ()) preset with
+      | Some agent -> Ok agent
       | None -> Error (Crash ("KeyError: " ^ preset))
 
     (* effective_launch(preset, approved_options, ()) *)
     let effective_launch preset options =
-      match Launch_agent.Preset.of_string preset with
-      | None -> Error (Crash ("KeyError: " ^ preset))
-      | Some p -> (
-          match Launch_plan.refusal p options with
-          | Some refused ->
-              Error
-                (bad_request
-                   (Printf.sprintf
-                      "Launch refused: %s is not allowed in the launch options (it removes the agent's approvals or \
-                       its sandbox, or it picks its conversation)"
-                      refused))
-          | None -> (
-              match List.assoc_opt p (presets ()) with
-              | Some argv -> Ok (argv @ options)
-              | None -> Error (Crash ("KeyError: " ^ preset))))
+      Client_catalogue.effective_launch (catalogue ()) preset options
 
     let new_uuid = Launch_owner.uuid4
+    let settings_available = Client_registry.settings_available Mesh_clients.registry
+    let configuration_conversation_required = Client_registry.configuration_conversation_required Mesh_clients.registry
+    let profile_policy = Client_registry.profile_policy Mesh_clients.registry
+    let profile_policies () = Client_registry.profile_policies Mesh_clients.registry
+    let client_policy = Client_registry.policy Mesh_clients.registry
+    let choose_session = Client_registry.choose_session Mesh_clients.registry
     let new_session start = Launch_owner.new_session t.launch start
 
     let relaunch =
@@ -595,8 +405,7 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
               Restore_launch.conversation_found_in_root ~root ~kind ~sid:(str sid)))
 
     let resume_argv ?strict agent context =
-      Restore_launch.resume_argv ?strict ~install:d.lh.Lh_types.install ~fs:(Launch_fs.real ~env:d.getenv)
-        ~environ:d.process_env ~home:(Mesh_pycompat.expanduser ~environ:d.getenv "~") agent context
+      Launch_owner.resume_argv ?strict d agent context
 
     let replace_session ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command
         ~agent ~known_agent ~account ~source () =
@@ -652,18 +461,33 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
       Session_opencode_effects.environ_json (Session_opencode_effects.profile_environ ~process_env:d.process_env context)
 
     let opencode_profiles_idle roots =
-      guard @@ fun () -> Ok (Eio_unix.run_in_systhread ~label:"opencode" (fun () -> Session_opencode_effects.profiles_idle roots))
+      guard @@ fun () ->
+      let roots = List.map (function `String root -> root | _ -> crash "TypeError: stat: path should be string") roots in
+      let module Client = (val Mesh_clients.find Launch_agent.Agent.Opencode) in
+      let runtime = account_runtime t (module H) in
+      Ok (Eio_unix.run_in_systhread ~label:"opencode" (fun () -> Client.Account.profiles_idle runtime ~roots))
 
     let opencode_resolved environ =
-      Ok
-        (Eio_unix.run_in_systhread ~label:"opencode" (fun () ->
-             Session_opencode_effects.resolved d.lh d.opencode_cache (Session_opencode_effects.environ_of_json environ)))
+      match Client_registry.executable d.preparations "opencode" with
+      | None -> Error (unavailable "Client executable inspection unavailable")
+      | Some operations ->
+          Eio_unix.run_in_systhread ~label:"opencode" (fun () ->
+            match operations.resolved ~environ:(Session_opencode_effects.environ_of_json environ) with
+            | Ok resolution -> Ok (Session_opencode_effects.resolved resolution)
+            | Error Client_executable.Unsupported_executable_inspection ->
+                Error (unavailable "Client executable inspection unavailable"))
 
     let opencode_version binary environ =
       guard @@ fun () ->
-      Ok
-        (Eio_unix.run_in_systhread ~label:"opencode" (fun () ->
-             Session_opencode_effects.version d.lh d.opencode_cache binary (Session_opencode_effects.environ_of_json environ)))
+      let executable = Session_opencode_effects.executable_path binary in
+      match Client_registry.executable d.preparations "opencode" with
+      | None -> Error (unavailable "Client executable inspection unavailable")
+      | Some operations ->
+          Eio_unix.run_in_systhread ~label:"opencode" (fun () ->
+            match operations.version ~executable ~environ:(Session_opencode_effects.environ_of_json environ) with
+            | Ok version -> Ok (Session_opencode_effects.version version)
+            | Error Client_executable.Unsupported_executable_inspection ->
+                Error (unavailable "Client executable inspection unavailable"))
 
     let with_transfer_storage f = Session_opencode_effects.with_transfer_storage ~conf_dir:t.conf_dir f
     let recover_opencode_checkpoint evidence fence = Session_relaunch.recover_opencode_checkpoint relaunch (module H) evidence fence
@@ -713,7 +537,13 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
         in
         `Assoc (List.map (fun (k, v) -> match List.assoc_opt k extra with Some v -> (k, v) | None -> (k, v)) base)
       in
-      if (not (G7b_py.truthy agent)) || not (List.mem kind [ `String "claude"; `String "codex" ]) then Ok (status [])
+      let settings_available = match kind with
+        | `String name -> (match Mesh_clients.named name with
+            | Some (module C) -> C.Settings.available
+            | None -> false)
+        | _ -> false
+      in
+      if (not (G7b_py.truthy agent)) || not settings_available then Ok (status [])
       else
         let argv = field "argv" agent in
         match settings_program ~mode:"inspect" ~agent:(str kind) ~argv:(if G7b_py.truthy argv then argv else `List []) [] with
@@ -728,6 +558,7 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
             let module W = G7b_switch.Make (struct
               include Front_session_actions.Unwired (H)
 
+              let settings_available = Client_registry.settings_available Mesh_clients.registry
               let is_dir p = try Sys.is_directory p with Sys_error _ -> false
               let allows_cwd cwd = Launch_settings.allows_cwd (launch_settings ()) cwd = Ok true
             end) in

@@ -27,7 +27,7 @@ let live_of_listing = function
                  else
                    let agent =
                      match member "known_agent" (member "meta" row) with
-                     | `String kind when List.mem kind Listing_rows.agent_types -> Some kind
+                     | `String kind when Client_registry.known Mesh_clients.registry kind -> Some kind
                      | _ -> None
                    in
                    let pid =

@@ -389,48 +389,16 @@ let max_actor_generation =
   if Int64.compare (Int64.of_int max_int) js_safe < 0 then max_int
   else Int64.to_int js_safe
 
-let is_agent_name name =
-  name = "codex" || name = "claude" || name = "opencode" || name = "gemini"
-  || name = "agy" || name = "vibe" || name = "copilot" || name = "pi"
-
-(* Gemini CLI is a node script: argv[0] is node (or nodejs), and its entry
-   point is the first argument that is not a node option (the installed link
-   [gemini], or its bundle [gemini.js]). As in discover.py, any other
-   executable that merely has such a word is not Gemini. *)
-let runs_gemini_script argv0 rest =
-  let interpreter = Filename.basename argv0 in
-  (interpreter = "node" || interpreter = "nodejs")
-  &&
-  match
-    List.find_opt (fun word -> not (String.starts_with ~prefix:"-" word)) rest
-  with
-  | Some script ->
-      let name = Filename.basename script in
-      name = "gemini" || name = "gemini.js"
-  | None -> false
-
-(* `vibe` execs its bundled terminal interface, which runs as vibe-rs. *)
-let agent_of_name name = if name = "vibe-rs" then "vibe" else name
-
-(* Whether [found] runs the agent [requested]: its kernel name when that is an
-   agent name (the kernel truncates it, which none of these names reaches; a
-   Copilot's kernel name is MainThread, so it falls to argv), else the basename
-   of argv[0], or for gemini the node script it runs. *)
-let runs_agent (found : Mesh_platform.process) requested =
-  let comm = agent_of_name found.comm in
-  if is_agent_name comm then comm = requested
-  else
-    match Mesh_platform.command_line found.pid with
-    | Ok ((argv0 :: rest) as argv) ->
-        agent_of_name (Filename.basename argv0) = requested
-        || (requested = "gemini" && runs_gemini_script argv0 rest)
-        || (requested = "pi" && Mesh_agent_session.of_argv argv = Some "pi")
-    | Ok [] | Error _ -> false
+(* Client policy is supplied at trusted startup; the host supplies process
+   evidence and retains all foreground/incarnation checks. *)
+let runs_agent (clients : Mesh_pty_client_policy.t) (found : Mesh_platform.process) requested =
+  clients.matches ~requested ~comm:found.comm ~argv:(fun () ->
+    match Mesh_platform.command_line found.pid with Ok argv -> Some argv | Error _ -> None)
 
 (* The agent [requested] runs in the foreground group of session [s]. Any
    platform error, [Unsupported] included, means no. *)
-let supported_foreground s requested =
-  is_agent_name requested
+let supported_foreground (clients : Mesh_pty_client_policy.t) s requested =
+  clients.known requested
   &&
   match Mesh_platform.process s.pid with
   | Error _ -> false
@@ -442,7 +410,7 @@ let supported_foreground s requested =
           List.exists
             (fun (found : Mesh_platform.process) ->
               found.sid = s.pid && found.pgrp = leader.tpgid
-              && runs_agent found requested)
+              && runs_agent clients found requested)
             processes)
 
 (* Conditional attach may subscribe to size ownership without resizing. Its
@@ -645,8 +613,8 @@ let read_table check =
    attachments (Mesh_pty_agent_stop). On success the session is a new
    incarnation: [created] moves on, and one command may be started again
    ([start_if], which may then replace [meta]). Nothing is started here. *)
-let stop_agent env s agent expected =
-  let runs_agent found = runs_agent found agent in
+let stop_agent clients env s agent expected =
+  let runs_agent found = runs_agent clients found agent in
   if Mesh_pty_input.control_pending s.input then agent_refusal "input_pending"
   else
   match
@@ -855,7 +823,7 @@ let bound_selection sessions fields ~operation ~geometry =
   | None -> invalid_arg "incarnation"
   | Some s -> (s, size)
 
-let dispatch ?project_store_hook ?project_observation_hook ?(preset = None)
+let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_observation_hook ?(preset = None)
     ?(agent_presets = None) ?(isolated_agent = None)
     ?(update = Mesh_update_host.create ()) env sw sessions owned reservations
     pending stopping observer =
@@ -1253,7 +1221,7 @@ let dispatch ?project_store_hook ?project_observation_hook ?(preset = None)
         let agent =
           match get "agent" with
           | Some (`String value)
-            when is_agent_name value && (value <> "pi" || Option.is_some expected) -> value
+            when clients.known value && (not (clients.stop_requires_identity value) || Option.is_some expected) -> value
           | _ -> invalid_arg "agent"
         in
         match get "name" with
@@ -1268,7 +1236,7 @@ let dispatch ?project_store_hook ?project_observation_hook ?(preset = None)
                 s.agent_stopping <- true;
                 Fun.protect
                   ~finally:(fun () -> s.agent_stopping <- false)
-                  (fun () -> stop_agent env s agent expected)
+                  (fun () -> stop_agent clients env s agent expected)
             | _ -> agent_refusal "stale_incarnation")
         | _ -> invalid_arg "name")
     | Some (`String "start_if") -> (
@@ -1409,11 +1377,7 @@ let dispatch ?project_store_hook ?project_observation_hook ?(preset = None)
         | _ -> invalid_arg "through_seq");
         let agent =
           match get "agent" with
-          | Some
-              (`String
-                 (("codex" | "claude" | "opencode" | "gemini" | "vibe") as value))
-            ->
-              value
+          | Some (`String value) when clients.idle_input value -> value
           | _ -> invalid_arg "agent"
         in
         match get "name" with
@@ -1451,7 +1415,7 @@ let dispatch ?project_store_hook ?project_observation_hook ?(preset = None)
                would answer. *)
             | Some s when s.last_input >= idle_since ->
                 `Assoc [ ("ok", `Bool false); ("reason", `String "not_idle") ]
-            | Some s when not (supported_foreground s agent) ->
+            | Some s when not (supported_foreground clients s agent) ->
                 `Assoc
                   [
                     ("ok", `Bool false);
@@ -3111,7 +3075,7 @@ let connection_failed = function
   | failure ->
       log "connection ended by an error: %s" (Printexc.to_string failure)
 
-let run_impl ?project_store_hook ?project_observation_hook
+let run_impl ~clients ?project_store_hook ?project_observation_hook
     ?private_preset_directory ?agent_preset_config () =
   catch_inherited_ignores ();
   let isolated_agent = isolated_agent_from_environment () in
@@ -3238,7 +3202,7 @@ let run_impl ?project_store_hook ?project_observation_hook
     let pending = ref [] and stopping = ref false in
     let update = Mesh_update_host.create () in
     let dispatch_owned =
-      dispatch ?project_store_hook ?project_observation_hook ~preset
+      dispatch ~clients ?project_store_hook ?project_observation_hook ~preset
         ~agent_presets ~isolated_agent ~update env sw sessions owned
         reservations pending stopping observer
     in
@@ -3315,5 +3279,5 @@ let run_impl ?project_store_hook ?project_observation_hook
         ~lifetime:600. ~max_events:1024
         (fun sink -> serve (Some sink))
 
-let run ?private_preset_directory ?agent_preset_config () =
-  run_impl ?private_preset_directory ?agent_preset_config ()
+let run ~clients ?private_preset_directory ?agent_preset_config () =
+  run_impl ~clients ?private_preset_directory ?agent_preset_config ()

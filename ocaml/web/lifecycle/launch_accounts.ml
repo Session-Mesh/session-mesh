@@ -81,6 +81,9 @@ let account_environment t ~account ~agent =
     G5_aliases.account_environment ~declared ~prepare ~account ~agent:(Option.value agent ~default:"")
   with
   | Ok env -> Ok (`Assoc (List.map (fun (k, (f : G5_ids.Folder.t)) -> (k, `String (f :> string))) env))
+  | Error r when r.G5_aliases.text = G5_env.unknown
+                 && (View_accounts.accounts t.view).Front_config.file = Front_config.Refused ->
+      Error (G7b_error.bad_request G5_env.refused)
   | Error r -> Error (refused r)
 
 let profile_launch_context t ~account ~agent ~expected_revision =

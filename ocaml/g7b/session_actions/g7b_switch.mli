@@ -54,8 +54,15 @@ module type ENV = sig
   val agent_type : string -> string G7b_error.r
   val effective_launch : string -> string list -> string list G7b_error.r
   val resumable : string -> bool  (** [agent in RESUMABLE_AGENT_PRESETS] *)
+  val settings_available : known_agent:string -> bool
+  val configuration_conversation_required : known_agent:string -> bool
+  val profile_policy : known_agent:string -> G7b_launch.profile_policy option
+  val profile_policies : unit -> (string * G7b_launch.profile_policy) list
 
   val new_uuid : unit -> string
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+  val choose_session : known_agent:string -> new_uuid:(unit -> string) -> string list ->
+    string list * (string * string * string) option
   val new_session : G7b_launch.start -> string G7b_error.r
 
   (* a restart or settings change *)

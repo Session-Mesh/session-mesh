@@ -253,8 +253,7 @@ end) : G7b_restore.ENV with type context = json = struct
     | `Bool true | `Assoc _ | `List _ | `String _ | `Int _ | `Intlit _ | `Float _ -> true
 
   let resume_argv agent context =
-    Restore_launch.resume_argv ~install:deps.lh.Lh_types.install ~fs:(Launch_fs.real ~env:deps.getenv) ~environ
-      ~home:(home ()) agent context
+    Launch_owner.resume_argv deps agent context
 
   let new_session start = Launch_owner.new_session t.launch start
 

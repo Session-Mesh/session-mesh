@@ -15,6 +15,10 @@ module Env = struct
 
   type context = json
 
+  let client_policy = Client_registry.policy Mesh_clients.registry
+  let managed_launch_supported = Client_registry.managed_launch_supported Mesh_clients.registry
+  let conversation_id_valid = Client_registry.conversation_id_valid Mesh_clients.registry
+
   let context_env c = field c "env"
   let context_revision c = match field c "context_revision" with `String s -> s | _ -> ""
   let context_id c = match field c "id" with `String s -> s | _ -> ""
@@ -81,7 +85,25 @@ module Env = struct
     | Error e -> Error e
 
   let new_nonce = Relaunch_vectors.Env.new_nonce
+  let prepare_launch ~known_agent ~command ~cwd context ~fresh =
+    let unchanged command : G7b_launch.prepared = { command; notice = None; hooks = None } in
+    match known_agent with
+    | Some "codex" -> Result.map unchanged (codex_hook_trust command)
+    | Some "pi" ->
+        Result.bind (pi_runtime context) (fun runtime ->
+          Result.map unchanged (pi_command command runtime (Option.map context_history_root context)))
+    | Some "opencode" -> Result.map (fun (command, notice) ->
+        { (unchanged command) with notice = Some notice }) (opencode_command command ~cwd context ~fresh)
+    | Some "gemini" -> Result.map unchanged (gemini_command command)
+    | Some "copilot" -> Result.map unchanged (copilot_command command)
+    | Some "vibe" -> Result.map (fun (v : G7b_launch.vibe) ->
+        { (unchanged v.vibe_command) with hooks = Some { id = v.hooks } }) (prepare_vibe command ~cwd)
+    | Some _ | None -> Ok (unchanged command)
   let claude_launch_command = Relaunch_vectors.Env.claude_launch_command
+  let activate_launch ~known_agent ~command ~nonce ~cwd ~account_env =
+    match known_agent with
+    | Some "claude" -> claude_launch_command ~command ~nonce:(`String nonce) ~cwd ~account_env
+    | Some _ | None -> Ok command
   let profile_command command c _ = Printf.sprintf "%s [ctx:%s]" command (context_id c)
   let with_account = with_account
   let issue_token name nonce = Printf.sprintf "tok:%s:%s" name nonce
@@ -166,12 +188,7 @@ let run c : json =
         let s = start_of a in
         let extra =
           {
-            G7b_session.pi_runtime = (match field a "pi_runtime" with `Null -> None | r -> Some r);
-            opencode =
-              (match field a "opencode" with
-              | `List [ `String c; n ] -> Some (c, match n with `String s -> Some s | _ -> None)
-              | _ -> None);
-            managed_profile = (match field a "managed_profile" with `Null -> None | m -> Some m);
+            G7b_session.managed_profile = (match field a "managed_profile" with `Null -> None | m -> Some m);
           }
         in
         let r = result_json (Result.map (fun n -> `String n) (S.new_session ~extra s)) in

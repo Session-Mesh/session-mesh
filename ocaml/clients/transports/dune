@@ -1,0 +1,10 @@
+; Native client transports own their process, socket and durable receipt
+; rules. They depend on no web server or mail-route implementation.
+(library
+ (name mesh_client_transports)
+ (wrapped false)
+ (modules codex_wake claude_poster client_proc client_opencode_route client_opencode_peer)
+ (foreign_stubs (language c) (names listing_peer_stubs))
+ (flags (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_agent_mail mesh_claude_wake mesh_discover mesh_platform
+  mesh_py_json mesh_lifecycle mesh_g7b_core mesh_jsonl yojson mtime mtime.clock.os unix))

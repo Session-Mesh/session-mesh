@@ -31,7 +31,10 @@ type BufferLine = {isWrapped: boolean; translateToString(trim?: boolean): string
 export type PaneView = {
   id: string;
   term: {rows: number; cols: number; focus(): void; buffer: {active: {length: number; getLine(y: number): BufferLine | undefined}}};
-  conn: {terminal: object | null; replaying?: boolean; autoRedraw?: unknown; initialFollow?: unknown} | null;
+  conn: {terminal: (object & {isBound?(name?: string, created?: number): boolean}) | null;
+    name?: string; created?: number; v2AwaitingCapability?: boolean;
+    replaying?: boolean; autoRedraw?: unknown; initialFollow?: unknown} | null;
+  inputAck?: {attached: boolean; state: string; blocked: boolean; version: number; binding: object | null};
   send(text: string): void;
 };
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
@@ -42,7 +45,8 @@ declare global {
 }
 
 export type Viewport = {width: number; height: number};
-export type PageOptions = {phone?: boolean; routes?: (page: Page) => Promise<void>; permissions?: string[]};
+export type PageOptions = {phone?: boolean; routes?: (page: Page) => Promise<void>; permissions?: string[];
+  waitForInputAdmission?: boolean};
 
 export class TerminalMesh {
   /** Extra environment for the PTY host and the server (a test's own PATH entries, MESH_BIN_DIR…). */
@@ -183,6 +187,7 @@ export class TerminalMesh {
     await page.locator(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`).click();
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 30000});
     await settle(page);
+    if (options.waitForInputAdmission !== false) await waitForInputAdmission(page);
     return page;
   }
 
@@ -236,6 +241,18 @@ export async function settle(page: Page): Promise<void> {
   await page.waitForFunction(() => active?.conn?.replaying === false && !active.conn.autoRedraw
     && !active.conn.initialFollow, undefined, {timeout: 30000});
   await page.waitForTimeout(600);
+}
+
+/** An open socket and a parsed replay precede native input admission. Tests
+ * that deliberately withhold admission can opt out in openPage's options. */
+export async function waitForInputAdmission(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const pane = active, connection = pane?.conn;
+    if (!connection?.terminal?.isBound?.(connection.name, connection.created)) return false;
+    const input = pane?.inputAck;
+    return !input || (input.attached && input.state === 'ready' && !input.blocked
+      && !connection.v2AwaitingCapability && (input.version !== 2 || !!input.binding));
+  }, undefined, {timeout: 30000});
 }
 
 /** Every buffer row of the active pane, "w|" before a row that continues the one above. */

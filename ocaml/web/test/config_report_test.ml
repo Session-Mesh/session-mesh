@@ -144,7 +144,54 @@ let claude_layout () =
   Alcotest.(check string) "relative home" "null"
     (Yojson.Safe.to_string (Config_report.claude_config_layout ~getenv:(fun _ -> Some "relative")))
 
+let check_account_catalogue clients =
+  let policy mode backend label = `Assoc ["mode", `String mode; "backend", `String backend; "label", `String label] in
+  let expected = [
+    "claude", ["claude"], policy "configuration" "claude" "Claude", false;
+    "codex", ["codex"; "codex-yolo"], policy "configuration" "codex" "Codex", true;
+    "opencode", ["opencode"], policy "receipt" "opencode-v2" "OpenCode", false;
+    "agy", ["agy"], `Null, false; "copilot", ["copilot"], `Null, false;
+    "gemini", ["gemini"], `Null, false;
+    "pi", ["pi"], policy "prepared" "pi" "Pi", false;
+    "vibe", ["vibe"], `Null, false ] in
+  Alcotest.(check int) "all account declarations" 8 (List.length clients);
+  List.iter2 (fun (name, presets, profile_policy, managed) client ->
+    let open Yojson.Safe.Util in
+    Alcotest.(check string) "account owner" name (client |> member "name" |> to_string);
+    Alcotest.(check (list string)) "declared launch presets" presets
+      (client |> member "presets" |> to_list |> List.map to_string);
+    Alcotest.(check string) "complete account facts without private policy parameters"
+      (Yojson.Safe.to_string (`Assoc ["profile_policy", profile_policy; "managed_launch", `Bool managed]))
+      (client |> member "account" |> Yojson.Safe.to_string)) expected clients
+
+let presentation_report () =
+  let dir = Filename.temp_dir "presentation-report-" "" in
+  Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote dir))) @@ fun () ->
+  let static = Static_policy.root dir |> Result.get_ok in
+  let version = Client_version.create static in
+  List.iter (fun name -> write (Filename.concat dir name) "") (Client_version.client_files version);
+  List.iter (fun name -> let file = Filename.concat dir name in write file ""; Unix.chmod file 0o700)
+    ["mesh-open"; "mesh-board-mcp"];
+  let getenv = function "HOME" | "MESH_BIN_DIR" -> Some dir | _ -> None in
+  let report = Config_report.create ~getenv ~install_dir:dir ~conf_dir:dir ~pty_socket:(Filename.concat dir "pty.sock")
+    ~cache_dir:dir ~port:12345 ~trust_proxy:false ~client_version:version |> Result.get_ok in
+  let launch_settings = Launch_settings.load_from_env ~env:getenv ~home:dir |> Result.get_ok in
+  let answer = Config_report.report report ~origin:(Mesh_server_auth.Request_view.Http, "localhost") ~host:`Null
+    ~launch_settings ~launch:`Null ~runner_settings:`Null in
+let clients = Yojson.Safe.Util.(answer |> member "client_capabilities" |> member "clients" |> to_list) in
+check_account_catalogue clients;
+Alcotest.(check int) "report carries eight history declarations" 8 (List.length clients);
+List.iter (fun client ->
+  let open Yojson.Safe.Util in
+  Alcotest.(check string) "report History is declared Supported" "supported"
+    (client |> member "history" |> member "support" |> to_string);
+  Alcotest.(check bool) "report has a typed manual template" true
+    (match client |> member "history" |> member "manual_resume" with `List (_ :: _) -> true | _ -> false)) clients;
+  Alcotest.(check string) "config contains registry projection"
+    (Yojson.Safe.to_string (Client_registry.client_capabilities Mesh_clients.registry))
+    (Yojson.Safe.to_string (Yojson.Safe.Util.member "client_capabilities" answer))
+
 let () =
   Alcotest.run "config_report"
-    [ ("release", [ Alcotest.test_case "release identity" `Quick release ]);
+    [ ("presentation", [ Alcotest.test_case "registry catalogue" `Quick presentation_report ]); ("release", [ Alcotest.test_case "release identity" `Quick release ]);
       ("claude", [ Alcotest.test_case "global config layout" `Quick claude_layout ]) ]

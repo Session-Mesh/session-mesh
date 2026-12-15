@@ -9,7 +9,9 @@ module Process_table = Mesh_discover.Process_table
 
 let sample_every_seconds = 10
 let max_tracked_identities = 200
-let recognized_agents = [ "claude"; "codex" ]
+let recognized_agents = Client_registry.declarations Mesh_clients.registry
+  |> List.filter_map (fun (module C : Client_intf.CLIENT) ->
+      if C.Activity.resource_observable then Some C.name else None)
 let is_recognized a = List.mem a recognized_agents
 
 (* The closed metric shape *)

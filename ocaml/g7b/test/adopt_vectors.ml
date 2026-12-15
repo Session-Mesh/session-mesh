@@ -19,12 +19,12 @@ let default_presets = [ ("claude", [ "claude" ]); ("codex", [ "codex" ]); ("code
 let presets () =
   match field !case "presets" with `Assoc l -> List.map (fun (k, v) -> (k, strs v)) l | _ -> default_presets
 
-let launch_new_session ~(extra : G7b_session.extra) start =
+let launch_new_session ?pi_runtime ?opencode ~(extra : G7b_session.extra) start =
   record
     [ `String "new_session_extra";
       `Assoc
-        [ ("pi_runtime", Option.value extra.pi_runtime ~default:`Null);
-          ("opencode", match extra.opencode with Some (c, n) -> `List [ `String c; str_opt n ] | None -> `Null);
+        [ ("pi_runtime", Option.value pi_runtime ~default:`Null);
+          ("opencode", match opencode with Some (c, n) -> `List [ `String c; str_opt n ] | None -> `Null);
           ("managed_profile", Option.value extra.managed_profile ~default:`Null) ] ];
   match Relaunch_vectors.Env.new_session start with
   | Error (G7b_error.Crash "crash") -> Error (G7b_error.Crash "ValueError('crash')")
@@ -38,6 +38,10 @@ let is_dir p =
 let allows_cwd p = not (starts "/outside" p)
 
 module New_env = struct
+  let client_policy = Client_registry.policy Mesh_clients.registry
+    let choose_session = Client_registry.choose_session Mesh_clients.registry
+    let managed_reference = Client_registry.managed_reference Mesh_clients.registry
+
   let expand_user p = if p = "~" || starts "~/" p then "/home/user" ^ String.sub p 1 (String.length p - 1) else p
   let is_dir = is_dir
   let allows_cwd = allows_cwd
@@ -66,7 +70,7 @@ module New_env = struct
     record [ `String "new_uuid" ];
     match outcome (stub "new_uuid") with Ok (`String s) when s <> "" -> s | _ -> "11111111-2222-4333-8444-555555555555"
 
-  let new_session = launch_new_session
+  let new_session ~extra start = launch_new_session ~extra start
   let record_recent_folder cwd = record [ `String "record_recent_folder"; `String cwd ]
 end
 
@@ -74,6 +78,10 @@ module Adopt_env = struct
   include Host
 
   let wall = Clock.wall
+  let client_policy = Client_registry.policy Mesh_clients.registry
+  let idle_refusal = Client_registry.idle_refusal Mesh_clients.registry
+  let looks_idle = Client_registry.looks_idle_json Mesh_clients.registry ~wall
+  let resume_refusal = Client_registry.adoption_refusal Mesh_clients.registry
   let sleep = Clock.sleep
 
   let sessions () =
@@ -106,6 +114,24 @@ module Adopt_env = struct
     | Ok _ -> Ok { G7b_launch.vibe_command = command ^ " --vibe"; hooks = None }
     | Error e -> Error e
 
+  (* Preserve the historical helper traces in the vector adapter. Production
+     adoption now carries one opaque, context-bound session preparation. *)
+  type preparation = {
+    pi_runtime : json option;
+    opencode : (string * string option) option;
+    vibe : G7b_launch.vibe option;
+  }
+  let prepare_session (start : G7b_launch.start) =
+    let command = Option.value ~default:"" start.command in
+    let open Result in
+    match start.known_agent with
+    | Some "opencode" -> map (fun prepared -> { pi_runtime = None; opencode = Some prepared; vibe = None })
+        (opencode_command command ~cwd:start.cwd)
+    | Some "pi" -> map (fun runtime -> { pi_runtime = Some runtime; opencode = None; vibe = None }) (pi_runtime ())
+    | Some "vibe" -> map (fun vibe -> { pi_runtime = None; opencode = None; vibe = Some vibe })
+        (prepare_vibe command ~cwd:start.cwd)
+    | Some _ | None -> Ok { pi_runtime = None; opencode = None; vibe = None }
+
   let terminate pid =
     record [ `String "terminate"; pid ];
     match raw_outcome (stub "terminate") with
@@ -117,7 +143,9 @@ module Adopt_env = struct
     record [ `String "read_stat"; pid ];
     outcome (stub "read_stat")
 
-  let new_session = launch_new_session
+  let new_session ~prepared start =
+    launch_new_session ?pi_runtime:prepared.pi_runtime ?opencode:prepared.opencode ~extra:G7b_session.no_extra
+      { start with G7b_launch.vibe = prepared.vibe }
 
   let save_pending j =
     record [ `String "save_pending"; j ];

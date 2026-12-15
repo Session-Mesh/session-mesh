@@ -7,9 +7,6 @@
 
 type json = Yojson.Safe.t
 
-let agent_types =
-  [ "agy"; "claude"; "codex"; "copilot"; "gemini"; "opencode"; "pi"; "vibe" ]
-
 let member key = function
   | `Assoc fields -> (
       match List.assoc_opt key fields with Some v -> v | None -> `Null)
@@ -218,7 +215,7 @@ let org_fields org name =
 
 let name_of raw = match member "name" raw with `String s -> s | _ -> ""
 
-let member_row ~known ~org accounts raw =
+let member_row ~known_client ~known ~org accounts raw =
   let name = name_of raw in
   let created = member "created" raw in
   let entry =
@@ -268,7 +265,7 @@ let member_row ~known ~org accounts raw =
        ("pty_capabilities", terminal_input_capabilities raw);
        ( "known_agent",
          match kind with
-         | `String k when List.mem k agent_types -> kind
+         | `String k when known_client k -> kind
          | _ -> `Null );
        ("notice", notice);
        ("agent", agent);

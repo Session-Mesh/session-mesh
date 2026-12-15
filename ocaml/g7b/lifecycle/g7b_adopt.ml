@@ -20,13 +20,16 @@ module type ENV = sig
   val is_dir : string -> bool
   val allows_cwd : string -> bool
   val is_home_directory : string -> bool
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+  val idle_refusal : known_agent:string -> string option
+  val looks_idle : known_agent:string -> json -> bool G7b_error.r
+  val resume_refusal : known_agent:string -> json -> string option
   val resume_argv : json -> string list G7b_error.r
-  val opencode_command : string -> cwd:string -> (string * string option) G7b_error.r
-  val pi_runtime : unit -> json G7b_error.r
-  val prepare_vibe : string -> cwd:string -> G7b_launch.vibe G7b_error.r
+  type preparation
+  val prepare_session : G7b_launch.start -> preparation G7b_error.r
   val terminate : json -> [ `Sent | `Gone ] G7b_error.r
   val read_stat : json -> json G7b_error.r
-  val new_session : extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r
+  val new_session : prepared:preparation -> G7b_launch.start -> string G7b_error.r
   val save_pending : json -> unit G7b_error.r
   val log : string -> unit
 end
@@ -73,9 +76,6 @@ let load_pending s read =
       | Ok (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _ | `List _) ->
           Error (Crash "AttributeError: object has no attribute 'items'"))
 
-let idle_observable = [ "claude"; "codex"; "opencode" ]
-let codex_quiet = 90.
-
 type streak = int table
 
 let new_streak () = ref []
@@ -84,12 +84,6 @@ let streak_json (s : streak) = `Assoc (List.map (fun (k, v) -> (G7b_py.to_str k,
 let mark_resuming s pid = set s.resuming pid ()
 let save s write = write (pending_json s)
 
-let gemini_in_home_agent_kept = G7b_launch.gemini_in_home ^ " The agent was not stopped."
-
-let copilot_conversation_unknown =
-  "The conversation of a Copilot running outside the mesh cannot be known (no hook reports it, and a /new or \
-   /resume may have changed it since it started): the agent was not stopped"
-
 let repr_of = function
   | Crash s | Os_error s -> s
   | Accounts_unavailable { message; _ } -> Printf.sprintf "AccountsUnavailable(%s)" (G7b_pystr.repr_string message)
@@ -97,13 +91,12 @@ let repr_of = function
   | e -> message e
 
 module Make (E : ENV) = struct
-  let in_ l v = List.exists (fun x -> G7b_py.eq v (`String x)) l
-
-  (* [v in frozenset(l)]: an unhashable value is a [TypeError]. *)
-  let in_set l v =
-    match v with
+  let kind_name = function
     | `List _ | `Assoc _ -> raise (G7b_py.Crash "TypeError: unhashable type")
-    | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _ -> in_ l v
+    | `String name -> name
+    | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> ""
+
+  let idle_refusal typ = E.idle_refusal ~known_agent:(kind_name typ)
 
   (* [PENDING.get(pid)] / [PENDING.pop(pid, None)] read as [None] when the
      stored request is a JSON [null] (a loaded file may hold one). *)
@@ -112,24 +105,9 @@ module Make (E : ENV) = struct
   let looks_idle agent =
     guard @@ fun () ->
     let typ = G7b_py.item agent "type" in
-    if not (in_set idle_observable typ) then Ok false
-    else
-      let status = G7b_py.get_or_null agent "status" in
-      if G7b_py.eq typ (`String "claude") then Ok (in_ [ "idle"; "waiting" ] status)
-      else if G7b_py.eq typ (`String "opencode") && not (G7b_py.eq status (`String "idle")) then Ok false
-      else
-        let updated = G7b_py.get_or_null agent "updated" in
-        if not (G7b_py.truthy updated) then Ok false
-        else
-          let n =
-            match updated with
-            | `Int i -> float_of_int i
-            | `Intlit s -> float_of_string s
-            | `Float f -> f
-            | `Bool true -> 1.
-            | `Bool false | `Null | `String _ | `List _ | `Assoc _ -> raise (G7b_py.Crash "TypeError: unsupported operand")
-          in
-          Ok (E.wall () -. n > codex_quiet)
+    match idle_refusal typ with
+    | Some _ -> Ok false
+    | None -> E.looks_idle ~known_agent:(kind_name typ) agent
 
   let wait_dead pid =
     let stop = E.wall () +. 10. in
@@ -154,19 +132,10 @@ module Make (E : ENV) = struct
     in
     loop ()
 
-  let relaunch (_ : Dead.t) ~cwd ~command ~kind ~pi_runtime ~vibe ~opencode =
-    let start =
-      {
-        (G7b_launch.start ~base:(Printf.sprintf "%s-%s" (G7b_pystr.path_name cwd) kind) ~cwd) with
-        command = Some command;
-        agent = Some kind;
-        known_agent = Some kind;
-        vibe;
-      }
-    in
-    E.new_session ~extra:{ G7b_session.no_extra with pi_runtime; opencode } start
+  let relaunch (_ : Dead.t) ~start ~prepared = E.new_session ~prepared start
 
-  let stop_and_relaunch agent ~cwd ~command ~kind ~pi_runtime ~vibe ~opencode =
+  let stop_and_relaunch agent ~(start : G7b_launch.start) ~prepared =
+    let cwd = start.cwd and command = Option.value ~default:"" start.command in
     let* _ = E.host (G7b_host.op "list" []) in
     let* pid = guard (fun () -> Ok (G7b_py.item agent "pid")) in
     let* (`Sent | `Gone) = E.terminate pid in
@@ -174,7 +143,7 @@ module Make (E : ENV) = struct
     match dead with
     | None -> Error (conflict "The process did not stop; nothing was restarted")
     | Some dead -> (
-        match relaunch dead ~cwd ~command ~kind ~pi_runtime ~vibe ~opencode with
+        match relaunch dead ~start ~prepared with
         | Ok name -> Ok name
         | Error Cancelled -> Error Cancelled
         | Error e ->
@@ -201,17 +170,17 @@ module Make (E : ENV) = struct
       else if not (E.allows_cwd cwd) then Error (forbidden G7b_launch.outside_workspace_roots)
       else
       let* typ = guard (fun () -> Ok (G7b_py.item agent "type")) in
-      if G7b_py.eq typ (`String "gemini") && E.is_home_directory cwd then
-        Error (bad_request gemini_in_home_agent_kept)
-      else if
-        G7b_py.eq typ (`String "copilot")
-        && not (G7b_py.eq (G7b_py.get_or_null agent "identity_source") (`String "copilot_hooks"))
-      then Error (conflict copilot_conversation_unknown)
-      else
+      let known_agent = match typ with `String name -> name | _ -> "" in
+      let* () = match (E.client_policy ~known_agent).home_refusal with
+        | Some message when E.is_home_directory cwd ->
+            Error (bad_request (message ^ " The agent was not stopped."))
+        | Some _ | None -> Ok ()
+      in
+      let* () = match E.resume_refusal ~known_agent agent with
+        | Some message -> Error (conflict message)
+        | None -> Ok ()
+      in
         let* kind = match typ with `String k -> Ok k | _ -> Error (Crash "TypeError: agent type") in
-        let* opencode =
-          if kind = "opencode" then Result.map Option.some (E.opencode_command command ~cwd) else Ok None
-        in
         let* pid = guard (fun () -> Ok (G7b_py.item agent "pid")) in
         if mem state.resuming pid then Error (conflict "A restart is already in progress for this agent")
         else (
@@ -219,9 +188,12 @@ module Make (E : ENV) = struct
           Fun.protect
             ~finally:(fun () -> ignore (pop state.resuming pid))
             (fun () ->
-              let* pi_runtime = if kind = "pi" then Result.map Option.some (E.pi_runtime ()) else Ok None in
-              let* vibe = if kind = "vibe" then Result.map Option.some (E.prepare_vibe command ~cwd) else Ok None in
-              stop_and_relaunch agent ~cwd ~command ~kind ~pi_runtime ~vibe ~opencode))
+              let start = {
+                (G7b_launch.start ~base:(Printf.sprintf "%s-%s" (G7b_pystr.path_name cwd) kind) ~cwd) with
+                command = Some command; agent = Some kind; known_agent = Some kind;
+              } in
+              let* prepared = E.prepare_session start in
+              stop_and_relaunch agent ~start ~prepared))
 
   let find_target data pid =
     guard @@ fun () ->
@@ -252,13 +224,10 @@ module Make (E : ENV) = struct
               if not (G7b_py.truthy agent) then Error (bad_request "No recognized agent in this session")
               else
                 let* typ = guard (fun () -> Ok (G7b_py.item agent "type")) in
-                if G7b_py.eq typ (`String "pi") then
-                  Error (bad_request "Pi does not report a reliable idle state; manual restart only")
-                else
-                  let* observable = guard (fun () -> Ok (in_set idle_observable typ)) in
-                  if not observable then
-                    Error (bad_request "This agent does not report a reliable idle state; manual restart only")
-                  else
+                let* () = guard (fun () -> match idle_refusal typ with
+                  | Some message -> Error (bad_request message)
+                  | None -> Ok ())
+                in
                   let since = E.wall () in
                   let* agent_pid = guard (fun () -> Ok (G7b_py.item agent "pid")) in
                   set state.pending pid (`Assoc [ ("since", `Float since); ("agent_pid", agent_pid) ]);
@@ -285,7 +254,7 @@ module Make (E : ENV) = struct
               Ok
                 ((not (G7b_py.truthy agent))
                 || (not (G7b_py.eq (G7b_py.item agent "pid") (G7b_py.item wanted "agent_pid")))
-                || not (in_set idle_observable (G7b_py.item agent "type"))))
+                || Option.is_some (idle_refusal (G7b_py.item agent "type"))))
         in
         if changed then (
           drop state streak pid;

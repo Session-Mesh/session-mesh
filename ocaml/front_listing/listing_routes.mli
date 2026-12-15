@@ -11,7 +11,7 @@
 
 type json = Yojson.Safe.t
 
-type route = { session : string; activity : [ `Idle | `Running | `Pending ] option }
+type route = Client_opencode_route.route = { session : string; activity : [ `Idle | `Running | `Pending ] option }
 (** A live route an OpenCode process reported: its conversation
     ([ses_[A-Za-z0-9]{1,96}]) and what it does. *)
 
@@ -34,7 +34,7 @@ type newest_for = kind:string -> cwd:string -> since:float -> exclude:string lis
 (** [history.newest_for]: the one conversation of [kind] started in [cwd] at
     or after [since] that no live session holds. *)
 
-val apply_history_identity : newest_for -> json list -> json list
+val apply_history_identity : ?registry:Client_registry.t -> newest_for -> json list -> json list
 (** [_apply_history_identity]: a Gemini, Antigravity or Copilot without a
     conversation, alone of its kind in its folder, takes the one the history
     names ([history_cwd]). *)

@@ -16,6 +16,8 @@
   mesh_g7b_session_actions
   mesh_g7b_lifecycle
   mesh_launch
+  mesh_clients
+  mesh_client_transports_eio
   mesh_launch_helpers
   mesh_launch_effects
   mesh_agent_mail

@@ -33,7 +33,14 @@ module type ENV = sig
   val agent_type : string -> string G7b_error.r
   val effective_launch : string -> string list -> string list G7b_error.r
   val resumable : string -> bool
+  val settings_available : known_agent:string -> bool
+  val configuration_conversation_required : known_agent:string -> bool
+  val profile_policy : known_agent:string -> G7b_launch.profile_policy option
+  val profile_policies : unit -> (string * G7b_launch.profile_policy) list
   val new_uuid : unit -> string
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+  val choose_session : known_agent:string -> new_uuid:(unit -> string) -> string list ->
+    string list * (string * string * string) option
   val new_session : G7b_launch.start -> string G7b_error.r
   val restart_profile_context : source:json -> account:string option -> known_agent:string -> context option G7b_error.r
   val conversation_found_in_root : root:json -> kind:string -> sid:json -> bool G7b_error.r
@@ -176,12 +183,6 @@ let switch_refusal code message =
 let accounts_refused_text =
   "accounts.json is missing or refused on the runner; no alias is offered (details in the service log)."
 
-let account_member = function
-  | "claude" -> Some ("claude_config_dir", "CLAUDE_CONFIG_DIR", "Claude")
-  | "codex" -> Some ("codex_home", "CODEX_HOME", "Codex")
-  | _ -> None
-
-let member_label kind = match account_member kind with Some (_, _, l) -> l | None -> raise (G7b_py.Crash ("KeyError " ^ kind))
 let sha256 s = Digestif.SHA256.(to_hex (digest_string s))
 let str_of j = match j with `String s -> s | _ -> raise (G7b_py.Crash "not a string")
 let opt_str = function Some s -> `String s | None -> `Null
@@ -206,8 +207,27 @@ let py_int = function `Int i -> Some i | `Intlit _ -> Some max_int | _ -> None
 module Make (E : ENV) = struct
   let ( let+ ) r f = match r with Ok (Ok v) -> f v | Ok (Error af) -> Error (accounts_error af) | Error e -> Error e
 
+  let account_member kind = match E.profile_policy ~known_agent:kind with
+    | Some { mode = G7b_launch.Configuration_profile { folder_key; environment_key }; label; _ } ->
+        Some (folder_key, environment_key, label)
+    | Some _ | None -> None
+  let member_label kind = match account_member kind with
+    | Some (_, _, label) -> label
+    | None -> raise (G7b_py.Crash ("KeyError " ^ kind))
+  let receipt_profile kind = match E.profile_policy ~known_agent:kind with
+    | Some { mode = G7b_launch.Receipt_profile; _ } -> true
+    | Some _ | None -> false
+  let prepared_profile kind = match E.profile_policy ~known_agent:kind with
+    | Some { mode = G7b_launch.Prepared_profile _; _ } -> true
+    | Some _ | None -> false
+  let profile_backend kind = match E.profile_policy ~known_agent:kind with
+    | Some policy -> policy.backend | None -> kind
+
   let native_switch_platform_qualified kind =
-    E.platform = "linux" || (E.platform = "darwin" && List.mem kind [ "codex"; "claude"; "pi" ])
+    E.platform = "linux" || (E.platform = "darwin" &&
+      match E.profile_policy ~known_agent:kind with
+      | Some { mode = (G7b_launch.Configuration_profile _ | Prepared_profile _); _ } -> true
+      | Some _ | None -> false)
 
   let in_caps caps cap = match caps with `List l -> List.exists (G7b_py.eq (`String cap)) l | _ -> false
   let is_none_or_default a = a = `Null || G7b_py.eq a (`String "default")
@@ -225,10 +245,13 @@ module Make (E : ENV) = struct
       in
       let supported =
         match kind with
-        | `String k ->
-            Option.is_some (account_member k)
-            || (k = "pi" && (not (is_none_or_default account)) && G7b_py.is_list caps && in_caps caps "agent_relaunch_pi_v1")
-            || k = "opencode" && E.platform = "linux" && E.platform = "linux" && not (is_none_or_default account)
+        | `String k -> (match E.profile_policy ~known_agent:k with
+            | Some { mode = G7b_launch.Configuration_profile _; _ } -> true
+            | Some { mode = G7b_launch.Prepared_profile { relaunch_capability }; _ } ->
+                not (is_none_or_default account) && G7b_py.is_list caps && in_caps caps relaunch_capability
+            | Some { mode = G7b_launch.Receipt_profile; _ } ->
+                E.platform = "linux" && not (is_none_or_default account)
+            | None -> false)
         | _ -> false
       in
       let qualified = match kind with `String k -> native_switch_platform_qualified k | _ -> E.platform = "linux" in
@@ -267,7 +290,8 @@ module Make (E : ENV) = struct
   let session_control_conversation source entry =
     match entry with
     | None -> None
-    | Some _ when not (List.exists (G7b_py.eq (G7b_py.item source "agent")) [ `String "claude"; `String "codex" ]) ->
+    | Some _ when not (match G7b_py.item source "agent" with
+        | `String known_agent -> E.settings_available ~known_agent | _ -> false) ->
         None
     | Some entry -> (
         let agent = G7b_py.item entry "agent" in
@@ -310,7 +334,7 @@ module Make (E : ENV) = struct
              name
              (shown_accounts (Option.value exc.candidates ~default:[])))
     | Some "account_no_agent" -> (
-        if kind = "pi" || kind = "opencode" then unknown
+        if prepared_profile kind || receipt_profile kind then unknown
         else
           let declared =
             List.find_opt (fun a -> G7b_py.eq (G7b_py.item a "id") (`String name)) (E.accounts_projection ())
@@ -321,7 +345,9 @@ module Make (E : ENV) = struct
                 String.concat ", "
                   (List.filter_map
                      (fun k -> if G7b_py.truthy (G7b_py.item d k) then Some (member_label k) else None)
-                     [ "claude"; "codex" ])
+                     (List.filter_map (fun (name, policy) -> match policy.G7b_launch.mode with
+                       | Configuration_profile _ -> Some name | Prepared_profile _ | Receipt_profile -> None)
+                       (E.profile_policies ())))
               in
               switch_refusal "account_no_agent"
                 (Printf.sprintf "Account %s has no %s folder; it serves: %s." (G7b_py.to_str (G7b_py.item d "label"))
@@ -331,7 +357,10 @@ module Make (E : ENV) = struct
     | Some "account_unknown" -> unknown
     | Some _ | None -> switch_refusal "accounts_refused" accounts_refused_text
 
-  let default_account = `Assoc [ ("id", `String "default"); ("label", `String "Default account"); ("claude", `Bool true); ("codex", `Bool true) ]
+  let default_account () = `Assoc ([ ("id", `String "default"); ("label", `String "Default account") ] @
+    List.filter_map (fun (name, policy) -> match policy.G7b_launch.mode with
+      | Configuration_profile _ -> Some (name, `Bool true)
+      | Prepared_profile _ | Receipt_profile -> None) (E.profile_policies ()))
 
   let switch_target name kind =
     guard @@ fun () ->
@@ -341,7 +370,7 @@ module Make (E : ENV) = struct
       | _ -> None
     in
     let offered =
-      default_account
+      default_account ()
       :: List.filter_map
            (fun a ->
              if G7b_py.truthy (G7b_py.get_or_null a kind) then
@@ -354,9 +383,12 @@ module Make (E : ENV) = struct
              else None)
            (E.accounts_projection ())
     in
-    let backend = if kind = "opencode" then "opencode-v2" else kind in
+    let backend = profile_backend kind in
     let offered, label =
-      if kind = "opencode" then (List.tl offered, "OpenCode") else (offered, if kind = "pi" then "Pi" else member_label kind)
+      match E.profile_policy ~known_agent:kind with
+      | Some { mode = G7b_launch.Receipt_profile; label; _ } -> List.tl offered, label
+      | Some { label; _ } -> offered, label
+      | None -> offered, member_label kind
     in
     let unknown =
       switch_refusal "account_unknown"
@@ -366,11 +398,11 @@ module Make (E : ENV) = struct
     in
     match shown with
     | None -> Error unknown
-    | Some _ when kind = "opencode" && G7b_py.eq name (`String "default") -> Error unknown
+    | Some _ when receipt_profile kind && G7b_py.eq name (`String "default") -> Error unknown
     | Some shown -> (
         let state = E.accounts_file_state () in
         if state <> "ok" then
-          if G7b_py.eq name (`String "default") then Ok default_account
+          if G7b_py.eq name (`String "default") then Ok (default_account ())
           else if state = "refused" then Error (switch_refusal "accounts_refused" accounts_refused_text)
           else Error unknown
         else
@@ -434,7 +466,7 @@ module Make (E : ENV) = struct
     let native = E.native_profile_mode () in
     if
       Option.is_none (match kind_j with `String k -> account_member k | _ -> None)
-      && not (native && (kind = "pi" || (kind = "opencode" && E.platform = "linux")))
+      && not (native && (prepared_profile kind || (receipt_profile kind && E.platform = "linux")))
     then Error (switch_refusal "agent_unsupported" "Account switching is unavailable for this agent.")
     else if native && not (native_switch_platform_qualified kind) then
       Error (switch_refusal "switch_not_qualified" "Native profile switching is not qualified")
@@ -701,11 +733,11 @@ module Make (E : ENV) = struct
         Error (conflict "Account profile context changed; nothing was stopped")
       else if native && not (native_switch_platform_qualified kind) then
         Error (conflict "Native profile switching is not qualified")
-      else if kind = "opencode" && not (native_switch_available (`String kind) raw) then
+      else if receipt_profile kind && not (native_switch_available (`String kind) raw) then
         Error (conflict "OpenCode account switching requires a bound native terminal")
       else
         let* pi_helper =
-          if kind <> "pi" then Ok None
+          if not (prepared_profile kind) then Ok None
           else if not (native_switch_available (`String kind) raw) then
             Error (conflict "Pi account switching requires a bound native terminal")
           else
@@ -714,7 +746,7 @@ module Make (E : ENV) = struct
             match snap with
             | Error _ -> refused
             | Ok helper -> (
-                let* cap = E.accounts_program ~program:(first helper) [ "carry-capabilities"; "pi" ] in
+                let* cap = E.accounts_program ~program:(first helper) [ "carry-capabilities"; profile_backend kind ] in
                 match cap with
                 | Error _ -> refused
                 | Ok cap ->
@@ -834,11 +866,11 @@ module Make (E : ENV) = struct
           | _ -> Error (Accounts_unavailable { message = "Invalid carry result"; code = Some "carry_rollback_incomplete" })
         in
         let* native_carry =
-          match (kind, contexts) with
-          | "opencode", Some (_, sc, tc) ->
+          match (receipt_profile kind, contexts) with
+          | true, Some (_, sc, tc) ->
               let* c = prepare_opencode_carry ~item ~raw sc tc in
               Ok (G7b_relaunch.Carry_fenced (fun fence -> c (G7b_relaunch.Fence.to_json fence)))
-          | "opencode", None ->
+          | true, None ->
               Error (Crash "TypeError: 'NoneType' object is not subscriptable")
           | _ -> Ok (G7b_relaunch.Carry carry)
         in
@@ -948,12 +980,7 @@ module Make (E : ENV) = struct
                 let* argv = E.effective_launch preset options in
                 let model = match G7b_py.item item "model" with `Null -> None | m -> Some (str_of m) in
                 let argv = G7b_session_actions.model_argv argv model in
-                let argv, conversation =
-                  if agent <> "claude" then (argv, None)
-                  else
-                    let sid = E.new_uuid () in
-                    (argv @ [ "--session-id"; sid ], Some ("claude", sid, "launch:session_id"))
-                in
+                let argv, conversation = E.choose_session ~known_agent:agent ~new_uuid:E.new_uuid argv in
                 let base =
                   match G7b_py.item item "name" with
                   | n when G7b_py.truthy n -> str_of n
@@ -969,7 +996,7 @@ module Make (E : ENV) = struct
                       known_agent = Some agent;
                       conversation;
                       nonce = create_nonce;
-                      fresh = agent = "opencode";
+                      fresh = (E.client_policy ~known_agent:agent).fresh_on_new_session;
                     }
                 in
                 Ok (`Assoc [ ("id", `String name) ])
@@ -991,7 +1018,7 @@ module Make (E : ENV) = struct
                 match context with
                 | Some c when not (G7b_py.eq action (`String "switch_account")) ->
                     let sid = G7b_py.get_or_null agent "session_id" in
-                    if kind = "claude" || kind = "codex" then
+                    if E.configuration_conversation_required ~known_agent:kind then
                       let refused = Error (conflict "Bound account conversation unavailable; restore refused") in
                       if not (G7b_py.truthy sid) then refused
                       else

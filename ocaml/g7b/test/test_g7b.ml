@@ -14,6 +14,23 @@
 
 let sections = [ ("relaunch", Relaunch_vectors.run); ("native", Native_vectors.run); ("session", Session_vectors.run); ("restore", Restore_vectors.run); ("actions", Action_vectors.run); ("adopt", Adopt_vectors.run_adopt); ("rebind", Adopt_vectors.run_rebind); ("switch", Switch_vectors.run); ("action_routes", Route_vectors.run) ]
 
+(* Keep the original recordings intact. Only these exact obsolete internal
+   preparation inputs are retired; a new case is never filtered by its fields. *)
+let retired_preparations () =
+  let open Yojson.Safe.Util in
+  let document = Yojson.Safe.from_file "retired-preparation-vectors.json" in
+  let entries = document |> member "retired" |> to_list in
+  let entries = List.concat_map (fun entry ->
+    let section = member "section" entry |> to_string in
+    if member "reason" entry |> to_string = ""
+       || member "replacements" entry |> to_list = [] then
+      failwith "retirement requires a reason and replacement tests";
+    member "names" entry |> to_list |> List.map (fun name -> section, to_string name)) entries in
+  if List.length entries <> 37 then failwith "expected exactly 37 retired preparation recordings";
+  if List.length (List.sort_uniq compare entries) <> List.length entries then
+    failwith "duplicate retired preparation recording";
+  List.map (fun key -> key, ref 0) entries
+
 (* The vectors pass through JavaScript, whose numbers do not keep 3.0 apart
    from 3: an integral float compares as the integer. *)
 let rec norm (j : Yojson.Safe.t) : Yojson.Safe.t =
@@ -25,6 +42,7 @@ let rec norm (j : Yojson.Safe.t) : Yojson.Safe.t =
 
 let () =
   let failures = ref 0 and total = ref 0 and carried = ref 0 in
+  let retired = retired_preparations () in
   List.iter
     (fun (name, run) ->
       let file = Filename.concat "vectors" (name ^ ".json") in
@@ -33,6 +51,10 @@ let () =
       let expected = Yojson.Safe.Util.(member "expected" v |> to_list) in
       List.iteri
         (fun i (c, e) ->
+          let case_name = Yojson.Safe.Util.member "name" c |> Yojson.Safe.Util.to_string in
+          match List.assoc_opt (name, case_name) retired with
+          | Some seen -> incr seen
+          | None ->
           incr total;
           let got = run c in
           if List.mem "hold" !Double.holds then incr carried;
@@ -49,6 +71,10 @@ let () =
                 (Yojson.Safe.to_string c) (Yojson.Safe.to_string e) (Yojson.Safe.to_string got)))
         (List.combine cases expected))
     sections;
+  List.iter (fun ((section, name), seen) ->
+    if !seen <> 1 then (
+      incr failures;
+      Printf.printf "retired recording %s/%s occurs %d times, expected once\n" section name !seen)) retired;
   (* _legacy_switch_end runs in a finally: an exception escaping the replacement still ends the lease, not
      completed, before it propagates (the vectors cannot carry an exception) *)
   (let v = Yojson.Safe.from_file "vectors/switch.json" in
@@ -86,5 +112,6 @@ let () =
            if not (List.mem (`List [ `String "legacy_end"; `Bool false ]) !Double.trace) then (
              incr failures;
              print_endline "switch: the lease was not ended when the replacement raised")));
-  Printf.printf "g7b vectors: %d cases, %d differ; %d carry the holder across a stop\n" !total !failures !carried;
+  Printf.printf "g7b vectors: %d cases, %d differ; %d carry the holder across a stop; %d obsolete preparation cases retired\n"
+    !total !failures !carried (List.length retired);
   if !failures > 0 then exit 1

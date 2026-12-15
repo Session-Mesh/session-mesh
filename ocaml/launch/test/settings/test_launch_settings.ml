@@ -530,6 +530,47 @@ let test_symlink_depth () =
     "realpath" true
     (Result.is_error (S.realpath ~strict:false (link 950)))
 
+let test_declared_catalogue () =
+  let module C = S.With_catalogue (struct let presets = [ "fixture-cli"; "codex" ] end) in
+  let root, home = fixture () in
+  let initial = settings_text home [ "a" ] [ "fixture-cli" ] "1" in
+  let settings = match C.parse ~home (json initial) with Ok value -> value | Error error -> Alcotest.fail (S.message error) in
+  Alcotest.(check (list string)) "declared default catalogue" [ "codex"; "fixture-cli" ] (C.enabled_agents S.unconfigured);
+  Alcotest.(check (list string)) "configured extension does not enable another client" [ "fixture-cli" ] (C.enabled_agents settings);
+  Alcotest.(check bool) "legacy parser stays closed to undeclared names" true (Result.is_error (S.parse ~home (json initial)));
+  Alcotest.(check bool) "directory policy is unchanged" true (allows settings (Filename.concat home "a"));
+  Alcotest.(check bool) "escaping directory stays refused" false (allows settings (Filename.concat root "outside"));
+  let file = Filename.concat root "declared-launch.json" in
+  write file initial; Unix.chmod file 0o640;
+  let env name = if name = S.env_name then Some file else None in
+  let _, applied = C.load_with_revision ~env ~home |> Result.get_ok in
+  let expected = S.revision_hex (Option.get applied) in
+  let _, next = C.write_update ~env ~home ~deny:[] ~agents:(json {|["fixture-cli", "codex"]|})
+    ~roots:(json (Printf.sprintf "[%S]" (Filename.concat home "alias"))) ~expected ~applied |> Result.get_ok in
+  Alcotest.(check int) "atomic settings update retains file mode" 0o640 (mode file);
+  let contents = read file in
+  Alcotest.(check bool) "settings revisions still fence concurrent writes" true
+    (Result.is_error (C.write_update ~env ~home ~deny:[] ~agents:(json {|["fixture-cli"]|})
+      ~roots:(json (Printf.sprintf "[%S]" home)) ~expected ~applied));
+  Alcotest.(check string) "stale write changes nothing" contents (read file);
+  Alcotest.(check bool) "revision advanced" true (S.revision_hex next <> expected);
+  let options = Filename.concat root "declared-options.json" in
+  let saved, revision = C.write_agent_options options ~changes:[ "fixture-cli", [ "--work"; "one" ] ]
+    ~expected:None |> Result.get_ok in
+  let expected_options = Some (S.revision_hex revision) in
+  Alcotest.(check bool) "extension options round trip" true
+    (C.load_agent_options options = Ok (saved, Some revision));
+  let contents = read options in
+  List.iter (fun changes ->
+    Alcotest.(check bool) "undeclared deletions and invalid tokens are refused" true
+      (Result.is_error (C.write_agent_options options ~changes ~expected:expected_options));
+    Alcotest.(check string) "invalid options never reach storage" contents (read options))
+    [ [ "unknown", [] ]; [ "fixture-cli", [ "bad\noption" ] ] ];
+  Alcotest.(check bool) "stale option revision is refused" true
+    (Result.is_error (C.write_agent_options options ~changes:[ "fixture-cli", [] ] ~expected:(Some "stale")));
+  let removed, _ = C.write_agent_options options ~changes:[ "fixture-cli", [] ] ~expected:expected_options |> Result.get_ok in
+  Alcotest.(check bool) "empty options remove only the declared preset" true (removed = [])
+
 let () =
   Random.self_init ();
   Alcotest.run "launch_settings"
@@ -537,6 +578,7 @@ let () =
       ( "launchsettings",
         [
           Alcotest.test_case "parse" `Quick test_parse;
+          Alcotest.test_case "declared catalogue and atomic options" `Quick test_declared_catalogue;
           Alcotest.test_case "load and cwd" `Quick test_load_and_cwd;
           Alcotest.test_case "write update" `Quick test_write_update;
           Alcotest.test_case "recent folders" `Quick test_recent_folders;

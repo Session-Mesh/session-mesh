@@ -50,13 +50,17 @@ val valid_demo_capability : string -> bool
     against malicious processes running under the same Unix UID. *)
 
 val run :
+  clients:Mesh_pty_support.Mesh_pty_client_policy.t ->
   ?private_preset_directory:string ->
   ?agent_preset_config:string * string ->
   unit ->
   unit
 (** Run the native single-domain PTY host (Linux and macOS), the [mesh-ptyhost]
     program that the installer sets up. It owns the mesh sessions: stopping it
-    ends them. It holds [ptyhost.lock] beside its socket for its whole life;
+    ends them. [clients] is trusted startup policy for process recognition and
+    client capabilities; it grants no exemption from the host's session,
+    incarnation, foreground, input or stop/start checks.
+    It holds [ptyhost.lock] beside its socket for its whole life;
     while another host holds that lock or answers on the socket, it logs
     [not starting] and exits with status 1. Attachments, output, replay, resize,
     and bounded terminal input are supported. Optional trusted startup

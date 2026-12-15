@@ -127,6 +127,25 @@ describe('server: a Codex woken with codex queue', () => {
     assert.equal(await rig.lookAtInbox(guessed), 1);
   });
 
+  test('a pending message wakes automatically when discovery becomes exact, without recipient polling', async () => {
+    const delayed = await rig.launch('delayed-discovery', true);
+    await rig.learnCreated(agents.sender, delayed);
+    await rig.send(agents.sender, delayed, 'waiting for exact discovery');
+    await pause(1500);
+    assert.equal(rig.forTarget(delayed).length, 0, 'a guessed identity is never queued');
+    assert.equal(rig.typed(delayed), 0);
+
+    // Only the owned CLI fixture changes. Do not query the recipient inbox,
+    // refresh the Mesh listing, send another message or trigger a new turn.
+    fs.unlinkSync(path.join(delayed.dir, 'closed'));
+    await rig.rotate(delayed);
+    await waitFor('pending wake after exact discovery', 20000,
+      () => rig.forTarget(delayed).length === 1);
+    assert.equal(rig.typed(delayed), 0);
+    assert.equal(await rig.lookAtInbox(delayed), 1,
+      'the first inbox read happens after autonomous queue submission');
+  });
+
   test('no file is left in the repository', () => {
     assert.equal(fs.existsSync(path.join(REPO, 'token')), false);
   });

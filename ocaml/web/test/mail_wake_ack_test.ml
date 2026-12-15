@@ -150,6 +150,7 @@ let acknowledge_waits_for_notify () =
   let wake =
     Mail_wake.create
       {
+        environment = { home = directory; cache_dir = None; getenv = (fun _ -> None) };
         hub;
         mail;
         host;

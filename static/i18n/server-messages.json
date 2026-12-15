@@ -396,8 +396,32 @@
     "key": "server.accountProfileOpencodeExecutable"
   },
   {
-    "pattern": "^A prepared launch without the selected account context is refused$",
-    "key": "server.accountProfileLaunchUnbound"
+    "pattern": "^Launch preparation already consumed$",
+    "key": "server.launchPreparationConsumed"
+  },
+  {
+    "pattern": "^Conflicting launch preparations; nothing was started$",
+    "key": "server.launchPreparationConflict"
+  },
+  {
+    "pattern": "^Launch preparation context changed; nothing was started$",
+    "key": "server.launchPreparationContextChanged"
+  },
+  {
+    "pattern": "^Launch preparation environment changed; nothing was started$",
+    "key": "server.launchPreparationEnvironmentChanged"
+  },
+  {
+    "pattern": "^Client executable inspection unavailable$",
+    "key": "server.clientExecutableInspectionUnavailable"
+  },
+  {
+    "pattern": "^Prepared resume runtime unsupported$",
+    "key": "server.clientResumeRuntimeUnsupported"
+  },
+  {
+    "pattern": "^Client resume declaration mismatch$",
+    "key": "server.clientResumeDeclarationMismatch"
   },
   {
     "pattern": "^Native profile switching is not qualified$",

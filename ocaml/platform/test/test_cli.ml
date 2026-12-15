@@ -509,8 +509,50 @@ let test_pi_profile_observation_input () =
      else "unsupported")
     {|{"history":"/tmp/history","overlay_root":"/tmp/overlays","unset":["OVERRIDE"]}|}
 
+let test_client_settings () =
+  let call mode request =
+    let status, stdout, stderr = run ~input:(Yojson.Safe.to_string request)
+        [| "mesh-platform"; "session-settings"; mode |] in
+    status, Yojson.Safe.from_string stdout, stderr
+  in
+  let request agent options tail fields = `Assoc
+      ([ "agent", `String agent;
+         "options", `List (List.map (fun group -> `List (List.map (fun word -> `String word) group)) options);
+         "tail", `List (List.map (fun word -> `String word) tail) ] @ fields) in
+  let open Yojson.Safe.Util in
+  List.iter (fun (agent, options, model, effort) ->
+    let status, answer, stderr = call "inspect" (request agent options [] []) in
+    Alcotest.(check bool) ("inspect exits successfully: " ^ stderr) true (status = Unix.WEXITED 0);
+    Alcotest.(check (option string)) "model" model (member "launch_model" answer |> to_string_option);
+    Alcotest.(check (option string)) "effort" effort (member "launch_effort" answer |> to_string_option);
+    Alcotest.(check (list string)) "declared choices" [ "low"; "medium"; "high" ]
+      (member "effort_choices" answer |> to_list |> List.map to_string))
+    [ "claude", [[ "--model=sonnet" ]; [ "--effort=medium" ]], Some "sonnet", Some "medium";
+      "codex", [[ "-m"; "small" ]; [ "-c"; "model_reasoning_effort=\"low\"" ]], Some "small", Some "low" ];
+  let options = [[ "claude" ]; [ "--permission-mode"; "plan" ]; [ "--model=sonnet" ]] in
+  let status, answer, _ = call "apply" (request "claude" options [] [ "model", `String "opus" ]) in
+  Alcotest.(check bool) "apply succeeds" true (status = Unix.WEXITED 0);
+  Alcotest.(check (list string)) "preserves permission mode"
+    [ "claude"; "--permission-mode"; "plan"; "--model"; "opus" ]
+    (member "argv" answer |> to_list |> List.map to_string);
+  List.iter (fun agent ->
+    let status, answer, _ = call "inspect" (request agent [] [] []) in
+    Alcotest.(check bool) "unsupported inspect stays readable" true (status = Unix.WEXITED 0);
+    Alcotest.(check bool) "no invented settings" true
+      (member "launch_model" answer = `Null && member "launch_effort" answer = `Null
+       && member "effort_choices" answer = `List []);
+    let status, answer, _ = call "apply" (request agent [] [] [ "model", `String "opus" ]) in
+    Alcotest.(check bool) "unsupported apply refused" true (status = Unix.WEXITED 1);
+    Alcotest.(check string) "error category unchanged" "malformed" (member "kind" answer |> to_string))
+    [ "pi"; "fixture-not-installed" ];
+  let status, answer, _ = call "apply"
+      (request "codex" [] [ "--unread" ] [ "model", `String "small" ]) in
+  Alcotest.(check bool) "unread arguments refused" true (status = Unix.WEXITED 1);
+  Alcotest.(check string) "unread error category" "malformed" (member "kind" answer |> to_string)
+
 let tests =
   [
+    Alcotest.test_case "client settings dispatch and refusal" `Quick test_client_settings;
     Alcotest.test_case "require isolated-agent" `Quick
       (check_require Mesh_platform.Isolated_agent);
     Alcotest.test_case "require demo-sandbox" `Quick

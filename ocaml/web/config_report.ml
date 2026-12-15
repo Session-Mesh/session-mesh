@@ -172,11 +172,11 @@ let release_identity ~install_dir =
 
 (* sorted({launchplan.agent_type(kind) for kind in launchplan.catalogue()}) *)
 let agents t settings =
-  let enabled = Launch_settings.enabled_agents settings in
-  Launch_agent.Agent.all
-  |> List.map Launch_agent.Agent.to_string
-  |> List.sort String.compare
-  |> List.map (fun agent ->
+  let enabled = Client_configuration.enabled_agents settings in
+  Client_registry.declarations Mesh_clients.registry
+  |> List.sort (fun (module A : Client_intf.CLIENT) (module B : Client_intf.CLIENT) -> String.compare A.name B.name)
+  |> List.map (fun (module C : Client_intf.CLIENT) ->
+      let agent = C.name in
       `Assoc
         [
           ("agent", `String agent);
@@ -184,11 +184,7 @@ let agents t settings =
           ("version", `Null);
           ( "enabled",
             `Bool
-              (List.exists
-                 (fun p ->
-                   Launch_agent.Agent.to_string (Launch_agent.Agent.of_preset p)
-                   = agent)
-                 enabled) );
+              (List.exists (fun preset -> List.mem preset enabled) C.presets) );
         ])
 
 let subscriptions t =
@@ -291,6 +287,7 @@ let report t ~origin:(scheme, public_host) ~host ~launch_settings ~launch
       ("capabilities", `Assoc [ ("account_settings", `Bool true) ]);
       ("host", host);
       ("agents", `List (agents t launch_settings));
+      ("client_capabilities", Client_registry.client_capabilities Mesh_clients.registry);
       ("launch", launch);
       ("runner_settings", runner_settings);
       ("claude_config_layout", claude_config_layout ~getenv:t.getenv);

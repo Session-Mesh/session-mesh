@@ -13,6 +13,7 @@
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
  (libraries
   mesh_history_index
+  mesh_clients
   mesh_history_db_sync
   mesh_history
   yojson

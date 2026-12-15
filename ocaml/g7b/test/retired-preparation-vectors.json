@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "retired": [
+    {
+      "section": "session",
+      "reason": "Removed untyped Pi/OpenCode prepared-launch arguments.",
+      "replacements": [
+        "test_preparation.ml: bound session preparation",
+        "client_contract_test.ml: preparation",
+        "client-preparation-adopt.test.ts"
+      ],
+      "names": [
+        "new/prepared",
+        "new/prepared/m0",
+        "new/prepared/m1",
+        "new/prepared/m2",
+        "new/prepared/m3",
+        "new/prepared/m4",
+        "new/prepared/m5",
+        "new/prepared/m6",
+        "new/prepared/m7",
+        "new/prepared/m8",
+        "new/prepared/m9",
+        "new/prepared-context",
+        "new/prepared-context/m0",
+        "new/prepared-context/m1",
+        "new/prepared-context/m2",
+        "new/prepared-context/m3",
+        "new/prepared-context/m4",
+        "new/prepared-context/m5",
+        "new/prepared-context/m6",
+        "new/prepared-context/m7",
+        "new/prepared-context/m8",
+        "new/prepared-context/m9",
+        "new/pi-runtime-falsy []",
+        "new/pi-runtime-falsy-context []",
+        "new/pi-runtime-falsy \"\"",
+        "new/pi-runtime-falsy-context \"\""
+      ]
+    },
+    {
+      "section": "session",
+      "reason": "Removed cached Vibe command shortcut; standby hook metadata is retained.",
+      "replacements": [
+        "test_preparation.ml: bound session preparation",
+        "client_contract_test.ml: preparation",
+        "client-preparation-adopt.test.ts"
+      ],
+      "names": [
+        "new/vibe-prepared",
+        "new/vibe-prepared/m0",
+        "new/vibe-prepared/m1",
+        "new/vibe-prepared/m2",
+        "new/vibe-prepared/m3",
+        "new/vibe-prepared/m4",
+        "new/vibe-prepared/m5",
+        "new/vibe-prepared/m6",
+        "new/vibe-prepared/m7",
+        "new/vibe-prepared/m8",
+        "new/vibe-prepared/m9"
+      ]
+    }
+  ]
+}

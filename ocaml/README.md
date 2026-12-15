@@ -335,7 +335,7 @@ Tests:
 
 ## Library: claude_wake
 
-`claude_wake/` (`mesh_claude_wake`, program `mesh-claude-wake`) is the OCaml port of the former `claudepolicy.py`, of the launch side of `claudewake.py` (version check, socket path, socket directory, `launch_command`, `clear_socket`) and of `agentcap.py`. `mesh-web`'s Claude wake (`web/claude_poster.ml`, see "Front owners") and the launch libraries use it. `tests/claude-wake-native.test.ts` checks the program against the recorded vectors of `claude_wake/test/fixtures/vectors.json`, which the OCaml suites replay against the library (`dune runtest claude_wake`). Domain values are abstract types (`Mesh_wake_types`: absolute paths, nonces, socket paths, directories checked private, the `crossSessionInbound` value), the verdicts are closed variants, and the library is built with non-exhaustive matches as errors.
+`claude_wake/` (`mesh_claude_wake`, program `mesh-claude-wake`) is the OCaml port of the former `claudepolicy.py`, of the launch side of `claudewake.py` (version check, socket path, socket directory, `launch_command`, `clear_socket`) and of `agentcap.py`. The client transport (`clients/transports/claude_poster.ml`) and the launch libraries use it. `tests/claude-wake-native.test.ts` checks the program against the recorded vectors of `claude_wake/test/fixtures/vectors.json`, which the OCaml suites replay against the library (`dune runtest claude_wake`). Domain values are abstract types (`Mesh_wake_types`: absolute paths, nonces, socket paths, directories checked private, the `crossSessionInbound` value), the verdicts are closed variants, and the library is built with non-exhaustive matches as errors.
 
 ## mesh-web native routes: groups G2 and G6
 
@@ -496,6 +496,78 @@ preparation, files, the clock) is a module parameter. `dune runtest g7b` replays
 `g7b/test/vectors`, recorded from the Python with every effect scripted (the ordered trace of host requests and
 effects, and the outcome), and checks the
 type-level claims in `g7b/test/negative`.
+
+## Library: agent client declarations (`clients/`)
+
+`mesh_clients` declares each agent through `Client_intf.CLIENT`. `Client_registry`
+validates names and launch presets, and selects the declaration for an operation.
+`Client_catalogue` shares preset selection, configured commands, option refusals
+and resume availability between browser launches and approved session actions.
+Its string keys accept registered extensions. `Client_configuration` binds
+settings, defaults, enabled presets and saved options to that same registry.
+The JSON formats, protected-directory checks, revision fences and atomic writes
+are shared with the existing settings kernel. Its legacy entry points retain
+the builtin catalogue for older protocol probes.
+The built-in declarations bind the existing launch, history, inspection and
+settings libraries; those libraries remain the parsing and storage kernels.
+Client-owned preparation runners keep their caches separate. Account-bound
+conversation checks retain private context types, including Pi's history root
+and OpenCode's selected profile environment.
+
+`Account` separates target construction from source verification, with distinct
+abstract context types and complete launch envelopes. Process reads, native
+profile resolution and Darwin's yes/no confirmation are supplied as effects;
+the shared host-identity check remains outside client policy. Source defaults
+are derived from their observed environment. Uncertain writer observations
+refuse a switch.
+`Host` declares process names, argument recognition, the bound-stop requirement
+and idle-input eligibility. The registry rejects ambiguous kernel names and
+compiles this into a small startup policy supplied to the PTY host. The host
+library does not depend on the client implementation library and retains all
+session, incarnation, foreground and input-authority checks. A recognized kernel
+name takes precedence over argument inspection; missing process evidence refuses.
+Profile declarations also select configuration, prepared-runtime or receipt
+protocols. The action routes retain their closed request schemas and process
+proofs while selecting profile labels, backend names and capabilities through
+the registry. Root pinning retains every protocol's required directories and
+the different symlink rules for default and named accounts.
+
+The listing instantiates each client's observation state and packages its view
+for each shared process-table round. Registered entry predicates select agents
+and their parents through the common foreground-selection algorithm; custom
+clients do not need a legacy detection enum member. The round caches command
+lines once per process. `Activity` declares idle eligibility, idle evidence and
+approval for resource observation. The watcher retains its two-poll rule and
+quiet interval; resource metrics remain approved only for Claude and Codex.
+History identity from a working directory is declared per client; the listing
+keeps the common uniqueness and held-conversation checks.
+
+Lifecycle code consumes a neutral policy for in-place support, preparation under
+the source or target account, resume runtime and receipt-report protocols.
+Activation and deferred endpoint cleanup come from the selected client. The
+shared runner alone owns stop/start proofs. Adoption uses declared idle and
+resume evidence checks; new sessions use declared identifier validation,
+conversation pinning and managed-profile eligibility. Approved session creation
+uses the same conversation selection and fresh-preparation rules. Settings
+admission follows the selected declaration's availability.
+
+Signal implementations implement `Client_delivery.S`. The registry packages each
+implementation with its private state and exposes typed requests for discovery,
+delivery, receipts, stream connections and shutdown. The web owner supplies the
+host, clock, dispatcher trigger and stream-condition effects. Submission and
+confirmed reception remain distinct; an uncertain write never enables a fallback
+that could submit the notice again. The Claude and Codex transport kernels live
+under `clients/transports/`.
+That Unix layer also shares process and OpenCode route checks, including socket
+ownership, exact peer credentials and process incarnation. The separate
+`mesh_client_transports_eio` library under `clients/transports_eio/` owns transfer
+storage, checkpoint writes and resume-report readers. It depends on neither the
+registry nor the web server; client declarations do not depend on that sibling
+library.
+
+See the [CLI feature matrix](../docs/cli-features.md) for available integrations
+and their limits. The fictional `fixture-cli` in `clients/test/` checks extension
+without another built-in enumeration member; it is not an available CLI.
 
 ## Libraries: the command-line clients (`session_cli/`)
 

@@ -136,6 +136,12 @@ let scan_and_requests database () =
   Alcotest.(check bool)
     "codex has no such conversation" true
     (H.call h (H.Detail (Mesh_history_state.Agent.Codex, s)) = None);
+  Alcotest.(check (list string)) "declared history holder" [ path ]
+    (H.call h (H.Holders (Mesh_history_state.Agent.Claude, s)));
+  Alcotest.(check (option string)) "declared newest conversation" (Some sid)
+    (H.call h (H.Newest_for { agent = Mesh_history_state.Agent.Claude; cwd = "/w"; since = 0.; exclude = [] }));
+  Alcotest.(check (option (pair string string))) "declared account detail" (Some ("/w", path))
+    (H.call h (H.Account_detail (Mesh_history_state.Agent.Claude, s, Filename.concat home ".claude")));
   (match H.call h (H.Delete (Mesh_history_state.Agent.Opencode, s)) with
   | Error H.Not_found -> ()
   | _ -> Alcotest.fail "an unknown conversation is not found");

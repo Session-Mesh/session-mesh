@@ -1,0 +1,8 @@
+; Eio ownership of transfer storage, report readers and cancellation. The
+; client declarations and the Unix transport kernels keep no dependency here.
+(library
+ (name mesh_client_transports_eio)
+ (wrapped false)
+ (flags (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (libraries mesh_client_transports mesh_g7b_core mesh_launch_effects
+  mesh_lifecycle yojson eio eio.unix unix))

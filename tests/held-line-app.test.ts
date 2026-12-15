@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {test} from 'node:test';
 import {holdLineForTarget} from '../static/held-line.ts';
+import * as Progress from '../static/sessions-contract.ts';
 
 const source = fs.readFileSync(new URL('../static/app.js', import.meta.url), 'utf8');
 const start = source.indexOf('async function heldLineTarget(pane, pending) {');
@@ -28,6 +29,9 @@ async function targetAfterReplacement(initialName: string | undefined, initialCr
     MeshPaneActions: {holdLineForTarget},
     active: pane,
     inventoryObserved: true,
+    inventoryLoaded: true,
+    lastListing: {management: {state: 'observed'}},
+    Progress,
     paneTargets: {capture: (owner: Probe) => ({name: owner.conn.name, created: owner.conn.created}), release: () => {}},
     observePaneActions: () => {},
     refresh: async () => {},
@@ -53,4 +57,32 @@ test('app held line binds unknown identity once, preserves known reconnects, and
   assert.equal(await targetAfterReplacement('alpha', 1, 'alpha', 1), 'alpha/1', 'a reconnect to alpha/1 keeps its typed line');
   assert.equal(await targetAfterReplacement('alpha', 1, 'alpha', 2), null, 'a line typed in alpha/1 is not captured for alpha/2');
   assert.equal(await targetAfterReplacement('alpha', 1, 'beta', 1), null, 'a line typed in alpha is not captured after a name change');
+});
+
+test('app waits through unobserved inventories but refuses a settled missing target', async () => {
+  for (const listing of [{management: {state: 'pending'}}, {host: 'silent'},
+    {management: {state: 'unavailable'}}, {ptyhost: false}, {}]) {
+    let observed = false, reads = 0;
+    const pane: Probe = {id: 'alpha', actionView: 'terminal', provisional: false,
+      conn: {name: 'alpha', created: 1, terminal: {isBound: () => true}}};
+    const pending = {operation: null, done: false, hold: null};
+    const context = {
+      MeshPaneActions: {holdLineForTarget}, Progress, active: pane, inventoryLoaded: true, inventoryObserved: false,
+      lastListing: listing,
+      paneTargets: {capture: () => observed ? 'target' : null, release: () => {}},
+      observePaneActions: () => {},
+      refresh: async () => {
+        reads++;
+        observed = true;
+        context.inventoryObserved = true;
+        context.lastListing = {management: {state: 'observed'}};
+      },
+      window: {setTimeout, clearTimeout}, LINE_HOLD_MS: 5000, linePending: null as unknown,
+      renderLineStatus: () => {}, flash: () => {}, t: (key: string) => key,
+    };
+    const getTarget = runInNewContext(heldLineTargetSource, context) as (pane: Probe, pending: unknown) => Promise<unknown>;
+    const waiting = Progress.pending(listing) || Progress.hostSilent(listing);
+    assert.equal(await getTarget(pane, pending), waiting ? 'target' : null);
+    assert.equal(reads, waiting ? 1 : 0, 'a metadata-free settled omission still refuses immediately');
+  }
 });

@@ -31,7 +31,10 @@ type frame = {
           group, then the lowest pid; with its type. *)
 }
 
-val frame : Mesh_agent_round.t -> sid:int -> frame
+val frame : ?classify:(Mesh_agent_round.t -> Mesh_agent_round.process -> string option) ->
+  Mesh_agent_round.t -> sid:int -> frame
+(** The supplied classifier applies to both candidates and their parents, so
+    helpers nested beneath a custom client remain excluded. *)
 
 val agent_in_foreground : frame -> bool
 (** Whether the agent's process group is the terminal's foreground group. *)

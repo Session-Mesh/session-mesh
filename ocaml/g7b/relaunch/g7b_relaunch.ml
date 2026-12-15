@@ -119,8 +119,10 @@ module type ENV = sig
     context option ->
     (string * string option * G7b_launch.vibe option) G7b_error.r
 
-  val claude_launch_command : command:string -> nonce:json -> cwd:string -> account_env:json -> string G7b_error.r
-  val claude_clear_socket : nonce:json -> unit G7b_error.r
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+
+  val activate_command : known_agent:string -> command:string -> nonce:json -> cwd:string -> account_env:json -> string G7b_error.r
+  val clear_session : known_agent:string -> nonce:json -> unit G7b_error.r
   val profile_command : string -> context -> string -> string
   val with_account : string -> json -> string
   val arrangement_of : string -> json -> json option G7b_error.r
@@ -153,7 +155,7 @@ module type ENV = sig
   (** [accountswitch.process_environment(pid, {MESH_OPENCODE_ROUTE_SOCKET})]:
       [(values, identity)]; [`Unbound] for [UnboundDefault]. *)
 
-  val read_opencode_route : json -> json -> (json, [ `Unbound | `Failed of G7b_error.t ]) result
+  val read_receipt_route : known_agent:string -> json -> json -> (json, [ `Unbound | `Failed of G7b_error.t ]) result
   (** [accountswitch.read_opencode_route(address, identity)]: a
       [[conversation, state]] pair or [null]. *)
 
@@ -164,19 +166,19 @@ module type ENV = sig
   val resume_argv : kind:string -> session_id:json -> original_command:string option -> context option -> string list G7b_error.r
   (** [_resume_argv({"type", "session_id"[, "argv": shlex.split(original_command)]}, context)]. *)
 
-  val pi_runtime : context -> json G7b_error.r
-  (** [_pi_runtime(_profile_environ(context, "pi"))]. *)
+  type resume_runtime
+  val prepare_resume_runtime : known_agent:string -> context -> resume_runtime G7b_error.r
+  (** Prepare the selected client's private runtime under the target account. *)
 
-  val pi_command : string -> json -> json -> string G7b_error.r
-  (** [_pi_command(command, runtime, session_dir)]. *)
+  val resume_runtime_command : string -> resume_runtime -> json -> string G7b_error.r
+  (** Rebuild the command with that private runtime and target history. *)
 
-  val opencode_command : command:string -> cwd:string -> context -> (string * string option) G7b_error.r
+  val receipt_command : known_agent:string -> command:string -> cwd:string -> context -> (string * string option) G7b_error.r
   (** [_opencode_command(command, cwd, _profile_environ(context), require_v2=True, profile=context, require_lock=True)]. *)
 
-  val opencode_peer_matches :
-    identity:json -> observed:json -> shell_pid:json -> unset:json list -> context -> bool G7b_error.r
-  (** [accountswitch.opencode_resume_peer_matches]: [unset], the context's
-      unset variables but [OPENCODE_CONFIG_CONTENT]. *)
+  val receipt_peer_matches :
+    known_agent:string -> identity:json -> observed:json -> shell_pid:json -> context -> bool G7b_error.r
+  (** The selected client verifies the reporter's process and account evidence. *)
 
   val write_checkpoint : request_id:string -> json -> unit G7b_error.r
   (** The verified target's evidence written atomically beside the fence
@@ -524,12 +526,8 @@ module Make (E : ENV) = struct
     Result.map (fun () -> held.started <- true) @@ guard @@ fun () ->
     let* () = G7b_launch.check_active phase in
     let nonce = G7b_py.get_or_null (G7b_py.meta source) "nonce" in
-    let* command =
-      if known_agent = "claude" then
-        let* () = E.claude_clear_socket ~nonce in
-        E.claude_launch_command ~command ~nonce ~cwd ~account_env
-      else Ok command
-    in
+    let* () = E.clear_session ~known_agent ~nonce in
+    let* command = E.activate_command ~known_agent ~command ~nonce ~cwd ~account_env in
     let* () =
       match (expected_identity, context) with
       | None, _ -> Ok ()
@@ -782,8 +780,10 @@ module Make (E : ENV) = struct
 
   (* ---- restart in place ---- *)
 
-  let gemini_home known_agent cwd =
-    if known_agent = "gemini" && E.is_home_directory cwd then Error (bad_request G7b_launch.gemini_in_home) else Ok ()
+  let client_home known_agent cwd =
+    match (E.client_policy ~known_agent).home_refusal with
+    | Some message when E.is_home_directory cwd -> Error (bad_request message)
+    | Some _ | None -> Ok ()
 
   (* ---- native switch: the checks before the stop ---- *)
 
@@ -812,7 +812,7 @@ module Make (E : ENV) = struct
       || not (G7b_py.is_true (G7b_py.get_or_null observed "foreground"))
     then Error foreground_changed
     else if
-      kind = "opencode"
+      (E.client_policy ~known_agent:kind).native_protocol = G7b_launch.Receipt_report
       && ((not (G7b_py.eq (G7b_py.get_or_null observed "status") (`String "idle")))
          || G7b_py.truthy (match entry with Some e -> G7b_py.get_or_null e "switch_waiting_for" | None -> `Null))
     then Error (conflict "OpenCode must be idle with no pending items; nothing was stopped")
@@ -861,7 +861,7 @@ module Make (E : ENV) = struct
     then Error (conflict "Operator switch: foreground conversation is no longer idle; nothing was stopped")
     else Ok ()
 
-  let assert_opencode_switch_route context =
+  let assert_receipt_route ~known_agent context =
     guard @@ fun () ->
     let pid = ctx_item context "process_pid" in
     let start = ctx_item context "process_start" in
@@ -873,7 +873,7 @@ module Make (E : ENV) = struct
       | Ok (values, actual) ->
           if G7b_py.eq actual expected then
             match
-              E.read_opencode_route (G7b_py.get_or_null values "MESH_OPENCODE_ROUTE_SOCKET") actual
+              E.read_receipt_route ~known_agent (G7b_py.get_or_null values "MESH_OPENCODE_ROUTE_SOCKET") actual
             with
             | Error `Unbound -> Ok `Null
             | Error (`Failed e) -> Error e
@@ -920,7 +920,7 @@ module Make (E : ENV) = struct
 
   (* ---- the verified OpenCode target ---- *)
 
-  let opencode_checkpoint_peer identity ~shell_pid context target_identity =
+  let receipt_checkpoint_peer ~known_agent identity ~shell_pid context target_identity =
     let* process = guard (fun () -> host_op "processes" [ ("pids", `List [ G7b_py.item identity "process_pid" ]) ]) in
     guard @@ fun () ->
     let observed = if G7b_py.is_dict process then G7b_py.get_or_null process "processes" else `Null in
@@ -933,25 +933,19 @@ module Make (E : ENV) = struct
         let* root = E.switch_root_identity context in
         if not (G7b_py.eq root target_identity) then Ok false
         else
-          let _env = ctx_item context "env" in
-          let unset =
-            List.filter
-              (fun k -> not (G7b_py.eq k (`String "OPENCODE_CONFIG_CONTENT")))
-              (G7b_py.list_items (ctx_item context "unset"))
-          in
-          E.opencode_peer_matches ~identity ~observed:first ~shell_pid ~unset context
+          E.receipt_peer_matches ~known_agent ~identity ~observed:first ~shell_pid context
     | _ -> Ok false
 
-  let start_verified_opencode_target ~source (stopped : Held_across_stop.t) ~cwd ~original_command ~conversation ~context
+  let start_verified_receipt_target ~known_agent ~source (stopped : Held_across_stop.t) ~cwd ~original_command ~conversation ~context
       ~target_identity ~operation ~(fence : acquired Fence.t) ~transfer_request =
     guard @@ fun () ->
     let name = str_field source "name" in
     match conversation with
     | `String conv when valid_opencode_conversation conversation ->
         let* argv =
-          E.resume_argv ~kind:"opencode" ~session_id:conversation ~original_command:(Some original_command) None
+          E.resume_argv ~kind:known_agent ~session_id:conversation ~original_command:(Some original_command) None
         in
-        let* command, notice = E.opencode_command ~command:(G7b_py.shlex_join argv) ~cwd context in
+        let* command, notice = E.receipt_command ~known_agent ~command:(G7b_py.shlex_join argv) ~cwd context in
         let verify_peer identity =
           let checked =
             let* rows = host_op "list_bound" [] in
@@ -971,7 +965,7 @@ module Make (E : ENV) = struct
             if not bound then Ok false
             else
               let shell_pid = G7b_py.item source "pid" in
-              let* peer = opencode_checkpoint_peer identity ~shell_pid context target_identity in
+              let* peer = receipt_checkpoint_peer ~known_agent identity ~shell_pid context target_identity in
               if not peer then Ok false
               else
                 let transfer =
@@ -1006,7 +1000,7 @@ module Make (E : ENV) = struct
                 (("env" :: List.map (fun (k, v) -> k ^ "=" ^ G7b_py.shlex_quote v) receipt_environment) @ [ command ])
             in
             start_in_place ~context ~expected_identity:target_identity ~validate_default_target:true ~fence ~source
-              stopped ~cwd ~command ~agent:(Some "opencode") ~known_agent:"opencode" ~notice ~vibe:None
+              stopped ~cwd ~command ~agent:(Some known_agent) ~known_agent ~notice ~vibe:None
               ~account:(Some (E.context_id context)) ~account_env:(E.context_env context) ())
     | _ -> Error (Target_start_unconfirmed name)
 
@@ -1043,17 +1037,22 @@ module Make (E : ENV) = struct
   let relaunch_native ?settings_guard ?settings_binding ~(native : E.context native_switch) ~(fence : acquired Fence.t)
       ~(state : Stop_state.t) ~source ~cwd ~command ~agent ~known_agent ~account () =
     guard @@ fun () ->
-    let* () = gemini_home known_agent cwd in
+    let* () = client_home known_agent cwd in
     let name = str_field source "name" in
     let created = G7b_py.item source "created" in
     let source_context = native.source_context and context = native.target_context in
     let account_env = E.context_env context in
     let source_env = E.context_env source_context in
-    let pi_switch = known_agent = "pi" and opencode_switch = known_agent = "opencode" in
+    let policy = E.client_policy ~known_agent in
+    let prepared_resume = policy.native_protocol = G7b_launch.Prepared_resume
+    and receipt_report = policy.native_protocol = G7b_launch.Receipt_report in
     let original_command = command in
-    let launch_context = if pi_switch || opencode_switch then source_context else context in
+    let launch_context = match policy.preparation_context with
+      | G7b_launch.Prepare_source -> source_context
+      | G7b_launch.Prepare_target -> context
+    in
     let* command, notice, vibe = E.prepared_launch ~known_agent ~command ~cwd (Some launch_context) in
-    let* pi_target_runtime = if pi_switch then Result.map Option.some (E.pi_runtime context) else Ok None in
+    let* target_runtime = if prepared_resume then Result.map Option.some (E.prepare_resume_runtime ~known_agent context) else Ok None in
     let* saved = E.arrangement_of name created in
     let incarnation = (name, created) in
     let* () = match settings_guard with Some g -> g () | None -> Ok () in
@@ -1068,7 +1067,7 @@ module Make (E : ENV) = struct
     in
     let* () = validate_native_switch ~source ~kind:known_agent ~source_context ~target_context:context in
     let* () =
-      if opencode_switch then
+      if receipt_report then
         match
           opencode_next_epoch ~creation_receipt:fence.creation_receipt
             ~profile:(`String (E.context_id source_context))
@@ -1090,7 +1089,7 @@ module Make (E : ENV) = struct
           | None -> Ok ()
         in
         let* () = if native.operator then operator_switch_idle ~source ~kind:known_agent ~source_context else Ok () in
-        let* () = if opencode_switch then assert_opencode_switch_route source_context else Ok () in
+        let* () = if receipt_report then assert_receipt_route ~known_agent source_context else Ok () in
         stop_agent ~profile_binding:(E.context_json source_context) ~fence:(fence, state) ~source ~known_agent ()
       in
       match attempt with
@@ -1120,7 +1119,7 @@ module Make (E : ENV) = struct
       in
       if changed then Error (accounts_unavailable "Account folder changed" "profile-context-changed")
       else
-        match (native.carry, opencode_switch) with
+        match (native.carry, receipt_report) with
         | Carry_fenced carry, true -> Result.map Option.some (carry fence)
         | Carry carry, false -> Result.map (fun () -> None) (carry ())
         | Carry _, true | Carry_fenced _, false -> Error (Crash "TypeError: carry called with the wrong arguments")
@@ -1151,15 +1150,15 @@ module Make (E : ENV) = struct
     in
     let ready = { Target_ready.created = (Held_across_stop.created stopped); identity = target_identity } in
     let* target_command =
-      match pi_target_runtime with
+      match target_runtime with
       | None -> Ok command
       | Some runtime -> (
           let made =
             let* argv =
-              E.resume_argv ~kind:"pi" ~session_id:(ctx_item source_context "conversation") ~original_command:None
+              E.resume_argv ~kind:known_agent ~session_id:(ctx_item source_context "conversation") ~original_command:None
                 (Some context)
             in
-            E.pi_command (G7b_py.shlex_join argv) runtime (G7b_py.item (ctx_item context "roots") "history")
+            E.resume_runtime_command (G7b_py.shlex_join argv) runtime (G7b_py.item (ctx_item context "roots") "history")
           in
           match made with
           | Error (Http _) ->
@@ -1170,11 +1169,11 @@ module Make (E : ENV) = struct
     in
     let started =
       guard @@ fun () ->
-      if opencode_switch then
+      if receipt_report then
         let transfer_request, conversation = match carry_result with Some pair -> pair | None -> (`Null, `Null) in
         let* () =
           start_native_target ready ~start:(fun ~expected_identity ->
-              start_verified_opencode_target ~source stopped ~cwd ~original_command ~conversation ~context
+              start_verified_receipt_target ~known_agent ~source stopped ~cwd ~original_command ~conversation ~context
                 ~target_identity:expected_identity ~operation:native.request_id ~fence ~transfer_request)
         in
         save_opencode_epoch ~creation_receipt:fence.creation_receipt transfer_request conversation
@@ -1208,7 +1207,7 @@ module Make (E : ENV) = struct
   let relaunch_legacy ?phase ?switch ?settings_guard ?settings_binding ~source ~cwd ~command ~agent
       ~known_agent ~account () =
     guard @@ fun () ->
-    let* () = gemini_home known_agent cwd in
+    let* () = client_home known_agent cwd in
     let name = str_field source "name" in
     let created = G7b_py.item source "created" in
     let target = match switch with Some (s : legacy_switch) -> s.target | None -> account in
@@ -1343,13 +1342,8 @@ module Make (E : ENV) = struct
     guard @@ fun () ->
     let replacement = standby.item in
     let* () = G7b_launch.check_active phase in
-    let* command =
-      if known_agent = "claude" then
-        E.claude_launch_command ~command
-          ~nonce:(G7b_py.get_or_null (G7b_py.item replacement "meta") "nonce")
-          ~cwd ~account_env
-      else Ok command
-    in
+    let* command = E.activate_command ~known_agent ~command
+      ~nonce:(G7b_py.get_or_null (G7b_py.item replacement "meta") "nonce") ~cwd ~account_env in
     let command =
       match context with Some c -> E.profile_command command c known_agent | None -> E.with_account command account_env
     in
@@ -1563,7 +1557,10 @@ module Make (E : ENV) = struct
     let native = match switch with Some (Native _) -> true | Some (Legacy _) | None -> false in
     let in_place =
       if
-        (List.mem known_agent G7b_launch.in_place_agents || (known_agent = "pi" && native))
+        (match (E.client_policy ~known_agent).in_place with
+         | G7b_launch.Always -> true
+         | G7b_launch.Native_only -> native
+         | G7b_launch.Never -> false)
         && relaunches_in_place source
       then
         match

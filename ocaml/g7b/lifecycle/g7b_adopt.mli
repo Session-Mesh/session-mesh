@@ -36,12 +36,15 @@ module type ENV = sig
   val is_dir : string -> bool
   val allows_cwd : string -> bool
   val is_home_directory : string -> bool
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+  val idle_refusal : known_agent:string -> string option
+  val looks_idle : known_agent:string -> json -> bool G7b_error.r
+  val resume_refusal : known_agent:string -> json -> string option
   val resume_argv : json -> string list G7b_error.r
   (** [_resume_argv(agent)]. *)
 
-  val opencode_command : string -> cwd:string -> (string * string option) G7b_error.r
-  val pi_runtime : unit -> json G7b_error.r
-  val prepare_vibe : string -> cwd:string -> G7b_launch.vibe G7b_error.r
+  type preparation
+  val prepare_session : G7b_launch.start -> preparation G7b_error.r
 
   val terminate : json -> [ `Sent | `Gone ] G7b_error.r
   (** [os.kill(pid, SIGTERM)]: [`Gone] for [ProcessLookupError]. *)
@@ -50,7 +53,7 @@ module type ENV = sig
   (** [discover.read_stat(pid)]: [null] when gone, else a sequence whose
       second item is the process state. *)
 
-  val new_session : extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r
+  val new_session : prepared:preparation -> G7b_launch.start -> string G7b_error.r
   (** Its failures other than HTTP ones carry Python's [repr(e)] ([Crash],
       [Os_error]): the 503 of a failed restart quotes it. *)
 
@@ -77,8 +80,6 @@ val done_json : state -> json
 val load_pending : state -> (unit -> string option G7b_error.r) -> unit G7b_error.r
 (** [load_pending] given the file's text ([None]: an [OSError]). *)
 
-val idle_observable : string list
-val codex_quiet : float
 
 type streak
 (** [idle_watcher]'s count of consecutive idle polls per pending tab. *)
@@ -98,12 +99,8 @@ module Make (E : ENV) : sig
 
   val relaunch :
     Dead.t ->
-    cwd:string ->
-    command:string ->
-    kind:string ->
-    pi_runtime:json option ->
-    vibe:G7b_launch.vibe option ->
-    opencode:(string * string option) option ->
+    start:G7b_launch.start ->
+    prepared:E.preparation ->
     string G7b_error.r
   (** The [new_session] of [_stop_and_relaunch], after the stop. *)
 

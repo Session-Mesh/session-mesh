@@ -24,10 +24,12 @@ module type ENV = sig
   val context_revision : context -> string
   val context_id : context -> string
   val context_executable : context -> string
-  val context_history_root : context -> string
   val same_context : context -> context -> bool
   val allows_cwd : string -> bool
   val is_home_directory : string -> bool
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+  val managed_launch_supported : known_agent:string -> bool
+  val conversation_id_valid : known_agent:string -> string -> bool
   val validate_default_restore : known_agent:string option -> revision:string -> unit G7b_error.r
   val managed_launch_context : json -> context G7b_error.r
 
@@ -37,15 +39,11 @@ module type ENV = sig
   val switch_profile_context : id:string -> known_agent:string option -> revision:string -> context G7b_error.r
   val default_launch_context : string option -> context option
   val account_environment : string option -> string option -> json G7b_error.r
-  val codex_hook_trust : string -> string G7b_error.r
-  val pi_runtime : context option -> json G7b_error.r
-  val pi_command : string -> json -> string option -> string G7b_error.r
-  val opencode_command : string -> cwd:string -> context option -> fresh:bool -> (string * string option) G7b_error.r
-  val gemini_command : string -> string G7b_error.r
-  val copilot_command : string -> string G7b_error.r
-  val prepare_vibe : string -> cwd:string -> G7b_launch.vibe G7b_error.r
+  val prepare_launch : known_agent:string option -> command:string -> cwd:string ->
+    context option -> fresh:bool -> G7b_launch.prepared G7b_error.r
   val new_nonce : unit -> string
-  val claude_launch_command : command:string -> nonce:json -> cwd:string -> account_env:json -> string G7b_error.r
+  val activate_launch : known_agent:string option -> command:string -> nonce:string ->
+    cwd:string -> account_env:json -> string G7b_error.r
   val profile_command : string -> context -> string option -> string
   val with_account : string -> json -> string
   val issue_token : string -> string -> string
@@ -63,30 +61,11 @@ module type ENV = sig
   val log : string -> unit
 end
 
-type extra = { pi_runtime : json option; opencode : (string * string option) option; managed_profile : json option }
+type extra = { managed_profile : json option }
 
-let no_extra = { pi_runtime = None; opencode = None; managed_profile = None }
+let no_extra = { managed_profile = None }
 
-let all p s = String.for_all p s
-let hex c = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
 let alnum c = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-
-let uuid s =
-  String.length s = 36
-  && List.for_all (fun i -> s.[i] = '-') [ 8; 13; 18; 23 ]
-  && all (fun c -> c = '-' || hex c) s
-  && List.length (String.split_on_char '-' s) = 5
-
-let conversation_id_valid agent sid =
-  match agent with
-  | "claude" | "codex" | "pi" | "gemini" | "copilot" | "vibe" -> uuid sid
-  | "opencode" ->
-      let n = String.length sid in
-      n >= 12 && n <= 64 && String.sub sid 0 4 = "ses_" && all alnum (String.sub sid 4 (n - 4))
-  | "agy" ->
-      let n = String.length sid in
-      n >= 8 && n <= 64 && alnum sid.[0] && all (fun c -> alnum c || c = '_' || c = '-') sid
-  | _ -> false
 
 let managed_refused = "Managed profile unavailable or changed; no session started"
 let reply_not_understood = "ptyhost reply not understood: the session may still appear"
@@ -154,7 +133,7 @@ module Make (E : ENV) = struct
 
   let send_launch request conversation =
     match conversation with
-    | Some (agent, sid, evidence) when conversation_id_valid agent sid -> (
+    | Some (agent, sid, evidence) when E.conversation_id_valid ~known_agent:agent sid -> (
         guard @@ fun () ->
         let meta = G7b_py.item request "meta" in
         let session =
@@ -191,9 +170,18 @@ module Make (E : ENV) = struct
                 Error e))
     | Some _ | None -> send_new request
 
-  let new_session ?(extra = no_extra) (s : G7b_launch.start) =
-    guard @@ fun () ->
-    let { pi_runtime; opencode; managed_profile } = extra in
+  type preparation = {
+    input : json;
+    phase : G7b_launch.Phase.t option;
+    context : E.context option;
+    account : string option;
+    account_env : json;
+    command : string option;
+    ready : G7b_launch.prepared option;
+    consumed : bool Atomic.t;
+  }
+
+  let resolve_context ~managed_profile (s : G7b_launch.start) =
     let known = s.known_agent in
     let* () = if not (E.allows_cwd s.cwd) then Error (forbidden G7b_launch.outside_workspace_roots) else Ok () in
     let* () =
@@ -204,14 +192,16 @@ module Make (E : ENV) = struct
           else E.validate_default_restore ~known_agent:known ~revision
     in
     let* () =
-      if known = Some "gemini" && E.is_home_directory s.cwd then Error (bad_request G7b_launch.gemini_in_home)
-      else Ok ()
+      match Option.bind known (fun known_agent -> (E.client_policy ~known_agent).home_refusal) with
+      | Some message when E.is_home_directory s.cwd -> Error (bad_request message)
+      | Some _ | None -> Ok ()
     in
     let* context, account, command =
       match managed_profile with
       | Some mp ->
           if
-            known <> Some "codex" || Option.is_some s.account || Option.is_some s.account_revision
+            not (Option.fold ~none:false ~some:(fun known_agent -> E.managed_launch_supported ~known_agent) known)
+            || Option.is_some s.account || Option.is_some s.account_revision
             || Option.is_some s.default_context_revision || Option.is_some s.conversation
             || Option.is_some s.standby_phase
           then Error (conflict managed_refused)
@@ -239,15 +229,68 @@ module Make (E : ENV) = struct
           Ok (E.default_launch_context known)
       | None -> Ok context
     in
+    Ok (context, account, command)
+
+  let resolve_account_env (s : G7b_launch.start)
+      ~context ~account ~command =
     let has_command = match command with Some c -> c <> "" | None -> false in
-    let* account_env =
-      match (context, s.account_env) with
-      | Some c, _ ->
-          if Option.is_some pi_runtime || Option.is_some opencode then
-            Error (conflict "A prepared launch without the selected account context is refused")
-          else Ok (E.context_env c)
-      | None, Some env -> Ok env
-      | None, None -> E.account_environment account (if has_command then known else None)
+    match context, s.account_env with
+    | Some c, _ -> Ok (E.context_env c)
+    | None, Some env -> Ok env
+    | None, None -> E.account_environment account (if has_command then s.known_agent else None)
+
+  let prepare_session (s : G7b_launch.start) =
+    guard @@ fun () ->
+    let* context, account, command = resolve_context ~managed_profile:None s in
+    let* account_env = resolve_account_env s ~context ~account ~command in
+    let* ready = match command with
+      | Some command when command <> "" ->
+          Result.map Option.some (E.prepare_launch ~known_agent:s.known_agent
+            ~command ~cwd:s.cwd context ~fresh:s.fresh)
+      | Some _ | None -> Ok None
+    in
+    Ok { input = G7b_launch.start_to_json s; phase = s.standby_phase;
+         context; account; account_env; command;
+         ready; consumed = Atomic.make false }
+
+  let new_session ?(extra = no_extra) ?prepared (s : G7b_launch.start) =
+    guard @@ fun () ->
+    let { managed_profile } = extra in
+    let* () = match prepared with
+      | None -> Ok ()
+      | Some p ->
+          if not (Atomic.compare_and_set p.consumed false true) then
+            Error (conflict "Launch preparation already consumed")
+          else if managed_profile <> None then
+            Error (conflict "Conflicting launch preparations; nothing was started")
+          else Ok ()
+    in
+    let known = s.known_agent in
+    let* context, account, command = resolve_context ~managed_profile s in
+    let* () = match prepared with
+      | None -> Ok ()
+      | Some p ->
+          let same = match p.context, context with
+            | None, None -> true
+            | Some before, Some after -> E.same_context before after
+            | None, Some _ | Some _, None -> false
+          in
+          let same_phase = match p.phase, s.standby_phase with
+            | None, None -> true
+            | Some before, Some after -> before == after
+            | None, Some _ | Some _, None -> false
+          in
+          if same && same_phase && p.account = account && p.command = command
+             && managed_profile = None
+             && Yojson.Safe.equal p.input (G7b_launch.start_to_json s)
+          then Ok ()
+          else Error (conflict "Launch preparation context changed; nothing was started")
+    in
+    let* account_env = resolve_account_env s ~context ~account ~command in
+    let* () = match prepared with
+      | Some p when not (Yojson.Safe.equal p.account_env account_env) ->
+          Error (conflict "Launch preparation environment changed; nothing was started")
+      | Some _ | None -> Ok ()
     in
     let* name =
       if s.exact then
@@ -258,47 +301,27 @@ module Make (E : ENV) = struct
       else unique_name s.base s.keep
     in
     let notice = ref s.notice and vibe = ref s.vibe in
-    let step agent f command =
-      match command with
-      | Some c when c <> "" && known = Some agent -> Result.map Option.some (f c)
-      | Some _ | None -> Ok command
+    let apply_prepared (ready : G7b_launch.prepared) =
+      Option.iter (fun value -> notice := value) ready.notice;
+      Option.iter (fun hooks -> vibe := Some {
+        G7b_launch.vibe_command = ready.command; hooks = hooks.G7b_launch.id;
+      }) ready.hooks;
+      Some ready.command
     in
-    let* command = step "codex" E.codex_hook_trust command in
-    let* command =
-      step "pi"
-        (fun c ->
-          (* [pi_runtime or ...]: a falsy prepared runtime is discovered again *)
-          let* runtime =
-            match pi_runtime with Some r when G7b_py.truthy r -> Ok r | Some _ | None -> E.pi_runtime context
-          in
-          E.pi_command c runtime (Option.map E.context_history_root context))
-        command
-    in
-    let* command =
-      step "opencode"
-        (fun c ->
-          let* c', n =
-            match (opencode, context) with
-            | Some prepared, None -> Ok prepared
-            | Some _, Some _ | None, _ -> E.opencode_command c ~cwd:s.cwd context ~fresh:s.fresh
-          in
-          notice := n;
-          Ok c')
-        command
-    in
-    let* command = step "gemini" E.gemini_command command in
-    let* command = step "copilot" E.copilot_command command in
-    let* command =
-      step "vibe"
-        (fun c ->
-          let* v = match !vibe with Some v -> Ok v | None -> E.prepare_vibe c ~cwd:s.cwd in
-          vibe := Some v;
-          Ok v.vibe_command)
-        command
+    let* command = match prepared, command with
+      | Some { ready = Some ready; _ }, _ -> Ok (apply_prepared ready)
+      | Some { ready = None; _ }, _ -> Ok command
+      | None, Some command when command <> "" ->
+          Result.map apply_prepared
+            (E.prepare_launch ~known_agent:known ~command ~cwd:s.cwd context ~fresh:s.fresh)
+      | None, (Some _ | None) -> Ok command
     in
     let nonce = match s.nonce with Some n when n <> "" -> n | Some _ | None -> E.new_nonce () in
     let* command =
-      step "claude" (fun c -> E.claude_launch_command ~command:c ~nonce:(`String nonce) ~cwd:s.cwd ~account_env) command
+      match command with
+      | Some command when command <> "" ->
+          Result.map Option.some (E.activate_launch ~known_agent:known ~command ~nonce ~cwd:s.cwd ~account_env)
+      | Some _ | None -> Ok command
     in
     let command =
       match command with

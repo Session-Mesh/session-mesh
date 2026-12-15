@@ -133,6 +133,65 @@ function request(side: Side, method: string, target: string, auth: Auth, body = 
 
 // ---------------------------------------------------------------- recorded form and comparison
 
+// The only additive field excluded from the frozen legacy oracle below. Check
+// the entire independently specified catalogue before preserving all old bytes.
+let presentationBytesReported = false;
+function withoutClientCapabilities(text: string): string {
+  const value = JSON.parse(text) as Record<string, unknown>;
+  const fullscreen = (name: string, key: string) => ({operation: 'fullscreen-mouse', text: {
+    menu: `menu.restore${name}Scroll`, mobile: `mobile.${key}Scroll`,
+    replaced: `terminal.${key}Replaced`, restored: `terminal.${key}ScrollRestored`,
+  }});
+  const policies = [
+    ['claude', 'observable', 'ordinary', null],
+    ['codex', 'observable', 'line-feed', {operation: 'raw-scrollback-on', text: {
+      menu: 'paneActions.action.raw', mobile: 'mobile.rawScrollback',
+      replaced: 'terminal.codexRawRequested', restored: 'terminal.codexRawRequested',
+    }}],
+    ['opencode', 'observable', 'ordinary', fullscreen('OpenCode', 'openCode')],
+    ['agy', 'unavailable', 'ordinary', fullscreen('Agy', 'agy')],
+    ['copilot', 'unavailable', 'ordinary', fullscreen('Copilot', 'copilot')],
+    ['gemini', 'unavailable', 'ordinary', null],
+    ['pi', 'unreliable', 'ordinary', fullscreen('Pi', 'pi')],
+    ['vibe', 'unavailable', 'ordinary', null],
+  ];
+const manual = new Map<string, Record<string, unknown>[]>([
+  ['claude', [{literal: 'claude'}, {literal: '--resume'}, {conversation: true}]],
+  ['codex', [{literal: 'codex'}, {literal: 'resume'}, {conversation: true}]],
+  ['opencode', [{literal: 'opencode'}, {literal: '--session'}, {conversation: true}]],
+  ['agy', [{literal: 'agy'}, {literal: '--conversation'}, {conversation: true}]],
+  ['copilot', [{literal: 'copilot'}, {conversation_prefix: '--resume='}]],
+  ['gemini', [{literal: 'gemini'}, {literal: '--resume'}, {conversation: true}]],
+  ['pi', [{literal: 'pi'}, {literal: '--session'}, {conversation: true}]],
+  ['vibe', [{literal: 'vibe'}, {literal: '--resume'}, {conversation: true}]],
+]);
+  const accounts = new Map<string, {presets: string[]; account: {profile_policy: null | {mode: string; backend: string; label: string}; managed_launch: boolean}}>([
+    ['claude', {presets: ['claude'], account: {profile_policy: {mode: 'configuration', backend: 'claude', label: 'Claude'}, managed_launch: false}}],
+    ['codex', {presets: ['codex', 'codex-yolo'], account: {profile_policy: {mode: 'configuration', backend: 'codex', label: 'Codex'}, managed_launch: true}}],
+    ['opencode', {presets: ['opencode'], account: {profile_policy: {mode: 'receipt', backend: 'opencode-v2', label: 'OpenCode'}, managed_launch: false}}],
+    ['agy', {presets: ['agy'], account: {profile_policy: null, managed_launch: false}}],
+    ['copilot', {presets: ['copilot'], account: {profile_policy: null, managed_launch: false}}],
+    ['gemini', {presets: ['gemini'], account: {profile_policy: null, managed_launch: false}}],
+    ['pi', {presets: ['pi'], account: {profile_policy: {mode: 'prepared', backend: 'pi', label: 'Pi'}, managed_launch: false}}],
+    ['vibe', {presets: ['vibe'], account: {profile_policy: null, managed_launch: false}}],
+  ]);
+  const expected = {version: 1, clients: policies.map(([name, idle_support, newline, scroll_recovery]) =>
+    ({name, activity: {idle_support}, terminal: {newline, scroll_recovery},
+      history: {support: 'supported', manual_resume: manual.get(name as string)},
+      ...accounts.get(name as string)!}))};
+  assert.deepEqual(value.client_capabilities, expected, 'complete declared client presentation catalogue');
+  // All descriptor strings are plain keys/operation names; assert the exact
+  // serialized field rather than reformatting the historical response body.
+  const field = '"client_capabilities": ' + JSON.stringify(expected).replace(/[:,]/g, '$& ') + ', ';
+  assert.equal(text.split(field).length, 2, 'exactly one canonical additive field');
+  if (!presentationBytesReported) {
+    presentationBytesReported = true;
+    const start = text.indexOf(field) + '"client_capabilities": '.length;
+    console.log('validated client_capabilities value UTF-8 bytes:', Buffer.byteLength(text.slice(start, start + field.length - '"client_capabilities": '.length - 2)));
+  }
+  return text.replace(field, '');
+}
+
 type Normal = {status: number; headers: [string, string][]; skeleton: string; value: unknown};
 const TIME_KEYS = new Set(['now', 'observed_at', 'start', 'end', 'lost_at', 'at', 'observed_stopped_at', 'seen', 'closed_at', 'received', 'time', 'started']);
 const CLOCK_SLACK = 30;
@@ -219,8 +278,11 @@ function skeleton(text: string, side: Side): string {
 }
 
 function normalise(response: Parsed, side: Side, isolated: boolean, own: Set<number>): Normal {
-  const text = response.body.toString('utf8');
-  let value: unknown = text;
+let text = response.body.toString('utf8');
+let json: Record<string, unknown> | undefined;
+try { json = JSON.parse(text); } catch { /* non-JSON response: retain the old byte comparison */ }
+if (json && Array.isArray(json.mesh)) text = withoutClientCapabilities(text);
+let value: unknown = text;
   try { value = mask(JSON.parse(text), side, isolated, own); } catch { /* not JSON: compared as text */ }
   // Without the namespace the machine's other terminals come and go, so an answer may carry `external` rows the
   // recording lacks: the byte-level skeleton is not checked in place (the masked values still are).

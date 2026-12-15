@@ -24,6 +24,7 @@
   mesh_accounts_carry
   mesh_opencode_transfer
   mesh_account_resolver
+  mesh_clients
   mesh_agent_settings
   mesh_launch
   mesh_ptyhost

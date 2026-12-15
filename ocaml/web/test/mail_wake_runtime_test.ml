@@ -278,6 +278,7 @@ let trigger_storm deferral () =
   let wake =
     Mail_wake.create
       {
+        environment = { home = directory; cache_dir = None; getenv = (fun _ -> None) };
         hub;
         mail;
         host;
@@ -415,6 +416,7 @@ let connector_wake ~refusals ~lost_reply () =
   let wake =
     Mail_wake.create
       {
+        environment = { home = directory; cache_dir = None; getenv = (fun _ -> None) };
         hub;
         mail;
         host;
@@ -540,6 +542,7 @@ let codex_failed_verification_releases_claim () =
   let wake =
     Mail_wake.create
       {
+        environment = { home = directory; cache_dir = None; getenv = (fun _ -> None) };
         hub;
         mail;
         host = (fun _ -> Host_request.Refused "unexpected host operation");

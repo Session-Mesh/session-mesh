@@ -20,6 +20,15 @@ val create :
   claude_root:(string -> string option) ->
   home:string -> cache_dir:string option -> getenv:(string -> string option) -> self_pid:int -> t
 
+val create_with_registry : registry:Client_registry.t ->
+  home:string -> cache_dir:string option -> getenv:(string -> string option) -> self_pid:int -> t
+(** Instantiate each registered client's private observation state. *)
+
+val client_capabilities : t -> json
+(** Presentation policy from the same registry used to classify discovered processes. *)
+val known_client : t -> string -> bool
+(** Declaration membership in this describer's registry. For provenance display only. *)
+
 type round
 (** One process table ([discover.snapshot]) and its listing scope
     ([discover.listing_scope]). *)
@@ -27,6 +36,9 @@ type round
 val round : t -> sessions:int -> round
 (** Read the process table. Blocks: run it in a system thread.
     @raise Failure when the table cannot be read. *)
+
+val round_of_table : t -> Mesh_agent_round.t -> round
+(** Build all client views over one existing immutable process table. *)
 
 val finish : t -> unit
 (** The end of [listing_scope]: [save_rollout_meta]. *)

@@ -10,7 +10,31 @@
     session ends in ([new_session]). *)
 
 type vibe = { vibe_command : string; hooks : string option }
+
+type hooks = { id : string option }
+type prepared = { command : string; notice : string option option; hooks : hooks option }
+(** Client-independent launch preparation result. A lifecycle orchestrator can
+    retain this result without depending on client implementations.
+    [notice = None] preserves the previous notice; [Some None] clears it. *)
 (** [VibeLaunch]: a Vibe command ready to start, with its hooks directory. *)
+
+type native_protocol = Direct | Prepared_resume | Receipt_report
+type profile_mode =
+  | Configuration_profile of { folder_key : string; environment_key : string }
+  | Prepared_profile of { relaunch_capability : string }
+  | Receipt_profile
+type profile_policy = { backend : string; label : string; mode : profile_mode }
+type preparation_context = Prepare_source | Prepare_target
+type in_place = Never | Always | Native_only
+type client_policy = {
+  native_protocol : native_protocol;
+  preparation_context : preparation_context;
+  in_place : in_place;
+  home_refusal : string option;
+  fresh_on_new_session : bool;
+}
+val default_client_policy : client_policy
+(** Client-selected ordering and protocol, without process-start authority. *)
 
 (** The phase of a legacy account switch ([_LEGACY_SWITCH_PHASE]): its marker
     is held from before the source stops until its outcome is known.
@@ -56,9 +80,6 @@ val start : base:string -> cwd:string -> start
 
 val start_to_json : start -> Yojson.Safe.t
 (** What the differential vectors compare (the phase as a flag). *)
-
-val in_place_agents : string list
-(** [IN_PLACE_AGENTS]. *)
 
 val gemini_in_home : string
 val outside_workspace_roots : string

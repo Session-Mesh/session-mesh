@@ -20,7 +20,6 @@ val agent_types : string list
 
 val supports : json -> string -> bool
 (** A capability from a well-formed PTY host list row. *)
-
 val valid_host_list : json -> json list option
 (** [_valid_ptyhost_list]: the items when the reply is a list whose every item
     has the shape of [Session.info()] (a non-empty name, a positive integer pid,
@@ -79,10 +78,12 @@ val org_fields :
 (** [org["sessions"][name]]: [label], [folder], [rank]. *)
 
 val member_row :
+  known_client:(string -> bool) ->
   known:((string * json) * json) list ->
   org:(string * Organize_core.meta) list ->
   accounts ->
   json ->
   json
 (** One [ready: false] row of [_members] for a newly listed host item. [known]:
-    [respawn.provisional()]. *)
+    [respawn.provisional()]. [known_client] is declaration membership from the
+    current describer; retained provenance never authorizes input or accounts. *)

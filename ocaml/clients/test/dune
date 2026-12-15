@@ -1,0 +1,56 @@
+(copy_files ../../launch_helpers/test/mem_sys.ml)
+
+(test
+ (name client_contract_test)
+ (modules client_contract_test fixture_client mem_sys)
+ (libraries mesh_clients mesh_front_listing mesh_idle_watch mesh_agent mesh_pty_processes mesh_launch mesh_claude_wake
+  mesh_history_index mesh_launch_helpers mesh_launch_effects mesh_g7b_core alcotest yojson unix))
+
+(test
+ (name client_delivery_test)
+ (modules client_delivery_test)
+ (libraries mesh_clients mesh_client_transports mesh_agent_mail mesh_pty_client alcotest yojson unix))
+
+(test
+ (name client_conversation_test)
+ (modules client_conversation_test)
+ (libraries mesh_clients alcotest yojson sqlite3 unix))
+
+(test
+ (name client_receipts_test)
+ (modules client_receipts_test)
+ (libraries mesh_clients mesh_client_transports mesh_agent_mail mesh_pty_client
+  mesh_claude_wake alcotest unix))
+
+(test
+ (name client_account_test)
+ (modules client_account_test)
+ (libraries mesh_clients mesh_lifecycle alcotest yojson))
+
+; Check the compiler's diagnostic as well as its exit status: a missing CMI
+; or another setup error must not count as enforcing the client interface.
+(rule
+ (alias runtest)
+ (deps
+  missing_signal.ml.reject
+  ../.mesh_clients.objs/byte/client_intf.cmi
+  ../.mesh_clients.objs/byte/mesh_clients.cmi)
+ (action
+  (progn
+   (with-stderr-to missing-signal.stderr
+    (with-accepted-exit-codes 2
+     (run %{ocamlc} -I ../.mesh_clients.objs/byte -i -impl missing_signal.ml.reject)))
+   (run grep -E "module.*Signal.*required but not provided" missing-signal.stderr))))
+
+(rule
+ (alias runtest)
+ (deps
+  missing_preparation.ml.reject
+  ../.mesh_clients.objs/byte/client_intf.cmi
+  ../.mesh_clients.objs/byte/mesh_clients.cmi)
+ (action
+  (progn
+   (with-stderr-to missing-preparation.stderr
+    (with-accepted-exit-codes 2
+     (run %{ocamlc} -I ../.mesh_clients.objs/byte -i -impl missing_preparation.ml.reject)))
+   (run grep -E "module.*Preparation.*required but not provided" missing-preparation.stderr))))

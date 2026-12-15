@@ -5,6 +5,7 @@
 | [install.md](install.md) | Requirements, installing a release or from a clone, reaching the interface from other devices (SSH tunnel, Tailscale, a VPN with HTTPS), uninstalling |
 | [configuration.md](configuration.md) | The command-line tools and the web server's environment variables |
 | [agents.md](agents.md) | The eight supported agents and what the mesh does with each |
+| [cli-features.md](cli-features.md) | CLI × feature support, signal reception limits, verification and integrations in progress |
 | [features.md](features.md) | The interface, by task: sessions, history, documents, whiteboard, messages, notifications, phone |
 | [projects.md](projects.md) | The Projects mode: project settings, and what the native host observes |
 | [operations.md](operations.md) | Upgrades and rollback, restoring sessions, macOS, HTTPS through a reverse proxy, replacing the PTY host, complete removal |

@@ -18,9 +18,9 @@ test('the client environment list equals the native host whitelist', () => {
   const block = /let whitelist =\s*\[([^\]]*)\]/.exec(source)?.[1] ?? '';
   const native = [...block.matchAll(/"([^"]+)"/g)].map(match => match[1]!);
   assert.ok(native.length > 10, 'the whitelist was found in the OCaml source');
-  const web = fs.readFileSync(path.join(REPO, 'ocaml', 'web', 'codex_wake.ml'), 'utf8');
-  const client = [...(/let keep_env =\s*\[([^\]]*)\]/.exec(web)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map(match => match[1]!);
-  assert.ok(client.length > 10, 'the keep list was found in the OCaml source of the web server');
+  const transport = fs.readFileSync(path.join(REPO, 'ocaml', 'clients', 'transports', 'codex_wake.ml'), 'utf8');
+  const client = [...(/let keep_env =\s*\[([^\]]*)\]/.exec(transport)?.[1] ?? '').matchAll(/"([^"]+)"/g)].map(match => match[1]!);
+  assert.ok(client.length > 10, 'the keep list was found in the client transport');
   assert.deepEqual([...client].sort(), [...native].sort());
 });
 

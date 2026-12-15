@@ -318,6 +318,7 @@ val agent_options_file : string
 type options = (Launch_agent.Preset.t * string list) list
 (** In the file's order; each list holds 1 to 32 tokens of 1 to 512 code points,
     without newline, carriage return or NUL. *)
+type named_options = (string * string list) list
 
 val parse_agent_options : Launch_json.t -> (options, error) result
 val load_agent_options : string -> (options * revision option, error) result
@@ -329,3 +330,22 @@ val write_agent_options :
   (options * revision, error) result
 (** An empty token list removes the preset. [expected] must be the current
     revision ([None]: no file yet). *)
+
+module With_catalogue (Catalogue : sig val presets : string list end) : sig
+  val known_presets : string list
+  val enabled_agents : t -> string list
+  val parse : home:string -> Launch_json.t -> (t, error) result
+  val defaults : home:string -> (Launch_json.t, error) result
+  val doctor : t -> string
+  val load_with_revision : env:(string -> string option) -> home:string -> (t * revision option, error) result
+  val load_from_env : env:(string -> string option) -> home:string -> (t, error) result
+  val validate_update : home:string -> deny:string list -> agents:Launch_json.t -> roots:Launch_json.t -> (t, error) result
+  val write_update : env:(string -> string option) -> home:string -> deny:string list ->
+    agents:Launch_json.t -> roots:Launch_json.t -> expected:string -> applied:revision option -> (t * revision, error) result
+  val parse_agent_options : Launch_json.t -> (named_options, error) result
+  val load_agent_options : string -> (named_options * revision option, error) result
+  val write_agent_options : string -> changes:named_options -> expected:string option -> (named_options * revision, error) result
+end
+(** Catalogue-bound settings reuse the same schema, root checks, byte limits,
+    revisions and atomic replacement. Unknown presets remain refused. The
+    top-level functions retain the legacy builtin catalogue for compatibility. *)

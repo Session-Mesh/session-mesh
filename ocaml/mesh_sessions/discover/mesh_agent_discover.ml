@@ -938,16 +938,15 @@ let agent_info ?claude_profile t v ~pid ~kind =
 
 let set k value fields = if List.mem_assoc k fields then List.map (fun (k', v') -> if k' = k then (k, value) else (k', v')) fields else fields @ [ (k, value) ]
 
-let describe ?claude_profile t v ~sid =
-  let frame = Session.frame v.round ~sid in
+let describe_frame round (frame : Session.frame) ~sid ~info =
   let fg = frame.foreground in
   let agent =
     match frame.agent with
     | None -> `Null
     | Some ((p : Round.process), kind) ->
-        let fields = agent_info ?claude_profile t v ~pid:p.pid ~kind in
+        let fields = info ~pid:p.pid ~kind in
         let foreground =
-          match (Round.find v.round sid, Round.find v.round p.pid) with
+          match (Round.find round sid, Round.find round p.pid) with
           | Some leader, Some state -> state.pgrp = leader.tpgid
           | _ -> false
         in
@@ -960,8 +959,15 @@ let describe ?claude_profile t v ~sid =
     | Some _ | None -> ( match cwd sid with Some c -> `String (text_ignore c) | None -> `Null)
   in
   let cmd =
-    match Mesh_python_text.prefix ~code_points:160 (String.concat " " (words v fg)) with
-    | "" -> ( match Round.find v.round fg with Some p -> Session.name_text p.comm | None -> "?")
+    match Mesh_python_text.prefix ~code_points:160 (String.concat " " (List.map text_ignore (Round.argv round fg))) with
+    | "" -> ( match Round.find round fg with Some p -> Session.name_text p.comm | None -> "?")
     | text -> text
   in
   `Assoc [ ("cwd", cwd); ("cmd", `String cmd); ("agent", agent) ]
+
+let describe ?claude_profile t v ~sid =
+  describe_frame v.round (Session.frame v.round ~sid) ~sid
+    ~info:(agent_info ?claude_profile t v)
+
+let describe t v ~sid =
+  describe_frame v.round (Session.frame v.round ~sid) ~sid ~info:(agent_info t v)

@@ -18,7 +18,8 @@ type backends = {
 
 (* AGENT_MAIL_PRESETS *)
 let mail_presets =
-  [ "claude"; "codex"; "pi"; "opencode"; "gemini"; "agy"; "copilot"; "vibe" ]
+  Client_registry.declarations Mesh_clients.registry
+  |> List.map (fun (module Client : Client_intf.CLIENT) -> Client.name)
 
 (* agentmcp.OPENCODE_UNSUPPORTED_NOTICE, OPENCODE_UNREADABLE_NOTICE *)
 let notices = [ "opencode-unsupported"; "opencode-unreadable" ]

@@ -44,14 +44,13 @@ val profiles_idle : json list -> bool
 (** [accountswitch.opencode_profiles_idle(roots)].
     @raise G7b_py.Crash for a root that is not a string ([TypeError]). *)
 
-val resolved : Lh_types.config -> Lh_opencode.cache -> (string * string) list -> json * json
-(** [agentmcp.opencode_resolved(environ)]: the executable ([null] when none
-    is found) and its major version ([null] when [--version] cannot be
-    read). *)
+val resolved : Client_executable.resolution -> json * json
+(** The client result rendered as the legacy executable/major pair. *)
 
-val version : Lh_types.config -> Lh_opencode.cache -> json -> (string * string) list -> json
-(** [agentmcp.opencode_version(executable, environ)]: the version, or
-    [null]. *)
+val executable_path : json -> string
+(** Preserve the legacy type refusal before invoking a client operation. *)
+val version : string option -> json
+(** Render a client version, or [null]. *)
 
 val with_transfer_storage :
   conf_dir:string -> (string * string * string -> 'a G7b_error.r) -> 'a G7b_error.r option

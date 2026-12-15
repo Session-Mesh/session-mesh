@@ -10,6 +10,7 @@
    runtime directory variables. *)
 
 module Host = Ptyhost_isolation_impl
+let clients = Client_registry.host Mesh_clients.registry
 
 (* Fail the clock only after the victim's output has reached its replay.
    With no observer or attached clients, the output fiber feeds that replay
@@ -56,7 +57,7 @@ let a_failing_session_ends_alone () =
   Eio.Switch.run @@ fun sw ->
   let sessions = ref [] and owned = ref [] in
   let dispatch =
-    Host.dispatch host_env sw sessions owned (Hashtbl.create 2) (ref [])
+    Host.dispatch ~clients host_env sw sessions owned (Hashtbl.create 2) (ref [])
       (ref false) None
   in
   let find name =

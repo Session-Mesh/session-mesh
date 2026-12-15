@@ -79,6 +79,6 @@ let post_signal_refusal_retires_old_stream () =
 
 let () =
   if Array.length Sys.argv = 2 && Sys.argv.(1) = "--host" then
-    Ptyhost_final_refusal_impl.run ()
+    Ptyhost_final_refusal_impl.run ~clients:(Client_registry.host Mesh_clients.registry) ()
   else Alcotest.run "ptyhost_final_refusal"
     ["stop", [Alcotest.test_case "post-signal refusal retires old stream" `Slow post_signal_refusal_retires_old_stream]]
