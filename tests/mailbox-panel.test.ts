@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
 import {hasMailbox, inertText, parseMailbox, requestsFor} from '../static/mailbox-panel.ts';
+import {parse} from '../static/client-presentation.ts';
 
 const mark = (codePoint: number): string => `<U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}>`;
 
@@ -52,12 +53,39 @@ describe('inertText', () => {
 });
 
 describe('hasMailbox', () => {
-  test('is true only for a session launched as a messaging agent', () => {
-    for (const agent of ['claude', 'codex', 'pi']) assert.equal(hasMailbox({kind: 'mesh', known_agent: agent}), true, agent);
-    for (const none of [{kind: 'mesh', known_agent: null}, {kind: 'mesh'}, {known_agent: 'bash'}, {known_agent: 1},
-      {kind: 'mesh', agent: {type: 'claude'}}, null, undefined, 'claude', []]) {
-      assert.equal(hasMailbox(none), false, JSON.stringify(none));
+  test('uses the independent declaration rather than a builtin-name fallback', () => {
+    const catalogue = parse({version: 1, clients: [{name: 'fixture-cli',
+      activity: {idle_support: 'unavailable'}, terminal: {newline: 'ordinary', scroll_recovery: null},
+      mailbox: {owner_panel: true}}]});
+    assert.ok(catalogue);
+    assert.equal(hasMailbox(catalogue, {known_agent: 'fixture-cli'}), true);
+    assert.equal(hasMailbox(catalogue, {known_agent: 'claude'}), false);
+  });
+  test('preserves eight offers and selects only declared launch provenance', () => {
+    const policies = [['claude', true], ['codex', true], ['opencode', false], ['agy', false],
+      ['copilot', false], ['gemini', false], ['pi', true], ['vibe', false], ['fixture-cli', true]] as const;
+    const wire = (enabled = true) => ({version: 1, clients: policies.map(([name, owner_panel]) => ({name,
+      activity: {idle_support: 'unavailable'}, terminal: {newline: 'ordinary', scroll_recovery: null},
+      mailbox: {owner_panel: enabled && owner_panel}}))});
+    let catalogue = parse(wire());
+    assert.ok(catalogue);
+    for (const [known_agent, expected] of policies) {
+      assert.equal(hasMailbox(catalogue, {kind: 'mesh', known_agent}), expected, known_agent);
+      assert.equal(hasMailbox(catalogue, {known_agent, agent: {type: 'unknown', foreground: false}}), expected);
     }
+    for (const none of [{known_agent: null}, {}, {known_agent: 'unknown'}, {known_agent: 1},
+      {agent: {type: 'claude', foreground: true}}, null, undefined, 'claude', []]) {
+      assert.equal(hasMailbox(catalogue, none), false, JSON.stringify(none));
+    }
+    catalogue = parse(wire(false));
+    assert.equal(hasMailbox(catalogue, {known_agent: 'fixture-cli'}), false, 'replacement revokes the offer');
+    catalogue = parse({version: 1, clients: [{name: 'claude', activity: {idle_support: 'observable'},
+      terminal: {newline: 'ordinary', scroll_recovery: null}}]});
+    assert.ok(catalogue);
+    assert.equal(hasMailbox(catalogue, {known_agent: 'claude'}), false, 'old metadata has no builtin fallback');
+    assert.equal(hasMailbox(null, {known_agent: 'claude'}), false);
+    catalogue = parse({...wire(), version: 2});
+    assert.equal(hasMailbox(catalogue, {known_agent: 'fixture-cli'}), false, 'invalid replacement clears the offer');
   });
 });
 

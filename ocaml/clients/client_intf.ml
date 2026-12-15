@@ -38,6 +38,9 @@ module type CLIENT = sig
   module Host : Client_host.S
 
   module Entry : sig
+    val owner_mailbox : bool
+    (** Owner-pane presentation offer only; not live identity, mail permission,
+        input authority, readiness or reception. *)
     val matches : Mesh_agent_round.t -> Mesh_agent_round.process -> bool
     val arguments : string list -> string list option
     val capability : Mesh_agentcap.feature -> Mesh_agentcap.status

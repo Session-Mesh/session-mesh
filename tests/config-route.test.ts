@@ -26,7 +26,7 @@ function clientCapabilities() {
     replaced: `terminal.${key}Replaced`, restored: `terminal.${key}ScrollRestored`,
   }});
   const row = (name: string, idle: string, newline: string, recovery: unknown, manual: object[],
-    policy: unknown = null, presets = [name], managed = false, notices: object[] = []) => ({name,
+    policy: unknown = null, presets = [name], managed = false, notices: object[] = []) => ({name, mailbox: {owner_panel: ['claude', 'codex', 'pi'].includes(name)},
     activity: {idle_support: idle}, terminal: {newline, scroll_recovery: recovery},
     history: {support: 'supported', manual_resume: manual}, presets,
     account: {profile_policy: policy, managed_launch: managed}, observation: {notices}});

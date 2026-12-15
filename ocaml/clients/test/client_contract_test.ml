@@ -707,6 +707,9 @@ let presentation_catalogue () =
   Alcotest.(check int) "eight policies" 8 (List.length rows);
   List.iter2 (fun (name, idle, newline, recovery) row ->
     Alcotest.(check string) "name" name (row |> member "name" |> to_string);
+    Alcotest.(check bool) "exact builtin owner mailbox offer"
+      (List.mem name ["claude"; "codex"; "pi"])
+      (row |> member "mailbox" |> member "owner_panel" |> to_bool);
     Alcotest.(check string) "idle from Activity" idle (row |> member "activity" |> member "idle_support" |> to_string);
     Alcotest.(check string) "newline" newline (row |> member "terminal" |> member "newline" |> to_string);
     let actual = row |> member "terminal" |> member "scroll_recovery" in
@@ -728,6 +731,16 @@ Alcotest.(check bool) "pure projection carries typed manual argv" true
   Alcotest.(check string) "independent extension" "fixture-cli" (row |> member "name" |> to_string);
   Alcotest.(check string) "extension policy differs from builtin" "fixture.menu"
     (row |> member "terminal" |> member "scroll_recovery" |> member "text" |> member "menu" |> to_string);
+  Alcotest.(check bool) "independent mailbox offer defaults false" false
+    (row |> member "mailbox" |> member "owner_panel" |> to_bool);
+  let module Offered = struct
+    include Pure
+    module Entry = struct include Pure.Entry let owner_mailbox = true end
+  end in
+  let offered = Registry.client_capabilities (Registry.create ~required:[] [(module Offered)])
+    |> member "clients" |> to_list |> List.hd in
+  Alcotest.(check bool) "independent mailbox offer can be declared" true
+    (offered |> member "mailbox" |> member "owner_panel" |> to_bool);
   let module Constructor = struct include Pure let name = "constructor" let presets = [ "constructor" ] end in
   ignore (Registry.client_capabilities (Registry.create ~required:[] [ (module Constructor) ]));
   List.iter (fun bad ->

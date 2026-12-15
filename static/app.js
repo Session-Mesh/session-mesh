@@ -3175,7 +3175,7 @@ class Pane {
     if (!badge.hasAttribute("aria-expanded")) badge.setAttribute("aria-expanded", "false");
     if (waitingForOpenCode) badge.title = switchLabel;
     // Only a session launched as a messaging agent has a mailbox; a plain shell does not.
-    $('[data-act="compose"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(s);
+    $('[data-act="compose"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed() || !MeshPaneActions.hasMailbox(clientCatalogue, s);
     $('[data-act="compose"]', this.el).disabled = !localMeshEffectsAllowed();
     this.renderMailboxBadge(mesh && s ? s : null);
     this.renderQuestionsButton(mesh && s && localMeshEffectsAllowed() ? s : null);

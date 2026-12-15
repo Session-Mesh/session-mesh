@@ -57,6 +57,7 @@ module Client : Client_intf.CLIENT = struct
   let name = "fixture-cli"
   let presets = [ "fixture-cli" ]
   module Entry = struct
+    let owner_mailbox = false
     let matches round (process : Mesh_agent_round.process) =
       match Mesh_agent_round.argv round process.pid with
       | "fixture-cli" :: _ -> true

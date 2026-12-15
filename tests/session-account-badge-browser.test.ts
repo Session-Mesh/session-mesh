@@ -13,6 +13,7 @@ import {after, before, describe, test} from 'node:test';
 import {chromium, type Browser, type Locator, type Page} from 'playwright-core';
 import {type Mesh, startMesh} from './mesh-server-lib.ts';
 import {chromiumLaunchOptions, READY_TIMEOUT_MS} from './helpers/browser-launch.ts';
+import {parse} from '../static/client-presentation.ts';
 
 const CHROMIUM = process.env.MESH_CHROMIUM ?? '';
 const SHOTS = process.env.MESH_SHOT_DIR ?? '';
@@ -33,6 +34,7 @@ const SESSIONS: Fixture[] = [
   {id: 'badge-codex-named', agent: {type: 'codex', status: 'idle', session_id: '22222222-2222-2222-2222-222222222222'}, account: 'personal', account_label: 'Personal alias', badge: 'named'},
   {id: 'badge-shell', agent: null, account: null, badge: 'none'},
   {id: 'badge-pi', agent: null, known_agent: 'pi', badge: 'none'},
+  {id: 'badge-fixture-default', agent: null, known_agent: 'fixture-badge', badge: 'default'},
 ];
 declare const active: {id: string | null} | null;
 declare function refresh(): Promise<void>;
@@ -66,9 +68,30 @@ async function shot(page: Page, name: string): Promise<void> {
 describe('Mesh account metadata badges in list and terminal header', {skip}, () => {
   let mesh: Mesh;
   let browser: Browser;
+  let fixtureCatalogue: unknown;
   before(async () => {
     mesh = await startMesh('account-badge-ui-');
     browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox', '--mute-audio']));
+    const owner = await browser.newContext();
+    try {
+      const login = await owner.request.post(`${mesh.base}/login`, {form: {token: mesh.token()}, maxRedirects: 0});
+      assert.equal(login.status(), 302);
+      const response = await owner.request.get(`${mesh.base}/api/config`);
+      assert.equal(response.status(), 200, 'the actual native declarations are read with an owner cookie');
+      const native = (await response.json()).client_capabilities;
+      const parsed = parse(native);
+      assert.ok(parsed, 'the real parser accepts the complete native catalogue');
+      assert.equal(parsed.values().length, 8);
+      assert.deepEqual(parsed.values().filter(client => client.account?.profilePolicy?.mode === 'configuration')
+        .map(client => client.name).sort(), ['claude', 'codex']);
+      const fake = {name: 'fixture-badge', activity: {idle_support: 'unavailable'},
+        terminal: {newline: 'ordinary', scroll_recovery: null},
+        history: {support: 'unavailable', manual_resume: null}, presets: ['fixture-badge'],
+        account: {profile_policy: {mode: 'configuration', backend: 'fixture-backend', label: 'Independent account'},
+          managed_launch: false}, observation: {notices: []}};
+      fixtureCatalogue = {...native, clients: [...native.clients, fake]};
+      assert.ok(parse(fixtureCatalogue), 'the independent declaration extends only the test listing');
+    } finally { await owner.close(); }
   });
   after(async () => {
     try { await browser?.close(); }
@@ -102,6 +125,7 @@ describe('Mesh account metadata badges in list and terminal header', {skip}, () 
         // All polls, including deltas, get a complete deterministic snapshot.
         // Fulfill directly: no live APIResponse/route.fetch survives teardown.
         await page.route('**/api/sessions*', route => route.fulfill({json: {
+          client_capabilities: fixtureCatalogue,
           mesh: sessionList.map(({badge: _badge, ...session}, index) => ({...session, kind: 'mesh', name: session.id,
             label: session.id, created: 1000 + index, activity: 1000 + index, attached: 0, cwd: mesh.home,
             folder: null, rank: index, notice: null})),
@@ -315,6 +339,7 @@ describe('Mesh account metadata badges in list and terminal header', {skip}, () 
         folder: null, rank: index, notice: null,
       }));
       await page.route('**/api/sessions*', route => route.fulfill({json: {
+        client_capabilities: fixtureCatalogue,
         mesh: rows, external: [], folders: [], moved: {}, opens: {}, home: mesh.home, now: 2000, gen: 1, full: true,
       }}));
       await page.routeWebSocket('**/ws/**', socket => socket.onMessage(() => {}));
