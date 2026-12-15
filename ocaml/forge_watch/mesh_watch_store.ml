@@ -139,6 +139,11 @@ let migrate_v5 =
    encoded keys, so require a reader that understands them. *)
 let migrate_v6 = "PRAGMA user_version=7"
 
+let migrate_v7 =
+  "CREATE TABLE watch_signals (watch TEXT NOT NULL REFERENCES watches(id) ON \
+   DELETE CASCADE, stream TEXT NOT NULL, revision INTEGER NOT NULL, snapshot \
+   TEXT NOT NULL, PRIMARY KEY (watch, stream));PRAGMA user_version=8"
+
 let rec migrate db =
   match query db "PRAGMA user_version" [] with
   | [ [| Db.Data.INT 0L |] ] ->
@@ -162,7 +167,10 @@ let rec migrate db =
   | [ [| Db.Data.INT 6L |] ] ->
       check (Db.exec db migrate_v6);
       migrate db
-  | [ [| Db.Data.INT 7L |] ] -> ()
+  | [ [| Db.Data.INT 7L |] ] ->
+      check (Db.exec db migrate_v7);
+      migrate db
+  | [ [| Db.Data.INT 8L |] ] -> ()
   | _ -> raise (Failure Storage)
 
 let open_store path =
@@ -263,12 +271,11 @@ let insert_events db watch ~state events =
     > max_event_count
   then raise (Failure Limit)
 
-(* [insert_events], answering [false] with nothing inserted when the events
-   would take the watch's history past {!max_event_count}: the caller's
-   transaction goes on, to record the stop. *)
-let insert_within_cap db watch ~state events =
+(* Roll back the entire observation if it crosses the event history cap.
+   The enclosing transaction can still record the stop. *)
+let within_history_cap db record =
   exec db "SAVEPOINT history" [];
-  match insert_events db watch ~state events with
+  match record () with
   | () ->
       exec db "RELEASE history" [];
       true
@@ -766,7 +773,7 @@ let due t watch ~now =
 
 (* Called in the same transaction as the events. A fresh baseline after
    a pause always starts a new schedule, even if the request is unchanged. *)
-let schedule db watch ~baseline activity =
+let schedule db watch ~baseline ~changed activity =
   let fingerprint, seconds, deadline =
     match activity with
     | None -> ("", 0L, 0.)
@@ -774,7 +781,7 @@ let schedule db watch ~baseline activity =
         if not (bounded 128 fingerprint) then raise (Failure Invalid);
         let seconds =
           if closed then 3600L
-          else if baseline then 60L
+          else if baseline || changed then 60L
           else
             match
               query db "SELECT fingerprint,poll_seconds FROM watches WHERE id=?"
@@ -791,7 +798,106 @@ let schedule db watch ~baseline activity =
     "UPDATE watches SET fingerprint=?,poll_seconds=?,next_poll=? WHERE id=?"
     [ text fingerprint; Db.Data.INT seconds; Db.Data.FLOAT deadline; text watch ]
 
-let register ?activity ?display_title ?approval t ~recipient ~binding ~baseline =
+module Signals = Mesh_forge_signals
+module Signal_ids = Map.Make (String)
+
+let observe_signals db watch ~baseline (signals : Signals.t) =
+  if baseline then exec db "DELETE FROM watch_signals WHERE watch=?" [ text watch.wid ];
+  let changed = ref false in
+  let events = List.concat_map
+    (fun (stream, samples) ->
+      let label = Signals.name stream in
+      let revision, previous =
+        match
+          query db "SELECT revision,snapshot FROM watch_signals WHERE watch=? AND stream=?"
+            [ text watch.wid; text label ]
+        with
+        | [] -> (0L, None)
+        | [ [| Db.Data.INT revision; Db.Data.TEXT snapshot |] ] ->
+            let previous =
+              match Yojson.Safe.from_string snapshot with
+              | `List items ->
+                  List.fold_left
+                    (fun acc -> function
+                      | `List [ `String id; `String value ] -> Signal_ids.add id value acc
+                      | _ -> raise (Failure Storage))
+                    Signal_ids.empty items
+              | _ -> raise (Failure Storage)
+              | exception Yojson.Json_error _ -> raise (Failure Storage)
+            in
+            (revision, Some previous)
+        | _ -> raise (Failure Storage)
+      in
+      if List.length samples > Signals.max_samples then raise (Failure Invalid);
+      let current =
+        List.fold_left
+          (fun acc ({ id; value; _ } : Signals.sample) ->
+            if not (bounded 128 id && bounded 1024 value) || Signal_ids.mem id acc
+            then raise (Failure Invalid);
+            Signal_ids.add id value acc)
+          Signal_ids.empty samples
+      in
+      let next = Int64.succ revision in
+      Option.iter
+        (fun previous ->
+          let different =
+            match stream with
+            | Signals.Github_workflows ->
+                Signal_ids.exists (fun id value -> Signal_ids.find_opt id previous <> Some value) current
+            | _ -> not (Signal_ids.equal String.equal current previous)
+          in
+          if different then changed := true)
+        previous;
+      let events =
+        match previous with
+        | None -> []
+        | Some previous ->
+            List.filter_map
+              (fun ({ id; value; message } : Signals.sample) ->
+                if Signal_ids.find_opt id previous = Some value then None
+                else
+                  Option.map
+                    (fun text ->
+                      let suffix =
+                        match stream with
+                        | Signals.Github_approvals -> id
+                        | Signals.Github_workflows -> id ^ "/" ^ value
+                        | _ ->
+                            Printf.sprintf "%Ld/%Ld/%s" watch.generation next id
+                      in
+                      { key = "mesh/signal/" ^ label ^ "/" ^ suffix; text })
+                    message)
+              samples
+      in
+      let prior =
+        match stream, previous with
+        | Signals.Github_workflows, Some previous ->
+            (* Workflow runs follow the current head. Keep earlier IDs across
+               a force-push back to that head, prioritizing the current read. *)
+            Signal_ids.filter (fun id _ -> not (Signal_ids.mem id current)) previous
+            |> Signal_ids.bindings
+            |> List.rev
+            |> List.take (Signals.max_samples - List.length samples)
+        | _ -> []
+      in
+      let snapshot =
+        `List
+          (List.map (fun (id, value) -> `List [ `String id; `String value ])
+             (Signal_ids.bindings current @ prior))
+        |> Yojson.Safe.to_string
+      in
+      let revision = if events = [] then revision else next in
+      exec db
+        "INSERT INTO watch_signals(watch,stream,revision,snapshot) VALUES(?,?,?,?) \
+         ON CONFLICT(watch,stream) DO UPDATE SET revision=excluded.revision,snapshot=excluded.snapshot \
+         WHERE revision<>excluded.revision OR snapshot<>excluded.snapshot"
+        [ text watch.wid; text label; Db.Data.INT revision; text snapshot ];
+      events)
+    signals
+  in
+  (events, !changed)
+
+let register ?activity ?display_title ?approval ?(signals = []) t ~recipient ~binding ~baseline =
   Result.join @@ transaction t (fun db ->
       let recipient_json = Mesh_mail_ids.Identity.to_json recipient in
       let recipient_key = recipient_key recipient in
@@ -810,9 +916,10 @@ let register ?activity ?display_title ?approval t ~recipient ~binding ~baseline 
          the watch, kept inactive so that Session Info shows why, and the
          agent's register answers [Limit]. *)
       let record () =
-        let within = insert_within_cap db watch ~state:3L baseline in
+        let within = within_history_cap db (fun () -> insert_events db watch ~state:3L baseline) in
         if within then (
-          schedule db watch ~baseline:true activity;
+          ignore (observe_signals db { wid = watch; generation = activation } ~baseline:true signals);
+          schedule db watch ~baseline:true ~changed:false activity;
           exec db "UPDATE watches SET limit_reached=0 WHERE id=?" [ text watch ])
         else stop_at_limit_in db ~watch ~grant ~binding ~activation;
         save_title db watch display_title;
@@ -867,13 +974,17 @@ let stop_poll_at_limit db watch =
       stop_at_limit_in db ~watch:watch.wid ~grant ~binding ~activation:watch.generation
   | _ -> raise (Failure Revoked)
 
-let observe ?activity ?display_title t watch events =
+let observe ?activity ?display_title ?(signals = []) t watch events =
   Result.join @@ transaction t (fun db ->
       require_active db watch;
-      if insert_within_cap db watch.wid ~state:0L events then (
-        schedule db watch.wid ~baseline:false activity;
-        save_title db watch.wid display_title;
-        Ok ())
+      let within =
+        within_history_cap db (fun () ->
+            let signal_events, changed = observe_signals db watch ~baseline:false signals in
+            insert_events db watch.wid ~state:0L (events @ signal_events);
+            schedule db watch.wid ~baseline:false ~changed activity;
+            save_title db watch.wid display_title)
+      in
+      if within then Ok ()
       else (
         stop_poll_at_limit db watch;
         Error Limit))

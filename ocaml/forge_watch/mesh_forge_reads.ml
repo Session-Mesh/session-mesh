@@ -33,7 +33,12 @@ let gitlab ~host ~project number =
 
 type kind = Comment | Transition of string
 type event = { stream : string; id : string; at : Ptime.t; kind : kind; url : string }
-type snapshot = { state : string; title : string option; events : event list }
+type snapshot = {
+  state : string;
+  title : string option;
+  events : event list;
+  signals : Mesh_forge_signals.t;
+}
 type error = Failed_read | Incomplete_read | Invalid_response
 
 type executor =
@@ -80,12 +85,12 @@ let parse_body body =
 let page_size = 100
 let page_limit = 100
 
-let pages get path parse =
+let pages ?(items = list) ?(query = "") get path parse =
   let rec loop acc page =
     if page > page_limit then Error Incomplete_read
     else
-      let* json = get (Printf.sprintf "%s?per_page=%d&page=%d" path page_size page) in
-      let* items = list json in
+      let* json = get (Printf.sprintf "%s?%sper_page=%d&page=%d" path query page_size page) in
+      let* items = items json in
       let* events = traverse parse items in
       let acc = List.rev_append events acc in
       if List.length items < page_size then Ok (List.rev acc) else loop acc (page + 1)
@@ -124,7 +129,7 @@ let title json =
                 && String.for_all (fun c -> c >= ' ' && c <> '\127') s -> Some s
   | _ -> None
 
-let finish ?(normalize = Fun.id) ~title state events =
+let finish ?(normalize = Fun.id) ~title ~signals state events =
   let seen = Hashtbl.create 32 in
   let* unique =
     traverse
@@ -136,7 +141,142 @@ let finish ?(normalize = Fun.id) ~title state events =
         | Some _ -> Error Invalid_response)
       events
   in
-  Ok { state; title; events = List.sort order (normalize unique) }
+  Ok { state; title; events = List.sort order (normalize unique); signals }
+
+module Signals = Mesh_forge_signals
+
+let sha value =
+  let valid = function '0' .. '9' | 'a' .. 'f' -> true | _ -> false in
+  String.length value = 40 && String.for_all valid value
+
+let valid_value check = function Some value when check value -> Some value | _ -> None
+
+let github_head json =
+  Option.bind (field "head" json) (string "sha") |> valid_value sha
+
+let branch value =
+  String.length value > 0 && String.length value <= 1024
+  && String.is_valid_utf_8 value
+  && String.for_all (fun c -> c >= ' ' && c <> '\127') value
+
+let sample ~id value message = { Signals.id; value; message }
+
+let optional stream = function
+  | Ok items when List.length items <= Signals.max_samples ->
+      (* Conflicting duplicate IDs can occur when a remote list changes
+         between pages. Keep the saved snapshot in that case. *)
+      let sorted = List.sort_uniq compare items in
+      let ids = List.map (fun (item : Signals.sample) -> item.id) sorted in
+      if List.length ids = List.length (List.sort_uniq String.compare ids)
+      then [ stream, sorted ] else []
+  | _ -> []
+
+let request_signals ~page ~head ~target =
+  let singleton stream id message =
+    Option.fold ~none:[] ~some:(fun value -> [ stream, [ sample ~id value (Some message) ] ])
+  in
+  singleton Signals.Head "head" ("Head commit changed: " ^ page) head
+  @ singleton Signals.Target "target" ("Target branch changed: " ^ page)
+      (valid_value branch target)
+
+let listed_read get ~query path field_name =
+  let expected = ref None in
+  let items json =
+    match field "total_count" json, field field_name json with
+    | Some (`Int count), Some (`List items)
+      when count >= 0 && count <= 1000 && List.length items <= page_size
+        && (Option.is_none !expected || !expected = Some count) ->
+        expected := Some count;
+        Ok items
+    | _ -> Error Invalid_response
+  in
+  let* rows = pages ~items ~query get path (fun json -> Ok [ json ]) in
+  let* ids = traverse (fun row -> Result.map (fun id -> [ id ]) (id row)) rows in
+  if !expected = Some (List.length ids)
+     && List.length ids = List.length (List.sort_uniq String.compare ids)
+  then Ok rows else Error Incomplete_read
+
+let github_workflows get ~head ~page ~number ~base_repo =
+  let matches_pr json =
+    match field "number" json with
+    | Some (`Int pr) when pr = number ->
+        (match base_repo, field "base" json with
+         | Some repo, Some base ->
+             Option.bind (field "repo" base) (fun json -> Result.to_option (id json)) = Some repo
+         | _ -> false)
+    | _ -> false
+  in
+  let parse json =
+    let* id = id json in
+    let* () = if string "head_sha" json = Some head then Ok () else Error Invalid_response in
+    let* belongs =
+      match field "pull_requests" json with
+      | Some (`List []) | None -> Ok (string "event" json = Some "push")
+      | Some (`List associations) -> Ok (List.exists matches_pr associations)
+      | _ -> Error Invalid_response
+    in
+    if not belongs then Ok []
+    else
+      let* attempt =
+        match field "run_attempt" json with
+        | Some (`Int n) when n > 0 -> Ok (string_of_int n)
+        | None | Some `Null -> Ok "1"
+        | _ -> Error Invalid_response
+      in
+      let state result = attempt ^ ":" ^ result in
+      match string "status" json, string "conclusion" json with
+      | Some "completed", Some
+          (("success" | "failure" | "neutral" | "cancelled" | "skipped" |
+            "timed_out" | "action_required" | "stale" | "startup_failure") as result) ->
+          Ok [ sample ~id (state result)
+            (Some ("Workflow run " ^ id ^ " " ^ result ^ ": " ^ page)) ]
+      | Some ("queued" | "in_progress" | "requested" | "waiting" | "pending"), _ ->
+          Ok [ sample ~id (state "pending") None ]
+      | _ -> Error Invalid_response
+  in
+  optional Signals.Github_workflows
+    (let* rows = listed_read get ~query:("head_sha=" ^ head ^ "&") "/actions/runs" "workflow_runs" in
+     traverse parse rows)
+
+let gitlab_pipelines get ~mr ~page =
+  let items json =
+    let* items = list json in
+    if List.length items <= page_size then Ok items else Error Invalid_response
+  in
+  let parse json =
+    let* id = id json in
+    match string "status" json with
+    | Some (("success" | "failed" | "canceled" | "skipped") as result) ->
+        Ok [ sample ~id result (Some ("Pipeline " ^ id ^ " " ^ result ^ ": " ^ page)) ]
+    | Some ("created" | "waiting_for_resource" | "preparing" | "pending" |
+            "running" | "scheduled" | "manual") ->
+        Ok [ sample ~id "pending" None ]
+    | _ -> Error Invalid_response
+  in
+  optional Signals.Gitlab_pipelines (pages ~items get (mr ^ "/pipelines") parse)
+
+let gitlab_approvals get ~mr ~page =
+  let parse json =
+    let* user = required (field "user" json) in
+    let* id = id user in
+    let value =
+      match string "approved_at" json with
+      | Some time when String.length time <= 64 ->
+          (match Ptime.of_rfc3339 time with
+           | Ok (at, _, consumed) when consumed = String.length time ->
+               Ptime.to_rfc3339 ~tz_offset_s:0 ~frac_s:6 at
+           | _ -> "approved")
+      | _ -> "approved"
+    in
+    Ok [ sample ~id value (Some ("Request approved: " ^ page)) ]
+  in
+  let response =
+    let* json = get (mr ^ "/approvals") in
+    let* approved = required (field "approved_by" json) in
+    let* items = list approved in
+    traverse parse items
+  in
+  optional Signals.Gitlab_approvals response
 
 let combine_merge_events transitions =
   let rec combine acc = function
@@ -148,17 +288,19 @@ let combine_merge_events transitions =
   in
   combine [] transitions
 
-let read_github ~host ~owner ~repo ~number ~token execute =
+let read_github ~host ~owner ~repo ~number ~token ~optional_execute execute =
   let api_url =
     if host = "github.com" then Ocaml_github.default_api_url
     else "https://" ^ host ^ "/api/v3"
   in
   let cfg = { Ocaml_github.api_url; owner; repo; token } in
-  let http = Ocaml_github.(reader (of_request execute)) in
-  let get path =
+  let get execute path =
+    let http = Ocaml_github.(reader (of_request execute)) in
     Ocaml_github.(run_read http (Op.read cfg ~path ~decode:parse_body))
     |> Result.map_error (fun _ -> Failed_read)
   in
+  let optional_get = get optional_execute in
+  let get = get execute in
   let pull = Printf.sprintf "/pulls/%d" number in
   let issue = Printf.sprintf "/issues/%d" number in
   let page = snd (display (Github { host; owner; repo; number })) in
@@ -180,22 +322,47 @@ let read_github ~host ~owner ~repo ~number ~token execute =
             event ~stream:"review" ~time:"submitted_at" ~kind:Comment
               ~url:(fun id -> page ^ "#pullrequestreview-" ^ id) json)
   in
-  let* reviews = pages get (pull ^ "/reviews") review in
+  let* raw_reviews = pages get (pull ^ "/reviews") (fun json -> Ok [ json ]) in
+  let* reviews = traverse review raw_reviews in
   let* transitions =
     pages get (issue ^ "/events")
       (transition ~stream:"issue-event" ~page
          [ "closed"; "reopened"; "merged"; "ready_for_review"; "convert_to_draft" ])
   in
-  finish ~normalize:combine_merge_events ~title:(title pr) state (discussion @ inline @ reviews @ transitions)
+  let approvals =
+    traverse
+      (fun json ->
+        if string "state" json = Some "APPROVED" then
+          let* id = id json in
+          Ok [ sample ~id "approved" (Some ("Request approved: " ^ page ^ "#pullrequestreview-" ^ id)) ]
+        else Ok [])
+      raw_reviews
+    |> optional Signals.Github_approvals
+  in
+  let head = github_head pr in
+  let base = field "base" pr in
+  let target_branch = Option.bind base (string "ref") in
+  let base_repo =
+    Option.bind (Option.bind base (field "repo")) (fun json -> Result.to_option (id json))
+  in
+  let workflows =
+    Option.fold ~none:[]
+      ~some:(fun head -> github_workflows optional_get ~head ~page ~number ~base_repo) head
+  in
+  let signals = request_signals ~page ~head ~target:target_branch @ approvals @ workflows in
+  finish ~normalize:combine_merge_events ~title:(title pr) ~signals state
+    (discussion @ inline @ reviews @ transitions)
 
-let read_gitlab ~host ~project ~number ~token execute =
+let read_gitlab ~host ~project ~number ~token ~optional_execute execute =
   let base_url = "https://" ^ host in
   let cfg = { Ocaml_gitlab.base_url; project; token } in
-  let http = Ocaml_gitlab.(reader (of_request execute)) in
-  let get path =
+  let get execute path =
+    let http = Ocaml_gitlab.(reader (of_request execute)) in
     Ocaml_gitlab.(run_read http (Op.read cfg ~path ~decode:parse_body))
     |> Result.map_error (fun _ -> Failed_read)
   in
+  let optional_get = get optional_execute in
+  let get = get execute in
   let mr = Printf.sprintf "/merge_requests/%d" number in
   let page = snd (display (Gitlab { host; project; number })) in
   let* data = get mr in
@@ -220,16 +387,26 @@ let read_gitlab ~host ~project ~number ~token execute =
         | _ -> Error Invalid_response)
   in
   let* transitions = pages get (mr ^ "/resource_state_events") state_event in
-  finish ~title:(title data) state (comments @ transitions)
+  let head = valid_value sha (string "sha" data) in
+  let approvals = gitlab_approvals optional_get ~mr ~page in
+  let pipelines = gitlab_pipelines optional_get ~mr ~page in
+  let signals =
+    request_signals ~page ~head ~target:(string "target_branch" data) @ approvals @ pipelines
+  in
+  finish ~title:(title data) ~signals state (comments @ transitions)
 
-let read target ~token execute =
-  let scoped ~meth ~url ~headers ~body =
+let read ?optional_execute target ~token execute =
+  let scoped execute ~meth ~url ~headers ~body =
     if meth <> "GET" || body <> None then Error "Read required"
     else execute ~meth ~url ~headers ~body
   in
+  let optional_execute = scoped (Option.value ~default:execute optional_execute) in
+  let execute = scoped execute in
   match target with
-  | Github { host; owner; repo; number } -> read_github ~host ~owner ~repo ~number ~token scoped
-  | Gitlab { host; project; number } -> read_gitlab ~host ~project ~number ~token scoped
+  | Github { host; owner; repo; number } ->
+      read_github ~host ~owner ~repo ~number ~token ~optional_execute execute
+  | Gitlab { host; project; number } ->
+      read_gitlab ~host ~project ~number ~token ~optional_execute execute
 
 let parts = function
   | Github { host; owner; repo; number } -> (host, owner ^ "/" ^ repo, number)

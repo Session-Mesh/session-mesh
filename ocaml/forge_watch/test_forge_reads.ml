@@ -25,6 +25,10 @@ let singleton url identity snapshot =
 
 let page path = path ^ "?per_page=100&page=1"
 
+let signal stream snapshot =
+  List.assoc_opt stream snapshot.signals
+  |> Option.map (List.map (fun (sample : Mesh_forge_signals.sample) -> sample.id, sample.value))
+
 let test_github () =
   let target = Option.get (github ~host:"github.com" ~owner:"test" ~repo:"project" 7) in
   let base = "https://api.github.com/repos/test/project" in
@@ -40,15 +44,38 @@ let test_github () =
   in
   let routes =
     [
-      ("/pulls/7", Ok {|{"state":"closed","merged":true,"title":"<draft>","html_url":"https://other.invalid"}|});
+      ("/pulls/7", Ok {|{"state":"closed","merged":true,"title":"<draft>","html_url":"https://other.invalid","base":{"ref":"main","repo":{"id":501}},"head":{"sha":"a123456789012345678901234567890123456789"}}|});
       (page "/issues/7/comments", Ok {|[{"id":11,"created_at":"2026-01-01T10:00:00Z","html_url":"http://other.example/"}]|});
       (page "/pulls/7/comments", Ok {|[{"id":11,"created_at":"2026-01-01T11:00:00+01:00"}]|});
-      (page "/pulls/7/reviews", Ok {|[{"id":11,"state":"COMMENTED","body":"comment","submitted_at":"2026-01-01T10:00:00Z"}]|});
+      (page "/pulls/7/reviews", Ok {|[{"id":11,"state":"COMMENTED","body":"comment","submitted_at":"2026-01-01T10:00:00Z"},{"id":12,"state":"APPROVED","body":"","submitted_at":"2026-01-01T11:00:00Z"}]|});
+      ("/actions/runs?head_sha=a123456789012345678901234567890123456789&per_page=100&page=1",
+        Ok {|{"total_count":3,"workflow_runs":[
+          {"id":71,"head_sha":"a123456789012345678901234567890123456789","event":"pull_request",
+           "pull_requests":[{"number":7,"base":{"repo":{"id":501}}}],"run_attempt":2,
+           "status":"completed","conclusion":"success"},
+          {"id":72,"head_sha":"a123456789012345678901234567890123456789","event":"push",
+           "pull_requests":[],"status":"in_progress","conclusion":null},
+          {"id":73,"head_sha":"a123456789012345678901234567890123456789","event":"pull_request",
+           "pull_requests":[{"number":7,"base":{"repo":{"id":502}}}],"status":"completed","conclusion":"failure"}]}|});
       (page "/issues/7/events", Ok ("[" ^ String.concat "," issue_events ^ "]"));
       ("/issues/7/events?per_page=100&page=2", Ok ("[" ^ closed_with_merge ^ "]"));
     ]
   in
   let snapshot = ok (read ~base target routes) in
+  let check_samples = Alcotest.(check (option (list (pair string string)))) in
+  check_samples "quiet approval has a distinct review identity" (Some [ "12", "approved" ])
+    (signal Mesh_forge_signals.Github_approvals snapshot);
+  check_samples "includes matching PR and head push runs with attempts"
+    (Some [ "71", "2:success"; "72", "1:pending" ]) (signal Github_workflows snapshot);
+  check_samples "target branch" (Some [ "target", "main" ]) (signal Target snapshot);
+  let failed_checks =
+    ok (read ~base target
+          (("/actions/runs?head_sha=a123456789012345678901234567890123456789&per_page=100&page=1",
+            Ok {|{"total_count":2,"workflow_runs":[]}|}) :: routes))
+  in
+  check_samples "incomplete workflow runs are unavailable" None (signal Github_workflows failed_checks);
+  Alcotest.(check bool) "failed optional read preserves existing events" true
+    (snapshot.events = failed_checks.events);
   Alcotest.(check (option string)) "PR title" (Some "<draft>") snapshot.title;
   Alcotest.(check (pair string string)) "PR destination" ("test/project #7", "https://github.com/test/project/pull/7") (display target);
   check "stable and separate IDs"
@@ -78,18 +105,34 @@ let test_gitlab () =
   let second = "/merge_requests/3/discussions?per_page=100&page=2" in
   let routes =
       [
-        ("/merge_requests/3", Ok {|{"state":"opened","title":"A nested MR"}|});
+        ("/merge_requests/3", Ok {|{"state":"opened","title":"A nested MR","target_branch":"main","sha":"b123456789012345678901234567890123456789"}|});
         (page "/merge_requests/3/discussions", Ok first_page);
         (second, Ok ("[" ^ notes ^ {|,{"notes":[{"id":42,"system":false,"created_at":"2026-01-01T10:03:00Z"}]}]|}));
         (page "/merge_requests/3/resource_state_events", Ok {|[
           {"id":5,"state":"closed","created_at":"2026-01-01T10:01:00Z"},
           {"id":6,"state":"reopened","created_at":"2026-01-01T10:02:00Z"}]|});
+        ("/merge_requests/3/approvals", Error "Fixture does not have approval visibility");
+        (page "/merge_requests/3/pipelines", Ok {|[{"id":8,"status":"failed"},{"id":9,"status":"manual"}]|});
       ]
   in
   (match read ~base target ((second, Error "failed second page") :: routes) with
   | Error Failed_read -> ()
   | _ -> Alcotest.fail "second page failure produced a partial snapshot");
   let snapshot = read ~base target routes |> ok in
+  let check_samples = Alcotest.(check (option (list (pair string string)))) in
+  check_samples "unavailable approvals preserve a missing snapshot" None
+    (signal Gitlab_approvals snapshot);
+  check_samples "pipeline result and outstanding pipeline"
+    (Some [ "8", "failed"; "9", "pending" ]) (signal Gitlab_pipelines snapshot);
+  let approved =
+    read ~base target
+      (("/merge_requests/3/approvals",
+        Ok {|{"approved_by":[{"user":{"id":10},"approved_at":"2026-01-01T10:00:00Z"}]}|})
+       :: routes)
+    |> ok
+  in
+  check_samples "GitLab approval uses the approver ID and time"
+    (Some [ "10", "2026-01-01T10:00:00.000000Z" ]) (signal Gitlab_approvals approved);
   Alcotest.(check (option string)) "MR title" (Some "A nested MR") snapshot.title;
   Alcotest.(check (pair string string)) "MR destination" ("group/sub/project #3", "https://gitlab.com/group/sub/project/-/merge_requests/3") (display target);
   check "stable IDs across pages"

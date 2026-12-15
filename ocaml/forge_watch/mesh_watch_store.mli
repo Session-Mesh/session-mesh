@@ -144,6 +144,7 @@ val register :
   ?activity:activity ->
   ?display_title:display_title ->
   ?approval:approval ->
+  ?signals:Mesh_forge_signals.t ->
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
   binding:string ->
@@ -172,7 +173,9 @@ val register :
 val max_event_count : int64
 (** The event history cap of one watch. *)
 
-val observe : ?activity:activity -> ?display_title:display_title -> t -> watch -> occurrence list -> (unit, error) result
+val observe :
+  ?activity:activity -> ?display_title:display_title -> ?signals:Mesh_forge_signals.t ->
+  t -> watch -> occurrence list -> (unit, error) result
 (** Record a complete poll atomically, only into the activation of [watch].
     Duplicate event keys retain their original delivery state. Events that
     would take the history past {!max_event_count} record nothing and answer
