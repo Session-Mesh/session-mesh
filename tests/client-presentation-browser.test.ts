@@ -23,6 +23,7 @@ declare function pinnedSessions(): {agent: string; id: string; scope: string}[];
 declare const newAccountsReady: boolean;
 declare const store: {set(key: string, value: unknown): void};
 declare function retryAccounts(): Promise<void>;
+declare const resumingHistory: Set<string>;
 declare global { var __policyData: string[]; }
 
 type State = {agent: string | null; foreground?: boolean | undefined; revision: number;
@@ -246,17 +247,56 @@ describe('declared client presentation in a real terminal page', {skip}, () => {
     assert.equal(await card.locator('[data-hact="resume"], [data-hact="delete"]').count(), 0, 'detail refusals remain authoritative');
     assert.deepEqual(requests, [`GET ${detailPath}`], 'reading a saved pin never launches a client');
     await update(page, {metadata: 'valid', history: 'supported'});
-    await row.click();
+    assert.equal(await card.locator('[data-hact="copy"]').count(), 1, 'accepted metadata refreshes the cached card without a reselect');
     assert.equal(await card.locator('[data-hact="copy"]').getAttribute('data-cmd'),
       `cd '/fixture project' && fixture-cli resume ${sid}`);
     assert.equal(await card.locator('[data-hact="resume"], [data-hact="delete"]').count(), 0);
     assert.deepEqual(requests, [`GET ${detailPath}`], 'the declared copy template grants no resume or delete authority');
+    await card.evaluate(card => card.setAttribute('data-cached-marker', 'unchanged'));
+    await update(page, {});
+    assert.equal(await card.getAttribute('data-cached-marker'), 'unchanged', 'equivalent cloned catalogue does not redraw the cached card');
     await update(page, {metadata: 'duplicate'});
-    await row.click();
-    assert.equal(await card.locator('[data-hact="copy"]').count(), 0, 'malformed metadata removes the cached card copy offer on reselect');
+    assert.equal(await card.locator('[data-hact="copy"]').count(), 0, 'malformed metadata removes the cached card copy offer without a reselect');
     assert.equal(await card.locator('[data-hact="resume"], [data-hact="delete"]').count(), 0);
     assert.deepEqual(requests, [`GET ${detailPath}`], 'rerendering cached details does not fetch or authorize another operation');
+    for (const metadata of ['valid', 'missing', 'valid', 'null', 'valid', 'version', 'valid', 'replacement', 'valid'] as const) {
+      await update(page, {metadata});
+      assert.equal(await card.locator('[data-hact="copy"]').count(), metadata === 'valid' ? 1 : 0,
+        `${metadata} refreshes the already open card without navigation`);
+    }
+    assert.deepEqual(requests, [`GET ${detailPath}`], 'automatic declaration refresh uses only cached details');
     assert.deepEqual(await page.evaluate(() => window.__policyData), [], 'history metadata and navigation emit no PTY input');
+  });
+
+  test('cached history refresh preserves account selection and pending Resume without fetching or submitting', async () => {
+    const page = await open();
+    await update(page, {agent: null});
+    const sid = 'ffffffff-ffff-ffff-ffff-ffffffffffff', address = `h:fixture-cli:${sid}`;
+    const detailPath = `/api/history/fixture-cli/${sid}`;
+    const requests: string[] = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/api/history/')) requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    });
+    await page.route(`**${detailPath}`, route => route.fulfill({json: {
+      agent: 'fixture-cli', id: sid, cwd: '/fixture', title: 'Cached account choice', tin: 0, tcr: 0, tcw: 0,
+      resumable: true, deletable: false, accounts: [{id: 'work', label: 'Work'}, {id: 'other', label: 'Other'}],
+    }}));
+    await page.evaluate(address => active.show(address), address);
+    const card = page.locator('.detail .card.hist');
+    await card.getByRole('heading', {name: 'Cached account choice', exact: true}).waitFor();
+    await card.locator('[data-hist-account]').selectOption('other');
+    // A pending operation is fixture state; setting it dispatches no operation or input.
+    await page.evaluate(key => { resumingHistory.add(key); active.renderHist(); }, address);
+    const resume = card.locator('[data-hact="resume"]');
+    assert.equal(await resume.isDisabled(), true);
+    for (const metadata of ['missing', 'valid', 'duplicate', 'valid'] as const) {
+      await update(page, {metadata});
+      assert.equal(await card.locator('[data-hist-account]').inputValue(), 'other');
+      assert.equal(await resume.isDisabled(), true, 'metadata never clears the pending Resume guard');
+    }
+    assert.deepEqual(requests, [`GET ${detailPath}`], 'metadata refresh neither refetches nor submits a resume');
+    assert.deepEqual(await page.evaluate(() => window.__policyData), []);
+    await page.evaluate(key => resumingHistory.delete(key), address);
   });
 
   test('all eight declarations and independent extension keep newline, recovery labels and idle offers', async () => {
