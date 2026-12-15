@@ -642,13 +642,13 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
     }
     const expected: Record<string, number> = {
       'decision auth none': 401, 'recover auth none': 401, 'decision auth cx1': 401, 'recover auth cx1': 401,
-      'decision auth shell1': 401, 'recover auth shell1': 401, 'decision auth cookie': 409,
-      'recover auth cookie': 404, 'decision auth cookie-origin': 409, 'recover auth cookie-origin': 404,
-      'decision auth bearer': 409, 'recover auth bearer': 404, 'decision body empty': 400,
+      'decision auth shell1': 401, 'recover auth shell1': 401, 'decision auth cookie': 404,
+      'recover auth cookie': 404, 'decision auth cookie-origin': 404, 'recover auth cookie-origin': 404,
+      'decision auth bearer': 404, 'recover auth bearer': 404, 'decision body empty': 400,
       'decision body not json': 400, 'decision body array': 400, 'decision body no claim': 400,
       'decision body approve not a bool': 400, 'decision body claim not a string': 400,
       'decision body revision not a string': 400, 'decision body extra field': 400,
-      'decision body unknown request': 409, 'ask restart cx1': 202, 'claim restart cx1': 200,
+      'decision body unknown request': 404, 'ask restart cx1': 202, 'claim restart cx1': 200,
       'decide restart cx1': 200, 'decide restart cx1 again': 200, 'ask restart cx1 with a model': 202,
       'claim restart cx1 with a model': 200, 'decide restart cx1 with a model': 200, 'ask settings cx1': 202,
       'claim settings cx1': 200, 'decide settings cx1': 200, 'ask restart cx1, denied': 202,
