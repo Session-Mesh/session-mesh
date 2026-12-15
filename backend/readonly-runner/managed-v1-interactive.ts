@@ -5,8 +5,11 @@ import {MAX_INTERACTIVE_CONTROL_BYTES, parseInteractiveMessage} from './managed-
 import type {SessionIdentity} from './managed-inventory.ts';
 import {ManagedV1PtyWriter} from './managed-v1-pty-writer.ts';
 
+const MAX_REPORT_BUFFER_BYTES = 256 * 1024;
+
 type Channel = {
   readonly readyState: string;
+  readonly bufferedAmount: number;
   onmessage?: ((event: {data: string | Buffer}) => void) | null | undefined;
   addEventListener(type: 'close', listener: () => void): void;
   removeEventListener(type: 'close', listener: () => void): void;
@@ -14,7 +17,8 @@ type Channel = {
   close(): void;
 };
 
-type Writer = Pick<ManagedV1PtyWriter, 'input' | 'resize' | 'close' | 'isOpen'>;
+type Writer = Pick<ManagedV1PtyWriter, 'input' | 'resize' | 'close' | 'isOpen'> &
+  Partial<Pick<ManagedV1PtyWriter, 'setSizeListener'>>;
 export type InteractiveOptions = Readonly<{
   channel: Channel;
   selected: SessionIdentity;
@@ -41,6 +45,8 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
   let interactiveInFlight = false;
   let scopedInFlight = false;
   let nextResizeSequence = 1;
+  let resizeInFlight = false;
+  let deferredSize: {rows: number; cols: number; owner: 'you' | 'other' | 'none'} | null = null;
   const isClosed = () => state === 'closed' || lifetime.signal.aborted || channel.readyState !== 'open';
   const close = () => {
     if (state === 'closed') return;
@@ -91,6 +97,15 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
       state = 'granted';
       options.scoped?.setInteractiveGranted?.(true, () => writer?.isOpen() === true);
       send({v: 3, t: 'interactive_granted', name: selected.name, created: selected.created});
+      writer.setSizeListener?.(size => {
+        if (isClosed()) return;
+        if (resizeInFlight) {deferredSize = size; return;}
+        if (!Number.isSafeInteger(channel.bufferedAmount) ||
+            channel.bufferedAmount > MAX_REPORT_BUFFER_BYTES) { channel.close(); close(); return; }
+        try { send({v: 3, t: 'size_report', name: selected.name, created: selected.created,
+          rows: size.rows, cols: size.cols, owner: size.owner}); }
+        catch { channel.close(); close(); }
+      });
       return;
     }
     if (state !== 'granted' || !writer) throw new Error('interactive_sequence_invalid');
@@ -101,7 +116,10 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
     }
     if (control.t === 'resize') {
       if (control.seq !== nextResizeSequence) throw new Error('interactive_sequence_invalid');
-      const actual = await writer.resize(control.rows, control.cols);
+      resizeInFlight = true;
+      let actual: Awaited<ReturnType<Writer['resize']>>;
+      try { actual = await writer.resize(control.rows, control.cols); }
+      catch (error) { resizeInFlight = false; deferredSize = null; throw error; }
       const dimension = (value: number) => Number.isSafeInteger(value) && value >= 2 && value <= 1000;
       if (!actual || typeof actual.accepted !== 'boolean' || !dimension(actual.rows) ||
           !dimension(actual.cols) || !['you', 'other', 'none'].includes(actual.owner) ||
@@ -112,6 +130,14 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
         send({v: 3, t: 'resize_ack', seq: control.seq, rows: control.rows, cols: control.cols,
           accepted: actual.accepted, ...(actual.accepted ? {} :
             {actual_rows: actual.rows, actual_cols: actual.cols, owner: actual.owner})});
+        resizeInFlight = false;
+        if (deferredSize) {
+          const size = deferredSize; deferredSize = null;
+          if (!Number.isSafeInteger(channel.bufferedAmount) ||
+              channel.bufferedAmount > MAX_REPORT_BUFFER_BYTES) { channel.close(); close(); return; }
+          send({v: 3, t: 'size_report', name: selected.name, created: selected.created,
+            rows: size.rows, cols: size.cols, owner: size.owner});
+        }
       }
       return;
     }

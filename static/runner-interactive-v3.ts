@@ -7,6 +7,7 @@ import type {ExactRunnerSession} from './runner-output-source.ts';
 export type InteractiveWireChannel = Pick<RTCDataChannel, 'readyState' | 'send' | 'close'>;
 export type RunnerResizeResult = {accepted: boolean; rows: number; cols: number;
   owner: 'you' | 'other' | 'none'};
+export type RunnerSizeReport = Pick<RunnerResizeResult, 'rows' | 'cols' | 'owner'>;
 type Pending = {kind: 'request' | 'input' | 'resize'; seq: number | null;
   size?: {rows: number; cols: number};
   resolve(value: boolean | RunnerResizeResult): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>};
@@ -31,10 +32,12 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
     throw new TypeError('runner_interactive_scope_invalid');
   let state: 'idle' | 'waiting' | 'granted' | 'closed' = 'idle';
   let pending: Pending | null = null, nextInputSeq = 1, nextResizeSeq = 1;
+  let sizeListener: ((size: RunnerSizeReport) => void) | null = null;
   const unavailable = () => new Error('runner_interactive_unavailable');
   const close = () => {
     if (state === 'closed') return;
     state = 'closed';
+    sizeListener = null;
     signal.removeEventListener('abort', close);
     const former = pending; pending = null;
     if (former) { clearTimeout(former.timer); former.reject(unavailable()); }
@@ -63,6 +66,10 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
   return {
     get state() { return state; },
     close,
+    setSizeListener(listener: ((size: RunnerSizeReport) => void) | null): void {
+      if (state !== 'granted') throw unavailable();
+      sizeListener = listener;
+    },
     request(): Promise<boolean> {
       if (state !== 'idle') throw new TypeError('runner_interactive_already_requested');
       state = 'waiting';
@@ -94,6 +101,18 @@ export function createRunnerInteractiveControl(channel: InteractiveWireChannel, 
       try { frame = JSON.parse(text); }
       catch { return false; }
       if (!object(frame) || frame.v !== 3) return false;
+      if (state === 'granted' && frame.t === 'size_report') {
+        if (!exact(frame, ['v', 't', 'name', 'created', 'rows', 'cols', 'owner']) ||
+            frame.name !== session.name || frame.created !== session.created ||
+            !dimension(frame.rows as number) || !dimension(frame.cols as number) ||
+            !['you', 'other', 'none'].includes(frame.owner as string)) {
+          close(); throw new TypeError('runner_interactive_frame_invalid');
+        }
+        try { sizeListener?.({rows: frame.rows as number,
+          cols: frame.cols as number, owner: frame.owner as RunnerResizeResult['owner']}); }
+        catch { close(); throw new TypeError('runner_interactive_frame_invalid'); }
+        return true;
+      }
       const current = pending;
       if (state === 'waiting' && current?.kind === 'request') {
         if (frame.t === 'interactive_granted' && exact(frame, ['v', 't', 'name', 'created']) &&
