@@ -58,6 +58,14 @@ function startFront(where: Scratch): Running {
   return run(FRONT_ALL_WEB, [path.join(REPO, 'static')], where.env);
 }
 
+/** The listener/banner precedes composition.start, whose approved-request scan writes
+ * to the store. A served response proves that startup transaction has completed. */
+async function serving(port: number): Promise<void> {
+  const response = await fetch(`http://127.0.0.1:${port}/login`, {signal: AbortSignal.timeout(15_000)});
+  assert.equal(response.status, 200, 'the owner serves HTTP after its startup store scan');
+  await response.text();
+}
+
 /** A live execution, as its owner records it before running the action. */
 function executing(database: string): void {
   const db = new DatabaseSync(database);
@@ -86,6 +94,7 @@ test('mesh-web refuses a store the front owns, and the next front opens it once 
   try {
     front = startFront(where);
     await until('front_all_web did not listen', async () => front!.output().includes('mesh-web on') && await accepts(where.port), front);
+    await serving(where.port);
     executing(database);
     const second = await runServer(where);
     if (second.result.listened) second.child.kill('SIGKILL');
@@ -123,6 +132,7 @@ test('the front refuses a store mesh-web owns, and opens it once mesh-web is gon
       closed: web.child.exitCode !== null || web.child.signalCode !== null ? Promise.resolve()
         : new Promise<void>(resolve => web.child.once('close', () => resolve()))};
     assert.equal(web.result.listened, true, `mesh-web did not start:\n${web.output()}`);
+    await serving(where.port);
     executing(database);
     const refused = startFront(where);
     const timer = setTimeout(() => refused.child.kill('SIGKILL'), 60_000);
