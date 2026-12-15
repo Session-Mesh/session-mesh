@@ -32,7 +32,25 @@ Neither found a blocking question or proposed changing the owner's direction.
 4. Run all final gates, close implementation and commit. Independent Roster review and QA,
    then follow-up PR, green CI, replies/resolutions on the original threads and normal merge.
 
-## Risks and assumptions
+## Published review correction
+
+The review of follow-up PR #722 identified a custom-transport cleanup failure: membership
+writes can succeed while the old rank remains stored. EC-7 still requires re-pinned identities
+to appear first. Keep a custom-only page-local cleaned order on that failure; read it for
+subsequent cleanup and rendering. Clear it after a successful explicit rank write, successful
+cleanup, or an external rank storage notification. Persistent reload behavior is unchanged
+when storage succeeds; failed cleanup is not represented as a successful durable write.
+The local/shared membership protocol and its existing best-effort cleanup behavior stay intact.
+
+Tests cover removal plus addition, addition with an existing stale rank, successive failures,
+failed explicit reorder, recovery through cleanup or reorder, external rank notifications and
+reload after recovery, on desktop and phone layouts. External redraw checks release grip focus
+because the established list renderer intentionally defers changes under a focused pin.
+Mesh mail sequence 148 notified mesh-mobile-530 before these app changes; no delivery or reply
+is inferred from deposit. No touch/CSS changes. Run implementation gates, fresh independent
+review and QA before updating the PR.
+
+## Original risks and assumptions
 
 Order is an explicit persistent preference, like the pin identities themselves. store.set
 swallows failures, so preserve direct writes and their existing error feedback. Existing stored

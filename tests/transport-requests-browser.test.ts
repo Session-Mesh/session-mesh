@@ -663,6 +663,92 @@ return {routes, documents: 'unsupported'};`);
       } finally { await page.context().close(); }
     });
 
+    for (const cleanup of ['remove and add', 'add', 'external update']) {
+      test(`${layout.name}: custom pin ${cleanup} survives rank cleanup failure`, {timeout: 60_000}, async () => {
+        const from = reached.length;
+        const ids = ['cleanup-alpha-0001', 'cleanup-beta-0001', 'cleanup-gamma-0001'];
+        const initial = cleanup === 'add' ? [ids[1], ids[2]] : ids;
+        const {page, errors} = await open(layout, `
+if (!localStorage.getItem('adapter.pinnedSessions')) {
+  localStorage.setItem('adapter.pinnedSessions', JSON.stringify(${JSON.stringify(initial)}.map(id => ({agent: 'claude', id}))));
+  localStorage.setItem('adapter.pinOrder.v1', JSON.stringify(${JSON.stringify([ids[2], ids[0], ids[1]].map(id => 'claude:' + id))}));
+}
+return {routes, documents: 'unsupported'};`);
+        try {
+          assert.equal(await page.evaluate(() => startOutcome), 'started');
+          if (layout.name === 'phone') await page.locator('#btn-menu').click();
+          const rows = page.locator('.pinned-sessions .pin-row');
+          const visibleOrder = () => rows.locator('.name').allTextContents();
+          await rows.first().waitFor();
+          const retained = await page.evaluate(() => localStorage.getItem('adapter.pinOrder.v1'));
+          await page.evaluate(() => {
+            const original = Storage.prototype.setItem;
+            globalThis.restoreRankStorage = () => { Storage.prototype.setItem = original; };
+            Storage.prototype.setItem = function (name, value) {
+              if (name === 'adapter.pinOrder.v1') throw new DOMException('fixture rank storage full', 'QuotaExceededError');
+              return original.call(this, name, value);
+            };
+          });
+          if (cleanup !== 'add') {
+            await page.evaluate(id => removePin('claude', id, 'device'), ids[0]!);
+            assert.deepEqual(await visibleOrder(), [ids[2], ids[1]], 'removal preserves the surviving order');
+          }
+          await page.evaluate(id => addPin('claude', id, id, false, 'device'), ids[0]!);
+          assert.deepEqual(await visibleOrder(), [ids[0], ids[2], ids[1]], 'accepted re-pin appears first despite failed rank cleanup');
+          await page.evaluate(() => renderList(true));
+          assert.deepEqual(await visibleOrder(), [ids[0], ids[2], ids[1]], 'redraw retains the cleaned page-local rank');
+          await page.evaluate(id => removePin('claude', id, 'device'), ids[2]!);
+          await page.evaluate(id => addPin('claude', id, id, false, 'device'), ids[2]!);
+          assert.deepEqual(await visibleOrder(), [ids[2], ids[0], ids[1]], 'successive cleanup failures accumulate');
+          assert.equal(await page.evaluate(() => localStorage.getItem('adapter.pinOrder.v1')), retained);
+          const moveFirstDown = async () => {
+            await rows.first().locator('.pin-drag-handle').focus();
+            await page.keyboard.press('Space');
+            await page.keyboard.press('ArrowDown');
+            await page.keyboard.press('Enter');
+          };
+          await moveFirstDown();
+          assert.deepEqual(await visibleOrder(), [ids[2], ids[0], ids[1]], 'failed explicit reorder preserves the initial fallback order');
+          assert.equal(await page.locator('#flash').innerText(), en['pins.storageUnavailable']);
+          await page.evaluate(() => globalThis.restoreRankStorage());
+          if (cleanup === 'add') {
+            await page.evaluate(id => removePin('claude', id, 'device'), ids[1]!);
+            await page.evaluate(id => addPin('claude', id, id, false, 'device'), ids[1]!);
+            assert.deepEqual(await visibleOrder(), [ids[1], ids[2], ids[0]], 'successful cleanup persists all prior page-local removals');
+            assert.deepEqual(JSON.parse((await page.evaluate(() => localStorage.getItem('adapter.pinOrder.v1')))!), []);
+          }
+          if (cleanup !== 'remove and add') {
+            // External redraws deliberately wait while a pin grip keeps focus.
+            await page.locator('#filter').focus();
+            await page.evaluate(order => {
+              localStorage.setItem('adapter.pinOrder.v1', JSON.stringify(order));
+              window.dispatchEvent(new StorageEvent('storage', {key: 'adapter.pinOrder.v1'}));
+            }, [ids[1], ids[2], ids[0]].map(id => 'claude:' + id));
+            await page.waitForFunction(order => JSON.stringify([...document.querySelectorAll('.pinned-sessions .pin-row .name')]
+              .map(row => row.textContent)) === JSON.stringify(order), [ids[1], ids[2], ids[0]]);
+            assert.deepEqual(await visibleOrder(), [ids[1], ids[2], ids[0]], 'an external rank notification supersedes page-local cleanup');
+            await page.evaluate(order => {
+              localStorage.setItem('adapter.pinOrder.v1', JSON.stringify(order));
+              window.dispatchEvent(new StorageEvent('storage', {key: 'adapter.pinOrder.v1'}));
+            }, [ids[2], ids[0], ids[1]].map(id => 'claude:' + id));
+            await page.waitForFunction(order => JSON.stringify([...document.querySelectorAll('.pinned-sessions .pin-row .name')]
+              .map(row => row.textContent)) === JSON.stringify(order), [ids[2], ids[0], ids[1]]);
+          }
+          await moveFirstDown();
+          assert.deepEqual(await visibleOrder(), [ids[0], ids[2], ids[1]], 'successful reorder replaces the fallback');
+          assert.deepEqual(JSON.parse((await page.evaluate(() => localStorage.getItem('adapter.pinOrder.v1')))!),
+            [ids[0], ids[2], ids[1]].map(id => 'claude:' + id));
+          await page.reload();
+          assert.equal(await page.evaluate(() => startOutcome), 'started');
+          if (layout.name === 'phone') await page.locator('#btn-menu').click();
+          await rows.first().waitFor();
+          assert.deepEqual(await visibleOrder(), [ids[0], ids[2], ids[1]], 'recovered persistent order survives reload');
+          assertNoBypass(from);
+          assert.deepEqual(errors, []);
+        } finally { await page.context().close(); }
+      });
+    }
+
     test(`${layout.name}: nothing from the listing, sessions or documents is kept in the browser or the URL; pins use the storage prefix`, {timeout: 60_000}, async () => {
       const from = reached.length;
       // Distinctive names, searched for in every key and value (and in their decoded forms): any of them
