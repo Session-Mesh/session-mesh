@@ -12,7 +12,7 @@ type InputPane = {
   inputLease?: {dirty: boolean};
   inputAck?: {state: string; pendingBytes: number; pendingHumanBytes: number; blocked?: boolean; retry(): boolean;
     binding?: {slot: number; generation: number; actorNonce: string}};
-  conn?: {name: string; created: number; terminal: {isBound(name: string, created: number): boolean};
+  conn?: {name: string; created: number; ended?: boolean; terminal: {isBound(name: string, created: number): boolean};
     v2AwaitingCapability?: boolean; replaying?: boolean; draining?: boolean; replayPending?: boolean};
   el: HTMLElement;
 };
@@ -910,9 +910,10 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
   // retained-input panel on the pane until someone clicked it. A restarted server first lists no
   // session (management still pending); when the copy is dropped during that listing, the fresh
   // attachment must still open by itself once the session is listed again.
-  for (const unlisted of [false, true]) test(`a web server restart before the receipt leaves no panel and sends the input once${
-    unlisted ? ', also when the copy is dropped before the session is listed again' : ''}`, async () => {
-    const name = unlisted ? 'ack-restart-unlisted' : 'ack-restart';
+  for (const [unlisted, pendingBeforeResume] of [[false, false], [true, false], [true, true]]) test(`a web server restart before the receipt leaves no panel and sends the input once${
+    pendingBeforeResume ? ', with pending inventory before reconnect' :
+      unlisted ? ', also when the copy is dropped before the session is listed again' : ''}`, async () => {
+    const name = pendingBeforeResume ? 'ack-restart-pending' : unlisted ? 'ack-restart-unlisted' : 'ack-restart';
     await mesh.newShell(name);
     const page = await mesh.openPage(name, VIEWPORT, () => {
       window.__ackFrames = [];
@@ -923,6 +924,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
         return send.call(this, data);
       };
     });
+    let releaseRestartListing = () => {};
     try {
       await page.waitForFunction(() => active?.inputAck?.state === 'ready' && active.inputAck.binding &&
         !active.conn?.v2AwaitingCapability);
@@ -934,7 +936,8 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
           if (typeof event.data === 'string' && event.data.startsWith('{') && JSON.parse(event.data).t === 'input_ack') return;
           original.call(socket, event);
         };
-        (window as typeof window & {__lostInput?: unknown}).__lostInput = active.inputAck;
+        (window as typeof window & {__lostInput?: unknown; __lostSocket?: WebSocket}).__lostInput = active.inputAck;
+        (window as typeof window & {__lostSocket?: WebSocket}).__lostSocket = socket;
         active.send("printf 'RESTART-%s\\n' once\r");
       });
       await page.waitForFunction(() => active.inputAck?.state === 'sending' && active.inputAck.pendingBytes > 0);
@@ -944,29 +947,54 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       await waitForRow(page, 'RESTART-once');
       // Once the resumed actor is attached, every listing answers as a just-started server does,
       // until the copy has been dropped.
-      let hideSessions = false;
+      let hideSessions = false, restarting = false;
+      const restartListing = new Promise<void>(resolve => { releaseRestartListing = resolve; });
       if (unlisted) await page.route(url => url.pathname === '/api/sessions', async route => {
-        if (!hideSessions) return route.continue();
-        // The server is down for a moment during the restart: fail the listing as the browser would.
+        if (!restarting && !hideSessions) return route.continue();
+        // Hold the first reconnect listing until restartServer has returned. This makes
+        // the ordering independent of whether the browser or server becomes ready first.
+        if (restarting) await restartListing;
         const response = await route.fetch().catch(() => null);
         if (!response) return route.abort('connectionrefused');
+        if (!hideSessions) return route.fulfill({response});
         const listing = await response.json().catch(() => null);
         if (!listing || typeof listing !== 'object') return route.fulfill({response});
         await route.fulfill({response, json: {...listing, mesh: [], management: {state: 'pending'}, full: true, complete: false}});
       });
-      if (unlisted) hideSessions = true;
+      if (unlisted) { restarting = true; hideSessions = pendingBeforeResume; }
       await mesh.restartServer();
+      releaseRestartListing();
       if (unlisted) {
+        // The close observer needs a listed row to resume the old actor. Only
+        // then hide it: this scenario drops a resumed actor's copy while unlisted.
+        if (!pendingBeforeResume) await page.waitForFunction(() => {
+          const saved = window as typeof window & {__lostInput?: {attached: boolean}; __lostSocket?: WebSocket};
+          const socket = localTerminalSockets.get(active.conn?.terminal);
+          return active.inputAck === saved.__lostInput && saved.__lostInput?.attached &&
+            socket !== saved.__lostSocket && socket?.readyState === WebSocket.OPEN;
+        }, undefined, {timeout: 20000});
+        restarting = false;
+        hideSessions = true;
         await page.evaluate(() => { void refresh(); });
         await page.waitForFunction(() => listingObserved() === false, undefined, {timeout: 20000});
-        assert.notEqual(await page.evaluate(() =>
-          (window as typeof window & {__lostInput?: {state: string}}).__lostInput!.state), 'halted',
-        'the pending listing is applied before the copy is dropped');
-        await page.waitForFunction(() =>
-          (window as typeof window & {__lostInput?: {attached: boolean}}).__lostInput!.attached, undefined, {timeout: 20000});
-        await page.waitForFunction(() =>
-          (window as typeof window & {__lostInput?: {state: string}}).__lostInput!.state === 'halted', undefined, {timeout: 20000});
-        assert.equal(await page.evaluate(() => listingObserved()), false, 'the copy was dropped before the session was listed');
+        if (pendingBeforeResume) {
+          // A successful empty pending listing in the close observer defers resume.
+          // Keep this separate ordering covered: restoring inventory must recover
+          // the pane without replaying the write whose receipt was lost.
+          await page.waitForFunction(() => active.conn?.ended === true);
+          assert.equal(await page.evaluate(() => listingObserved()), false);
+          assert.equal(await page.evaluate(() =>
+            (window as typeof window & {__lostInput?: {pendingBytes: number}}).__lostInput!.pendingBytes > 0), true);
+        } else {
+          assert.notEqual(await page.evaluate(() =>
+            (window as typeof window & {__lostInput?: {state: string}}).__lostInput!.state), 'halted',
+          'the pending listing is applied before the copy is dropped');
+          await page.waitForFunction(() =>
+            (window as typeof window & {__lostInput?: {attached: boolean}}).__lostInput!.attached, undefined, {timeout: 20000});
+          await page.waitForFunction(() =>
+            (window as typeof window & {__lostInput?: {state: string}}).__lostInput!.state === 'halted', undefined, {timeout: 20000});
+          assert.equal(await page.evaluate(() => listingObserved()), false, 'the copy was dropped before the session was listed');
+        }
         hideSessions = false;
         await page.evaluate(() => { void refresh(); });
         await page.waitForFunction(() => listingObserved(), undefined, {timeout: 20000});
@@ -984,7 +1012,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       assert.equal(await page.evaluate(() => reloadHolds().some(h => h.kind === 'input-ack')), false);
       await page.evaluate(() => active.sendRaw(new TextEncoder().encode("\x15printf 'AFTER-%s\\n' restart\r"), true));
       await waitForRow(page, 'AFTER-restart');
-    } finally { await mesh.closePages(); }
+    } finally { releaseRestartListing(); await mesh.closePages(); }
   });
 
   test('a failed browser body drains its listing routes before a later server restart', async () => {

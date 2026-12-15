@@ -88,7 +88,8 @@ const headers = () => ({Authorization: `Bearer ${mesh.token()}`, Origin: mesh.ba
 const post = (route: string, body: unknown) =>
   fetch(`${mesh.base}${route}`, {method: 'POST', headers: headers(), body: JSON.stringify(body)});
 
-type Listed = {mesh: {id: string; known_agent: string | null; hook?: {type: string} | null;
+type Listed = {now: number; mesh: {id: string; known_agent: string | null; activity?: number;
+  hook?: {type: string; received: number} | null;
   agent: {type: string; status?: string; session_id?: string} | null}[]};
 async function listing(): Promise<Listed> {
   return await (await fetch(`${mesh.base}/api/sessions`, {headers: headers()})).json() as Listed;
@@ -261,9 +262,17 @@ describe('Antigravity preset', () => {
   test('a turn with no Stop and a silent terminal shows as waiting for you, until agy reports again', async () => {
     await launch('agy-quiet');
     hook('agy-quiet', 'PreInvocation', start(1));
-    await until('working', async () => (await agentOf('agy-quiet'))?.status === 'busy');
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    assert.equal((await agentOf('agy-quiet'))?.status, 'busy', 'not yet silent for long enough');
+    // Select by the server's clock, independently of status: a delayed listing can cross the grace period.
+    // The native "agy quiet boundary" case checks the exact before/at/after threshold.
+    const beforeQuiet = await until('a sample before the silence threshold', async () => {
+      const data = await listing();
+      const row = data.mesh.find(item => item.id === 'agy-quiet');
+      if (row?.hook?.type !== 'working') return undefined;
+      const last = Math.max(row.hook.received, row.activity ?? 0);
+      const age = data.now - last;
+      return last > 0 && age >= 0 && age < QUIET ? row : undefined;
+    });
+    assert.equal(beforeQuiet.agent?.status, 'busy', 'not yet silent for long enough');
     const waiting = await until('waiting after the silence', async () => {
       const agent = await agentOf('agy-quiet');
       return agent?.status === 'waiting' ? agent : undefined;

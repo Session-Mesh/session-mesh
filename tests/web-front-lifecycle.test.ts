@@ -262,7 +262,11 @@ test('mesh-web answers the lifecycle routes as recorded, on a real PTY host', {t
     arrival = (JSON.parse(state.body).folders as string[]).filter(name => names.includes(name));
     assert.deepEqual(arrival.slice().sort(), names, 'every concurrent add kept');
     keep('read after the concurrent adds', state);
-    await op('move after the concurrent adds', {op: 'move', id: 's2', folder: 'Folder 3', before: 's1'});
+    // The oracle names these concurrent folders by arrival. Select its fourth
+    // folder, not a launch-order label whose normalized identity can vary.
+    const moveFolder = arrival[3];
+    assert.ok(moveFolder, 'the fourth concurrently added folder exists');
+    await op('move after the concurrent adds', {op: 'move', id: 's2', folder: moveFolder, before: 's1'});
 
     // GET /api/restore/rebind: the owner's browser only, the legacy offers of the snapshot
     await ask('rebind offers', token => withCookie('GET', '/api/restore/rebind', token));
