@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
+import type {RunnerResizeResult} from './runner-interactive-v3.ts';
 import type {MeshTransport, TerminalChannel, TerminalEvents, TerminalOpen} from './transport-contract.ts';
 
 const HISTORY_END = '{"t":"history_end"}';
@@ -32,6 +33,8 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
   const linked = AbortSignal.any([signal, lifetime.signal]);
   let closed = false, channelClosed = false, historyDone = false, uiAttached = false, opened = false;
   let uiEvents: TerminalEvents | null = null;
+  let latestSizeReport: {rows: number; cols: number; owner: 'you' | 'other' | 'none'} | null = null;
+  let resizeInFlight = false;
   let sourceChannel: Pick<TerminalChannel, 'state' | 'close'> | null = null;
   let control: Awaited<ReturnType<NonNullable<BrowserRunnerConnection['requestInteractive']>>> | null = null;
   const buffered: (string | ArrayBuffer)[] = [];
@@ -89,6 +92,11 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
       control.close();
       throw new Error('runner_control_unavailable');
     }
+    control.setSizeListener?.(size => {
+      if (closed) return;
+      if (!opened || !uiEvents || resizeInFlight) { latestSizeReport = size; return; }
+      try { uiEvents.frame(JSON.stringify({t: 's', ...size})); } catch { close(); }
+    });
   } catch (error) { close(); throw error; }
 
   let disposed = false, capabilityPublished = false, nextInputSeq = 1;
@@ -111,6 +119,20 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
       finally { draining = false; }
     })();
   };
+  const sendResize = async (rows: number, cols: number) => {
+    resizeInFlight = true;
+    let actual: RunnerResizeResult;
+    try { actual = await control!.resize(rows, cols); }
+    catch (error) { resizeInFlight = false; latestSizeReport = null; throw error; }
+    if (closed) return;
+    uiEvents?.frame(JSON.stringify({t: 's', rows: actual.rows, cols: actual.cols,
+      owner: actual.owner}));
+    resizeInFlight = false;
+    if (latestSizeReport) {
+      const size = latestSizeReport; latestSizeReport = null;
+      uiEvents?.frame(JSON.stringify({t: 's', ...size}));
+    }
+  };
   const send = (frame: string | Uint8Array, ackId: string) => {
     if (closed || !opened || !control) throw new Error('runner_terminal_closed');
     if (typeof frame === 'string') {
@@ -129,11 +151,13 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
         const rows = row.rows, cols = row.cols;
         // The page can send an initial claim from opened() before its bound frame is delivered.
         if (!uiEvents) { pendingSize = {rows, cols}; return; }
-        schedule(frame.length, async () => {
-          const actual = await control!.resize(rows, cols);
-          uiEvents?.frame(JSON.stringify({t: 's', rows: actual.rows, cols: actual.cols,
-            owner: actual.owner}));
-        });
+        schedule(frame.length, () => sendResize(rows, cols));
+        return;
+      }
+      if (row.t === 'r' && exact(row, ['t', 'rows', 'cols', 'size']) &&
+          row.size === 'keep' && dimension(row.rows) && dimension(row.cols)) {
+        // A remote owner cannot be redrawn through our claim-only native lease.
+        // Keep must never be turned into a claim or close the verified channel.
         return;
       }
       throw new TypeError('runner_control_frame_invalid');
@@ -194,13 +218,13 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
           capabilityPublished = true;
           events.frame(JSON.stringify({t: 'input_capability', created: session.created,
             id: ackId, supported: true}));
+          if (latestSizeReport) {
+            events.frame(JSON.stringify({t: 's', ...latestSizeReport}));
+            latestSizeReport = null;
+          }
           if (pendingSize) {
             const {rows, cols} = pendingSize; pendingSize = null;
-            schedule(64, async () => {
-              const actual = await control!.resize(rows, cols);
-              uiEvents?.frame(JSON.stringify({t: 's', rows: actual.rows, cols: actual.cols,
-                owner: actual.owner}));
-            });
+            schedule(64, () => sendResize(rows, cols));
           }
         } catch { close(); }
       });

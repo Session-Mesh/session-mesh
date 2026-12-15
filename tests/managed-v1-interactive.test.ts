@@ -15,19 +15,23 @@ function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boo
     setInteractiveGranted?(value: boolean, ready?: () => boolean): void}} = {}) {
   const listeners = new Set<() => void>();
   const sent: unknown[] = [];
-  const channel = {readyState: 'open', onmessage: null as ((event: {data: unknown}) => void) | null,
+  let bufferedAmount = 0;
+  const channel = {readyState: 'open', get bufferedAmount() {return bufferedAmount;},
+    onmessage: null as ((event: {data: unknown}) => void) | null,
     addEventListener(_type: 'close', listener: () => void) { listeners.add(listener); },
     removeEventListener(_type: 'close', listener: () => void) { listeners.delete(listener); },
     send(data: string) { sent.push(JSON.parse(data)); },
     close() { this.readyState = 'closed'; for (const listener of listeners) listener(); }};
   const events: string[] = [];
   let writerOpen = true;
+  let sizeListener: ((size: {rows: number; cols: number; owner: 'you' | 'other' | 'none'}) => void) | null = null;
   const writer = {isOpen() { return writerOpen; }, async input(seq: number, bytes: Buffer) {
     events.push(`input:${seq}:${bytes.toString('hex')}`); return true;
   }, async resize(rows: number, cols: number): Promise<NativeResizeResult> {
     events.push(`resize:${rows}:${cols}`);
     return {accepted: true, rows, cols, owner: 'you'};
-  }, close() { writerOpen = false; events.push('writer_closed'); }};
+  }, setSizeListener(listener: typeof sizeListener) {sizeListener = listener;},
+  close() { writerOpen = false; events.push('writer_closed'); }};
   const aborter = new AbortController();
   const control = startManagedV1Interactive({channel, selected, browserFingerprint: fingerprint,
     socketPath: '/private/pty', signal: aborter.signal, confirm, ...extra,
@@ -35,6 +39,8 @@ function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boo
       assert.equal(path, '/private/pty'); assert.deepEqual(session, selected); return writer;
     }});
   return {channel, control, aborter, sent, events, writer,
+    setBufferedAmount(value: number) {bufferedAmount = value;},
+    sizeReport(size: {rows: number; cols: number; owner: 'you' | 'other' | 'none'}) {sizeListener?.(size);},
     receive(value: string) { channel.onmessage?.({data: value}); }};
 }
 
@@ -65,6 +71,47 @@ test('one separate consent gates writer, native input ACK and resize ACK', async
   assert.deepEqual(f.events, ['input:1:61', 'resize:24:80']);
   f.control.close();
   assert.deepEqual(f.events, ['input:1:61', 'resize:24:80', 'writer_closed']);
+});
+
+test('native size changes are reported only after interactive consent and stop at close', async () => {
+  const f = fixture();
+  f.sizeReport({rows: 30, cols: 90, owner: 'other'});
+  assert.equal(f.sent.length, 0);
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  f.sizeReport({rows: 40, cols: 120, owner: 'other'});
+  assert.deepEqual(f.sent[1], {v: 3, t: 'size_report', ...selected,
+    rows: 40, cols: 120, owner: 'other'});
+  f.control.close();
+  f.sizeReport({rows: 50, cols: 140, owner: 'other'});
+  assert.equal(f.sent.length, 2);
+});
+
+test('a later native size report follows its correlated resize ACK on the wire', async () => {
+  const f = fixture();
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  f.writer.resize = async () => {
+    f.sizeReport({rows: 30, cols: 90, owner: 'other'});
+    return {accepted: true, rows: 24, cols: 80, owner: 'you'};
+  };
+  f.receive(JSON.stringify({v: 3, t: 'resize', seq: 1, rows: 24, cols: 80}));
+  await until(() => f.sent.length === 3);
+  assert.deepEqual(f.sent[1], {v: 3, t: 'resize_ack', seq: 1,
+    rows: 24, cols: 80, accepted: true});
+  assert.deepEqual(f.sent[2], {v: 3, t: 'size_report', ...selected,
+    rows: 30, cols: 90, owner: 'other'});
+  f.control.close();
+});
+
+test('native reports fail closed before sending when the DataChannel is backed up', async () => {
+  const f = fixture();
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  f.setBufferedAmount(256 * 1024 + 1);
+  f.sizeReport({rows: 30, cols: 90, owner: 'other'});
+  assert.equal(f.channel.readyState, 'closed');
+  assert.equal(f.sent.length, 1, 'no report entered the backed-up channel');
 });
 
 test('a refused size claim reports actual native geometry without closing the channel', async () => {

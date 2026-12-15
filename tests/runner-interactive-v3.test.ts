@@ -40,6 +40,25 @@ test('one verified request grants bounded input and resize only after exact nati
   assert.equal(item.closed, 1);
 });
 
+test('authenticated size reports update the listener independently of a pending resize ACK', async () => {
+  const item = fixture();
+  const requested = item.control.request();
+  item.control.receive(JSON.stringify({v: 3, t: 'interactive_granted', ...session}));
+  assert.equal(await requested, true);
+  const reports: unknown[] = [];
+  item.control.setSizeListener(size => reports.push(size));
+  const pending = item.control.resize(24, 80);
+  assert.equal(item.control.receive(JSON.stringify({v: 3, t: 'size_report', ...session,
+    rows: 30, cols: 90, owner: 'other'})), true);
+  item.control.receive(JSON.stringify({v: 3, t: 'resize_ack', seq: 1,
+    rows: 24, cols: 80, accepted: true}));
+  assert.deepEqual(await pending, {accepted: true, rows: 24, cols: 80, owner: 'you'});
+  assert.deepEqual(reports, [{rows: 30, cols: 90, owner: 'other'}]);
+  assert.throws(() => item.control.receive(JSON.stringify({v: 3, t: 'size_report',
+    ...session, rows: 40, cols: 120, owner: 'other', extra: true})), /frame_invalid/);
+  assert.equal(item.closed, 1);
+});
+
 test('refusal, wrong incarnation and unexpected ACK close without replay', async () => {
   const refused = fixture();
   const first = refused.control.request();

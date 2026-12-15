@@ -42,9 +42,11 @@ async function write(socket: Socket, data: Buffer): Promise<void> {
   });
 }
 
-type Pending = {resolve: (reply: Record<string, unknown>) => void; reject: (error: Error) => void};
 export type NativeResizeResult = Readonly<{accepted: boolean; rows: number; cols: number;
   owner: 'you' | 'other' | 'none'}>;
+type Size = Omit<NativeResizeResult, 'accepted'>;
+type NativeReply = Readonly<{reply: Record<string, unknown>; size: Size | null; revision: number}>;
+type Pending = {kind: string; resolve: (reply: NativeReply) => void; reject: (error: Error) => void};
 
 /** One native acknowledged-input actor for one selected incarnation and one DTLS channel. */
 export class ManagedV1PtyWriter {
@@ -55,12 +57,17 @@ export class ManagedV1PtyWriter {
   private pending: Pending | null = null;
   private nextResizeSequence = 1;
   private nextInputSequence = 1;
-  private lastSize: Omit<NativeResizeResult, 'accepted'> | null = null;
+  private lastSize: Size | null = null;
   private sizeRevision = 0;
+  private sizeListener: ((size: Size) => void) | null = null;
   private busy = false;
   private closed = false;
 
   isOpen(): boolean { return !this.closed && !this.socket.destroyed; }
+  setSizeListener(listener: ((size: Size) => void) | null): void {
+    if (this.closed) throw new Error('interactive_host_closed');
+    this.sizeListener = listener;
+  }
 
   private constructor(socket: Socket, reader: PtyFrameReader,
     actor: {slot: number; generation: number}, created: number) {
@@ -152,13 +159,16 @@ export class ManagedV1PtyWriter {
           this.lastSize = {rows: value.rows as number, cols: value.cols as number,
             owner: value.owner};
           this.sizeRevision++;
+          // A report after the correlated C is an independent native change.
+          // Never substitute it for the geometry captured at that C.
+          if (this.pending?.kind !== 'R') this.sizeListener?.(this.lastSize);
           continue;
         }
         if (next.kind !== 'C' || !this.pending) throw new Error('interactive_host_reply_invalid');
         const reply = object(next.payload);
         const pending = this.pending;
         this.pending = null;
-        pending.resolve(reply);
+        pending.resolve({reply, size: this.lastSize, revision: this.sizeRevision});
       }
     } catch (error) {
       if (this.pending) { this.pending.reject(error as Error); this.pending = null; }
@@ -166,11 +176,11 @@ export class ManagedV1PtyWriter {
     }
   }
 
-  private async command(kind: string, payload: Buffer): Promise<Record<string, unknown>> {
+  private async command(kind: string, payload: Buffer): Promise<NativeReply> {
     if (this.closed || this.pending) throw new Error('interactive_host_unavailable');
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
-      this.pending = {resolve, reject};
+    const reply = new Promise<NativeReply>((resolve, reject) => {
+      this.pending = {kind, resolve, reject};
       timer = setTimeout(() => {
         this.close();
         reject(new Error('interactive_host_timeout'));
@@ -193,7 +203,7 @@ export class ManagedV1PtyWriter {
     payload.writeInt32BE(seq, 0);
     bytes.copy(payload, 4);
     try {
-      const reply = await this.command('I', payload);
+      const {reply} = await this.command('I', payload);
       if (reply.seq !== seq || reply.created !== this.created || reply.slot !== this.actor.slot ||
           reply.generation !== this.actor.generation || typeof reply.input_ack !== 'boolean')
         { this.close(); throw new Error('interactive_host_reply_invalid'); }
@@ -219,14 +229,13 @@ export class ManagedV1PtyWriter {
     try {
       const seq = this.nextResizeSequence;
       const before = this.sizeRevision;
-      const reply = await this.command('R', Buffer.from(JSON.stringify({rows, cols,
+      const {reply, size, revision} = await this.command('R', Buffer.from(JSON.stringify({rows, cols,
         size: 'claim', resize_ack_v1: seq})));
       if (reply.resize_ack_v1 !== true || reply.seq !== seq ||
           reply.created !== this.created || reply.slot !== this.actor.slot ||
           reply.generation !== this.actor.generation || typeof reply.accepted !== 'boolean')
         { this.close(); throw new Error('interactive_host_reply_invalid'); }
-      const size = this.lastSize;
-      if (!size || (reply.accepted && (this.sizeRevision <= before || size.rows !== rows ||
+      if (!size || (reply.accepted && (revision <= before || size.rows !== rows ||
           size.cols !== cols || size.owner !== 'you'))) {
         this.close(); throw new Error('interactive_host_reply_invalid');
       }
@@ -238,6 +247,7 @@ export class ManagedV1PtyWriter {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.sizeListener = null;
     this.pending?.reject(new Error('interactive_host_closed'));
     this.pending = null;
     this.reader.abort(new Error('interactive_host_closed'));

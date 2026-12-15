@@ -25,8 +25,10 @@ function fixture() {
   let sourceEvents: TerminalEvents | null = null;
   let sourceOpened = 0, requests = 0, consents = 0, closed = 0;
   const controls: unknown[] = [];
+  let sizeListener: ((size: {rows: number; cols: number; owner: 'you' | 'other' | 'none'}) => void) | null = null;
   const control = {
     state: 'granted' as const, close() {controls.push('close');},
+    setSizeListener(listener: typeof sizeListener) {sizeListener = listener;},
     async input(bytes: Uint8Array) {controls.push(['input', new TextDecoder().decode(bytes)]); return true;},
     async resize(rows: number, cols: number): Promise<RunnerResizeResult> {controls.push(['resize', rows, cols]);
       return {accepted: true, rows, cols, owner: 'you'};},
@@ -49,6 +51,7 @@ function fixture() {
   const connection = {session, transport, close() {closed++;},
     async requestInteractive(_signal: AbortSignal) {consents++; return control;}} as unknown as BrowserRunnerConnection;
   return {connection, control, controls,
+    sizeReport(size: {rows: number; cols: number; owner: 'you' | 'other' | 'none'}) {sizeListener?.(size);},
     frame(frame: string | ArrayBuffer) {sourceEvents?.frame(frame);},
     get sourceOpened() {return sourceOpened;}, get requests() {return requests;},
     get consents() {return consents;}, get closed() {return closed;}};
@@ -157,9 +160,38 @@ test('a refused size claim reports the native PTY geometry and keeps input avail
   assert.deepEqual(f.controls[0], ['resize', 24, 80]);
   assert.ok(frames.some(frame => frame === JSON.stringify({t: 's', rows: 40, cols: 120, owner: 'other'})));
   assert.equal(channel.state, 'open');
+  channel.send(JSON.stringify({t: 'r', rows: 24, cols: 80, size: 'keep'}));
+  await flush();
+  assert.equal(f.controls.length, 1, 'keep does not become a native claim');
+  f.sizeReport({rows: 50, cols: 140, owner: 'other'});
+  assert.ok(frames.some(frame => frame === JSON.stringify({t: 's', rows: 50, cols: 140, owner: 'other'})));
+  assert.equal(channel.state, 'open');
   channel.send(Uint8Array.from([0, 0, 0, 1, 120]));
   await flush();
   assert.ok(frames.some(frame => frame.includes('"input_ack"')));
+  bridge.dispose();
+});
+
+test('a size report received during resize is published after its ACK geometry', async () => {
+  const f = fixture();
+  f.control.resize = async () => {
+    f.sizeReport({rows: 50, cols: 140, owner: 'other'});
+    return {accepted: true, rows: 24, cols: 80, owner: 'you'};
+  };
+  const pending = prepareInteractiveRunnerTransport(f.connection, new AbortController().signal);
+  await flush(); f.frame(historyEnd);
+  const bridge = await pending;
+  const sizes: string[] = [];
+  const channel = bridge.openTerminal(spec, {opened() {}, frame(data) {
+    if (typeof data === 'string' && data.startsWith('{"t":"s"')) sizes.push(data);
+  }, closed() {}});
+  await flush();
+  channel.send(JSON.stringify({t: 'r', rows: 24, cols: 80}));
+  await flush();
+  assert.deepEqual(sizes.map(frame => JSON.parse(frame)), [
+    {t: 's', rows: 24, cols: 80, owner: 'you'},
+    {t: 's', rows: 50, cols: 140, owner: 'other'},
+  ]);
   bridge.dispose();
 });
 
@@ -314,7 +346,7 @@ test('abort during interactive consent closes a late grant', async () => {
   const pending = prepareInteractiveRunnerTransport(connection, aborter.signal);
   await flush(); f.frame(historyEnd); await flush();
   aborter.abort();
-  grant({state: 'granted', close() {grantCloses++;}, async request() {return true;},
+  grant({state: 'granted', close() {grantCloses++;}, setSizeListener() {}, async request() {return true;},
     async input() {return true;}, async resize() {return {accepted: true, rows: 24, cols: 80,
       owner: 'you' as const};}, receive() {return true;}});
   await assert.rejects(pending, /runner_control_unavailable/);

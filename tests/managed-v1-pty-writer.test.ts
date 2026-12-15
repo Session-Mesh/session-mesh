@@ -94,6 +94,50 @@ test('resize succeeds only on its native correlated reply', async () => {
   } finally { await f.close(); }
 });
 
+test('a later native size report cannot replace the geometry captured at resize ACK', async () => {
+  const f = await fixture((kind, _body, socket) => {
+    if (kind === 'C') socket.write(frame('C', {ok: true,
+      pty_capabilities: ['acknowledged_input_v2'],
+      input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}));
+    if (kind === 'R') socket.write(Buffer.concat([
+      frame('S', {rows: 24, cols: 80, owner: 'you'}),
+      frame('C', {resize_ack_v1: true, accepted: true, seq: 1,
+        created: 12, slot: 1, generation: 2}),
+      frame('S', {rows: 30, cols: 90, owner: 'other'}),
+    ]));
+  });
+  try {
+    const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
+    const reports: unknown[] = [];
+    writer.setSizeListener(size => reports.push(size));
+    assert.deepEqual(await writer.resize(24, 80),
+      {accepted: true, rows: 24, cols: 80, owner: 'you'});
+    assert.deepEqual(reports, [{rows: 30, cols: 90, owner: 'other'}]);
+    writer.close();
+  } finally { await f.close(); }
+});
+
+test('a native size report during input remains visible', async () => {
+  const f = await fixture((kind, body, socket) => {
+    if (kind === 'C') socket.write(frame('C', {ok: true,
+      pty_capabilities: ['acknowledged_input_v2'],
+      input_ack_v2: {created: 12, slot: 1, generation: 2, actor_nonce: 'nonce'}}));
+    if (kind === 'I') socket.write(Buffer.concat([
+      frame('S', {rows: 40, cols: 120, owner: 'other'}),
+      frame('C', {input_ack: true, seq: body.readInt32BE(0),
+        created: 12, slot: 1, generation: 2}),
+    ]));
+  });
+  try {
+    const writer = await ManagedV1PtyWriter.open(f.path, {name: 'one', created: 12});
+    const reports: unknown[] = [];
+    writer.setSizeListener(size => reports.push(size));
+    assert.equal(await writer.input(1, Buffer.from('a')), true);
+    assert.deepEqual(reports, [{rows: 40, cols: 120, owner: 'other'}]);
+    writer.close();
+  } finally { await f.close(); }
+});
+
 test('a refused resize returns the last native size and owner without inventing the requested size', async () => {
   let resizeCount = 0;
   const f = await fixture((kind, body, socket) => {
