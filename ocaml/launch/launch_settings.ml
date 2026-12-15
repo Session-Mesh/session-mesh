@@ -562,7 +562,7 @@ let revision_hex r = r
 
 type configured_settings = {
   roots : root list;
-  agents : Preset.t list;
+  agents : string list;
   source : string option;
 }
 
@@ -577,9 +577,14 @@ let unconfigured = Unconfigured
 let configured = function Unconfigured -> false | Configured _ -> true
 let roots = function Unconfigured -> [] | Configured c -> c.roots
 
-let enabled_agents = function
-  | Unconfigured -> sorted_presets Preset.all
-  | Configured c -> sorted_presets c.agents
+let preset_names () = List.map Preset.to_string (sorted_presets Preset.all)
+
+let enabled_catalogue ~presets = function
+  | Unconfigured -> List.sort_uniq String.compare presets
+  | Configured c -> List.sort_uniq String.compare c.agents
+
+let enabled_agents settings = enabled_catalogue ~presets:(preset_names ()) settings
+  |> List.filter_map Preset.of_string
 
 let source = function Unconfigured -> None | Configured c -> c.source
 let roots_of = roots
@@ -624,7 +629,7 @@ let rec has_duplicate = function
   | [] -> false
   | x :: rest -> List.mem x rest || has_duplicate rest
 
-let parse ~home value =
+let parse_catalogue ~presets ~home value =
   let* home = resolved_home home in
   match value with
   | J.Object fields
@@ -656,30 +661,31 @@ let parse ~home value =
             if List.length names <> List.length agents || has_duplicate names
             then invalid Agents_not_unique
             else
-              let presets = List.map Preset.of_string names in
-              if List.mem None presets then invalid Agent_not_integrated
+              if List.exists (fun name -> not (List.mem name presets)) names then invalid Agent_not_integrated
               else
                 Ok
                   (Configured
                      {
                        roots = resolved;
-                       agents = List.filter_map Fun.id presets;
+                       agents = names;
                        source = None;
                      })
       | _ -> invalid Roots_and_agents_required)
   | _ -> invalid Not_exactly_v1
 
-let preset_names () = List.map Preset.to_string (sorted_presets Preset.all)
+let parse ~home value = parse_catalogue ~presets:(preset_names ()) ~home value
 
-let defaults ~home =
+let defaults_catalogue ~presets ~home =
   let* h = resolved_home home in
   Ok
     (J.Object
        [
          ( "enabled_agents",
-           J.List (List.map (fun n -> J.String n) (preset_names ())) );
+           J.List (List.map (fun n -> J.String n) (List.sort_uniq String.compare presets)) );
          ("workspace_roots", J.List [ J.String h ]);
        ])
+
+let defaults ~home = defaults_catalogue ~presets:(preset_names ()) ~home
 
 let is_symlink p =
   try (Unix.lstat p).Unix.st_kind = Unix.S_LNK with Unix.Unix_error _ -> false
@@ -724,7 +730,7 @@ let read_settings path =
   | Ok raw ->
       if String.length raw > max_bytes then invalid Env_too_large else Ok raw
 
-let load_with_revision ~env ~home =
+let load_catalogue_with_revision ~presets ~env ~home =
   let* path = file_from_env env in
   match path with
   | None -> Ok (Unconfigured, None)
@@ -733,13 +739,15 @@ let load_with_revision ~env ~home =
       match J.decode raw with
       | Error _ -> invalid Env_not_json
       | Ok value -> (
-          let* settings = parse ~home value in
+          let* settings = parse_catalogue ~presets ~home value in
           match settings with
           | Configured c ->
               Ok
                 ( Configured { c with source = Some path },
                   Some (revision_of raw) )
           | Unconfigured -> Ok (Unconfigured, Some (revision_of raw))))
+
+let load_with_revision ~env ~home = load_catalogue_with_revision ~presets:(preset_names ()) ~env ~home
 
 let load_from_env ~env ~home = Result.map fst (load_with_revision ~env ~home)
 
@@ -753,7 +761,7 @@ let allows_cwd t cwd =
       | Ok candidate ->
           Ok (List.exists (fun root -> inside candidate root) c.roots))
 
-let doctor t =
+let doctor_catalogue ~presets t =
   J.encode ~ensure_ascii:true J.Compact
     (J.Object
        [
@@ -763,9 +771,11 @@ let doctor t =
          ( "enabled_agents",
            J.List
              (List.map
-                (fun p -> J.String (Preset.to_string p))
-                (enabled_agents t)) );
+                (fun p -> J.String p)
+                (enabled_catalogue ~presets t)) );
        ])
+
+let doctor t = doctor_catalogue ~presets:(preset_names ()) t
 
 (* Protected places *)
 
@@ -859,7 +869,7 @@ let file_mode path =
 
 (* Owner edits *)
 
-let validate_update ~home ~deny ~agents ~roots =
+let validate_catalogue_update ~presets ~home ~deny ~agents ~roots =
   let* home_resolved = resolved_home home in
   match roots with
   | J.List roots_list
@@ -871,7 +881,7 @@ let validate_update ~home ~deny ~agents ~roots =
               (fun acc agent ->
                 let* () = acc in
                 match agent with
-                | J.String s when Preset.of_string s <> None -> Ok ()
+                | J.String s when List.mem s presets -> Ok ()
                 | other ->
                     invalid (Unknown_agent (prefix 40 (python_str other))))
               (Ok ()) agent_list
@@ -898,7 +908,7 @@ let validate_update ~home ~deny ~agents ~roots =
                     else Ok path)
               roots_list
           in
-          parse ~home
+          parse_catalogue ~presets ~home
             (J.Object
                [
                  ("v", J.Int 1);
@@ -909,7 +919,10 @@ let validate_update ~home ~deny ~agents ~roots =
       | _ -> invalid No_agent_enabled)
   | _ -> invalid Folder_count
 
-let write_update ~env ~home ~deny ~agents ~roots ~expected ~applied =
+let validate_update ~home ~deny ~agents ~roots =
+  validate_catalogue_update ~presets:(preset_names ()) ~home ~deny ~agents ~roots
+
+let write_catalogue_update ~presets ~env ~home ~deny ~agents ~roots ~expected ~applied =
   let* path = file_from_env env in
   match path with
   | None -> Error (Conflict Not_configured)
@@ -919,7 +932,7 @@ let write_update ~env ~home ~deny ~agents ~roots ~expected ~applied =
           let* raw = read_settings path in
           if revision_of raw <> applied then Error (Conflict File_changed)
           else
-            let* settings = validate_update ~home ~deny ~agents ~roots in
+            let* settings = validate_catalogue_update ~presets ~home ~deny ~agents ~roots in
             let text =
               J.encode ~ensure_ascii:true J.Indent2
                 (J.Object
@@ -931,8 +944,8 @@ let write_update ~env ~home ~deny ~agents ~roots ~expected ~applied =
                      ( "enabled_agents",
                        J.List
                          (List.map
-                            (fun p -> J.String (Preset.to_string p))
-                            (enabled_agents settings)) );
+                            (fun p -> J.String p)
+                            (enabled_catalogue ~presets settings)) );
                    ])
               ^ "\n"
             in
@@ -949,6 +962,9 @@ let write_update ~env ~home ~deny ~agents ~roots ~expected ~applied =
                           revision_of text )
                   | Unconfigured -> Ok (settings, revision_of text)))
       | _ -> Error (Conflict Stale_revision))
+
+let write_update ~env ~home ~deny ~agents ~roots ~expected ~applied =
+  write_catalogue_update ~presets:(preset_names ()) ~env ~home ~deny ~agents ~roots ~expected ~applied
 
 (* Runner settings: the recent folders *)
 
@@ -1166,6 +1182,7 @@ let write_runner_settings path changes =
 (* Agent launch options *)
 
 type options = (Preset.t * string list) list
+type named_options = (string * string list) list
 
 let valid_token = function
   | J.String s ->
@@ -1176,25 +1193,24 @@ let valid_token = function
       && length s <= options_max_token
   | _ -> false
 
-let parse_agent_options value =
+let parse_catalogue_options ~presets value =
   match value with
   | J.Object fields
     when List.sort compare (List.map fst fields) = [ "options"; "v" ]
          && J.python_equal (List.assoc "v" fields) python_one -> (
       match List.assoc "options" fields with
-      | J.Object options when List.length options <= List.length Preset.all ->
+      | J.Object options when List.length options <= List.length presets ->
           map_result
             (fun (kind, tokens) ->
-              match Preset.of_string kind with
-              | None -> invalid (Options_unknown_preset kind)
-              | Some preset -> (
+              if not (List.mem kind presets) then invalid (Options_unknown_preset kind)
+              else (
                   match tokens with
                   | J.List l
                     when List.length l >= 1
                          && List.length l <= options_max_tokens
                          && List.for_all valid_token l ->
                       Ok
-                        ( preset,
+                        ( kind,
                           List.map
                             (function J.String s -> s | _ -> assert false)
                             l )
@@ -1203,7 +1219,14 @@ let parse_agent_options value =
       | _ -> invalid Options_not_a_map)
   | _ -> invalid Options_not_v1
 
-let load_agent_options path =
+let legacy_options options = List.map (fun (name, tokens) ->
+  match Preset.of_string name with
+  | Some preset -> preset, tokens
+  | None -> invalid_arg "Launch_settings: unknown legacy option") options
+
+let parse_agent_options value = Result.map legacy_options (parse_catalogue_options ~presets:(preset_names ()) value)
+
+let load_catalogue_options ~presets path =
   let path = pathlib path in
   match read_file path with
   | Error Unix.ENOENT -> Ok ([], None)
@@ -1214,12 +1237,15 @@ let load_agent_options path =
         match J.decode raw with
         | Error _ -> invalid Options_not_json
         | Ok value ->
-            let* parsed = parse_agent_options value in
+            let* parsed = parse_catalogue_options ~presets value in
             Ok (parsed, Some (revision_of raw)))
 
-let write_agent_options path ~changes ~expected =
+let load_agent_options path = Result.map (fun (options, revision) -> legacy_options options, revision)
+  (load_catalogue_options ~presets:(preset_names ()) path)
+
+let write_catalogue_options ~presets path ~changes ~expected =
   let path = pathlib path in
-  let* stored, current = load_agent_options path in
+  let* stored, current = load_catalogue_options ~presets path in
   if expected <> current then Error (Conflict Stale_options)
   else
     let merged =
@@ -1236,7 +1262,7 @@ let write_agent_options path ~changes ~expected =
     let sorted =
       List.sort
         (fun (a, _) (b, _) ->
-          String.compare (Preset.to_string a) (Preset.to_string b))
+          String.compare a b)
         merged
     in
     let text =
@@ -1248,7 +1274,7 @@ let write_agent_options path ~changes ~expected =
                J.Object
                  (List.map
                     (fun (kind, tokens) ->
-                      ( Preset.to_string kind,
+                      ( kind,
                         J.List (List.map (fun s -> J.String s) tokens) ))
                     sorted) );
            ])
@@ -1260,3 +1286,30 @@ let write_agent_options path ~changes ~expected =
       let mode = match file_mode path with Some m -> m | None -> 0o600 in
       let* () = atomic_write path text mode in
       Ok (merged, revision_of text)
+
+let write_agent_options path ~changes ~expected =
+  let changes = List.map (fun (preset, tokens) -> Preset.to_string preset, tokens) changes in
+  Result.map (fun (options, revision) -> legacy_options options, revision)
+    (write_catalogue_options ~presets:(preset_names ()) path ~changes ~expected)
+
+module With_catalogue (Catalogue : sig val presets : string list end) = struct
+  let known_presets = List.sort_uniq String.compare Catalogue.presets
+  let enabled_agents = enabled_catalogue ~presets:known_presets
+  let parse = parse_catalogue ~presets:known_presets
+  let defaults = defaults_catalogue ~presets:known_presets
+  let doctor = doctor_catalogue ~presets:known_presets
+  let load_with_revision = load_catalogue_with_revision ~presets:known_presets
+  let load_from_env ~env ~home = Result.map fst (load_with_revision ~env ~home)
+  let validate_update = validate_catalogue_update ~presets:known_presets
+  let write_update = write_catalogue_update ~presets:known_presets
+  let parse_agent_options = parse_catalogue_options ~presets:known_presets
+  let load_agent_options = load_catalogue_options ~presets:known_presets
+  let write_agent_options path ~changes ~expected =
+    let* () = List.fold_left (fun result (name, _) ->
+      let* () = result in
+      if List.mem name known_presets then Ok () else invalid (Options_unknown_preset name)) (Ok ()) changes in
+    let* _ = parse_agent_options (J.Object [ "v", J.Int 1; "options", J.Object (
+      List.filter_map (fun (name, tokens) ->
+        if tokens = [] then None else Some (name, J.List (List.map (fun token -> J.String token) tokens))) changes) ]) in
+    write_catalogue_options ~presets:known_presets path ~changes ~expected
+end

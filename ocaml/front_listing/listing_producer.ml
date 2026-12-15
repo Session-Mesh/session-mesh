@@ -106,12 +106,14 @@ let membership config raw =
   let build fresh =
     let rows =
       List.map
-        (Rows.member_row ~known ~org:org.Organize_core.view_sessions accounts)
+        (Rows.member_row ~known_client:(Listing_describe.known_client config.describe)
+          ~known ~org:org.Organize_core.view_sessions accounts)
         fresh
     in
     let top =
       [
         ("external", `List []);
+        ("client_capabilities", Listing_describe.client_capabilities config.describe);
         ("folders", `List (List.map (fun f -> `String f) org.view_folders));
         ("home", `String config.home);
         ("restorable", `List []);
@@ -204,7 +206,7 @@ let mesh_row config d (s : json) org =
          ("switch_qualified", `Bool switch_qualified);
          ( "known_agent",
            match known_agent with
-           | `String k when List.mem k Rows.agent_types -> known_agent
+           | `String k when Listing_describe.known_client config.describe k -> known_agent
            | _ -> `Null );
          ("notice", notice);
        ]
@@ -427,6 +429,7 @@ let round ?(organisation_held = false) config ~recorded (read : Front_state.host
   let top =
     [
       ("external", `List data.external_);
+      ("client_capabilities", Listing_describe.client_capabilities config.describe);
       ("folders", folders);
       ( "moved",
         `Assoc

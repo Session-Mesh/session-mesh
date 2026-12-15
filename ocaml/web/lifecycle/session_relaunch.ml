@@ -58,8 +58,10 @@ let restart_profile_context t ~source ~account ~known_agent ~switch =
   guard @@ fun () ->
   let revision = field "account_context_revision" (G7b_py.meta source) in
   let native = View_accounts.native_profile_mode t.view in
-  if account <> None && known_agent = "pi" && not native then Error (conflict G5_env.pi_unavailable)
-  else if G7b_py.truthy revision && not native && account <> None then Error (conflict "Account profile context changed; restart refused")
+  let refusal = if account = None then None else
+    Client_registry.profile_restart_refusal Mesh_clients.registry ~known_agent ~native in
+  let* () = match refusal with Some message -> Error (conflict message) | None -> Ok () in
+  if G7b_py.truthy revision && not native && account <> None then Error (conflict "Account profile context changed; restart refused")
   else if switch && native then Error (conflict "Native profile switching is not qualified")
   else if account = None && G7b_py.truthy revision then
     let* described = describe_with_hooks t ~prune:false [ source ] in
@@ -85,24 +87,10 @@ let restart_profile_context t ~source ~account ~known_agent ~switch =
 
 (* [_switch_root_identity(context)]: the (st_dev, st_ino) of the profile's roots *)
 let switch_root_identity context =
-  let unavailable = Error (conflict "Account folder unavailable") in
-  let identity role =
-    match field role (field "roots" context) with
-    | `String path -> (
-        match (if field "id" context = `String "default" then Unix.stat path else Unix.lstat path) with
-        | s when s.Unix.st_kind = Unix.S_DIR -> Some (`List [ `Int s.st_dev; `Int s.st_ino ])
-        | _ -> None
-        | exception Unix.Unix_error _ -> None)
-    | _ -> None
-  in
-  let all roles =
-    let found = List.map identity roles in
-    if List.for_all Option.is_some found then Ok (`List (List.filter_map Fun.id found)) else unavailable
-  in
-  match field "backend" context with
-  | `String "opencode-v2" -> all [ "config"; "data"; "state"; "cache" ]
-  | `String "pi" -> all [ "config"; "history" ]
-  | _ -> ( match identity "config" with Some i -> Ok i | None -> unavailable)
+  let policy = List.find_map (fun (_, (policy : G7b_launch.profile_policy)) ->
+    if field "backend" context = `String policy.backend then Some policy else None)
+    (Client_registry.profile_policies Mesh_clients.registry) in
+  Client_account.root_identity ~policy context
 
 (* [_native_fence_path(request_id)] *)
 let fence_path t ~request_id =
@@ -210,31 +198,27 @@ end) : G7b_relaunch.ENV with type context = json = struct
     | Ok c -> Ok c.Account_context.context_revision
     | Error _ -> Error `Unbound
 
+  let client_policy = Client_registry.policy Mesh_clients.registry
+
   (* [_prepared_launch(known_agent, command, cwd, context)] *)
   let prepared_launch ~known_agent ~command ~cwd context =
-    match known_agent with
-    | "codex" -> Result.map (fun c -> (c, None, None)) (S.codex_hook_trust command)
-    | "pi" ->
-        let* runtime = S.pi_runtime context in
-        let history = Option.map (fun c -> str (field "history" (field "roots" c))) context in
-        Result.map (fun c -> (c, None, None)) (S.pi_command command runtime history)
-    | "opencode" -> Result.map (fun (c, notice) -> (c, notice, None)) (S.opencode_command command ~cwd context ~fresh:false)
-    | "gemini" -> Result.map (fun c -> (c, None, None)) (S.gemini_command command)
-    | "copilot" -> Result.map (fun c -> (c, None, None)) (S.copilot_command command)
-    | "vibe" -> Result.map (fun (v : G7b_launch.vibe) -> (v.vibe_command, None, Some v)) (S.prepare_vibe command ~cwd)
-    | _ -> Ok (command, None, None)
+    Result.map (fun (p : Client_preparation.prepared) ->
+        let hooks = Option.map (fun hooks ->
+            { G7b_launch.vibe_command = p.command; hooks = hooks.Client_preparation.id }) p.hooks in
+        p.command, Option.join p.notice, hooks)
+      (Launch_owner.prepare d ~known_agent ~command ~cwd context ~fresh:false)
 
-  let claude_launch_command = S.claude_launch_command
+  let activate_command ~known_agent ~command ~nonce ~cwd ~account_env =
+    let nonce = match nonce with `String nonce -> nonce | _ -> "" in
+    S.activate_launch ~known_agent:(Some known_agent) ~command ~nonce ~cwd ~account_env
 
   (* claudewake.clear_socket(CLAUDE_WAKE_DIR, nonce): never raises *)
-  let claude_clear_socket ~nonce =
-    blocking "relaunch" (fun () ->
-        match (nonce, Mesh_wake_types.Abs_path.of_string d.wake_dir) with
-        | `String n, Some directory -> (
-            match (Mesh_wake_types.Nonce.of_string n, Mesh_wake_types.Dir.check directory) with
-            | Some nonce, Some dir -> Mesh_claude_wake.clear_socket dir nonce
-            | _ -> ())
-        | _ -> ());
+  let clear_session ~known_agent ~nonce =
+    (match nonce with
+     | `String nonce -> (match Client_registry.session_cleanup d.preparations known_agent ~nonce with
+         | Some cleanup -> blocking "relaunch" cleanup
+         | None -> ())
+     | _ -> ());
     Ok ()
 
   let profile_command command context agent = S.profile_command command context (Some agent)
@@ -307,8 +291,7 @@ end) : G7b_relaunch.ENV with type context = json = struct
           | Ok words -> Ok [ ("argv", `List (List.map (fun w -> `String w) words)) ]
           | Error _ -> Error (Crash "ValueError: shlex.split"))
     in
-    Restore_launch.resume_argv ~install:d.lh.Lh_types.install ~fs:(Launch_fs.real ~env:d.getenv) ~environ:d.process_env
-      ~home:(Mesh_pycompat.expanduser ~environ:d.getenv "~")
+    Launch_owner.resume_argv d
       (`Assoc ([ ("type", `String kind); ("session_id", session_id) ] @ argv))
       context
 
@@ -320,24 +303,31 @@ end) : G7b_relaunch.ENV with type context = json = struct
     | Some pair -> Ok pair
     | None -> Error `Unbound
 
-  let read_opencode_route address identity =
-    Ok (blocking "relaunch" (fun () -> Session_opencode_effects.read_route address identity))
+  let read_receipt_route ~known_agent address identity =
+    match Mesh_clients.named known_agent with
+    | None -> Error `Unbound
+    | Some (module Client) ->
+        Ok (blocking "relaunch" (fun () ->
+          Opencode_transfer_io.read_route ~read:Client.Observation.route address identity))
 
   (* [_opencode_checkpoint]: _accounts_program("opencode-checkpoint", CONF_DIR / "opencode-lineage", request=...) *)
   let accounts_program name request =
     t.accounts_program [ name; Filename.concat (Lifecycle_stores.conf_dir_path t.conf) "opencode-lineage" ] request
 
-  let pi_runtime c = S.pi_runtime (Some c)
-  let pi_command command runtime session_dir = S.pi_command command runtime (Some (str session_dir))
-  let opencode_command ~command ~cwd context =
-    Launch_owner.opencode_command d ~require_lock:true command ~cwd (Some context) ~fresh:false
+  type resume_runtime = S.resume_runtime
+  let prepare_resume_runtime ~known_agent c = S.prepare_resume_runtime ~known_agent (Some c)
+  let resume_runtime_command command runtime session_dir = S.resume_runtime_command command runtime (Some (str session_dir))
+  let receipt_command ~known_agent ~command ~cwd context =
+    Result.map (fun (prepared : Client_preparation.prepared) -> prepared.command, Option.join prepared.notice)
+      (Launch_owner.prepare d ~known_agent ~require_lock:true ~command ~cwd (Some context) ~fresh:false)
 
-  let opencode_peer_matches ~identity ~observed ~shell_pid ~unset context =
+  let receipt_peer_matches ~known_agent ~identity ~observed ~shell_pid context =
     guard @@ fun () ->
-    let env = G7b_py.item context "env" in
-    Ok
-      (blocking "relaunch" (fun () ->
-           Session_opencode_effects.peer_matches ~identity ~observed ~shell_pid ~env ~unset))
+    match Mesh_clients.named known_agent with
+    | None -> Ok false
+    | Some (module Client) ->
+        Ok (blocking "relaunch" (fun () ->
+          Client.Account.receipt_peer_matches ~proc:(module Client_proc) ~identity ~observed ~shell_pid ~context))
 
   (* fsutil.atomic_write(<fence>.checkpoint, json.dumps(evidence), sync_dir=True), shielded: once started, the
      proof is written even when the switch is cancelled *)
@@ -378,7 +368,8 @@ let recover_opencode_checkpoint t host evidence fence =
   in
   let roots = G7b_py.item evidence "roots" in
   let peer = G7b_py.item evidence "peer" in
-  let* same = R.opencode_checkpoint_peer peer ~shell_pid:(G7b_py.item evidence "shell_pid") context roots in
+  let* same = R.receipt_checkpoint_peer ~known_agent:"opencode" peer
+    ~shell_pid:(G7b_py.item evidence "shell_pid") context roots in
   if not same then Error (Crash "ValueError: Target foreground process changed")
   else
     let route_socket = "MESH_OPENCODE_ROUTE_SOCKET" in

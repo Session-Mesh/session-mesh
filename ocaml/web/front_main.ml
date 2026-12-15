@@ -121,6 +121,7 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail ~account_home
   let wake =
     Mail_wake.create
       {
+        environment = { home = Mesh_pycompat.expanduser ~environ:Sys.getenv_opt "~"; cache_dir = None; getenv = Sys.getenv_opt };
         Mail_wake.hub;
         mail;
         host;

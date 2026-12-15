@@ -231,22 +231,16 @@ let launch_view t : G5_config_view.launch =
     G5_config_view.configured = Launch_settings.configured launch.settings;
     workspace_roots =
       List.map Launch_settings.root_path (Launch_settings.roots launch.settings);
-    enabled_agents =
-      List.map Launch_agent.Preset.to_string
-        (Launch_settings.enabled_agents launch.settings);
-    known_agents =
-      List.map Launch_agent.Preset.to_string Launch_agent.Preset.all;
+    enabled_agents = Client_configuration.enabled_agents launch.settings;
+    known_agents = Client_configuration.presets;
     revision = Option.map Launch_settings.revision_hex launch.revision;
     max_roots;
     max_path;
     defaults =
-      (match Launch_settings.defaults ~home:t.home with
+      (match Client_configuration.defaults ~home:t.home with
       | Ok d -> of_launch_json d
       | Error e -> failwith (Launch_settings.message e));
-    agent_options =
-      List.map
-        (fun (p, tokens) -> (Launch_agent.Preset.to_string p, tokens))
-        options.stored;
+    agent_options = options.stored;
     options_revision =
       (match options.revision with
       | Some r -> Launch_settings.revision_hex r
@@ -351,7 +345,7 @@ let write_launch t ~revision ~enabled_agents ~workspace_roots =
       let deny = t.deny () in
       match
         in_thread (fun () ->
-            Launch_settings.write_update ~env:t.getenv ~home:t.home ~deny
+            Client_configuration.write_update ~env:t.getenv ~home:t.home ~deny
               ~agents ~roots ~expected:revision ~applied:current.revision)
       with
       | Ok (settings, revision) ->
@@ -381,17 +375,11 @@ let write_runner t changes =
       | Error e -> Error (failure e))
 
 let write_options t ~revision ~changes =
-  let typed =
-    List.filter_map
-      (fun (kind, tokens) ->
-        Option.map (fun p -> (p, tokens)) (Launch_agent.Preset.of_string kind))
-      changes
-  in
   let expected = revision in
   match
     in_thread (fun () ->
-        Launch_settings.write_agent_options (agent_options_path t)
-          ~changes:typed ~expected)
+        Client_configuration.write_agent_options (agent_options_path t)
+          ~changes ~expected)
   with
   | Ok (stored, revision) ->
       Front_config.call t.hub
@@ -414,7 +402,7 @@ let parse_options ~kind (value : Yojson.Safe.t) =
   | `Null -> Ok []
   | `String s -> (
       if Mesh_python_text.unicode_strip s = "" then Ok []
-      else if Launch_agent.Preset.of_string kind = None then
+      else if Client_registry.named_preset Mesh_clients.registry kind = None then
         bad "Options are for a known agent only"
       else if code_points s > options_max_chars then
         bad
@@ -448,13 +436,12 @@ let parse_options ~kind (value : Yojson.Safe.t) =
 
 let rules =
   {
-    C.known_agents =
-      List.map Launch_agent.Preset.to_string Launch_agent.Preset.all;
+    C.known_agents = Client_configuration.presets;
     parse_options;
     refusal =
       (fun ~kind tokens ->
-        match Launch_agent.Preset.of_string kind with
-        | Some p -> Launch_plan.refusal p tokens
+        match Client_registry.named_preset Mesh_clients.registry kind with
+        | Some (module Client) -> Client.Launch.refusal ~preset:kind tokens
         | None -> None);
   }
 
@@ -658,13 +645,13 @@ let dirs t (_ : Auth.owner Auth.request) (_ : Route_handler.context) =
           (`List (List.map (fun d -> `String d) listed))))
 
 let get_pins t (_ : Auth.browser_owner Auth.request) ctx =
-  respond ctx (in_thread (fun () -> Shared_pins.handle ~dir:t.conf_dir None))
+  respond ctx (in_thread (fun () -> Shared_pins.handle ~registry:Mesh_clients.registry ~dir:t.conf_dir None))
 
 let post_pins t proof ctx =
   match C.bounded_json_object (body_request ctx (Auth.view proof)) ~limit:8192 with
   | Error reply -> respond ctx reply
   | Ok fields -> respond ctx (Front_config.with_write_lock t.hub (fun () ->
-      in_thread (fun () -> Shared_pins.handle ~dir:t.conf_dir (Some fields))))
+      in_thread (fun () -> Shared_pins.handle ~registry:Mesh_clients.registry ~dir:t.conf_dir (Some fields))))
 
 (* api_dirs_recent *)
 let dirs_recent t (proof : Auth.browser_owner Auth.request)
@@ -796,11 +783,11 @@ let hub_of_environment ~conf_dir ~getenv =
   let home = home_of getenv in
   let* settings, revision =
     Result.map_error Launch_settings.message
-      (Launch_settings.load_with_revision ~env:getenv ~home)
+      (Client_configuration.load_with_revision ~env:getenv ~home)
   in
   let options =
     match
-      Launch_settings.load_agent_options
+      Client_configuration.load_agent_options
         (Filename.concat conf_dir Launch_settings.agent_options_file)
     with
     | Ok (stored, revision) -> { Front_config.stored; revision; error = None }

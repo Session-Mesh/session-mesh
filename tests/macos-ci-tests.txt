@@ -29,6 +29,7 @@
 # The local extension vectors copy test only reads two files; no macOS run is claimed.
 # The local extension front test uses Node APIs, a PTY host double and mesh-web from this tree's build
 # (getpeereid on macOS); no macOS run is claimed.
+# The client presentation parser test uses in-process Node APIs only; no macOS run is claimed.
 # The Local clients panel test imports the page module in Node, with no browser; no macOS run is claimed.
 # The forge watch request gate and prompt tests use in-process Node APIs and fake dialogs; they passed
 # twice in a row in the macOS job of their pull request.
@@ -57,6 +58,7 @@ tests/cla-check-maintainers.test.ts
 tests/cla-check-merge.test.ts
 tests/cla-check.test.ts
 tests/claude-config-layout.test.ts
+tests/client-presentation.test.ts
 tests/compile-demo-tsx-mounts.test.ts
 tests/conversation-registry-corruption.test.ts
 tests/conversation-registry-environment.test.ts

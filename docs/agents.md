@@ -4,6 +4,9 @@ session-mesh starts eight coding agents from its "New session" dialog, besides a
 command. The table says what the mesh does with each one; the sections linked below it give the
 details and the limits.
 
+The [CLI feature matrix](cli-features.md) also covers state, account profiles,
+signal reception evidence and integrations in progress.
+
 | Agent | Command | `mesh-board` MCP server | History, title and full-text search, pins | Resume from History | Delete from History | Woken when agent mail arrives |
 |---|---|---|---|---|---|---|
 | Claude Code | `claude` | yes | yes | button | yes | without typing, on its messaging socket (Claude Code 2.1.325 or later, when its `crossSessionInbound` setting lets the line through); otherwise a typed notice while idle |

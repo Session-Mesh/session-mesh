@@ -75,17 +75,19 @@ let routes (o : Front_main.owners) ~sw ~env ~(config : Front_env.t) ~lifecycle ~
     let resume_command ~agent ~sid =
       let kind = A.to_string agent in
       let install = deps.lh.Lh_types.install in
-      match (Launch_agent.Resumable.of_string kind, Launch_argv.conversation (H.Sid.to_string sid)) with
+      match (Mesh_clients.named kind, Launch_argv.conversation (H.Sid.to_string sid)) with
       | None, _ -> Error (Crash ("ValueError: no resume command for " ^ kind))
       | _, None -> Error (Crash "ValueError: a conversation id with NUL")
-      | Some r, Some conv -> (
-          match Launch_resume.resume_argv install (Launch_fs.real ~env:deps.getenv) r [] conv with
-          | Error (Launch_resume.Refused _ as e) -> Error (conflict (Launch_resume.message e))
-          | Error ((Launch_resume.Home_unknown | Launch_resume.Strict_json _) as e) ->
+      | Some (module Client), Some conv -> (
+          match Client.Resume.argv install (Launch_fs.real ~env:deps.getenv) [] conv with
+          | Error (Client_intf.Resume_error (Launch_resume.Refused _ as e)) -> Error (conflict (Launch_resume.message e))
+          | Error (Client_intf.Resume_error ((Launch_resume.Home_unknown | Launch_resume.Strict_json _) as e)) ->
               Error (Crash ("refused: " ^ Launch_resume.message e))
-          | Ok args -> (
+          | Error (Client_intf.Unsupported_resume _) -> Error (Crash ("ValueError: no resume command for " ^ kind))
+          | Error Client_intf.Invalid_resume_command -> Error (Crash "ValueError: invalid resume command")
+          | Ok command -> (
               match
-                Launch_inject.inject install (Launch_agent.Resumable.to_agent r) (Launch_resume.Arg.render args)
+                Client.Launch.inject install (Client_command.argv command)
               with
               | Ok argv -> Ok (Launch_shlex.join argv)
               | Error e -> Error (Crash ("refused: " ^ Launch_inject.message e))))

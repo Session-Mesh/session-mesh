@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {after, before, test} from 'node:test';
 import type {Page} from 'playwright-core';
-import {REPO, TerminalMesh, rows, skip} from './terminal-browser-lib.ts';
+import {REPO, TerminalMesh, rows, skip, withoutSince} from './terminal-browser-lib.ts';
 
 const VIEW = {width: 1280, height: 800};
 const HOLD_BOUND = 10_000;
@@ -42,6 +42,8 @@ declare let linePending: {hold: unknown} | null;
 declare const line: HTMLTextAreaElement;
 declare function setActive(pane: typeof active): void;
 declare function enterLine(): void;
+declare function refresh(): Promise<unknown>;
+declare const lastListing: {management?: {state?: string}} | null;
 declare const Progress: typeof import('../static/known-sessions.ts');
 declare const store: {get(key: string, fallback: null): unknown};
 declare const KNOWN_KEY: string;
@@ -139,6 +141,36 @@ for (const reselect of [false, true]) test(reselect
   } finally { pending = false; await page.context().close(); }
 });
 
+test('a bound terminal waits for the first observed listing before sending a held line', {skip}, async () => {
+  let pending = true;
+  const marker = 'HELD_LINE_OBSERVED_7821';
+  const page = await mesh.openPage('alpha', VIEW, undefined, undefined, {routes: async page => {
+    await page.route('**/api/sessions*', async route => {
+      const response = await route.fetch({url: withoutSince(route.request().url())});
+      const listing = await response.json() as {management?: Record<string, unknown>};
+      await route.fulfill({response, json: pending
+        ? {...listing, management: {...listing.management, state: 'pending'}, full: true, complete: false}
+        : listing});
+    });
+  }});
+  try {
+    assert.equal(await page.evaluate(() => lastListing?.management?.state), 'pending');
+    await page.evaluate(text => { line.value = text; enterLine(); }, `echo ${marker}`);
+    assert.equal((await held(page)).pending, true, 'binding alone does not settle a pending inventory');
+    assert.equal(await page.evaluate(() => line.value), `echo ${marker}`);
+    assert.equal(await flashText(page), '', 'no premature missing-target refusal');
+    pending = false;
+    await page.evaluate(() => refresh());
+    await page.waitForFunction(() => !linePending && line.value === '', undefined, {timeout: 20_000});
+    await page.waitForFunction(wanted => {
+      const buffer = (active as unknown as {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}}})
+        .term.buffer.active;
+      return Array.from({length: buffer.length}, (_, y) => buffer.getLine(y)?.translateToString(true))
+        .some(row => row?.trimEnd() === wanted);
+    }, marker);
+  } finally { await page.context().close(); }
+});
+
 test('an open socket does not send a line before terminal binding is confirmed', {skip}, async () => {
   const page = await mesh.openPage('alpha', VIEW);
   await page.waitForFunction(() => inventoryLoaded && active?.id === 'alpha' && !active.provisional
@@ -147,6 +179,11 @@ test('an open socket does not send a line before terminal binding is confirmed',
     undefined, {timeout: 20_000});
   const marker = 'HELD_LINE_BINDING_6204';
   const heldBeforeRelease = await page.evaluate((text) => {
+    const messages: string[] = [];
+    (window as typeof window & {bindingMessages: string[]}).bindingMessages = messages;
+    const banner = document.querySelector('#flash')!;
+    new MutationObserver(() => { if (banner.textContent) messages.push(banner.textContent); })
+      .observe(banner, {childList: true, subtree: true, characterData: true});
     const terminal = active!.conn!.terminal as {isBound: (name: string, created: string) => boolean};
     const isBound = terminal.isBound;
     terminal.isBound = () => false;
@@ -164,7 +201,26 @@ test('an open socket does not send a line before terminal binding is confirmed',
   }, `echo ${marker}`);
   assert.deepEqual(heldBeforeRelease, {held: true, readOnly: true, value: `echo ${marker}`, flash: ''},
     'the line waits without sending or refusing while binding is unconfirmed');
-  await page.waitForFunction(() => !linePending && line.value === '', undefined, {timeout: 20_000});
+  try {
+    await page.waitForFunction(() => !linePending && line.value === '', undefined, {timeout: 20_000});
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const pending = linePending as {hold?: unknown; operation?: unknown} | null;
+      const pane = active as typeof active & {inputAck?: {state: string; attached: boolean;
+        binding: unknown; pendingBytes: number; blocked: boolean}};
+      const connection = pane?.conn as {name: string; created: number; v2AwaitingCapability?: boolean;
+        replaying?: boolean; replayPending?: boolean; terminal?: {isBound(name: string, created: number): boolean}};
+      const ack = pane?.inputAck;
+      return {messages: (window as typeof window & {bindingMessages: string[]}).bindingMessages,
+        pending: !!pending, holding: !!pending?.hold, delivering: !!pending?.operation,
+        textKept: !!line.value, bound: !!connection?.terminal?.isBound(connection.name, connection.created),
+        awaitingCapability: connection?.v2AwaitingCapability, replaying: connection?.replaying,
+        replayPending: connection?.replayPending, status: document.querySelector('#line + section')?.textContent,
+        ack: ack && {state: ack.state, attached: ack.attached, bound: !!ack.binding,
+          pendingBytes: ack.pendingBytes, blocked: ack.blocked}};
+    });
+    assert.fail(`${String(error)}; held-line state: ${JSON.stringify(state)}`);
+  }
   await page.waitForFunction((wanted) => {
     const buffer = (active as unknown as {term: {buffer: {active: {length: number; getLine(y: number): {translateToString(trim: boolean): string} | undefined}}}})
       .term.buffer.active;

@@ -338,21 +338,24 @@ describe('account aliases', {skip: SKIP}, () => {
     assert.equal(logText(), before, 'no agent was started');
   });
 
-  test('a folder refused at launch (the list still cached) refuses the session, without naming a folder', async () => {
-    // Earlier settings writes can invalidate the list cache. Cache the valid
-    // alias before changing only its folder permissions.
+  test('a refused folder invalidates the alias list and refuses launch without naming a folder', async () => {
     const offered = (await configAccounts()).accounts as {id: string}[];
     assert.ok(offered.some(account => account.id === 'work'), 'the safe alias is cached before its folder changes');
     const before = logText();
-    fs.chmodSync(workClaude, 0o770);   // accounts.json unchanged: only `prepare` sees it
+    fs.chmodSync(workClaude, 0o770);
+    // Directory custody participates in the cache signature. Force refresh;
+    // unchanged accounts.json alone does not guarantee a cache hit.
+    const refreshMarker = path.join(mesh.confDir, 'account-refresh-marker');
+    fs.writeFileSync(refreshMarker, '');
     try {
       const response = await create({preset: 'claude', name: 'r-prepare', account: 'work'});
       const text = await response.text();
       assert.equal(response.status, 400, text);
       assert.equal(text, REFUSED);
-      assert.match(mesh.output(), /account alias work refused: .*can be written by other users/, 'the reason is logged');
+      assert.match(mesh.output(), /accounts.json refused, no alias offered: .*can be written by other users/, 'the reason is logged');
     } finally {
       fs.chmodSync(workClaude, 0o700);
+      fs.unlinkSync(refreshMarker);
     }
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.equal(logText(), before, 'no agent was started, under no account');

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The front's Codex queue wake (ocaml/web/codex_wake.ml) runs `codex queue` under the account the target
+// The Codex client transport (ocaml/clients/transports/codex_wake.ml) runs `codex queue` under the account the target
 // session was launched under: the default account keeps the environment as it is (no CODEX_HOME here, so
 // $HOME/.codex), an alias gets CODEX_HOME set to the folder accounts.json declares for it. A session whose
 // alias is not declared, or whose Codex holds its rollout open under another home than its account declares,

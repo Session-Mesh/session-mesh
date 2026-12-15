@@ -376,3 +376,12 @@
   eio_main
   unix
   yojson))
+
+; Independent CLIENT fixture shared with the client contract tests, never installed.
+(copy_files ../../clients/test/fixture_client.ml)
+
+(test
+ (name shared_pins_test)
+ (modules shared_pins_test fixture_client)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_clients mesh_g5_routes alcotest yojson unix))

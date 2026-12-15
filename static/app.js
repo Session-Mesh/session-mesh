@@ -101,8 +101,6 @@ let localClientsState = null;
 const $ = (s, root = document) => root.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const touch = matchMedia("(hover: none)").matches;
-// The agents whose idle state the server can observe (server.IDLE_OBSERVABLE): only they are offered "when idle".
-const IDLE_OBSERVABLE_AGENTS = new Set(["claude", "codex", "opencode"]);
 const SWIPE_ROWS = 1.5;   // rows of finger travel per wheel notch (phones)
 const SWIPE_QUEUE = 96;   // enough for a fast phone drag; bounded to avoid a long runaway scroll
 const ALT_RETURN_NOTCHES = 96;   // bounded: alternate-screen TUI scroll positions are not exposed by xterm
@@ -140,6 +138,8 @@ const store = {
 };
 
 let data = { mesh: [], external: [], home: "" };
+const ClientPresentation = MeshPaneActions.clientPresentation;
+let clientCatalogue = null;
 // The session list's progressive loading (static/sessions-progress.ts). Until the server's first
 // answer, `data` holds the sessions this device knew at its last listing, marked provisional.
 const Progress = globalThis.MeshSessionsProgress;
@@ -299,52 +299,32 @@ const find = (id) => (isContextualDiffPane(id) ? portfolioDiffs.get(id) : isWebP
 // ``known_agent`` is launch provenance, not proof that the process still
 // exists: the login shell deliberately remains after an agent exits. An agent
 // may also run in the background while the shell owns PTY input. Only a live,
-// foreground discovered Codex process may receive agent-specific input.
-const isCodexTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "codex" && session.agent?.foreground === true;
-
-const isPiTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "pi" && session.agent?.foreground === true;
-
-// OpenCode draws on the alternate screen with mouse reporting, like Pi's fullscreen mode, and a replay
-// cut at 2 MiB loses those modes the same way: it gets the same explicit recovery.
-const isOpenCodeTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "opencode" && session.agent?.foreground === true;
-// Antigravity (agy) may draw on the alternate screen with mouse reporting in its full-screen rendering
-// mode (its setting "altScreenMode"), and then needs the same recovery after a cut replay.
-const isAgyTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "agy" && session.agent?.foreground === true;
-// Copilot CLI too: alternate screen, mouse tracking (any), SGR encoding and bracketed paste.
-const isCopilotTerminal = (session) => session?.kind === "mesh"
-  && session.agent?.type === "copilot" && session.agent?.foreground === true;
-const hasFullscreenScrollRecovery = (session) => isPiTerminal(session) || isOpenCodeTerminal(session)
-  || isCopilotTerminal(session)
-  || isAgyTerminal(session);
-const FULLSCREEN_SCROLL_TEXT = {
-  pi: { menu: "menu.restorePiScroll", mobile: "mobile.piScroll", replaced: "terminal.piReplaced",
-    restored: "terminal.piScrollRestored" },
-  opencode: { menu: "menu.restoreOpenCodeScroll", mobile: "mobile.openCodeScroll",
-    replaced: "terminal.openCodeReplaced", restored: "terminal.openCodeScrollRestored" },
-  copilot: { menu: "menu.restoreCopilotScroll", mobile: "mobile.copilotScroll",
-    replaced: "terminal.copilotReplaced", restored: "terminal.copilotScrollRestored" },
-  agy: { menu: "menu.restoreAgyScroll", mobile: "mobile.agyScroll", replaced: "terminal.agyReplaced",
-    restored: "terminal.agyScrollRestored" },
+// foreground discovered client selects specialized recovery; newline keeps its existing type-only selection.
+const clientRecovery = (session) => ClientPresentation.recovery(clientCatalogue, session);
+const hasRawScrollRecovery = (session) => clientRecovery(session)?.operation === "raw-scrollback-on";
+const hasFullscreenScrollRecovery = (session) => clientRecovery(session)?.operation === "fullscreen-mouse";
+const fullscreenScrollText = (session) => {
+  const recovery = ClientPresentation.policy(clientCatalogue, session)?.recovery;
+  return recovery?.operation === "fullscreen-mouse" ? recovery.text : null;
 };
-const fullscreenScrollText = (session) => FULLSCREEN_SCROLL_TEXT[session?.agent?.type] || FULLSCREEN_SCROLL_TEXT.pi;
-
 function syncMobileRawScrollAction() {
   const button = $("#mobile-raw-scrollback");
   if (!button) return;
   const session = active?.id && find(active.id);
-  button.hidden = !isCodexTerminal(session);
+  button.hidden = !hasRawScrollRecovery(session);
+  const raw = clientRecovery(session);
+  if (raw?.operation === "raw-scrollback-on") {
+    button.setAttribute("data-i18n", raw.text.mobile);
+    button.textContent = t(raw.text.mobile);
+  }
+
   const pi = $("#mobile-pi-scroll");
   if (pi) {
     pi.hidden = !hasFullscreenScrollRecovery(session);
     // The key is also written as data-i18n: a language change re-applies the page's keys and would
     // otherwise put the Pi label back on an OpenCode or Antigravity terminal.
-    const key = fullscreenScrollText(session).mobile;
-    pi.setAttribute("data-i18n", key);
-    pi.textContent = t(key);
+    const key = fullscreenScrollText(session)?.mobile;
+    if (key) { pi.setAttribute("data-i18n", key); pi.textContent = t(key); }
   }
 }
 
@@ -432,7 +412,7 @@ function clearBoardModified(sessionId) {
   for (const pane of panes) pane.header();
 }
 // a past conversation: "h:<agent>:<id>" (strict: it also comes from URLs and saved layouts)
-const isHist = (id) => typeof id === "string" && /^h:(claude|codex|pi):[0-9A-Za-z][0-9A-Za-z-]{7,63}$/.test(id);
+const isHist = (id) => ClientPresentation.historyAddress(id) !== null;
 
 let flashTimer;
 function flash(msg, ms = 1600) {
@@ -1994,7 +1974,7 @@ class Pane {
     const text = fullscreenScrollText(session);
     if (!Number.isFinite(created) || created <= 0 || !hasFullscreenScrollRecovery(session) || !c || c.closed
         || session.created !== created || c.created !== created) {
-      flash(t(text.replaced));
+      flash(t(text?.replaced || "paneActions.identity.state.unavailable"));
       return;
     }
     c.piFullscreenScroll = true;
@@ -2007,9 +1987,9 @@ class Pane {
   // It is a user-triggered recovery action, never input emitted during attach
   // or while handling a touch gesture.
   enableCodexRawScrollback() {
-    if (!isCodexTerminal(this.id && find(this.id))) return;
+    if (!hasRawScrollRecovery(this.id && find(this.id))) return;
     this.send("/raw on\r", true);
-    flash(t("terminal.codexRawRequested"));
+    flash(t(clientRecovery(this.id && find(this.id)).text.restored));
   }
   // Once per socket open: the host replays only the last 2 MiB, so a long conversation can
   // leave blank or partial rows; a real size change makes the program repaint its screen.
@@ -2297,7 +2277,7 @@ class Pane {
 
   // Newline without submitting. Each TUI reads a different sequence:
   // claude takes Meta+Enter (ESC CR), codex takes Ctrl+J (LF).
-  newlineSeq() { return find(this.id)?.agent?.type === "codex" ? "\n" : "\x1b\r"; }
+  newlineSeq() { return ClientPresentation.newline(clientCatalogue, find(this.id)); }
 
   async copySelection() {
     const sel = this.term.getSelection() || this.mobileSelection;
@@ -3967,9 +3947,9 @@ class Pane {
           : s.pending ? `<button class="btn primary" disabled>${esc(t("detail.pendingButton"))}</button>
                          <button class="btn ghost" data-adopt="cancel">${esc(t("common.cancel"))}</button>
                          <div class="hint">${esc(t("detail.pendingHint"))}</div>`
-          : `${IDLE_OBSERVABLE_AGENTS.has(a.type) ? `<button class="btn primary" data-adopt="when-idle">${esc(t("detail.whenIdle"))}</button>` : ""}
+          : `${ClientPresentation.idleObservable(clientCatalogue, a.type) ? `<button class="btn primary" data-adopt="when-idle">${esc(t("detail.whenIdle"))}</button>` : ""}
              <button class="btn" data-adopt="resume">${esc(t("detail.resumeNow"))}</button>
-             <div class="hint">${!IDLE_OBSERVABLE_AGENTS.has(a.type) ? esc(t(a.type === "pi" ? "detail.piHint" : "detail.noIdleHint")) : `<b>${esc(t("detail.whenIdleHintLead"))}</b> ${esc(t("detail.whenIdleHintRest"))}`}
+             <div class="hint">${!ClientPresentation.idleObservable(clientCatalogue, a.type) ? esc(t("detail.noIdleHint")) : `<b>${esc(t("detail.whenIdleHintLead"))}</b> ${esc(t("detail.whenIdleHintRest"))}`}
              <br><b>${esc(t("detail.nowHintLead"))}</b> ${esc(t("detail.nowHintRest"))}</div>`}
       </div>
     </div>`;
@@ -5006,9 +4986,10 @@ function paneMenuActions(pane) {
   const session = pane.id && find(pane.id);
   return MeshPaneActions.availableActions({
     kind: pane.actionKind, multiple: panes.length > 1,
-    rawCodex: isCodexTerminal(session), fileWeb: session?.kind === "web" && session.type === "file",
+    rawCodex: hasRawScrollRecovery(session), fileWeb: session?.kind === "web" && session.type === "file",
     watching: !!session?.watch,
-  });
+  }).map(action => action.id === "raw"
+    ? { ...action, label: t(clientRecovery(session).text.menu) } : action);
 }
 
 function observePaneActions(pane) {
@@ -5311,10 +5292,9 @@ $("#keys").addEventListener("click", (e) => {
 // the live session's or the History entry's in the page's memory, else the id; the pin is guessed when the
 // live session running it has a guessed id, or when it was pinned as guessed in this page. A pin stored with
 // more is read and rewritten as {agent, id}; locally, a pin stored without a label is shown with its id.
-const PIN_HISTORY_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
-const PIN_ID = /^[0-9A-Za-z][0-9A-Za-z_-]{7,63}$/;
 function validPin(p) {
-  return Boolean(p) && typeof p.id === "string" && PIN_HISTORY_AGENTS.includes(p.agent) && PIN_ID.test(p.id)
+  return Boolean(p) && typeof p.agent === "string" && typeof p.id === "string"
+    && ClientPresentation.historyAddress(`h:${p.agent}:${p.id}`) !== null
     && (!persistsInBrowser() || (p.label === undefined || typeof p.label === "string" && p.label.length <= 256)
       && (p.guessed === undefined || p.guessed === true))
     && (p.scope === undefined || p.scope === "shared" || p.scope === "device");
@@ -5324,7 +5304,8 @@ const pinsGuessed = new Set();
 // What a live session may be pinned as, or null: {agent, id, guessed} (guessed: the id comes from the folder's history).
 function pinIdentity(s) {
   const a = s?.agent, id = a?.session_id;
-  return typeof id === "string" && PIN_HISTORY_AGENTS.includes(a.type) && PIN_ID.test(id)
+  return typeof id === "string" && ClientPresentation.historySupported(clientCatalogue, a.type)
+    && ClientPresentation.historyAddress(`h:${a.type}:${id}`) !== null
     ? { agent: a.type, id, guessed: a.identity_source === "history_cwd" } : null;
 }
 const pinsKey = () => `${meshContext.storagePrefix}.pinnedSessions`;
@@ -5650,7 +5631,7 @@ function setPinScope(agent, id, scope) {
 function addPin(agent, id, label, guessed = false, scope = "shared") {
   if (localActionUnavailable()) return;
   const pin = {agent, id, label: String(label || id).slice(0, 256), ...(guessed ? {guessed: true} : {})};
-  if (!validPin(pin)) return;
+  if (!validPin(pin) || !ClientPresentation.historySupported(clientCatalogue, agent)) return;
   return queuePinAction(async () => {
     if (findPin(agent, id)) return;
     if (scope === "device" || !persistsInBrowser()) {
@@ -8050,6 +8031,7 @@ function applyInventorySnapshot(issue, { next, identities }) {
     lastListing = next;
     inventoryLoaded = true;
     hostSilence.update(next, data.mesh, observedInventory);   // `data` is still the previous listing here
+    clientCatalogue = ClientPresentation.parse(next.client_capabilities);
     data = next;
     // Cached complete listings can predate the receipt, even when requested later.
     // Retain it until observed, or 30 seconds bound a competing edit. A different
@@ -8673,12 +8655,20 @@ $("#main").addEventListener("click", (e) => {
 
 let tab = store.get("tab", "live");
 const hist = { gen: null, list: [], by: new Map(), names: [], namesGen: null, indexing: false, error: null, skipped: 0, degraded: false };
-const HIST_AGENTS = ["claude", "codex", "pi", "opencode", "gemini", "agy", "copilot", "vibe"];
-const histFilterDefaults = () => ({ ...Object.fromEntries(HIST_AGENTS.map((a) => [a, true])), exec: false, live: false });
-// the resume command shown on a card, per agent (the argv Mesh itself launches: resumeargs.py)
-const HIST_RESUME_CMD = { claude: "claude --resume ", codex: "codex resume ", pi: "pi --session ", opencode: "opencode --session ",
-  gemini: "gemini --resume ", agy: "agy --conversation ", copilot: "copilot --resume=", vibe: "vibe --resume " };
-const hf = Object.assign(histFilterDefaults(), store.get("hfilter", {}));
+const histFilterDefaults = () => ({exec: false, live: false});
+const hf = Object.assign(Object.create(null), histFilterDefaults(), store.get("hfilter", {}));
+// Namespaced choices keep a client's name separate from the exec/live options.
+// Read old per-client choices without deleting them when metadata is unavailable.
+function histAgentEnabled(name) {
+  return ClientPresentation.historyFilterEnabled(hf, name);
+}
+function historyAgents() {
+  const names = new Set((clientCatalogue?.values() || [])
+    .filter(client => client.history?.support === "supported").map(client => client.name));
+  for (const item of [...hist.list, ...hist.names, ...pinnedSessions()])
+    if (typeof item.agent === "string" && ClientPresentation.historyAddress(`h:${item.agent}:12345678`)) names.add(item.agent);
+  return [...names];
+}
 const unfoldedLeaves = new Set();
 const LEAF_MAX = 5;
 const hkey = (d) => `h:${d.agent}:${d.id}`;
@@ -8813,7 +8803,7 @@ function histMatch(q) {
   q = q.trim();
   const ql = q.toLowerCase(), ft = ftCache.get(q)?.ids;
   return (d) => {
-    if (!hf[d.agent]) return false;
+    if (!histAgentEnabled(d.agent)) return false;
     if (d.source === "exec" && !hf.exec) return false;
     if (hf.live && !liveOf(d.id, d.agent)) return false;
     if (!ql) return true;
@@ -8825,13 +8815,13 @@ function histMatch(q) {
 
 function chipsHtml() {
   const n = hist.list.filter((d) => d.source === "exec").length;
-  return [...HIST_AGENTS.map((a) => [a, a]), ["exec", `codex exec${n ? ` (${n})` : ""}`], ["live", t("history.chips.liveOnly")]]
-    .map(([k, text]) => `<button class="chip ${hf[k] ? "on" : ""}" data-hf="${k}"${k === "exec" ? ` title="${esc(t("history.chips.execTitle"))}"` : ""}>${esc(text)}</button>`).join("");
+  return [...historyAgents().map((a) => [`agent:${a}`, a]), ["exec", `codex exec${n ? ` (${n})` : ""}`], ["live", t("history.chips.liveOnly")]]
+    .map(([k, text]) => `<button class="chip ${(k.startsWith("agent:") ? histAgentEnabled(k.slice(6)) : hf[k]) ? "on" : ""}" data-hf="${esc(k)}"${k === "exec" ? ` title="${esc(t("history.chips.execTitle"))}"` : ""}>${esc(text)}</button>`).join("");
 }
 function onChip(e) {
   const k = e.target.closest("[data-hf]")?.dataset.hf;
   if (!k) return;
-  hf[k] = !hf[k];
+  hf[k] = !(k.startsWith("agent:") ? histAgentEnabled(k.slice(6)) : hf[k]);
   store.set("hfilter", hf);
   renderLists(true);
 }
@@ -8881,7 +8871,7 @@ function renderHistList() {
   const recent = MeshHistoryState.recent(hist.names,
     new Set([...data.mesh, ...data.external].flatMap(s => s.agent?.session_id
       ? [`${s.agent.type}:${s.agent.session_id}`] : [])))
-    .filter(n => (!n.agent || hf[n.agent]) && !hf.live
+    .filter(n => (!n.agent || histAgentEnabled(n.agent)) && !hf.live
       && (!q || MeshHistoryState.matchesName(q, n) || n.sid?.includes(q)));
   let html = recent.length ? `<div class="group"><span>${esc(t("history.recentlyClosed"))}</span><span class="count">${recent.length}</span></div>` : "";
   for (const n of recent) {
@@ -8957,7 +8947,9 @@ const resumingHistory = new Set();
 function histCardHtml(d, live) {
   const resumeDisabled = resumingHistory.has(hkey(d)) ? " disabled" : "";
   const pin = findPin(d.agent, d.id);
-  const cmd = `cd ${shq(d.cwd || "~")} && ${HIST_RESUME_CMD[d.agent]}${shq(d.id)}`;
+  const argv = ClientPresentation.manualResume(clientCatalogue, d.agent, d.id);
+  const cmd = argv ? `cd ${shq(d.cwd || "~")} && ${argv.map(shq).join(" ")}` : null;
+  const canPin = ClientPresentation.historySupported(clientCatalogue, d.agent);
   const cache = d.tin + d.tcr + d.tcw ? Math.round((100 * d.tcr) / (d.tin + d.tcr + d.tcw)) : null;
   const room = workspaceGroups.length < MAX_PANES && !narrow();
   // The source reports whether this conversation can be resumed or deleted; output-only views cannot do either.
@@ -8996,14 +8988,14 @@ function histCardHtml(d, live) {
     ${d.summary ? `<details><summary>${esc(t("history.card.compactionSummary"))}</summary><pre>${esc(d.summary)}</pre></details>` : ""}
     <div class="actions">
       ${pin ? `<button class="btn" data-hact="unpin" data-unpin-scope="${pin.scope}">${esc(t("pin.unpin"))}</button>`
-        : `${persistsInBrowser() ? `<button class="btn" data-hact="pin">${esc(t("pin.pinShared"))}</button>` : ""}
-           <button class="btn" data-hact="pin-device">${esc(t("pin.pinDevice"))}</button>`}
+        : canPin ? `${persistsInBrowser() ? `<button class="btn" data-hact="pin">${esc(t("pin.pinShared"))}</button>` : ""}
+           <button class="btn" data-hact="pin-device">${esc(t("pin.pinDevice"))}</button>` : ""}
       ${live ? `<button class="btn primary" data-hact="goto" data-to="${esc(live.id)}">${esc(live.kind === "mesh" ? t("history.card.openTerminal") : t("history.card.showTerminal", { host: live.host }))}</button>`
         : canResume ? `<button class="btn primary" data-hact="resume"${resumeDisabled}>${esc(t("history.card.resumeHere"))}</button>
            ${room && localMeshEffectsAllowed() ? `<button class="btn" data-hact="resume-col"${resumeDisabled}>${esc(t("history.card.resumeInColumn"))}</button>` : ""}` : ""}
       ${!live && canResume && Array.isArray(d.accounts) && d.accounts.length ? `<label class="hist-account">${esc(t("history.card.account"))}
         <select data-hist-account>${d.in_default_account === false ? "" : `<option value="">${esc(t("history.card.accountDefault"))}</option>`}${d.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join("")}</select></label>` : ""}
-      <div class="cmd"><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" data-hact="copy" data-cmd="${esc(cmd)}">${esc(t("common.copy"))}</button>
+      <div class="cmd">${cmd ? `<code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" data-hact="copy" data-cmd="${esc(cmd)}">${esc(t("common.copy"))}</button>` : ""}
         ${live || !canDelete ? "" : `<button class="btn ghost danger" data-hact="delete">${esc(t("history.card.delete"))}</button>`}</div>
     </div>
   </div>`;
@@ -10203,7 +10195,8 @@ async function heldLineTarget(pane, pending) {
   const bound = () => !!pane.conn?.terminal?.isBound(pane.conn.name, pane.conn.created);
   const hold = MeshPaneActions.holdLineForTarget({
     capture: () => { observePaneActions(pane); return bound() ? paneTargets.capture(pane) : null; },
-    waiting: () => !inventoryObserved || !!pane.provisional || !bound(),
+    waiting: () => !inventoryLoaded || !inventoryObserved || Progress.pending(lastListing) || Progress.hostSilent(lastListing)
+      || !!pane.provisional || !bound(),
     same: () => active === pane && pane.activeAt === activation && pane.id === id && pane.actionView === view
       && (!knownName || pane.conn?.name === name) && (!knownCreated || pane.conn?.created === created),
     listed: () => refresh(),
@@ -12200,6 +12193,7 @@ function layoutSessionNames() {
     .filter((id) => typeof id === "string" && id && !isAdjacentPane(id) && !isHist(id) && !/^t\d+$/.test(id));
 }
 function showKnownSessions() {
+  clientCatalogue = null;
   data = Progress.provisionalListing(Progress.readKnown(persistsInBrowser() ? store.get(KNOWN_KEY, null) : null), layoutSessionNames());
 }
 
@@ -12519,6 +12513,7 @@ async function startMesh(context) {
   Object.assign(seen, store.get("seen", {}) || {});
   seenSince = store.get("seenSince", null);
   tab = store.get("tab", "live");
+  for (const key of Object.keys(hf)) delete hf[key];
   Object.assign(hf, histFilterDefaults(), store.get("hfilter", {}));
   tree.hidden = store.get("treeHidden", false);
   document.documentElement.style.setProperty("--side", `${store.get("side", 320)}px`);

@@ -231,10 +231,27 @@ describe('pins of every History agent', {skip}, () => {
       assert.equal(await row.getAttribute('data-id'), `h:${type}:${id}`);
       assert.equal((await row.locator('.meta').innerText()).trim(), 'Guessed from the folder · check the card');
       assert.equal(await page.locator('.pinned-sessions .pin-scope').getAttribute('aria-pressed'), 'false');
-      const card = await page.evaluate(([agent, sid]) => histCardHtml({agent, id: sid, cwd: '/tmp/pin project', title: 't', tin: 0, tcr: 0, tcw: 0}, null),
-        [type, id]);
+      const detailPath = `/api/history/${type}/${encodeURIComponent(id)}`;
+      const historyRequests: string[] = [];
+      page.on('request', request => {
+        if (new URL(request.url()).pathname.startsWith('/api/history/'))
+          historyRequests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+      });
+      await page.route(`**${detailPath}`, route => route.fulfill({json: {
+        agent: type, id, cwd: CWD, title: `Closed ${type} conversation`, tin: 0, tcr: 0, tcw: 0,
+        resumable: true, deletable: true,
+      }}));
+      const detail = page.locator('.detail .card.hist').filter({has: page.getByRole('heading', {name: `Closed ${type} conversation`, exact: true})});
+      await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === detailPath && response.request().method() === 'GET',
+          {timeout: READY_TIMEOUT_MS}),
+        row.click(),
+      ]);
+      await detail.waitFor({timeout: READY_TIMEOUT_MS});
+      const card = await detail.innerHTML();
       assert.match(card, /derived from the newest conversation in the folder/, 'the card says the pin was guessed');
       assert.match(card, /data-hact="resume"/, 'resuming stays an explicit click on the card');
+      assert.deepEqual(historyRequests, [`GET ${detailPath}`], 'opening a guessed pin fetches its card without resuming it');
       await page.reload();
       await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
       assert.equal(await page.locator('.pinned-sessions .name').innerText(), 's', 'survives a reload');

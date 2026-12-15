@@ -385,7 +385,6 @@ let accounts_observe_pi_overlay pid incarnation =
   | _ -> invalid ()
 
 let session_settings mode =
-  let module S = Mesh_agent_settings in
   let string = function `String s -> Some s | _ -> None in
   let list parse = function
     | `List args ->
@@ -404,17 +403,22 @@ let session_settings mode =
         match (Option.bind (get "agent") string, Option.bind (get "options") (list (list string)),
                Option.bind (get "tail") (list string)) with
         | Some agent, Some options, Some tail ->
-            let backend = S.backend agent in
+            let declaration = Client_registry.named Mesh_clients.registry agent in
             if mode = "inspect" then
-              let model, effort =
-                match backend with Some kind -> S.inspect kind options | None -> (None, None)
+              let (model, effort), choices = match declaration with
+                | None -> (None, None), []
+                | Some (module Client) ->
+                    let values = match Client.Settings.inspect options with
+                      | Ok values -> values
+                      | Error (Client_intf.Unsupported_settings _ | Settings_error _) -> None, None in
+                    values, Client.Settings.effort_choices
               in
               Ok
                 (`Assoc
                    [
                      ("launch_model", json_string model);
                      ("launch_effort", json_string effort);
-                     ("effort_choices", strings (if backend = None then [] else S.efforts));
+                     ("effort_choices", strings choices);
                    ])
             else if tail <> [] then
               Error "Unread launch arguments prevent a settings change"
@@ -422,12 +426,15 @@ let session_settings mode =
               let ( let* ) = Result.bind in
               let* model = option string (get "model") in
               let* effort = option string (get "effort") in
-              (match backend with
+              (match declaration with
               | None -> Error "Settings changes are unsupported for this agent"
-              | Some kind ->
+              | Some (module Client) ->
                   Result.map
                     (fun argv -> `Assoc [ ("argv", strings (argv @ tail)) ])
-                    (S.apply kind ~model ~effort options))
+                    (Result.map_error (function
+                       | Client_intf.Unsupported_settings _ -> "Settings changes are unsupported for this agent"
+                       | Settings_error message -> message)
+                       (Client.Settings.apply ~model ~effort options)))
         | _ -> Error "Invalid settings request")
     | _ -> Error "Invalid settings request"
   in

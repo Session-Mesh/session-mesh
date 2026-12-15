@@ -545,7 +545,13 @@ module Make (E : ENV) = struct
     let rec go i = if i < n && ascii_space body.[i] then go (i + 1) else i < n && body.[i] = '{' in
     go 0
 
-  let agents = [ "claude"; "codex"; "pi"; "opencode" ]
+  let profile_policy = function
+    | `String known_agent -> E.profile_policy ~known_agent
+    | _ -> None
+
+  let named_profile = function
+    | Some { G7b_launch.mode = (Prepared_profile _ | Receipt_profile); _ } -> true
+    | Some _ | None -> false
 
   let valid_selection body =
     match body with
@@ -559,11 +565,13 @@ module Make (E : ENV) = struct
         && keys_of target = [ "context_revision"; "id"; "label" ]
         && (match e "id" with `String s -> G7b_body.valid_name s | _ -> false)
         && positive_number (e "created")
-        && List.exists (fun a -> G7b_py.eq (e "agent") (`String a)) agents
+        && Option.is_some (profile_policy (e "agent"))
         && account_re (e "account")
         && G7b_switch.accounts_digest (e "context_revision")
         && is_str (e "conversation")
-        && (if G7b_py.eq (e "agent") (`String "opencode") then ses_re (e "conversation") else conversation_re (e "conversation"))
+        && (match profile_policy (e "agent") with
+            | Some { mode = G7b_launch.Receipt_profile; _ } -> ses_re (e "conversation")
+            | Some _ | None -> conversation_re (e "conversation"))
         && (match e "agent_pid" with `Int i -> i > 0 | `Intlit s -> s.[0] <> '-' | _ -> false)
         && positive_number (e "agent_started")
         && account_re (t "id")
@@ -602,7 +610,7 @@ module Make (E : ENV) = struct
             || (not (E.native_profile_mode ()))
             || G7b_py.eq (t "id") (`String "default")
             || G7b_py.eq (t "id") (e "account")
-            || ((agent = "pi" || agent = "opencode") && account = "default")
+            || (named_profile (profile_policy (e "agent")) && account = "default")
           then Error (conflict "Native account switch unavailable")
           else
             let* listed = E.host (G7b_host.op "list" []) in
@@ -646,7 +654,8 @@ module Make (E : ENV) = struct
                         else
                           let* profiles = E.profiles_list () in
                           guard @@ fun () ->
-                          let backend = if agent = "opencode" then "opencode-v2" else agent in
+                          let backend = match profile_policy (e "agent") with
+                            | Some policy -> policy.backend | None -> agent in
                           let offered =
                             match profiles with
                             | Some p when G7b_py.truthy p && G7b_py.truthy (G7b_py.item p "ok") ->

@@ -13,6 +13,8 @@ type json = Yojson.Safe.t
 type t = {
   discover : Discover.t;
   claude_root : string -> string option;
+  registry : Client_registry.t;
+  clients : (string * Client_registry.instance) list;
   self_pid : int;
   test_instance : bool;
   fixture_parent : int option;
@@ -20,13 +22,24 @@ type t = {
   lock : Mutex.t;
 }
 
-let create ~claude_root ~home ~cache_dir ~getenv ~self_pid =
-  { claude_root; discover = Discover.create ~home ~cache_dir ~getenv; self_pid;
-    test_instance = getenv "MESH_TEST_INSTANCE" = Some "1";
+let make ~registry ~claude_root ~home ~cache_dir ~getenv ~self_pid =
+  let environment : Client_intf.environment = { home; cache_dir; getenv } in
+  let clients = Client_registry.declarations registry |> List.map (fun declaration ->
+    let instance = Client_registry.instantiate declaration environment in
+    Client_registry.name instance, instance) in
+  { discover = Discover.create ~home ~cache_dir ~getenv; claude_root; registry; clients;
+    self_pid; test_instance = getenv "MESH_TEST_INSTANCE" = Some "1";
     fixture_parent = Option.bind (getenv "MESH_TEST_TERMINAL_PARENT") int_of_string_opt;
     host_pids = []; lock = Mutex.create () }
 
-type round = { table : Round.t; view : Discover.view }
+let create ~claude_root ~home ~cache_dir ~getenv ~self_pid =
+  make ~registry:Mesh_clients.registry ~claude_root ~home ~cache_dir ~getenv ~self_pid
+let create_with_registry ~registry ~home ~cache_dir ~getenv ~self_pid =
+  make ~registry ~claude_root:(fun _ -> None) ~home ~cache_dir ~getenv ~self_pid
+let client_capabilities t = Client_registry.client_capabilities t.registry
+let known_client t = Client_registry.known t.registry
+
+type round = { table : Round.t; views : (string * Client_registry.view) list }
 
 (* discover's own reads of /proc: the command line split as Python splits it
    (a last word without its final NUL dropped), the folder by readlink *)
@@ -36,12 +49,16 @@ let platform =
     command_line = (fun pid -> Ok (Mesh_agent_discover_fs.proc_cmdline pid));
   }
 
+let round_of_table t table =
+  { table; views = List.map (fun (name, state) ->
+      name, Client_registry.view state table) t.clients }
+
 let round t ~sessions:_ =
   match Round.read platform with
   | Error _ -> failwith "listing: the process table cannot be read"
-  | Ok table -> { table; view = Discover.view t.discover table }
+  | Ok table -> round_of_table t table
 
-let finish t = Discover.save_rollout_meta t.discover
+let finish t = List.iter (fun (_, state) -> Client_registry.flush state) t.clients
 
 let note_host_parents t r raw =
   List.iter
@@ -66,7 +83,9 @@ let describe t r ~account ~pid =
         Some (fun pid -> Option.bind (t.claude_root id) (fun root -> Listing_routes.claude_profile ~root pid))
     | Mesh_platform.Linux, _ -> Some (fun _ -> None)
   in
-  Discover.describe ?claude_profile t.discover r.view ~sid:pid
+  let frame = Mesh_agent_session.frame ~classify:(Client_registry.classify t.registry) r.table ~sid:pid in
+  Discover.describe_frame r.table frame ~sid:pid
+    ~info:(fun ~pid ~kind -> Client_registry.describe ?claude_profile (List.assoc kind r.views) ~pid)
 
 let read_file path =
   match In_channel.with_open_bin path In_channel.input_all with
@@ -187,7 +206,7 @@ let external_sessions t r =
                     if
                       List.mem comm [ "bash"; "zsh"; "fish"; "sh" ]
                       || Option.is_some
-                           (Mesh_agent_session.frame r.table ~sid:p.pid).agent
+                           (frame t r ~sid:p.pid).agent
                     then Some pcomm
                     else None
               in

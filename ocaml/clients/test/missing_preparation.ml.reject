@@ -1,0 +1,24 @@
+(* SPDX-License-Identifier: AGPL-3.0-or-later *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
+
+module Source = Mesh_clients.Codex
+module Missing_preparation : Client_intf.CLIENT = struct
+  let agent = Source.agent
+  let name = Source.name
+  let presets = Source.presets
+  module Conversation = Source.Conversation
+  module Resume_runtime = Source.Resume_runtime
+  module Executable = Source.Executable
+  module Activity = Source.Activity
+  module Account = Source.Account
+  module Entry = Source.Entry
+  module Launch = Source.Launch
+  module Resume = Source.Resume
+  module Observation = Source.Observation
+  module Inspection = Source.Inspection
+  module History = Source.History
+  module Events = Source.Events
+  module Settings = Source.Settings
+  module Signal = Source.Signal
+  module Terminal = Source.Terminal
+end

@@ -68,6 +68,11 @@ end) : G7b_adopt.ENV = struct
 
   let wall () = Unix.gettimeofday ()
 
+  let client_policy = Client_registry.policy Mesh_clients.registry
+  let idle_refusal = Client_registry.idle_refusal Mesh_clients.registry
+  let looks_idle = Client_registry.looks_idle_json Mesh_clients.registry ~wall
+  let resume_refusal = Client_registry.adoption_refusal Mesh_clients.registry
+
   let sleep seconds =
     Eio_unix.sleep seconds;
     Ok ()
@@ -97,12 +102,10 @@ end) : G7b_adopt.ENV = struct
 
   (* _resume_argv(agent): no account context *)
   let resume_argv agent =
-    Restore_launch.resume_argv ~install:deps.lh.Lh_types.install ~fs:(Launch_fs.real ~env:deps.getenv)
-      ~environ:deps.process_env ~home:(home ()) agent None
+    Launch_owner.resume_argv deps agent None
 
-  let opencode_command = effects.opencode_command
-  let pi_runtime = effects.pi_runtime
-  let prepare_vibe = effects.prepare_vibe
+  type preparation = Launch_owner.preparation
+  let prepare_session = Launch_owner.prepare_session t.launch
 
   (* os.kill(pid, SIGTERM): only a positive pid is signalled (0 or a negative pid would reach a process
      group); ProcessLookupError is the caught failure *)
@@ -118,7 +121,7 @@ end) : G7b_adopt.ENV = struct
     | `Int pid when pid > 0 -> if Lazy.force has_proc then proc_stat pid else signalled_stat pid
     | _ -> Error (Crash "TypeError: not a process id")
 
-  let new_session ~extra start = Launch_owner.new_session t.launch ~extra start
+  let new_session ~prepared start = Launch_owner.new_prepared_session prepared start
 
   (* save_pending: the listing's copy first (DONE changes just before a save), then the file. The table
      written is the one in memory once the earlier writes ended (Pending_save), never the argument taken
@@ -161,16 +164,18 @@ let create ~lifecycle ~launch ~sessions ~idle () =
   t
 
 let adopt t ~body =
-  let module A = G7b_adopt.Make (Env (struct
+  let module E = Env (struct
     let t = t
-  end)) in
+  end) in
+  let module A = G7b_adopt.Make (E) in
   A.adopt t.state ~body
 
 (* idle_watcher: one bad round never ends the loop *)
 let start ~sw t =
-  let module A = G7b_adopt.Make (Env (struct
+  let module E = Env (struct
     let t = t
-  end)) in
+  end) in
+  let module A = G7b_adopt.Make (E) in
   let streak = G7b_adopt.new_streak () in
   Eio.Fiber.fork_daemon ~sw (fun () ->
       let rec loop () =

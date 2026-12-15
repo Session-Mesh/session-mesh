@@ -152,8 +152,10 @@ module type ENV = sig
     (string * string option * G7b_launch.vibe option) G7b_error.r
   (** [_prepared_launch]: everything that can fail, done before a stop. *)
 
-  val claude_launch_command : command:string -> nonce:json -> cwd:string -> account_env:json -> string G7b_error.r
-  val claude_clear_socket : nonce:json -> unit G7b_error.r
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+
+  val activate_command : known_agent:string -> command:string -> nonce:json -> cwd:string -> account_env:json -> string G7b_error.r
+  val clear_session : known_agent:string -> nonce:json -> unit G7b_error.r
   val profile_command : string -> context -> string -> string
   val with_account : string -> json -> string
 
@@ -228,7 +230,7 @@ module type ENV = sig
   (** [accountswitch.process_environment(pid, {MESH_OPENCODE_ROUTE_SOCKET})]:
       [(values, identity)]; [`Unbound] for [UnboundDefault]. *)
 
-  val read_opencode_route : json -> json -> (json, [ `Unbound | `Failed of G7b_error.t ]) result
+  val read_receipt_route : known_agent:string -> json -> json -> (json, [ `Unbound | `Failed of G7b_error.t ]) result
   (** [accountswitch.read_opencode_route(address, identity)]: a
       [[conversation, state]] pair or [null]. *)
 
@@ -239,17 +241,18 @@ module type ENV = sig
   val resume_argv : kind:string -> session_id:json -> original_command:string option -> context option -> string list G7b_error.r
   (** [_resume_argv({"type", "session_id"[, "argv": shlex.split(original_command)]}, context)]. *)
 
-  val pi_runtime : context -> json G7b_error.r
+  type resume_runtime
+  val prepare_resume_runtime : known_agent:string -> context -> resume_runtime G7b_error.r
   (** [_pi_runtime(_profile_environ(context, "pi"))]. *)
 
-  val pi_command : string -> json -> json -> string G7b_error.r
+  val resume_runtime_command : string -> resume_runtime -> json -> string G7b_error.r
   (** [_pi_command(command, runtime, session_dir)]. *)
 
-  val opencode_command : command:string -> cwd:string -> context -> (string * string option) G7b_error.r
+  val receipt_command : known_agent:string -> command:string -> cwd:string -> context -> (string * string option) G7b_error.r
   (** [_opencode_command(command, cwd, _profile_environ(context), require_v2=True, profile=context, require_lock=True)]. *)
 
-  val opencode_peer_matches :
-    identity:json -> observed:json -> shell_pid:json -> unset:json list -> context -> bool G7b_error.r
+  val receipt_peer_matches :
+    known_agent:string -> identity:json -> observed:json -> shell_pid:json -> context -> bool G7b_error.r
   (** [accountswitch.opencode_resume_peer_matches]: [unset], the context's
       unset variables but [OPENCODE_CONFIG_CONTENT]. *)
 
@@ -418,10 +421,10 @@ module Make (E : ENV) : sig
       Pi native switch too), else by a new session (never for a native
       switch, refused before anything stops). *)
 
-  val opencode_checkpoint_peer : json -> shell_pid:json -> E.context -> json -> bool G7b_error.r
+  val receipt_checkpoint_peer : known_agent:string -> json -> shell_pid:json -> E.context -> json -> bool G7b_error.r
   (** [_opencode_checkpoint_peer(identity, shell_pid, context, target_identity)]:
       the host observes the reporter's process alone, the context's roots are
-      still [target_identity], and {!ENV.opencode_peer_matches}. *)
+      still [target_identity], and {!ENV.receipt_peer_matches}. *)
 
   val save_opencode_epoch : creation_receipt:string -> json -> json -> unit G7b_error.r
   (** [_save_opencode_epoch(creation_receipt, request, native_id)]. *)

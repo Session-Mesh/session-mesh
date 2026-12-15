@@ -15,7 +15,7 @@ type launch = {
 }
 
 type options = {
-  stored : Launch_settings.options;
+  stored : Launch_settings.named_options;
   revision : Launch_settings.revision option;
   error : string option;
 }

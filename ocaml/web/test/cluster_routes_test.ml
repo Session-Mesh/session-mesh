@@ -43,6 +43,7 @@ let wake hub host =
   in
   Mail_wake.create
     {
+        environment = { home = "/nonexistent"; cache_dir = None; getenv = (fun _ -> None) };
       Mail_wake.hub;
       mail;
       host;

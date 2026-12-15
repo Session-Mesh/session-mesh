@@ -39,7 +39,9 @@
     woken by one line on it ({!Claude_poster}): once a line was written for a
     batch, nothing is typed for it. A Codex session whose conversation is known
     exactly is woken by [codex queue] unless [MESH_CODEX_QUEUE_WAKE=0]
-    ({!Codex_wake}); otherwise it is [wake_unsupported]. A terminal's clean
+    ({!Codex_wake}); discovery of an exact identity may defer delivery and
+    remains retryable without an inbox read. Disabling queue wake leaves it
+    [wake_unsupported]. A terminal's clean
     human-input lease release calls {!trigger} ({!Front_terminal.create}'s
     [wake]). *)
 
@@ -47,7 +49,8 @@ type json = Yojson.Safe.t
 type t
 
 type deps = {
-  hub : Front_state.t;  (** the event state the targets read *)
+  hub : Front_state.t;
+  environment : Client_intf.environment;  (** the event state the targets read *)
   mail : Mesh_agent_mail.t;
   host : json -> Host_request.outcome;  (** [server.host] *)
   blocking : 'a. (unit -> 'a) -> 'a;
@@ -125,9 +128,6 @@ val notify :
   Mesh_agent_wake.request ->
   (Mesh_agent_wake.reply, [ `Transport_failure ]) result
 (** Exercise the exact connector claim callback with a synthetic notice. *)
-
-val wake_presets : string list
-(** [AGENT_WAKE_PRESETS]. *)
 
 val targets : t -> json list option
 (** [_agent_wake_live]: the live identities with their transport fields, or

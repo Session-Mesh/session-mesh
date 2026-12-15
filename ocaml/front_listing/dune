@@ -8,9 +8,6 @@
  (wrapped false)
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a))
- (foreign_stubs
-  (language c)
-  (names listing_peer_stubs))
  (libraries
   mesh_front_state
   mesh_session_state
@@ -22,6 +19,8 @@
   mesh_agent
   mesh_agent_discover
   mesh_platform
+  mesh_clients
+  mesh_client_transports
   mesh_project_reads
   mesh_py_json
   mesh_safe_file

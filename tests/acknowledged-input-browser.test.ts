@@ -28,6 +28,10 @@ declare global {
   var __releaseTypingAck: () => void;
   // eslint-disable-next-line no-var
   var __legacyPreviousSocket: WebSocket | undefined;
+  // eslint-disable-next-line no-var
+  var __releaseLegacyAttachment: () => void;
+  // eslint-disable-next-line no-var
+  var __legacyHeldFrames: number;
 }
 const VIEWPORT = {width: 1200, height: 720};
 const fence = 'browser-input-owner-0123456789abcdef';
@@ -193,7 +197,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       } | undefined;
       return localTerminalSockets.get(conn?.terminal)?.readyState === 1 &&
         conn?.terminal?.isBound('ack-uncertain', conn.created) && !pane.conn?.v2AwaitingCapability &&
-        active.inputAck?.state === 'ready' &&
+        active.inputAck?.state === 'ready' && !!active.inputAck.binding &&
         active.inputAck.pendingBytes === 0 && pane.inputAcks.get(`ack-uncertain\0${conn.created}`)?.id !== id &&
         !conn.replaying && !conn.draining && !conn.replayPending;
     }, previous);
@@ -223,8 +227,29 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       name: row.name, created: row.created, creation_receipt: row.creation_receipt,
       fence_id: fence}) as {reason?: string}).reason, 'input_pending',
     'the native dirty lease must survive a local uncertain drop');
-    await page.evaluate(() => active.send("printf 'AFTER-REVIEW\\n'\r"));
-    await waitForRow(page, 'AFTER-REVIEW');
+    const admission = await page.evaluate(() => {
+      const state = () => {
+        const c = active.conn as typeof active.conn & {name: string; created: number;
+          replaying?: boolean; draining?: boolean; replayPending?: boolean;
+          terminal: {isBound(name: string, created: number): boolean}};
+        const ack = active.inputAck;
+        return {bound: c?.terminal.isBound(c.name, c.created), awaitingCapability: c?.v2AwaitingCapability,
+          replaying: c?.replaying, draining: c?.draining, replayPending: c?.replayPending,
+          ack: ack && {state: ack.state, bound: !!ack.binding, blocked: ack.blocked, pendingBytes: ack.pendingBytes},
+          frames: window.__ackFrames.length};
+      };
+      const before = state();
+      active.send("printf 'AFTER-REVIEW\\n'\r");
+      return {before, after: state()};
+    });
+    try { await waitForRow(page, 'AFTER-REVIEW'); }
+    catch (error) {
+      const rows = await page.evaluate(() => {
+        const buffer = active.term.buffer.active;
+        return Array.from({length: buffer.length}, (_, y) => buffer.getLine(y)?.translateToString(true));
+      });
+      assert.fail(`${String(error)}; input admission: ${JSON.stringify(admission)}; synthetic rows: ${JSON.stringify(rows)}`);
+    }
     await page.context().close();
   });
 
@@ -808,6 +833,57 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     });
     assert.equal(await page.evaluate(() => panes.some(p => p !== active && p.conn?.focusRequested)), false);
     await page.context().close();
+  });
+
+  test('an open legacy socket refuses raw input until its incarnation is bound', async () => {
+    await mesh.newShell('legacy-binding');
+    const page = await mesh.signIn(VIEWPORT, undefined, undefined, {routes: async page => {
+      await page.addInitScript(() => {
+        const descriptor = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage')!;
+        Object.defineProperty(WebSocket.prototype, 'onmessage', {...descriptor, set(handler) {
+          if (!handler || new URL(this.url).pathname !== '/ws/legacy-binding') {
+            descriptor.set!.call(this, handler);
+            return;
+          }
+          const socket = this, frames: MessageEvent[] = [];
+          let holding = true;
+          window.__legacyHeldFrames = 0;
+          window.__releaseLegacyAttachment = () => {
+            holding = false;
+            for (const frame of frames.splice(0)) handler.call(socket, frame);
+          };
+          descriptor.set!.call(socket, (event: MessageEvent) => {
+            if (!holding) return handler.call(socket, event);
+            frames.push(event);
+            window.__legacyHeldFrames = frames.length;
+          });
+        }});
+      });
+      await page.route('**/api/sessions*', async route => {
+        const response = await route.fetch({url: withoutSince(route.request().url())});
+        const listing = await response.json() as {mesh: {name: string; pty_capabilities?: string[]}[]};
+        for (const row of listing.mesh) if (row.name === 'legacy-binding') row.pty_capabilities = [];
+        await route.fulfill({response, json: listing});
+      });
+    }});
+    try {
+      await page.locator('#list .item[data-id="legacy-binding"]').click();
+      await page.waitForFunction(() => window.__legacyHeldFrames > 0 &&
+        localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
+      assert.equal(await page.evaluate(() => active.inputAck), null);
+      assert.equal(await page.evaluate(() => active.sendRaw(new TextEncoder().encode("printf 'LEGACY-EARLY\\n'\r"), true)), false);
+      await page.evaluate(() => window.__releaseLegacyAttachment());
+      await page.waitForFunction(() => {
+        const c = active?.conn as {terminal: {isBound(name: string, created: number): boolean}; name: string; created: number};
+        return c?.terminal?.isBound(c.name, c.created);
+      });
+      assert.equal(await page.evaluate(() => active.sendRaw(new TextEncoder().encode("printf 'LEGACY-BOUND\\n'\r"), true)), true);
+      await waitForRow(page, 'LEGACY-BOUND');
+      assert.equal((await page.evaluate(() => {
+        const buffer = active.term.buffer.active;
+        return Array.from({length: buffer.length}, (_, y) => buffer.getLine(y)?.translateToString(true));
+      })).some(row => row?.includes('LEGACY-EARLY')), false, 'refused bytes are never replayed');
+    } finally { await page.context().close(); }
   });
 
   test('observed legacy listing keeps raw input across a reconnect', async () => {

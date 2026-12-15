@@ -37,7 +37,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 // The folders of the server's routes: the messages they answer are server messages.
-const MESSAGE_FOLDERS = ['web', 'g5_routes', 'g7b', 'front_lifecycle', 'front_listing', 'front_state', 'front_history']
+const MESSAGE_FOLDERS = ['clients', 'web', 'g5_routes', 'g7b', 'front_lifecycle', 'front_listing', 'front_state', 'front_history']
   .map(folder => path.join(OCAML, folder));
 
 // One OCaml string token: "..." (escapes, "\<newline> blanks" continuation) or a quoted string {id|...|id}.

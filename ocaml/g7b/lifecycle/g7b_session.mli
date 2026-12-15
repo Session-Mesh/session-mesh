@@ -33,11 +33,13 @@ module type ENV = sig
   val context_revision : context -> string
   val context_id : context -> string
   val context_executable : context -> string
-  val context_history_root : context -> string
   val same_context : context -> context -> bool
 
   val allows_cwd : string -> bool
   val is_home_directory : string -> bool
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+  val managed_launch_supported : known_agent:string -> bool
+  val conversation_id_valid : known_agent:string -> string -> bool
   val validate_default_restore : known_agent:string option -> revision:string -> unit G7b_error.r
   val managed_launch_context : json -> context G7b_error.r
   val profile_launch_context :
@@ -45,17 +47,12 @@ module type ENV = sig
   val switch_profile_context : id:string -> known_agent:string option -> revision:string -> context G7b_error.r
   val default_launch_context : string option -> context option
   val account_environment : string option -> string option -> json G7b_error.r
-
-  val codex_hook_trust : string -> string G7b_error.r
-  val pi_runtime : context option -> json G7b_error.r
-  val pi_command : string -> json -> string option -> string G7b_error.r
-  val opencode_command : string -> cwd:string -> context option -> fresh:bool -> (string * string option) G7b_error.r
-  val gemini_command : string -> string G7b_error.r
-  val copilot_command : string -> string G7b_error.r
-  val prepare_vibe : string -> cwd:string -> G7b_launch.vibe G7b_error.r
+  val prepare_launch : known_agent:string option -> command:string -> cwd:string ->
+    context option -> fresh:bool -> G7b_launch.prepared G7b_error.r
 
   val new_nonce : unit -> string
-  val claude_launch_command : command:string -> nonce:json -> cwd:string -> account_env:json -> string G7b_error.r
+  val activate_launch : known_agent:string option -> command:string -> nonce:string ->
+    cwd:string -> account_env:json -> string G7b_error.r
   val profile_command : string -> context -> string option -> string
   val with_account : string -> json -> string
   val issue_token : string -> string -> string
@@ -73,21 +70,23 @@ module type ENV = sig
 end
 
 type extra = {
-  pi_runtime : json option;
-  opencode : (string * string option) option;
   managed_profile : json option;
 }
-(** [new_session]'s arguments that only some callers give (a launch line
-    prepared before an agent was stopped, a managed Codex profile). *)
+(** The managed Codex profile supplied by the approved launch route. Client
+    preparation is retained only through the opaque preparation API. *)
 
 val no_extra : extra
 
-val conversation_id_valid : string -> string -> bool
-(** [respawn.CONVERSATION_RE[agent].fullmatch(sid)]. *)
-
 module Make (E : ENV) : sig
+  type preparation
+  val prepare_session : G7b_launch.start -> preparation G7b_error.r
+  (** Prepare against the same account selection as creation, before stopping
+      an external process. A preparation is bound to the exact start/context
+      and standby phase, and consumed at the first creation attempt.
+      Created client resources retain their existing lifecycle cleanup policy;
+      this ticket does not add rollback of Pi overlays or hook directories. *)
   val unique_name : string -> int -> string G7b_error.r
-  val new_session : ?extra:extra -> G7b_launch.start -> string G7b_error.r
+  val new_session : ?extra:extra -> ?prepared:preparation -> G7b_launch.start -> string G7b_error.r
 end
 
 (** The effects of [api_kill] and [api_organize] beyond the host. *)

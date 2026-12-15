@@ -6,6 +6,7 @@
 (******************************************************************************)
 
 module Host = Ptyhost_exit_impl
+let clients = Client_registry.host Mesh_clients.registry
 module Protocol = Mesh_pty_support.Mesh_pty_protocol
 module Output = Mesh_pty_support.Mesh_pty_output
 
@@ -26,7 +27,7 @@ let exit_publication () =
               let reservations = Hashtbl.create 2 and pending = ref [] in
               let stopping = ref false in
               let dispatch =
-                Host.dispatch env sw sessions owned reservations pending
+                Host.dispatch ~clients env sw sessions owned reservations pending
                   stopping None
               in
               let new_session () =
@@ -527,7 +528,7 @@ let held_private_preset () =
               let preset = Host.open_private_preset env sw directory in
               let sessions = ref [] and owned = ref [] in
               let dispatch =
-                Host.dispatch ~preset:(Some preset) env sw sessions owned
+                Host.dispatch ~clients ~preset:(Some preset) env sw sessions owned
                   (Hashtbl.create 2) (ref []) (ref false) None
               in
               let cleanup () =
@@ -608,7 +609,7 @@ let preset_readiness () =
                 ~now:(Eio.Time.Mono.now env#mono_clock)
                 ~lifetime:5. ~max_events:64 (fun observer ->
                   let dispatch =
-                    Host.dispatch ~preset:(Some preset) env sw sessions owned
+                    Host.dispatch ~clients ~preset:(Some preset) env sw sessions owned
                       (Hashtbl.create 2) pending stopping (Some observer)
                   in
                   let request =
@@ -700,7 +701,7 @@ let demo_self_binding () =
                   let preset = Host.open_private_preset env sw directory in
                   let sessions = ref [] and owned = ref [] in
                   let dispatch =
-                    Host.dispatch ~preset:(Some preset) env sw sessions owned
+                    Host.dispatch ~clients ~preset:(Some preset) env sw sessions owned
                       (Hashtbl.create 2) (ref []) (ref false) None
                   in
                   let create () =
@@ -852,6 +853,38 @@ let demo_self_binding () =
                         (Invalid_argument "incarnation") (fun () ->
                           ignore (lookup capability)))))))
 
+let injected_client_policy () =
+  Eio_main.run (fun env -> Eio.Switch.run (fun sw ->
+    let requires_identity = ref false and idle_input = ref false in
+    let policy : Mesh_pty_support.Mesh_pty_client_policy.t = {
+      known = (fun name -> name = "fixture-host");
+      matches = (fun ~requested:_ ~comm:_ ~argv:_ -> Alcotest.fail "stale selection must not inspect processes");
+      stop_requires_identity = (fun _ -> !requires_identity);
+      idle_input = (fun name -> name = "fixture-host" && !idle_input);
+    } in
+    let dispatch = Host.dispatch ~clients:policy env sw (ref []) (ref []) (Hashtbl.create 2)
+      (ref []) (ref false) None in
+    let stop = [ "op", `String "stop_agent_if"; "agent", `String "fixture-host";
+      "name", `String "absent"; "created", `Int 1 ] in
+    let stale request = Alcotest.(check bool) "registered policy does not bypass incarnation selection" true
+      (dispatch request = `Assoc [ "ok", `Bool false; "reason", `String "stale_incarnation" ]) in
+    stale stop;
+    requires_identity := true;
+    Alcotest.check_raises "driver's bound-stop requirement is enforced" (Invalid_argument "agent")
+      (fun () -> ignore (dispatch stop));
+    stale (stop @ [ "agent_pid", `Int 1; "agent_incarnation", `String "1" ]);
+    Alcotest.check_raises "unknown driver remains refused" (Invalid_argument "agent") (fun () ->
+      ignore (dispatch (List.map (fun (key, value) -> key, if key = "agent" then `String "unknown" else value) stop)));
+    Alcotest.check_raises "registered driver does not relax request keys" (Invalid_argument "keys")
+      (fun () -> ignore (dispatch (stop @ [ "extra", `Null ])));
+    let notice = [ "op", `String "notify_if"; "agent", `String "fixture-host";
+      "name", `String "absent"; "created", `Int 1; "notification_id", `String (String.make 32 'a');
+      "count", `Int 1; "through_seq", `Int 1; "idle_since", `Int 0 ] in
+    Alcotest.check_raises "driver's idle-input refusal is enforced" (Invalid_argument "agent")
+      (fun () -> ignore (dispatch notice));
+    idle_input := true;
+    stale notice))
+
 let () =
   if not linux then
     print_endline
@@ -862,6 +895,7 @@ let () =
     [
       ( "lifecycle",
         [
+          Alcotest.test_case "injected client policy retains host authority" `Quick injected_client_policy;
           Alcotest.test_case
             "bound geometry and X publication preserve identity" `Quick
             exit_publication;

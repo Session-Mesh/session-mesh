@@ -9,7 +9,11 @@
    stdin/stdout in JSON lines (docs/sessions-protocol.md). Read-only. *)
 
 let adapters roots =
-  [ Mesh_agent.adapter (module Mesh_agent_claude) roots; Mesh_agent.adapter (module Mesh_agent_codex) roots ]
+  Client_registry.declarations Mesh_clients.registry
+  |> List.filter_map (fun (module Client : Client_intf.CLIENT) ->
+         match Client.Inspection.adapter roots with
+         | Ok adapter -> Some adapter
+         | Error _ -> None)
 
 let run _arguments =
   ignore (Unix.umask 0o077);

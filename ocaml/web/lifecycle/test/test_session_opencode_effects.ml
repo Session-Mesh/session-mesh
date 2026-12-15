@@ -201,10 +201,74 @@ let transfer_storage () =
   Unix.unlink receipts;
   Unix.rmdir conf
 
+let executable_bridge () =
+  let huge = "123456789012345678901234567890" in
+  Alcotest.(check bool) "huge major retains its decimal literal" true
+    (E.resolved { Client_executable.executable = Some "/selected/opencode"; major_decimal = Some huge }
+     = (`String "/selected/opencode", `Intlit huge));
+  Alcotest.(check bool) "missing executable is legacy null" true
+    (E.resolved { Client_executable.executable = None; major_decimal = None } = (`Null, `Null));
+  Alcotest.(check bool) "missing version is legacy null" true (E.version None = `Null);
+  Alcotest.(check bool) "invalid executable keeps its legacy refusal" true
+    (try ignore (E.executable_path (`Int 7)); false
+     with G7b_py.Crash text -> text = "TypeError: expected str, bytes or os.PathLike object")
+
+let route_identity () =
+  require_proc ();
+  let pid = Unix.getpid () in
+  let identity = identity_of pid in
+  let start = Yojson.Safe.Util.member "process_start" identity |> Yojson.Safe.Util.to_string in
+  let with_route read =
+    let dir = Filename.temp_dir ~temp_dir:"/tmp" ~perms:0o700 "mesh-route-" "" in
+    let address = Filename.concat dir "route.sock" in
+    let listener = Unix.socket ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+    Unix.bind listener (Unix.ADDR_UNIX address);
+    Unix.listen listener 1;
+    let server = Domain.spawn (fun () ->
+      let ready, _, _ = Unix.select [ listener ] [] [] 1. in
+      if ready <> [] then begin
+        let socket, _ = Unix.accept ~cloexec:true listener in
+        Fun.protect ~finally:(fun () -> Unix.close socket) (fun () ->
+          let text = "{\"session\":\"ses_routeProbe\",\"activity\":\"idle\"}\n" in
+          let rec write offset =
+            if offset < String.length text then
+              let count = Unix.write_substring socket text offset (String.length text - offset) in
+              if count = 0 then raise End_of_file else write (offset + count)
+          in
+          write 0)
+      end) in
+    Fun.protect
+      ~finally:(fun () -> Fun.protect
+        ~finally:(fun () -> Unix.close listener; Unix.unlink address; Unix.rmdir dir)
+        (fun () -> Domain.join server))
+      (fun () -> read address)
+  in
+  let normalize read address start =
+    Option.map (fun (route : Client_opencode_route.route) -> route.session, route.activity)
+      (read ~address ~pid ~process_start:start)
+  in
+  let readers = [
+    "registered observation", normalize Mesh_clients.Opencode.Observation.route;
+    "listing", normalize Listing_routes.read_opencode_route;
+    "switch", (fun address start ->
+      match E.read_route (`String address)
+        (`Assoc [ "process_pid", `Int pid; "process_start", `String start ]) with
+      | `List [ `String session; `String "idle" ] -> Some (session, Some `Idle)
+      | `Null -> None
+      | _ -> Alcotest.fail "unexpected live route shape");
+  ] in
+  List.iter (fun (label, read) ->
+    Alcotest.(check bool) (label ^ " accepts exact owned peer") true
+      (with_route (fun address -> read address start) = Some ("ses_routeProbe", Some `Idle));
+    Alcotest.(check bool) (label ^ " refuses stale incarnation") true
+      (with_route (fun address -> read address (start ^ "0")) = None)) readers
+
 let () =
   Alcotest.run "session_opencode_effects"
     [
+      ("executable bridge", [ Alcotest.test_case "legacy JSON and type refusal" `Quick executable_bridge ]);
       ("peer", [ Alcotest.test_case "opencode_resume_peer_matches" `Quick peer_matches ]);
+      ("route", [ Alcotest.test_case "registry, listing and switch bind the same peer" `Quick route_identity ]);
       ( "listener",
         [
           Alcotest.test_case "an impostor first" `Quick impostor_first;

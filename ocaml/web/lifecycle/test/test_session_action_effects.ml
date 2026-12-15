@@ -198,6 +198,20 @@ let default_symlink () =
   let before = identity "default" link in
   Alcotest.(check bool) "default follows the same directory" true (before = identity "default" first);
   Alcotest.(check bool) "named profile still refuses a link" true (Result.is_error (identity "work" link));
+  List.iter (fun (backend, roles) ->
+    let context id root roles = `Assoc [ ("id", `String id); ("backend", `String backend);
+      ("roots", `Assoc (List.map (fun role -> role, `String root) roles)) ] in
+    let actual id root roles = Session_relaunch.switch_root_identity (context id root roles) in
+    let stat = Unix.stat first in
+    let expected = Ok (`List (List.map (fun _ -> `List [ `Int stat.st_dev; `Int stat.st_ino ]) roles)) in
+    Alcotest.(check bool) "all protocol roots are pinned" true (actual "work" first roles = expected);
+    Alcotest.(check bool) "a missing protocol root refuses" true
+      (Result.is_error (actual "work" first (List.tl roles)));
+    Alcotest.(check bool) "every named protocol root refuses symlinks" true
+      (Result.is_error (actual "work" link roles));
+    Alcotest.(check bool) "default protocol roots follow directory links" true
+      (actual "default" link roles = expected))
+    [ "pi", [ "config"; "history" ]; "opencode-v2", [ "config"; "data"; "state"; "cache" ] ];
   Unix.unlink link; Unix.symlink second link;
   Alcotest.(check bool) "retargeting changes the bound identity" true (before <> identity "default" link)
 

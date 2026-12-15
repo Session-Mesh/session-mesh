@@ -50,4 +50,4 @@ let () =
       let fd = Unix.openfile (path "release") [Unix.O_RDONLY] 0 in
       Fun.protect ~finally:(fun () -> Unix.close fd) (fun () -> let b = Bytes.create 1 in ignore (Unix.read fd b 0 1)))
   in
-  Project_test_host_impl.run_impl ~project_store_hook:hook ~project_observation_hook:observation_hook ()
+  Project_test_host_impl.run_impl ~clients:(Client_registry.host Mesh_clients.registry) ~project_store_hook:hook ~project_observation_hook:observation_hook ()

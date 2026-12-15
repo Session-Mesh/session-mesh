@@ -358,7 +358,8 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     // carried, and the conversation resumes under oc-a in the same terminal
     for (const o of await run('switch oc1 to oc-b, source in use', 'oc1', 'oc-b')) {
       assert.equal(o.state, 'failed');
-      assert.deepEqual([o.result.code, o.result.rolled_back, o.result.target_copy_remains], ['opencode-profile-busy', true, false]);
+      assert.deepEqual([o.result.code, o.result.rolled_back, o.result.target_copy_remains],
+        ['opencode-profile-busy', true, false], JSON.stringify(o));
     }
     await settled('oc1', 'oc-a', () => 2);
     await kill('oc3', 'oc-a');

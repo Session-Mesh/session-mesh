@@ -62,17 +62,17 @@ type frame = {
 }
 
 (* An agent whose parent, in the same session, is an agent too: a helper. *)
-let nested round sid (process : Round.process) =
+let nested classify round sid (process : Round.process) =
   match Round.find round process.ppid with
-  | Some parent -> parent.sid = sid && kind_of round parent <> None
+  | Some parent -> parent.sid = sid && classify round parent <> None
   | None -> false
 
-let outermost_agent round sid tpgid =
+let outermost_agent classify round sid tpgid =
   let candidates =
     Round.session round sid
     |> List.filter_map (fun (process : Round.process) ->
-           match kind_of round process with
-           | Some kind when not (nested round sid process) -> Some (process, kind)
+           match classify round process with
+           | Some kind when not (nested classify round sid process) -> Some (process, kind)
            | _ -> None)
   in
   let key ((process : Round.process), _) = (process.pgrp <> tpgid, process.pid) in
@@ -80,7 +80,7 @@ let outermost_agent round sid tpgid =
   | first :: _ -> Some first
   | [] -> None
 
-let frame round ~sid =
+let frame ?(classify = kind_of) round ~sid =
   let leader = Round.find round sid in
   let tpgid = match leader with Some process -> process.tpgid | None -> -1 in
   let foreground =
@@ -88,7 +88,7 @@ let frame round ~sid =
     | Some process when Round.find round process.tpgid <> None -> process.tpgid
     | _ -> sid
   in
-  { leader; foreground; agent = outermost_agent round sid tpgid }
+  { leader; foreground; agent = outermost_agent classify round sid tpgid }
 
 let agent_in_foreground frame =
   match (frame.leader, frame.agent) with

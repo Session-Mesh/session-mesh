@@ -1,0 +1,8 @@
+(library
+ (name mesh_clients)
+ (wrapped false)
+ (flags (:standard -w +8+9+11+26+27+32..39 -warn-error +a))
+ (libraries
+  mesh_launch mesh_claude_wake mesh_agent mesh_agent_claude mesh_agent_codex mesh_agent_discover
+  mesh_history_index mesh_agent_settings mesh_launch_helpers mesh_launch_effects
+  mesh_g7b_core mesh_lifecycle mesh_client_transports mesh_agent_mail mesh_pty_client mesh_pty_support yojson))

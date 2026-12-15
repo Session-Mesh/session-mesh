@@ -52,6 +52,11 @@ val describe : ?claude_profile:(int -> (string * string) option) -> t -> view ->
 (** [describe(procs, sid)]: [{"cwd", "cmd", "agent"}].
     @raise Describe_failed *)
 
+val describe_frame : Mesh_agent_round.t -> Mesh_agent_session.frame -> sid:int ->
+  info:(pid:int -> kind:string -> (string * json) list) -> json
+(** Shared session rendering with a caller-selected client reader. Process
+    selection and the reader must come from the same observation round. *)
+
 val opencode_session_exists : home:string -> environ:(string * string) list -> string -> bool
 (** [opencode_session_exists(sid, environ)]: OpenCode's store of [environ]
     ([XDG_DATA_HOME], else [HOME] or [home], then [~] expanded with [home])

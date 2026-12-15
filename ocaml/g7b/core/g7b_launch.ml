@@ -7,6 +7,30 @@
 
 type vibe = { vibe_command : string; hooks : string option }
 
+type hooks = { id : string option }
+type prepared = { command : string; notice : string option option; hooks : hooks option }
+
+type native_protocol = Direct | Prepared_resume | Receipt_report
+type profile_mode =
+  | Configuration_profile of { folder_key : string; environment_key : string }
+  | Prepared_profile of { relaunch_capability : string }
+  | Receipt_profile
+type profile_policy = { backend : string; label : string; mode : profile_mode }
+type preparation_context = Prepare_source | Prepare_target
+type in_place = Never | Always | Native_only
+type client_policy = {
+  native_protocol : native_protocol;
+  preparation_context : preparation_context;
+  in_place : in_place;
+  home_refusal : string option;
+  fresh_on_new_session : bool;
+}
+
+let default_client_policy = {
+  native_protocol = Direct; preparation_context = Prepare_target;
+  in_place = Never; home_refusal = None; fresh_on_new_session = false;
+}
+
 module Phase = struct
   type t = { check : unit -> unit G7b_error.r; mutable started : bool }
 
@@ -79,8 +103,6 @@ let start_to_json s : Yojson.Safe.t =
       ("default_context_revision", opt str s.default_context_revision); ("fresh", `Bool s.fresh);
       ("standby_phase", `Bool (Option.is_some s.standby_phase));
     ]
-
-let in_place_agents = [ "claude"; "codex"; "opencode"; "gemini"; "copilot"; "vibe" ]
 
 let gemini_in_home =
   "Gemini CLI is not started in the home directory: it would take the real ~/.gemini for a project folder \

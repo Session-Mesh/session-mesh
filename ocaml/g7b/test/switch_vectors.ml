@@ -69,10 +69,22 @@ module Env = struct
     | Error e -> Error e
 
   let resumable a = List.mem a [ "claude"; "codex"; "opencode" ]
+  let settings_available = Client_registry.settings_available Mesh_clients.registry
+  let configuration_conversation_required = Client_registry.configuration_conversation_required Mesh_clients.registry
+  let profile_policy = Client_registry.profile_policy Mesh_clients.registry
+  let profile_policies () = Client_registry.profile_policies Mesh_clients.registry
 
   let new_uuid () =
     record [ `String "uuid" ];
     "11111111-2222-4333-8444-555555555555"
+
+  let client_policy ~known_agent =
+    match Launch_agent.Agent.of_string known_agent with
+    | Some agent -> Client_lifecycle.policy agent
+    | None -> G7b_launch.default_client_policy
+
+  let choose_session ~known_agent ~new_uuid argv =
+    Client_registry.choose_session Mesh_clients.registry ~known_agent ~new_uuid argv
 
   let new_session = Relaunch_vectors.Env.new_session
 

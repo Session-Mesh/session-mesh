@@ -156,9 +156,9 @@ let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
     }
   in
   let catalogue =
-    List.map
-      (function Ok entry -> entry | Error _ -> startup_failure "launch argv contains an invalid argument")
-      (Launch_plan.catalogue install)
+    match Client_catalogue.default_commands ~registry:Mesh_clients.registry ~install with
+    | Ok commands -> commands
+    | Error _ -> startup_failure "launch argv contains an invalid argument"
   in
   let installation = { Mesh_work_api.getenv; home = Option.value (getenv "HOME") ~default:"/"; install_dir = o.install_dir } in
   let platform =
@@ -177,12 +177,18 @@ let launch_deps (o : Front_main.owners) ~env ~config lifecycle =
     master;
     lh;
     catalogue;
-    board_available = (fun () -> Lh_common.is_executable sys (Launch_install.board install));
-    wake_dir = Claude_poster.wake_directory ~pty_socket:config.Front_env.pty_socket;
-    pi_extension = Filename.concat o.install_dir "pi_mesh_wake.mjs";
     getenv;
     process_env;
-    opencode_cache = Lh_opencode.cache ();
+    preparations = Client_registry.preparations Mesh_clients.registry {
+      Client_preparation.helpers = lh;
+      clean_env = Codex_wake.clean_env getenv;
+      home = Mesh_pycompat.expanduser ~environ:getenv "~";
+      resource = (function
+        | "pi-extension" -> Some (Filename.concat o.install_dir "pi_mesh_wake.mjs")
+        | "claude-wake-directory" -> Some (Claude_poster.wake_directory ~pty_socket:config.Front_env.pty_socket)
+        | _ -> None);
+      helper = platform;
+    };
     platform;
     log = (fun line -> print_endline line; flush stdout);
   }

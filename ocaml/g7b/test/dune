@@ -6,10 +6,11 @@
 ; ocaml/identity (test-only dependencies of the g7b libraries).
 
 (tests
- (names test_g7b test_holder_window)
- (modules test_g7b test_holder_window double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors adopt_vectors switch_vectors route_vectors)
- (libraries mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore mesh_g7b_session_actions mesh_lifecycle mesh_identity digestif yojson)
+ (names test_g7b test_holder_window test_preparation test_client_policy)
+ (modules test_g7b test_holder_window test_preparation test_client_policy double relaunch_vectors native_vectors session_vectors restore_vectors action_vectors adopt_vectors switch_vectors route_vectors)
+ (libraries mesh_clients mesh_g7b_core mesh_g7b_relaunch mesh_g7b_lifecycle mesh_g7b_restore mesh_g7b_session_actions mesh_lifecycle mesh_identity digestif yojson alcotest)
  (deps
+  retired-preparation-vectors.json
   (glob_files vectors/*.json)))
 
 (test
@@ -65,7 +66,11 @@
    negative/unclaimed_decision.ml
    "but an expression was expected of type E.claim"
    negative/forged_owner.ml
-   "but an expression was expected of type E.owner")))
+   "but an expression was expected of type E.owner"
+   negative/legacy_pi_runtime.ml
+   "There is no field pi_runtime within type G7b_session.extra"
+   negative/legacy_opencode_prepared.ml
+   "There is no field opencode within type G7b_session.extra")))
 
 ; The proofs of G7b_adopt and G7b_rebind (negative/*_adopt.ml and the
 ; fixtures named below), as above.

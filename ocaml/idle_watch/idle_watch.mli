@@ -82,6 +82,9 @@ val looks_idle : now:float -> agent -> bool
     OpenCode with the status [idle], when [updated] is not zero and older than
     {!codex_quiet}; never another kind. *)
 
+val looks_idle_with_registry : registry:Client_registry.t -> now:float -> agent -> bool
+(** Apply the registered client's activity policy, including extension clients. *)
+
 (** Why a restart failed ([web.HTTPException] in [_watch_one]). *)
 type resume_error =
   | Transient of string

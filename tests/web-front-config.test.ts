@@ -353,6 +353,65 @@ function vectors(): Vector[] {
   ];
 }
 
+// The only additive field excluded from the frozen legacy oracle below. Check
+// the entire independently specified catalogue before preserving all old bytes.
+let presentationBytesReported = false;
+function withoutClientCapabilities(text: string): string {
+  const value = JSON.parse(text) as Record<string, unknown>;
+  const fullscreen = (name: string, key: string) => ({operation: 'fullscreen-mouse', text: {
+    menu: `menu.restore${name}Scroll`, mobile: `mobile.${key}Scroll`,
+    replaced: `terminal.${key}Replaced`, restored: `terminal.${key}ScrollRestored`,
+  }});
+  const policies = [
+    ['claude', 'observable', 'ordinary', null],
+    ['codex', 'observable', 'line-feed', {operation: 'raw-scrollback-on', text: {
+      menu: 'paneActions.action.raw', mobile: 'mobile.rawScrollback',
+      replaced: 'terminal.codexRawRequested', restored: 'terminal.codexRawRequested',
+    }}],
+    ['opencode', 'observable', 'ordinary', fullscreen('OpenCode', 'openCode')],
+    ['agy', 'unavailable', 'ordinary', fullscreen('Agy', 'agy')],
+    ['copilot', 'unavailable', 'ordinary', fullscreen('Copilot', 'copilot')],
+    ['gemini', 'unavailable', 'ordinary', null],
+    ['pi', 'unreliable', 'ordinary', fullscreen('Pi', 'pi')],
+    ['vibe', 'unavailable', 'ordinary', null],
+  ];
+const manual = new Map<string, Record<string, unknown>[]>([
+  ['claude', [{literal: 'claude'}, {literal: '--resume'}, {conversation: true}]],
+  ['codex', [{literal: 'codex'}, {literal: 'resume'}, {conversation: true}]],
+  ['opencode', [{literal: 'opencode'}, {literal: '--session'}, {conversation: true}]],
+  ['agy', [{literal: 'agy'}, {literal: '--conversation'}, {conversation: true}]],
+  ['copilot', [{literal: 'copilot'}, {conversation_prefix: '--resume='}]],
+  ['gemini', [{literal: 'gemini'}, {literal: '--resume'}, {conversation: true}]],
+  ['pi', [{literal: 'pi'}, {literal: '--session'}, {conversation: true}]],
+  ['vibe', [{literal: 'vibe'}, {literal: '--resume'}, {conversation: true}]],
+]);
+  const accounts = new Map<string, {presets: string[]; account: {profile_policy: null | {mode: string; backend: string; label: string}; managed_launch: boolean}}>([
+    ['claude', {presets: ['claude'], account: {profile_policy: {mode: 'configuration', backend: 'claude', label: 'Claude'}, managed_launch: false}}],
+    ['codex', {presets: ['codex', 'codex-yolo'], account: {profile_policy: {mode: 'configuration', backend: 'codex', label: 'Codex'}, managed_launch: true}}],
+    ['opencode', {presets: ['opencode'], account: {profile_policy: {mode: 'receipt', backend: 'opencode-v2', label: 'OpenCode'}, managed_launch: false}}],
+    ['agy', {presets: ['agy'], account: {profile_policy: null, managed_launch: false}}],
+    ['copilot', {presets: ['copilot'], account: {profile_policy: null, managed_launch: false}}],
+    ['gemini', {presets: ['gemini'], account: {profile_policy: null, managed_launch: false}}],
+    ['pi', {presets: ['pi'], account: {profile_policy: {mode: 'prepared', backend: 'pi', label: 'Pi'}, managed_launch: false}}],
+    ['vibe', {presets: ['vibe'], account: {profile_policy: null, managed_launch: false}}],
+  ]);
+  const expected = {version: 1, clients: policies.map(([name, idle_support, newline, scroll_recovery]) =>
+    ({name, activity: {idle_support}, terminal: {newline, scroll_recovery},
+      history: {support: 'supported', manual_resume: manual.get(name as string)},
+      ...accounts.get(name as string)!}))};
+  assert.deepEqual(value.client_capabilities, expected, 'complete declared client presentation catalogue');
+  // All descriptor strings are plain keys/operation names; assert the exact
+  // serialized field rather than reformatting the historical response body.
+  const field = '"client_capabilities": ' + JSON.stringify(expected).replace(/[:,]/g, '$& ') + ', ';
+  assert.equal(text.split(field).length, 2, 'exactly one canonical additive field');
+  if (!presentationBytesReported) {
+    presentationBytesReported = true;
+    const start = text.indexOf(field) + '"client_capabilities": '.length;
+    console.log('validated client_capabilities value UTF-8 bytes:', Buffer.byteLength(text.slice(start, start + field.length - '"client_capabilities": '.length - 2)));
+  }
+  return text.replace(field, '');
+}
+
 type Observed = {response: unknown; files: Record<string, string | null>};
 
 function normalise(text: string, side: Side, revisions: string[]): string {
@@ -376,6 +435,11 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
   let parsed: ReturnType<typeof parseResponse> | undefined;
   try {
     parsed = parseResponse(data);
+    let reportBody = parsed.body.toString('latin1');
+    let json: Record<string, unknown> | undefined;
+    try { json = JSON.parse(reportBody); } catch { /* non-JSON responses retain the old comparison */ }
+    if (parsed.status === 200 && json && Array.isArray(json.agents) && 'paths' in json)
+      reportBody = withoutClientCapabilities(reportBody);
     const nonce = parsed.headers.find(([n, value]) => n === 'set-cookie' && value.startsWith('mesh_elev='));
     const value = nonce?.[1].slice('mesh_elev='.length).split(';')[0];
     // a deleted cookie (Max-Age=0) is no longer sent, as a browser drops it
@@ -385,7 +449,7 @@ async function observe(side: Side, v: Vector): Promise<Observed> {
         // the body holds the checkout and scratch paths: a Content-Length that counts it exactly is recorded as such
         .map(([n, h]) => [n, n === 'content-length' && Number(h) === parsed!.body.length ? '<length of the body>' : normalise(h, side, revisions)])
         .sort(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0)),
-      body: normalise(parsed.body.toString('latin1'), side, revisions)};
+      body: normalise(reportBody, side, revisions)};
   } catch (error) { response = `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
   assert.ok(!data.includes('PRIVATE-CLAUDE-'), 'config contents never enter the response');
   if (v.name === 'config, split Claude global files') {

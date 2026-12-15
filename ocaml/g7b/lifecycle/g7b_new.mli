@@ -40,19 +40,16 @@ module type ENV = sig
   val effective_launch : string -> string list -> string list -> string list G7b_error.r
 
   val new_uuid : unit -> string
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+  val choose_session : known_agent:string -> new_uuid:(unit -> string) -> string list ->
+    string list * (string * string * string) option
+  val managed_reference : preset:string -> json -> bool
   (** [str(uuid.uuid4())]. *)
 
   val new_session : extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r
   val record_recent_folder : string -> unit
   (** [_record_recent_folder]: logged, never fails the start. *)
 end
-
-val chosen_launch : new_uuid:(unit -> string) -> string -> string list -> string list * (string * string * string) option
-(** [_chosen_launch]: a new Claude gets the conversation id the mesh
-    chooses ([--session-id] with a UUIDv4), the others choose their own. *)
-
-val managed_profile_ref : json -> bool
-(** [_managed_profile_ref]. *)
 
 val account_id : string -> bool
 (** [ACCOUNT_ID_RE.fullmatch]. *)

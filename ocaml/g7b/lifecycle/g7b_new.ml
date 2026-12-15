@@ -22,6 +22,10 @@ module type ENV = sig
   val stored_options : string -> string list G7b_error.r
   val effective_launch : string -> string list -> string list -> string list G7b_error.r
   val new_uuid : unit -> string
+  val client_policy : known_agent:string -> G7b_launch.client_policy
+  val choose_session : known_agent:string -> new_uuid:(unit -> string) -> string list ->
+    string list * (string * string * string) option
+  val managed_reference : preset:string -> json -> bool
   val new_session : extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r
   val record_recent_folder : string -> unit
 end
@@ -29,24 +33,10 @@ end
 let account_unknown = "Unknown account alias (accounts.json on the runner)"
 let managed_profile_refused = "Managed profile unavailable or changed; no session started"
 
-let chosen_launch ~new_uuid agent argv =
-  if agent <> "claude" then (argv, None)
-  else
-    let sid = new_uuid () in
-    (argv @ [ "--session-id"; sid ], Some ("claude", sid, "launch:session_id"))
-
 let account_id = G7b_ids.account_id
 let accounts_digest = G7b_ids.accounts_digest
 
 let keys = function `Assoc l -> List.sort_uniq compare (List.map fst l) | _ -> []
-
-let managed_profile_ref ref =
-  match ref with
-  | `Assoc _ when keys ref = [ "backend"; "context_revision"; "id" ] ->
-      G7b_py.eq (G7b_py.item ref "backend") (`String "codex")
-      && G7b_ids.accounts_id (G7b_py.item ref "id")
-      && accounts_digest (G7b_py.item ref "context_revision")
-  | `Assoc _ | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _ | `List _ -> false
 
 module Make (E : ENV) = struct
   let api_new ~body =
@@ -85,9 +75,9 @@ module Make (E : ENV) = struct
           if has "managed_profile" then
             let allowed = [ "cwd"; "managed_profile"; "name"; "preset" ] in
             if
-              (not (managed_profile_ref managed))
+              (not (E.managed_reference ~preset:kind managed))
               || (not (List.for_all (fun k -> List.mem k allowed) (keys body)))
-              || kind <> "codex" || Option.is_some account
+              || Option.is_some account
             then Error (conflict managed_profile_refused)
             else Ok ()
           else Ok ()
@@ -97,7 +87,7 @@ module Make (E : ENV) = struct
           match agent with
           | Some agent when managed = `Null ->
               let* argv = E.effective_launch kind stored options in
-              let argv, conversation = chosen_launch ~new_uuid:E.new_uuid agent argv in
+              let argv, conversation = E.choose_session ~known_agent:agent ~new_uuid:E.new_uuid argv in
               Ok (Some (G7b_py.shlex_join argv), conversation)
           | Some _ | None -> Ok (command, None)
         in
@@ -113,10 +103,11 @@ module Make (E : ENV) = struct
             known_agent = agent;
             conversation;
             account;
-            fresh = agent = Some "opencode";
+            fresh = Option.fold ~none:false
+              ~some:(fun known_agent -> (E.client_policy ~known_agent).fresh_on_new_session) agent;
           }
         in
-        let extra = { G7b_session.no_extra with managed_profile = (if managed = `Null then None else Some managed) } in
+        let extra = { G7b_session.managed_profile = (if managed = `Null then None else Some managed) } in
         let* name = E.new_session ~extra start in
         E.record_recent_folder cwd;
         Ok (G7b_body.json (`Assoc [ ("id", `String name) ]))

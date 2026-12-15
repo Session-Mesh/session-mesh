@@ -6,7 +6,7 @@
 (******************************************************************************)
 
 type json = Yojson.Safe.t
-type route = { session : string; activity : [ `Idle | `Running | `Pending ] option }
+type route = Client_opencode_route.route = { session : string; activity : [ `Idle | `Running | `Pending ] option }
 
 let member = Listing_rows.member
 
@@ -21,46 +21,7 @@ let pop key = function `Assoc fields -> `Assoc (List.remove_assoc key fields) | 
 
 (* ------------------------------------------------------- /proc reads *)
 
-module Proc = struct
-  let euid = Unix.geteuid
-
-  let stat path =
-    match Unix.stat path with
-    | s -> Ok { Account_context.uid = s.Unix.st_uid; dev = s.st_dev; ino = s.st_ino; is_dir = s.st_kind = Unix.S_DIR }
-    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error Account_context.Not_found
-    | exception Unix.Unix_error _ -> Error Account_context.Other
-
-  let read path ~max =
-    match Unix.openfile path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 with
-    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error Account_context.Not_found
-    | exception Unix.Unix_error _ -> Error Account_context.Other
-    | fd ->
-        Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
-            let b = Buffer.create 4096 and chunk = Bytes.create 65536 in
-            let rec loop () =
-              if Buffer.length b >= max then Ok (Buffer.contents b)
-              else
-                match Unix.read fd chunk 0 (min 65536 (max - Buffer.length b)) with
-                | 0 -> Ok (Buffer.contents b)
-                | k ->
-                    Buffer.add_subbytes b chunk 0 k;
-                    loop ()
-                | exception Unix.Unix_error _ -> Error Account_context.Other
-            in
-            loop ())
-
-  let list_dir path =
-    match Sys.readdir path with
-    | names -> Ok (Array.to_list names)
-    | exception Sys_error _ -> Error Account_context.Other
-end
-
-module Env = Account_context.Make (Proc)
-
-let process_environment pid selected =
-  match Env.process_environment ~proc_root:"/proc" ~pid ~selected with
-  | Ok (values, binding) -> Some (values, binding)
-  | Error _ -> None
+let process_environment = Client_opencode_route.process_environment
 
 (* ------------------------------------------------- read_opencode_route *)
 
@@ -75,91 +36,9 @@ let claude_profile ~root pid =
       Some (root, binding.process_start)
   | _ -> None
 
-external peer_credentials : Unix.file_descr -> int * int = "mesh_front_listing_peer_credentials"
-
-let route_id s =
-  let n = String.length s in
-  n >= 5 && n <= 100 && String.sub s 0 4 = "ses_"
-  && String.for_all (fun c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) (String.sub s 4 (n - 4))
-
-let owned_closed_dir path =
-  match Unix.lstat path with
-  | s -> s.Unix.st_kind = Unix.S_DIR && s.st_uid = Unix.geteuid () && s.st_perm land 0o077 = 0
-  | exception Unix.Unix_error _ -> false
-
-let owned_socket path =
-  match Unix.lstat path with
-  | s -> s.Unix.st_kind = Unix.S_SOCK && s.st_uid = Unix.geteuid ()
-  | exception Unix.Unix_error _ -> false
-
 let read_opencode_route ~address ~pid ~process_start =
-  if Filename.is_relative address || not (owned_closed_dir (Filename.dirname address) && owned_socket address) then None
-  else
-    let socket = Unix.socket ~cloexec:true Unix.PF_UNIX Unix.SOCK_STREAM 0 in
-    Fun.protect ~finally:(fun () -> try Unix.close socket with Unix.Unix_error _ -> ()) @@ fun () ->
-    let deadline = Unix.gettimeofday () +. 0.5 in
-    let wait_ready ~write =
-      let remaining = deadline -. Unix.gettimeofday () in
-      remaining > 0.
-      &&
-      match
-        if write then Unix.select [] [ socket ] [] remaining else Unix.select [ socket ] [] [] remaining
-      with
-      | [], [], _ -> false
-      | _ -> true
-      | exception Unix.Unix_error (Unix.EINTR, _, _) -> false
-    in
-    let connected =
-      Unix.set_nonblock socket;
-      match Unix.connect socket (Unix.ADDR_UNIX address) with
-      | () -> true
-      | exception Unix.Unix_error ((Unix.EINPROGRESS | Unix.EAGAIN), _, _) ->
-          wait_ready ~write:true && (match Unix.getsockopt_error socket with None -> true | Some _ -> false)
-      | exception Unix.Unix_error _ -> false
-    in
-    if not connected then None
-    else
-      let peer, uid = peer_credentials socket in
-      if uid <> Unix.geteuid () || peer <> pid then None
-      else
-        let wire = Buffer.create 256 and chunk = Bytes.create 256 in
-        let rec read () =
-          if Buffer.length wire >= 256 || (Buffer.length wire > 0 && Buffer.nth wire (Buffer.length wire - 1) = '\n') then true
-          else if not (wait_ready ~write:false) then false
-          else
-            match Unix.read socket chunk 0 (256 - Buffer.length wire) with
-            | 0 -> false
-            | k ->
-                Buffer.add_subbytes wire chunk 0 k;
-                read ()
-            | exception Unix.Unix_error ((Unix.EAGAIN | Unix.EINTR), _, _) -> read ()
-            | exception Unix.Unix_error _ -> false
-        in
-        if not (read ()) then None
-        else
-          let text = Buffer.contents wire in
-          match process_environment pid [] with
-          | Some (_, b) when b.Account_context.pid = pid && b.process_start = process_start && String.ends_with ~suffix:"\n" text -> (
-              match
-                Mesh_jsonl_value.decode
-                  { Mesh_jsonl_value.max_bytes = 256; max_depth = 1000; invalid_utf8 = Mesh_jsonl_value.Reject }
-                  text
-              with
-              | Ok (`Assoc [ (k1, v1); (k2, v2) ]) when List.sort compare [ k1; k2 ] = [ "activity"; "session" ] -> (
-                  let get k = if k1 = k then v1 else v2 in
-                  let activity =
-                    match get "activity" with
-                    | `Null -> Some None
-                    | `String "idle" -> Some (Some `Idle)
-                    | `String "running" -> Some (Some `Running)
-                    | `String "pending" -> Some (Some `Pending)
-                    | _ -> None
-                  in
-                  match (get "session", activity) with
-                  | `String session, Some activity when route_id session -> Some { session; activity }
-                  | _ -> None)
-              | Ok _ | Error _ -> None)
-          | Some _ | None -> None
+  let module Client = (val Mesh_clients.find Launch_agent.Agent.Opencode) in
+  Client.Observation.route ~address ~pid ~process_start
 
 (* ------------------------------------------------- _apply_opencode_routes *)
 
@@ -204,11 +83,13 @@ let apply_opencode_routes ?(read = read_opencode_route) entries =
 
 type newest_for = kind:string -> cwd:string -> since:float -> exclude:string list -> string option
 
-let history_kinds = [ "gemini"; "agy"; "copilot" ]
-
 let truthy = function `Null | `Bool false | `Int 0 | `String "" | `List [] | `Assoc [] -> false | `Float f -> f <> 0. | _ -> true
 
-let apply_history_identity (newest_for : newest_for) mesh =
+let apply_history_identity ?(registry = Mesh_clients.registry) (newest_for : newest_for) mesh =
+  let history_kind name = match Client_registry.named registry name with
+    | Some (module C) -> C.History.identity_from_cwd
+    | None -> false
+  in
   let rows = Array.of_list mesh in
   let held = Hashtbl.create 8 in
   let wanting = ref [] in
@@ -221,7 +102,7 @@ let apply_history_identity (newest_for : newest_for) mesh =
           if truthy sid then Hashtbl.add held kind sid
           else
             match kind with
-            | `String k when List.mem k history_kinds -> (
+            | `String k when history_kind k -> (
                 let cwd = if truthy (member "cwd" entry) then member "cwd" entry else member "cwd" agent in
                 let started = match member "started" agent with `Int n -> Some (float_of_int n) | `Float f -> Some f | `Bool b -> Some (if b then 1. else 0.) | _ -> None in
                 match (cwd, started) with

@@ -48,9 +48,12 @@ module Agent_kind = struct
     | Vibe -> "vibe"
     | Unknown other -> other
 
-  let idle_observable = function
-    | Claude | Codex | Opencode -> true
-    | Pi | Copilot | Gemini | Agy | Vibe | Unknown _ -> false
+  let idle_support kind =
+    match Mesh_clients.named (to_string kind) with
+    | Some (module C) -> C.Activity.idle_support
+    | None -> Client_activity.Unavailable
+
+  let idle_observable kind = idle_support kind = Client_activity.Observable
 end
 
 type agent = {
@@ -90,22 +93,15 @@ let target_of_json j =
   | None -> None
   | Some pid -> Some { pid; agent = Option.bind (field "agent" j) agent_of_json }
 
-let codex_quiet = 90.
+let codex_quiet = Client_activity.quiet_seconds
 
-let looks_idle ~now a =
-  if not (Agent_kind.idle_observable a.kind) then false
-  else
-    match a.kind with
-    | Agent_kind.Claude -> (
-        match a.status with Some ("idle" | "waiting") -> true | _ -> false)
-    | Agent_kind.Opencode when a.status <> Some "idle" -> false
-    | Agent_kind.Codex | Agent_kind.Opencode | Agent_kind.Pi
-    | Agent_kind.Copilot | Agent_kind.Gemini | Agent_kind.Agy | Agent_kind.Vibe
-    | Agent_kind.Unknown _ -> (
-        (* bool(updated) and time.time() - updated > CODEX_QUIET *)
-        match a.updated with
-        | Some u when u <> 0. -> now -. u > codex_quiet
-        | Some _ | None -> false)
+let looks_idle_with_registry ~registry ~now a =
+  match Client_registry.named registry (Agent_kind.to_string a.kind) with
+  | Some (module C) -> C.Activity.idle_support = Client_activity.Observable &&
+      C.Activity.looks_idle ~now ~status:a.status ~updated:a.updated
+  | None -> false
+
+let looks_idle = looks_idle_with_registry ~registry:Mesh_clients.registry
 
 type resume_error = Transient of string | Lasting of string
 
@@ -397,13 +393,10 @@ let handle : type a. t -> a request -> a =
       match target.agent with
       | None -> Error No_agent
       | Some a -> (
-          match a.kind with
-          | Agent_kind.Pi -> Error Pi_not_reliable
-          | Agent_kind.Claude | Agent_kind.Codex | Agent_kind.Opencode
-          | Agent_kind.Copilot | Agent_kind.Gemini | Agent_kind.Agy
-          | Agent_kind.Vibe | Agent_kind.Unknown _ ->
-              if not (Agent_kind.idle_observable a.kind) then Error Not_observable
-              else begin
+          match Agent_kind.idle_support a.kind with
+          | Client_activity.Unreliable -> Error Pi_not_reliable
+          | Client_activity.Unavailable -> Error Not_observable
+          | Client_activity.Observable -> begin
                 o.pending <-
                   assign target.pid
                     (`Assoc

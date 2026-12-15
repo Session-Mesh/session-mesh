@@ -13,6 +13,8 @@ module Env = struct
 
   type context = json
 
+  let client_policy = Client_registry.policy Mesh_clients.registry
+
   let context_env c = field c "env"
   let context_revision c = match field c "context_revision" with `String s -> s | _ -> ""
   let context_id c = match field c "id" with `String s -> s | _ -> ""
@@ -82,6 +84,14 @@ module Env = struct
   let claude_clear_socket ~nonce =
     record [ `String "claude_clear_socket"; nonce ];
     unit_of (stub "claude_clear_socket")
+
+  (* Preserve recorded legacy effect names, without adding trace events for
+     declarations whose activation and cleanup are identities. *)
+  let activate_command ~known_agent ~command ~nonce ~cwd ~account_env =
+    if known_agent = "claude" then claude_launch_command ~command ~nonce ~cwd ~account_env
+    else Ok command
+  let clear_session ~known_agent ~nonce =
+    if known_agent = "claude" then claude_clear_socket ~nonce else Ok ()
 
   let profile_command command c _agent = Printf.sprintf "%s [ctx:%s]" command (context_id c)
   let with_account = with_account
@@ -168,6 +178,7 @@ module Env = struct
     | Ok _ -> Ok [ kind; "--resume"; G7b_py.to_str session_id ]
     | Error e -> Error e
 
+  type resume_runtime = json
   let pi_runtime c =
     record [ `String "pi_runtime"; field c "id" ];
     match outcome (stub "pi_runtime") with Ok `Null -> Ok (`String "runtime") | other -> other
@@ -186,9 +197,20 @@ module Env = struct
     | Ok _ -> Ok (command ^ " --oc", None)
     | Error e -> Error e
 
+  let prepare_resume_runtime ~known_agent:_ c = pi_runtime c
+  let resume_runtime_command = pi_command
+  let receipt_command ~known_agent:_ ~command ~cwd c = opencode_command ~command ~cwd c
+
   let opencode_peer_matches ~identity ~observed ~shell_pid ~unset:_ _c =
     record [ `String "peer_matches"; identity; observed; shell_pid ];
     Result.map G7b_py.truthy (outcome (stub "peer_matches"))
+
+  let read_receipt_route ~known_agent:_ address identity = read_opencode_route address identity
+  let receipt_peer_matches ~known_agent:_ ~identity ~observed ~shell_pid context =
+    let _env = G7b_py.item context "env" in
+    let unset = G7b_py.list_items (G7b_py.item context "unset")
+      |> List.filter (fun key -> not (G7b_py.eq key (`String "OPENCODE_CONFIG_CONTENT"))) in
+    opencode_peer_matches ~identity ~observed ~shell_pid ~unset context
 
   let write_checkpoint ~request_id evidence =
     record [ `String "write_checkpoint"; `String (Digestif.SHA256.(to_hex (digest_string request_id)) ^ ".checkpoint"); evidence ];
