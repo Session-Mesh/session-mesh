@@ -215,6 +215,8 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
       assert.match(await row.innerText(), /approved automatically/);
       const stop = row.getByRole('button', {name: `Stop watching ${watch.label}`, exact: true});
       assert.equal(await stop.innerText(), 'Stop watching');
+      assert.ok(await stop.evaluate(button => parseFloat(getComputedStyle(button).fontSize) > 0), 'Stop watching renders visible text');
+      assert.ok(await stop.evaluate(button => button.getBoundingClientRect().height >= 44), 'Stop watching has a 44px touch target');
       // Neither an invalid grant id nor a non-boolean flag gives the other row a control or a note.
       const other = links.locator('li').filter({has: page.getByRole('link', {name: 'Guide', exact: true})});
       assert.equal(await other.getByRole('button').count(), 0);
@@ -256,6 +258,8 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
       await resume.waitFor();
       assert.equal(revokes.length, 2);
       assert.equal(await resume.innerText(), 'Resume watching');
+      assert.ok(await resume.evaluate(button => parseFloat(getComputedStyle(button).fontSize) > 0), 'Resume watching renders visible text');
+      assert.ok(await resume.evaluate(button => button.getBoundingClientRect().height >= 44), 'Resume watching has a 44px touch target');
       assert.equal(await row.getByRole('button', {name: /^Stop watching/}).count(), 0);
       assert.match(await row.innerText(), /stopped/);
       assert.doesNotMatch(await row.innerText(), /approved automatically/);
