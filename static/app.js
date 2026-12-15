@@ -7102,16 +7102,20 @@ const forgeWatchRequestGate = ownerApproval({
 });
 let forgeWatchAutoApprove = false;
 const forgeWatchStartupNotice = $("#forge-watch-startup-notice");
+const forgeWatchStartupMessage = $("#forge-watch-startup-message");
+const forgeWatchGitHubTokenLink = $("#forge-watch-github-token-link");
 const forgeWatchStartupMessages = new Map([
   ["credentials-missing", "forgeWatch.startupCredentialsMissing"],
   ["credentials-directory", "forgeWatch.startupCredentialsDirectory"],
   ["startup-failed", "forgeWatch.startupFailed"],
 ]);
 function showForgeWatchStartupNotice(settings) {
-  const key = settings?.enabled === false && forgeWatchStartupMessages.get(settings.startupNotice);
+  const reason = settings?.enabled === false ? settings.startupNotice : null;
+  const key = forgeWatchStartupMessages.get(reason);
   const message = key ? t(key) : "";
   forgeWatchStartupNotice.hidden = !message;
-  if (forgeWatchStartupNotice.textContent !== message) forgeWatchStartupNotice.textContent = message;
+  if (forgeWatchStartupMessage.textContent !== message) forgeWatchStartupMessage.textContent = message;
+  forgeWatchGitHubTokenLink.hidden = reason !== "credentials-missing";
 }
 function considerForgeWatch(next) {
   forgeWatchAutoApprove = next.forgeWatch?.autoApprove === true;
