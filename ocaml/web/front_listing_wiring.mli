@@ -64,10 +64,11 @@ type wired = {
           a durable round (the PTY list was read and the snapshot with the
           restore offers written): until it is called, nothing is released *)
   provide_forge_watch :
-    requests:(unit -> (Yojson.Safe.t, unit) result) -> settings:Yojson.Safe.t -> unit;
-      (** the forge watch owner's pending requests ([forgeWatchRequests], read in
-          a system thread; a failure is logged and keeps the last value) and
-          its [forgeWatch] value: until it is called, no request and
+    requests:(unit -> (Yojson.Safe.t, unit) result) option -> settings:Yojson.Safe.t -> unit;
+      (** The pending requests reader ([forgeWatchRequests], read in a system
+          thread; a failure is logged and keeps the last value) and the
+          [forgeWatch] setting published at startup. Until this setter is
+          called, the listing has no requests and reports
           [{"enabled": false, "autoApprove": false}] *)
 }
 

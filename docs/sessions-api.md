@@ -116,6 +116,12 @@ invalid item in that list, such as an IP address, a port or `*` beside host name
 auto-approval off for every host, the valid names included, with one line in the log. Both are
 read at the start; `MESH_FORGE_WATCH_CONFIG` is ignored, with one line in the log.
 
+When forge watch could not start, the owner listing includes `forgeWatch.startupNotice`.
+The code is `credentials-missing` for a missing token directory, `credentials-directory`
+for an unsuitable directory, or `startup-failed` for a failure initializing forge watch.
+The main Mesh page uses the code to show a localized notice. The field is absent when forge
+watch starts successfully.
+
 `forgeWatchRequests` lists the watch requests waiting for the owner's decision, oldest first; `[]` when
 there is none or forge watch is off. A store that cannot be read keeps the last value, with one line in
 the log. Each item:

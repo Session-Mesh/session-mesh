@@ -126,11 +126,13 @@ let tokens_dir conf_dir =
 let enablement path =
   match Unix.lstat path with
   | info when info.st_kind <> Unix.S_DIR ->
-      Error "its credential path is not a directory"
+      Error ("credentials-directory", "its credential path is not a directory")
   | info when info.st_uid = Unix.geteuid () && info.st_perm land 0o022 = 0 -> Ok ()
-  | _ -> Error "its credential directory is not private to this user"
-  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error "no credential directory"
-  | exception Unix.Unix_error _ -> Error "its credential directory is unreadable"
+  | _ -> Error ("credentials-directory", "its credential directory is not private to this user")
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+      Error ("credentials-missing", "no credential directory")
+  | exception Unix.Unix_error _ ->
+      Error ("credentials-directory", "its credential directory is unreadable")
 
 type auto_approve = Off | Every_host | Hosts of string list
 
@@ -751,8 +753,8 @@ let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve =
 
 (* Forge watch at mesh-web start: on when <conf>/forge-watch/tokens/ is a
    private directory of this user, read once. The former configuration file
-   is never opened. Each outcome is one log line; once on, [provide] receives
-   the listing's pending requests and [forgeWatch] value. *)
+   is never opened. Each outcome is logged and sets the owner's listing
+   [forgeWatch] value. Only a running watch provides pending requests. *)
 let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~getenv ?(log = prerr_endline)
     ~provide () =
   if getenv "MESH_FORGE_WATCH_CONFIG" <> None then
@@ -760,8 +762,11 @@ let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~getenv ?(log = prerr_endli
       "mesh-web: MESH_FORGE_WATCH_CONFIG is ignored: forge watch requests are \
        approved in the page and credentials are read from \
        forge-watch/tokens/<host>";
-  let disabled reason =
+  let disabled (notice, reason) =
     log ("mesh-web: forge watch disabled: " ^ reason);
+    provide ~requests:None
+      ~settings:(`Assoc [ ("enabled", `Bool false); ("autoApprove", `Bool false);
+                          ("startupNotice", `String notice) ]);
     None
   in
   match enablement (tokens_dir conf_dir) with
@@ -772,14 +777,14 @@ let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~getenv ?(log = prerr_endli
       in
       Option.iter log warning;
       match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve with
-      | Error message -> disabled message
+      | Error message -> disabled ("startup-failed", message)
       | Ok (backend : Forge_watch_route.backend) ->
           log
             (if backend.auto_approve_on then
                "mesh-web: forge watch enabled (requests approved automatically)"
              else "mesh-web: forge watch enabled");
           provide
-            ~requests:(fun () ->
-              Forge_watch_route.requests backend |> Result.map_error ignore)
+            ~requests:(Some (fun () ->
+              Forge_watch_route.requests backend |> Result.map_error ignore))
             ~settings:(Forge_watch_route.settings backend);
           Some backend)

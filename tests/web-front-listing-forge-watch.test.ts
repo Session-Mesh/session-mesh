@@ -17,10 +17,45 @@ import {production} from './web-front-production-lib.ts';
 type Identity = {id: string; created: number; agent: string};
 type Request = {id: string; state: string; recipient: Identity; request: string; host: string; repository: string;
   number: number; created: number};
-type Listing = {forgeWatchRequests: Request[]; forgeWatch: {enabled: boolean; autoApprove: boolean}};
+type Listing = {forgeWatchRequests: Request[]; forgeWatch: {enabled: boolean; autoApprove: boolean; startupNotice?: string}};
 
 const HOST = 'forge.invalid';
 const PULL = `https://${HOST}/example/project/pull/42`;
+
+test('only the owner listing reports why forge watch could not start', {timeout: 180_000}, async () => {
+  const lab = await production('forge-watch-startup-', {
+    beforeServer: async where => { where.env.MESH_SESSIONS_WAIT = '0'; },
+  });
+  try {
+    const expectNotice = async (startupNotice: string) => {
+      const owner = await lab.send('GET', '/api/sessions?since=0', 'bearer');
+      assert.equal(owner.status, 200);
+      assert.deepEqual((JSON.parse(owner.body) as Listing).forgeWatch,
+        {enabled: false, autoApprove: false, startupNotice});
+    };
+    const forgeConfig = path.join(lab.where.confDir, 'forge-watch');
+    const tokens = path.join(forgeConfig, 'tokens');
+    await expectNotice('credentials-missing');
+    const session = await lab.send('GET', '/api/sessions', 'cx1');
+    assert.equal(session.status, 401);
+    assert.doesNotMatch(session.body, /credentials-missing/);
+
+    await lab.side.stopServer();
+    fs.mkdirSync(forgeConfig, {mode: 0o700});
+    fs.mkdirSync(tokens, {mode: 0o700});
+    fs.chmodSync(tokens, 0o770);
+    await lab.restartServer();
+    await expectNotice('credentials-directory');
+
+    await lab.side.stopServer();
+    fs.chmodSync(tokens, 0o700);
+    fs.mkdirSync(path.join(forgeConfig, 'watch.sqlite3'), {mode: 0o700});
+    await lab.restartServer();
+    await expectNotice('startup-failed');
+  } finally {
+    await lab.cleanup();
+  }
+});
 
 test('the native listing lists the pending forge watch requests', {timeout: 180_000}, async () => {
   const lab = await production('forge-watch-', {
