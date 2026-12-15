@@ -5,8 +5,9 @@
 The native owner listing reports an allowlisted `forgeWatch.startupNotice` code from its
 first response when forge watch stays off. The main page shows a localized status notice with
 instructions for a missing or unsuitable credential directory, or directs the owner to the
-startup logs when initialization fails. The missing-directory notice links to GitHub's token
-creation page. The payload carries only the code. A successful
+startup logs when initialization fails. The missing-directory notice links to the GitHub.com and
+GitLab.com token creation pages. The GitLab.com link preselects the `read_api` scope.
+The payload carries only the code. A successful
 start leaves the page silent, including when a particular forge host has no credential file.
 
 ## API survey and decision
