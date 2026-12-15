@@ -70,6 +70,7 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
   let where: Awaited<ReturnType<typeof scratchHome>> | undefined;
   let server: Awaited<ReturnType<typeof runServer>> | undefined;
   let socket = '', hostErrors = '';
+  let primaryFailure: {error: unknown} | null = null;
   const name = 'native-editor';
   try {
     await new Promise<void>((resolve, reject) => {
@@ -84,6 +85,19 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
       MESH_NODE: process.execPath, MESH_PTYHOST_CMD: argv[0]!,
     });
     fs.chmodSync(where.scratch, 0o700);
+    const editorDirectories = path.join(where.home, 'editor-directories');
+    fs.mkdirSync(editorDirectories, {mode: 0o700});
+    const editorShell = path.join(where.home, 'editor-shell');
+    // The fixture needs its raw-mode editor, not login-shell prompt detection.
+    // Keep the real PTY/session creation and exec the same editor in that process.
+    fs.writeFileSync(editorShell, `#!/bin/sh
+mapping=${quote(editorDirectories)}/$$
+while [ ! -r "$mapping" ]; do sleep 0.02; done
+IFS= read -r directory < "$mapping" || exit 65
+rm -f "$mapping"
+exec ${quote(process.execPath)} --experimental-strip-types ${quote(path.join(REPO, 'checks/dictation-native-editor.ts'))} "$directory"
+`, {mode: 0o700});
+    where.env.SHELL = editorShell;
     socket = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
     host = spawn(argv[0]!, [], {cwd: REPO, env: where.env, stdio: ['ignore', 'ignore', 'pipe']});
     host.stderr!.on('data', bytes => {hostErrors = (hostErrors + bytes).slice(-8192);});
@@ -97,14 +111,21 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
     const snapshot = (): EditorSnapshot => JSON.parse(fs.readFileSync(state, 'utf8'));
     const controlled = new Map<string, number>();
     const createAt = async (target: string, directory: string): Promise<number> => {
+      assert.match(target, /^[a-zA-Z0-9_-]+$/);
+      assert.ok(!/[\r\n]/.test(directory) && directory.startsWith(where!.home + path.sep));
       const file = path.join(directory, 'buffer.json');
       if (fs.existsSync(file)) fs.unlinkSync(file);
-      assert.deepEqual(await request(socket, {op: 'new', name: target, cwd: where!.home,
-        command: `exec ${quote(process.execPath)} --experimental-strip-types ${quote(path.join(REPO, 'checks/dictation-native-editor.ts'))} ${quote(directory)}`}), {ok: true, name: target});
-      await waitFor('controlled raw-mode native editor', 7000, () => fs.existsSync(file));
-      const rows = await request(socket, {op: 'list'}) as {name: string; created: number}[];
+      assert.deepEqual(await request(socket, {op: 'new', name: target, cwd: where!.home}), {ok: true, name: target});
+      const rows = await request(socket, {op: 'list'}) as {name: string; created: number; pid: number}[];
       const session = rows.find(row => row.name === target)!;
       assert.ok(session && Number.isFinite(session.created) && session.created > 0);
+      assert.ok(Number.isInteger(session.pid) && session.pid > 0);
+      const mapping = path.join(editorDirectories, String(session.pid));
+      fs.writeFileSync(mapping + '.pending', directory + '\n', {mode: 0o600});
+      fs.renameSync(mapping + '.pending', mapping);
+      await waitFor('controlled raw-mode native editor', 7000, () => fs.existsSync(file));
+      assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).pid, session.pid, 'the editor replaced the actual PTY shell');
+      assert.equal(fs.existsSync(mapping), false, 'the launcher consumed its private PID mapping');
       controlled.set(target, session.created);
       return session.created;
     };
@@ -301,6 +322,9 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
     assert.deepEqual(errors, [], 'actual application page errors');
     assert.deepEqual(violations, [], 'actual main-page strict CSP violations');
     assert.deepEqual(upstreamErrors, [], 'fake HTTP inference errors');
+  } catch (error) {
+    primaryFailure = {error};
+    throw error;
   } finally {
     const cleanupErrors: unknown[] = [];
     const clean = async (task: () => Promise<unknown>): Promise<void> => {try {await task();} catch (error) {cleanupErrors.push(error);}};
@@ -327,6 +351,10 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
       await new Promise<void>((resolve, reject) => http.close(error => error ? reject(error) : resolve()));
     });
     if (where) await clean(async () => removeScratch(where!.scratch));
+    if (primaryFailure && cleanupErrors.length) {
+      throw new AggregateError([primaryFailure.error, ...cleanupErrors],
+        'Native fixture failed and cleanup also failed', {cause: primaryFailure.error});
+    }
     assert.deepEqual(cleanupErrors, [], 'all private native fixture resources cleaned up');
   }
 }
