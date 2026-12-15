@@ -105,6 +105,10 @@ describe('the Configuration dialog', {skip}, () => {
   for (const width of [1440, 390]) {
     test(`shows the paths, version, host, agents, network and notifications at ${width}px, English`, async () => {
       const {page, problems, calls} = await signedIn('en-US', width);
+      const renewalRequests: string[] = [];
+      page.on('request', request => {
+        if (new URL(request.url()).pathname.startsWith('/api/forge-watch/credentials')) renewalRequests.push(request.method());
+      });
       await openConfig(page, width);
       const dialog = page.locator('#dlg-config');
       const text = await allSectionsText(page);
@@ -118,14 +122,19 @@ describe('the Configuration dialog', {skip}, () => {
       assert.ok(text.includes('not seen in this request'));
       assert.ok(text.includes('accepting connections') && text.includes('native'), 'the test host is the native one');
       assert.ok(text.includes(String(mesh.port)));
+      const renewal = dialog.locator(':scope > button#btn-forge-watch-credentials[aria-haspopup="dialog"]');
+      assert.ok(await renewal.isVisible());
+      assert.equal(await renewal.innerText(), 'Forge watch credentials');
       // Only the open section is in the DOM: check each one in turn.
       await eachSection(page, async id => {
         assert.equal(await dialog.locator('button, a, input, select, textarea').evaluateAll(
           nodes => nodes.filter(node => !node.matches('.config-copy, .config-edit, [data-close-dialog], .config-nav-button, .config-back')
-            && !node.closest('.config-operator, .config-size-takeover')).length), 0,
-          `copy, close, the section navigation, the operator name and terminal size cards are the only controls in ${id}`);
+            && !node.closest('.config-operator, .config-size-takeover')
+            && !node.matches('#dlg-config > button#btn-forge-watch-credentials[aria-haspopup="dialog"]')).length), 0,
+          `unexpected configuration control while showing ${id}`);
         await fits(page);
       });
+      assert.deepEqual(renewalRequests, [], 'browsing configuration never reads or changes forge credentials');
       assert.deepEqual(problems, []);
     });
   }
