@@ -26,6 +26,24 @@ const declaration = (name = 'fixture-cli', mode = 'line-feed', operation: string
 const wire = (...clients: unknown[]) => ({version: 1, clients});
 const session = (type = 'fixture-cli', foreground: unknown = true) => ({kind: 'mesh', agent: {type, foreground}});
 
+test('mailbox offers are immutable, optional v1 presentation declarations', () => {
+  const source = {...declaration(), mailbox: {owner_panel: true}};
+  const catalogue = parse(wire(source, {...declaration('other-cli'), mailbox: {owner_panel: false}}, declaration('old-cli')));
+  assert.ok(catalogue);
+  assert.deepEqual(catalogue.get('fixture-cli')?.mailbox, {ownerPanel: true});
+  assert.deepEqual(catalogue.get('other-cli')?.mailbox, {ownerPanel: false});
+  assert.equal(catalogue.get('old-cli')?.mailbox, undefined);
+  assert.ok(Object.isFrozen(catalogue.get('fixture-cli')?.mailbox));
+  source.mailbox.owner_panel = false;
+  assert.equal(catalogue.get('fixture-cli')?.mailbox?.ownerPanel, true);
+  for (const mailbox of [null, [], {}, {owner_panel: null}, {owner_panel: 1}, {owner_panel: 'true'},
+    Object.create({owner_panel: true})]) {
+    const invalid = parse(wire({...declaration(), mailbox}));
+    assert.equal(invalid, null, JSON.stringify(mailbox));
+    assert.equal(newline(invalid, session()), '\x1b\r', 'invalid catalogue clears other specialized policy too');
+  }
+});
+
 test('owned startup notices are immutable explanations independent of discovered agent policy', () => {
   const notices = [{code: 'fixture-startup-unavailable', message_key: 'fixture.startupUnavailable'}];
   const catalogue = parse(wire({...declaration(), observation: {notices}}));

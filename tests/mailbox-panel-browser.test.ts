@@ -23,6 +23,7 @@ declare const restoringWorkspace: boolean;
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: {id?: string; conn?:{terminal?: object}} | null;
+declare const data: {mesh: {id: string; known_agent?: string}[]; client_capabilities?: unknown};
 
 const HOSTILE = [
   '<img src=x onerror="window.__pwn=1">', '<script>window.__pwn=1</script>',
@@ -56,7 +57,8 @@ after(async () => {
   await lab?.stop();
 });
 
-async function signedIn(locale: string, width = 1400, height = 900): Promise<{page: Page; errors: string[]; calls: () => number}> {
+async function signedIn(locale: string, width = 1400, height = 900,
+  setup?: (page: Page) => Promise<void>): Promise<{page: Page; errors: string[]; calls: () => number}> {
   const context = await browser.newContext({locale, viewport: {width, height}});
   contexts.push(context);
   const page = await context.newPage();
@@ -64,10 +66,12 @@ async function signedIn(locale: string, width = 1400, height = 900): Promise<{pa
   let calls = 0;
   page.on('pageerror', error => errors.push(String(error)));
   page.on('request', request => { if (new URL(request.url()).pathname === ROUTE) calls += 1; });
+  await setup?.(page);
   await page.goto(`${lab.mesh.base}/login?token=${encodeURIComponent(lab.mesh.token())}`);
   await page.goto('about:blank');
   await page.goto(`${lab.mesh.base}/#beta`);
   await page.waitForFunction(() => panes.some(pane => pane.id === 'beta') && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
+  await envelope(page).waitFor({state: 'visible', timeout: READY_TIMEOUT_MS});
   return {page, errors, calls: () => calls};
 }
 
@@ -123,6 +127,74 @@ async function pendingRequest(page: Page, text: string): Promise<string> {
 }
 
 describe('the pane mailbox', {skip}, () => {
+  test('the accepted listing selects eight offers and an independent extension without granting mail authority', async () => {
+    let selected = 'claude';
+    let metadata: 'declared' | 'off' | 'absent' | 'malformed' = 'declared';
+    let served = 0;
+    let snapshot: {selected: string; metadata: typeof metadata; catalogue: string} | undefined;
+    const expected = new Map([['claude', true], ['codex', true], ['opencode', false], ['agy', false],
+      ['copilot', false], ['gemini', false], ['pi', true], ['vibe', false]]);
+    const fake = {name: 'fixture-cli', activity: {idle_support: 'unavailable'},
+      terminal: {newline: 'ordinary', scroll_recovery: null}, mailbox: {owner_panel: true}};
+    const {page, errors, calls} = await signedIn('en-US', 1400, 900, async page => {
+      await page.route(/\/api\/sessions(?:\?.*)?$/, async route => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const selectedForReply = selected, metadataForReply = metadata;
+        const response = await route.fetch();
+        const body = await response.json();
+        assert.equal(body.client_capabilities.clients.length, 8);
+        for (const client of body.client_capabilities.clients) {
+          assert.deepEqual(client.mailbox, {owner_panel: expected.get(client.name)}, client.name);
+        }
+        body.mesh = body.mesh.map((row: {id: string}) => row.id === 'beta' ? {...row, known_agent: selectedForReply} : row);
+        if (metadataForReply === 'absent') delete body.client_capabilities;
+        else if (metadataForReply === 'malformed') body.client_capabilities = {version: 1, clients: [{...fake, mailbox: null}]};
+        else body.client_capabilities.clients.push({...fake, mailbox: {owner_panel: metadataForReply !== 'off'}});
+        snapshot = {selected: selectedForReply, metadata: metadataForReply,
+          catalogue: JSON.stringify(body.client_capabilities ?? null)};
+        served++;
+        await route.fulfill({response, json: body});
+      });
+      await page.route('**/api/config', async route => {
+        const response = await route.fetch();
+        const body = await response.json();
+        body.client_capabilities.clients.push(fake);
+        await route.fulfill({response, json: body});
+      });
+    });
+    const apply = async () => {
+      const previous = served;
+      await page.evaluate(() => refresh());
+      assert.ok(served > previous, 'refresh must pass through the real GET fixture, including query parameters');
+      assert.ok(snapshot);
+      assert.equal(snapshot.selected, selected);
+      assert.equal(snapshot.metadata, metadata);
+      await page.waitForFunction(snapshot => data.mesh.some(row => row.id === 'beta' && row.known_agent === snapshot.selected)
+        && JSON.stringify(data.client_capabilities ?? null) === snapshot.catalogue, snapshot);
+    };
+    const before = calls();
+    for (const [agent, offer] of [...expected, ['fixture-cli', true], ['unknown-cli', false]] as [string, boolean][]) {
+      selected = agent;
+      await apply();
+      assert.equal(await envelope(page).isVisible(), offer, agent);
+    }
+    selected = 'fixture-cli';
+    for (const next of ['off', 'absent', 'malformed', 'declared'] as const) {
+      metadata = next;
+      await apply();
+      assert.equal(await envelope(page).isVisible(), next === 'declared', next);
+    }
+    metadata = 'absent';
+    await apply();
+    const configuration = page.waitForResponse(response => new URL(response.url()).pathname === '/api/config');
+    await page.locator('#btn-new').click();
+    assert.equal((await configuration).status(), 200);
+    await page.locator('#form-new').waitFor({state: 'visible'});
+    assert.equal(await envelope(page).isVisible(), false, 'configuration cannot grant a live mailbox offer');
+    assert.equal(calls(), before, 'presentation selection never requests mail or resumes a CLI');
+    assert.deepEqual(errors, []);
+  });
+
   test('the envelope lists received and sent messages with their text, inert, and loads once', async () => {
     const {page, errors, calls} = await signedIn('en-US');
     assert.equal(await envelope(page).getAttribute('aria-label'), "Open the mailbox of this session");

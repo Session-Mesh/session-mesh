@@ -135,7 +135,7 @@ let client_capabilities t =
             | Prepared_profile _ -> "prepared"
             | Receipt_profile -> "receipt");
           "backend", `String policy.backend; "label", `String policy.label] in
-    `Assoc ["name", `String C.name; "activity", `Assoc ["idle_support", `String idle];
+    `Assoc ["name", `String C.name; "mailbox", `Assoc ["owner_panel", `Bool C.Entry.owner_mailbox]; "activity", `Assoc ["idle_support", `String idle];
       "terminal", `Assoc ["newline", `String (match C.Terminal.newline with Ordinary -> "ordinary" | Line_feed -> "line-feed");
         "scroll_recovery", recovery];
       "history", `Assoc ["support", `String (Mesh_agentcap.status_name (C.Entry.capability Mesh_agentcap.History));

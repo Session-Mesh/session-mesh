@@ -20,6 +20,7 @@ module type DEFINITION = sig
   val settings : Mesh_agent_settings.backend option
   module Signal : Client_delivery.S
   val inspection : (Mesh_agent_roots.t -> Mesh_agent.adapter) option
+  val owner_mailbox : bool
   val notices : (string * string) list
 end
 
@@ -45,6 +46,7 @@ module Make (D : DEFINITION) : CLIENT = struct
     then invalid_arg "Mesh_clients: inconsistent kernel binding"
 
   module Entry = struct
+    let owner_mailbox = D.owner_mailbox
     let matches round process = Mesh_agent_session.kind_of round process = Some name
     let arguments = Mesh_agentcap.entry_args D.capability_agent
     let capability = Mesh_agentcap.status D.capability_agent
@@ -176,6 +178,7 @@ module Make (D : DEFINITION) : CLIENT = struct
 end
 
 module Claude = Make (struct
+  let owner_mailbox = true
   let notices = []
   let manual_resume = Some [ Literal "claude"; Literal "--resume"; Conversation ]
   let newline = Ordinary
@@ -196,6 +199,7 @@ module Claude = Make (struct
 end)
 
 module Codex = Make (struct
+  let owner_mailbox = true
   let notices = []
   let manual_resume = Some [ Literal "codex"; Literal "resume"; Conversation ]
   let newline = Line_feed
@@ -216,6 +220,7 @@ module Codex = Make (struct
 end)
 
 module Opencode = Make (struct
+  let owner_mailbox = false
   let notices = [
     "opencode-unsupported", "list.opencodeUnsupportedNotice";
     "opencode-unreadable", "list.opencodeUnreadableNotice" ]
@@ -238,6 +243,7 @@ module Opencode = Make (struct
 end)
 
 module Agy = Make (struct
+  let owner_mailbox = false
   let notices = []
   let manual_resume = Some [ Literal "agy"; Literal "--conversation"; Conversation ]
   let newline = Ordinary
@@ -258,6 +264,7 @@ module Agy = Make (struct
 end)
 
 module Copilot = Make (struct
+  let owner_mailbox = false
   let notices = []
   let manual_resume = Some [ Literal "copilot"; Prefixed_conversation "--resume=" ]
   let newline = Ordinary
@@ -278,6 +285,7 @@ module Copilot = Make (struct
 end)
 
 module Gemini = Make (struct
+  let owner_mailbox = false
   let notices = []
   let manual_resume = Some [ Literal "gemini"; Literal "--resume"; Conversation ]
   let newline = Ordinary
@@ -298,6 +306,7 @@ module Gemini = Make (struct
 end)
 
 module Pi = Make (struct
+  let owner_mailbox = true
   let notices = []
   let manual_resume = Some [ Literal "pi"; Literal "--session"; Conversation ]
   let newline = Ordinary
@@ -318,6 +327,7 @@ module Pi = Make (struct
 end)
 
 module Vibe = Make (struct
+  let owner_mailbox = false
   let notices = []
   let manual_resume = Some [ Literal "vibe"; Literal "--resume"; Conversation ]
   let newline = Ordinary

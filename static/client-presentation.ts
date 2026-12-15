@@ -26,6 +26,7 @@ export interface Account {
   readonly managedLaunch: boolean;
 }
 export interface ClientPresentation {
+  readonly mailbox?: Readonly<{ownerPanel: boolean}>;
   readonly name: string;
   readonly idle: IdleSupport;
   readonly newline: 'ordinary' | 'line-feed';
@@ -119,6 +120,12 @@ export function parse(value: unknown): Catalogue | null {
         if (!key(menu) || !key(mobile) || !key(replaced) || !key(restored)) return null;
         recovery = Object.freeze({operation, text: Object.freeze({menu, mobile, replaced, restored})});
       }
+      let mailbox: ClientPresentation['mailbox'];
+      if (Object.hasOwn(raw, 'mailbox')) {
+        const section = own(raw, 'mailbox');
+        if (!record(section) || typeof own(section, 'owner_panel') !== 'boolean') return null;
+        mailbox = Object.freeze({ownerPanel: own(section, 'owner_panel') === true});
+      }
       const history = Object.hasOwn(raw, 'history') ? parseHistory(own(raw, 'history')) : undefined;
       if (history === null) return null;
       let presets: readonly string[] | undefined;
@@ -151,7 +158,7 @@ export function parse(value: unknown): Catalogue | null {
         observation = Object.freeze({notices: Object.freeze(notices)});
       }
       policies.set(name, Object.freeze({name, idle, newline, recovery, ...(history ? {history} : {}),
-        ...(presets ? {presets} : {}), ...(account ? {account} : {}), ...(observation ? {observation} : {})}));
+        ...(mailbox ? {mailbox} : {}), ...(presets ? {presets} : {}), ...(account ? {account} : {}), ...(observation ? {observation} : {})}));
     }
     const values = Object.freeze([...policies.values()]);
     return Object.freeze({get: (name: unknown) => typeof name === 'string' ? policies.get(name) : undefined,

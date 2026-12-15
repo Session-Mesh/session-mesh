@@ -64,6 +64,10 @@ let rows_of payload = Json.from_string payload |> Jx.member "mesh" |> Jx.to_list
 let check_observation_catalogue clients =
   List.iter (fun client ->
     let open Yojson.Safe.Util in
+    let owner_panel = List.mem (member "name" client |> to_string) ["claude"; "codex"; "pi"] in
+    Alcotest.(check string) "complete owner mailbox offer"
+      (Yojson.Safe.to_string (`Assoc ["owner_panel", `Bool owner_panel]))
+      (client |> member "mailbox" |> Yojson.Safe.to_string);
     let notices = if member "name" client = `String "opencode" then [
       `Assoc ["code", `String "opencode-unsupported"; "message_key", `String "list.opencodeUnsupportedNotice"];
       `Assoc ["code", `String "opencode-unreadable"; "message_key", `String "list.opencodeUnreadableNotice"] ] else [] in

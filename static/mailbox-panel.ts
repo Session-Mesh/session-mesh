@@ -11,6 +11,8 @@
 // what the owner reads. Reading here grants the agent nothing: the decision and the revocation
 // go through the existing owner routes.
 
+import type {Catalogue} from './client-presentation.ts';
+
 export type MailIdentity = Readonly<{ id: string; created: number; agent: string }>;
 export type MailMessage = Readonly<{
   id: string; conversation_id: string; source: MailIdentity; target: MailIdentity;
@@ -101,15 +103,10 @@ export function inertText(text: string): string {
     (char) => `<U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`);
 }
 
-const MAILBOX_AGENTS: ReadonlySet<string> = new Set(["claude", "codex", "pi"]);
-/**
- * Whether an inventory entry has a mailbox: a session the app launched as one of the messaging
- * agents. This is the page's own launch provenance (`known_agent`), the field the server uses
- * to decide that a session is an agent session; a plain shell has none.
- */
-export function hasMailbox(session: unknown): boolean {
+/** Owner-pane offer selected by launch provenance, never native mail/input authority. */
+export function hasMailbox(catalogue: Catalogue | null, session: unknown): boolean {
   const known = record(session)?.known_agent;
-  return typeof known === "string" && MAILBOX_AGENTS.has(known);
+  return catalogue?.get(known)?.mailbox?.ownerPanel === true;
 }
 
 export interface MailboxPorts {
