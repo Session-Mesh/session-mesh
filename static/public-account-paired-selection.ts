@@ -119,6 +119,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
             (!connection.verifiedApprovalEnvelope ||
               !await trusted.saveVerifiedApproval(connection.verifiedApprovalEnvelope)))
           throw new Error('runner_approval_unavailable');
+        if (linked.aborted) { connection.close(); return; }
         await bridge.attachTransport(paired, runner, linked, account);
         if (linked.aborted) { connection.close(); return; }
         const previous = attached;
