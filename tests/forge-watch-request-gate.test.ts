@@ -25,6 +25,8 @@ const request = (n: number, overrides: Record<string, unknown> = {}) => ({
 describe('forge watch request validation', () => {
   test('the contract entry is accepted, GitLab project paths included', () => {
     assert.equal(validForgeWatchRequest(request(42)), true);
+    assert.equal(validForgeWatchRequest(request(42, {account: 'work_a-9'})), true);
+    assert.equal(validForgeWatchRequest(request(42, {account: 'a'.repeat(32)})), true);
     assert.equal(validForgeWatchRequest(request(7, {host: 'gitlab.com', repository: 'group/sub/project',
       request: 'https://gitlab.com/group/sub/project/-/merge_requests/7'})), true);
   });
@@ -39,6 +41,8 @@ describe('forge watch request validation', () => {
       {recipient: {id: 'review', created: 1}},
       {request: ''}, {request: 7}, {host: ''}, {repository: ''}, {repository: null},
       {number: 0}, {number: -3}, {number: 1.5}, {number: '42'}, {created: Infinity}, {created: null},
+      ...['', 'a'.repeat(33), '-work', '9work', 'Work', 'default', 'a/b', 'a\n', '<b>', 'é', null, 42]
+        .map(account => ({account})),
     ];
     for (const overrides of invalid) {
       assert.equal(validForgeWatchRequest(request(42, overrides)), false, JSON.stringify(overrides));
@@ -80,6 +84,16 @@ describe('forge watch request description', () => {
     assert.equal(text, 'described');
     assert.deepEqual(seen, [['forgeWatch.requestDescription',
       {session: 'review', agent: 'codex', target: 'example/project#42', host: 'github.com'}]]);
+  });
+
+  test('it passes the exact named account to the catalog', () => {
+    const named = request(42, {account: 'work_a-9'});
+    assert.ok(validForgeWatchRequest(named));
+    describeForgeWatchRequest(named, (key, params) => {
+      assert.equal(key, 'forgeWatch.namedRequestDescription');
+      assert.equal(params?.account, 'work_a-9');
+      return '';
+    });
   });
 });
 

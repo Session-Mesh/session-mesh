@@ -132,7 +132,8 @@ the log. Each item:
 | `state` | `"pending"` | Only pending requests are listed. |
 | `recipient` | `{id, created, agent}` | The session incarnation that asked: its name, its `created` stamp and its agent. |
 | `request` | string | The pull or merge request URL in its canonical form (`https://<host>/<path>`, lowercase host, no trailing `/`). |
-| `host` | string | Its host, the name of the credential file `tokens/<host>` used to read it. |
+| `host` | string | The lowercase forge hostname. |
+| `account` | string, optional | The named credential selected for this watch. Omitted for the default credential. |
 | `repository` | string | `owner/repo` (GitHub) or the project path (GitLab). |
 | `number` | integer | The pull or merge request number. |
 | `created` | number | When the request was first made, in seconds; for a request made again after a stop, when it was made again. |
@@ -143,9 +144,9 @@ incarnation ended (a decision on it then already answers 404). Its owner routes
 
 | Route | Body | Answers |
 |---|---|---|
-| `POST /api/forge-watch/requests/{id}/decision` | exactly `{"decision": "yes"}` or `{"decision": "no"}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for an unknown request, one already decided, or one whose session incarnation is gone; 400 `{"error": "invalid_fields"}` for any other body. |
+| `POST /api/forge-watch/requests/{id}/decision` | `{"decision": "yes"}` for a default watch, `{"decision": "yes", "account": "<alias>"}` for a named watch, or `{"decision": "no"}` with an optional matching `account` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for an unknown request, one already decided, or one whose session incarnation is gone; 400 `{"error": "invalid_fields"}` for any other body. |
 | `POST /api/forge-watch/grants/{id}/revoke` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not active; 400 `{"error": "invalid_fields"}`. |
-| `POST /api/forge-watch/grants/{id}/resume` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not stopped, a stopped watch no longer kept, a watch stopped at its event limit, or one whose session incarnation is gone; 409 `{"error": "limit"}` when the session or Mesh holds as many pending requests and approved watches, counted together, as allowed (32 per session, 128 in all); 400 `{"error": "invalid_fields"}`. |
+| `POST /api/forge-watch/grants/{id}/resume` | `{}` for a default watch or `{"account": "<alias>"}` for a named watch | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not stopped, a stopped watch no longer kept, a watch stopped at its event limit, or one whose session incarnation is gone; 409 `{"error": "limit"}` when the session or Mesh holds as many pending requests and approved watches, counted together, as allowed (32 per session, 128 in all); 400 `{"error": "invalid_fields"}`. |
 
 "yes" grants the watch and starts its first read in the background. "no" refuses it and the
 agent's next `register` reports the refusal once. A revocation takes effect at once. A retained
@@ -181,7 +182,8 @@ page marks that row "not watching yet" and keeps its stop control. A stopped wat
 request is pending after a refusal, `"restartPending": true` replaces `"resume"` until the owner
 decides. A watch stopped at its event limit is a row with
 `"limitReached": true` and neither `"revoke"` nor `"resume"`: the page marks it "stopped: event limit
-reached". Rows of other providers have none of these fields.
+reached". Named watches also include `account` and retain the same bare forge URL. Rows of
+other providers have none of these forge watch fields.
 
 ## Configuration
 

@@ -4,6 +4,7 @@
 type row = {
   label : string;
   url : string;
+  account : string option;
   tooltip : string option;
   revoke : string option;
   resume : string option;
@@ -58,6 +59,10 @@ let safe_url url =
 
 let validate row =
   if display_text ~limit:1024 row.label && safe_url row.url then
+    let account =
+      Option.bind row.account (fun alias ->
+          if display_text ~limit:32 alias then Some alias else None)
+    in
     let tooltip = Option.bind row.tooltip (fun text ->
         if display_text ~limit:1024 text then Some text else None) in
     let grant_id value =
@@ -70,7 +75,7 @@ let validate row =
     (* stopped at the event limit: a stopped row that offers no control *)
     let limit_reached = row.limit_reached && revoke = None && resume = None in
     let restart_pending = row.restart_pending && revoke = None && resume = None && not limit_reached in
-    Some { row with tooltip; revoke; resume; not_watching_yet; limit_reached; restart_pending }
+    Some { row with account; tooltip; revoke; resume; not_watching_yet; limit_reached; restart_pending }
   else None
 
 let guarded run input =

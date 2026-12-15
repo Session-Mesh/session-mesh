@@ -23,8 +23,14 @@ val canonical : string -> request option
     {!dns_host}, one trailing [/] removed, nothing else rewritten. [None] when
     there is none. *)
 
-val token_path : tokens_dir:string -> string -> string
-(** [tokens_dir/<host>] for a host {!dns_host} accepted. *)
+val binding : request -> Mesh_forge_watch_api.account option -> string
+(** Internal scope key. A default selection keeps the canonical URL unchanged. *)
+
+val selection : string -> (request * Mesh_forge_watch_api.account option) option
+(** Decode a canonical internal scope key. *)
+
+val token_dir : tokens_dir:string -> Mesh_forge_watch_api.account option -> string
+val token_path : tokens_dir:string -> account:Mesh_forge_watch_api.account option -> string -> string
 
 val poll :
   Mesh_forge_reads.target ->

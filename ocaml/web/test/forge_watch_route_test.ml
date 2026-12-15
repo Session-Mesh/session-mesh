@@ -737,9 +737,9 @@ let canonical_binding () =
       List.iter
         (fun host ->
           Alcotest.(check bool) (host ^ " has no credential") false
-            (Runtime.credential ~tokens_dir:tokens host);
+            (Runtime.credential ~tokens_dir:tokens ~account:None host);
           Alcotest.(check bool) (host ^ " reads no credential") true
-            (Runtime.token ~tokens_dir:tokens host = Error ()))
+            (Runtime.token ~tokens_dir:tokens ~account:None host = Error ()))
         [ "../outside"; ".."; "127.0.0.1"; "GitHub.com"; "github.com/x"; "" ])
 
 (* EC-21, AC-10 (unit): the private file rules for a host credential and the
@@ -770,10 +770,10 @@ let credential_files () =
       Alcotest.(check bool) "a file is not a directory" true
         (Result.is_error (Runtime.enablement file));
       let path = Filename.concat tokens "github.com" in
-      let token () = Runtime.token ~tokens_dir:tokens "github.com" in
-      Alcotest.(check bool) "absent" false (Runtime.credential ~tokens_dir:tokens "github.com");
+      let token () = Runtime.token ~tokens_dir:tokens ~account:None "github.com" in
+      Alcotest.(check bool) "absent" false (Runtime.credential ~tokens_dir:tokens ~account:None "github.com");
       private_write path "  ghp_fixture\n";
-      Alcotest.(check bool) "present" true (Runtime.credential ~tokens_dir:tokens "github.com");
+      Alcotest.(check bool) "present" true (Runtime.credential ~tokens_dir:tokens ~account:None "github.com");
       Alcotest.(check bool) "trimmed token" true (token () = Ok "ghp_fixture");
       Unix.chmod path 0o640;
       Alcotest.(check bool) "group-readable: fail closed" true (token () = Error ());
@@ -795,11 +795,11 @@ let credential_files () =
       Unix.unlink path;
       Unix.mkdir path 0o700;
       Alcotest.(check bool) "a directory is not a credential" false
-        (Runtime.credential ~tokens_dir:tokens "github.com");
+        (Runtime.credential ~tokens_dir:tokens ~account:None "github.com");
       Unix.rmdir path;
       Unix.symlink file path;
       Alcotest.(check bool) "a link is not a credential" false
-        (Runtime.credential ~tokens_dir:tokens "github.com");
+        (Runtime.credential ~tokens_dir:tokens ~account:None "github.com");
       Alcotest.(check bool) "a link is never followed" true (token () = Error ()))
 
 (* FR-018, AC-7 (parser). *)
@@ -1704,6 +1704,149 @@ let mcp_forge_watch binary forge () =
                 = 32
              && ok (Store.subscriptions store) = [])))
 
+let named_accounts binary forge () =
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw:_ ~listing:_ ~backend_identity ->
+  let tokens = tokens_of dir in
+  let phase = ref Baseline in
+  let url, _, _, calls, fixture = downstream_fixture forge ~phase ~withdraw:(fun () -> ()) in
+  let host = Option.get (Uri.host (Uri.of_string url)) in
+  let path account =
+    let account_dir = Filename.concat tokens ("@" ^ account) in
+    private_directory account_dir;
+    Filename.concat account_dir host
+  in
+  let home = path "home" and work = path "work" in
+  private_write home "fixture-home";
+  private_write work "fixture-work";
+  private_write (Filename.concat tokens host) "fixture-default";
+  let sent = ref [] in
+  let execute ~meth ~url ~headers ~body =
+    let auth =
+      List.find_map (fun (name, value) ->
+          match String.lowercase_ascii name with
+          | "private-token" | "authorization" -> Some value
+          | _ -> None) headers
+      |> Option.value ~default:""
+    in
+    let token = List.hd (List.rev (String.split_on_char ' ' auth)) in
+    sent := token :: !sent;
+    fixture ~meth ~url ~headers ~body
+  in
+  let clock = Eio.Stdenv.clock env in
+  let time = ref 0. in
+  let with_server f =
+    Eio.Switch.run @@ fun sw ->
+    let backend, poll =
+      Runtime.prepare ~now:(fun () -> !time) ~sw ~clock ~conf_dir:dir ~identity:backend_identity
+        ~wake:None ~execute ~auto_approve:Runtime.Every_host () |> ok_string
+    in
+    let address = serve_backend ~env ~sw config backend in
+    let owner action body =
+      owner_post ~sw ~env ~credential:(`Cookie master) address action body
+    in
+    with_mcp binary ~env address (issue master ~nonce:old_nonce) (fun rpc ->
+        f backend poll owner address sw rpc)
+  in
+  let chosen account = [ ("request", `String url); ("account", `String account) ] in
+  let register account rpc = watch_call rpc "register" (chosen account) in
+  let pending account rpc = register account rpc |> U.member "pending" |> U.member "id" |> U.to_string in
+  let watch account rpc = register account rpc |> U.member "watch_id" |> U.to_string in
+  let notice_accounts rpc =
+    watch_call rpc "inbox" [] |> U.member "messages" |> U.to_list
+    |> List.map (fun entry -> U.member "account" entry |> U.to_string)
+    |> List.sort_uniq String.compare
+  in
+  let check_credential account =
+    Alcotest.(check (list string)) "only the selected account reached the forge"
+      [ account ] (List.sort_uniq String.compare !sent);
+    sent := []
+  in
+  let home_id, work_watch =
+    with_server (fun backend _ owner address sw rpc ->
+        let home_id = pending "home" rpc and work_id = pending "work" rpc in
+        Alcotest.(check bool) "same URL gives distinct approval requests" true (home_id <> work_id);
+        let malformed = watch_raw rpc "register" (chosen "../work") in
+        Alcotest.(check bool) "malformed aliases return invalid_request" true
+          (U.member "isError" malformed = `Bool true
+           && (U.member "structuredContent" malformed |> U.member "error") = `String "invalid_request");
+        let duplicated = watch_raw rpc "register" (chosen "work" @ [ ("account", `String "home") ]) in
+        Alcotest.(check bool) "duplicate aliases are rejected" true
+          (U.member "isError" duplicated = `Bool true);
+        let inaccessible = path "inaccessible" in
+        private_write inaccessible "fixture-inaccessible";
+        Unix.chmod inaccessible 0o000;
+        private_write (path "empty") "";
+        Unix.symlink home (path "link");
+        Unix.symlink (Filename.dirname home) (Filename.concat tokens "@linked-dir");
+        List.iter (fun alias ->
+            let refused = watch_raw rpc "register" (chosen alias) in
+            Alcotest.(check bool) "unusable credentials cannot create pending grants" true
+              ((U.member "structuredContent" refused |> U.member "error") =
+               `String "forge_unconfigured"))
+          [ "inaccessible"; "empty"; "link"; "linked-dir" ];
+        let missing = watch_raw rpc "register" (chosen "unconfigured") in
+        Alcotest.(check bool) "missing account never falls back to default" true
+          (U.member "structuredContent" missing |> U.member "error" = `String "forge_unconfigured");
+        Alcotest.(check int) "pending permission never reads the forge" 0 (List.length !calls);
+        let rows = Forge_watch_route.requests backend |> ok |> U.to_list in
+        Alcotest.(check bool) "pending rows expose a bare URL and explicit alias" true
+          (List.for_all (fun row -> U.member "request" row = `String url) rows
+           && List.sort String.compare (List.map (fun row -> U.member "account" row |> U.to_string) rows)
+              = [ "home"; "work" ]);
+        Alcotest.(check int) "legacy browser cannot approve a named request" 400
+          (fst (owner (decision_path home_id) {|{"decision":"yes"}|}));
+        Alcotest.(check int) "wrong alias cannot approve a named request" 400
+          (fst (owner (decision_path home_id) {|{"decision":"yes","account":"work"}|}));
+        Alcotest.(check int) "rejected decisions never read the forge" 0 (List.length !calls);
+        Alcotest.(check int) "approve home" 200
+          (fst (owner (decision_path home_id) {|{"decision":"yes","account":"home"}|}));
+        await_watches clock backend.store 1;
+        check_credential "fixture-home";
+        Alcotest.(check int) "approve work" 200
+          (fst (owner (decision_path work_id) {|{"decision":"yes","account":"work"}|}));
+        await_watches clock backend.store 2;
+        check_credential "fixture-work";
+        let work_watch = watch "work" rpc in
+        Alcotest.(check bool) "same URL gives distinct watch IDs" true
+          (watch "home" rpc <> work_watch);
+        let code, body = owner_info ~sw ~env ~master address in
+        let rows = J.from_string body |> U.member "rows" |> U.to_list in
+        Alcotest.(check bool) "Info carries both labels and the original URL" true
+          (code = 200
+           && List.for_all (fun row -> U.member "url" row = `String url) rows
+           && List.sort String.compare (List.map (fun row -> U.member "account" row |> U.to_string) rows)
+              = [ "home"; "work" ]);
+        (home_id, work_watch))
+  in
+  with_server (fun backend poll owner _ _ rpc ->
+      Alcotest.(check string) "work watch survives restart" work_watch (watch "work" rpc);
+      private_write work "fixture-rotated";
+      phase := New_events;
+      time := 60.;
+      poll ();
+      Alcotest.(check (list string)) "each credential polls freely after restart"
+        [ "fixture-home"; "fixture-rotated" ] (List.sort_uniq String.compare !sent);
+      sent := [];
+      Alcotest.(check (list string)) "both accounts can collect independent events"
+        [ "home"; "work" ] (notice_accounts rpc);
+      Alcotest.(check int) "stop only home" 200 (fst (owner (revoke_path home_id) "{}"));
+      await_watches clock backend.store 1;
+      Alcotest.(check (list string)) "work events remain after revoking home"
+        [ "work" ] (notice_accounts rpc);
+      Alcotest.(check int) "legacy browser cannot resume a named watch" 400
+        (fst (owner (resume_path home_id) "{}"));
+      Alcotest.(check int) "wrong alias cannot resume a named watch" 400
+        (fst (owner (resume_path home_id) {|{"account":"work"}|}));
+      Alcotest.(check int) "resume accepts the same alias" 200
+        (fst (owner (resume_path home_id) {|{"account":"home"}|}));
+      await_watches clock backend.store 2;
+      check_credential "fixture-home";
+      Alcotest.(check int) "stop home again" 200 (fst (owner (revoke_path home_id) "{}"));
+      Unix.unlink work;
+      time := 3660.;
+      poll ();
+      Alcotest.(check (list string)) "missing selected token sends no fallback request" [] !sent)
+
 let () =
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in
   let argv =
@@ -1753,5 +1896,7 @@ let () =
             (mcp_forge_watch binary Github);
           Alcotest.test_case "GitLab watch lifecycle with real MCP" `Quick
             (mcp_forge_watch binary Gitlab);
+          Alcotest.test_case "two named GitHub accounts with real MCP" `Quick (named_accounts binary Github);
+          Alcotest.test_case "two named GitLab accounts with real MCP" `Quick (named_accounts binary Gitlab);
         ] );
     ]

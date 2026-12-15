@@ -886,6 +886,7 @@ function sessionInfoRows(body) {
       if (url.href !== row.url || url.username || url.password || url.port
           || !plainText(decodeURIComponent(url.pathname), 2048)) return [];
       const entry = {label: row.label, url: url.href, tooltip: plainText(row.tooltip) ? row.tooltip : null};
+      if (MeshPaneActions.validForgeWatchAccount(row.account)) entry.account = row.account;
       // Forge watch rows only: the grant that "Stop watching" revokes, or that "Resume watching"
       // resumes on a stopped row (never both), and whether it was approved automatically. Other
       // connectors never set them.
@@ -3238,7 +3239,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
+    const entries = rows.map(({label, url, tooltip, account, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3246,16 +3247,29 @@ class Pane {
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       item.append(link);
+      const descriptions = [];
       if (tooltip) {
         const description = document.createElement("span");
         description.id = `pane-link-description-${++sessionInfoDescriptionId}`;
         description.className = "sr-only";
         description.textContent = tooltip;
         link.title = tooltip;
-        link.setAttribute("aria-describedby", description.id);
+        descriptions.push(description.id);
         item.append(description);
       }
-      if (focused && focused.href === url && focused.textContent === label) nextFocus = link;
+      if (account) {
+        const note = document.createElement("span");
+        note.id = `pane-link-description-${++sessionInfoDescriptionId}`;
+        note.className = "mute";
+        note.textContent = t("pane.forgeWatchAccount", {account});
+        item.append(" ", note);
+        descriptions.push(note.id);
+        link.dataset.account = account;
+      }
+      if (descriptions.length) link.setAttribute("aria-describedby", descriptions.join(" "));
+      if (focused && focused.href === url && focused.textContent === label
+          && focused.dataset.account === account) nextFocus = link;
+      const actionLabel = account ? t("pane.forgeWatchWithAccount", {label, account}) : label;
       if (automatic) {
         const note = document.createElement("span");
         note.className = "mute p-provenance-automatic";
@@ -3280,8 +3294,8 @@ class Pane {
         stop.className = "btn sm danger p-provenance-stop";
         stop.dataset.revoke = revoke;
         stop.textContent = t("pane.forgeWatchStop");
-        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label}));
-        stop.addEventListener("click", () => { void this.stopWatching(stop, item, label, revoke); });
+        stop.setAttribute("aria-label", t("pane.forgeWatchStopLabel", {label: actionLabel}));
+        stop.addEventListener("click", () => { void this.stopWatching(stop, item, actionLabel, revoke); });
         item.append(" ", stop);
         if (focused?.dataset?.revoke === revoke) nextFocus = stop;
       }
@@ -3293,12 +3307,12 @@ class Pane {
         button.type = "button";
         button.className = "btn sm p-provenance-resume";
         button.textContent = t("pane.forgeWatchResume");
-        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label}));
+        button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label: actionLabel}));
         button.disabled = restartPending === true;
         if (resume) {
           button.dataset.resume = resume;
           button.addEventListener("click", () => {
-            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"));
+            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"), account);
           });
           if (focused?.dataset?.resume === resume) nextFocus = button;
         }
@@ -3319,16 +3333,17 @@ class Pane {
     await this.forgeWatchAction(button, item, grant, "revoke", t("pane.forgeWatchStopFailed"));
   }
 
-  // Post `{}` to a grant's revoke or resume route. Info reloads on success, and on 404 (stopped or
-  // resumed elsewhere, which the reload shows); an error line stays under the row otherwise.
-  async forgeWatchAction(button, item, grant, action, failure) {
+  // Post to the grant's route, echoing the account for a named resume. Info reloads on success
+  // or on 404 (stopped or resumed elsewhere); other errors stay under the row.
+  async forgeWatchAction(button, item, grant, action, failure, account) {
     if (button.disabled) return;
     button.disabled = true;
     item.querySelector(".p-provenance-error")?.remove();
     let ok = false;
     try {
       const response = await requestLocal(`/api/forge-watch/grants/${encodeURIComponent(grant)}/${action}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(account === undefined ? {} : {account}),
       });
       ok = response.ok || response.status === 404;
     } catch { ok = false; }
@@ -7082,7 +7097,8 @@ document.addEventListener("click", event => {
 // The owner approval prompts: one dialog and one gate each, wired alike. `keys` names the
 // catalog keys of what became of a request (previousWithdrawn, previousAnsweredElsewhere,
 // withdrawn, answeredElsewhere) and `decision(id)` is the route a decision is posted to.
-function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision}) {
+function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, keys, describe, decision,
+  decisionBody = (answer) => ({decision: answer})}) {
   const prompt = createPrompt(dialog, {
     blocked: () => document.querySelector("dialog:modal") !== null,
     describe,
@@ -7098,11 +7114,11 @@ function ownerApproval({prompt: createPrompt, gate: createGate, dialog, status, 
     choose: prompt.choose,
     withdraw: prompt.withdraw,
     answeredElsewhere: () => flash(t(keys.answeredElsewhere)),
-    decide: async (id, answer) => {
+    decide: async (id, answer, request) => {
       try {
         const response = await requestLocal(decision(id), {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision: answer }),
+          body: JSON.stringify(decisionBody(answer, request)),
         });
         return response.ok ? "settled" : response.status === 404 ? "stale" : "retry";
       } catch { return "retry"; }
@@ -7138,6 +7154,8 @@ const forgeWatchRequestGate = ownerApproval({
     forgeWatchRequestDescription.textContent = MeshPaneActions.describeForgeWatchRequest(request, t);
   },
   decision: (id) => `/api/forge-watch/requests/${encodeURIComponent(id)}/decision`,
+  decisionBody: (decision, {account}) =>
+    decision === "yes" && account !== undefined ? {decision, account} : {decision},
 });
 let forgeWatchAutoApprove = false;
 const forgeWatchStartupNotice = $("#forge-watch-startup-notice");

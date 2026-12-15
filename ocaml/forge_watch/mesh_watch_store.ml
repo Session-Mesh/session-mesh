@@ -12,7 +12,7 @@ type delivery = { id : string; event : occurrence }
    then a resume starts a new activation, and a handle of an earlier one is
    refused as revoked. *)
 type watch = { wid : string; generation : int64 }
-type approval = int64
+type approval = string * int64
 
 type subscription = {
   watch : watch;
@@ -135,6 +135,10 @@ let migrate_v5 =
    ALTER TABLE watches ADD COLUMN next_poll REAL NOT NULL DEFAULT 0;\
    PRAGMA user_version=6"
 
+(* Named bindings share the same tables. Older readers cannot interpret their
+   encoded keys, so require a reader that understands them. *)
+let migrate_v6 = "PRAGMA user_version=7"
+
 let rec migrate db =
   match query db "PRAGMA user_version" [] with
   | [ [| Db.Data.INT 0L |] ] ->
@@ -155,7 +159,10 @@ let rec migrate db =
   | [ [| Db.Data.INT 5L |] ] ->
       check (Db.exec db migrate_v5);
       migrate db
-  | [ [| Db.Data.INT 6L |] ] -> ()
+  | [ [| Db.Data.INT 6L |] ] ->
+      check (Db.exec db migrate_v6);
+      migrate db
+  | [ [| Db.Data.INT 7L |] ] -> ()
   | _ -> raise (Failure Storage)
 
 let open_store path =
@@ -291,6 +298,7 @@ type grant = {
   automatic : bool;
   requested : float;
   request_id : string;
+  activation : int64;
 }
 
 type answer = Awaiting_owner of grant | Allowed of grant | Refused
@@ -322,7 +330,7 @@ let fresh_id () =
   | id -> Mesh_mail_ids.Hex32.to_string id
   | exception (Sys_error _ | End_of_file) -> raise (Failure Storage)
 
-let grant_columns = "id,recipient,binding,state,auto,created,request_id"
+let grant_columns = "id,recipient,binding,state,auto,created,request_id,activation"
 
 let grant_of_row = function
   | [|
@@ -333,6 +341,7 @@ let grant_of_row = function
       Db.Data.INT auto;
       Db.Data.FLOAT requested;
       Db.Data.TEXT request_id;
+      Db.Data.INT activation;
     |] -> (
       match Mesh_mail_ids.Identity.of_json (Yojson.Safe.from_string recipient) with
       | Some incarnation ->
@@ -344,6 +353,7 @@ let grant_of_row = function
             automatic = auto = 1L;
             requested;
             request_id;
+            activation;
           }
       | None -> raise (Failure Storage))
   | _ -> raise (Failure Storage)
@@ -405,6 +415,7 @@ let restart_after_stop mark =
    the column; omitted, it is kept. Each move to [`Granted] starts a new
    activation. *)
 let move ?stopped db (grant : grant) ~state ~automatic ~now =
+  let increment = if state = `Granted then 1L else 0L in
   exec db
     "UPDATE grants SET state=?,auto=?,decided=?,stopped=coalesce(?,stopped),\
      activation=activation+? WHERE id=? AND state=?"
@@ -413,11 +424,12 @@ let move ?stopped db (grant : grant) ~state ~automatic ~now =
       Db.Data.INT (if automatic then 1L else 0L);
       Db.Data.FLOAT now;
       (match stopped with Some mark -> Db.Data.INT mark | None -> Db.Data.NULL);
-      Db.Data.INT (if state = `Granted then 1L else 0L);
+      Db.Data.INT increment;
       text grant.grant_id;
       text (state_text grant.state);
     ];
-  if Db.changes db = 1 then Some { grant with state; automatic } else None
+  if Db.changes db = 1 then Some { grant with state; automatic; activation = Int64.add grant.activation increment }
+  else None
 
 (* Whether the rows of the [rows] states are at their limit: [per_recipient]
    for the recipient, [total] in all. *)
@@ -445,7 +457,7 @@ let stop_mark db (grant : grant) =
 let request t ~recipient ~binding ~auto ~now =
   transaction t (fun db ->
       let now = finite now in
-      if not (bounded 1024 binding) then raise (Failure Invalid);
+      if not (bounded Mesh_forge_watch_api.binding_limit binding) then raise (Failure Invalid);
       let recipient_key = recipient_key recipient in
       let grant_auto grant =
         match move db grant ~state:`Granted ~automatic:true ~now with
@@ -503,6 +515,7 @@ let request t ~recipient ~binding ~auto ~now =
               automatic = auto;
               requested = now;
               request_id = grant_id;
+              activation = if auto then 1L else 0L;
             }
           in
           exec db
@@ -518,7 +531,7 @@ let request t ~recipient ~binding ~auto ~now =
               Db.Data.FLOAT now;
               (if auto then Db.Data.FLOAT now else Db.Data.NULL);
               text grant.request_id;
-              Db.Data.INT (if auto then 1L else 0L);
+              Db.Data.INT grant.activation;
             ];
           if auto then Allowed grant else Awaiting_owner grant)
 
@@ -620,7 +633,7 @@ let purge_absent t ~present =
 (* A watch belongs to the grant that allowed it: a watch revoked with an
    earlier grant (or before grants existed) never blocks a later one. *)
 let watch_key ~recipient_key ~binding ~grant =
-  if not (bounded 1024 binding) then raise (Failure Invalid);
+  if not (bounded Mesh_forge_watch_api.binding_limit binding) then raise (Failure Invalid);
   digest [ `String recipient_key; `String binding; `String grant ]
 
 (* The watch row of the pair's granted row, with its activation when it is
@@ -654,7 +667,7 @@ let find t ~recipient ~binding =
       let watch = watch_key ~recipient_key ~binding ~grant in
       match existing db watch with
       | `Active generation -> `Watching { wid = watch; generation }
-      | `Stopped | `Absent -> `Approved activation)
+      | `Stopped | `Absent -> `Approved (grant, activation))
 
 let save_title db watch = function
   | None -> exec db "DELETE FROM watch_titles WHERE watch=?" [text watch]
@@ -703,7 +716,12 @@ let delivery_id watch key = digest [ `String watch; `String key ]
 let delivery watch event = { id = delivery_id watch event.key; event }
 
 let limit_notice_text binding =
-  "Forge watch stopped: event history limit reached for " ^ binding
+  let url =
+    match Mesh_forge_watch_api.selection binding with
+    | Some (url, _) -> url
+    | None -> binding
+  in
+  "Forge watch stopped: event history limit reached for " ^ url
 
 (* The events of [watch] went past the cap: stop it, inside the caller's
    transaction, after the events were rolled back. The watch becomes
@@ -781,7 +799,7 @@ let register ?activity ?display_title ?approval t ~recipient ~binding ~baseline 
       (* A baseline read for an earlier activation: the owner stopped and
          resumed the watch since, and only the read started by that resume
          may reactivate it. *)
-      if Option.fold ~none:false ~some:(fun a -> a <> activation) approval then
+      if Option.fold ~none:false ~some:(fun a -> a <> (grant, activation)) approval then
         raise (Failure Revoked);
       let watch = watch_key ~recipient_key ~binding ~grant in
       let room () =
@@ -1061,18 +1079,21 @@ let notices_with_binding t ~recipient ~bindings =
             (binding, { id; event = { key; text } })
         | _ -> raise (Failure Storage)))
 
-let limit_notices t ~recipient =
+let limit_notices_with_binding t ~recipient =
   transaction t (fun db ->
       query db
-        "SELECT n.id,e.key,e.message FROM notices n JOIN watches w ON \
+        "SELECT n.id,e.key,e.message,w.binding FROM notices n JOIN watches w ON \
          w.id=n.watch JOIN events e ON e.watch=n.watch AND e.key=n.key WHERE \
          w.recipient_key=? AND w.active=0 AND w.limit_reached=1 AND \
          w.notice_consent=1 AND n.acknowledged=0 ORDER BY n.rowid LIMIT 64"
         [ text (recipient_key recipient) ]
       |> List.map (function
-        | [| Db.Data.TEXT id; Db.Data.TEXT key; Db.Data.TEXT text |] ->
-            { id; event = { key; text } }
+        | [| Db.Data.TEXT id; Db.Data.TEXT key; Db.Data.TEXT text; Db.Data.TEXT binding |] ->
+            (binding, { id; event = { key; text } })
         | _ -> raise (Failure Storage)))
+
+let limit_notices t ~recipient =
+  Result.map (List.map snd) (limit_notices_with_binding t ~recipient)
 
 let notices t ~recipient =
   let ( let* ) = Result.bind in

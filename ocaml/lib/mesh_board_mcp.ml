@@ -327,13 +327,14 @@ module Client = struct
       (Cohttp_lwt.Body.of_string (Yojson.Safe.to_string (`Assoc fields)))
 
   (* register: the status decides (200 watch, 202 pending, 4xx refusal) *)
-  let forge_watch_register config request =
+  let forge_watch_register config ~account request =
     request_with_status config
       (demo_endpoint config "/api/forge-watch/@self")
       `POST
       (Cohttp_lwt.Body.of_string
          (Yojson.Safe.to_string
-            (`Assoc [ ("op", `String "register"); ("request", request) ])))
+            (`Assoc ([ ("op", `String "register"); ("request", request) ]
+                     @ Mesh_forge_watch_api.account_field account))))
 
   let has_forge_watch config =
     let config = { config with timeout = Float.min 1. config.timeout } in
@@ -2101,14 +2102,14 @@ let watch_register_output (code, value) =
           "The owner refused this watch request in Mesh. A refusal is reported \
            once: calling watch.register again asks the owner again."
       | Api.Forge_unconfigured ->
-          "Mesh has no credential for this forge host. Only the operator can add \
+          "Mesh has no credential for this forge host and account selection. Only the operator can add \
            one; it cannot be approved in chat."
       | Api.Limit ->
           "Too many watch requests are waiting for the owner, or the watch limit \
            is reached. Try again after the owner decides."
       | Api.Invalid_request ->
           "The request is not a supported GitHub pull request or GitLab merge \
-           request URL (https, a host name, no port, query or fragment)."
+           request URL (https, a host name, no port, query or fragment), or the account alias is invalid."
     in
     Ok
       {
@@ -2134,7 +2135,7 @@ let watch_register_output (code, value) =
               [
                 Mcp_kit.Tool.Text
                   "Owner approval of this watch is pending in Mesh. Call \
-                   watch.register again later with the same request to learn \
+                   watch.register again later with the same request and account selection to learn \
                    the decision. Do not ask separately in chat.";
               ];
             is_error = false;
@@ -2177,27 +2178,39 @@ let watch_group client =
     Mcp_kit.Tool.make
       ~description:
         "Ask to watch a GitHub pull request or GitLab merge request, by its \
-         https URL. The owner approves or refuses the request in Mesh (the \
+         https URL. Use account only when the operator supplies a named credential alias. \
+         The owner approves or refuses the request in Mesh (the \
          operator may approve requests for chosen forge hosts automatically, \
          never a watch the owner stopped). While the owner \
          has not decided, the answer is pending: call watch.register again \
-         later with the same URL to learn the decision, and do not ask the \
+         later with the same URL and account selection to learn the decision, and do not ask the \
          owner in chat. Once approved, the answer is the watch id and the \
          request's new comments and status changes reach watch.inbox."
       ~input_schema:
         (Mcp_kit.Schema.object_ ~additional_properties:false
-           ~properties:[ ("request", Mcp_kit.Schema.string ()) ]
+           ~properties:[ ("request", Mcp_kit.Schema.string ()); ("account", Mcp_kit.Schema.string ()) ]
            ~required:[ "request" ] ())
       ~output_schema:agent_output_schema "register"
-      (function
+      (fun arguments ->
+        let module Api = Mesh_forge_watch_api in
+        let invalid_request () =
+          watch_register_output
+            (Api.refusal_status Api.Invalid_request,
+             `Assoc [ ("error", `String (Api.refusal_code Api.Invalid_request)) ])
+        in
+        let register account request =
+          Result.bind (Client.forge_watch_register client ~account request) watch_register_output
+        in
+        match arguments with
         | `Assoc fields -> (
-            match List.assoc_opt "request" fields with
-            | Some (`String _ as request) ->
-                Result.bind
-                  (Client.forge_watch_register client request)
-                  watch_register_output
-            | _ -> Error "Expected a string argument")
-        | _ -> Error "Expected arguments")
+            match List.sort compare fields with
+            | [ ("request", (`String _ as request)) ] -> register None request
+            | [ ("account", `String alias); ("request", (`String _ as request)) ] -> (
+                match Api.account alias with
+                | Some account -> register (Some account) request
+                | None -> invalid_request ())
+            | _ -> invalid_request ())
+        | _ -> invalid_request ())
   in
   Mcp_kit.Tool.group
     ~description:

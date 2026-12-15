@@ -748,7 +748,7 @@ let migrate_v2_store () =
                     result := row.(0) :: !result));
                 !result)
           in
-          Alcotest.(check (list string)) "version 6" [ "6" ] (value "PRAGMA user_version");
+          Alcotest.(check (list string)) "version 7" [ "7" ] (value "PRAGMA user_version");
           Alcotest.(check (list string)) "titles cleared" [ "0" ]
             (value "SELECT count(*) FROM watch_titles");
           Alcotest.(check (list string)) "no grant migrated" [ "0" ]
@@ -1430,6 +1430,23 @@ let evict_after_limit_notice () =
       Alcotest.(check bool) "the acknowledged stopped row can be evicted" true
         (ok (displays store ~recipient:owner) = []))
 
+let approval_is_bound_to_grant () =
+  with_path (fun path ->
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () ->
+          let recipient = recipient 1. in
+          let first = "@home:https://example.org/team/project/pull/42" in
+          let second = "@work:https://example.org/team/project/pull/42" in
+          ignore (grant_pair store recipient first);
+          ignore (grant_pair store recipient second);
+          match ok (find store ~recipient ~binding:first), ok (find store ~recipient ~binding:second) with
+          | `Approved first_approval, `Approved second_approval ->
+              Alcotest.(check bool) "approval from another grant is rejected"
+                true (register ~approval:first_approval store ~recipient ~binding:second ~baseline:[] =
+                      Error Revoked);
+              ignore (ok (register ~approval:second_approval store ~recipient ~binding:second ~baseline:[]))
+          | _ -> Alcotest.fail "expected two grants without baselines"))
+
 let () =
   Alcotest.run "Forge watch store"
     [
@@ -1465,6 +1482,7 @@ let () =
             failed_baseline_listed;
           Alcotest.test_case "stop and resume" `Quick stop_and_resume;
           Alcotest.test_case "an earlier activation commits nothing" `Quick stale_activation;
+          Alcotest.test_case "an approval belongs to one grant" `Quick approval_is_bound_to_grant;
           Alcotest.test_case "request after a stop waits for the owner" `Quick
             request_after_stop;
           Alcotest.test_case "request after a stop is capped" `Quick

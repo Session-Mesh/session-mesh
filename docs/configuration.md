@@ -82,7 +82,7 @@ a session whose MCP server started earlier does not list them.
 
 ### Credentials
 
-Put one private file per forge host in `tokens/`, named after the lowercase host, for example
+Put each default credential in a private file under `tokens/`, named after the lowercase host, for example
 `tokens/github.com` or `tokens/gitlab.example.org`. It holds one read-only token on a single
 line. It must be a regular file owned by the user, with no group or other permissions. A
 file that does not meet these rules is not used. Mesh reads the file at each forge read, so you
@@ -93,10 +93,27 @@ GitHub Enterprise or GitLab API paths.
 A token reads every repository it can reach. Use one restricted to the repositories agents may
 watch: a fine-grained GitHub token, or a GitLab project or group token.
 
+### Several accounts on one forge
+
+Give each additional account an alias and put its read-only token in
+`tokens/@<alias>/<host>`. For example, use `tokens/@work/github.com` and
+`tokens/@personal/github.com` for two GitHub accounts, or `tokens/@work/gitlab.com`
+for a GitLab account. Use directory permissions `0700` and file permissions `0600`.
+An alias starts with a lowercase ASCII letter and contains up to 32 lowercase letters,
+digits, underscores or hyphens. The alias `default` is reserved.
+
+Tell the agent the alias to use. It passes the alias as `account` in `watch.register`.
+The approval dialog names the selected account. With no alias, Mesh uses `tokens/<host>`.
+With an alias, Mesh uses only its file. A missing file leaves that selection unavailable.
+Watches on the same URL can use different accounts and show their aliases in **Info**.
+Use the same alias when renewing a token for the same account. Give a different account a
+new alias and approve its watches separately. Quota pauses can still affect all watches on
+the same API host.
+
 ### The flow
 
-1. The agent calls `watch.register` with the request URL. If the host has no file in `tokens/`,
-   the answer is `forge_unconfigured`.
+1. The agent calls `watch.register` with the request URL and the optional account alias.
+   If its credential file is unavailable, the answer is `forge_unconfigured`.
 2. Otherwise Mesh answers `pending` and the page shows a dialog naming the session, the
    repository, the number and the host. A pending request makes no forge request.
 3. The owner approves or refuses. If the owner chooses Later, the dialog comes back after
@@ -166,7 +183,8 @@ a successful poll. Opening **Info** uses the local watch data.
 `MESH_FORGE_WATCH_AUTO_APPROVE` makes Mesh approve requests without a dialog. Its value is `*`
 for every host, or a comma-separated list of hosts, for example `github.com,gitlab.example.org`.
 Unset or empty keeps it off. An invalid item turns the whole setting off, and the log says so.
-Mesh reads it at start. A host still needs its file in `tokens/`.
+Mesh reads it at start. Automatic approval applies to the default credential for each
+host. Watches on named accounts always require approval.
 
 Automatic approvals are marked in **Info**, and the Mailbox panel says that forge watch
 requests are approved automatically. They stay valid if you later remove the setting. A refusal
