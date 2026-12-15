@@ -171,12 +171,11 @@ class WorkView implements WorkViewController {
     document.addEventListener('keydown', this.onEscape, true);
     if (!target) await this.resume();
     else if (target.kind === 'entry') await this.loadEntry();
-    else {
-      if (target.kind === 'task') await this.openTask(target.id, target.tab);
-      else await this.openProject(target.id, target.tab ?? 'questions');
-      await this.refreshCount();   // the entry screen, which reads the count with its list, was not shown
-    }
+    else if (target.kind === 'task') await this.openTask(target.id, target.tab);
+    else await this.openProject(target.id, target.tab ?? 'questions');
     if (this.active && opening === this.openings) this.memory.listen(true);   // from now on the owner's moves are noted
+    if (target && target.kind !== 'entry')
+      await this.refreshCount();   // the entry screen, which reads the count with its list, was not shown
     if (this.active && opening === this.openings && !this.rail.hasEntry()) await this.readRail();
   }
 

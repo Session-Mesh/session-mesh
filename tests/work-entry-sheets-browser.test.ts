@@ -189,13 +189,36 @@ describe('the sheets opened from the entry screen', { skip }, () => {
     await page.locator(`.work-entry-project[data-project="${PROJECT}"]`).click();
     await page.locator('.work-project-head').waitFor();
     await toSessions(page);
+    // Keep the badge count pending after the task sheet appears. Refresh must
+    // remember the visible task even before that unrelated count returns.
+    let releaseCount!: () => void, countRequested!: () => void;
+    const countGate = new Promise<void>(resolve => { releaseCount = resolve; });
+    const countStarted = new Promise<void>(resolve => { countRequested = resolve; });
+    let countReads = 0;
+    await page.route('**/api/work/v1', async (route: Route) => {
+      if (JSON.parse(route.request().postData() ?? '{}').op !== 'open-questions' || countReads++ > 0)
+        return route.continue();
+      const response = await route.fetch();
+      countRequested();
+      await countGate;
+      try { await route.fulfill({response}); }
+      catch { /* Refresh cancelled this superseded count request. */ }
+    });
     // As the session marker opens a task (app.js openSessionQuestions).
     await page.evaluate(id => { pendingWorkTarget = { kind: 'task', id }; setProjects(true); }, LONE);
     await loneShown(page);
-    await page.locator('.work-refresh').click();
-    await loneShown(page);
-    assert.equal(await page.locator('.work-project-head').count(), 0, 'Refresh retains the task sheet, not the project left');
-    await page.context().close();
+    try {
+      await countStarted;
+      await page.locator('.work-refresh').click();
+      releaseCount();
+      await loneShown(page);
+      assert.equal(await page.locator('.work-project-head').count(), 0,
+        'Refresh retains the task sheet, not the project left');
+    } finally {
+      releaseCount();
+      await page.unroute('**/api/work/v1');
+      await page.context().close();
+    }
   });
 
   test('two answers in one task sheet: the older read of the task never shows last', { timeout: 300_000 }, async () => {
