@@ -91,6 +91,7 @@ module type ENV = sig
   (** [Requests.create]; [Error] is its [ValueError]. *)
 
   val own : string -> json -> json option G7b_error.r
+  val approve_operator_restart : json -> (json, string) result G7b_error.r
   val status : string -> json option G7b_error.r
   val existing_decision : string -> approve:bool -> claim_nonce:string -> json option G7b_error.r
 
@@ -164,5 +165,6 @@ module Make (E : ENV) : sig
       fence released, then its files deleted. *)
 
   val operator_switch : request -> G7b_body.reply G7b_error.r
+  val operator_restart : request -> G7b_body.reply G7b_error.r
   val operator_switch_status : request -> G7b_body.reply G7b_error.r
 end

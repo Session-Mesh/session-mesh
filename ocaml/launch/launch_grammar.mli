@@ -47,6 +47,8 @@ type strict =
   | Ambiguous_flag_value  (** ["ambiguous saved flag value"] *)
   | Non_interactive  (** ["non-interactive saved command"] *)
   | Unknown_option  (** ["unknown saved option"] *)
+  | Unknown_launcher  (** The executable or saved launch arguments are unknown. *)
+  | Dropped_setting of string  (** A restart would discard a launch setting. *)
 
 type error =
   | Weaker of { kind : kind; cause : cause; name : string }
@@ -69,7 +71,7 @@ val refuse_weaker : kind -> string list -> cause -> (unit, error) result
 
 type kept = Kept of string list | Subcommand_seen
 
-val kept_options : kind -> strict:bool -> string list -> (kept, error) result
+val kept_options : ?restart:bool -> kind -> strict:bool -> string list -> (kept, error) result
 (** [_kept_options], without mutating anything. *)
 
 val settings_option_groups :

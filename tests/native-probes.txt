@@ -15,6 +15,7 @@
 MESH_FRONT_DICTATION_WEB web/test/front_dictation_web.exe
 MESH_FRONT_FILES_PROBE web/test/front_files_probe.exe
 MESH_FRONT_ALL_WEB web/lifecycle/test/front_all_web.exe
+MESH_OPERATOR_RESTART_TEST_AGENT web/lifecycle/test/operator_restart_test_agent.exe
 MESH_FRONT_PRODUCTION_WEB web/lifecycle/test/front_production_web.exe
 MESH_FRONT_FORWARD_WEB web/lifecycle/test/front_forward_web.exe
 MESH_IDLE_WATCH_PROBE idle_watch/test/idle_watch_probe.exe

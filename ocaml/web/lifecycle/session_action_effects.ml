@@ -594,8 +594,8 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
       Ok (Eio_unix.run_in_systhread ~label:"conversation" (fun () ->
               Restore_launch.conversation_found_in_root ~root ~kind ~sid:(str sid)))
 
-    let resume_argv agent context =
-      Restore_launch.resume_argv ~install:d.lh.Lh_types.install ~fs:(Launch_fs.real ~env:d.getenv)
+    let resume_argv ?strict agent context =
+      Restore_launch.resume_argv ?strict ~install:d.lh.Lh_types.install ~fs:(Launch_fs.real ~env:d.getenv)
         ~environ:d.process_env ~home:(Mesh_pycompat.expanduser ~environ:d.getenv "~") agent context
 
     let replace_session ?phase ?switch ?settings_guard ?settings_binding ~old_name ~old_created ~base ~cwd ~command

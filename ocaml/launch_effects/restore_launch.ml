@@ -205,7 +205,7 @@ let selected_pi_transcript ~environ ~home path session_dir =
 
 (* --------------------------------------------------------- _resume_argv *)
 
-let resume_argv ~install ~fs ~environ ~home (agent : json) (context : json option) =
+let resume_argv ?(strict = false) ~install ~fs ~environ ~home (agent : json) (context : json option) =
   let sid = member "session_id" agent in
   match sid with
   | `String sid when sid <> "" && member "identity_source" agent <> `String "history_cwd" -> (
@@ -252,7 +252,7 @@ let resume_argv ~install ~fs ~environ ~home (agent : json) (context : json optio
                   match Launch_argv.conversation sid with
                   | None -> Error (Crash "ValueError: a conversation id with NUL")
                   | Some conv -> (
-                      match Launch_resume.resume_argv install fs r argv conv with
+                      match Launch_resume.resume_argv ~strict install fs r argv conv with
                       | Ok args -> injected (Launch_agent.Resumable.to_agent r) (Launch_resume.Arg.render args)
                       | Error (Launch_resume.Refused _ as e) -> Error (conflict (Launch_resume.message e))
                       | Error (Launch_resume.Home_unknown as e) -> Error (Crash ("RuntimeError: " ^ Launch_resume.message e))

@@ -79,6 +79,9 @@ let recover_fence t (owner : A.owner) ctx =
 let operator_switch ~trust_proxy t (browser : A.browser) ctx =
   with_body ctx ~request_id:None (A.operator_switch t browser ~same_origin:(same_origin ~trust_proxy browser))
 
+let operator_restart ~trust_proxy t (browser : A.browser) ctx =
+  with_body ctx ~request_id:None (A.operator_restart t browser ~same_origin:(same_origin ~trust_proxy browser))
+
 let routes ~trust_proxy t =
   Route_handler.
     [
@@ -180,5 +183,6 @@ let with_launch (o : Front_main.owners) ~sw ~env ~config ~launch ~store =
             Native (Route_registry.post_api_session_actions_request_id_decision, decision t);
             Native (Route_registry.post_api_session_actions_request_id_recover_fence, recover_fence t);
             Native (Route_registry.post_api_session_actions_operator_switch, operator_switch ~trust_proxy t);
+            Native (Route_registry.post_api_session_actions_operator_restart, operator_restart ~trust_proxy t);
           ];
   }

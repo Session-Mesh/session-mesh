@@ -480,9 +480,10 @@ let without_mesh_hooks kept =
   in
   go [] kept
 
-let resume_argv install fs (kind : R.t) argv sid =
+let resume_argv ?(strict = false) install fs (kind : R.t) argv sid =
   let c = A.conversation_arg sid in
   match Launch_entry.entry_args kind argv with
+  | None when strict -> Error (Refused (G.Strict G.Unknown_launcher))
   | None ->
       let* () =
         refused
@@ -495,7 +496,7 @@ let resume_argv install fs (kind : R.t) argv sid =
       match kind with
       | Copilot -> copilot_resume fs args sid
       | _ -> (
-          let* kept = refused (G.kept_options kind ~strict:false args) in
+          let* kept = refused (G.kept_options ~restart:strict kind ~strict args) in
           match kept with
           | Subcommand_seen ->
               let* () = refused (G.refuse_weaker kind args Subcommand) in

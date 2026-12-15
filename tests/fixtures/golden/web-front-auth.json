@@ -4150,6 +4150,15 @@
   "status": 401,
   "body": "401: Unauthorized"
  },
+ "PATCH /api/session-actions/operator/restart (owner_browser), bearer, a method the path does not take": {
+  "status": 405,
+  "allow": "POST",
+  "body": "405: Method Not Allowed"
+ },
+ "PATCH /api/session-actions/operator/restart (owner_browser), no credential, a method the path does not take": {
+  "status": 401,
+  "body": "401: Unauthorized"
+ },
  "PATCH /api/session-actions/operator/switch (owner_browser), bearer, a method the path does not take": {
   "status": 405,
   "allow": "POST",
@@ -7007,6 +7016,58 @@
   "body": "401: Unauthorized"
  },
  "POST /api/session-actions/@self/request (session_token_only), wrong bearer": {
+  "status": 401,
+  "body": "401: Unauthorized"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), bearer with a lower-case scheme": {
+  "status": 401,
+  "body": "401: Unauthorized"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), bearer, foreign origin": {
+  "status": 403,
+  "body": "403: Forbidden"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), bearer, foreign origin named in Connection": {
+  "status": 403,
+  "body": "403: Forbidden"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), bearer, https origin without the proxy fields": {
+  "status": 403,
+  "body": "403: Forbidden"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), bearer, https origin, forwarded host with a trailing space": {
+  "status": 403,
+  "body": "403: Forbidden"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), bearer, https origin, forwarded proto with a trailing space": {
+  "status": 403,
+  "body": "403: Forbidden"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), bearer, own origin with a trailing space": {
+  "status": 403,
+  "body": "403: Forbidden"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), dead session token": {
+  "status": 401,
+  "body": "401: Unauthorized"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), forged session token": {
+  "status": 401,
+  "body": "401: Unauthorized"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), live session token on a write the token may not call": {
+  "status": 401,
+  "body": "401: Unauthorized"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), no credential": {
+  "status": 401,
+  "body": "401: Unauthorized"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), stale cookie": {
+  "status": 401,
+  "body": "401: Unauthorized"
+ },
+ "POST /api/session-actions/operator/restart (owner_browser), wrong bearer": {
   "status": 401,
   "body": "401: Unauthorized"
  },

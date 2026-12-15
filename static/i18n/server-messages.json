@@ -836,6 +836,46 @@
     "key": "server.actionFailed"
   },
   {
+    "pattern": "^Invalid restart selection$",
+    "key": "server.restartInvalidSelection"
+  },
+  {
+    "pattern": "^The session changed; nothing was stopped$",
+    "key": "server.restartSessionChanged"
+  },
+  {
+    "pattern": "^The foreground conversation changed; nothing was stopped$",
+    "key": "server.restartAgentChanged"
+  },
+  {
+    "pattern": "^The agent's launch context changed; nothing was stopped$",
+    "key": "server.restartLaunchChanged"
+  },
+  {
+    "pattern": "^An exact foreground conversation is required to restart$",
+    "key": "server.restartConversationRequired"
+  },
+  {
+    "pattern": "^This session cannot restart its agent in place$",
+    "key": "server.restartInPlaceUnavailable"
+  },
+  {
+    "pattern": "^A restart is already in progress for this session$",
+    "key": "server.restartAlreadyPending"
+  },
+  {
+    "pattern": "^The saved launch command could not be identified$",
+    "key": "server.restartUnknownLauncher"
+  },
+  {
+    "pattern": "^Restart cannot preserve the launch option (?<option>[a-zA-Z0-9-]+)$",
+    "key": "server.restartDroppedSetting"
+  },
+  {
+    "pattern": "^The conversation is unavailable in the current account; nothing was stopped$",
+    "key": "server.restartConversationUnavailable"
+  },
+  {
     "pattern": "^Execution result unknown after restart$",
     "key": "server.actionResultUnknown"
   },

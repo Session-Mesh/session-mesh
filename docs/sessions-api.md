@@ -102,6 +102,10 @@ Every row of `mesh` has `ready`:
 
 A row's `agent.argv` is unchanged in this version.
 
+A described row can carry `restart_capable: true` when a managed foreground agent and the PTY
+host support stopping the agent in place. The menu also requires an exact conversation. The
+restart route verifies that selection against the live session before stopping the process.
+
 `attached` is a known limit: a read for a request publishes the host's current count at once, but a
 round that read the host before it then publishes the count of its own, older read, until the next
 read. The count can therefore go back for one round (1, 0, 1 across three generations).

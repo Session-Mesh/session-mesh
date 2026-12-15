@@ -133,5 +133,8 @@ val recover_fence : t -> owner -> G7b_action_routes.request -> G7b_body.reply G7
 val operator_switch :
   t -> browser -> same_origin:bool -> G7b_action_routes.request -> G7b_body.reply G7b_error.r
 
+val operator_restart :
+  t -> browser -> same_origin:bool -> G7b_action_routes.request -> G7b_body.reply G7b_error.r
+
 val operator_switch_status :
   t -> browser -> same_origin:bool -> G7b_action_routes.request -> G7b_body.reply G7b_error.r

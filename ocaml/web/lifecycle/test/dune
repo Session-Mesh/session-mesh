@@ -24,6 +24,11 @@
  (optional)
  (libraries mesh_web_front mesh_web_lifecycle mesh_connector_host mesh_agent_mail eio_main unix))
 
+(executable
+ (name operator_restart_test_agent)
+ (modules operator_restart_test_agent)
+ (libraries unix))
+
 ; Test server: mesh-web's own body with the session-request store's owner
 ; opted in (native probe MESH_FRONT_PRODUCTION_WEB).
 

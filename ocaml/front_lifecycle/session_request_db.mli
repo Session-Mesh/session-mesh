@@ -97,6 +97,10 @@ val create :
 (** [Error] is the [ValueError]'s text; nothing is written then (its
     pruning rolled back with the transaction). *)
 
+val approve_operator_restart : t -> source:json -> resumable:(string -> bool) -> (json, string) result
+(** Record a browser-approved restart and exclude a second active restart of
+    the same session incarnation in the same transaction. *)
+
 val switch_binding : json -> source:json -> from_account:json -> account:json -> json option
 (** [Requests._switch_binding]: [None] for its [ValueError]. *)
 

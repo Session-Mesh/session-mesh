@@ -170,6 +170,48 @@ describe('the sidebar', {skip}, () => {
       ui('menu.redraw'), ui('menu.resetModes'), ui('menu.closeSession')]);
   });
 
+  test('Restart confirms the observed conversation and shows the server’s refusal', async () => {
+    const name = 'restart-agent';
+    const {tab, scripted} = await make([name]);
+    await tab.waitForSelector(`${loose(name)}[draggable]`);
+    const snapshot = await tab.evaluate(() => structuredClone(data));
+    const row = snapshot.mesh[0];
+    const pid = 4242;
+    const conversation = '12345678-1234-1234-1234-123456789abc';
+    const restart = tab.getByRole('menuitem', {name: 'Restart', exact: true});
+    row.known_agent = 'codex';
+    row.restart_capable = true;
+    row.agent = {type: 'codex', pid, argv: ['codex'], foreground: true,
+      session_id: conversation, identity_source: 'history_cwd', status: 'idle'};
+    await tab.route('**/api/sessions*', route => route.fulfill({json: snapshot}));
+    const submissions: unknown[] = [];
+    await tab.route('**/api/session-actions/operator/restart', route => {
+      submissions.push(route.request().postDataJSON());
+      return route.fulfill({status: 409, body: 'The session changed; nothing was stopped'});
+    });
+
+    await tab.evaluate(() => refresh());
+    await tab.waitForFunction(id => find(id)?.agent?.identity_source === 'history_cwd', name);
+    await rightClick(tab, name);
+    assert.equal(await restart.count(), 0, 'a guessed conversation is ineligible');
+    await tab.keyboard.press('Escape');
+
+    row.agent.identity_source = 'hook';
+    await tab.evaluate(() => refresh());
+    await tab.waitForFunction(id => find(id)?.agent?.identity_source === 'hook', name);
+    scripted.accept = false;
+    await rightClick(tab, name);
+    await restart.click();
+    assert.deepEqual(scripted.dialogs.at(-1), ['confirm', ui('restart.confirm', {name})]);
+    assert.deepEqual(submissions, []);
+
+    scripted.accept = true;
+    await rightClick(tab, name);
+    await restart.click();
+    await tab.locator('#flash').filter({hasText: 'The session changed. Nothing was stopped.'}).waitFor();
+    assert.deepEqual(submissions, [{id: name, created: row.created, conversation, pid}]);
+  });
+
   for (const key of ['Enter', 'Escape']) {
     test(`rename from the menu (${key})`, async () => {
       const {tab} = await make(['mb']);

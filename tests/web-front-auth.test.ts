@@ -31,6 +31,7 @@ const routes: Route[] = fs.readFileSync(path.join(REPO, 'ocaml/server_auth/test/
     return {method: method === 'STATIC' ? 'GET' : method!, pattern: method === 'STATIC' ? '/static/app.js' : pattern!,
       auth: auth!, head: head === 'head'};
   });
+routes.push({method: 'POST', pattern: '/api/session-actions/operator/restart', auth: 'owner_browser', head: false});
 
 /** A path the pattern matches: each variable a plain word, a tail one segment. */
 const sample = (pattern: string): string => pattern.replace(/\{[a-z_]+:\.[*+]\}/g, 'a').replace(/\{[a-z_]+\}/g, 'x');

@@ -33,6 +33,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {installFakeCodex, launchesIn} from './fake-codex-lib.ts';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
+import {nativeProbe} from './native-probe.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {HOST, Side, type Normal} from './web-front-sides-lib.ts';
 import {sleep} from './web-front-lib.ts';
@@ -147,7 +148,7 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
   const fixtures: Fixture[] = [];
   for (const label of ['mesh-web', 'front']) {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), `front-exec-bin-${label}-`));
-    const {PATH, log} = installFakeCodex(bin);
+    const {PATH, log} = installFakeCodex(bin, nativeProbe('MESH_OPERATOR_RESTART_TEST_AGENT'));
     const where = await scratchHome(`front-exec-${label}-`, {MESH_MESH_PLATFORM_CMD: PLATFORM, PATH,
       CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: undefined,
       // ambient credentials of the server's environment, which a switched agent must not inherit
@@ -481,6 +482,59 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
       assert.ok(!fs.existsSync(path.join(f.side.where.confDir, '.backend-profiles.legacy-switch')), `${f.side.label}: no marker left`);
       assert.deepEqual(apiKeysOf(fs.readFileSync(`${f.log}.cx1`, 'utf8').trim()), [],
         `${f.side.label}: the switched agent has no ambient API key`);
+    }
+
+    // The operator route restarts the bound foreground agent after its account switch,
+    // with the observed model and reasoning effort already applied to the live launch.
+    const operatorRestart = '/api/session-actions/operator/restart';
+    const operatorBefore = fixtures.map(f => launches(f, 'cx1').length);
+    for (const f of fixtures) {
+      const readRow = async () => {
+        const rows = await hostRequest(f.side.socket, {op: 'list'}) as {name: string; created: number; pid: number}[];
+        return rows.find(row => row.name === 'cx1')!;
+      };
+      const row = await readRow();
+      const observed = await f.side.send(http('GET', '/api/sessions', f.side.token, 'cookie-origin'));
+      assert.equal(observed.status, 200);
+      const inventory = JSON.parse(observed.body).mesh as {
+        id: string; created: number; restart_capable?: boolean;
+        agent?: {pid: number; session_id: string; foreground: boolean; argv: string[]};
+      }[];
+      const entry = inventory.find(session => session.id === 'cx1')!;
+      assert.equal(entry.restart_capable, true, 'the browser can offer Restart from the real inventory');
+      assert.equal(entry.created, row.created);
+      assert.equal(entry.agent?.foreground, true);
+      assert.equal(entry.agent?.pid, agentPid(f, 'cx1'));
+      assert.equal(entry.agent?.session_id, f.sids.get('cx1'));
+      assert.ok(entry.agent?.argv.length);
+      assert.equal(inventory.find(session => session.id === 'shell1')?.restart_capable, undefined);
+      const selection = {id: 'cx1', created: entry.created, conversation: entry.agent!.session_id, pid: entry.agent!.pid};
+      const post = (body: typeof selection, auth = 'cookie-origin') =>
+        f.side.send(http('POST', operatorRestart, f.side.token, auth, JSON.stringify(body)));
+
+      assert.equal((await post(selection, 'cx1')).status, 401, 'an agent token cannot issue an operator restart');
+      assert.equal((await post({...selection, created: selection.created - 1})).status, 409);
+      assert.equal((await post({...selection, conversation: 'different-conversation'})).status, 409);
+      assert.equal((await post({...selection, pid: selection.pid + 1})).status, 409);
+      assert.equal((await post({...selection, id: 'shell1', created: (await f.side.listed()).get('shell1')!})).status, 409);
+      assert.ok(alive(selection.pid), 'refused selections leave the old agent alive');
+      const replies = await Promise.all([post(selection), post(selection)]);
+      assert.deepEqual(replies.map(r => r.status).sort(), [200, 409], JSON.stringify(replies));
+      const completed = JSON.parse(replies.find(r => r.status === 200)!.body);
+      assert.deepEqual(completed, {state: 'completed', result: {id: 'cx1'}});
+      const replacement = await readRow();
+      assert.equal(replacement.pid, row.pid, 'the same shell remains in the same PTY');
+      assert.notEqual(replacement.created, row.created, 'a successful restart advances the incarnation');
+      assert.ok(!alive(selection.pid), 'the old agent exited');
+    }
+    await settled('cx1', f => operatorBefore[fixtures.indexOf(f)]! + 1);
+    for (const [i, f] of fixtures.entries()) {
+      const [, home, , args, , overlap] = launchShape(f, 'cx1', operatorBefore[i]!)[0]!;
+      assert.match(home!, /\/\.agent-accounts\/work\/\.codex$/);
+      assert.match(args!, /^resume <conversation>/);
+      assert.match(args!, /(?:-m|--model) gpt-5\.1/);
+      assert.match(args!, /model_reasoning_effort=.*high/);
+      assert.equal(overlap, 'no');
     }
 
     // a legacy switch whose server is killed while it stops an agent that ignores SIGHUP: execution_unknown, and

@@ -655,6 +655,8 @@ type strict =
   | Ambiguous_flag_value
   | Non_interactive
   | Unknown_option
+  | Unknown_launcher
+  | Dropped_setting of string
 
 type error =
   | Weaker of { kind : kind; cause : cause; name : string }
@@ -698,6 +700,8 @@ let message = function
   | Strict Ambiguous_flag_value -> "ambiguous saved flag value"
   | Strict Non_interactive -> "non-interactive saved command"
   | Strict Unknown_option -> "unknown saved option"
+  | Strict Unknown_launcher -> "The saved launch command could not be identified"
+  | Strict (Dropped_setting name) -> Printf.sprintf "Restart cannot preserve the launch option %s" name
 
 let starts_dash w = String.starts_with ~prefix:"-" w
 let option_name = Launch_text.before_equals
@@ -837,7 +841,16 @@ type kept = Kept of string list | Subcommand_seen
 
 let ( let* ) = Result.bind
 
-let kept_options kind ~strict args =
+let restart_replaces kind name =
+  match kind with
+  | R.Claude ->
+      List.mem name
+        [ "--session-id"; "--resume"; "-r"; "--continue"; "-c"; "--fork-session"; "--from-pr"; "--file";
+          "--messaging-socket-path" ]
+  | R.Codex -> List.mem name [ "--last"; "--image"; "-i" ]
+  | _ -> false
+
+let kept_options ?(restart = false) kind ~strict args =
   let args = match kind with R.Agy -> List.map go_word args | _ -> args in
   let rec loop kept subcommand_seen = function
     | [] -> Ok (Kept (List.rev kept))
@@ -872,6 +885,9 @@ let kept_options kind ~strict args =
             else
               let* () = refuse_weaker kind rest (Option (option_name arg)) in
               Ok (Kept (List.rev kept))
+        | Some c, _ when restart &&
+            ((not (is_keep c) && not (restart_replaces kind name)) || name = "--dangerously-bypass-hook-trust") ->
+            Error (Strict (Dropped_setting name))
         | Some c, _ -> (
             match rest with
             | (("true" | "false") as v) :: rest'

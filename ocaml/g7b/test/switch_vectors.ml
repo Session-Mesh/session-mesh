@@ -84,7 +84,7 @@ module Env = struct
     record [ `String "found_in_root"; root; `String (if kind = "claude" then "projects" else "sessions") ];
     Result.map G7b_py.truthy (outcome (stub "found_in_root"))
 
-  let resume_argv agent _ =
+  let resume_argv ?strict:_ agent _ =
     record [ `String "resume_argv"; G7b_py.get_or_null agent "session_id" ];
     match outcome (stub "resume_argv") with
     | Ok (`List _ as l) -> Ok (strings l)

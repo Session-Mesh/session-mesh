@@ -49,7 +49,7 @@ module Unwired (H : G7b_host.HOST) : PENDING with type context = json and type l
   let new_session _ = unwired "new_session"
   let restart_profile_context ~source:_ ~account:_ ~known_agent:_ = unwired "_restart_profile_context"
   let conversation_found_in_root ~root:_ ~kind:_ ~sid:_ = unwired "_conversation_found_in_root"
-  let resume_argv _ _ = unwired "_resume_argv"
+  let resume_argv ?strict:_ _ _ = unwired "_resume_argv"
   let settings_process_binding ~source:_ _ = unwired "_settings_process_binding"
   let settings_program ~mode:_ ~agent:_ ~argv:_ _ = unwired "_session_settings_program"
   let conversation_found ~kind:_ ~sid:_ ~account:_ = unwired "_conversation_found"
@@ -409,6 +409,12 @@ end)
           ?switch_binding ~unique_active_switch ())
 
   let own id source = in_thread (fun () -> Db.own t.store id source)
+  let approve_operator_restart source =
+    if t.stopping then Error (unavailable "Server is stopping")
+    else
+      let eligible = S.resumable (G7b_py.to_str (G7b_py.item source "agent")) in
+      in_thread (fun () -> Db.approve_operator_restart t.store ~source ~resumable:(fun _ -> eligible))
+
   let status id = in_thread (fun () -> Db.status t.store id)
 
   let existing_decision id ~approve ~claim_nonce =
@@ -468,6 +474,7 @@ module type ROUTES = sig
     val claim : proof -> G7b_action_routes.request -> G7b_body.reply G7b_error.r
     val recover_fence : proof -> G7b_action_routes.request -> G7b_body.reply G7b_error.r
     val operator_switch : G7b_action_routes.request -> G7b_body.reply G7b_error.r
+    val operator_restart : G7b_action_routes.request -> G7b_body.reply G7b_error.r
     val operator_switch_status : G7b_action_routes.request -> G7b_body.reply G7b_error.r
 end
 
@@ -501,6 +508,10 @@ let recover_fence t owner r =
 let operator_switch t browser ~same_origin r =
   let module R = (val routes t (Browser_caller (browser, same_origin))) in
   R.operator_switch r
+
+let operator_restart t browser ~same_origin r =
+  let module R = (val routes t (Browser_caller (browser, same_origin))) in
+  R.operator_restart r
 
 let operator_switch_status t browser ~same_origin r =
   let module R = (val routes t (Browser_caller (browser, same_origin))) in
