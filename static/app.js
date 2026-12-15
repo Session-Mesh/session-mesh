@@ -7354,6 +7354,8 @@ const forgeCredentialsStatus = $("#forge-watch-credentials-status");
 const forgeGithubForm = $("#forge-watch-github-form");
 const forgeGithubToken = $("#forge-watch-github-token");
 const forgeCredentialResults = new Map();
+const forgeCredentialsNeedingRecovery = new Set();
+let forgeCredentialsView = 0;
 const forgeRenewErrors = new Map([
   ["invalid_fields", "forgeRenew.invalid"],
   ["not_found", "forgeRenew.changed"],
@@ -7446,23 +7448,24 @@ function renderForgeCredential(credential) {
 function showForgeCredentialResults() {
   for (const button of forgeCredentialsBody.querySelectorAll("[data-forge-credential-action]")) {
     const key = button.dataset.forgeCredentialAction;
-    const result = forgeCredentialResults.get(key);
-    button.disabled = forgeRenewalPending !== null || result === "forgeRenew.gitlabRecovery";
+    button.disabled = forgeRenewalPending !== null || forgeCredentialsNeedingRecovery.has(key);
   }
   for (const status of forgeCredentialsBody.querySelectorAll("[data-forge-credential-status]")) {
     const key = status.dataset.forgeCredentialStatus;
-    const result = forgeRenewalPending === key ? "forgeRenew.saving" : forgeCredentialResults.get(key);
+    const result = forgeRenewalPending === key ? "forgeRenew.saving"
+      : forgeCredentialsNeedingRecovery.has(key) ? "forgeRenew.gitlabRecovery" : forgeCredentialResults.get(key);
     const message = result ? t(result) : "";
     if (status.textContent !== message) status.textContent = message;
   }
 }
-async function loadForgeCredentials() {
+async function loadForgeCredentials(renewed = false) {
   const read = new AbortController();
   forgeCredentialsRead?.abort();
   forgeCredentialsRead = read;
   const current = () => !read.signal.aborted && forgeCredentialsDialog.open && forgeCredentialsAllowed();
   clearForgeGithubForm();
   forgeCredentialsBody.replaceChildren();
+  forgeCredentialResults.clear();
   forgeCredentialsStatus.textContent = t("forgeRenew.loading");
   try {
     const response = await requestLocal(forgeCredentialsPath, {
@@ -7482,7 +7485,7 @@ async function loadForgeCredentials() {
       seen.add(key);
       renderForgeCredential(credential);
     }
-    forgeCredentialsStatus.textContent = seen.size ? "" : t("forgeRenew.empty");
+    forgeCredentialsStatus.textContent = renewed ? t("forgeRenew.saved") : seen.size ? "" : t("forgeRenew.empty");
     showForgeCredentialResults();
   } catch {
     if (current()) forgeCredentialsStatus.textContent = t("forgeRenew.loadFailed");
@@ -7491,8 +7494,10 @@ async function loadForgeCredentials() {
   }
 }
 async function renewForgeCredential(credential, body) {
+  const view = forgeCredentialsView;
   const key = forgeCredentialKey(credential);
   forgeRenewalPending = key;
+  forgeCredentialsStatus.textContent = "";
   showForgeCredentialResults();
   const fallback = credential.host === "gitlab.com" ? "forgeRenew.gitlabRecovery" : "forgeRenew.saveFailed";
   let result = fallback;
@@ -7506,14 +7511,18 @@ async function renewForgeCredential(credential, body) {
     const data = await response.json();
     result = response.ok && data?.ok === true ? "forgeRenew.saved" : forgeRenewErrors.get(data?.error) ?? fallback;
   } catch { /* The response might have been lost after the forge rotated the token. */ }
-  forgeCredentialResults.set(key, result);
+  if (result === "forgeRenew.gitlabRecovery") forgeCredentialsNeedingRecovery.add(key);
   forgeRenewalPending = null;
   if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed()) return;
-  if (result === "forgeRenew.saved") await loadForgeCredentials();
-  else showForgeCredentialResults();
+  if (result === "forgeRenew.saved") await loadForgeCredentials(view === forgeCredentialsView);
+  else {
+    if (view === forgeCredentialsView) forgeCredentialResults.set(key, result);
+    showForgeCredentialResults();
+  }
 }
 forgeCredentialsEntry.addEventListener("click", () => {
   if (!forgeCredentialsAllowed() || !$("#dlg-config").open || forgeCredentialsDialog.open) return;
+  forgeCredentialsView++;
   forgeCredentialsDialog.showModal();
   void loadForgeCredentials();
 });

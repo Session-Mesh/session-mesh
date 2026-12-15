@@ -61,6 +61,7 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
     const github = {host: 'github.com', account: 'work', revision: 'a'.repeat(64)};
     const gitlab = {host: 'gitlab.com', account: 'team', revision: 'b'.repeat(64)};
+    let namedRevision = github.revision;
     const bodies: unknown[] = [];
     const consoleText: string[] = [];
     page.on('console', message => consoleText.push(message.text()));
@@ -74,7 +75,7 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
         reads.push(route.request().url());
         return route.fulfill({json: {credentials: [
           {host: 'github.com', revision: 'c'.repeat(64)},
-          {...github, revision: bodies.length ? 'd'.repeat(64) : github.revision}, gitlab, {host: 'forge.invalid', revision: 'self-hosted'},
+          {...github, revision: namedRevision}, gitlab, {host: 'forge.invalid', revision: 'self-hosted'},
         ]}});
       }
       assert.equal(route.request().method(), 'POST');
@@ -88,6 +89,8 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
         return route.abort();
       }
       if (!body.account) return route.fulfill({status: 422, json: {error: 'github_token_rejected', message: fixtureToken}});
+      if (body.revision !== namedRevision) return route.fulfill({status: 409, json: {error: 'credential_changed'}});
+      namedRevision = 'd'.repeat(64);
       return route.fulfill({json: {ok: true}});
     });
 
@@ -139,6 +142,24 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     assert.deepEqual(bodies, [{...github, token: fixtureToken}, defaultRenewal]);
     assert.ok(!(await page.content()).includes(fixtureToken));
 
+    namedRevision = 'e'.repeat(64);
+    await named.click();
+    await input.fill(fixtureToken);
+    await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
+    const stale = dialog.getByText('This credential changed. Close and reopen the panel to reload it.', {exact: true});
+    await stale.waitFor();
+    assert.deepEqual(bodies.at(-1), {...github, revision: 'd'.repeat(64), token: fixtureToken});
+    await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+    await page.locator('#btn-forge-watch-credentials').click();
+    await named.waitFor();
+    assert.equal(await stale.count(), 0);
+    assert.equal(await dialog.getByText('Credential renewed.', {exact: true}).count(), 0);
+    await named.click();
+    await input.fill(fixtureToken);
+    await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
+    await dialog.getByText('Credential renewed.', {exact: true}).waitFor();
+    assert.deepEqual(bodies.at(-1), {...github, revision: 'e'.repeat(64), token: fixtureToken});
+
     const rotate = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Account team'});
     assert.match(await dialog.locator('#' + await rotate.getAttribute('aria-describedby')).innerText(), /revokes.*immediately.*other tool.*90 days/);
     await rotate.click();
@@ -148,7 +169,8 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     finishRotation!();
     await dialog.getByText(/token may already be revoked/).waitFor();
     assert.ok(await rotate.isDisabled());
-    assert.deepEqual(bodies, [{...github, token: fixtureToken}, defaultRenewal, gitlab]);
+    assert.equal(bodies.length, 5);
+    assert.deepEqual(bodies.at(-1), gitlab);
     await dialog.getByRole('button', {name: 'Close', exact: true}).click();
     await page.locator('#btn-forge-watch-credentials').click();
     await rotate.waitFor();
