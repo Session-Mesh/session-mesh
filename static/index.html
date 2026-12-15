@@ -508,7 +508,27 @@
     <button type="button" class="btn ghost" data-close-dialog data-i18n="common.close">Close</button>
   </div>
   <p class="mute config-notice" data-i18n="config.notice">Some values can be changed here, others are read-only. No token, key or file content is ever shown here.</p>
+  <button id="btn-forge-watch-credentials" type="button" class="btn ghost" aria-haspopup="dialog" hidden data-i18n="forgeRenew.title">Forge watch credentials</button>
   <div id="config-body"></div>
+</dialog>
+
+<dialog id="dlg-forge-watch-credentials" aria-labelledby="forge-watch-credentials-title">
+  <div class="mailbox-head">
+    <h2 id="forge-watch-credentials-title" data-i18n="forgeRenew.title">Forge watch credentials</h2>
+    <button id="forge-watch-credentials-close" type="button" class="btn ghost" data-i18n="common.close">Close</button>
+  </div>
+  <p id="forge-watch-credentials-status" class="mute" role="status"></p>
+  <div id="forge-watch-credentials-body"></div>
+  <form id="forge-watch-github-form" hidden autocomplete="off">
+    <p class="mute" data-i18n="forgeRenew.githubHint">Sign in to GitHub with the same account as the existing token, then select the repositories to watch.</p>
+    <a class="btn" href="https://github.com/settings/personal-access-tokens/new?name=Session%20Mesh%20forge%20watch&amp;expires_in=90&amp;pull_requests=read" target="_blank" rel="noopener noreferrer" data-i18n="forgeRenew.githubCreate">Create a GitHub token</a>
+    <label for="forge-watch-github-token" data-i18n="forgeRenew.githubToken">New token</label>
+    <input id="forge-watch-github-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" required>
+    <div class="row">
+      <button type="submit" class="btn" data-i18n="forgeRenew.githubSave">Save token</button>
+      <button id="forge-watch-github-cancel" type="button" class="btn ghost" data-i18n="common.cancel">Cancel</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="dlg-palette" class="palette-editor" aria-labelledby="palette-title">

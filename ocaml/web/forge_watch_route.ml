@@ -12,6 +12,7 @@ type backend = {
   session_info : Session_info_route.session Mesh_connector_host.Session_info.provider;
   wake : Mail_wake.t option;
   credential : account:Mesh_forge_watch_api.account option -> string -> bool;
+  credentials : Forge_watch_credentials.backend;
   auto_approve : string -> bool;
   auto_approve_on : bool;
   live : Mesh_mail_ids.Identity.t -> bool;
@@ -154,7 +155,7 @@ let reply b ~recipient fields =
 
 let cap = 4096
 
-let with_object (ctx : Route_handler.context) k =
+let with_object ?(cap = cap) ?(decode = Json_api.decode_object) (ctx : Route_handler.context) k =
   if not (Py_request.query_empty (Py_request.query ctx.request)) then
     Json_api.respond (error 400 "invalid_fields")
   else
@@ -163,7 +164,7 @@ let with_object (ctx : Route_handler.context) k =
     | Ok body when Json_api.over ~cap body -> Json_api.respond (error 413 "too_large")
     | Ok body ->
         Json_api.respond
-          (match Json_api.decode_object ~max_bytes:cap body.bytes with
+          (match decode ~max_bytes:cap body.bytes with
           | Error `Invalid -> error 400 "invalid_fields"
           | Ok fields -> k fields)
 
@@ -304,6 +305,74 @@ let requests b =
 let settings b =
   `Assoc [ ("enabled", `Bool true); ("autoApprove", `Bool b.auto_approve_on) ]
 
+let credentials b _owner (ctx : Route_handler.context) =
+  let credential_json (item : Forge_watch_credentials.selection) =
+    `Assoc ([
+      "host", `String (Forge_watch_credentials.host_name item.host);
+      "revision", `String item.revision;
+    ] @ Api.account_field item.account)
+  in
+  let response =
+    if not (Py_request.query_empty (Py_request.query ctx.request)) then
+      error 400 "invalid_fields"
+    else
+      reply_json 200 (`Assoc [
+        "credentials", `List (List.map credential_json (b.credentials.list ()));
+      ])
+  in
+  Json_api.respond response
+
+let renew_credential b owner ctx =
+  let request = Auth.view owner in
+  let decode ~max_bytes text =
+    match Mesh_jsonl_value.decode_no_duplicates
+      { max_bytes; max_depth = 8; invalid_utf8 = Reject } text with
+    | Ok (`Assoc fields) -> Ok fields
+    | Ok _ | Error _ -> Error `Invalid
+  in
+  let is_json value =
+    let media =
+      match String.index_opt value ';' with
+      | None -> value
+      | Some stop -> String.sub value 0 stop
+    in
+    String.lowercase_ascii (String.trim media) = "application/json"
+  in
+  match Request_view.header request "origin" with
+  | Request_view.Absent | Request_view.Many | Request_view.One "" ->
+      Json_api.respond (error 403 "denied")
+  | Request_view.One _ -> (
+      match Request_view.header request "content-type" with
+      | Request_view.One content_type when is_json content_type ->
+          with_object ~cap:8192 ~decode ctx (fun fields ->
+              let account, fields =
+                match List.sort compare fields with
+                | ("account", `String alias) :: fields ->
+                    (Option.map Option.some (Api.account alias), fields)
+                | fields -> (Some None, fields)
+              in
+              let args =
+                match fields with
+                | [ ("host", `String "github.com"); ("revision", `String revision);
+                    ("token", `String token) ]
+                  when hex64 revision && Forge_watch_credentials.github_pat token ->
+                    Some (revision, Forge_watch_credentials.Replace_github token)
+                | [ ("host", `String "gitlab.com"); ("revision", `String revision) ]
+                  when hex64 revision ->
+                    Some (revision, Forge_watch_credentials.Rotate_gitlab)
+                | _ -> None
+              in
+              match account, args with
+              | Some account, Some (revision, operation) -> (
+                  match b.credentials.renew ~account ~revision operation with
+                  | Ok () -> ok []
+                  | Error fault ->
+                      let status, code = Forge_watch_credentials.response_error fault in
+                      error status code)
+              | _ -> error 400 "invalid_fields")
+      | Request_view.Absent | Request_view.Many | Request_view.One _ ->
+          Json_api.respond (error 415 "invalid_fields"))
+
 let route backend =
   Route_handler.Native (Route_registry.post_api_forge_watch_self, handle backend)
 
@@ -316,4 +385,7 @@ let routes backend =
       (Route_registry.post_api_forge_watch_grants_id_revoke, revoke backend);
     Route_handler.Native
       (Route_registry.post_api_forge_watch_grants_id_resume, resume backend);
+    Route_handler.Native (Route_registry.get_api_forge_watch_credentials, credentials backend);
+    Route_handler.Native
+      (Route_registry.post_api_forge_watch_credentials_renew, renew_credential backend);
   ]

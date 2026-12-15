@@ -110,6 +110,29 @@ Use the same alias when renewing a token for the same account. Give a different 
 new alias and approve its watches separately. Quota pauses can still affect all watches on
 the same API host.
 
+### Renew a credential
+
+In the local Mesh interface, open **Configuration** and choose **Forge watch credentials**.
+Select the row for the host and account you want to renew.
+
+- **GitHub.com** opens the fine-grained token form with Pull requests read access and a 90-day
+  expiration preselected. Select the repositories on GitHub, then enter the replacement into
+  Mesh. Mesh checks that the new token and the current token belong to the same GitHub account.
+  Use the private-file setup above to recover an expired token whose identity Mesh cannot verify.
+- **GitLab.com** can rotate the current token before expiration if it has `self_rotate` permission.
+  Use a token with `read_api` and `self_rotate` for this workflow. The new token is requested
+  with a 90-day expiration, and GitLab revokes the old one immediately. Use a dedicated token
+  for each configured account. Any other tool or alias using the old token loses access as well.
+
+Mesh saves successful replacements privately and existing watches pick them up on their next read.
+For a GitLab rotation whose outcome is uncertain, avoid repeating the request. Check the credential
+directory on the server for the private marker `.gitlab.com.renewal`. If Mesh received the
+replacement, the marker may contain it. Recover the replacement locally, or create a fresh token
+on GitLab if the replacement was lost. After installing and verifying the credential, remove the
+marker. Keep the token and the marker out of chat and logs.
+
+Other forge hosts continue to use the private-file setup.
+
 ### The flow
 
 1. The agent calls `watch.register` with the request URL and the optional account alias.

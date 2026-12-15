@@ -442,11 +442,10 @@ let https ~net ~clock =
                  Tls_eio.client_of_flow config ~host flow))
           net
       in
-      let get ~meth ~url ~headers ~body =
+      let send ~max_size ~meth ~url ~headers ~body =
         let uri = Uri.of_string url in
         if
-          meth <> "GET" || body <> None
-          || Uri.scheme uri <> Some "https"
+          Uri.scheme uri <> Some "https"
           || Uri.host uri = None
           || Uri.userinfo uri <> None
           || Uri.port uri <> None
@@ -460,7 +459,8 @@ let https ~net ~clock =
                         (("User-Agent", "forge-watch") :: headers)
                     in
                     let response, body =
-                      Cohttp_eio.Client.get client ~sw ~headers uri
+                      let body = Option.map Cohttp_eio.Body.of_string body in
+                      Cohttp_eio.Client.call client ~sw ~headers ?body meth uri
                     in
                     let status = Http.Status.to_int (Http.Response.status response) in
                     let header =
@@ -470,7 +470,7 @@ let https ~net ~clock =
                       if status <> 200 then Ok ""
                       else
                         Eio.Buf_read.parse Eio.Buf_read.take_all
-                          ~max_size:(2 * 1024 * 1024) body
+                          ~max_size body
                         |> Result.map_error (fun _ -> "Forge response too large")
                     in
                     Ok (status, header, data)))
@@ -478,7 +478,17 @@ let https ~net ~clock =
           | Eio.Cancel.Cancelled _ as error -> raise error
           | _ -> Error "Forge request failed"
       in
-      Ok (Forge_watch_http.wrap ~on_send:note_poll_send ~now:Unix.gettimeofday get)
+      let get ~meth ~url ~headers ~body =
+        if meth <> "GET" || body <> None then Error "Invalid forge request"
+        else send ~max_size:(2 * 1024 * 1024) ~meth:`GET ~url ~headers ~body
+      in
+      let renew operation ~token =
+        let meth, url, body, headers = Forge_watch_credentials.request operation in
+        match send ~max_size:65536 ~meth ~url ~headers:(headers token) ~body with
+        | Ok (status, _, content) -> Ok (status, content)
+        | Error _ -> Error ()
+      in
+      Ok (Forge_watch_http.wrap ~on_send:note_poll_send ~now:Unix.gettimeofday get, renew)
 
 let poll_reporter ~log =
   let failures = Hashtbl.create 16 in
@@ -539,6 +549,7 @@ let present (identity : G4_routes.backends) =
       None
 
 let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
+    ?(renew = fun _ ~token:_ -> Error ())
     ?(with_read = fun _ read -> read ())
     ?(is_serialized = fun _ -> false)
     ?(now = Unix.gettimeofday) ?(auto_approve = Off) ?(log = prerr_endline) () =
@@ -804,6 +815,8 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         session_info;
         wake;
         credential = credential ~tokens_dir;
+        credentials =
+          Forge_watch_credentials.make ~tokens_dir ~read:(token ~tokens_dir) ~now ~identity renew;
         auto_approve = covers auto_approve;
         auto_approve_on = auto_approve <> Off;
         live;
@@ -816,9 +829,9 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
 
 let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve =
   let ( let* ) = Result.bind in
-  let* execute, with_read, is_serialized = https ~net ~clock in
+  let* (execute, with_read, is_serialized), renew = https ~net ~clock in
   let* backend, poll_once =
-    prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute ~with_read
+    prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute ~renew ~with_read
       ~is_serialized ~auto_approve ()
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->

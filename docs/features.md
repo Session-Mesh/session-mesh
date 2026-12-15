@@ -1111,6 +1111,10 @@ the owner can stop one there, and resume it later. Checks slow from once a minut
 once an hour while a request is quiet. Closed and merged requests are checked hourly. See
 [Forge watch configuration](configuration.md#forge-watch-pilot).
 
+In **Configuration**, the owner can replace a GitHub.com credential for the same account
+or rotate a GitLab.com credential that allows self-rotation.
+[Credential renewal](configuration.md#renew-a-credential).
+
 ## Pi sessions
 
 "New session" offers Pi with the mesh's MCP server; Pi 1.3.0 or later is required, and the mesh's
