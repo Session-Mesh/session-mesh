@@ -32,3 +32,12 @@ receive events from the sources it can read.
 
 Use the existing response bounds, pagination bounds, revalidation cache, and quota handling.
 Notices link to the approved request and avoid including raw provider response data.
+
+## Provider data
+
+- GitHub uses the pull request's `head.sha`, `base.ref`, and approved reviews. CI results
+  come from completed check suites for the observed head commit. A suite contributes one
+  result per observed completion. The endpoint requires Checks read access on the watched
+  repository. [Check suites API](https://docs.github.com/en/rest/checks/suites#list-check-suites-for-a-git-reference)
+- GitLab uses the merge request's `sha` and `target_branch`, the approver identities from
+  its approvals endpoint, and the statuses from its pipeline list. [Approvals API](https://docs.gitlab.com/api/merge_request_approvals/#retrieve-approval-state-for-a-merge-request) · [Pipeline list](https://docs.gitlab.com/api/merge_requests/#list-merge-request-pipelines)
