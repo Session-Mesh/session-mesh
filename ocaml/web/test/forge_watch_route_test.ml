@@ -1868,20 +1868,26 @@ let named_accounts binary forge () =
       let check_wake = Alcotest.(check (option (list string))) in
       check_wake "home wake claims only its own deliveries" (Some home_ids)
         (claim_wake home_handle !time);
-      List.iter
-        (fun id -> ignore (watch_call rpc "ack" [ ("delivery_id", `String id) ]))
-        home_ids;
-      Alcotest.(check (list string)) "home acknowledgements leave work deliveries unread"
+      let acknowledged, unread =
+        match home_ids with
+        | [ first; second ] -> (first, second)
+        | _ -> Alcotest.fail "expected two home deliveries"
+      in
+      ignore (watch_call rpc "ack" [ ("delivery_id", `String acknowledged) ]);
+      Alcotest.(check (list string)) "acknowledging home leaves work deliveries unread"
         work_ids (notice_ids "work" rpc);
-      Alcotest.(check (list string)) "home deliveries were acknowledged" [] (notice_ids "home" rpc);
+      Alcotest.(check (list string)) "only the unacknowledged home delivery remains"
+        [ unread ] (notice_ids "home" rpc);
       check_wake "work still independently claims only its own wake deliveries"
         (Some work_ids) (claim_wake work_handle !time);
-      check_wake "acknowledged home deliveries remain ineligible after the lease expires"
-        None (claim_wake home_handle (!time +. 3600.));
+      check_wake "only the unread home delivery can wake after the lease expires"
+        (Some [ unread ]) (claim_wake home_handle (!time +. 3600.));
       Alcotest.(check int) "stop only home" 200 (fst (owner (revoke_path home_id) "{}"));
       await_watches clock backend.store 1;
-      Alcotest.(check (list string)) "work events remain after revoking home"
-        [ "work" ] (notice_accounts rpc);
+      Alcotest.(check (list string)) "revocation hides the unread home delivery"
+        [] (notice_ids "home" rpc);
+      Alcotest.(check (list string)) "work deliveries remain after revoking home"
+        work_ids (notice_ids "work" rpc);
       Alcotest.(check int) "legacy browser cannot resume a named watch" 400
         (fst (owner (resume_path home_id) "{}"));
       Alcotest.(check int) "wrong alias cannot resume a named watch" 400
