@@ -39,7 +39,8 @@ declare function writeDevicePin(pin: Record<string, unknown>, remove?: boolean):
 declare let pinsRequestGeneration: number;
 declare let sharedPinsKnown: boolean;
 declare let sharedPins: {agent: string; id: string; label: string; scope: string}[];
-declare function storedDevicePins(): {agent: string; id: string; pendingDevicePin?: boolean}[];
+declare function storedDevicePins(): {agent: string; id: string; pendingDevicePin?: boolean;
+  pendingUnshare?: string; confirmedUnshare?: boolean}[];
 declare function histCardHtml(d: Record<string, unknown>, live: unknown): string;
 declare function menuEntries(id: string): {label: string}[];
 declare const restoringWorkspace: boolean;
@@ -551,6 +552,13 @@ describe('pins of every History agent', {skip}, () => {
     await other.goto(lab.base);
     await waitForPinCatalogue(other);
     await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    // This case starts from confirmed writes. An unrelated periodic GET can make
+    // requestPins return stale before it publishes a confirmed cross-tab revision.
+    await Promise.all([page, other].map(current => current.evaluate(async () => {
+      clearInterval(pinsSyncTimer);
+      while (pendingPinsRefresh) await pendingPinsRefresh;
+      await pinQueue;
+    })));
     const pin = {agent: 'pi', id: 'e62aab9e-0863-47bb-b659-106fe5f74db2', label: 'confirmed removal'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
     await Promise.all([page, other].map(current => current.evaluate(() => syncPins())));
@@ -558,28 +566,42 @@ describe('pins of every History agent', {skip}, () => {
       writeDevicePin({...row, pendingUnshare: 'staged-copy', pendingUnshareKeep: true});
       renderList(true);
     }, pin);
+    let failedReads = 0;
     await other.route('**/api/pins', async route => {
-      if (route.request().method() === 'GET') await fulfillRoute(() => route.fulfill({status: 503}));
-      else await route.continue();
+      if (route.request().method() === 'GET') {
+        if (!(await fulfillRoute(() => route.fulfill({status: 503})))) failedReads++;
+      } else await route.continue();
     });
 
-    const initialGeneration = await other.evaluate(() => pinsRequestGeneration);
-    await page.evaluate(({agent, id}) => requestPins({op: 'unpin', agent, id}), pin);
-    await other.waitForFunction(previous => pinsRequestGeneration > previous, initialGeneration);
+    assert.equal(await page.evaluate(({agent, id}) => requestPins({op: 'unpin', agent, id}), pin), 'applied');
+    // A generation also advances on an unconfirmed revision or a GET. Wait for
+    // the stored confirmation and the recipient's removal of its shared copy.
+    await other.waitForFunction(({agent, id}) => storedDevicePins().some(row =>
+      row.agent === agent && row.id === id && row.pendingUnshare === 'staged-copy' && row.confirmedUnshare === true)
+      && !sharedPins.some(row => row.agent === agent && row.id === id), pin);
     await other.evaluate(() => syncPins());
+    assert.ok(failedReads > 0, 'the confirmed removal is observed despite an actual failed refresh');
     assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
       [{...pin, scope: 'device'}], 'the confirmed removal tombstone suppresses the failed refresh fallback');
 
     await other.reload();
     await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
-    await other.evaluate(() => syncPins());
+    const beforeReloadRead = failedReads;
+    await other.evaluate(async () => {
+      clearInterval(pinsSyncTimer);
+      await syncPins();
+      while (pendingPinsRefresh) await pendingPinsRefresh;
+    });
+    assert.ok(failedReads > beforeReloadRead, 'the reloaded tab really receives a failed refresh');
     assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
       [{...pin, scope: 'device'}], 'the confirmed removal survives reload while refresh is unavailable');
 
-    const afterUnpinGeneration = await other.evaluate(() => pinsRequestGeneration);
-    await page.evaluate(row => requestPins({op: 'pin', pin: row}), {...pin, label: 'newer pin intent'});
-    await other.waitForFunction(previous => pinsRequestGeneration > previous, afterUnpinGeneration);
+    const beforeNewPinRead = failedReads;
+    assert.equal(await page.evaluate(row => requestPins({op: 'pin', pin: row}), {...pin, label: 'newer pin intent'}), 'applied');
+    await other.waitForFunction(({agent, id}) => storedDevicePins().some(row =>
+      row.agent === agent && row.id === id && row.pendingUnshare === 'staged-copy' && row.confirmedUnshare !== true), pin);
     await other.evaluate(() => syncPins());
+    assert.ok(failedReads > beforeNewPinRead, 'the newer confirmation also survives an actual failed refresh');
     assert.deepEqual(await other.evaluate(({agent, id}) => pinnedSessions().filter(row => row.agent === agent && row.id === id), pin),
       [{...pin, scope: 'shared'}], 'a later confirmed pin clears the removal tombstone despite its failed refresh');
     await other.unrouteAll({behavior: 'wait'});
