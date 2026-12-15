@@ -622,18 +622,32 @@ test("I1 strict selected catalog admits the complete 2MiB payload without shrink
 });
 test("I1 direct exit with an escaped pipe holder cannot create an early settlement witness", async t => {
   const root = await fixture(t), childReady = join(root, "pipe-owner"), directReady = join(root, "direct");
-  const pipeBody = `require("node:fs").writeFileSync(${JSON.stringify(childReady)},String(process.pid));setTimeout(()=>process.exit(0),450);`;
+  const pipeRelease = join(root, "release-pipe");
+  const pipeBody = `const fs=require("node:fs");setInterval(()=>{if(fs.existsSync(${JSON.stringify(pipeRelease)}))process.exit(0)},5);
+    setTimeout(()=>process.exit(3),5000);fs.writeFileSync(${JSON.stringify(childReady)},String(process.pid));`;
   const cli = await executable(root, `import {spawn} from "node:child_process";import fs from "node:fs";
-    fs.writeFileSync(${JSON.stringify(directReady)},String(process.pid));process.on("SIGTERM",()=>process.exit(0));
+    fs.writeFileSync(${JSON.stringify(directReady)},String(process.pid));process.on("SIGTERM",()=>setTimeout(()=>process.exit(0),180));
     spawn(process.execPath,["-e",${JSON.stringify(pipeBody)}],{detached:true,stdio:["ignore",1,2]}).unref();setInterval(()=>{},1000);`);
   const controller = new AbortController(); let settled = false;
   const pending = collectObservation(observationInput([{id:"r",kind:"roster",label:"R",board_path:root}], undefined, {repository:false,source_ids:["r"]}),
     {rosterCLI:cli,signal:controller.signal}).then(output => { settled = true; return output; });
   for (let i = 0; i < 200; i++) { try { await stat(childReady); break; } catch { await new Promise(r => setTimeout(r, 5)); } }
   const direct = Number(await readFile(directReady,"utf8")), pipeOwner = Number(await readFile(childReady,"utf8")); controller.abort();
-  await new Promise(r => setTimeout(r, 100)); assert.throws(() => process.kill(direct,0),{code:"ESRCH"});
-  process.kill(pipeOwner,0); assert.equal(settled,false);
-  const output = await pending; assert.equal(output.result.state,"cancelled"); assert.equal(output.settlement.provider_pipes_closed,true);
+  let output;
+  try {
+    // The provider may take time to handle SIGTERM. Keep the escaped pipe
+    // open explicitly while observing its leader's actual disappearance.
+    for (let i = 0; i < 200; i++) {
+      try { process.kill(direct,0); }
+      catch (error) { if (error.code === "ESRCH") break; throw error; }
+      await new Promise(r => setTimeout(r, 5));
+    }
+    assert.throws(() => process.kill(direct,0),{code:"ESRCH"});
+    process.kill(pipeOwner,0); assert.equal(settled,false);
+  } finally {
+    await writeFile(pipeRelease,"release"); output = await pending;
+  }
+  assert.equal(output.result.state,"cancelled"); assert.equal(output.settlement.provider_pipes_closed,true);
 });
 test("I1 collector joins real cached Git evidence and bounded followup in one selected catalog", async t => {
   const root = await fixture(t), repo = join(root,"repo"); await mkdir(repo);
