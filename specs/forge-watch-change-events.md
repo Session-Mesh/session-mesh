@@ -37,7 +37,9 @@ Notices link to the approved request and avoid including raw provider response d
 
 - GitHub uses the pull request's `head.sha`, `base.ref`, and approved reviews. CI results
   come from completed GitHub Actions workflow runs in the watched repository for the observed
-  head commit. An observed completion identifies a run and its attempt. The endpoint requires
+  head commit. A pull-request workflow must identify the watched pull request. A push workflow
+  without a pull-request association can also qualify on that head. An observed completion
+  identifies a run and its attempt. The endpoint requires
   Actions read access on the watched repository. [Workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository)
 - GitLab uses the merge request's `sha` and `target_branch`, the approver identities from
   its approvals endpoint, and the statuses from its pipeline list. [Approvals API](https://docs.gitlab.com/api/merge_request_approvals/#retrieve-approval-state-for-a-merge-request) · [Pipeline list](https://docs.gitlab.com/api/merge_requests/#list-merge-request-pipelines)
