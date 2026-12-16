@@ -360,14 +360,25 @@ describe('slow rounds, with the default wait', () => {
   });
 
   test('host is "silent" only once a host list has been pending for 1 s', async () => {
-    await quiet(mesh);
-    mesh.host.control({sessions: current, slowFrom: 1, delayMs: 3000});
-    await get(mesh, '?since=0');   // asks for a round, whose read of the host's list then lasts 3 s
-    await new Promise(resolve => setTimeout(resolve, 600));
-    assert.equal((await get(mesh, '?since=0')).body.host, 'ok');
-    await new Promise(resolve => setTimeout(resolve, 1400));
-    assert.equal((await get(mesh, '?since=0')).body.host, 'silent');
-    mesh.host.control({sessions: current});
+    const before = await quiet(mesh);
+    // A refresh schedules a round. Start sampling only once the host has the list request,
+    // and keep that same read pending until both samples have been taken.
+    mesh.host.control({sessions: current, held: true});
+    try {
+      await get(mesh, '?since=0');
+      const deadline = performance.now() + 30_000;
+      while (lists(mesh) === before) {
+        assert.ok(performance.now() < deadline, 'the host received a list request');
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      await new Promise(resolve => setTimeout(resolve, 600));
+      assert.equal((await get(mesh, '?since=0')).body.host, 'ok');
+      await new Promise(resolve => setTimeout(resolve, 1400));
+      assert.equal((await get(mesh, '?since=0')).body.host, 'silent');
+      assert.equal(lists(mesh, 'list answered'), before, 'no list reply between samples');
+    } finally {
+      mesh.host.control({sessions: current});
+    }
     await until(mesh, 'a complete listing', 30_000, answer => answer.complete && answer.host === 'ok');
   });
 
