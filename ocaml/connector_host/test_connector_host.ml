@@ -105,7 +105,7 @@ let process_exchange () =
 
 let session_info () =
   let module Info = Session_info in
-  let row ?tooltip label url = Info.{ label; url; tooltip; revoke = None; resume = None; automatic = false; not_watching_yet = false; limit_reached = false } in
+  let row ?tooltip label url = Info.{ label; url; tooltip; revoke = None; resume = None; automatic = false; not_watching_yet = false; limit_reached = false; restart_pending = false } in
   let first = row "Guide" "https://docs.example.test/guide" in
   let second = row ~tooltip:"<plain>" "Reference" "https://docs.example.test/reference" in
   let invalid =

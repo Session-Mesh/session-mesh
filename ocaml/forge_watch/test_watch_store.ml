@@ -575,13 +575,20 @@ let purge_absent_incarnations () =
       let kept = watched live and gone = watched dead in
       let waiting = awaiting_id (ok (request store ~recipient:dead
           ~binding:"https://github.com/example/project/pull/7" ~auto:false ~now:2.)) in
+      let limited_binding = "https://github.com/example/project/pull/8" in
+      let limited = ok (watch_of store ~recipient:dead ~binding:limited_binding ~baseline:[]) in
+      ok (stop_at_limit store limited);
       let removed =
         ok (purge_absent store ~present:(Mesh_mail_ids.Identity.equal live))
       in
-      Alcotest.(check int) "the dead incarnation's granted row is returned" 1
+      Alcotest.(check int) "the dead incarnation's grants are returned for disconnection" 3
         (List.length removed);
-      Alcotest.(check bool) "returned row is the dead one's" true
-        (Mesh_mail_ids.Identity.equal (List.hd removed).incarnation dead);
+      Alcotest.(check bool) "the limit-stopped binding is included" true
+        (List.exists (fun (g : grant) -> g.request = limited_binding && g.state = `Revoked) removed);
+      Alcotest.(check bool) "returned rows are all from the dead incarnation" true
+        (List.for_all (fun (g : grant) -> Mesh_mail_ids.Identity.equal g.incarnation dead) removed);
+      Alcotest.(check bool) "purged limit notices cannot be read or woken" true
+        (ok (limit_notices store ~recipient:dead) = [] && ok (limit_subscriptions store) = []);
       Alcotest.(check bool) "its pending request is gone" true
         (ok (awaiting store ~id:waiting) = None);
       Alcotest.(check bool) "its watch is revoked" true
@@ -1182,7 +1189,7 @@ let limit_resume () =
    after batch, then the watch stops, with one notice for the agent. *)
 let limit_poll () =
   let module Dispatch = Mesh_watch_dispatch in
-  with_store (fun _ store ->
+  with_store (fun path store ->
       let owner = recipient 1. in
       let id = (grant_pair store owner binding).grant_id in
       let read = ref [] in
@@ -1192,39 +1199,106 @@ let limit_poll () =
           authorize = (fun ~recipient:_ ~binding:_ -> true);
           read = (fun ~recipient:_ ~binding:_ ->
             Ok { Dispatch.events = !read; display_title = None });
-          deliver = (fun sub d ->
-            match accept_notice store sub.watch d with
-            | Ok true -> Dispatch.Accepted
-            | _ -> Dispatch.Unknown);
+          deliver = (fun _ _ -> Alcotest.fail "overflow used the ordinary delivery callback");
           receipt = (fun _ _ -> Dispatch.Unknown);
         }
       in
       let watch = ok (Dispatch.register hooks store ~recipient:owner ~binding) in
       ok (decide_notices store watch ~allow:true);
+      let earlier = occurrence "already-in-inbox" in
+      ok (observe store watch [ earlier ]);
+      let prior = List.hd (ok (pending store watch)) in
+      Alcotest.(check bool) "earlier notice was accepted" true
+        (ok (claim store watch prior) && ok (accept_notice store watch prior));
+      (match ok (claim_notice_wake store watch ~now:100.) with
+      | Some (first, [ _ ], _) -> Alcotest.(check string) "older wake identity" prior.id first
+      | _ -> Alcotest.fail "the earlier notice already woke the agent");
       let queued = List.init 70 (fun n -> occurrence (Printf.sprintf "queued-%d" n)) in
       ok (observe store watch queued);
+      let claimed = ok (pending store watch) in
+      List.iter (fun delivery -> ignore (ok (claim store watch delivery))) claimed;
       let sub = List.hd (ok (subscriptions store)) in
       read := too_many ~extra:0 "poll";
       (match Dispatch.poll hooks store sub with
       | Error (Storage Limit) -> ()
       | _ -> Alcotest.fail "the poll answers limit");
       check_limit_stopped store owner id;
+      let reopened = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close reopened)
+        (fun () -> check_limit_stopped reopened owner id);
+      let terminal_wake =
+        match ok (claim_notice_wake store watch ~now:221.) with
+        | Some (id, [ notice ], _) when notice = id && id <> prior.id -> id
+        | _ -> Alcotest.fail "the current terminal notice has a separate wake"
+      in
       (* 70 queued events (more than one batch) and the stop notice, in order *)
       let rec read_all acc =
         match ok (notices store ~recipient:owner) with
         | [] -> List.rev acc
         | page ->
             List.iter
+              (fun d ->
+                if d.event.text = stop_text then
+                  Alcotest.(check string) "terminal wake identifies the stop notice" d.id terminal_wake)
+              page;
+            List.iter
               (fun d -> ignore (ok (acknowledge_notice store ~recipient:owner ~id:d.id)))
               page;
             read_all (List.rev_append (List.map (fun d -> d.event.text) page) acc)
       in
       Alcotest.(check (list string)) "the queued events, then the stop notice"
-        (List.map (fun o -> o.text) queued @ [ stop_text ])
+        (List.map (fun o -> o.text) (earlier :: queued) @ [ stop_text ])
         (read_all []);
       Alcotest.(check bool) "stopped once: a later stop is refused" true
         (stop_at_limit store watch = Error Revoked
          && Dispatch.poll hooks store sub = Error (Storage Revoked)))
+
+let limit_notice_lifecycle () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let grant = grant_pair store owner binding in
+      let events = too_many ~extra:0 "exact" in
+      let watch = ok (register store ~recipient:owner ~binding ~baseline:events) in
+      ok (stop_at_limit store watch);
+      let ask () = awaiting_id (ok (request store ~recipient:owner ~binding ~auto:true ~now:2.)) in
+      let approve id = ignore (ok (decide store ~id ~allow:true ~now:3.)) in
+      approve (ask ());
+      let resumed = ok (register store ~recipient:owner ~binding ~baseline:events) in
+      Alcotest.(check string) "synthetic history leaves room for the same full baseline"
+        (id watch) (id resumed);
+      Alcotest.(check (list string)) "the earlier stop is still unread" [ stop_text ] (texts store owner);
+      ok (stop_at_limit store resumed);
+      approve (ask ());
+      ignore (ok (revoke_grant store ~id:grant.grant_id ~now:4.));
+      Alcotest.(check bool) "manual stop cancels the limit exception" true
+        (ok (limit_notices store ~recipient:owner) = []
+         && ok (limit_subscriptions store) = []
+         && ok (claim_notice_wake store resumed ~now:100.) = None);
+      approve (ask ());
+      ignore (ok (register store ~recipient:owner ~binding ~baseline:events));
+      Alcotest.(check (list string)) "withdrawn stop notices stay gone" [] (texts store owner))
+
+let evict_after_limit_notice () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let grant = grant_pair store owner binding in
+      let stopped = ok (register store ~recipient:owner ~binding ~baseline:[]) in
+      ok (stop_at_limit store stopped);
+      let ordinary n =
+        let recipient = recipient (float_of_int (n + 2)) in
+        let id = (grant_pair store recipient binding).grant_id in
+        ignore (ok (register store ~recipient ~binding ~baseline:[]));
+        ignore (ok (revoke_grant store ~id ~now:2.))
+      in
+      for i = 1 to 128 do ordinary i done;
+      let notice = List.hd (ok (limit_notices store ~recipient:owner)) in
+      Alcotest.(check bool) "capacity pressure preserves the stopped row while unread" true
+        (List.exists (fun d -> d.grant_ref = grant.grant_id) (ok (displays store ~recipient:owner)));
+      Alcotest.(check bool) "the agent acknowledges the stop notice" true
+        (ok (acknowledge_notice store ~recipient:owner ~id:notice.id));
+      ordinary 129;
+      Alcotest.(check bool) "the acknowledged stopped row can be evicted" true
+        (ok (displays store ~recipient:owner) = []))
 
 let () =
   Alcotest.run "Forge watch store"
@@ -1273,5 +1347,9 @@ let () =
           Alcotest.test_case "a resumed baseline past the cap stops it again" `Quick
             limit_resume;
           Alcotest.test_case "a poll past the cap delivers, then stops" `Quick limit_poll;
+          Alcotest.test_case "manual stop and forge cap exclude terminal notices" `Quick
+            limit_notice_lifecycle;
+          Alcotest.test_case "an unread terminal notice protects its stopped watch" `Quick
+            evict_after_limit_notice;
         ] );
     ]
