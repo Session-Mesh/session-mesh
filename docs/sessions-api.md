@@ -141,12 +141,15 @@ incarnation ended (a decision on it then already answers 404). Its owner routes
 | `POST /api/forge-watch/grants/{id}/revoke` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not active; 400 `{"error": "invalid_fields"}`. |
 | `POST /api/forge-watch/grants/{id}/resume` | exactly `{}` | 200 `{"ok": true}`; 404 `{"error": "not_found"}` for a grant that is not stopped, a stopped watch no longer kept, a watch stopped at its event limit, or one whose session incarnation is gone; 409 `{"error": "limit"}` when the session or Mesh holds as many pending requests and approved watches, counted together, as allowed (32 per session, 128 in all); 400 `{"error": "invalid_fields"}`. |
 
-"yes" grants the watch and starts its first read in the background; "no" refuses it, reported once to
-the agent's next `register`. A revocation stops the watch at once; the watch stays listed in Session
-Info, stopped, until the owner resumes it or the session incarnation ends. Resuming grants it again
-and starts a fresh baseline read in the background, so events of the pause are not delivered. While
-the watch is stopped, the agent's next `register` of the same request is a pending request for the
-owner, never approved automatically; "yes" resumes the watch the same way, and "no" is reported
+"yes" grants the watch and starts its first read in the background. "no" refuses it and the
+agent's next `register` reports the refusal once. A revocation takes effect at once. A retained
+watch record stays listed in Session Info, stopped, until the owner resumes it or the session
+incarnation ends. If the first baseline failed before Mesh saved a watch record, revocation still
+succeeds, the grant disappears from Session Info, and Resume returns 404. The agent must register
+again. Resuming a retained watch grants it again and starts a fresh baseline read in the background,
+skipping events from the pause. While the watch is stopped, the agent's next `register` of the same
+request is a pending request for the owner, never approved automatically. "yes" resumes the watch
+the same way, and "no" is reported
 once while the watch stays stopped, so the agent's following `register` asks the owner again. Mesh keeps at most 128
 watch records: when the oldest stopped watches are removed to make room, Info no longer lists them,
 and only a new `register` of the agent, approved by the owner, brings them back.
