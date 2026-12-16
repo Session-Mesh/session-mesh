@@ -187,6 +187,10 @@ let test_newer_copy () =
   with_home (fun home ->
       let projects = Filename.concat home ".claude/projects" in
       Unix.mkdir (Filename.concat projects "-other") 0o700;
+      (* Simulate two directory updates in the same filesystem clock tick. *)
+      let stamp = Unix.time () in
+      let freeze parent = Unix.utimes (Filename.concat projects parent) stamp stamp in
+      freeze "-other";
       Support.write_file (transcript_path home) (prompt "in A");
       let adapter = fresh home in
       Alcotest.(check bool) "the only copy" true (field "last" (describe adapter) = `String "in A");
@@ -194,11 +198,14 @@ let test_newer_copy () =
       Support.write_file other (prompt "in B newer");
       let later = Unix.time () +. 100. in
       Unix.utimes other later later;
+      freeze "-other";
       Alcotest.(check bool) "the newer copy" true (field "last" (describe adapter) = `String "in B newer");
       Sys.remove other;
       Sys.remove (transcript_path home);
+      freeze "-work";
       Alcotest.(check bool) "none" false (List.mem_assoc "last" (describe adapter));
       Support.write_file (transcript_path home) (prompt "created");
+      freeze "-work";
       Alcotest.(check bool) "created later" true (field "last" (describe adapter) = `String "created"))
 
 (* A listing that started before another but ends after it (a [prepare]

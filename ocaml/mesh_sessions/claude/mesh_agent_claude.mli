@@ -19,7 +19,9 @@
     (or that it has none) is cached too, and searched again after a project
     directory changed: {!prepare} lists the project directories and [lstat]s
     each once per round, and a transcript created, removed or renamed in one
-    changes its time. The first read of a transcript covers its last 1.5 MB, as
+    changes its time. A directory modified within a second of listing
+    forces a fresh search next round in case two writes share a timestamp.
+    The first read of a transcript covers its last 1.5 MB, as
     Python does. The caches are guarded by a mutex: {!describe} runs in
     several system threads at once.
 

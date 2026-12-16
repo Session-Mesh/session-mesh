@@ -34,6 +34,7 @@ type t = {
   locations : (int * string option) Lru.t;  (* by conversation id: the generation searched, the path found *)
   mutable projects : string list;  (* the project directories, read once per round *)
   mutable layout : layout;
+  mutable recheck_layout : bool;
   mutable generation : int;  (* incremented when the layout changes *)
   mutable listings : int;  (* the listings started *)
   mutable installed : int;  (* the ticket of the listing in place *)
@@ -48,6 +49,7 @@ let create roots =
     locations = Lru.create ~max_entries:64 ();
     projects = [];
     layout = [];
+    recheck_layout = false;
     generation = 0;
     listings = 0;
     installed = 0;
@@ -80,7 +82,7 @@ let layout_of adapter projects =
       (project, Option.value ~default:Float.nan (modified (Filename.concat (projects_dir adapter) project))))
     projects
 
-type listing = { ticket : int; listed : string list; times : layout }
+type listing = { ticket : int; listed : string list; times : layout; started : float }
 
 (* One listing and one [lstat] per project directory per round. The ticket
    orders the listings: one that ends after a later one was installed (a
@@ -91,17 +93,24 @@ let list_layout adapter =
         adapter.listings <- adapter.listings + 1;
         adapter.listings)
   in
+  let started = Unix.gettimeofday () in
   let projects = list_projects (projects_dir adapter) in
-  { ticket; listed = projects; times = layout_of adapter projects }
+  { ticket; started; listed = projects; times = layout_of adapter projects }
 
-(* The transcripts are searched again only after the layout changed. *)
+(* The transcripts are searched again after a layout change or a recent directory write. *)
 let install adapter listing =
   locked adapter (fun () ->
       if listing.ticket > adapter.installed then begin
         adapter.installed <- listing.ticket;
         adapter.projects <- listing.listed;
         let same (a, x) (b, y) = String.equal a b && Float.equal x y in
-        if not (List.equal same listing.times adapter.layout) then begin
+        let recheck = adapter.recheck_layout in
+        (* Creation can leave the same directory mtime during a coarse clock
+           tick. Recheck through the first listing after that second, even
+           when the next poll comes much later. *)
+        adapter.recheck_layout <-
+          List.exists (fun (_, time) -> abs_float (listing.started -. time) <= 1.) listing.times;
+        if recheck || not (List.equal same listing.times adapter.layout) then begin
           adapter.layout <- listing.times;
           adapter.generation <- adapter.generation + 1
         end
