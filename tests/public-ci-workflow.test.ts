@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, nativeQueueRunsOn, frontendQueueRunsOn} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, nativeQueueRunsOn, frontendQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -205,7 +205,7 @@ describe('public CI workflow checker', () => {
 // MESH_QUEUE_RUNNERS set to 'true', and on `workflow_dispatch` of a branch (not a tag) other than main and release/**
 // with that variable or the input queue_runners. The jobs routed there are pinned: routing another one
 // is a deliberate change.
-export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'native'];
+export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'native', 'browser', 'frontend'];
 
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
@@ -230,12 +230,13 @@ function evaluateRunsOn(value: string, context: {event: string; ref?: string; va
 describe('the extra queue runners', () => {
   const head = 'on:\n  merge_group:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n';
   const job = (name: string, runsOn: string) => `${head}  ${name}:\n    runs-on: ${runsOn}\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n`;
+  const summary = summaryQueueRunsOn();
   const native = nativeQueueRunsOn();
   const frontend = frontendQueueRunsOn();
   const hosted = 'ubuntu-24.04';
 
   test('only the intended jobs may use their guarded queue expressions', () => {
-    for (const [name, expression] of [['native', native], ['frontend_parts', frontend]]) {
+    for (const [name, expression] of [['native', native], ['frontend_parts', frontend], ['browser', summary], ['frontend', summary]]) {
       assert.deepEqual(checkWorkflow(job(name, expression)), []);
       for (const other of ['scope', 'browser_parts', 'leaks', 'cla', name === 'native' ? 'frontend_parts' : 'native']) {
         assert.match(checkWorkflow(job(other, expression)).join('\n'), /self-hosted runner outside the guarded/);
@@ -265,11 +266,12 @@ describe('the extra queue runners', () => {
     for (const [event, variable, input, enabled] of cases) {
       const context = {event, variable, input, native: 'true', slots: '2'};
       assert.deepEqual(evaluateRunsOn(native, context), enabled ? ['self-hosted', 'mesh-queue'] : hosted, context.event);
+      assert.deepEqual(evaluateRunsOn(summary, context), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(frontend, context), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
     }
     for (const ref of ['refs/heads/main', 'refs/heads/MAIN', 'refs/heads/release/latest', 'refs/tags/v1.0.0']) {
       const context = {event: 'workflow_dispatch', variable: 'true', input: true, ref, native: 'true', slots: '2'};
-      for (const expression of [native, frontend]) assert.equal(evaluateRunsOn(expression, context), hosted, ref);
+      for (const expression of [native, frontend, summary]) assert.equal(evaluateRunsOn(expression, context), hosted, ref);
     }
   });
 
@@ -385,6 +387,7 @@ describe('the extra queue runners', () => {
     // The routed jobs whole; the browser shards stay on the hosted runner.
     const runsOn = (name: string) => jobs.find((item) => item.name === name)!.block.find((line) => line.key === 'runs-on')!.value;
     assert.equal(runsOn('browser_parts'), 'ubuntu-24.04');
+    for (const name of ['frontend', 'browser']) assert.equal(runsOn(name), summary);
     assert.equal(runsOn('scope'), 'ubuntu-24.04');
     assert.equal(runsOn('native'), nativeQueueRunsOn());
     assert.equal(runsOn('frontend_parts'), frontendQueueRunsOn());

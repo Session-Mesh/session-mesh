@@ -107,6 +107,10 @@ export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars
   "(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && " +
   "!startsWith(github.ref, 'refs/heads/release/') && " +
   "(vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))";
+export function summaryQueueRunsOn(): string {
+  return `\${{ ${QUEUE_RUNNERS_GUARD} && fromJSON('["self-hosted","mesh-queue-light"]') || '${RUNNER}' }}`;
+}
+
 export function nativeQueueRunsOn(): string {
   return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
 }
@@ -123,7 +127,8 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
   const queueExpressions = new Map<Line, string>();
   for (const job of jobBlocks(lines)) {
     const expression = job.name === 'native' ? nativeQueueRunsOn() :
-      job.name === 'frontend_parts' ? frontendQueueRunsOn() : undefined;
+      job.name === 'frontend_parts' ? frontendQueueRunsOn() :
+      job.name === 'browser' || job.name === 'frontend' ? summaryQueueRunsOn() : undefined;
     if (expression !== undefined) {
       for (const line of job.block.filter((item) => item.key === 'runs-on')) queueExpressions.set(line, expression);
     }
