@@ -14,6 +14,8 @@ export const MACOS_WORKFLOW = 'public-ci-macos.yml';
 export const MACOS_WORKFLOW_NAME = 'public-ci-macos';
 export const MACOS_JOB = 'macos';
 export const MACOS_JOB_NAME = 'macos (arm64, informational)';
+export const MACOS_SHARDS = ['core', 'integration', 'work'];
+export const MACOS_MATRIX_JOB_NAME = MACOS_JOB_NAME + ' / ${{ matrix.shard }}';
 // public-ci.yml's group (`public-ci-${{ github.ref }}`) under a name of its own, with the same cancellation.
 export const MACOS_CONCURRENCY = 'concurrency:\n  group: public-ci-macos-${{ github.ref }}\n' +
   "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
@@ -86,7 +88,12 @@ export function checkMacosWorkflow(lines: Line[]): string[] {
 function checkMacosJob(lines: Line[], block: Line[]): string[] {
   const problems: string[] = [];
   const name = directChild(block, 'name');
-  if (name?.value !== MACOS_JOB_NAME) problems.push(`job ${MACOS_JOB}: name is not "${MACOS_JOB_NAME}"`);
+  if (name?.value !== MACOS_MATRIX_JOB_NAME) problems.push(`job ${MACOS_JOB}: name is not "${MACOS_MATRIX_JOB_NAME}"`);
+  const strategy = directChild(block, 'strategy');
+  const matrix = strategy ? blockOf(lines, lines.indexOf(strategy)).map((line) => line.raw).join('\n') : '';
+  if (matrix !== `      fail-fast: false\n      matrix:\n        shard: [${MACOS_SHARDS.join(', ')}]`) {
+    problems.push(`job ${MACOS_JOB}: expected independent native shards ${MACOS_SHARDS.join(', ')}`);
+  }
   if (directChild(block, 'continue-on-error')?.value !== 'true') problems.push(`job ${MACOS_JOB}: no job-level continue-on-error: true`);
   if (directChild(block, 'needs')) problems.push(`job ${MACOS_JOB}: needs another job (it must run alone, in parallel)`);
   // The workflow's triggers decide where the job runs; a condition would only turn the check into a skip.
@@ -149,9 +156,23 @@ function checkMacosTests(block: Line[]): string[] {
   // The build step has an id; the native, link and Node steps run only when it succeeded, and
   // regardless of each other (a red native test does not hide the Node results).
   if (!/ {6}- name: Build and install[^\n]*\n {8}id: build\n/.test(body)) problems.push(`job ${MACOS_JOB}: the build step has no id: build`);
-  for (const step of ['Native tests', 'Check what the programs link', 'Node tests']) {
-    const guard = new RegExp(` {6}- name: ${step}[^\\n]*\\n {8}if: "!cancelled\\(\\) && steps\\.build\\.outcome == 'success'"\\n`);
-    if (!guard.test(body)) problems.push(`job ${MACOS_JOB}: the ${step} step does not run on the build outcome only`);
+  const steps = body.split(/\n {6}- /).slice(1);
+  const buildSucceeded = "!cancelled() && steps.build.outcome == 'success'";
+  for (const [label, condition] of [
+    ['Native tests', buildSucceeded],
+    ['Build the launch helpers probe', buildSucceeded + " && matrix.shard == 'core'"],
+    ['Check what the programs link', buildSucceeded + " && matrix.shard == 'core'"],
+    ['Node tests', buildSucceeded + " && matrix.shard == 'core'"],
+  ]) {
+    const guard = steps.find((item) => item.startsWith(`name: ${label}`))?.split('\n')[1];
+    if (guard !== `        if: "${condition}"`) {
+      problems.push(`job ${MACOS_JOB}: the ${label} step does not run on the expected shard and build outcome`);
+    }
+  }
+  if (!body.includes('NATIVE_TEST_SHARD: ${{ matrix.shard }}') ||
+      !body.includes('/bin/bash ../scripts/macos-native-test-targets.sh "$NATIVE_TEST_SHARD"') ||
+      !body.includes('opam exec -- dune build "${aliases[@]}"')) {
+    problems.push(`job ${MACOS_JOB}: the native step does not run its selected Dune aliases`);
   }
   // An absent or empty list is a hard failure, never "run everything".
   if ((body.match(/\[ -s "\$list" \] \|\| \{ echo [^\n]*exit 1; \}/g) ?? []).length < 2) {

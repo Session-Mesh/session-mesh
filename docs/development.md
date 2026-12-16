@@ -290,29 +290,27 @@ through `tests/helpers/golden.ts` are not recorded again.
 
 ## The macOS job
 
-`public-ci-macos.yml` holds one job, `macos (arm64, informational)`, on the GitHub-hosted `macos-15`
-arm64 runner (standard, free for a public repository). It is **informational**: `continue-on-error: true`,
-and its name is not in the ruleset's required checks, so a failure is visible on the pull request
-but never blocks the merge. It runs in parallel with `public-ci.yml` and nothing waits for it. It is
-in a workflow of its own so that the `public-ci` run ends with its own jobs: a failed job there can
-be re-run at once instead of after the macOS runner, which may queue and run for up to 45 minutes.
-The workflow has the triggers of `public-ci.yml` except `merge_group`, and the same concurrency
-rule under its own group (`public-ci-macos-${{ github.ref }}`: a new event of a pull request
-cancels its macOS run in progress; pushes to `main` and release branches are not cancelled). It does
-not run the browser tests. In the system bash 3.2, with the macOS 13 deployment target of the
-release programs and the pinned SQLite of `mesh-history`, it runs:
+`public-ci-macos.yml` runs three independent jobs on the GitHub-hosted `macos-15` arm64 runner.
+The checks are named `macos (arm64, informational) / core`, `/ integration`, and `/ work`.
+Each uses `continue-on-error: true`, and none is required by the ruleset. A failed shard appears
+on the pull request while the other shards finish. The separate workflow runs in parallel with
+`public-ci.yml`. It shares its triggers except for `merge_group` and uses its own concurrency group
+to cancel superseded pull request runs.
 
-- the SPDX header check (`scripts/check-copyright.sh`, with BSD `stat`);
-- `scripts/bootstrap.sh --deps-only`, then `scripts/bootstrap.sh --install-only` (`dune build` and
-  install, a step of its own), then `dune runtest` of the native tests as a separate step, so that a
-  red native test fails the job without hiding the other results. The native test "actual pure
-  validator cancellation keeps lane independent" (`ocaml/test/project_host_test.ml`) failed on the
-  first run on macOS 15 arm64 (`observation cancelled: not within 15 s`); its cause is not established
-  and it is not skipped, so the job stays red until it is fixed;
-- the release link and deployment-target checks (`scripts/release-check-macos.sh`) on the built programs;
-- the Node tests listed in `tests/macos-ci-tests.txt` (the allow-list below).
-  The installer tests (`tests/install-*.test.ts`, ...) are not in
-  the allow-list: they assume Linux coreutils paths and GNU tools (the file's comments list them).
+Each shard builds the native programs under bash 3.2 with the release deployment target and pinned
+SQLite. A 15-minute native test step runs the Dune aliases selected by
+`scripts/macos-native-test-targets.sh`:
+
+- `integration` runs the `ocaml/test` subtree, which includes the slower PTY and project host suites.
+- `work` runs the `ocaml/work_*` and `ocaml/worklog` subtrees, including the work MCP server suite.
+- `core` runs the root alias and all remaining subtrees. It also checks SPDX headers, release link
+  and deployment targets, and runs the Node tests listed in `tests/macos-ci-tests.txt`.
+
+Dune applies the same platform conditions within each alias as it does for `dune runtest`. New
+directories enter the corresponding shard automatically. Each job prints its alias list before
+running it. The Node and link checks in `core` still run when its native shard fails. The integration
+shard includes the project-host cancellation test that previously failed on macOS 15 arm64
+(run 44373102590).
 
 **The allow-list.** Part of the test suite assumes Linux (`/proc`, Linux process and socket
 behaviour, GNU tools); run in full, the job would stay red and hide a real macOS regression. The
@@ -328,7 +326,7 @@ To add a file: run it on a Mac (or read the job's result on your pull request), 
 `MESH_BASH32=/bin/bash`, a free `MESH_PORT` and `MESH_SESSION_TOKEN` unset; list it only if it passes
 twice in a row. Keep the comments of the file: they say, by cause, what is not listed yet.
 
-The opam state is cached under a key of its own and saved from `main` only, like the Linux one; a
+The macOS shards share an opam cache key. The `core` shard saves it from `main` only; a
 run without a cache entry builds the compiler and may reach its 45-minute timeout, and the next
 run on `main` then starts from the saved state (a manual `workflow_dispatch` on `main` seeds it).
 
@@ -346,14 +344,10 @@ timeout, so a hanging step always fails on its own timeout before the job is can
 timeout remains the last safety net. `tests/public-ci-macos-checks.ts` (`MACOS_STEP_BUDGETS`)
 requires the budgets and the invariant.
 
-To make it required: first let it stay green on `main` and on pull requests for a while (the
-allow-list is what makes that possible; widen it before promoting), then remove its `continue-on-error: true` and the exception for it in
-`tests/public-ci-macos-checks.ts` (the public rules then apply to it like to the other jobs, with the
-`macos-15` runner kept), give `public-ci-macos.yml` the `merge_group` trigger (a required check must
-report on the queue's commit), have a maintainer add the check name to the ruleset (the name appears on
-pull requests; rename the job first if the label should not say "informational", and update
-`MACOS_JOB_NAME` in the same file and the table in CONTRIBUTING.md), and move its timeout to the
-other jobs' safety net if the cold build needs it.
+To make these checks required, first establish that all shards stay green on `main` and pull requests.
+Then remove `continue-on-error: true` and its exception in `tests/public-ci-macos-checks.ts`, add the
+`merge_group` trigger, and have a maintainer add the resulting check names to the ruleset. Update
+the names in `MACOS_JOB_NAME` and CONTRIBUTING.md if the checks are renamed.
 
 ## The apt steps of the Ubuntu jobs
 
@@ -704,7 +698,7 @@ runs on it, and no job that provides a required name can be skipped (see "Failed
   reports its name with a success; every other step is skipped by
   `if: github.event_name != 'merge_group'`). The description is not checked again there; the check
   is warning-only.
-- `macos (arm64, informational)` is excluded: its workflow, `public-ci-macos.yml`, has no
+- The three `macos (arm64, informational) / …` checks are excluded: its workflow, `public-ci-macos.yml`, has no
   `merge_group` trigger.
 - The concurrency groups stay `<workflow>-${{ github.ref }}`: the queue's ref differs from the pull
   request's, and `cancel-in-progress` is off for `merge_group`, so neither event cancels the other.
