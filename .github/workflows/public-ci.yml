@@ -58,6 +58,7 @@ env:
   # The bash 3.2 of macOS, for the installer parse test (tests/install-macos.test.ts): bash 3.2.57,
   # pinned by the digest of its multi-platform index.
   BASH32_IMAGE: bash:3.2@sha256:2556c2da19c32c1614d318645c73a7bf64d38be21cf69e98e3ca51f053983719
+  BASH32_MIRROR_IMAGE: mirror.gcr.io/library/bash:3.2@sha256:2556c2da19c32c1614d318645c73a7bf64d38be21cf69e98e3ca51f053983719
 
 jobs:
   scope:
@@ -220,6 +221,12 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             if docker pull -q "$BASH32_IMAGE"; then
+              break
+            fi
+            # Keep the same digest when Docker Hub throttles shared runners.
+            if docker pull -q "$BASH32_MIRROR_IMAGE"; then
+              BASH32_IMAGE="$BASH32_MIRROR_IMAGE"
+              echo "BASH32_IMAGE=$BASH32_IMAGE" >> "$GITHUB_ENV"
               break
             fi
             if [ "$attempt" -eq 3 ]; then

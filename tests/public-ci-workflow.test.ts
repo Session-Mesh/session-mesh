@@ -451,6 +451,12 @@ describe('the public CI as committed', () => {
       assert.ok(exported >= 0 && exported < nodeTests, `MESH_BASH32 at ${exported}, Node tests at ${nodeTests}`);
       assert.ok(raw.some((line) => line.includes('docker run --rm -v "$PWD:$PWD:ro" -w "$PWD" "$BASH32_IMAGE" bash "$@"')));
       assert.match(text, /^ {2}BASH32_IMAGE: bash:3\.2@sha256:[0-9a-f]{64}$/m);
+      const image = text.match(/^  BASH32_IMAGE: (.+)$/m)![1];
+      assert.equal(text.match(/^  BASH32_MIRROR_IMAGE: (.+)$/m)?.[1], 'mirror.gcr.io/library/' + image);
+      const fallback = raw.findIndex(line => line.includes('if docker pull -q "$BASH32_MIRROR_IMAGE"; then'));
+      assert.ok(fallback > 0 && fallback < exported);
+      assert.equal(raw[fallback + 1].trim(), 'BASH32_IMAGE="$BASH32_MIRROR_IMAGE"');
+      assert.equal(raw[fallback + 2].trim(), 'echo "BASH32_IMAGE=$BASH32_IMAGE" >> "$GITHUB_ENV"');
     });
 
     test(`${name} saves the opam state from main only, before the project build`, () => {
