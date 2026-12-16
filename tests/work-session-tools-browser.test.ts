@@ -35,15 +35,28 @@ test('current Work Projects attach canonical IDs, preserve receipts and detach a
         return id;
       }) as typeof window.setTimeout;
     });
+    const initialReads: string[] = [];
+    page.on('response', async response => {
+      const url = new URL(response.url());
+      if (['/api/work/v1', '/api/session-project-tools/v1', '/api/sessions'].includes(url.pathname)) {
+        const payload = await response.json().catch(() => null);
+        initialReads.push(JSON.stringify({path: url.pathname, status: response.status(),
+          op: response.request().method() === 'POST' ? response.request().postDataJSON()?.op : null,
+          complete: payload?.complete, reply: payload?.status, error: payload?.error,
+          sessions: payload?.live_sessions?.map((row: {name: string}) => row.name)}));
+      }
+    });
     await page.locator('#btn-projects').click();
     const tools=page.locator('.work-project > .work-session-tools');
     await tools.getByRole('button',{name:'Attach session tools',exact:true}).waitFor();
     const session = tools.getByLabel('Exact live Mesh session');
     const target = session.locator('option').filter({hasText: /^canonical-tools/});
-    await target.waitFor({state:'attached'});
+    await target.waitFor({state:'attached', timeout:12000}).catch(async cause => {
+      throw new Error(`Session options unavailable: ${await tools.innerText()} — ${initialReads.slice(-20).join(' ')}`, {cause});
+    });
     await session.selectOption(await target.getAttribute('value') ?? '');
-    const refreshed = page.waitForResponse(response => response.url().endsWith('/api/sessions') &&
-      response.request().method() === 'GET');
+    const refreshed = page.waitForResponse(response => response.url().endsWith('/api/session-project-tools/v1') &&
+      response.request().postDataJSON()?.action === 'read');
     await tools.getByRole('button',{name:'Refresh',exact:true}).click();
     await refreshed;
     await tools.getByRole('button',{name:'Attach session tools',exact:true}).click({trial:true});

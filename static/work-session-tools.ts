@@ -93,21 +93,13 @@ export function workSessionTools(ports: Ports): HTMLElement {
       const next=await readContext();
       context=next;
       const wire=await post('/api/session-project-tools/v1',request('read'));
-      const signal = AbortSignal.timeout(10000);
-      let inventory: unknown;
-      // The server can answer while the first post-restart inventory is still being assembled.
-      for (let attempt = 0; attempt < 5 && valid(); attempt++) {
-        const response = await fetcher('/api/sessions', {credentials:'same-origin', signal});
-        if (!response.ok) throw Error('inventory');
-        inventory = await response.json() as unknown;
-        if (!record(inventory) || inventory.complete !== false) break;
-        await new Promise(resolve => setTimeout(resolve, 200));
+      if (!record(wire) || typeof wire.machine_id !== 'string' || !Array.isArray(wire.live_sessions)) {
+        throw Error('inventory');
       }
-      if (!record(wire) || typeof wire.machine_id!=='string' || !record(inventory) || inventory.complete!==true || !Array.isArray(inventory.mesh)) throw Error('inventory');
       if (!valid() || epoch!==issue) return;
       const previous = select.value === '' ? undefined : live[Number(select.value)];
       machine=wire.machine_id;live=[];select.replaceChildren();
-      for(const raw of inventory.mesh) if(record(raw) && typeof raw.name==='string' && typeof raw.created==='number' && Number.isFinite(raw.created)) {
+      for(const raw of wire.live_sessions) if(record(raw) && typeof raw.name==='string' && typeof raw.created==='number' && Number.isFinite(raw.created)) {
         if(ports.fixedSession && (raw.name!==ports.fixedSession.name || raw.created!==ports.fixedSession.created))continue;
         const session={name:raw.name,created:raw.created,machine_id:machine}; live.push(session);
         const option=doc.createElement('option');option.value=String(live.length-1);option.textContent=`${session.name} · ${session.created}`;select.append(option);

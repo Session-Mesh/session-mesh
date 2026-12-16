@@ -66,6 +66,18 @@ let held_lock () =
                 "read returns while another process has the lock" A.Invalid
                 (fun () -> ignore (A.catalogue root identity))))
 
+let missing_after_use () =
+  temp (fun root ->
+      let scope = id "lost" 1 in
+      ignore (A.observe root scope (reference "notes" "original"));
+      let catalogue = Filename.concat root "session-artifacts.json" in
+      Sys.remove catalogue;
+      Alcotest.check_raises "the existing lock prevents a replacement catalogue"
+        A.Invalid (fun () -> ignore (A.begin_observation root));
+      Alcotest.(check bool)
+        "the missing map was not replaced" false
+        (Sys.file_exists catalogue))
+
 let lifecycle () =
   temp (fun root ->
       let a = id "a" 1 and b = id "b" 2 in
@@ -488,6 +500,8 @@ let () =
           Alcotest.test_case "bounds/corruption" `Quick bounded;
           Alcotest.test_case "concurrent writers" `Quick concurrent;
           Alcotest.test_case "bounded lock contention" `Quick held_lock;
+          Alcotest.test_case "missing catalogue after use" `Quick
+            missing_after_use;
           Alcotest.test_case "ordered global revocation" `Quick ordering;
           Alcotest.test_case "legacy global revocation" `Quick legacy_revocation;
           Alcotest.test_case "transfer completion proof" `Quick transfer_proof;

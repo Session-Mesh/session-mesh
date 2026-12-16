@@ -414,7 +414,7 @@ module Make (E : ENV) = struct
               if not (E.artifact_required name entry.%{"created"}) then Ok None
               else
                 let nonce = E.new_nonce () in
-                let* () = E.begin_restoring ~ordinary_resumed:resumable
+                let* () = E.begin_restoring ~ordinary_resumed:resumable ~artifacts_empty_confirmed:false
                     name entry.%{"created"} nonce in
                 Ok (Some nonce)
             in
@@ -721,7 +721,7 @@ module Make (E : ENV) = struct
               else
                 let artifacts_required =
                   match field "artifacts_empty_confirmed" with
-                  | `Bool true -> false
+                  | `Bool empty -> not empty
                   | _ -> E.artifact_required name entry.%{"created"}
                 in
                 let* marked =

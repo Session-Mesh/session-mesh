@@ -32,8 +32,8 @@ let required root name created =
   inspect true (fun () ->
       if Catalogue.catalogue_missing root then lock_exists root
       else
-        let result = Catalogue.restore_probe root (identity name created) in
-        Catalogue.get "required" result <> `Bool false)
+        let result = Catalogue.catalogue root (identity name created) in
+        Catalogue.get "references" result <> `List [])
 
 let transfer root name created target target_created =
   inspect false (fun () ->
