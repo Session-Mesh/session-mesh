@@ -116,6 +116,19 @@ test('scope labels with terminal control characters cannot be displayed', () => 
   {...scope, account: 'account\x1b[2J'}, text), /pairing_scope_invalid/);
 });
 
+test('code shows the current invitation without creating another one and expires', async () => {
+  let now = 1;
+  const f = fixture(true, () => now);
+  f.input.write('invite\n');
+  await until(() => f.written.includes('{"invite":1}'));
+  f.input.write('code\n');
+  await until(() => f.written.split('{"invite":1}').length === 3);
+  now = 301;
+  f.input.write('code\nquit\n');
+  await f.running;
+  assert.equal(f.written.split('{"invite":1}').length, 3);
+});
+
 test('a late invitation result cannot print after closing the console', async () => {
   let release!: (value: string) => void;
   const input = new PassThrough();
@@ -153,3 +166,52 @@ test('interactive control needs a separate exact TTY approval and closes with th
   assert.equal(await abandoned, false);
   await f.running;
 });
+
+test('QR carries only a scoped invitation in an HTTPS fragment', async () => {
+  const {invitationLink} = await import('../backend/readonly-runner/runner-display.ts');
+  const {prefill} = await import('../static/runner-invitation-link.ts');
+  const key = 'A'.repeat(43);
+  const qr = JSON.stringify({version: 1, runner_public_key: key, pairing_challenge: key});
+  const app = 'https://app.example.test/app/';
+  const target = {registrationId: 'reg', runnerId: 'runner'};
+  const url = new URL(invitationLink(app, 'reg', 'runner', qr));
+  const scan = {fragment: url.hash, scanned: Date.now()};
+  url.hash = '';
+  assert.equal(url.href, app);
+  assert.equal(prefill(scan, target), qr);
+  assert.equal(prefill(scan, {...target, registrationId: 'other'}), '');
+  assert.equal(prefill(scan, {...target, runnerId: 'other'}), '');
+  assert.equal(prefill({...scan, scanned: Date.now() - 300000}, target), '');
+  assert.equal(prefill({...scan, fragment: scan.fragment + '.extra'}, target), '');
+  assert.throws(() => invitationLink('http://app.example.test/app/', 'reg', 'runner', qr));
+  assert.throws(() => invitationLink(app + '?q=1', 'reg', 'runner', qr));
+});
+
+test('Miaou displays the QR and intact consent commands, with a narrow terminal fallback',
+  {skip: !process.env.MESH_RUNNER_CONSOLE}, async () => {
+    const {displayFrame} = await import('../backend/readonly-runner/runner-display.ts');
+    const before = process.env.MESH_RUNNER_APP_URL;
+    process.env.MESH_RUNNER_APP_URL = 'https://app.example.test/app/';
+    try {
+      const key = 'A'.repeat(43);
+      const invitation = JSON.stringify({version: 1, runner_public_key: key, pairing_challenge: key});
+      for (const cols of [35, 120]) {
+        const rendered = displayFrame(invitation + '\n', 'reg', 'runner', cols, 50, {invitation});
+        assert.equal(rendered.includes(invitation), cols === 35);
+        if (cols === 120) assert.ok(rendered.includes('code'));
+        assert.equal(/[▀▄█]/.test(rendered), cols === 120);
+        for (const command of ['approve 1234567890abcdef', 'control 0123456789abcdef']) {
+          const pin = 'ab'.repeat(32);
+          const prompt = displayFrame('Consent\nFingerprint: ' + pin + '\n' + command + '\n',
+            'reg', 'runner', cols, 50, {title: 'Consent', details: [['Fingerprint', pin]], command});
+          assert.ok(prompt.includes('Session Mesh'));
+          assert.ok(prompt.includes(pin));
+          assert.ok(prompt.includes(command));
+          assert.ok(prompt.includes('deny'));
+        }
+      }
+    } finally {
+      if (before === undefined) delete process.env.MESH_RUNNER_APP_URL;
+      else process.env.MESH_RUNNER_APP_URL = before;
+    }
+  });

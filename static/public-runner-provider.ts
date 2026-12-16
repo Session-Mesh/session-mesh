@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {takeScan, prefill, type ScannedInvitation} from './runner-invitation-link.ts';
 import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
 import {browserCertificateSha256} from './browser-runner-follow.ts';
 import {createHostedRunnerCertificateStore} from './hosted-browser-certificate.ts';
@@ -12,6 +13,8 @@ type HostWindow = Window & {
   MESH_PUBLIC_RUNNER_V1_CONFIG?: Config;
   MESH_PUBLIC_RUNNER_PAIRING_V1?: {
     enabled: true; interactiveMesh: true;
+    takeScan(): ScannedInvitation | undefined;
+    restoreScan(scan?: ScannedInvitation): void;
     resolve(runner: RemoteRegistration, pairingAccount: string, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
   };
   MeshI18n?: {t(key: string): string};
@@ -19,7 +22,7 @@ type HostWindow = Window & {
 
 /** Local operator text only. Neither discovery nor the coordinator may supply this record. */
 export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
-  doc: Document = document): (runner: RemoteRegistration, pairingAccount: string,
+  doc: Document = document, take: () => ScannedInvitation | undefined = () => undefined): (runner: RemoteRegistration, pairingAccount: string,
     signal: AbortSignal) => Promise<TrustedPublicPairing | null> {
   const t = (key: string) => host.MeshI18n?.t(key) ?? key;
   let active = false;
@@ -33,6 +36,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
     const title = doc.createElement('h2'); title.textContent = t('account.runnerQrTitle');
     const help = doc.createElement('p'); help.textContent = t('account.runnerQrHelp');
     const input = doc.createElement('textarea');
+    input.value = prefill(take(), runner);
     input.maxLength = 256; input.rows = 5; input.autocomplete = 'off';
     input.setAttribute('aria-label', t('account.runnerQrInput'));
     const error = doc.createElement('p'); error.setAttribute('role', 'alert'); error.hidden = true;
@@ -109,6 +113,9 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
 const host = window as HostWindow;
 if (host.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
     document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]')) {
+  let pending = takeScan();
+  const take = () => { const scan = pending; pending = undefined; return scan; };
   host.MESH_PUBLIC_RUNNER_PAIRING_V1 = Object.freeze({enabled: true, interactiveMesh: true,
-    resolve: createPublicRunnerQrResolver(host)});
+    takeScan: take, restoreScan: (scan?: ScannedInvitation) => { pending = scan; },
+    resolve: createPublicRunnerQrResolver(host, document, take)});
 }

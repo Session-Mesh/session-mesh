@@ -14,7 +14,7 @@ const invalid = (): never => { throw new TypeError('local_runner_pairing_invalid
 const canonical32 = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(value);
 
-/** Parse local QR or paste text. Discovery and URLs must never supply this record. */
+/** Validate the invitation independently of discovery, including untrusted form prefill. */
 export function parseLocalRunnerPairing(source: string): LocalRunnerPairing {
   if (typeof source !== 'string' || new TextEncoder().encode(source).length > 256) invalid();
   let value: unknown;

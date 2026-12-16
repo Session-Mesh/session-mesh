@@ -13,6 +13,7 @@ import type {ExactRunnerSession} from './runner-output-source.ts';
 import type {MeshTransport} from './transport-contract.ts';
 import {authTransactionStorage} from './page-persistence.ts';
 import {mountVerifiedRemotePane} from './verified-remote-pane.ts';
+import type {ScannedInvitation} from './runner-invitation-link.ts';
 import {startVerifiedPublicMesh} from './public-interactive-mesh.ts';
 
 declare global {
@@ -20,7 +21,9 @@ declare global {
     MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: PublicAuthConfig;
     MESH_TAKE_PUBLIC_CALLBACK?: () => string | null;
     /** Explicitly configured host bridge. Absent on the normal local page and public site by default. */
-    MESH_PUBLIC_RUNNER_PAIRING_V1?: Pick<PublicPairedRunnerBridge, 'enabled' | 'resolve' | 'interactiveMesh'>;
+    MESH_PUBLIC_RUNNER_PAIRING_V1?: Pick<PublicPairedRunnerBridge, 'enabled' | 'resolve' | 'interactiveMesh'> & {
+      takeScan?: () => ScannedInvitation | undefined; restoreScan?: (scan?: ScannedInvitation) => void;
+    };
     MeshI18n?: {t(key: string): string};
     MeshUI?: {selectRunnerSession?: (runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
       signal: AbortSignal) => Promise<ExactRunnerSession | null>;
@@ -60,7 +63,7 @@ function showInteractiveRecovery() {
   window.dispatchEvent(new Event('mesh-runner-reload-required'));
 }
 
-function authBrowser(href = window.location.href) {
+function authBrowser(href = window.location.href, scan?: ScannedInvitation) {
   let transactionStorage: ReturnType<typeof authTransactionStorage>;
   try { transactionStorage = authTransactionStorage(window); }
   catch (error) {
@@ -73,7 +76,8 @@ function authBrowser(href = window.location.href) {
     throw new Error('public_account_transaction_storage_unavailable');
   }
   return {location: {href, assign: window.location.assign.bind(window.location)},
-    history: window.history, transactionStorage, crypto: window.crypto};
+    history: window.history, transactionStorage, crypto: window.crypto, scan,
+    restoreScan: window.MESH_PUBLIC_RUNNER_PAIRING_V1?.restoreScan};
 }
 
 function show(key: string) {
@@ -82,6 +86,7 @@ function show(key: string) {
 }
 
 function signedOut(message = 'account.authSignedOut') {
+  window.MESH_PUBLIC_RUNNER_PAIRING_V1?.restoreScan?.();
   remotePane?.clear();
   interactiveRecovery?.remove(); interactiveRecovery = null;
   try { interactivePage?.dispose(); } catch { /* The login lifetime still closes the channel. */ }
@@ -188,7 +193,8 @@ if (validConfig && section && signIn && signOut && status) {
   show(isCallback ? 'account.authCompleting' : 'account.authSignedOut');
   signIn.addEventListener('click', () => {
     show('account.authStarting');
-    void Promise.resolve().then(() => beginPublicAccountSignIn(config!, authBrowser()))
+    void Promise.resolve().then(() => beginPublicAccountSignIn(config!,
+      authBrowser(window.location.href, window.MESH_PUBLIC_RUNNER_PAIRING_V1?.takeScan?.())))
       .catch(() => show('account.authFailed'));
   });
   signOut.addEventListener('click', () => signedOut());

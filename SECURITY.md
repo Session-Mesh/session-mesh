@@ -923,3 +923,17 @@ notices unwakeable indefinitely. A retry reuses the same batch identifier; a
 transport that accepted a wake before its reply was lost can still show a
 duplicate prompt if that transport does not deduplicate it. A receipt survives
 acceptance and acknowledgement to prevent duplicate notices.
+
+### Optional runner invitation links
+
+Treat the QR and its URL as private. Scanner history may retain the link. The HTTPS app
+consumes the fragment as untrusted form input. It removes it from the address bar before
+sign-in. On explicit login the tab's pending PKCE transaction also holds the scan until
+callback consumption, replacement or tab closure. A successful callback can restore it in
+memory for one selection of the exact registration and runner within five minutes of scanning.
+The runner enforces its own challenge lifetime. No field selects an issuer or changes a grant.
+The operator must still compare the fingerprint and approve control separately.
+
+The local Miaou renderer is a trusted executable like the runner. Its path comes from the
+operator's installation or environment. It receives the invitation and local prompts over
+a pipe. It has no role in parsing operator commands or granting access.

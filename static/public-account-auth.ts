@@ -8,6 +8,8 @@
 
 export const PUBLIC_ACCOUNT_AUTH_ENABLED = false;
 
+import type {ScannedInvitation} from './runner-invitation-link.ts';
+
 const PENDING_KEY = 'mesh.public-account-auth.pending.v1';
 const TOKEN_TYPE = 'Bearer';
 const MAX_TOKEN_LIFETIME_SECONDS = 86_400;
@@ -35,9 +37,12 @@ export type AuthBrowser = Readonly<{
   crypto: Pick<Crypto, 'getRandomValues' | 'subtle'>;
   tokenRequest?: (input: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
+  scan?: ScannedInvitation | undefined;
+  restoreScan?: ((scan: ScannedInvitation) => void) | undefined;
 }>;
 
 type PendingTransaction = Readonly<{
+  scan?: ScannedInvitation;
   state: string;
   verifier: string;
   clientId: string;
@@ -89,7 +94,7 @@ export async function beginPublicAccountSignIn(config: PublicAuthConfig, browser
   const state = randomVerifier(browser.crypto);
   const verifier = randomVerifier(browser.crypto);
   const challenge = await sha256(verifier, browser.crypto);
-  const pending: PendingTransaction = { state, verifier, clientId: config.clientId,
+  const pending: PendingTransaction = { ...(browser.scan ? {scan: browser.scan} : {}), state, verifier, clientId: config.clientId,
     redirectUri: checked.redirectUri, issuer: checked.issuer };
   browser.transactionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
   checked.authorize.searchParams.set('client_id', config.clientId);
@@ -139,7 +144,7 @@ function consumePending(browser: AuthBrowser): PendingTransaction | null {
     const record = value as Record<string, unknown>;
     if (typeof record.state !== 'string' || typeof record.verifier !== 'string' || typeof record.clientId !== 'string'
       || typeof record.redirectUri !== 'string' || typeof record.issuer !== 'string') return null;
-    return { state: record.state, verifier: record.verifier, clientId: record.clientId,
+    return { ...(record.scan ? {scan: record.scan as ScannedInvitation} : {}), state: record.state, verifier: record.verifier, clientId: record.clientId,
       redirectUri: record.redirectUri, issuer: record.issuer };
   } catch { return null; }
 }
@@ -199,5 +204,6 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
   }
   const expiresAt = requestedAt + token.expires_in * 1000;
   if (expiresAt <= (browser.now ?? Date.now)()) throw new Error('public_account_token_expired');
+  if (pending.scan) browser.restoreScan?.(pending.scan);
   return { accessToken: token.access_token, tokenType: TOKEN_TYPE, expiresAt };
 }

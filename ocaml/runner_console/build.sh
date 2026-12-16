@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -eu
+cd "$(dirname "$0")"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+cp runner_console.ml "$out/"
+(cd "$out" && ocamlfind ocamlopt -linkpkg -package miaou-core.widgets.display,yojson runner_console.ml -o mesh-runner-console)
+mkdir -p ../_build
+install -m 755 "$out/mesh-runner-console" ../_build/mesh-runner-console

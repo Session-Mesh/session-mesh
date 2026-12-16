@@ -100,3 +100,57 @@ test('without an explicit document marker the provider stays off', {skip}, async
     assert.equal(await page.evaluate(() => (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1), undefined);
   } finally { await browser.close(); }
 });
+
+test('phone scan survives explicit PKCE login, fills one matching invitation and never connects automatically',
+  {skip, timeout: 20000}, async () => {
+    const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+    try {
+      const page = await browser.newPage({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
+      const app = 'https://app.example.test';
+      const issuer = 'https://login.example.test';
+      const redirectUri = app + '/app/callback.html';
+      const key = 'A'.repeat(43);
+      const requests: string[] = [];
+      await page.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        requests.push(url.pathname + url.search + (route.request().postData() ?? ''));
+        if (url.origin === issuer && url.pathname === '/app-auth/authorize') {
+          const state = url.searchParams.get('state');
+          const callback = redirectUri + '#code=test&state=' + state + '&iss=' + encodeURIComponent(issuer);
+          return route.fulfill({contentType: 'text/html', body: '<script>location.replace(' + JSON.stringify(callback) + ')</script>'});
+        }
+        if (url.origin === issuer && url.pathname === '/app-auth/token')
+          return route.fulfill({headers: {'access-control-allow-origin': app, 'cache-control': 'no-store'},
+            json: {access_token: 'fixture', token_type: 'Bearer', expires_in: 300}});
+        if (url.origin !== app) return route.abort();
+        if (url.pathname.startsWith('/static/')) return route.fulfill({contentType: 'text/javascript',
+          body: await readFile(new URL('../static/' + url.pathname.split('/').pop(), import.meta.url))});
+        return route.fulfill({contentType: 'text/html', body: `<!doctype html>
+          <meta name="mesh-public-runner-app" content="v1">
+          ${url.href === redirectUri ? '<script src="/static/public-account-callback-bootstrap.js"></script>' : ''}
+          <script>window.MESH_PUBLIC_RUNNER_V1_CONFIG={enabled:true};
+          window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG={enabled:true,issuer:"${issuer}",clientId:"mesh-web",redirectUri:"${redirectUri}"}</script>
+          <script src="/static/public-runner-provider.js"></script>
+          <section class="account-remote"><button id="account-public-sign-in">Sign in</button>
+          <button hidden id="account-public-sign-out">Sign out</button><p id="account-public-auth-status"></p></section>
+          <script type="module" src="/static/public-account-entry.js"></script>`});
+      });
+      await page.goto(app + '/app/#mesh-pair-v1=reg.runner.' + key + '.' + key);
+      assert.equal(page.url(), app + '/app/');
+      await page.locator('#account-public-sign-in').tap();
+      await page.locator('#account-public-sign-out').waitFor({timeout: 6000});
+      assert.equal(page.url(), redirectUri);
+      assert.equal(await page.evaluate(() => JSON.stringify(sessionStorage).includes('mesh-pair-v1')), false);
+      const open = () => page.evaluate(() => {
+        void (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.resolve(
+          {registrationId: 'reg', runnerId: 'runner'}, 'A'.repeat(43), new AbortController().signal);
+      });
+      await open();
+      assert.equal(await page.locator('dialog textarea').inputValue(), qr);
+      assert.equal(await page.locator('.public-runner-pin').isVisible(), false);
+      await page.locator('dialog button').last().click();
+      await open();
+      assert.equal(await page.locator('dialog textarea').inputValue(), '');
+      assert.equal(requests.some(r => r.includes(key) || r.includes('selection')), false);
+    } finally { await browser.close(); }
+  });
