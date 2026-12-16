@@ -79,6 +79,17 @@ export async function runHistoryServer(where: Scratch): ReturnType<typeof runSer
   }
 }
 
+// Only fixed labels reach the test report. Routes can contain session names or query strings.
+export async function historyStep<T>(step: 'restart' | 'create' | 'discovery' | 'rename' | 'history' | 'resume' | 'request',
+    run: () => Promise<T>): Promise<T> {
+  const started = performance.now();
+  try {
+    return await run();
+  } catch (cause) {
+    throw new Error(`History lab ${step} failed after ${Math.round(performance.now() - started)} ms`, {cause});
+  }
+}
+
 export class HistoryLab {
   readonly where: Scratch;
   readonly bin: string;
@@ -173,8 +184,10 @@ export class HistoryLab {
 
   /** Stop the web server (the PTY host and its sessions stay) and start it again: its memory is gone. */
   async restartServer(): Promise<void> {
-    await stopServer(this.server);
-    await this.startServer();
+    await historyStep('restart', async () => {
+      await stopServer(this.server);
+      await this.startServer();
+    });
   }
 
   /** Everything the web server printed so far. */
@@ -200,9 +213,14 @@ export class HistoryLab {
   async call(method: string, route: string, body?: unknown): Promise<{status: number; json: any; text: string}> {
     const token = fs.readFileSync(path.join(this.where.confDir, 'token'), 'utf8').trim();
     const base = `http://127.0.0.1:${this.where.port}`;
-    const response = await fetch(base + route, {method, headers: {Authorization: `Bearer ${token}`, Origin: base,
-      'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body)});
-    const text = await response.text();
+    const step = route === '/api/new' ? 'create' : route === '/api/sessions' ? 'discovery'
+      : route === '/api/organize' ? 'rename' : route === '/api/history' ? 'history'
+      : route === '/api/history/resume' ? 'resume' : 'request';
+    const {response, text} = await historyStep(step, async () => {
+      const response = await fetch(base + route, {method, headers: {Authorization: `Bearer ${token}`, Origin: base,
+        'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body)});
+      return {response, text: await response.text()};
+    });
     let json: any = null;
     try { json = JSON.parse(text); } catch { /* a plain-text refusal */ }
     return {status: response.status, json, text};
