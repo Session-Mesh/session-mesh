@@ -290,7 +290,10 @@ export function run(fx: Fixture, installer: string, args: string[] = [], env: Re
     stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000,
   });
   const calls = fs.existsSync(fx.log) ? fs.readFileSync(fx.log, 'utf8') : '';
-  return {...result, calls, output: `${result.stdout}${result.stderr}`};
+  const error = result.error ? `Installer process error: ${result.error.message}\n` : '';
+  const signal = result.signal ? `Installer process signal: ${result.signal}\n` : '';
+  const output = error + signal + (result.stdout ?? '') + (result.stderr ?? '');
+  return {...result, calls, output};
 }
 export const downloaded = (fx: Fixture, tag: string) => path.join(fx.served, tag, 'install.sh');
 export const installed = (fx: Fixture) => path.join(fx.share, 'current', 'install.sh');

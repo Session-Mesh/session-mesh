@@ -32,6 +32,31 @@ function assertNativePair(fx: ReturnType<typeof fixture>): void {
   assert.ok(!fs.existsSync(path.join(fx.units, 'session-mesh.service')));
 }
 
+describe('release installer process diagnostics', () => {
+  test('reports the terminating signal alongside installer output', () => {
+    const fx = fixture();
+    const installer = path.join(fx.root, 'signalled.sh');
+    fs.writeFileSync(installer, 'echo starting\necho stopping >&2\nkill -TERM "$$"\n');
+
+    const result = run(fx, installer);
+
+    assert.equal(result.status, null);
+    assert.match(result.output, /Installer process signal: SIGTERM\n/);
+    assert.ok(result.output.endsWith('starting\nstopping\n'));
+  });
+
+  test('reports a subprocess error before the captured output', () => {
+    const fx = fixture();
+    const installer = path.join(fx.root, 'over-buffer.sh');
+    // Exceed spawnSync's output limit without waiting for the installer timeout.
+    fs.writeFileSync(installer, "printf '%2000000s' ''\n");
+
+    const result = run(fx, installer);
+
+    assert.match(result.output.slice(0, 100), /^Installer process error: .*ENOBUFS/);
+  });
+});
+
 describe('a first release install', () => {
   test('installs the bundle of its tag and platform, verified, and runs everything from current/ with native mesh-web', () => {
     const fx = fixture();
