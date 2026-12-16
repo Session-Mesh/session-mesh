@@ -764,11 +764,12 @@ bash scripts/ci-runner-capacity.sh Session-Mesh/session-mesh |
 
 The hosted classification job reads capacity for `native`. At the end of `native`, a report read
 for that job can also supply the frontend count, including zero. If its report is missing or has
-become stale, a hosted helper reads a fresh report after `native`. Reports more than 90 seconds
-old are ignored, as are reports inherited from a previous workflow attempt. The check is
-a snapshot, so simultaneous runs can see the same idle slot. GitHub fixes a job's runner pool at
-scheduling time. If a matching runner becomes busy or goes offline after selection, GitHub waits
-for that pool. After removing the runner from the report, rerun the workflow to select again.
+become stale, a hosted helper reads a fresh report after `native`. The reader rejects reports
+older than 90 seconds. Selection ignores outputs inherited from a previous workflow attempt.
+GitHub uses the current-attempt output when it assigns the pool, so a report can expire in the
+interval between validation and assignment. Simultaneous runs can see the same idle slot. If a
+matching runner becomes busy or goes offline after selection, GitHub waits for that pool. After
+removing the runner from the report, rerun the workflow to select again.
 
 A cold native build also needs `gpg`: `setup-ocaml` verifies its opam download even when the opam
 state is restored from cache. The native job installs `gnupg` before that action.
