@@ -151,7 +151,8 @@ export interface LocalClientsPorts {
   /** The live sessions the owner may grant, as the page lists them. */
   readonly sessions: () => readonly LocalLiveSession[];
   readonly decide: (code: string, approve: boolean) => Promise<LocalOutcome>;
-  readonly grant: (clientId: string, session: LocalSession, rights: readonly LocalRight[]) => Promise<LocalOutcome>;
+  readonly grant: (clientId: string, session: LocalSession, rights: readonly LocalRight[],
+    expectedRights: readonly LocalRight[]) => Promise<LocalOutcome>;
   readonly unpair: (clientId: string) => Promise<LocalOutcome>;
   /** Read the state again now (after an answer). */
   readonly reload: () => void;
@@ -375,7 +376,7 @@ class LocalClientsPanel {
         const read = grant.rights.filter((r) => !isWriteRight(r));
         row.append(this.el("span", "local-read-rights", `${text}: ${read.map((r) => t(`localClients.right.${r}`)).join(", ")}`));
         const remove = this.button(t("localClients.removeGrant"), "local-remove", () =>
-          this.act(`grant:${client.client_id}`, () => this.ports.grant(client.client_id, grant.session, []),
+          this.act(`grant:${client.client_id}`, () => this.ports.grant(client.client_id, grant.session, [], grant.rights),
             t("localClients.sessionGone"), t("localClients.removed", { session: text })));
         remove.dataset.focusKey = `remove:${client.client_id}:${keyOf(grant.session)}`;
         remove.setAttribute("aria-label", t("localClients.removeGrantLabel", { session: text, label }));
@@ -390,7 +391,7 @@ class LocalClientsPanel {
             active.append(this.el("strong", "local-write-marker", t(`localClients.active.${right}`)));
             const drop = this.button(t(`localClients.removeWrite.${right}`), "local-remove-write", () =>
               this.act(`grant:${client.client_id}`,
-                () => this.ports.grant(client.client_id, grant.session, withoutRight(grant.rights, right)),
+                () => this.ports.grant(client.client_id, grant.session, withoutRight(grant.rights, right), grant.rights),
                 t("localClients.sessionGone"), t(`localClients.writeRemoved.${right}`, { label, session: text })));
             drop.dataset.focusKey = `remove-${right}:${client.client_id}:${keyOf(grant.session)}`;
             drop.setAttribute("aria-label", t(`localClients.removeWriteLabel.${right}`, { label, session: text }));
@@ -431,7 +432,16 @@ class LocalClientsPanel {
       form_.confirmed.clear();
       form_.choice = choiceOf(held(form_.key));
     };
+    // A refresh can revoke an inherited write while the owner is editing other rights.
+    // Clear that box visibly and keep any additions explicitly confirmed in this form.
+    const reconcileWrites = (): boolean => {
+      const added = addedWriteRights(held(form_.key), rightsOf(form_.choice));
+      const unconfirmed = added.filter((right) => !form_.confirmed.has(right));
+      for (const right of unconfirmed) form_.choice = cascadeRights(form_.choice, right, false);
+      return unconfirmed.length > 0;
+    };
     if (!form_.touched) reset();
+    else reconcileWrites();
     const sessionNow = (): LocalLiveSession | undefined => live.find((s) => keyOf(s) === form_.key);
 
     const selectLabel = this.el("label", "local-session-pick");
@@ -521,14 +531,16 @@ class LocalClientsPanel {
     const save = this.button(t("localClients.saveGrant"), "primary local-save", () => {
       const session = sessionNow();
       if (!session || form_.confirming) return;
+      if (reconcileWrites()) {
+        sync();
+        return;
+      }
       const before = held(form_.key);
-      // A write right the client does not hold yet is sent only when confirmed in this form.
-      const unconfirmed = addedWriteRights(before, rightsOf(form_.choice)).filter((r) => !form_.confirmed.has(r));
-      const chosen = rightsOf(form_.choice).filter((r) => !(unconfirmed as LocalRight[]).includes(r));
+      const chosen = rightsOf(form_.choice);
       const text = this.sessionText(session);
       reset();
       this.act(`grant:${client.client_id}`,
-        () => this.ports.grant(client.client_id, { name: session.name, created: session.created }, chosen),
+        () => this.ports.grant(client.client_id, { name: session.name, created: session.created }, chosen, before),
         t("localClients.sessionGone"),
         !chosen.length ? t("localClients.removed", { session: text })
           : chosen.some(isWriteRight) ? t("localClients.grantedWrite", { session: text, label })
