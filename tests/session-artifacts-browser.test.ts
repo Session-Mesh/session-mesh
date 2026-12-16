@@ -18,10 +18,15 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
   const fr = JSON.parse(await readFile(new URL("../static/i18n/fr.json",import.meta.url),"utf8"));
   for (const key of Object.keys(en).filter(k => k.startsWith("artifacts."))) assert.equal(typeof fr[key],"string");
   let delay = false;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
   let longList = false;
   const server = http.createServer(async (req,res) => {
     if (req.url?.startsWith("/api/session-artifacts?")) {
-      if (delay) await new Promise(resolve => setTimeout(resolve,150));
+      if (delay) {
+        started.resolve();
+        await release.promise;
+      }
       const reference = {
         connector:"notes",id:"fixture",kind:"note",title:"<img src=x onerror=alert(1)>",
         availability:"pending-target",url:"https://example.invalid/s/fixture#capability",
@@ -91,9 +96,11 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
     longList = false;
     delay = true;
     await page.getByRole("button",{name:"Artifacts",exact:true}).click();
+    await started.promise;
     await page.evaluate(() => { (window as unknown as {current:boolean}).current = false; });
+    release.resolve();
     await page.getByText("This session was replaced or closed.",{exact:false}).waitFor();
     assert.equal(await panel.getByRole("link").count(),0);
     await page.getByRole("button", {name: "Close", exact: true}).click();
-  } finally { await browser?.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
+  } finally { release.resolve(); await browser?.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });

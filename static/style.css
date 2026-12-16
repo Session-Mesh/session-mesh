@@ -446,6 +446,13 @@ dialog input:focus { outline: none; border-color: var(--accent); }
 .pane-head .p-actions .p-questions[hidden] { display: none; }
 .p-questions-count { margin-inline-start: 3px; }
 
+/* Keep the direct Tools entry reachable when the compact actions run out of room. */
+.pane-head:has(.p-tools:not([hidden])) { flex-wrap: wrap; }
+.pane-head:has(.p-tools:not([hidden])) .p-identity { flex-basis: 0; }
+.pane-head:has(.p-tools:not([hidden])) .p-actions {
+  max-width: 100%; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto;
+}
+
 /* ---------------- phone */
 @media (max-width: 760px) {
   /* An edge drag inside the active document must not navigate the enclosing tab. */
@@ -466,12 +473,6 @@ dialog input:focus { outline: none; border-color: var(--accent); }
   .workspace-tab-add, .workspace-move { display: none; }
   /* one column on a phone: the other panes stay open, the sidebar switches */
   .pane:not(.active) { display: none; }
-  /* Keep the direct Tools entry reachable when the compact actions run out of room. */
-  .pane-head:has(.p-tools:not([hidden])) { flex-wrap: wrap; }
-  .pane-head:has(.p-tools:not([hidden])) .p-identity { flex-basis: 0; }
-  .pane-head:has(.p-tools:not([hidden])) .p-actions {
-    max-width: 100%; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto;
-  }
   /* A compact screen or 200% text can put the pane header below mid-screen.
      Keep its action menu as a scrollable viewport sheet, never PTY layout. */
   .p-menu { position: fixed; top: auto; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; width: auto; max-height: min(60dvh, 420px); }

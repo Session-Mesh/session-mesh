@@ -206,11 +206,11 @@ end) : G7b_restore.ENV with type context = json = struct
   let nonce_of n =
     match Respawn_snapshot.Nonce.of_string n with Some n -> Ok n | None -> Error (Crash "ValueError: nonce")
 
-  let begin_restoring ?ordinary_resumed ?artifacts_empty_confirmed name created nonce =
+  let begin_restoring ?ordinary_resumed ?ordinary_reason ?artifacts_empty_confirmed name created nonce =
     let* nonce = nonce_of nonce in
     transition name created (function
       | Respawn_snapshot.Restore.Unmarked o ->
-          Result.map ignore (Result.map_error marker_error (Stores.Respawn.begin_restoring ?ordinary_resumed ?artifacts_empty_confirmed conf o nonce))
+          Result.map ignore (Result.map_error marker_error (Stores.Respawn.begin_restoring ?ordinary_resumed ?ordinary_reason ?artifacts_empty_confirmed conf o nonce))
       | Respawn_snapshot.Restore.Intent _ | Respawn_snapshot.Restore.Bound _ ->
           (* G7b begins only an unmarked offer, under the restore lock *)
           Error (Crash "an offer already marked"))

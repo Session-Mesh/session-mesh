@@ -217,8 +217,6 @@ let run root request =
         (result rev bindings [], None))
       else
         let id = session (A.get "session" request) in
-        if action = "attach" && A.get "machine_id" id <> A.get "machine_id" doc
-        then A.fail ();
         let request_id = A.string "request_id" 80 request in
         let fingerprint = digest request in
         match receipt with
@@ -228,12 +226,25 @@ let run root request =
                 [ ("request_id", str request_id); ("receipt", r) ],
               None )
         | None ->
-            if A.get "revision" request <> `Int rev || rev = max_int then
-              A.fail ();
+            let refusal =
+              if action = "attach" && A.get "machine_id" id <> A.get "machine_id" doc
+              then Some "machine-changed"
+              else if A.get "revision" request <> `Int rev || rev = max_int
+              then Some "revision-changed"
+              else None
+            in
+            match refusal with
+            | Some code ->
+                (`Assoc [ ("status", str "refused"); ("context", scope);
+                          ("request_id", str request_id); ("code", str code) ], None)
+            | None ->
             let retained =
               List.filter
                 (fun r ->
-                  not (A.get "context" r = scope && A.get "session" r = id))
+                  let previous = A.get "session" r in
+                  not (A.get "context" r = scope
+                    && A.get "machine_id" previous = A.get "machine_id" id
+                    && A.same previous id))
                 bindings
             in
             let next_bindings =

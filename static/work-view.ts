@@ -565,7 +565,7 @@ class WorkView implements WorkViewController {
     this.reading = null;
     if (!result.ok && resuming && result.error.kind === 'missing') { await this.loadEntry(); return false; }
     if (!result.ok) { this.failure(result.error, () => void this.openProject(id, tab), () => void this.backToEntry()); return false; }
-    const view = renderProject({ ...this.panelCtx, scopeSignal: signal }, result.value, tab, () => void this.backToEntry(), key => this.tabShown(key));
+    const view = renderProject({ ...this.panelCtx, request: this.options.request, scopeSignal: signal }, result.value, tab, () => void this.backToEntry(), key => this.tabShown(key));
     this.project = { id, view, snapshot: JSON.stringify(result.value) };
     this.memory.fill(view.root);
     this.show(view.root);

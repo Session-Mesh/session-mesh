@@ -166,6 +166,7 @@
   "artifacts.loading": "Chargement des références…",
   "artifacts.observedHint": "Dernier état observé du partage, sans vérification en direct. Les liens donnent accès au contenu : gardez-les privés.",
   "artifacts.empty": "Aucune référence de partage confirmée pour cette session.",
+  "artifacts.restoreIntentUnavailable": "Aucune session n’a été créée. Mesh n’a pas pu enregistrer la restauration. Réessayez. Si Mesh signale une restauration interrompue, écartez l’offre.",
   "artifacts.stale": "Cette session a été remplacée ou fermée. Rouvrez les artefacts depuis la session actuelle.",
   "artifacts.unavailable": "Références indisponibles. Le terminal reste utilisable.",
   "artifacts.open": "Ouvrir à l’extérieur",

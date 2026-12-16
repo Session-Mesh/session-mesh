@@ -27,7 +27,9 @@ for (const mode of ['ordinary', 'exact']) {
         assert.ok(live);
         assert.notEqual(live.created, source.created);
         if (damaged) {
-          assert.notEqual(first?.ok, true);
+          assert.equal(first?.ok, false);
+          assert.equal(first?.code, 'completion-failed');
+          assert.equal(first?.phase, 'created');
           const retained = lab.snapshotLost().find(row => row.name === source.name);
           assert.ok(retained?.restoring?.nonce);
           assert.notEqual(retained.restoring.artifacts_empty_confirmed, true);
@@ -98,4 +100,31 @@ test('a valid catalogue for another session does not delay an ordinary restore',
   }, {prepare(_home, conf) {
     fs.writeFileSync(path.join(conf, store), contents, {mode: 0o600});
   }});
+});
+
+test('ordinary restore retries a shell fallback and retains its reason', {timeout: 45000}, async () => {
+  await withLab(async lab => {
+    const first = await lab.post({names: ['alpha']});
+    assert.equal(first.json.results.alpha.code, 'completion-failed', first.text);
+    const retained = lab.snapshotLost().find(row => row.name === source.name);
+    assert.equal(retained?.restoring?.ordinary_resumed, false);
+    assert.equal(retained?.restoring?.ordinary_reason, 'contested');
+    const running = await lab.listed();
+    fs.writeFileSync(path.join(lab.mesh.confDir, store), contents);
+    const next = await lab.post({names: ['alpha']});
+    assert.equal(next.json.results.alpha.ok, true, next.text);
+    assert.equal(next.json.results.alpha.resumed, false);
+    assert.match(next.json.results.alpha.note, /Conversation claimed by another session/);
+    assert.deepEqual((await lab.listed()).map(row => [row.name, row.created]), running.map(row => [row.name, row.created]));
+    assert.equal(lab.snapshotLost().some(row => row.name === source.name), false);
+  }, {
+    identities: [{
+      session: {...source, nonce: null}, agent: 'claude', id: null, source: 'observed',
+      evidence: 'observed:pid_metadata', agent_started: null, observed_at: Date.now() / 1000,
+      generation: 1, state: 'contested', holds_open: false,
+    }],
+    prepare(_home, conf) {
+      fs.writeFileSync(path.join(conf, store), '{damaged', {mode: 0o600});
+    },
+  });
 });

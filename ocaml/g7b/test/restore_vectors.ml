@@ -92,7 +92,7 @@ module Env = struct
   let artifact_required _ _ = false
   let artifact_transfer _ _ _ _ = true
   let artifact_remove _ _ = ()
-  let begin_restoring ?ordinary_resumed:_ ?artifacts_empty_confirmed:_ name created nonce =
+  let begin_restoring ?ordinary_resumed:_ ?ordinary_reason:_ ?artifacts_empty_confirmed:_ name created nonce =
     record [ `String "begin_restoring"; `String name; created; `String nonce ];
     unit_of (stub "begin_restoring")
 

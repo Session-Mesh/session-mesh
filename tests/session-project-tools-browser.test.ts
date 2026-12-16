@@ -32,7 +32,14 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
       const body = route.request().postDataJSON();
       if (body.op === 'project_settings') {
         saves.push(body.project_id);
-        if (loseSave) {loseSave = false; await route.fetch(); await route.abort(); return;}
+        if (loseSave) {
+          loseSave = false;
+          const response = await route.fetch();
+          const saved = await response.json();
+          await route.fulfill({response, json:{kind:saved.kind, version:saved.version,
+            op:saved.op, boot:saved.boot, status:'uncertain', code:'commit-uncertain'}});
+          return;
+        }
       }
       if (body.op === 'project_read' && body.project_id === first && holdRead && !held) {
         held = true; const response = await route.fetch(); await gate; await route.fulfill({response}); return;
@@ -82,7 +89,7 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
     await dialog.getByRole('button', {name: 'Attach session tools', exact: true}).click();
     await dialog.getByText('Save outcome unknown.', {exact: false}).waitFor();
     assert.equal(await select.isDisabled(), true);
-    assert.equal((await read(first)).length, 1, 'native save happened despite lost response');
+    assert.equal((await read(first)).length, 1, 'native save happened despite an uncertain response');
     assert.deepEqual(saves, [first], 'uncertain mutation was not replayed');
     await dialog.getByRole('button', {name: 'Check uncertain save'}).click();
     await dialog.getByText('This exact session is attached to this project.', {exact: true}).waitFor();
