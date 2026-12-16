@@ -94,9 +94,18 @@ let identity v =
   ignore (number (get "created" v));
   v
 
+let same_created a b =
+  match a, b with
+  | `Int a, `Int b -> a = b
+  | `Float a, `Float b -> a = b
+  | (`Int i, `Float f) | (`Float f, `Int i) ->
+      Float.is_integer f && f >= float_of_int min_int && f < -. (float_of_int min_int)
+      && int_of_float f = i
+  | _ -> false
+
 let same a b =
   get "name" a = get "name" b
-  && number (get "created" a) = number (get "created" b)
+  && same_created (get "created" a) (get "created" b)
 
 let refs entry = list (get "references" entry)
 let entry id rs = `Assoc [ ("session", id); ("references", `List rs) ]

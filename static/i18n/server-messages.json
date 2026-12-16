@@ -972,6 +972,10 @@
     "key": "server.restoreOfferHeld"
   },
   {
+    "pattern": "^Nothing was created \\(the restore intent could not be recorded\\): repeat the same request; if it answers restore-interrupted, discard the offer$",
+    "key": "artifacts.restoreIntentUnavailable"
+  },
+  {
     "pattern": "^Artifact transfer completion unverified\\. Repeat the restore to finish this session\\.$",
     "key": "artifacts.transferPending"
   },

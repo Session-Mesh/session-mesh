@@ -77,6 +77,12 @@ export function openSessionProjectAttachment(ports: {
         request_id: crypto.randomUUID(), patch: {session_changes: [{type, session: scope.reference}]}};
       const reply = await call(value);
       if (!valid() || selected !== scope || select.value !== scope.id) {notify(reply, value); return;}
+      if (reply.status === 'uncertain' && reply.boot === boot &&
+          (reply.machine_id === undefined || reply.machine_id === machine) &&
+          (reply.project_id === undefined || reply.project_id === value.project_id) &&
+          (reply.request_id === undefined || reply.request_id === value.request_id)) {
+        pending = value; status.textContent = t('artifacts.projectUncertain'); return;
+      }
       if (!bound(reply)) {status.textContent = t('artifacts.projectUnavailable'); selected = null; return;}
       status.textContent = t('artifacts.projectSaved'); notify(reply, value);
       if (valid()) await read();

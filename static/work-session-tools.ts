@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
+import type {WorkFetch} from './work-api.ts';
 import type {SessionArtifactTarget} from './session-artifacts.ts';
 
 type Context = {instance_id: string; project_id: string; product_id: string; project_created: string};
 type Session = {machine_id: string; name: string; created: number};
 type Head = {id: string; product: string};
-type Ports = {document: Document; project: Head; translate: (key: string) => string; current: () => boolean; fetch?: typeof fetch;
+type Ports = {document: Document; project: Head; translate: (key: string) => string; current: () => boolean; request: WorkFetch;
   fixedSession?: SessionArtifactTarget; openArtifacts?: (session: SessionArtifactTarget) => void};
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const same = (a: unknown, b: unknown): boolean => {
@@ -26,7 +27,7 @@ export function invalidateWorkSessionTools(doc:Document):void {
 
 /** Canonical Work Projects only. The old local registry is deliberately not consulted. */
 export function workSessionTools(ports: Ports): HTMLElement {
-  const doc = ports.document, t = ports.translate, fetcher = ports.fetch ?? fetch;
+  const {document: doc, translate: t, request: requestLocal} = ports;
   const root = doc.createElement('section'); root.className = 'work-session-tools';
   const title = doc.createElement('h3'); title.textContent = t('artifacts.projectTools');
   const status = doc.createElement('p'); status.setAttribute('role', 'status');
@@ -50,11 +51,13 @@ export function workSessionTools(ports: Ports): HTMLElement {
     check.disabled = busy || !pending || !valid(); refresh.disabled = busy || !!pending;
     select.disabled = busy || !!pending;
   };
-  const post = async (url: string, body: unknown) => {
-    const response = await fetcher(url, {method:'POST', credentials:'same-origin',
+  const post = async (url: string, body: unknown, acceptRefusal = false) => {
+    const response = await requestLocal(url, {method:'POST', credentials:'same-origin',
       headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal:AbortSignal.timeout(10000)});
-    if (!response.ok) throw Error('unavailable');
-    return await response.json() as unknown;
+    if (!response.ok && !acceptRefusal) throw Error('unavailable');
+    const wire: unknown = await response.json();
+    if (!response.ok && (!record(wire) || wire.status !== 'refused')) throw Error('unavailable');
+    return wire;
   };
   const request = (action: string, session: Session | null = null, requestId: string | null = null) => ({
     op:'work-tools',action,context,session,request_id:requestId,revision,
@@ -117,11 +120,16 @@ export function workSessionTools(ports: Ports): HTMLElement {
       if(!same(await readContext(),scope) || !valid()) throw Error('stale');
       const value=request(action,session,crypto.randomUUID());
       pending=value; // Keep the exact intent if delivery or confirmation is uncertain.
-      const wire=await post('/api/session-project-tools/v1',value);
+      const wire=await post('/api/session-project-tools/v1',value,true);
       if(record(wire) && wire.status==='confirmed' && wire.request_id===value.request_id &&
           same(wire.context,scope))invalidateWorkSessionTools(doc);
       if(!valid() || context!==scope) return;
-      if(!record(wire) || wire.request_id!==value.request_id) throw Error('receipt');
+      if(!record(wire) || wire.request_id!==value.request_id || !same(wire.context,scope)) throw Error('receipt');
+      if(wire.status==='refused') {
+        pending=null;context=null;revision=null;
+        status.textContent=t('artifacts.projectUnavailable');
+        return;
+      }
       render(wire);pending=null;
     } catch {if(valid())status.textContent=t(pending?'artifacts.projectUncertain':'artifacts.projectChanged');}
     finally {busy=false;controls();drain();}
@@ -158,7 +166,7 @@ export function workSessionTools(ports: Ports): HTMLElement {
 
 /** Session Tools entry point into the same canonical project/product list as Projects. */
 export function openWorkProjectAttachment(ports: {
-  document: Document; name: string; created: number; translate:(key:string)=>string; current:()=>boolean;
+  document: Document; request: WorkFetch; name: string; created: number; translate:(key:string)=>string; current:()=>boolean;
   openLegacy?: ()=>void;
   openArtifacts?: (session: SessionArtifactTarget) => void;
 }): void {
@@ -184,7 +192,7 @@ export function openWorkProjectAttachment(ports: {
   dialog.showModal();choose.disabled=true;status.textContent=t('artifacts.loading');
   void (async()=>{
     try {
-      const response=await fetch('/api/work/v1',{method:'POST',credentials:'same-origin',
+      const response=await ports.request('/api/work/v1',{method:'POST',credentials:'same-origin',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'projects',args:{all:true}}),signal:AbortSignal.timeout(10000)});
       if(!response.ok)throw Error('unavailable');const wire:unknown=await response.json();
       if(!record(wire) || wire.command!=='projects' || wire.truncated!==false || !Array.isArray(wire.projects))throw Error('incomplete');
@@ -199,7 +207,7 @@ export function openWorkProjectAttachment(ports: {
       const select=()=>{
         const project=projects[Number(choose.value)];const issue=++sequence;slot.replaceChildren();
         if(!project)return;
-        slot.append(workSessionTools({document:doc,project,translate:t,fixedSession:ports,
+        slot.append(workSessionTools({document:doc,project,translate:t,fixedSession:ports,request:ports.request,
           current:()=>dialog.open&&issue===sequence&&ports.current(),
           ...(ports.openArtifacts ? {openArtifacts: (session: SessionArtifactTarget) => {
             artifactTarget = session;

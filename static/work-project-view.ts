@@ -89,7 +89,7 @@ export function nextTab<K extends string>(keys: readonly K[], key: K, event: Key
 const panelContext = (ctx: ViewContext, key: TabKey): ViewContext => (key === 'questions' ? { ...ctx, answerScope: 'tab-' } : ctx);
 
 /** `onTab` hears each tab shown, the first one included (the sheet's way back names the tab it returns to). */
-export function renderProject(ctx: ViewContext, initialDoc: ProjectDoc, initial: TabKey, back: () => void,
+export function renderProject(ctx: ViewContext & {request: import('./work-api.ts').WorkFetch}, initialDoc: ProjectDoc, initial: TabKey, back: () => void,
   onTab?: (key: TabKey) => void): ProjectView {
   let doc = initialDoc;
   const root = el('div', 'work-project');
@@ -126,7 +126,7 @@ export function renderProject(ctx: ViewContext, initialDoc: ProjectDoc, initial:
   detailSlot.setAttribute('aria-label', ctx.t('work.detail.label'));
   const split = el('div', 'work-split', main, detailSlot);
   root.append(header(ctx, doc.project, back));
-  const makeTools = (scope:ProjectDoc):HTMLElement => scope.sessionTools ? workSessionTools({document,project:scope.project,translate:ctx.t,
+  const makeTools = (scope:ProjectDoc):HTMLElement => scope.sessionTools ? workSessionTools({document,project:scope.project,translate:ctx.t,request:ctx.request,
     current:()=>root.isConnected && doc.sessionTools===true && doc.project.id===scope.project.id &&
       doc.project.product===scope.project.product,
     ...(ctx.openSessionArtifacts ? {openArtifacts: ctx.openSessionArtifacts} : {})}) : Object.assign(document.createElement('div'),{hidden:true});

@@ -61,6 +61,21 @@ test('current Work Projects attach canonical IDs, preserve receipts and detach a
     await refreshed;
     await tools.getByRole('button',{name:'Attach session tools',exact:true}).click({trial:true});
     assert.match(await session.locator('option:checked').innerText(), /^canonical-tools/);
+    const toolsRoute = '**/api/session-project-tools/v1';
+    await page.route(toolsRoute, async route => {
+      const body = route.request().postDataJSON();
+      if (body?.action !== 'attach') return route.continue();
+      const session = {...body.session, created: body.session.created - 1};
+      const response = await route.fetch({postData: JSON.stringify({...body, session})});
+      await route.fulfill({response});
+    });
+    await tools.getByRole('button',{name:'Attach session tools',exact:true}).click();
+    await tools.getByText('Project attachment unavailable. No new save was confirmed.',{exact:true}).waitFor();
+    assert.equal(await tools.getByRole('button',{name:'Check uncertain save',exact:true}).isDisabled(),true);
+    await page.unroute(toolsRoute);
+    await tools.getByRole('button',{name:'Refresh',exact:true}).click();
+    await tools.getByRole('button',{name:'Attach session tools',exact:true}).click({trial:true});
+    assert.match(await session.locator('option:checked').innerText(), /^canonical-tools/);
     const saving=page.waitForResponse(response=>response.request().method()==='POST' &&
       response.url().endsWith('/api/session-project-tools/v1') && response.request().postDataJSON()?.action==='attach');
     await tools.getByRole('button',{name:'Attach session tools',exact:true}).click();
@@ -76,9 +91,11 @@ test('current Work Projects attach canonical IDs, preserve receipts and detach a
       ['a'.repeat(64),'P-5e6f','relay'],'same title in gateway never changes canonical scope');
     assert.equal(fs.existsSync(path.join(mesh.home,'.config/session-mesh/notes-grants.json')),false);
     const scope=stored.bindings[0].context;
-    const denied=await page.request.post(mesh.base+'/api/session-project-tools/v1',{headers:{Authorization:`Bearer ${mesh.token()}`},
-      data:{op:'work-tools',action:'read',context:scope,session:null,request_id:null,revision:null}});
-    assert.equal(denied.status(),401,'master bearer is not an owner write credential');
+    const denied=await fetch(mesh.base+'/api/session-project-tools/v1',{
+      method:'POST',headers:{Authorization:`Bearer ${mesh.token()}`,'Content-Type':'application/json'},
+      body:JSON.stringify({op:'work-tools',action:'read',context:scope,session:null,request_id:null,revision:null}),
+    });
+    assert.equal(denied.status,401,'master bearer is not an owner write credential');
     const restartedReads: {path: string; status: number; complete?: boolean}[] = [];
     page.on('response', async response => {
       const pathname = new URL(response.url()).pathname;
@@ -139,7 +156,7 @@ test('current Work Projects attach canonical IDs, preserve receipts and detach a
     assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).revision,2,'one attach and one detach');
     fs.renameSync(path.join(tracker,'.git'),path.join(tracker,'.git-old'));fs.mkdirSync(path.join(tracker,'.git'));
     await tools.getByRole('button',{name:'Refresh',exact:true}).click();
-    await tools.getByRole('button',{name:'Attach session tools',exact:true}).waitFor();
+    await tools.getByText('Project attachment unavailable. No new save was confirmed.',{exact:true}).waitFor();
     assert.equal(await tools.getByRole('button',{name:'Attach session tools',exact:true}).isDisabled(),true);
     assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).revision,2,'replacement never rebinds or mutates saved metadata');
   }finally{await mesh.stop();removeScratch(root);}

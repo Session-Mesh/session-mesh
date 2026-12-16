@@ -41,16 +41,20 @@ test('canonical tools preserve exact binding, CAS, durable receipt and detach ac
     const request=(action:string,revision:number|null,id:string|null=null,s:unknown=null)=>({
       op:'work-tools',action,context:scope,session:s,request_id:id,revision});
     const initial=f.invoke(worker,request('read',null));assert.equal(initial.status,'confirmed');assert.deepEqual(initial.sessions,[]);
-    const localSession={...session,machine_id:initial.machine_id};
+    const localSession={...session,created:123,machine_id:initial.machine_id};
     const attach=request('attach',initial.revision,'one',localSession);
     const saved=f.invoke(worker,attach);assert.equal(saved.status,'confirmed');assert.deepEqual(saved.sessions,[localSession]);
     assert.deepEqual(f.invoke(worker,attach),saved,'same receipt, not another mutation');
     assert.equal(f.invoke(worker,{...attach,session:{...session,created:2}}).error,'artifacts-unavailable','request id never changes meaning');
     const status=f.invoke(worker,{...attach,action:'status'});assert.equal(status.receipt.action,'attach');assert.deepEqual(status.receipt.session,localSession);
+    const store=path.join(f.conf,'work-session-tools.json');
+    fs.writeFileSync(store,fs.readFileSync(store,'utf8').replace('"created":123', '"created":123.0'));
     const changed=f.invoke(worker,request('detach',saved.revision,'two',localSession));assert.deepEqual(changed.sessions,[]);
     assert.equal(changed.revision,saved.revision+1);
     assert.deepEqual(f.invoke(worker,{...request('status',null,'two')}).receipt.session,localSession);
-    assert.equal(f.invoke(worker,request('attach',0,'stale',session)).error,'artifacts-unavailable');
+    assert.deepEqual(f.invoke(worker,request('attach',0,'stale',localSession)),{
+      status:'refused',context:scope,request_id:'stale',code:'revision-changed',
+    });
     assert.equal(fs.existsSync(path.join(f.conf,'session-artifacts.json')),false,'no Notes grants/catalogue mutation');
   }finally{removeScratch(f.root);}
 });
@@ -60,10 +64,12 @@ test('foreign instance/product/project, replaced repository and unsafe registrat
     const scope=f.context(),request={op:'work-tools',action:'read',context:scope,session:null,revision:null,request_id:null};
     for(const changed of [{instance_id:'b'.repeat(64)},{project_id:'P-ffff'},{product_id:'gateway'},{project_created:'replacement'}])
       assert.equal(f.invoke(worker,{...request,context:{...scope,...changed}}).error,'artifacts-unavailable');
+    fs.chmodSync(f.registration,0o644);
+    assert.equal(f.invoke(worker,request).error,'artifacts-unavailable','a public registration is refused');
+    fs.chmodSync(f.registration,0o600);
+    assert.equal(f.invoke(worker,request).status,'confirmed');
     fs.renameSync(path.join(f.tracker,'.git'),path.join(f.tracker,'.git-old'));fs.mkdirSync(path.join(f.tracker,'.git'));
     assert.equal(f.invoke(worker,request).error,'artifacts-unavailable','replacement is not silently adopted');
-    fs.chmodSync(f.registration,0o644);
-    assert.equal(f.invoke(worker,request).error,'artifacts-unavailable');
   }finally{removeScratch(f.root);}
 });
 
@@ -101,7 +107,9 @@ test('unknown receipts and foreign machines never confirm an attachment',()=>{
     const request={op:'work-tools',action:'read',context:scope,session:null,revision:null,request_id:null};
     const initial=f.invoke(worker,request);
     assert.equal(f.invoke(worker,{...request,action:'status',request_id:'never-delivered'}).status,'unknown');
-    assert.equal(f.invoke(worker,{...request,action:'attach',session,revision:initial.revision,request_id:'foreign'}).error,'artifacts-unavailable');
+    assert.deepEqual(f.invoke(worker,{...request,action:'attach',session,revision:initial.revision,request_id:'foreign'}),{
+      status:'refused',context:scope,request_id:'foreign',code:'machine-changed',
+    });
     assert.deepEqual(f.invoke(worker,request).sessions,[]);
     assert.equal(f.invoke(worker,request).revision,0);
   }finally{removeScratch(f.root);}

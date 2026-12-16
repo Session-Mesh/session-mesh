@@ -12841,7 +12841,7 @@ async function resumeLocalPage() {
   inlineDictation?.resumeFromPageCache(); renderInlineDictation();
   await startInventory(context, true);
   if (!localMeshEffectsAllowed() || meshPageFinal || meshContext !== context || epoch !== meshPageEpoch) return;
-  for (const pane of panes) if (isArtifactPane(pane.id) && !pane.artifactsPanel) pane.show(pane.id);
+  for (const pane of panes) if (pane.actionKind === "session-artifacts" && !pane.artifactsPanel) pane.show(pane.id);
   if (projecting) openProjectsPresentation();
   if (flowing && flowTurn === flowGeneration) void setFlow(true);
 }

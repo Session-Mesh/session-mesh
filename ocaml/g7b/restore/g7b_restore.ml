@@ -44,7 +44,7 @@ module type ENV = sig
   val drop_lost : string list -> required:bool -> unit G7b_error.r
   val offer_mismatch : json -> json -> string list G7b_error.r
   val parse_expected : json -> (json, string) result
-  val begin_restoring : ?ordinary_resumed:bool -> ?artifacts_empty_confirmed:bool -> string -> json -> string -> unit G7b_error.r
+  val begin_restoring : ?ordinary_resumed:bool -> ?ordinary_reason:string -> ?artifacts_empty_confirmed:bool -> string -> json -> string -> unit G7b_error.r
   val artifact_required : string -> json -> bool
   val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
@@ -83,6 +83,10 @@ let names_of body =
       else
         Ok (List.rev (List.fold_left (fun acc n -> if List.mem n acc then acc else n :: acc) [] strings))
   | _ -> Error refused
+
+let intent_write_failure =
+  "Nothing was created (the restore intent could not be recorded): repeat the same request; if it \
+                     answers restore-interrupted, discard the offer"
 
 let not_relaunched =
   [
@@ -377,7 +381,10 @@ module Make (E : ENV) = struct
                 [ ("id", `String new_); ("created", created) ])
         else
         let expected_nonce = Option.map fst intent in
-        let* mail_warning = transfer_mail ?expected_nonce ~notes:warnings entry new_ listed in
+        let* mail_warning =
+          if resumable then transfer_mail ?expected_nonce ~notes:warnings entry new_ listed
+          else Ok None
+        in
         (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
         let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) in
         let agent = entry.%{"agent"} in
@@ -390,6 +397,14 @@ module Make (E : ENV) = struct
               let r = match reason with Some r when List.mem_assoc r not_relaunched -> r | _ -> "unknown" in
               [ ("note", `String (fst (List.assoc r not_relaunched))) ]
             else []))
+
+  let withdraw_intent name entry =
+    match E.clear_restoring name entry.%{"created"} with
+    | Ok () -> Ok ()
+    | Error (Os_error _) ->
+        E.log "restore: intent kept";
+        Ok ()
+    | Error e -> Error e
 
   let restore_one st running name =
     E.with_lock `Organisation @@ fun () ->
@@ -405,7 +420,8 @@ module Make (E : ENV) = struct
           | Some (`Assoc _ as marker) -> (
               match get marker "ordinary_resumed", get marker "nonce" with
               | `Bool resumable, `String nonce ->
-                  complete_restored name entry name ~resumable None (Some (nonce, get marker "created"))
+                  complete_restored name entry name ~resumable
+                    (str_opt (get marker "ordinary_reason")) (Some (nonce, get marker "created"))
               | _ -> Ok (fail_json restoring_refusal))
           | Some _ | None -> Ok (fail_json restoring_refusal))
         else if offer_held st name entry.%{"created"} then Ok (fail_json offer_held_refusal)
@@ -416,27 +432,36 @@ module Make (E : ENV) = struct
           if resumable && List.mem (G7b_py.to_str agent.%{"session_id"}) !running then
             Ok (fail_json "This conversation is already running (another session): nothing was restarted")
           else
-            let* nonce =
-              if not (E.artifact_required name entry.%{"created"}) then Ok None
-              else
-                let nonce = E.new_nonce () in
-                let* () = E.begin_restoring ~ordinary_resumed:resumable ~artifacts_empty_confirmed:false
-                    name entry.%{"created"} nonce in
-                Ok (Some nonce)
+            let nonce =
+              if E.artifact_required name entry.%{"created"} then Some (E.new_nonce ())
+              else None
             in
-            let* created = create_restored st running name entry reason nonce in
-            match created with
-            | Error refusal ->
-                let* () = if Option.is_some nonce then E.clear_restoring name entry.%{"created"} else Ok () in
-                Ok refusal
-            | Ok new_ -> (
-                (* the session exists and the offer is not settled: held whatever the failure *)
-                match guard (fun () -> complete_restored name entry new_ ~resumable reason
-                    (Option.map (fun n -> (n, `Null)) nonce)) with
-                | Ok r -> Ok r
-                | Error e ->
-                    hold_offer st name entry.%{"created"};
-                    Error e))
+            let marked = match nonce with
+              | None -> Ok ()
+              | Some nonce ->
+                  E.begin_restoring ~ordinary_resumed:resumable ?ordinary_reason:reason
+                    ~artifacts_empty_confirmed:false name entry.%{"created"} nonce
+            in
+            match marked with
+            | Error (Os_error _) ->
+                E.log "restore: intent not recorded";
+                let* () = withdraw_intent name entry in
+                Ok (fail_json intent_write_failure)
+            | Error e -> Error e
+            | Ok () ->
+                let* created = create_restored st running name entry reason nonce in
+                match created with
+                | Error refusal ->
+                    let* () = if Option.is_some nonce then E.clear_restoring name entry.%{"created"} else Ok () in
+                    Ok refusal
+                | Ok new_ -> (
+                    (* the session exists and the offer is not settled: held whatever the failure *)
+                    match guard (fun () -> complete_restored name entry new_ ~resumable reason
+                        (Option.map (fun n -> (n, `Null)) nonce)) with
+                    | Ok r -> Ok r
+                    | Error e ->
+                        hold_offer st name entry.%{"created"};
+                        Error e))
 
   (* ---- the guarded path ---- *)
 
@@ -524,14 +549,6 @@ module Make (E : ENV) = struct
         else Ok (Some (result "launch-refused" "not-started" text [ ("status", `Int (code h.status)) ]))
     | Error e -> Error e
 
-  let withdraw_intent name entry =
-    match E.clear_restoring name entry.%{"created"} with
-    | Ok () -> Ok ()
-    | Error (Os_error _) ->
-        E.log "restore: intent kept";
-        Ok ()
-    | Error e -> Error e
-
   let start_exact ~artifacts_required st name entry running =
     let* refusal = precheck_exact st name entry running in
     match refusal with
@@ -545,8 +562,7 @@ module Make (E : ENV) = struct
             Ok
               (Error
                  (result "not-restored" "not-started"
-                    "Nothing was created (the restore intent could not be recorded): repeat the same request; if it \
-                     answers restore-interrupted, discard the offer"
+                    intent_write_failure
                     []))
         | Error e -> Error e
         | Ok () -> (

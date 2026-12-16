@@ -261,16 +261,24 @@ let handle_work ~host ~run ~slots _owner (ctx : Route_handler.context) =
                       | _ -> Error (error 400 "Invalid session"))
                   | _ -> Error (error 400 "Invalid session")
               in
+              let refuse (failure : Json_api.reply) =
+                match A.get "action" value, A.get "request_id" value with
+                | `String ("attach" | "detach"), (`String _ as request_id) ->
+                    reply failure.status
+                      [ ("status", str "refused"); ("context", A.get "context" value);
+                        ("request_id", request_id) ]
+                | _ -> failure
+              in
               if A.get "op" value <> str "work-tools" then
                 error 400 "Invalid Work attachment request"
-              else if !slots >= 4 then unavailable
+              else if !slots >= 4 then refuse unavailable
               else (
                 incr slots;
                 Fun.protect
                   ~finally:(fun () -> decr slots)
                   (fun () ->
                     match verify () with
-                    | Error failure -> failure
+                    | Error failure -> refuse failure
                     | Ok () -> (
                         let result = run value in
                         match (verify (), result) with

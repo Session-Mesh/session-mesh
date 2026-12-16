@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import type {ProjectHTTP} from "./project-host.ts";
+
 export interface SessionReference {
   connector: string; id: string; kind: string; title: string;
   url: string | null; availability: "observed-present" | "pending-target" | "revoked";
@@ -36,7 +38,7 @@ export function createSessionArtifactsPanel(ports: {
   session: SessionArtifactTarget;
   current: () => boolean;
   translate: (key: string) => string;
-  request: typeof fetch;
+  request: ProjectHTTP;
 }) {
   const { host, session, request, translate: t } = ports;
   const doc = host.ownerDocument;
