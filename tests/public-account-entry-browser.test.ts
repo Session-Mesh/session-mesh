@@ -67,7 +67,11 @@ test('public Account sign-in stays disabled without config and is explicit on de
         authorize = route.request().url();
         await route.fulfill({contentType: 'text/html', body: '<!doctype html><title>Sign-in test</title>'});
       });
-      await Promise.all([page.waitForURL(/identity\.example\.test\/app-auth\/authorize/), signIn.click()]);
+      await Promise.all([page.waitForURL(/identity\.example\.test\/app-auth\/authorize/), signIn.evaluate(button => {
+        (button as HTMLButtonElement).click();
+        if (!(button as HTMLButtonElement).disabled) throw new Error('redirect still accepts clicks');
+        (button as HTMLButtonElement).click();
+      })]);
       const url = new URL(authorize);
       assert.equal(url.searchParams.get('client_id'), 'mesh-web');
       assert.equal(url.searchParams.get('redirect_uri'), 'https://app.example.test/app/callback');

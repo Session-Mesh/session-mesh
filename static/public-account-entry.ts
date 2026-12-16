@@ -192,10 +192,12 @@ if (validConfig && section && signIn && signOut && status) {
   document.querySelectorAll<HTMLElement>('.account-remote-placeholder').forEach(element => { element.hidden = true; });
   show(isCallback ? 'account.authCompleting' : 'account.authSignedOut');
   signIn.addEventListener('click', () => {
+    if (signIn.disabled) return;
+    signIn.disabled = true;
     show('account.authStarting');
     void Promise.resolve().then(() => beginPublicAccountSignIn(config!,
       authBrowser(window.location.href, window.MESH_PUBLIC_RUNNER_PAIRING_V1?.takeScan?.())))
-      .catch(() => show('account.authFailed'));
+      .catch(() => { signIn.disabled = false; show('account.authFailed'); });
   });
   signOut.addEventListener('click', () => signedOut());
 }

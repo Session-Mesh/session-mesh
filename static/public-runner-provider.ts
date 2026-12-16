@@ -22,7 +22,7 @@ type HostWindow = Window & {
 
 /** Local operator text only. Neither discovery nor the coordinator may supply this record. */
 export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
-  doc: Document = document, take: () => ScannedInvitation | undefined = () => undefined): (runner: RemoteRegistration, pairingAccount: string,
+  doc: Document = document, take: (runner: RemoteRegistration) => string = () => ''): (runner: RemoteRegistration, pairingAccount: string,
     signal: AbortSignal) => Promise<TrustedPublicPairing | null> {
   const t = (key: string) => host.MeshI18n?.t(key) ?? key;
   let active = false;
@@ -36,7 +36,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
     const title = doc.createElement('h2'); title.textContent = t('account.runnerQrTitle');
     const help = doc.createElement('p'); help.textContent = t('account.runnerQrHelp');
     const input = doc.createElement('textarea');
-    input.value = prefill(take(), runner);
+    input.value = take(runner);
     input.maxLength = 256; input.rows = 5; input.autocomplete = 'off';
     input.setAttribute('aria-label', t('account.runnerQrInput'));
     const error = doc.createElement('p'); error.setAttribute('role', 'alert'); error.hidden = true;
@@ -117,5 +117,9 @@ if (host.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
   const take = () => { const scan = pending; pending = undefined; return scan; };
   host.MESH_PUBLIC_RUNNER_PAIRING_V1 = Object.freeze({enabled: true, interactiveMesh: true,
     takeScan: take, restoreScan: (scan?: ScannedInvitation) => { pending = scan; },
-    resolve: createPublicRunnerQrResolver(host, document, take)});
+    resolve: createPublicRunnerQrResolver(host, document, runner => {
+      const invitation = prefill(pending, runner);
+      if (invitation || !prefill(pending)) pending = undefined;
+      return invitation;
+    })});
 }

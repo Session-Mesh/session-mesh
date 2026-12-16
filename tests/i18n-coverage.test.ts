@@ -435,7 +435,8 @@ if (only) {
     const english = loadCatalog('en');
     const serverKeys = (readJson(path.join(I18N, 'server-messages.json')) as Array<{key: string}>).map(row => row.key);
     // The local runner displays catalog text on its TTY, outside static/.
-    const runnerSource = fs.readFileSync(path.join(ROOT, 'backend', 'readonly-runner', 'runner.ts'), 'utf8');
+    const runnerSource = ['runner.ts', 'runner-display.ts']
+      .map(file => fs.readFileSync(path.join(ROOT, 'backend', 'readonly-runner', file), 'utf8')).join('\n');
     const runnerKeys = [...runnerSource.matchAll(/\bstrings\[['"]([^'"]+)['"]\]/g)].map(match => match[1]);
 
     test('no displayed literal outside the catalogs', () => {
