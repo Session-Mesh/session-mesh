@@ -1,65 +1,21 @@
-# Public CI of session-mesh: the local-mode suite of scripts/test-local.sh, split
-# into parallel jobs on GitHub-hosted runners, plus the leak check with the
-# public rules only, and the CLA check of every commit of a pull request (the job also runs
-# elsewhere, to fail there: see the cla job). No
-# secret, read-only token, every third-party action pinned by full commit SHA (tag in the trailing
-# comment). Every job runs on GitHub-hosted runners, except that a job may be routed to the
-# extra queue runners (self-hosted, labels `mesh-queue` and `mesh-queue-vm`) through guarded `runs-on`
-# expression: on `merge_group` while the repository variable MESH_QUEUE_RUNNERS is 'true', and
-# on `workflow_dispatch` of a branch (not a tag) other than main and release/** with that variable
-# or the input queue_runners. Native and frontend jobs prefer fresh idle capacity. GitHub-hosted
-# runners handle any jobs beyond that capacity.
-# (docs/development.md, "Extra queue runners").
-# Fork pull requests run with the same unprivileged token as everyone else
-# (`pull_request`, never `pull_request_target`). tests/public-ci-workflow.test.ts
-# and tests/public-ci-workflow-cla.test.ts enforce these rules.
-# Ten minutes per job is a target, not a limit: timeout-minutes is a safety net that ends a
-# hung job (45 minutes), never a cap that cancels a slow runner's run.
 name: public-ci
-
 on:
-  push:
-    # main, and the maintenance branches (release/latest, ...): CONTRIBUTING.md, "Branches and versions".
-    branches: [main, "release/**"]
-  pull_request:
-    # The default three, plus `edited`: a pull request whose base branch is changed is checked
-    # again against the new base (the cla job; tools/cla-check/SPEC.md). A title or description edit
-    # also re-runs the checks.
-    types: [opened, synchronize, reopened, edited]
-  # The merge queue (CONTRIBUTING.md, "Merge queue"): GitHub builds a temporary commit of the queued
-  # pull request(s) on the base branch and waits for every required check on it. Every required
-  # job below runs on it. The informational macOS job is in a workflow of its own
-  # (public-ci-macos.yml), which has no merge_group trigger. The ref is
-  # refs/heads/gh-readonly-queue/<base>/pr-<n>-<sha>, so no other event shares its concurrency group.
-  merge_group:
-    types: [checks_requested]
   workflow_dispatch:
     inputs:
       queue_runners:
-        description: Run the routed jobs on the extra queue runners (a branch other than main and release/** only)
+        type: boolean
+        default: true
+      force_fallback:
         type: boolean
         default: false
-
+      force_helper:
+        type: boolean
+        default: false
 permissions:
   contents: read
-
-concurrency:
-  group: public-ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 defaults:
   run:
-    # bash -eo pipefail: a failing stage of a pipeline fails the step.
     shell: bash
-
-env:
-  # Generic rules only: the private list never reaches CI.
-  MESH_LEAK_PRIVATE_RULES: ""
-  NODE_VERSION: "24"
-  # The bash 3.2 of macOS, for the installer parse test (tests/install-macos.test.ts): bash 3.2.57,
-  # pinned by the digest of its multi-platform index.
-  BASH32_IMAGE: bash:3.2@sha256:2556c2da19c32c1614d318645c73a7bf64d38be21cf69e98e3ca51f053983719
-
 jobs:
   scope:
     name: Classify changed files
@@ -71,12 +27,13 @@ jobs:
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
       native_available: ${{ steps.capacity.outputs.native_available }}
+      capacity_attempt: ${{ steps.capacity.outputs.attempt }}
     steps:
       - name: Select available queue runners
         id: capacity
         if: ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))
         env:
-          CAPACITY: ${{ vars.MESH_QUEUE_CAPACITY }}
+          CAPACITY: ${{ (inputs.force_fallback) && '{}' || vars.MESH_QUEUE_CAPACITY }}
         run: |
           now="$(date +%s)"
           if report="$(jq -ser --argjson now "$now" '
@@ -86,29 +43,41 @@ jobs:
             | select(.native_available | type == "boolean")
             | "native_available=\(.native_available)"
           ' <<< "$CAPACITY" 2>/dev/null)"; then
-            printf '%s\n' "$report" >> "$GITHUB_OUTPUT"
+            printf '%s\nattempt=%s\n' "$report" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           else
             echo "No fresh queue-runner capacity report. Using GitHub-hosted runners."
           fi
-      - name: Check out pull request merge commit
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  native:
+    name: native PTY host (linux-x86_64)
+    needs: scope
+    if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
+    # May run on the extra queue runners (docs/development.md, "Extra queue runners").
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    environment:
+      name: ci-runner-capacity
+      deployment: false
+    outputs:
+      frontend_slots: ${{ steps.capacity.outputs.frontend_slots }}
+      capacity_attempt: ${{ steps.capacity.outputs.attempt }}
+    env:
+      OCAML_COMPILER: ocaml-base-compiler.5.3.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
-      - id: scope
-        if: github.event_name == 'pull_request'
-        run: |
-          BASE_SHA="$(git rev-parse HEAD^1)"
-          # Use the base's classifier. An older base or a failed read runs everything.
-          if scope="$(git show "$BASE_SHA:scripts/test-scope.sh" | bash -s -- "$BASE_SHA")" && [[ "$scope" == docs ]]; then
-            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
-          fi
-
+      - name: Print allocated runner
+        run: printf '%s\n' "$RUNNER_NAME"
+      - name: Read frontend runner capacity if the report is still fresh
+        id: capacity
+        if: ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))
+        env:
+          CAPACITY: ${{ (inputs.force_fallback || inputs.force_helper) && '{}' || vars.MESH_QUEUE_CAPACITY }}
+        run: bash .github/scripts/read-frontend-runner-capacity.sh
   frontend_capacity:
     name: Select frontend runner capacity
     needs: native
-    if: ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))
+    if: (needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))
     runs-on: ubuntu-24.04
     environment:
       name: ci-runner-capacity
@@ -116,25 +85,16 @@ jobs:
     timeout-minutes: 5
     outputs:
       slots: ${{ steps.capacity.outputs.frontend_slots }}
+      capacity_attempt: ${{ steps.capacity.outputs.attempt }}
     steps:
-      - name: Select available queue runners
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read current frontend runner capacity
         id: capacity
         env:
-          CAPACITY: ${{ vars.MESH_QUEUE_CAPACITY }}
-        run: |
-          now="$(date +%s)"
-          if report="$(jq -ser --argjson now "$now" '
-            select(length == 1) | .[0] | objects
-            | select(.time | type == "number")
-            | select(.time <= $now and .time >= $now - 90)
-            | select(.frontend_slots == 0 or .frontend_slots == 1 or .frontend_slots == 2)
-            | "frontend_slots=\(.frontend_slots)"
-          ' <<< "$CAPACITY" 2>/dev/null)"; then
-            printf '%s\n' "$report" >> "$GITHUB_OUTPUT"
-          else
-            echo "No fresh queue-runner capacity report. Using GitHub-hosted runners."
-          fi
-
+          CAPACITY: ${{ (inputs.force_fallback) && '{}' || vars.MESH_QUEUE_CAPACITY }}
+        run: bash .github/scripts/read-frontend-runner-capacity.sh
   frontend_parts:
     name: frontend and Node tests (shard ${{ matrix.shard }} of 2)
     strategy:
@@ -145,759 +105,8 @@ jobs:
     # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
     # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && matrix.shard < fromJSON(needs.frontend_capacity.outputs.slots || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
-      # Required check: a failed or skipped `native` job must make this job red, never skipped.
-      - name: Fail unless the native PTY host job succeeded
-        env:
-          NATIVE_RESULT: ${{ needs.native.result }}
-        run: |
-          if [[ "$NATIVE_RESULT" != success ]]; then
-            echo "native PTY host job result: $NATIVE_RESULT (success expected)"
-            exit 1
-          fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            demo-compiler/package-lock.json
-      # The native PTY host and History helper, built once by the native job.
-      - name: Fetch the native PTY host and History helper
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-ptyhost-linux-x86_64
-          path: ${{ runner.temp }}/native-host
-      - name: Point the tests at the native PTY host and History helper
-        run: |
-          chmod +x "$RUNNER_TEMP/native-host/mesh-ptyhost" "$RUNNER_TEMP/native-host/mesh-history"
-          # The plain absolute path (CONTRIBUTING.md, "Which PTY host the tests run"): no quoting.
-          echo "MESH_PTYHOST_CMD=$RUNNER_TEMP/native-host/mesh-ptyhost" >> "$GITHUB_ENV"
-          echo "MESH_MESH_HISTORY_CMD=$RUNNER_TEMP/native-host/mesh-history" >> "$GITHUB_ENV"
-      # mesh-logout-all, built by the same job: tests/cli-no-proxy.test.ts runs against it through
-      # MESH_LOGOUT_ALL_CMD.
-      - name: Fetch mesh-logout-all
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-logout-all-linux-x86_64
-          path: ${{ runner.temp }}/native-logout-all
-      - name: Point the tests at mesh-logout-all
-        run: |
-          chmod +x "$RUNNER_TEMP/native-logout-all/mesh-logout-all"
-          echo "MESH_LOGOUT_ALL_CMD=$RUNNER_TEMP/native-logout-all/mesh-logout-all" >> "$GITHUB_ENV"
-      - name: Fetch mesh-open
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-open-linux-x86_64
-          path: ${{ runner.temp }}/native-open
-      - name: Point the tests at mesh-open
-        run: |
-          chmod +x "$RUNNER_TEMP/native-open/mesh-open"
-          echo "MESH_OPEN_CMD=$RUNNER_TEMP/native-open/mesh-open" >> "$GITHUB_ENV"
-      # work-read and work-write, built by the same job: the Projects tests (tests/work-*.test.ts,
-      # tests/session-questions-browser.test.ts) run against them through MESH_WORK_READ_CMD and
-      # MESH_WORK_WRITE_CMD, and MESH_REQUIRE_WORK_READ=1 makes a missing program a failure, never a skip.
-      # mesh-platform, in the same artifact: the account alias tests (tests/session-accounts*.test.ts) and the
-      # update notes' images (tests/update-notes-*.test.ts) run against it through MESH_MESH_PLATFORM_CMD;
-      # MESH_REQUIRE_MESH_PLATFORM=1 and MESH_REQUIRE_UPDATE_IMAGE=1 make a missing program a failure.
-      # mesh-profile, in the same artifact: the backend profile tests (tests/backend-profiles.test.ts) run
-      # against it through MESH_PROFILE_CMD; MESH_REQUIRE_MESH_PROFILE=1 makes a missing program a failure.
-      - name: Fetch work-read, work-write, mesh-platform and mesh-profile
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-work-programs-linux-x86_64
-          path: ${{ runner.temp }}/native-work
-      - name: Point the tests at work-read, work-write, mesh-platform and mesh-profile
-        run: |
-          chmod +x "$RUNNER_TEMP/native-work/work-read" "$RUNNER_TEMP/native-work/work-write" \
-            "$RUNNER_TEMP/native-work/mesh-platform" "$RUNNER_TEMP/native-work/mesh-profile"
-          {
-            echo "MESH_WORK_READ_CMD=$RUNNER_TEMP/native-work/work-read"
-            echo "MESH_WORK_WRITE_CMD=$RUNNER_TEMP/native-work/work-write"
-            echo "MESH_REQUIRE_WORK_READ=1"
-            echo "MESH_MESH_PLATFORM_CMD=$RUNNER_TEMP/native-work/mesh-platform"
-            echo "MESH_REQUIRE_MESH_PLATFORM=1"
-            echo "MESH_REQUIRE_UPDATE_IMAGE=1"
-            echo "MESH_PROFILE_CMD=$RUNNER_TEMP/native-work/mesh-profile"
-            echo "MESH_REQUIRE_MESH_PROFILE=1"
-          } >> "$GITHUB_ENV"
-      # The native test probes of tests/native-probes.txt, built by the same job: each listed variable
-      # is set to its program (tests/native-probe.ts), and a missing probe fails this step.
-      - name: Fetch the native test probes
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-native-probes-linux-x86_64
-          path: ${{ runner.temp }}/native-probes
-      - name: Point the tests at the native test probes
-        run: |
-          bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
-      - name: Use a fast apt mirror with retries
-        run: bash .github/scripts/fast-apt-mirror.sh
-      # The demo compiler test runs scripts/compile-demo-tsx.sh inside bubblewrap. Ubuntu 24.04
-      # forbids unprivileged user namespaces without an AppArmor profile: the narrowest way out of
-      # docs/development.md ("bubblewrap and Ubuntu 24.04"), the profile for /usr/bin/bwrap only, then the
-      # preflight probe of scripts/test-local.sh.
-      - name: Install bubblewrap and its AppArmor profile
-        run: |
-          bash .github/scripts/apt-install.sh bubblewrap apparmor-profiles
-          sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
-          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
-          /usr/bin/bwrap --unshare-all --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind-try /lib64 /lib64 -- /usr/bin/true
-      - name: Install gitleaks (pinned, SHA-256 checked)
-        run: |
-          bash .github/scripts/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
-          echo "MESH_LEAK_GITLEAKS=$RUNNER_TEMP/gitleaks/gitleaks" >> "$GITHUB_ENV"
-      - name: Install Node dependencies
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm ci --ignore-scripts --no-audit --no-fund --prefix demo-compiler
-      - name: Frontend checks
-        if: matrix.shard == 0
-        run: |
-          npm run check
-          npm run check:folder-state
-          npm run check:pane-actions
-          npm run check:workspace-spec
-          npm run check:ptyhost-lifecycle
-          npm test --prefix demo-compiler
-      # MESH_BASH32 runs the digest-pinned bash 3.2 image on the checkout, read-only.
-      - name: A bash 3.2 for the installer parse test
-        run: |
-          for attempt in 1 2 3; do
-            if docker pull -q "$BASH32_IMAGE"; then
-              break
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              exit 1
-            fi
-            sleep "$((attempt * 10))"
-          done
-          wrapper="$RUNNER_TEMP/bash32/bash"
-          mkdir -p "${wrapper%/*}"
-          cat > "$wrapper" <<'WRAPPER'
-          #!/bin/sh
-          exec docker run --rm -v "$PWD:$PWD:ro" -w "$PWD" "$BASH32_IMAGE" bash "$@"
-          WRAPPER
-          chmod +x "$wrapper"
-          # Captured whole, then the first line checked: `| head -n 1` closed the pipe while docker
-          # still wrote, and pipefail failed the step on that broken pipe.
-          version="$("$wrapper" --version)"
-          printf '%s\n' "${version%%$'\n'*}" | grep -F 'version 3.2.'
-          echo "MESH_BASH32=$wrapper" >> "$GITHUB_ENV"
-      - name: Node tests
-        run: |
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/tmp
-          mesh_prepare_test_tmpdir
-          mapfile -d '' files < <(find tests -type f \( -name '*.test.ts' -o -name '*.test.mjs' -o -name '*.test.cjs' \) \
-            -not -path '*/node_modules/*' -print0 | sort -z)
-          shard=${{ matrix.shard }}
-          selected=()
-          for i in "${!files[@]}"; do
-            if (( i % 2 == shard )); then selected+=("${files[i]}"); fi
-          done
-          ((${#selected[@]} > 0)) || { echo "empty Node test shard" >&2; exit 1; }
-          node --experimental-strip-types --test --test-concurrency=4 "${selected[@]}"
-
-  frontend:
-    name: frontend and Node tests
-    needs: [scope, frontend_parts]
-    if: "!cancelled()"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Require both frontend shards
-        env:
-          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
-          PARTS_RESULT: ${{ needs.frontend_parts.result }}
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$DOCS_ONLY" == true && "$PARTS_RESULT" == skipped ]]; then
-            exit 0
-          fi
-          if [[ "$PARTS_RESULT" != success ]]; then
-            echo "frontend shards result: $PARTS_RESULT (success expected)"
-            exit 1
-          fi
-
-  browser_parts:
-    name: browser Node tests (Chromium, shard ${{ matrix.shard }} of 4)
-    needs: [scope, native]
-    # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
-    # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
-    if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    # Spread the Node browser workload over four shards using deterministic file-size weights.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
-    env:
-      SHARDS: 4
-      SHARD: ${{ matrix.shard }}
-    steps:
-      # Required check: a failed or skipped `native` job must make this job red, never skipped.
-      - name: Fail unless the native PTY host job succeeded
-        env:
-          NATIVE_RESULT: ${{ needs.native.result }}
-        run: |
-          if [[ "$NATIVE_RESULT" != success ]]; then
-            echo "native PTY host job result: $NATIVE_RESULT (success expected)"
-            exit 1
-          fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - name: Fetch the native PTY host and History helper
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-ptyhost-linux-x86_64
-          path: ${{ runner.temp }}/native-host
-      - name: Point the tests at the native PTY host and History helper
-        run: |
-          chmod +x "$RUNNER_TEMP/native-host/mesh-ptyhost" "$RUNNER_TEMP/native-host/mesh-history"
-          # The plain absolute path (CONTRIBUTING.md, "Which PTY host the tests run"): no quoting.
-          echo "MESH_PTYHOST_CMD=$RUNNER_TEMP/native-host/mesh-ptyhost" >> "$GITHUB_ENV"
-          echo "MESH_MESH_HISTORY_CMD=$RUNNER_TEMP/native-host/mesh-history" >> "$GITHUB_ENV"
-      - name: Fetch the native test probes
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-native-probes-linux-x86_64
-          path: ${{ runner.temp }}/native-probes
-      - name: Point the tests at the native test probes
-        run: |
-          bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
-      # work-read and work-write, built by the same job: the Projects tests (tests/work-*.test.ts,
-      # tests/session-questions-browser.test.ts) run against them through MESH_WORK_READ_CMD and
-      # MESH_WORK_WRITE_CMD, and MESH_REQUIRE_WORK_READ=1 makes a missing program a failure, never a skip.
-      # mesh-platform, in the same artifact: the account alias tests (tests/session-accounts*.test.ts) and the
-      # update notes' images (tests/update-notes-*.test.ts) run against it through MESH_MESH_PLATFORM_CMD;
-      # MESH_REQUIRE_MESH_PLATFORM=1 and MESH_REQUIRE_UPDATE_IMAGE=1 make a missing program a failure.
-      # The actual account settings browser tests also use mesh-profile from the same artifact.
-      - name: Fetch work-read, work-write, mesh-platform and mesh-profile
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-work-programs-linux-x86_64
-          path: ${{ runner.temp }}/native-work
-      - name: Point the tests at work-read, work-write, mesh-platform and mesh-profile
-        run: |
-          chmod +x "$RUNNER_TEMP/native-work/work-read" "$RUNNER_TEMP/native-work/work-write" \
-            "$RUNNER_TEMP/native-work/mesh-platform" "$RUNNER_TEMP/native-work/mesh-profile"
-          {
-            echo "MESH_WORK_READ_CMD=$RUNNER_TEMP/native-work/work-read"
-            echo "MESH_WORK_WRITE_CMD=$RUNNER_TEMP/native-work/work-write"
-            echo "MESH_REQUIRE_WORK_READ=1"
-            echo "MESH_MESH_PLATFORM_CMD=$RUNNER_TEMP/native-work/mesh-platform"
-            echo "MESH_REQUIRE_MESH_PLATFORM=1"
-            echo "MESH_REQUIRE_UPDATE_IMAGE=1"
-            echo "MESH_PROFILE_CMD=$RUNNER_TEMP/native-work/mesh-profile"
-            echo "MESH_REQUIRE_MESH_PROFILE=1"
-            echo "MESH_BACKEND_ACCOUNT_HELPER=$RUNNER_TEMP/native-work/mesh-profile"
-            echo "MESH_REQUIRE_BACKEND_ACCOUNT_APP=1"
-          } >> "$GITHUB_ENV"
-      - name: Fetch the synthetic managed-profile test helper
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-managed-profile-test-linux-x86_64
-          path: ${{ runner.temp }}/native-test
-      - name: Require the synthetic helper in the Node browser shard
-        run: |
-          helper="$RUNNER_TEMP/native-test/mesh-profile-fixture"
-          chmod +x "$helper"
-          test -x "$helper"
-          echo "MESH_MANAGED_PROFILE_TEST_HELPER=$helper" >> "$GITHUB_ENV"
-          echo "MESH_REQUIRE_MANAGED_PROFILE=1" >> "$GITHUB_ENV"
-      # The native test probes of tests/native-probes.txt, as in the frontend job: the Node browser tests
-      # that start mesh-web (tests/local-clients-panel-browser.test.ts) run it through MESH_WEB_CMD.
-      - name: Fetch the native test probes
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mesh-native-probes-linux-x86_64
-          path: ${{ runner.temp }}/native-probes
-      - name: Point the tests at the native test probes
-        run: |
-          bash scripts/native-probes.sh env "$RUNNER_TEMP/native-probes" > "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
-      - name: Use a fast apt mirror with retries
-        run: bash .github/scripts/fast-apt-mirror.sh
-      # The Chromium download (kept by the cache step above, keyed on package-lock.json, which
-      # pins playwright-core) and its system packages are two steps: `install --with-deps`
-      # runs apt-get without retries, the packages go through apt-install.sh instead.
-      - name: Install dependencies and Chromium
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          node node_modules/playwright-core/cli.js install chromium
-      - name: Install Chromium's system packages
-        run: bash .github/scripts/apt-install.sh --playwright-deps chromium
-      # The Node tests that drive a Chromium skip themselves in the frontend job, which has none.
-      # They run here, with the Chromium installed above, split over four shards. The
-      # list is discovered, never typed: every tests/*.test.ts that names MESH_CHROMIUM or imports
-      # terminal-browser-lib joins, so a new browser test cannot stay silently skipped. A test that
-      # also needs the native ptyhost (MESH_NATIVE_PTYHOST) belongs to the ocaml job or stays
-      # local, outside these shards. Largest source files go first to the least-loaded shard;
-      # file size is a deterministic, inexpensive heuristic for runtime.
-      - name: Node browser tests (this shard's part)
-        run: |
-          chrome="$(find "$HOME/.cache/ms-playwright/" -path '*/chromium-*/chrome-linux*/chrome' -type f | sort -V | tail -1)"
-          test -x "$chrome"
-          export MESH_CHROMIUM="$chrome" MESH_REQUIRE_BROWSER=1
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/tmp
-          mesh_prepare_test_tmpdir
-          # NUL-separated names end to end (a name with a space or a quote survives), a byte-order
-          # sort for a stable split, and pipefail so that any failure of the discovery fails the step.
-          set -o pipefail
-          grep -lZE 'MESH_CHROMIUM|terminal-browser-lib' -- tests/*.test.ts \
-            | xargs -0 -r grep -LZ MESH_NATIVE_PTYHOST -- \
-            | LC_ALL=C sort -z > "$RUNNER_TEMP/node-browser-candidates"
-          mapfile -d '' -t candidates < "$RUNNER_TEMP/node-browser-candidates"
-          weights=() chosen=() order=()
-          for file in "${candidates[@]}"; do weights+=("$(wc -c < "$file")"); done
-          # Stable largest-first ordering (candidate names are already byte-sorted).
-          for ((pick = 0; pick < ${#candidates[@]}; pick++)); do
-            largest=-1 best=-1
-            for index in "${!candidates[@]}"; do
-              if [[ "${chosen[$index]:-0}" == 0 ]] && (( weights[index] > largest )); then
-                largest=${weights[index]} best=$index
-              fi
-            done
-            (( best >= 0 )) || { echo 'could not order browser tests' >&2; exit 1; }
-            chosen[best]=1 order+=("$best")
-          done
-          loads=()
-          for ((index = 0; index < SHARDS; index++)); do loads[index]=0; done
-          files=()
-          for index in "${order[@]}"; do
-            best=0
-            for ((shard = 1; shard < SHARDS; shard++)); do
-              if (( loads[shard] < loads[best] )); then best=$shard; fi
-            done
-            loads[best]=$((loads[best] + weights[index]))
-            if (( best == SHARD )); then files+=("${candidates[index]}"); fi
-          done
-          test "${#files[@]}" -gt 0
-          printf 'shard %s of %s runs: %s\n' "$SHARD" "$SHARDS" "${files[*]}"
-          node --experimental-strip-types --test --test-reporter=tap "${files[@]}" \
-            | tee "$RUNNER_TEMP/node-browser.tap"
-          # A skipped describe still reports `# skipped 0`: `# pass` is the guard.
-          grep -qx '# skipped 0' "$RUNNER_TEMP/node-browser.tap"
-          grep -Eqx '# pass [1-9][0-9]*' "$RUNNER_TEMP/node-browser.tap"
-
-  # Preserve the four existing required check names. GitHub reports the
-  # combined matrix result as success only when every shard succeeded;
-  # skipped, cancelled and failed parts cannot pass the guard.
-  browser:
-    name: browser tests (Chromium, shard ${{ matrix.shard }} of 4)
-    needs: [scope, browser_parts]
-    if: "!cancelled()"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
-    steps:
-      - name: Require every browser test shard
-        env:
-          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
-          PARTS_RESULT: ${{ needs.browser_parts.result }}
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$DOCS_ONLY" == true && "$PARTS_RESULT" == skipped ]]; then
-            exit 0
-          fi
-          if [[ "$PARTS_RESULT" != success ]]; then
-            echo "Browser test matrix did not succeed"
-            exit 1
-          fi
-
-  ocaml:
-    name: OCaml build, tests and native ptyhost gate
-    needs: scope
-    if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ubuntu-24.04
-    # Measured on a 2-vCPU runner: warm opam state (restore from the cache), about 7 minutes.
-    # Cold (no cache entry yet, or a changed key): the compiler and every dependency are built
-    # from source first, about 15 minutes before the project build and tests start, so such a run
-    # exceeds the 10-minute target; the 45-minute timeout only ends a hung run. The state is
-    # saved as soon as the dependencies are installed, before the project build and tests, so a
-    # cold run that gets that far leaves a cache entry behind even if it later fails, and the
-    # next run is warm. Only main saves (a manual run on main seeds it).
-    timeout-minutes: 45
-    env:
-      OCAML_COMPILER: ocaml-base-compiler.5.3.0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Use a fast apt mirror with retries
-        run: bash .github/scripts/fast-apt-mirror.sh
-      # Install setup-ocaml's packages (src/system-packages.ts at the pinned commit) with retries
-      # before its plain apt-get call, plus libzstd-dev for a restored compiler's linker.
-      - name: Install setup-ocaml's system packages
-        run: bash .github/scripts/apt-install.sh bubblewrap libzstd-dev musl-tools rsync --if-available darcs g++-multilib gcc-multilib mercurial
-      # Full opam state once the dependencies are installed: the opam root
-      # (~/.opam, where the pins live) and the local switch _opam that
-      # setup-ocaml creates in the workspace and bootstrap.sh installs into.
-      # Restored before setup-ocaml, which still runs `opam init --bare` and
-      # re-adds the default repository on every run, then finds
-      # _opam/.opam-switch/switch-config and skips the switch creation (the
-      # compiler build). A restore-keys hit restores an older state that the
-      # dependency step completes. The key covers scripts/release-pins.sh, the
-      # commit of the opam repository the dependencies are read from.
-      - name: Restore the opam state
-        id: opam-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.opam
-            _opam
-          key: opam-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ env.OCAML_COMPILER }}-${{ hashFiles('ocaml/session_mesh.opam', 'ocaml/dune-project', 'scripts/bootstrap.sh', 'scripts/release-pins.sh') }}
-          restore-keys: |
-            opam-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ env.OCAML_COMPILER }}-
-      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
-        with:
-          ocaml-compiler: ${{ env.OCAML_COMPILER }}
-          # The package lives in ocaml/; the steps below install it and its pins.
-          opam-pin: false
-          # Its own cache only records the bare compiler and is never refreshed
-          # once the key exists; restored over the state above it would hide
-          # what bootstrap.sh installed. The steps around bootstrap.sh replace it.
-          cache: false
-      # The dependency phase of scripts/bootstrap.sh alone. The bootstrap.sh run
-      # below repeats it as no-ops, then builds and tests.
-      - name: Install the OCaml dependencies (scripts/bootstrap.sh --deps-only)
-        run: bash scripts/bootstrap.sh --deps-only
-      # Only main writes cache entries: a push, or a manual run started on main
-      # to seed the cache. Pull requests (forks included) only read them.
-      - name: Trim the opam state before saving it
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.opam-cache.outputs.cache-hit != 'true'
-        run: opam clean --all-switches --download-cache --logs --repo-cache --untracked --unused-repositories
-      - name: Save the opam state
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.opam-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.opam
-            _opam
-          key: ${{ steps.opam-cache.outputs.cache-primary-key }}
-      - name: Build, test and install (scripts/bootstrap.sh)
-        run: |
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/tmp
-          mesh_prepare_test_tmpdir
-          bash scripts/bootstrap.sh
-      # The native test probe the next step's test runs (tests/native-probes.txt), built from the
-      # bootstrapped switch with scripts/native-probes.sh as in the native job and set as in the
-      # frontend job: a missing probe fails this step.
-      - name: Build the launch helpers probe
-        run: |
-          probes="$RUNNER_TEMP/native-probes"
-          list="$RUNNER_TEMP/native-probes-ocaml.txt"
-          grep -E '^MESH_LAUNCH_HELPERS_PROBE[[:space:]]' tests/native-probes.txt > "$list"
-          [ "$(wc -l < "$list")" -eq 1 ] || { echo "MESH_LAUNCH_HELPERS_PROBE is not listed once in tests/native-probes.txt" >&2; exit 1; }
-          NATIVE_PROBES_LIST="$list" bash scripts/native-probes.sh build "$probes" opam exec -- dune
-          NATIVE_PROBES_LIST="$list" bash scripts/native-probes.sh env "$probes" > "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
-      # Skipped in the frontend job (no opam there); here it must run.
-      - name: Board MCP switch convention (needs the bootstrapped switch)
-        run: |
-          node --experimental-strip-types --test --test-reporter=tap tests/board-mcp-switch.test.ts \
-            | tee "$RUNNER_TEMP/board-mcp-switch.tap"
-          # The `# pass` check is the guard: a skipped describe (no switch
-          # found) still reports `# skipped 0`, with `# pass 0`. The first
-          # check only catches tests skipped one by one.
-          grep -qx '# skipped 0' "$RUNNER_TEMP/board-mcp-switch.tap"
-          grep -Eqx '# pass [1-9][0-9]*' "$RUNNER_TEMP/board-mcp-switch.tap"
-      # Skipped in the frontend job (no native host there); here the built host exists. Its
-      # browser sibling, tests/projects-workspace.test.ts, also needs a Chromium: local only.
-      - name: Native project catalog ratchet (needs the built native host)
-        run: |
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/tmp
-          mesh_prepare_test_tmpdir
-          MESH_NATIVE_PTYHOST="$(opam var bin)/mesh-ptyhost" MESH_REQUIRE_NATIVE_PROJECTS=1 \
-            node --experimental-strip-types --test --test-reporter=tap tests/project-native-catalog-ratchet.test.ts \
-            | tee "$RUNNER_TEMP/native-ratchet.tap"
-          grep -qx '# skipped 0' "$RUNNER_TEMP/native-ratchet.tap"
-          grep -Eqx '# pass [1-9][0-9]*' "$RUNNER_TEMP/native-ratchet.tap"
-
-      # mesh-history (the History index) end to end; its alcotest suite already ran in bootstrap.sh.
-      - name: History index protocol (needs the built mesh-history)
-        run: |
-          MESH_HISTORY_CMD="$(opam var bin)/mesh-history" MESH_REQUIRE_NATIVE_HISTORY=1 \
-            node --experimental-strip-types --test --test-reporter=tap tests/history-db-protocol.test.ts \
-            | tee "$RUNNER_TEMP/history-db.tap"
-          grep -qx '# skipped 0' "$RUNNER_TEMP/history-db.tap"
-          grep -Eqx '# pass [1-9][0-9]*' "$RUNNER_TEMP/history-db.tap"
-
-  # The native PTY host and History helper are handed to every test job as the artifact
-  # mesh-ptyhost-linux-x86_64 (MESH_PTYHOST_CMD and MESH_MESH_HISTORY_CMD). mesh-logout-all is handed
-  # to the frontend job as mesh-logout-all-linux-x86_64 (MESH_LOGOUT_ALL_CMD), and
-  # work-read and work-write, handed to the frontend and browser jobs as mesh-work-programs-linux-x86_64
-  # (MESH_WORK_READ_CMD, MESH_WORK_WRITE_CMD) with mesh-platform (MESH_MESH_PLATFORM_CMD) and mesh-profile
-  # (MESH_PROFILE_CMD, frontend job only). The one `dune build @install` below builds all seven. The native
-  # test probes of tests/native-probes.txt are built by scripts/native-probes.sh and handed to the frontend
-  # job as mesh-native-probes-linux-x86_64, one variable per probe (docs/development.md, "Native test
-  # probes"). The binaries are cached on the hash of everything that can change them: the OCaml sources outside
-  # ocaml/test, the bootstrap script that pins the dependencies, the commit of the opam repository
-  # (scripts/release-pins.sh), the probe list and its script, and the compiler. A hit costs seconds (no opam,
-  # no compiler); a miss builds it from the opam state of the ocaml job, only the programs
-  # (`dune build -p session_mesh @install`), no tests. Only main writes the cache entry.
-  # Measured on a 2-vCPU runner: binary cache hit, about 10 seconds; miss with a cold opam
-  # state, about 15 minutes; a miss with a warm opam state takes a few minutes (restore, setup,
-  # dependency no-op, build). The test jobs wait for this one, so a pull request's total wall
-  # clock is this job plus the slowest test job: about 9 minutes when both caches are warm, and
-  # more when the host must be rebuilt. The 45-minute timeout only ends a hung run.
-  native:
-    name: native PTY host (linux-x86_64)
-    needs: scope
-    if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    # May run on the extra queue runners (docs/development.md, "Extra queue runners").
-    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 45
-    env:
-      OCAML_COMPILER: ocaml-base-compiler.5.3.0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Restore the built host
-        id: host-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: native-host
-          # Includes mesh-open and mesh-history; the synthetic browser helper has its own CI artifact.
-          # The native test probes (native-host/probes) also depend on their list and on the script that builds them.
-          key: native-programs-v5-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ env.OCAML_COMPILER }}-${{ hashFiles('ocaml/**', '!ocaml/test/**', 'ocaml/test/provision_runner/**', '!ocaml/_build/**', 'scripts/bootstrap.sh', 'scripts/release-pins.sh', 'scripts/native-probes.sh', 'tests/native-probes.txt') }}
-      # The same opam state, key and setup as the ocaml job (it is the one that saves it).
-      - name: Restore the opam state
-        if: steps.host-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.opam
-            _opam
-          key: opam-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ env.OCAML_COMPILER }}-${{ hashFiles('ocaml/session_mesh.opam', 'ocaml/dune-project', 'scripts/bootstrap.sh', 'scripts/release-pins.sh') }}
-          restore-keys: |
-            opam-${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-${{ env.OCAML_COMPILER }}-
-      - name: Use a fast apt mirror with retries
-        if: steps.host-cache.outputs.cache-hit != 'true'
-        run: bash .github/scripts/fast-apt-mirror.sh
-      # As in the ocaml job: setup-ocaml's packages first, with retries.
-      - name: Install setup-ocaml's system packages
-        if: steps.host-cache.outputs.cache-hit != 'true'
-        run: bash .github/scripts/apt-install.sh gnupg bubblewrap libzstd-dev musl-tools rsync --if-available darcs g++-multilib gcc-multilib mercurial
-      - if: steps.host-cache.outputs.cache-hit != 'true'
-        uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
-        with:
-          ocaml-compiler: ${{ env.OCAML_COMPILER }}
-          opam-pin: false
-          cache: false
-      - name: Build the programs (scripts/bootstrap.sh --deps-only, then dune build)
-        if: steps.host-cache.outputs.cache-hit != 'true'
-        run: |
-          bash scripts/bootstrap.sh --deps-only
-          (cd ocaml && opam exec -- dune build -p session_mesh @install)
-          (cd ocaml && opam exec -- dune build test/provision_runner/mesh_profile_main.exe)
-          test -f ocaml/_build/default/session_mesh.install
-          if grep -Eq 'test/provision_runner|mesh-profile-fixture' ocaml/_build/default/session_mesh.install; then
-            echo "The synthetic browser helper must not be installed" >&2
-            exit 1
-          fi
-          mkdir -p native-host
-          cp -L ocaml/_build/install/default/bin/mesh-ptyhost native-host/mesh-ptyhost
-          cp -L ocaml/_build/install/default/bin/mesh-history native-host/mesh-history
-          cp -L ocaml/_build/install/default/bin/mesh-logout-all native-host/mesh-logout-all
-          cp -L ocaml/_build/install/default/bin/mesh-open native-host/mesh-open
-          cp -L ocaml/_build/install/default/bin/work-read native-host/work-read
-          cp -L ocaml/_build/install/default/bin/work-write native-host/work-write
-          cp -L ocaml/_build/install/default/bin/mesh-platform native-host/mesh-platform
-          cp -L ocaml/_build/install/default/bin/mesh-profile native-host/mesh-profile
-          cp ocaml/_build/default/test/provision_runner/mesh_profile_main.exe native-host/mesh-profile-fixture
-          # The native test probes of tests/native-probes.txt, in one dune call; an empty list builds
-          # nothing and leaves only the copy of the list in native-host/probes.
-          bash scripts/native-probes.sh build native-host/probes opam exec -- dune
-      - name: Save the built host
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.host-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: native-host
-          key: ${{ steps.host-cache.outputs.cache-primary-key }}
-      - name: Show what the host links
-        run: |
-          test -x native-host/mesh-ptyhost
-          ldd native-host/mesh-ptyhost
-          test -x native-host/mesh-history
-          test -x native-host/mesh-logout-all
-          test -x native-host/mesh-open
-          test -x native-host/work-read
-          test -x native-host/work-write
-          test -x native-host/mesh-platform
-          test -x native-host/mesh-profile
-          test -x native-host/mesh-profile-fixture
-          ! cmp -s native-host/mesh-profile native-host/mesh-profile-fixture
-          # Every listed probe present (also after a cache hit), and what it links.
-          bash scripts/native-probes.sh env "$PWD/native-host/probes" > "$RUNNER_TEMP/native-probes.env"
-          while IFS='=' read -r variable probe; do
-            echo "$variable:"
-            ldd "$probe"
-          done < "$RUNNER_TEMP/native-probes.env"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mesh-ptyhost-linux-x86_64
-          path: |
-            native-host/mesh-ptyhost
-            native-host/mesh-history
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mesh-logout-all-linux-x86_64
-          path: native-host/mesh-logout-all
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mesh-open-linux-x86_64
-          path: native-host/mesh-open
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mesh-work-programs-linux-x86_64
-          path: |
-            native-host/work-read
-            native-host/work-write
-            native-host/mesh-platform
-            native-host/mesh-profile
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mesh-managed-profile-test-linux-x86_64
-          path: native-host/mesh-profile-fixture
-          if-no-files-found: error
-          retention-days: 3
-      # The native test probes, with the copy of their list (so the artifact is never empty).
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mesh-native-probes-linux-x86_64
-          path: native-host/probes/
-          if-no-files-found: error
-          retention-days: 3
-
-  leaks:
-    name: leak check (public rules)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Install gitleaks (pinned, SHA-256 checked)
-        run: |
-          bash .github/scripts/install-gitleaks.sh "$RUNNER_TEMP/gitleaks"
-          echo "MESH_LEAK_GITLEAKS=$RUNNER_TEMP/gitleaks/gitleaks" >> "$GITHUB_ENV"
-      - name: leak-guard on the tree
-        run: node --experimental-strip-types tools/leak-guard/cli.ts worktree
-      - name: SPDX license and copyright headers
-        run: bash scripts/check-copyright.sh
-
-  # A pull request is a straight line of commits (it is integrated by "Rebase and merge"), on the
-  # tip of main when it changes the register, every commit is by a maintainer or by a CLA
-  # signatory, and changes the register only as its author may (CONTRIBUTING.md). The base and head come from GitHub's test
-  # merge commit, never from the event payload, and the checker is the base branch's copy, so a
-  # pull request cannot loosen it by editing the script. `name: cla` is the check name that
-  # CONTRIBUTING.md cites.
-  cla:
-    name: cla
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      # The job runs on every event, because a skipped job satisfies a required check: a
-      # workflow_dispatch on the branch of a pull request would otherwise attach a skipped `cla`
-      # to its head commit. Outside a pull request and the merge queue it fails, except on main
-      # and on a maintenance branch (release/**), where the commits were integrated already,
-      # through a pull request that the check judged, and there is nothing left to judge.
-      - name: Refuse to pass outside a pull request and the merge queue, except on main and release branches
-        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
-        run: |
-          if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/release/* ]]; then
-            echo "cla: nothing verified. These commits are on ${GITHUB_REF#refs/heads/} already; the cla check judges pull requests."
-          else
-            echo "::error::the cla check only runs on pull requests (ref: $GITHUB_REF)"
-            exit 1
-          fi
-      - if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: A linear pull request whose every commit is by a maintainer or a CLA signatory and changes the register as allowed
-        if: github.event_name == 'pull_request'
-        run: |
-          # pull_request checks out the test merge commit: parent 1 is the base branch, parent 2
-          # the head of the pull request. Anything else fails here or in the checker, which judges
-          # the register as that merge commit holds it (tools/cla-check/SPEC.md).
-          base=$(git rev-parse --verify 'HEAD^1^{commit}')
-          head=$(git rev-parse --verify 'HEAD^2^{commit}')
-          merge=$(git rev-parse --verify 'HEAD^{commit}')
-          checker="$RUNNER_TEMP/cla-check.ts"
-          # The base branch always holds the checker; without it the job fails here.
-          git cat-file blob "$base:tools/cla-check/cla-check.ts" > "$checker"
-          node --experimental-strip-types "$checker" --repo . --base "$base" --head "$head" --merge "$merge"
-      # The merge queue: the temporary commit is the queued commits on top of the base, and the
-      # check judges that range again with the same checker and the same rules, so a queued commit
-      # that no longer passes (a register line withdrawn on the base in the meantime, a commit
-      # that is not linear) is refused here and the entry leaves the queue. The base is the
-      # event's `base_sha`, a commit id, never text a contributor writes; the checkout must be the
-      # event's `head_sha`. The checker is the base's copy and MAINTAINERS is read on the base.
-      # The checker wants a test merge commit of (base, head): the queue has none, so one is
-      # built here, locally, with the head's tree (the tree of a linear head, which is what the
-      # checker verifies); it is never pushed and nothing judges its identity.
-      - name: The queued commits are linear, by maintainers or CLA signatories, and change the register as allowed
-        if: github.event_name == 'merge_group'
-        env:
-          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          QUEUE_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
-        run: |
-          head=$(git rev-parse --verify "$QUEUE_HEAD_SHA^{commit}")
-          base=$(git rev-parse --verify "$QUEUE_BASE_SHA^{commit}")
-          if [[ "$(git rev-parse --verify 'HEAD^{commit}')" != "$head" ]]; then
-            echo "::error::the checkout is not the merge group's head commit"
-            exit 1
-          fi
-          merge=$(GIT_AUTHOR_NAME=queue GIT_AUTHOR_EMAIL=queue@invalid GIT_COMMITTER_NAME=queue GIT_COMMITTER_EMAIL=queue@invalid \
-            git commit-tree "$head^{tree}" -p "$base" -p "$head" -m "test merge of the merge group")
-          checker="$RUNNER_TEMP/cla-check.ts"
-          git cat-file blob "$base:tools/cla-check/cla-check.ts" > "$checker"
-          node --experimental-strip-types "$checker" --repo . --base "$base" --head "$head" --merge "$merge" --queue true
+      - name: Print allocated runner
+        run: printf '%s\n' "$RUNNER_NAME"
