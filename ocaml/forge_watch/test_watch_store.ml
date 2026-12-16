@@ -1278,6 +1278,43 @@ let limit_notice_lifecycle () =
       ignore (ok (register store ~recipient:owner ~binding ~baseline:events));
       Alcotest.(check (list string)) "withdrawn stop notices stay gone" [] (texts store owner))
 
+let limit_wake_yields_to_fresh_notice () =
+  with_store (fun _ store ->
+      let owner = recipient 1. in
+      let watch = ok (watch_of store ~recipient:owner ~binding ~baseline:[]) in
+      let singleton label watch now =
+        match ok (claim_notice_wake store watch ~now) with
+        | Some (id, [ notice ], _) when notice = id -> id
+        | _ -> Alcotest.fail label
+      in
+      let accept watch key =
+        ok (observe store watch [ occurrence key ]);
+        let delivery = List.hd (ok (pending store watch)) in
+        Alcotest.(check bool) "the watch accepts the comment" true
+          (ok (claim store watch delivery) && ok (accept_notice store watch delivery));
+        delivery.id
+      in
+      ok (decide_notices store watch ~allow:true);
+      let earlier = accept watch "earlier-comment" in
+      Alcotest.(check string) "the earlier comment already has a lease" earlier
+        (singleton "expected the earlier comment's first wake" watch 99.);
+      ok (stop_at_limit store watch);
+      let stop = singleton "expected the stop notice's first wake" watch 100. in
+      let request_id =
+        awaiting_id (ok (request store ~recipient:owner ~binding ~auto:true ~now:110.))
+      in
+      ignore (ok (decide store ~id:request_id ~allow:true ~now:111.));
+      let resumed = ok (register store ~recipient:owner ~binding ~baseline:[]) in
+      ok (decide_notices store resumed ~allow:true);
+      let fresh = accept resumed "new-comment" in
+      let now = 101. +. wake_claim_lease_seconds in
+      Alcotest.(check string) "the fresh comment wakes before either expired retry" fresh
+        (singleton "expected a comment-only wake" resumed now);
+      Alcotest.(check string) "the older expired ordinary wake gets the next turn" earlier
+        (singleton "expected a separate ordinary retry" resumed now);
+      Alcotest.(check string) "the stop retry keeps its original singleton ID" stop
+        (singleton "expected a separate stop retry" resumed now))
+
 let evict_after_limit_notice () =
   with_store (fun _ store ->
       let owner = recipient 1. in
@@ -1349,6 +1386,8 @@ let () =
           Alcotest.test_case "a poll past the cap delivers, then stops" `Quick limit_poll;
           Alcotest.test_case "manual stop and forge cap exclude terminal notices" `Quick
             limit_notice_lifecycle;
+          Alcotest.test_case "fresh notices wake before expired terminal retries" `Quick
+            limit_wake_yields_to_fresh_notice;
           Alcotest.test_case "an unread terminal notice protects its stopped watch" `Quick
             evict_after_limit_notice;
         ] );

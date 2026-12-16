@@ -1062,33 +1062,35 @@ let claim_notice_wake t watch ~now =
     transaction t (fun db ->
         require_notifiable db watch;
         let watch = watch.wid in
-        let eligible =
-          "SELECT n.id,n.wake_claim_generation FROM notices n JOIN \
-           watches w ON w.id=n.watch WHERE \
-           n.watch=? AND w.notice_consent=1 AND n.acknowledged=0 AND \
-           (n.wake_claimed=0 OR n.wake_claimed_until<=?)"
-        in
-        let args = [ text watch; Db.Data.FLOAT now ] in
         let rows =
-          (* A terminal notice has its own persistent wake identity, even if
-             earlier notices still have expired reservations. *)
-          match query db
-            (eligible ^ " AND n.key GLOB ? ORDER BY n.wake_claim_generation,n.rowid LIMIT 1")
-            (args @ [ text stop_notice_pattern ]) with
-          | [] ->
-              query db (eligible ^ " ORDER BY n.rowid LIMIT 64") args
-          | terminal -> terminal
+          (* Offer fresh stop notices first, then fresh ordinary notices.
+             Within retries, serve the least retried and oldest claims first. *)
+          query db
+            "SELECT n.id,n.wake_claim_generation,n.key GLOB ? FROM notices n \
+             JOIN watches w ON w.id=n.watch WHERE \
+             n.watch=? AND w.notice_consent=1 AND n.acknowledged=0 AND \
+             (n.wake_claimed=0 OR n.wake_claimed_until<=?) ORDER BY \
+             CASE WHEN n.wake_claim_generation=0 THEN n.key NOT GLOB ? ELSE 2 END, \
+             n.wake_claim_generation,n.wake_claimed_until,n.rowid LIMIT 64"
+            [ text stop_notice_pattern; text watch; Db.Data.FLOAT now; text stop_notice_pattern ]
+          |> List.map (function
+              | [| Db.Data.TEXT id; Db.Data.INT generation; Db.Data.INT terminal |] ->
+                  (id, generation, terminal = 1L)
+              | _ -> raise (Failure Storage))
         in
         match rows with
         | [] -> None
-        | first :: _ as rows ->
-            let get = function
-              | [| Db.Data.TEXT id; Db.Data.INT generation |] -> (id, generation)
-              | _ -> raise (Failure Storage)
+        | (first_id, generation, terminal) :: rest ->
+            let ids =
+              (* Stops always keep their own transport identity. A prior
+                 ordinary batch must never absorb a fresh notice on retry. *)
+              if terminal then [ first_id ]
+              else first_id :: List.filter_map
+                (fun (id, claim_generation, terminal) ->
+                  if not terminal && (claim_generation = 0L) = (generation = 0L)
+                  then Some id else None)
+                rest
             in
-            let decoded = List.map get rows in
-            let ids = List.map fst decoded in
-            let first_id, generation = get first in
             let token =
               digest
                 [
