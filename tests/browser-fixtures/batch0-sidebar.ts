@@ -97,7 +97,7 @@ export class Boards {
     await goto(tab, `${this.mesh.base}/`);
     if (gate) { gate.readyStarted.set(); await gate.readyRelease.promise; }
     // `external` starts empty, so it cannot prove the first reply was applied; `now` comes only from it.
-    await tab.waitForFunction(n => typeof data?.now === 'number' && data.external.length >= n, specs.length, {timeout: 10000});
+    await tab.waitForFunction(n => typeof data !== 'undefined' && typeof data?.now === 'number' && data.external.length >= n, specs.length, {timeout: 10000});
     // A device pin stays pending until the first shared-pin read confirms that it does not shadow a shared pin.
     await tab.waitForFunction(() => sharedPinsKnown, undefined, {timeout: 10000});
     tab.sessions = sessions;

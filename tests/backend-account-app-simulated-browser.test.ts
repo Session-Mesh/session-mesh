@@ -467,9 +467,15 @@ test('running app: absent/false/nonboolean or refused config capability hides bo
   await withFixture(async lab => {
     for (const config of [{}, {flag: false}, {flag: 'true'}, {flag: true, status: 401}, {flag: true, status: 403}, {flag: true, status: 503}]) {
       const context = await lab.context('fr', 900, config);
-      const response = context.waitForEvent('response', {predicate: r => new URL(r.url()).pathname === '/api/config'});
+      // Observe from before navigation, but give bootstrap its own readiness budget.
+      // Own context-close rejection immediately; the response phase stays bounded below.
+      const response = context.waitForEvent('response', {
+        predicate: r => new URL(r.url()).pathname === '/api/config', timeout: 0,
+      }).then(value => ({ok: true as const, value}), error => ({ok: false as const, error}));
       const page = await lab.page(context, 'fr', true, false);
-      const configResponse = await response;
+      const outcome = await bounded(response, 8000, 'this context config response');
+      if (!outcome.ok) throw outcome.error;
+      const configResponse = outcome.value;
       assert.equal(configResponse.status(), config.status ?? 200, 'this context received its configured response');
       await configResponse.finished();
       await page.locator('#btn-accounts').dispatchEvent('click');
