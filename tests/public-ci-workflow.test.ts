@@ -210,7 +210,7 @@ export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'native'];
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
 // context's strings are lower-cased here; the expression's own literals are lower case already).
-function evaluateRunsOn(value: string, context: {event: string; ref?: string; variable?: string; input?: boolean; native?: string; slots?: string; shard?: number}): unknown {
+function evaluateRunsOn(value: string, context: {event: string; ref?: string; variable?: string; input?: boolean; native?: string; nativeSlots?: string; slots?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
   const body = /^\$\{\{ (.*) \}\}$/.exec(value)?.[1];
   assert.ok(body, `not an expression: ${value}`);
   assert.doesNotMatch(body, /[;`]|=>|\bfunction\b/, 'unexpected syntax in the expression');
@@ -219,9 +219,12 @@ function evaluateRunsOn(value: string, context: {event: string; ref?: string; va
   const vars = context.variable === undefined ? {} : {MESH_QUEUE_RUNNERS: context.variable.toLowerCase()};
   const inputs = context.input === undefined ? {} : {queue_runners: context.input};
   const ref = (context.ref ?? 'refs/heads/feature').toLowerCase();
-  const needs = {scope: {outputs: {native_available: context.native}},
-    frontend_capacity: {outputs: {slots: context.slots}}};
-  return evaluate({event_name: context.event, ref}, vars, inputs, needs, {shard: context.shard ?? 0}, JSON.parse, startsWith);
+  const currentAttempt = '2';
+  const attempt = (job: string) => context.previous === job ? '1' : currentAttempt;
+  const needs = {scope: {outputs: {native_available: context.native, capacity_attempt: attempt('scope')}},
+    native: {outputs: {frontend_slots: context.nativeSlots, capacity_attempt: attempt('native')}},
+    frontend_capacity: {outputs: {slots: context.slots, capacity_attempt: attempt('frontend_capacity')}}};
+  return evaluate({event_name: context.event, ref, run_attempt: currentAttempt}, vars, inputs, needs, {shard: context.shard ?? 0}, JSON.parse, startsWith);
 }
 
 describe('the extra queue runners', () => {
@@ -282,10 +285,20 @@ describe('the extra queue runners', () => {
     }
   });
 
+  test('reuses a fresh native report, including zero, before consulting the hosted capacity job', () => {
+    const context = {event: 'merge_group', variable: 'true', slots: '2'};
+    assert.equal(evaluateRunsOn(frontend, {...context, nativeSlots: '0'}), hosted);
+    assert.deepEqual(evaluateRunsOn(frontend, {...context, nativeSlots: '1'}), ['self-hosted', 'mesh-queue-vm']);
+    assert.equal(evaluateRunsOn(frontend, {...context, nativeSlots: '1', shard: 1}), hosted);
+    assert.deepEqual(evaluateRunsOn(frontend, {...context, nativeSlots: '0', previous: 'native'}), ['self-hosted', 'mesh-queue-vm']);
+    assert.equal(evaluateRunsOn(frontend, {...context, previous: 'frontend_capacity'}), hosted);
+    assert.equal(evaluateRunsOn(native, {...context, native: 'true', previous: 'scope'}), hosted);
+  });
+
   test('rejects weaker event and availability guards and different labels', () => {
     for (const [name, expression, availability] of [
       ['native', native, "needs.scope.outputs.native_available == 'true' && "],
-      ['frontend_parts', frontend, "matrix.shard < fromJSON(needs.frontend_capacity.outputs.slots || '0') && "],
+      ['frontend_parts', frontend, "matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && "],
     ]) {
       for (const altered of [
         "[self-hosted, mesh-queue]",
@@ -320,9 +333,11 @@ describe('the extra queue runners', () => {
     for (const [name, expected] of [['scope', 'native_available=true'], ['frontend_capacity', 'frontend_slots=1']]) {
       const job = jobs.find((item) => item.name === name)!;
       const step = stepOf(job.block, job.block.findIndex((line) => line.key === 'id' && line.value === 'capacity'));
-      const run = blockOf(step, step.findIndex((line) => line.key === 'run')).map((line) => line.raw).join('\n');
+      const runIndex = step.findIndex((line) => line.key === 'run');
+      const run = step[runIndex].value === '|' ? blockOf(step, runIndex).map((line) => line.raw).join('\n') :
+        step[runIndex].value;
       for (const [report, result] of [
-        [JSON.stringify(fresh), expected],
+        [JSON.stringify(fresh), expected + '\nattempt=2'],
         [JSON.stringify({...fresh, time: now - 95}), ''],
         [JSON.stringify({...fresh, time: now + 60}), ''],
         [JSON.stringify({...fresh, native_available: 'true', frontend_slots: 9}), ''],
@@ -332,13 +347,24 @@ describe('the extra queue runners', () => {
       ]) {
         fs.writeFileSync(output, '');
         const executed = spawnSync('bash', ['-e', '-c', run], {
-          env: {...process.env, CAPACITY: report, GITHUB_OUTPUT: output},
+          env: {...process.env, CAPACITY: report, GITHUB_OUTPUT: output, GITHUB_RUN_ATTEMPT: '2'},
+          cwd: ROOT,
           encoding: 'utf8',
         });
         assert.equal(executed.status, 0, executed.stderr);
         assert.equal(fs.readFileSync(output, 'utf8').trim(), result, name);
       }
     }
+  });
+
+  test('the native job reads frontend capacity and the hosted helper only fills in a missing result', () => {
+    const nativeJob = jobs.find((job) => job.name === 'native')!.block;
+    const hostedJob = jobs.find((job) => job.name === 'frontend_capacity')!.block;
+    const input = 'bash .github/scripts/read-frontend-runner-capacity.sh';
+    assert.ok(nativeJob.some((line) => line.key === 'run' && line.value === input));
+    assert.ok(hostedJob.some((line) => line.key === 'run' && line.value === input));
+    assert.ok(hostedJob.some((line) => line.key === 'if' &&
+      line.value === `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_RUNNERS_GUARD}`));
   });
 
   test('the native cold build installs GPG before setup-ocaml verifies the opam download', () => {
