@@ -86,18 +86,17 @@ install.
   the repository variable `MESH_QUEUE_RUNNERS` is `true`; and for manual runs (`workflow_dispatch`,
   which only people with write access can start) of a branch other than `main` and `release/**`,
   with that variable or, even when it is unset, with the run's input `queue_runners`.
-  The short classification job alone uses the `mesh-queue-light` pool; build and test jobs use
-  `mesh-queue`. Both pools use the same event, ref and switch guard. General-purpose runners can
-  carry both labels, while lower-capacity runners carry only the light label. A manual run of
-  `main`, of a release branch or of a tag is never routed. A pull request's own runs stay on
-  GitHub's runners, but a pull request's own copy of a workflow can ask for the runners' labels: a
-  fork's run then waits for a maintainer's approval, which must not be given before reading a
-  change to `.github/`. The jobs there hold no secret and a read-only token; the runner is a
-  container limited to its work folder, without a Docker socket. Residual risks: the runners are
-  persistent (not recreated between jobs), jobs have passwordless `sudo` inside the container, the
-  container reaches the same network as its host, and the runner reports the results of required
-  checks, so a runner altered by an earlier job could report a false success. The variable only
-  stops `main`'s workflow from routing jobs; stopping or removing the runners is the off switch.
+  The native build can use `mesh-queue`. The frontend shards can use `mesh-queue-vm`. Selection
+  requires a fresh idle-capacity report. A manual run of `main`, of a release branch or of a tag
+  always uses GitHub's runners. Pull requests also use GitHub's runners under `main`'s workflow.
+  A pull request's own workflow can ask for the pool labels. A fork's run then waits for a
+  maintainer to review its changes, including changes to `.github/`, and approve the run.
+  Jobs on either pool have the workflow's read-only token. The native pool runs in persistent
+  containers with a work-folder mount. The frontend pool runs in persistent VMs with guest
+  Docker and AppArmor. The host's Docker socket is outside both environments. Jobs can acquire
+  privileges inside their container or guest and leave changes for later jobs. A runner reports
+  the results of required checks, so a runner altered by an earlier job could report a false
+  success. Stopping or removing a runner prevents it accepting jobs for its labels.
   Releases never run there (the tests of `release.yml` refuse any self-hosted runner).
 
 ### What session-mesh defends against

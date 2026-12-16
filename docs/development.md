@@ -745,34 +745,33 @@ a pull request merged by the queue. Also the committer identity of the commits t
 
 ### Extra queue runners
 
-For maintainers. The merge queue waits for every required check, and on a busy day the jobs of a
-queued commit wait for GitHub-hosted capacity far longer than they run (up to 47 minutes queued for
-jobs of 4 to 17 minutes, on 3 December 2026). Self-hosted runners, labelled `self-hosted` and
-`mesh-queue`, can add capacity for the queue. They never replace the hosted runners: when they are
-switched off, or when the event is not one they accept, every job runs on `ubuntu-24.04` exactly as
-before. Routed today: `scope` and `native` (see "Which jobs" below).
+On a busy day, required jobs in the merge queue can wait much longer for GitHub-hosted capacity
+than they run. The native PTY build prefers idle runners with the `mesh-queue` label. The frontend
+shards prefer idle runners with `mesh-queue-vm`, which provide guest Docker and AppArmor. The
+workflow sends at most one shard to the VM pool per idle runner reported. Remaining shards and
+jobs with no fresh capacity report use `ubuntu-24.04`.
 
-**Capacity pools.** `scope`, the short classification job, selects `mesh-queue-light` instead of
-`mesh-queue`, under the same event, ref and switch guard below. Builds and tests keep `mesh-queue`.
-Give general-purpose runners both labels; give lower-capacity runners only `mesh-queue-light`.
-This lets a slower runner help with classification without holding up a build or test suite.
-Only `scope` may use the light pool: the workflow checker refuses it on any other job.
+**Publishing capacity.** Run the following on a maintainer machine every 30 seconds. The
+`ci-runner-capacity` environment holds only the resulting non-sensitive variable. No credential is
+passed to the workflow, and the jobs reading it do not create deployments. The host credential
+needs access to list repository runners and update this environment variable.
 
-Before enabling this routing, add `mesh-queue-light` to the existing general-purpose runners so
-classification always has eligible capacity. Remove `mesh-queue` from a runner intended for short
-jobs only. Labels select eligible runners; they do not provide a preference order or an automatic
-last-resort fallback. An offline pool leaves its jobs queued until a matching runner is available.
+```sh
+set -o pipefail
+bash scripts/ci-runner-capacity.sh Session-Mesh/session-mesh |
+  gh variable set MESH_QUEUE_CAPACITY --env ci-runner-capacity --repo Session-Mesh/session-mesh
+```
+
+The hosted classification job reads capacity for `native`. A separate hosted job reads it again
+after `native` for the frontend shards. A report more than 90 seconds old is ignored. The check is
+a snapshot, so simultaneous runs can see the same idle slot. GitHub fixes a job's runner pool at
+scheduling time. If a matching runner becomes busy or goes offline after selection, GitHub waits
+for that pool. After removing the runner from the report, rerun the workflow to select again.
 
 A cold native build also needs `gpg`: `setup-ocaml` verifies its opam download even when the opam
-state is restored from cache. The native job installs `gnupg` through the apt wrapper before that
-action. Qualifying only a native binary cache hit skips this provisioning path.
+state is restored from cache. The native job installs `gnupg` before that action.
 
-**When a job runs there.** A routed job's `runs-on` is one expression (`queueRunsOn` and
-`QUEUE_RUNNERS_GUARD` in `tests/public-ci-workflow-checks.ts`):
-
-```yaml
-runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
-```
+**When a job runs there.** The capacity check applies in these cases:
 
 - `merge_group` (the queue's commit) with the repository variable `MESH_QUEUE_RUNNERS` set to `true`
   (GitHub compares strings without case, so `TRUE` counts too);
@@ -785,23 +784,14 @@ runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 
   there whatever the workflow's own save steps say;
 - never `pull_request`, `push` or any other event, whatever the variable says.
 
-A matrix job may route part of its matrix with one term in front of the guard
-(`matrix.kind == 'x' && ...`). The checker refuses a `runs-on` that names a self-hosted runner
-or a queue label in any other way: another event, another variable, the input without the
-dispatch event, a dispatch of `main`, a release branch or a tag, another label or fallback, a term
-that widens the guard. Its public profile accepts the expression, and that profile also checks other
-workflow files (`historical-migrations.yml`); a separate test refuses `mesh-queue`,
-`MESH_QUEUE_RUNNERS` and `queue_runners` in every workflow file but `public-ci.yml`.
-`tests/public-ci-workflow.test.ts` evaluates the expression for each event, ref and switch
-position, and pins the list of routed jobs (`QUEUE_ROUTED_JOBS`) and the light pool's sole user.
+The checker allows exactly the guarded expressions for the native and frontend jobs. The
+workflow tests cover eligible refs, the off switch, missing capacity and how available VM slots
+split the frontend matrix.
 
-**Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` makes `main`'s
-workflow route the queue's jobs to them; `gh variable delete MESH_QUEUE_RUNNERS` stops that from the
-next run. The variable is not the runners' off switch: registered runners accept any job of this
-repository that asks for their labels, whatever the variable says (see below). The real off switch
-is to stop the runners or remove their registration; keep them offline when they are not wanted.
-Delete the variable before taking a runner down: a routed job waits for an online runner with its
-labels, and the queue entry with it, until GitHub gives up on the job.
+**Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` enables selection
+for the next queue run. `gh variable delete MESH_QUEUE_RUNNERS` makes new queue runs use GitHub-hosted
+runners. To take a runner out of service, let its active job finish and remove its pool label or
+stop the runner. A job already queued for that label keeps waiting for a matching runner.
 
 **What runs there, and why fork code needs a maintainer first.** The queue's commit holds pull
 requests a maintainer has queued, rebased on `main`; a manual run holds a branch of the repository,
@@ -816,44 +806,19 @@ requires it for every outside contributor): do not approve a run of a fork pull 
 a maintainer other than its author before it is queued or merged is a maintainer discipline, not a
 rule GitHub enforces ([CONTRIBUTING.md](../CONTRIBUTING.md#merge-queue)).
 
-**What a job there can do, and what stays trusted.** The routed jobs have the read-only token of
-every job and no secret; the runner is a container (Ubuntu 24.04 userland, 4 CPUs and 6 GB of
-memory) with no Docker socket and no host folder but its work folder. The rest is residual risk:
+**Isolation.** The native pool uses persistent containers without a host Docker socket. The
+frontend pool uses dedicated Ubuntu VMs with Docker and AppArmor inside the guest, a Bash login
+shell for the runner user, and the distribution's `unshare-userns-restrict` profile for tests
+that need a separate PID namespace. Keep the host Docker socket and host folders out of the
+guest. Both pools are persistent and report required checks: a job with elevated privileges in
+its environment can affect subsequent jobs on the same runner. The native and frontend jobs hold
+only the workflow's read-only token. Releases use hosted runners.
+See [SECURITY.md](../SECURITY.md#what-is-trusted).
 
-- the runners are persistent: the container is not recreated between jobs, so a job can leave
-  changes behind for the jobs after it (in the tool cache, in the downloaded actions, in the
-  runner's own files, its registration included);
-- jobs have passwordless `sudo` inside the container;
-- the container reaches the same network as its host;
-- the runner reports the results of required checks, so a runner altered by an earlier job could
-  report a false success for a later queue entry;
-- a job holds the run's cache token: it can write entries in the cache scope of its run's ref,
-  whatever the workflow's save steps say. That is why a manual run of `main`, of a release branch or
-  of a tag is never routed. A routed job can still write entries in the scope of a feature branch
-  (read by later runs of that branch) or of the queue's temporary branch.
-
-Releases never run there ([SECURITY.md](../SECURITY.md#what-is-trusted)).
-
-**Which jobs.** A job is routed when it runs green there and takes at most about twice its hosted
-time. To measure a candidate, push a branch commit that puts the expression on it, then start a
-manual run of that branch with `queue_runners` ticked (the input does nothing for a job without the
-expression). Measured on 3 December 2026, one run with every candidate routed, on a runner image with
-`zstd`, the tool cache at `/opt/hostedtoolcache` and an init process; hosted times are from two green
-merge-queue runs of the same day:
-
-| Job | Extra queue runners | Hosted | Routed |
-| --- | --- | --- | --- |
-| `scope` | green, 5 s (an earlier run; it does nothing outside `pull_request`) | seconds | yes |
-| `native` | green, 1 min 12 s (cache hit) | 3 min 6 s to 3 min 27 s | yes |
-| `browser_parts` | shards 1 to 3 green, 8 min 13 s to 11 min 7 s; shard 0 red (two browser timeouts), green on a rerun in 9 min 13 s | 5 min 45 s to 11 min 20 s | no |
-| `ocaml` | red after 9 min 27 s (later run, image with the build libraries): `test_claude.exe`, case `hostile 3` ("created later"), and `ptyhost_harness_cleanup_test`, mode `adapter_term` ("unexpected fixture client exit status"); causes not diagnosed | 9 min 6 s to 10 min 13 s | no |
-| `frontend_parts` | not portable: the bash 3.2 check needs Docker, the bubblewrap step loads an AppArmor profile | 10 min 11 s to 17 min 16 s | no |
-
-`browser_parts` is portable but stays on hosted runners: the two runners serve one job each, so every
-routed job adds to the wall-clock time of a queue entry: it would add about 39 runner-minutes per
-entry, against queue waits of up to 47 minutes on hosted runners. Its one failure, two timeouts that
-passed on a rerun, also points at the smaller machine under load. The test refuses `docker`, AppArmor
-and `systemctl` in a routed job.
+**Qualifying another job.** Run the unchanged build and test steps in a branch dispatch on the
+target runner and compare the result and job duration with GitHub-hosted CI on the same commit.
+Keep OCaml and Chromium on GitHub in this workflow until there is capacity and evidence to route
+them as required checks. A green native binary cache hit alone does not qualify its cold build.
 
 **Caches.** A routed job restores the caches the hosted runners saved (they need `zstd` on the
 runner: without it every restore misses). Since no manual run of `main` is routed, the save steps

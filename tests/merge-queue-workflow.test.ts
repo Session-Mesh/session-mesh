@@ -116,9 +116,9 @@ describe('merge queue: every required check name is reported', () => {
     assert.equal(checked, 2, 'frontend and browser require guarded matrices');
   });
 
-  test('the three jobs that wait for the native PTY host carry the guard on needs.native.result', () => {
+  test('both test matrices guard against an unsuccessful native PTY host job', () => {
     const body = read('public-ci.yml');
-    assert.equal((body.match(/^ {4}needs: \[scope, native\]$/gm) ?? []).length, 2);
+    assert.equal((body.match(/^ {4}needs: \[scope, native(?:, frontend_capacity)?\]$/gm) ?? []).length, 2);
     assert.equal((body.match(/^ {10}NATIVE_RESULT: \$\{\{ needs\.native\.result \}\}$/gm) ?? []).length, 2);
     assert.equal((body.match(/^ {10}if \[\[ "\$NATIVE_RESULT" != success \]\]; then$/gm) ?? []).length, 2);
   });
@@ -137,7 +137,7 @@ describe('merge queue: every required check name is reported', () => {
   test('the non-required frontend matrix checks native before running either shard', () => {
     const name = 'frontend and Node tests (shard ${{ matrix.shard }} of 2)';
     const body = jobOf('public-ci.yml', name);
-    assert.match(body, /^ {4}needs: \[scope, native\]$/m);
+    assert.match(body, /^ {4}needs: \[scope, native, frontend_capacity\]$/m);
     assert.ok(body.includes("    if: \"!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')\""));
     const steps = body.split('    steps:\n')[1];
     assert.ok(steps.startsWith('      - name: Fail unless the native PTY host job succeeded\n        env:'));
@@ -173,9 +173,8 @@ describe('merge queue: every required check name is reported', () => {
 
   test('a job that reports no required name is a known one: a new job is a decision about the ruleset', () => {
     const reportedNames = new Set(Object.values(REQUIRED).flat());
-    // Both helpers are non-required themselves; required jobs explicitly
-    // guard their result, so neither failure can pass as a skipped check.
-    const helpers = new Set(['Classify changed files', 'native PTY host (linux-x86_64)',
+    // The test matrices have required result checks. Capacity selection can fall back to hosted.
+    const helpers = new Set(['Classify changed files', 'native PTY host (linux-x86_64)', 'Select frontend runner capacity',
       'browser Node tests (Chromium, shard ${{ matrix.shard }} of 4)',
       'frontend and Node tests (shard ${{ matrix.shard }} of 2)']);
     for (const workflow of Object.keys(REQUIRED)) {
