@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {displayFrame, type ConsoleFrame} from './runner-display.ts';
 import {openSync, closeSync} from 'node:fs';
 import {ReadStream, WriteStream, isatty} from 'node:tty';
 import {createInterface} from 'node:readline';
@@ -16,7 +17,7 @@ export type PairingConsoleText = Readonly<{
 export type PairingConsoleIo = Readonly<{
   isTTY: boolean;
   lines: AsyncIterable<string>;
-  write(text: string): void;
+  write(text: string, frame?: ConsoleFrame): void;
   close(): void;
 }>;
 
@@ -29,6 +30,7 @@ export class ManagedV1Console {
   private provider: LocalPairingProvider | null = null;
   private pending: {resolve: (approved: boolean) => void; approveCommand: string;
     expiry: number; timer: ReturnType<typeof setTimeout>} | null = null;
+  private manual: {text: string; until: number} | null = null;
   private running = false;
   private stopped = false;
 
@@ -55,6 +57,12 @@ export class ManagedV1Console {
 
   get closed(): boolean { return this.stopped; }
 
+  private prompt(title: string, details: [string, string][], command: string): void {
+    this.manual = null;
+    const lines = [title, ...details.map(([key, value]) => key + ': ' + value), command];
+    this.io.write(lines.join('\n') + '\n', {title, details, command});
+  }
+
   async run(): Promise<void> {
     if (this.running || this.stopped) throw new Error('pairing_console_invalid');
     this.running = true;
@@ -69,11 +77,18 @@ export class ManagedV1Console {
           }
           continue;
         }
+        if (command === 'code' && this.manual && this.nowSeconds() < this.manual.until) {
+          this.io.write(this.manual.text);
+          continue;
+        }
         if (command !== 'invite' || !this.provider) continue;
         try {
+          this.manual = null;
           const invitation = await this.provider.createInvitation(this.scope.registration, this.scope.runner);
           if (this.stopped) break;
-          this.io.write(`${this.text.invitation}\n${invitation}\n`);
+          const text = this.text.invitation + '\n' + invitation + '\n';
+          this.manual = {text, until: this.nowSeconds() + 300};
+          this.io.write(text, {invitation});
         } catch { if (!this.stopped) this.io.write(`${this.text.denied}\n`); }
       }
     } finally { this.close(); }
@@ -89,12 +104,13 @@ export class ManagedV1Console {
           request.attemptNonce.length !== 32) ||
         !Number.isSafeInteger(request.expiresAtSeconds) || request.expiresAtSeconds <= this.nowSeconds()) return false;
     const approveCommand = `approve ${randomBytes(8).toString('hex')}`;
-    this.io.write(`${this.text.consent}\n${this.text.account}: ${request.account}` +
-      `\n${this.text.registration}: ${request.registration}\n${this.text.runner}: ${request.runner}` +
-      `\n${this.text.fingerprint}: ${Buffer.from(request.browserFingerprint).toString('hex')}` +
-      `\n${this.text.challenge}: ${Buffer.from(request.pairingChallenge).toString('hex')}` +
-      (request.attemptNonce ? `\n${this.text.attempt}: ${Buffer.from(request.attemptNonce).toString('hex')}` : '') +
-      `\n${approveCommand}\n`);
+    const details: [string, string][] = [
+      [this.text.account, request.account], [this.text.registration, request.registration],
+      [this.text.runner, request.runner], [this.text.fingerprint, Buffer.from(request.browserFingerprint).toString('hex')],
+      [this.text.challenge, Buffer.from(request.pairingChallenge).toString('hex')],
+    ];
+    if (request.attemptNonce) details.push([this.text.attempt, Buffer.from(request.attemptNonce).toString('hex')]);
+    this.prompt(this.text.consent, details, approveCommand);
     return await new Promise<boolean>(resolve => {
       const delay = Math.min(60_000, (request.expiresAtSeconds - this.nowSeconds()) * 1000);
       if (delay <= 0) { resolve(false); return; }
@@ -116,10 +132,11 @@ export class ManagedV1Console {
         request.browserFingerprint.length !== 32) return false;
     const fingerprint = Buffer.from(request.browserFingerprint);
     const approveCommand = `control ${randomBytes(8).toString('hex')}`;
-    this.io.write(`${this.text.interactiveConsent}\n${this.text.account}: ${this.scope.account}` +
-      `\n${this.text.runner}: ${this.scope.runner}\n${this.text.session}: ${name}` +
-      `\n${this.text.incarnation}: ${request.created}` +
-      `\n${this.text.fingerprint}: ${fingerprint.toString('hex')}\n${approveCommand}\n`);
+    this.prompt(this.text.interactiveConsent, [
+      [this.text.account, this.scope.account], [this.text.runner, this.scope.runner],
+      [this.text.session, name], [this.text.incarnation, String(request.created)],
+      [this.text.fingerprint, fingerprint.toString('hex')],
+    ], approveCommand);
     const onAbort = () => this.settlePending(false);
     signal?.addEventListener('abort', onAbort, {once: true});
     return await new Promise<boolean>(resolve => {
@@ -139,6 +156,7 @@ export class ManagedV1Console {
 
   close(): void {
     if (this.stopped) return;
+    this.manual = null;
     this.stopped = true;
     this.settlePending(false);
     this.io.close();
@@ -165,6 +183,8 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
   input.on('error', () => reader.close());
   output.on('error', () => reader.close());
   return new ManagedV1Console({isTTY: true, lines: reader,
-    write: value => output.write(value), close: () => { reader.close(); input.destroy(); output.end(); }},
+    write: (value, frame) => output.write(displayFrame(value, scope.registration, scope.runner,
+      output.columns || 80, output.rows || 24, frame)),
+    close: () => { reader.close(); input.destroy(); output.end(); }},
   scope, text);
 }

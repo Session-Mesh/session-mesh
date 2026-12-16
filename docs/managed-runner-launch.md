@@ -43,3 +43,27 @@ uncertain acceptance or signal submission before manually starting it again.
 This launcher is a narrow operator tool, not a durable supervisor or installation workflow. A
 Node runtime that handles the capability cannot guarantee erasure of immutable strings from memory;
 the bearer is kept only for constructing and writing the single managed config line.
+
+## Interactive v1 console in a local build
+
+The interactive launcher reads one managed v1 configuration line from standard input.
+It opens the controlling terminal for operator commands. Run the following in a checkout
+with OCaml, ocamlfind, yojson, miaou-core.widgets.display and Node installed.
+
+```sh
+ocaml/runner_console/build.sh
+export MESH_RUNNER_APP_URL=https://app.example/app/
+ocaml/runner_console/run.sh
+```
+
+Replace the example with the trusted HTTPS application root. Supply the managed configuration
+on a private pipe. Keep the terminal private. The bundled launcher also detects an optional
+`libexec/mesh-runner-console` installed beside the other native programs. The console receives
+display frames including the one-use invitation on stdin. Only use a trusted installation.
+With the renderer missing, a narrow terminal or an unsupported URL, copy the manual invitation.
+For a QR, allow roughly 90 columns and 45 lines. Type `invite` to generate it. Type `code` to show the same invitation for manual entry.
+
+Scan with the phone's camera, check the destination, sign in and choose the matching runner.
+Verify the invitation and compare the fingerprint with the local console before entering the
+exact approval command. A separate local confirmation is required to control the selected
+terminal. Type `deny` to decline a request or `quit` to stop.

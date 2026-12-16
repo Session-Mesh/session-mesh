@@ -2825,3 +2825,10 @@ The native programs are built from the opam repository at the commit fixed in
 are not pinned (`scripts/release-build-static.sh`); the bundle holds no Python, and its Node
 version is fixed by `scripts/build-bundle.sh`. The runner images and their system packages are not pinned, so two
 builds of one commit may differ.
+
+## Pair a phone with a managed runner
+
+With the optional [Miaou console](managed-runner-launch.md#interactive-v1-console-in-a-local-build),
+type `invite` to show a one-use QR code. Scan it on the phone or type `code` to
+display the current invitation for manual entry. Compare the full browser fingerprint before
+approving the pairing. Check the selected session before granting control.

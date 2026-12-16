@@ -4,5 +4,8 @@
 
 set -euo pipefail
 MESH_BUNDLE_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+if [[ -x "$MESH_BUNDLE_ROOT/libexec/mesh-runner-console" ]]; then
+  export MESH_RUNNER_CONSOLE="$MESH_BUNDLE_ROOT/libexec/mesh-runner-console"
+fi
 exec "$MESH_BUNDLE_ROOT/runtime/node/bin/node" \
   "$MESH_BUNDLE_ROOT/app/static/vendor/readonly-runner.cjs" "$@"
