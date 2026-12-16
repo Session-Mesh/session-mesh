@@ -4,8 +4,7 @@
 // The sidebar footer's two logout buttons in a real browser (the API: tests/test_logout_all.py).
 // Replaces tests/browser/test_logout_button.py. Needs MESH_CHROMIUM and MESH_PTYHOST_CMD.
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import {after, before, beforeEach, afterEach, describe, test} from 'node:test';
+import {beforeEach, afterEach, describe, test} from 'node:test';
 import {Batch0Mesh, goto, skip, ui, type DialogPage} from './browser-fixtures/batch0-harness.ts';
 
 describe('logout buttons', {skip}, () => {
@@ -14,7 +13,6 @@ describe('logout buttons', {skip}, () => {
   beforeEach(async () => {
     mesh = new Batch0Mesh();
     await mesh.start();
-    fs.writeFileSync(mesh.generationFile, '0\n');
     page = await mesh.page();
   });
   afterEach(async () => { await mesh.stop(); });
@@ -47,9 +45,17 @@ describe('logout buttons', {skip}, () => {
 
   test('all devices confirmed logs everyone out', async () => {
     await loggedIn();
+    const otherDevice = await mesh.context();
+    await mesh.signInContext(otherDevice);
+    const sessions = `${mesh.base}/api/sessions`;
+    assert.equal((await otherDevice.request.get(sessions)).status(), 200);
+    assert.equal(mesh.generation(), 0);
+
     await page.evaluate(() => { window.confirm = () => true; });   // the fixture's handler would dismiss a real dialog
     await page.locator('#btn-logout-all').click();
     await page.waitForURL('**/login');
     assert.equal(mesh.generation(), 1);
+    assert.ok(!(await cookieNames()).includes('mesh_auth'));
+    assert.equal((await otherDevice.request.get(sessions)).status(), 401);
   });
 });
