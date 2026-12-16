@@ -21,11 +21,9 @@
 // An owner action is acknowledged when its function returns: by then the
 // queued requests it withdrew are answered (revoked, not_found,
 // shutting_down) and a writer whose client holds neither [input] nor
-// [resize] is closed. A request already in hand is answered when its check
-// fails; one whose frame was begun gets the host's answer. An unpairing
-// closes the client's connection once every request it sent is answered:
-// the queued ones at once (revoked), the one in hand when its check fails,
-// the begun one with the host's answer; it sends nothing new.
+// [resize] is closed. A request in hand is answered immediately, even
+// while its host attachment is pending. A frame already begun gets the
+// host answer. Unpaired clients send no new requests.
 //
 // One step relation, [step]: every action is one the replay
 // (lx_input_itf.ml) can force on the OCaml server, the writers taking their
@@ -154,7 +152,7 @@ module lx_input {
   pure def answerReq(s: St, k: int, a: str): St =
     val x = s.reqs.get(k)
     { ...s, reqs: s.reqs.set(k, { ...x, status: "done", answer: a, answers: x.answers + 1,
-                                  seen: a }) }
+                                  seen: if (x.seen == "") a else x.seen }) }
 
   pure def setStatus(s: St, k: int, status: str): St =
     { ...s, reqs: s.reqs.set(k, { ...s.reqs.get(k), status: status }) }
@@ -190,17 +188,25 @@ module lx_input {
 
   pure def takeAll(s: St): St = range(0, MAX_REQS).foldl(s, (acc, _i) => takeOne(acc))
 
-  // the writer closes: its queued requests are answered
+  // A host callback can still be outstanding after the caller was answered.
+  pure def withdraw(s: St, k: int, a: str): St =
+    val x = s.reqs.get(k)
+    if (x.status == "queued") answerReq(s, k, a)
+    else if (x.status == "inHand" and x.seen == "")
+      { ...s, reqs: s.reqs.set(k, { ...x, seen: a }) }
+    else s
+
+  // the writer closes: answer all requests that have not begun
   pure def closeWriter(s: St, key: (str, int), a: str): St =
     val w = s.writers.get(key)
     val s1 = { ...s, writers: s.writers.set(key, { ...w, open: false }) }
     s1.reqs.keys().fold(s1, (acc, k) => {
       val x = acc.reqs.get(k)
-      if (x.client == key._1 and x.inc == key._2 and x.gen == w.gen and x.status == "queued") answerReq(acc, k, a)
+      if (x.client == key._1 and x.inc == key._2 and x.gen == w.gen) withdraw(acc, k, a)
       else acc
     })
 
-  // after any change of the grants, before its acknowledgement: the queued
+  // after any change of the grants, before its acknowledgement: uncommitted
   // requests whose ticket no longer holds are answered with revoked, and a
   // writer whose client holds neither input nor resize is closed
   pure def enforce(s: St): St =
@@ -208,7 +214,7 @@ module lx_input {
     else {
       val s1 = s.reqs.keys().fold(s, (acc, k) => {
         val x = acc.reqs.get(k)
-        if (x.status == "queued" and not(stillAdmitted(acc, x))) answerReq(acc, k, "revoked") else acc
+        if (x.ticketed and not(stillAdmitted(acc, x))) withdraw(acc, k, "revoked") else acc
       })
       tuples(CLIENTS, INCARNATIONS).fold(s1, (acc, key) => {
         val g = acc.grants.get(key)
@@ -505,7 +511,7 @@ module lx_input {
 
   // (6) the acknowledgement of a withdrawal comes after the requests it
   // withdrew that were still queued were answered
-  val withdrawalResolvesQueue = allReqs(x => not(x.ackRevoked and x.status == "queued"))
+  val withdrawalResolvesQueue = allReqs(x => not(x.ackRevoked and (x.status == "queued" or (x.status == "inHand" and x.seen == ""))))
 
   // a closed writer holds no queued request
   val closedWriterEmpty = allReqs(x => x.status == "queued" implies st.writers.get((x.client, x.inc)) == { gen: x.gen, open: true })
@@ -530,9 +536,7 @@ module lx_input {
   def caught(bugs: Set[str], p: bool): bool = if (bugs.contains(BUG)) not(p) else p
   def holds2(bug: str, p: bool): bool = caught(Set(bug), p)
 
-  // input removed while a request is in hand and another queued: the queued
-  // one is answered before the acknowledgement, the one in hand when its
-  // check fails
+  // Withdrawal answers both requests before the pending host check returns.
   run revokeInHandTest =
     init
       .then(doSend("a", 1))

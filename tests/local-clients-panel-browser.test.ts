@@ -258,7 +258,7 @@ async function fits(page: Page, width: number): Promise<void> {
  */
 async function writeRights(page: Page, size: {width: number; height: number}, client: Locator, grantRow: Locator,
   alpha: Session, other: Session, label: string): Promise<void> {
-  const posts: {rights: string[]; session: {name: string}}[] = [];
+  const posts: {rights: string[]; expected_rights: string[]; session: {name: string}}[] = [];
   page.on('request', r => {
     if (r.method() === 'POST' && r.url().endsWith('/api/local-clients/grant')) posts.push(r.postDataJSON());
   });
@@ -335,6 +335,7 @@ async function writeRights(page: Page, size: {width: number; height: number}, cl
   await step.getByRole('button', {name: 'Confirm'}).click();
   await save.click();
   await waitFor('the resize grant', 15_000, () => posts.length === 2);
+  assert.deepEqual(posts[1]!.expected_rights, posts[0]!.rights);
   assert.deepEqual(posts[1]!.rights, ['list', 'output', 'replay', 'input', 'resize']);
   const resizeRow = grantRow.locator('.local-write-active[data-right="resize"]');
   await resizeRow.waitFor();
@@ -342,16 +343,25 @@ async function writeRights(page: Page, size: {width: number; height: number}, cl
   await fits(page, size.width);
   if (SHOTS) await page.screenshot({path: path.join(SHOTS, `local-clients-writing-${size.width}.png`)});
 
+  // Leave an unsaved read edit in the form while the separate removal action refreshes the grant.
+  await box('replay').click();
+  assert.equal(await box('input').isChecked(), true);
   // each write right is removed on its own, the rest of the grant kept, without any confirmation
   await grantRow.getByRole('button', {name: new RegExp(`^Remove typing: ${label} can no longer type into ${alpha.name} `)}).click();
   await waitFor('typing removed', 15_000, () => posts.length === 3);
+  assert.deepEqual(posts[2]!.expected_rights, posts[1]!.rights);
   assert.deepEqual(posts[2]!.rights, ['list', 'output', 'replay', 'resize']);
   await typingRow.waitFor({state: 'detached'});
   await status.filter({hasText: `${label} can no longer type into ${alpha.name}`}).waitFor();
   assert.equal(await resizeRow.count(), 1);
+  assert.equal(await box('input').isChecked(), false, 'a revoked inherited right clears on refresh');
+  assert.equal(await box('resize').isChecked(), true);
+  assert.equal(await box('replay').isChecked(), false, 'the draft read edit survives refresh');
+  await box('replay').click();
   assert.equal(await step.isVisible(), false);
   await grantRow.getByRole('button', {name: /^Remove resize: /}).click();
   await waitFor('resize removed', 15_000, () => posts.length === 4);
+  assert.deepEqual(posts[3]!.expected_rights, posts[2]!.rights);
   assert.deepEqual(posts[3]!.rights, ['list', 'output', 'replay']);
   await resizeRow.waitFor({state: 'detached'});
   assert.match(await grantRow.textContent() ?? '', /listed, output, history/);

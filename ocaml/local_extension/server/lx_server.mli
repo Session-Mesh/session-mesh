@@ -218,6 +218,7 @@ val decide :
     cannot be read. *)
 
 val set_grant :
+  ?expected_rights:Lx_protocol.right list ->
   t ->
   client_id:string ->
   Lx_protocol.session ->
@@ -225,6 +226,7 @@ val set_grant :
   ( unit,
     [ `Not_found
     | `Invalid
+    | `Changed
     | `Output_without_list
     | `Replay_without_output
     | `Input_without_list
@@ -234,6 +236,8 @@ val set_grant :
     | `Failed of string ] )
   result
 (** Set the client's rights on a live incarnation; [[]] removes the grant.
+    [expected_rights] compares the previous set after the live check. A mismatch
+    returns [`Changed] without modifying any grant.
     [`Not_found]: no such client, or the incarnation is not live. *)
 
 val unpair :

@@ -106,13 +106,16 @@ let grant ~proxy_trust current proof ctx =
   post ~proxy_trust current proof ctx @@ fun server fields ->
   let field k = List.assoc_opt k fields in
   match
-    ( exactly fields [ "client_id"; "session"; "rights" ],
+    ( exactly fields [ "client_id"; "session"; "rights" ]
+      || exactly fields [ "client_id"; "session"; "rights"; "expected_rights" ],
       Option.bind (field "client_id") text,
       Option.bind (field "session") session_of,
-      Option.bind (field "rights") rights_of )
+      Option.bind (field "rights") rights_of,
+      (match field "expected_rights" with None -> Some None | Some v -> Option.map Option.some (rights_of v)) )
   with
-  | true, Some client_id, Some session, Some rights -> (
-      match Lx_server.set_grant server ~client_id session rights with
+  | true, Some client_id, Some session, Some rights, Some expected_rights -> (
+      match Lx_server.set_grant ?expected_rights server ~client_id session rights with
+      | Error `Changed -> failure 409 "grant changed"
       | Ok () -> done_
       | Error `Not_found -> failure 404 "no such client or live session"
       | Error `Invalid -> failure 400 "invalid session or rights"

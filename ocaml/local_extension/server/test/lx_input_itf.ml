@@ -124,6 +124,8 @@ let config ~socket_path ~store_path ~binding ~live ~gates ~begun ~typed ~mock =
     store_path;
     binding = (fun () -> Some !binding);
     live = (fun () -> Some !live);
+    project_client_id = None;
+    project = (fun _ -> Error `Unavailable);
     observe = (fun ~sw:_ _ ~replay:_ -> Error `Denied);
     peer = S.socket_peer;
     process = (fun _ -> None);
