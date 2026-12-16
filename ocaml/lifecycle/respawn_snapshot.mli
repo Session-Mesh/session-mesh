@@ -98,7 +98,8 @@ type org = private {
   rank : json option;  (** A non-negative integer. *)
 }
 
-type marker = private { nonce : Nonce.t; marker_created : json option }
+type marker = private { nonce : Nonce.t; marker_created : json option;
+  ordinary_resumed : bool option; artifacts_required : bool option }
 
 type entry = private {
   name : Name.t;
@@ -453,7 +454,7 @@ module Make (S : STORE) : sig
   val rename_folder : S.t -> old_name:string -> new_name:string -> (unit, string) result
 
   val begin_restoring :
-    S.t -> Restore.unmarked Restore.offer -> Nonce.t -> (Restore.intent Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
+    ?ordinary_resumed:bool -> ?artifacts_required:bool -> S.t -> Restore.unmarked Restore.offer -> Nonce.t -> (Restore.intent Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
   (** Durable before the session is created: only a required write gives the
       intent. *)
 

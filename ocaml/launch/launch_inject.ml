@@ -16,7 +16,7 @@ let message = function
       "a board configuration of the command is read differently by Mesh's JSON or TOML reader"
 
 let ( let* ) = Result.bind
-let mesh_server_names = [ "mesh-board"; "mesh-work" ]
+let mesh_server_names = [ "mesh-board"; "mesh-work"; "mesh-notes" ]
 
 (* agentmcp._starts_board_executable *)
 let starts_board_executable name command args =

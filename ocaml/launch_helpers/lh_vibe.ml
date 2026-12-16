@@ -157,7 +157,7 @@ let user_limits (c : config) ~cwd name =
       | Board ->
           List.sort_uniq compare
             (tools @ List.filter_map (fun t -> List.assoc_opt t retired) tools)
-      | Work -> tools
+      | Work | Notes -> tools
     in
     if List.length tools > limits_max then
       Error

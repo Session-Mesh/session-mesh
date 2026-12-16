@@ -152,6 +152,7 @@ let kill_on (module H : G7b_host.HOST) conf listing ~name ~body =
         | () -> Ok ()
         | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
       in
+      Mesh_artifact_lifecycle.remove (Stores.conf_dir_path conf) name created;
       let* () = forget_board conf name created in
       (match created_float created with
       | Some identity ->
@@ -228,7 +229,10 @@ let discard_on (module H : G7b_host.HOST) conf listing ~body =
     let by_rank _ = not_bound "respawn.by_rank"
     let offer_mismatch _ _ = not_bound "respawn.offer_mismatch"
     let parse_expected _ = Error "not bound here: respawn.parse_expected"
-    let begin_restoring _ _ _ = not_bound "respawn.begin_restoring"
+    let artifact_required _ _ = false
+    let artifact_transfer _ _ _ _ = Ok ()
+    let artifact_remove = Mesh_artifact_lifecycle.remove (Stores.conf_dir_path conf)
+    let begin_restoring ?ordinary_resumed:_ ?artifacts_required:_ _ _ _ = not_bound "respawn.begin_restoring"
     let bind_restoring _ _ _ _ = not_bound "respawn.bind_restoring"
     let clear_restoring _ _ = not_bound "respawn.clear_restoring"
     let new_nonce () = ""

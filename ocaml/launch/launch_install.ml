@@ -27,6 +27,7 @@ type t = {
   project_hooks : (Launch_agent.Agent.t * hook list) list;
       (** The hooks when [reader] is executable. *)
   board : string;
+  notes_enabled : bool;
   work : string;
   codex_env_vars : string list;
   work_env_vars : string list;
@@ -250,6 +251,7 @@ let load ~env ~source_dir ~hooks =
             project_hooks =
               List.map (fun a -> (a, project_hooks a)) Launch_agent.Agent.all;
             board;
+            notes_enabled = env "MESH_NOTES_ADAPTER" = Some "1";
             work;
             codex_env_vars =
               ([ "MESH_SESSION_TOKEN"; "MESH_PORT"; "MESH_RUNNER_DEMO_CAP" ]
@@ -306,6 +308,8 @@ let project_hooks t agent =
       try List.assoc agent t.project_hooks with Not_found -> [])
   | Some _ | None -> []
 
+let notes_enabled t = t.notes_enabled
+
 let servers t agent =
   if not (is_executable t.board) then []
   else
@@ -317,7 +321,11 @@ let servers t agent =
       env_names = t.codex_env_vars;
     }
     ::
-    (if is_executable t.work then
+    ((if notes_enabled t then
+        [ { name = "mesh-notes"; command = board;
+            env = [ ("MESH_MCP_MODE", "notes") ]; env_names = t.codex_env_vars } ]
+      else [])
+    @ if is_executable t.work then
        let work = t.work in
        [
          {

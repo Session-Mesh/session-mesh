@@ -45,10 +45,10 @@ module Shell_line = struct
 end
 
 module Server_name = struct
-  type t = Board | Work
+  type t = Board | Work | Notes
 
-  let all = [ Board; Work ]
-  let to_string = function Board -> "mesh-board" | Work -> "mesh-work"
+  let all = [ Board; Work; Notes ]
+  let to_string = function Board -> "mesh-board" | Work -> "mesh-work" | Notes -> "mesh-notes"
 end
 
 type config = {

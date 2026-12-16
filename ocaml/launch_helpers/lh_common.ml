@@ -63,7 +63,11 @@ let mesh_servers (c : config) agent ~reach ~bridge =
       identity_env = [ "MESH_SESSION_TOKEN" ];
     }
     ::
-    (if is_executable c.sys work then
+    ((if Launch_install.notes_enabled c.install then
+        [ { name = Notes; command = board; env = ("MESH_MCP_MODE", "notes") :: reach;
+            identity_env = [ "MESH_SESSION_TOKEN" ] } ]
+      else [])
+    @ if is_executable c.sys work then
        [
          {
            name = Work;

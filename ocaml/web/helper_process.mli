@@ -14,6 +14,8 @@ type output =
   | Whole
       (** [proc.communicate()]: everything until the end of output, then the
           exit ([_accounts_program]). *)
+  | Bounded of { limit : int }
+      (** All output, stopping the helper if the byte limit is exceeded. *)
   | First_line of { limit : int }
       (** [proc.stdout.readline()] next to [proc.wait()]: the first line with
           its newline (or what came before the end), refused when its text

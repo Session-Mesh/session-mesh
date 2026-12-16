@@ -54,7 +54,7 @@ end
 
 (** The two MCP servers Mesh injects ([agentmcp.MESH_SERVER_NAMES]). *)
 module Server_name : sig
-  type t = Board | Work
+  type t = Board | Work | Notes
 
   val all : t list
   (** In [MESH_SERVER_NAMES] order. *)

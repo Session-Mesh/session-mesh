@@ -20,13 +20,18 @@ let trace_observer () =
             ^ Mcp_kit_trace_plugin.error_message error);
           None)
 
-let run _args =
-  match Mesh_board_mcp.Config.from_env () with
+let run args =
+  if args = [ "--artifacts-worker" ] then Mesh_artifacts_worker.main ()
+  else match Mesh_board_mcp.Config.from_env () with
   | Error message ->
       prerr_endline ("mesh-board-mcp: " ^ message);
       exit 78
   | Ok config ->
-      let server = Mesh_board_mcp.server config in
+      let server =
+        if args = [ "--notes" ] || Sys.getenv_opt "MESH_MCP_MODE" = Some "notes" then
+          Mesh_board_mcp.notes_server config
+        else Mesh_board_mcp.server config
+      in
       let server =
         match trace_observer () with
         | Some observer -> Mcp_kit.Server.with_observer server observer
