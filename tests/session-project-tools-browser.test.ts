@@ -121,22 +121,36 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
     assert.equal(saves.length, beforeSwitch, 'a switched project invalidates the old attachment dialog');
     assert.deepEqual(await read(second), references);
     await dialog.getByRole('button', {name: 'Close', exact: true}).click();
-    await page.locator('#project-sidebar-list button').filter({hasText: 'Second local project'}).click();
-    await menu.locator('summary').click();
+    const selectSecondProjectTools = async () => {
+      await page.locator('#project-sidebar-list button').filter({hasText: 'Second local project'}).click();
+      await menu.locator('summary').click();
+    };
+    const panel = page.locator('.session-artifacts');
+    const artifactPane = page.locator('.pane').filter({has: panel});
+    const closeArtifacts = async () => {
+      await artifactPane.locator('[data-act="close"]').click();
+      await panel.waitFor({state: 'detached'});
+    };
+    await selectSecondProjectTools();
     await menu.locator('[data-tool="artifacts"]').click();
-    await page.locator('dialog.session-artifacts').waitFor();
-    await page.keyboard.press('Escape');
+    await panel.waitFor();
+    await closeArtifacts();
+    await page.locator('#btn-projects').click();
+    await selectSecondProjectTools();
     const cached = await (await fetch(mesh.base + '/api/sessions', {headers})).json();
     await page.route('**/api/sessions*', route => route.fulfill({json: cached}));
     await mesh.stopHost();
     await menu.locator('[data-tool="artifacts"]').click();
     await page.getByText('Artifact references unavailable. The terminal is unaffected.', {exact: true}).waitFor();
-    assert.equal(await page.locator('dialog.session-artifacts a').count(), 0);
-    await page.keyboard.press('Escape');
+    assert.equal(await panel.locator('a').count(), 0);
+    await closeArtifacts();
     await mesh.restartHost(); await mesh.newShell('project-tools'); await page.unroute('**/api/sessions*'); await page.evaluate('refresh()');
     await page.waitForFunction(created => data.mesh.some((row: {name: string; created: number}) => row.name === 'project-tools' && row.created !== created), references[0].created);
+    await page.locator('#btn-projects').click();
+    await selectSecondProjectTools();
     await menu.locator('[data-tool="artifacts"]').click();
-    assert.equal(await page.locator('dialog.session-artifacts').count(), 0, 'same-name successor does not resolve the recorded identity');
+    await page.getByText('This session was replaced or closed.', {exact: false}).waitFor();
+    assert.equal(await panel.count(), 0, 'same-name successor does not resolve the recorded identity');
     assert.deepEqual(await read(second), references, 'metadata is retained, never rebound by name');
     assert.equal(fs.existsSync(path.join(mesh.home, '.config/session-mesh/notes-grants.json')), false);
   } finally {release(); await mesh.stop();}

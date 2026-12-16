@@ -11,6 +11,7 @@ import type { HistoryPort } from './work-nav.ts';
 import type { QuestionsSync } from './work-questions-sync.ts';
 import type { WorkTarget } from './work-session-questions.ts';
 import type { DocumentMode } from './transport-contract.ts';
+import type { SessionArtifactTarget } from './session-artifacts.ts';
 
 export type WorkViewOptions = Readonly<{
   root: HTMLElement;
@@ -21,6 +22,7 @@ export type WorkViewOptions = Readonly<{
   documents?: DocumentMode;
   /** Called when the owner asks for the old workspace (from an empty state). */
   onLegacy: () => void;
+  onOpenSessionArtifacts?: (session: SessionArtifactTarget) => void;
   /** Called when the reader program is not installed; returns true when the host took over (the view then shows nothing more). */
   onNotAvailable?: () => boolean;
   /** The number of open questions of the tracker each time the view reads it (the entry screen, Refresh, an answer

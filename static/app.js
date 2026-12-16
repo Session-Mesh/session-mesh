@@ -284,6 +284,10 @@ const demos = new Map();
 const portfolioDiffs = new Map();  // ephemeral pane id -> frozen issuer binding and snapshot
 let nextContextualDiff = 0;
 const isContextualDiffPane = (id) => id?.startsWith("context-diff:");
+const artifactPanes = new Map();
+const isArtifactPane = (id) => id?.startsWith("session-artifacts:");
+const artifactSession = ({ name, created }) =>
+  data.mesh.find((row) => row.name === name && row.created === created && !row.provisional);
 // Per-page state only: the server keeps references, but opening a board never
 // acknowledges anything remotely or changes what another browser sees.
 const boardSignalVersions = new Map();
@@ -293,8 +297,8 @@ let boardSignalBaseline = false;
 const isWebPane = (id) => id?.startsWith("web:");
 const isBoardPane = (id) => id?.startsWith("board:");
 const isDemoPane = (id) => id?.startsWith("demo:");
-const isAdjacentPane = (id) => isWebPane(id) || isBoardPane(id) || isDemoPane(id) || isContextualDiffPane(id);
-const find = (id) => (isContextualDiffPane(id) ? portfolioDiffs.get(id) : isWebPane(id) ? webs.get(id) : isBoardPane(id) ? boards.get(id) : isDemoPane(id) ? demos.get(id)
+const isAdjacentPane = (id) => isWebPane(id) || isBoardPane(id) || isDemoPane(id) || isContextualDiffPane(id) || isArtifactPane(id);
+const find = (id) => (isArtifactPane(id) ? artifactPanes.get(id) : isContextualDiffPane(id) ? portfolioDiffs.get(id) : isWebPane(id) ? webs.get(id) : isBoardPane(id) ? boards.get(id) : isDemoPane(id) ? demos.get(id)
   : data.mesh.find((s) => s.id === id) || data.external.find((s) => s.id === id));
 // ``known_agent`` is launch provenance, not proof that the process still
 // exists: the login shell deliberately remains after an agent exits. An agent
@@ -2880,8 +2884,13 @@ class Pane {
   }
 
   // ---- what the pane shows
-  invalidateActionView() {
+  invalidateActionView(nextId = null) {
     this.clearSessionInfo();
+    if (this.artifactsPanel) {
+      this.artifactsPanel.dispose();
+      this.artifactsPanel = null;
+      if (nextId !== this.id) artifactPanes.delete(this.id);
+    }
     if (isContextualDiffPane(this.id)) {
       portfolioDiffs.get(this.id)?.lifetime.dispose();
       portfolioDiffs.delete(this.id);
@@ -2901,7 +2910,7 @@ class Pane {
     const frame = $(".web", this.el);
     const src = documentFrameSource(s);
     if (force || this.id !== id || this.actionKind !== s.kind
-        || (src !== null && frame.dataset.src !== src)) this.invalidateActionView();
+        || (src !== null && frame.dataset.src !== src)) this.invalidateActionView(id);
     this.actionKind = s.kind;
     if (this.id !== id) leaveSeen(this.id);
     if (this.id !== id && !opts.fromBack) this.remember(id);
@@ -2948,6 +2957,18 @@ class Pane {
       this.termEl.hidden = true;
       $(".detail", this.el).hidden = false;
       renderContextualDiff(this, s);
+    } else if (s.kind === "session-artifacts") {
+      this.detach();
+      this.termEl.hidden = true;
+      const host = $(".detail", this.el);
+      host.hidden = false;
+      if (!this.artifactsPanel) {
+        this.artifactsPanel = MeshPaneActions.createSessionArtifactsPanel({
+          host, session: s.session, translate: t, request: requestLocal,
+          current: () => this.id === s.id && localMeshEffectsAllowed() && !!artifactSession(s.session),
+        });
+        void this.artifactsPanel.reload();
+      }
     } else if (s.kind === "mesh") {
       $(".detail", this.el).hidden = true;
       if (this.conn?.name !== id) this.attach(id, opts);
@@ -3120,17 +3141,19 @@ class Pane {
     const isBoard = s?.kind === "board";
     const isDemo = s?.kind === "demo";
     const isContext = s?.kind === "contextual-diff";
+    const isArtifacts = s?.kind === "session-artifacts";
     const h = !s && (this.hist?.d || this.hist?.summary);
     const mesh = s?.kind === "mesh" || (!s && this.actionKind === "mesh" && !!paneTargets.identity(this.id));
     this.outputOnlyBanner.hidden = !(mesh && outputOnlyTerminal());
-    const title = s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
+    const title = isArtifacts ? t("pane.title.artifacts", { session: s.sessionLabel })
+      : s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
     this.panelIdentity = MeshPaneActions.identityPresentation({
-      kind: isBoard ? "board" : isDemo ? "demo" : isWeb ? "document" : h || isContext ? "diff" : mesh ? "terminal" : "unknown",
+      kind: isBoard ? "board" : isDemo ? "demo" : isWeb || isArtifacts ? "document" : h || isContext ? "diff" : mesh ? "terminal" : "unknown",
       title,
       origin: !localMeshEffectsAllowed() ? "unknown"
-        : (isWeb || mesh || isBoard || isDemo || h || isContext) ? "local" : "unknown",
-      sessionLabel: isContext ? s.binding.name : (isBoard || isDemo) ? (find(s.session) ? label(find(s.session)) : null) : mesh && s ? label(s) : null,
-      readOnly: !localMeshEffectsAllowed() || !!h || isContext || isDemo,
+        : (isWeb || mesh || isBoard || isDemo || h || isContext || isArtifacts) ? "local" : "unknown",
+      sessionLabel: isArtifacts ? s.sessionLabel : isContext ? s.binding.name : (isBoard || isDemo) ? (find(s.session) ? label(find(s.session)) : null) : mesh && s ? label(s) : null,
+      readOnly: !localMeshEffectsAllowed() || !!h || isContext || isDemo || isArtifacts,
       load: (!s && !h) || ((isBoard || isDemo) && !find(s.session)) ? "unavailable" : isWeb || isBoard || isDemo ? this.identityLoad || "unknown" : "unknown",
     });
     const identityBody = $(".p-provenance-identity", this.el);
@@ -3150,7 +3173,7 @@ class Pane {
       name.append(copy); identityBody.append(name);
     }
     const tools = $(".p-tools", this.el);
-    tools.hidden = !(mesh && s && Number.isFinite(s.created) && localMeshEffectsAllowed());
+    tools.hidden = !(mesh && s && !s.provisional && Number.isFinite(s.created) && localMeshEffectsAllowed());
     const toolsBody = $(".p-tools-body", this.el);
     const toolsIdentity = tools.hidden ? "" : JSON.stringify([s.name, s.created]);
     if (tools.dataset.identity !== toolsIdentity) {
@@ -3160,16 +3183,17 @@ class Pane {
     if (!tools.hidden && !toolsBody.childElementCount) {
       const artifacts = document.createElement("button");
       artifacts.type = "button"; artifacts.textContent = t("artifacts.title");
-      artifacts.addEventListener("click", () => MeshPaneActions.openSessionArtifacts({
-        document, name: s.name, created: s.created, translate: t,
-        current: () => localMeshEffectsAllowed() && find(this.id)?.kind === "mesh"
-          && find(this.id)?.name === s.name && find(this.id)?.created === s.created,
-      }));
+      artifacts.addEventListener("click", () => {
+        if (artifactSession(s)?.id !== this.id) return;
+        tools.open = false;
+        openSessionArtifacts(s);
+      });
       toolsBody.append(artifacts);
       const attach = document.createElement("button");
       attach.type = "button"; attach.textContent = t("artifacts.projectTitle");
       attach.addEventListener("click", () => MeshPaneActions.openSessionProjectAttachment({
         document, request: requestLocal, name: s.name, created: s.created, translate: t,
+        openArtifacts: openSessionArtifacts,
         current: () => localMeshEffectsAllowed() && find(this.id)?.kind === "mesh"
           && find(this.id)?.name === s.name && find(this.id)?.created === s.created,
       }));
@@ -3211,8 +3235,9 @@ class Pane {
     this.renderMailboxBadge(mesh && s ? s : null);
     this.renderQuestionsButton(mesh && s && localMeshEffectsAllowed() ? s : null);
     $('[data-act="board"]', this.el).hidden = outputOnlyTerminal() || !mesh || !localMeshEffectsAllowed();
-    // External/history/empty retain direct local close; Mesh/documents use Plus.
+    // Artifact, external, history and empty panes close directly; terminals, web, boards and demos use Plus.
     $('[data-act="close"]', this.el).hidden = panes.length < 2 || mesh || isWeb || isBoard || isDemo;
+    this.artifactsPanel?.revalidate();
     const webBack = isWeb && this.nextWebBack();
     const frameBack = isWeb && this.frameHistoryDepth > 0;
     const back = this.back && find(this.back);
@@ -4222,6 +4247,51 @@ function openBoard(sessionId = active?.id) {
   else active?.focus();
 }
 
+// Use the workspace's columns and tabs, retaining the live terminal at every width.
+function openSessionArtifacts(reference) {
+  if (localActionUnavailable()) return;
+  const session = artifactSession(reference);
+  if (!session) return flash(t("artifacts.stale"));
+  if (projecting) setProjects(false);
+  const scope = { name: session.name, created: session.created };
+  const id = `session-artifacts:${JSON.stringify([scope.name, scope.created])}`;
+  let pane = panes.find((p) => p.id === id);
+  let anchor = panes.find((p) => p.id === session.id);
+  if (!anchor) {
+    if (pane) {
+      const column = workspaceGroups.indexOf(pane.group);
+      const adjacent = workspaceGroups[column - 1] ?? workspaceGroups[column + 1];
+      anchor = workspaceGroups.length < MAX_PANES
+        ? addPane(null, panes.indexOf(pane.group.tabs[0]))
+        : addTab(adjacent);
+    } else {
+      anchor = panes.find((p) => !p.id && !p.layoutTarget) ??
+        (active ? addTab(active.group) : addPane(null));
+    }
+    if (!anchor) return flash(t("pane.noneAvailable"));
+    anchor.show(session.id);
+  }
+  if (anchor.group !== pane?.group) anchor.group.select(anchor, false);
+  if (pane) {
+    if (pane.artifactsPanel) void pane.artifactsPanel.reload();
+    else pane.show(id);
+  } else {
+    const column = workspaceGroups.indexOf(anchor.group);
+    const next = workspaceGroups[column + 1];
+    if (workspaceGroups.length < MAX_PANES) {
+      pane = addPane(null, next ? panes.indexOf(next.tabs[0]) : panes.length);
+    } else {
+      const adjacent = next ?? workspaceGroups[column - 1];
+      pane = addTab(adjacent ?? anchor.group);
+    }
+    if (!pane) return flash(t("pane.noneAvailable"));
+    artifactPanes.set(id, { id, kind: "session-artifacts", session: scope, sessionId: session.id, sessionLabel: label(session) });
+    pane.show(id);
+  }
+  setActive(pane, true);
+  pane.artifactsPanel?.root.focus({ preventScroll: true });
+}
+
 const demoCatalogUrl = (session) => `/api/demo-scene/${encodeURIComponent(session.name)}/catalog?created=${encodeURIComponent(session.created)}`;
 const demoChooser = MeshDemoCatalog.createChooser($("#dlg-demo-chooser"));
 const demoHistoryDialog = MeshDemoCatalog.createHistoryDialog($("#dlg-demo-history"));
@@ -4806,6 +4876,7 @@ function updateKeys() {
 
 function paneKind(p) {
   if (isContextualDiffPane(p.id)) return "contextual-diff";
+  if (isArtifactPane(p.id)) return "session-artifacts";
   if (isDemoPane(p.id)) return "demo";
   if (isBoardPane(p.id)) return "board";
   if (isHist(p.id)) return "diff";
@@ -4815,10 +4886,13 @@ function paneKind(p) {
 
 // The displayed name of a pane kind (paneKind itself is a stored identifier).
 const PANE_KIND_KEYS = {
-  "contextual-diff": "pane.kind.contextualDiff", demo: "pane.kind.demo", board: "pane.kind.board",
+  "session-artifacts": "artifacts.title", "contextual-diff": "pane.kind.contextualDiff", demo: "pane.kind.demo", board: "pane.kind.board",
   diff: "pane.kind.diff", document: "pane.kind.document", terminal: "pane.kind.terminal",
 };
 function paneKindLabel(p) { return t(PANE_KIND_KEYS[paneKind(p)]); }
+function paneTabName(p) {
+  return artifactPanes.get(p.id)?.sessionLabel || $(".p-name", p.el).textContent;
+}
 
 class WorkspaceGroup {
   constructor() {
@@ -4869,8 +4943,8 @@ class WorkspaceGroup {
       b.setAttribute("aria-selected", String(p === this.selected));
       b.setAttribute("aria-controls", panelId);
       b.tabIndex = p === this.selected ? 0 : -1;
-      b.title = t("pane.tabTitle", { kind: paneKindLabel(p), name: $(".p-name", p.el).textContent || t("pane.newPane") });
-      b.textContent = t("pane.tabLabel", { kind: paneKindLabel(p), name: $(".p-name", p.el).textContent || t("pane.newShort") });
+      b.title = t("pane.tabTitle", { kind: paneKindLabel(p), name: paneTabName(p) || t("pane.newPane") });
+      b.textContent = t("pane.tabLabel", { kind: paneKindLabel(p), name: paneTabName(p) || t("pane.newShort") });
       p.el.setAttribute("aria-label", b.textContent);
       b.addEventListener("click", () => this.select(p));
       b.addEventListener("keydown", (e) => {
@@ -5188,16 +5262,18 @@ matchMedia("(max-width: 760px)").addEventListener("change", () => {
 
 function saveLayout() {
   if (restoringWorkspace) return;
-  const ephemeral = (id) => isContextualDiffPane(id) || isDemoPane(id);
+  const ephemeral = (id) => isContextualDiffPane(id) || isDemoPane(id) || isArtifactPane(id);
   const retainedBack = (p) => ephemeral(p.back) ? undefined : p.back || undefined;
   const descriptor = (p) => {
+    if (isArtifactPane(p.id)) return null;
     if (p.layoutTarget) return { id: p.layoutTarget, kind: p.layoutType || "terminal" };
     if (!ephemeral(p.id)) return { id: p.id, kind: paneKind(p), back: retainedBack(p) };
     // A phone diff temporarily replaces its terminal view. Reload restores that
     // prior view, never the ephemeral diff id, capability, binding or text.
     return p.back && find(p.back) ? { id: p.back, kind: paneKind({ id: p.back }) } : { id: null, kind: "terminal" };
   };
-  const v1 = { active: ephemeral(active?.id) ? retainedBack(active) ?? null : active?.id ?? null, columns: workspaceGroups.map((g) => ({
+  const artifactSource = artifactPanes.get(active?.id)?.sessionId;
+  const v1 = { active: artifactSource ?? (ephemeral(active?.id) ? retainedBack(active) ?? null : active?.id ?? null), columns: workspaceGroups.map((g) => ({
     grow: parseFloat(g.el.style.flexGrow || 1), active: Math.max(0, g.tabs.filter((p) => descriptor(p)).indexOf(g.selected)),
     tabs: g.tabs.map(descriptor).filter(Boolean),
   })).filter((g) => g.tabs.length) };
@@ -8567,7 +8643,7 @@ function renderMobilePanels() {
     const choose = document.createElement("button");
     choose.className = "btn";
     choose.type = "button";
-    choose.textContent = `${paneKindLabel(pane)} · ${$(".p-name", pane.el).textContent || t("pane.newShort")}`;
+    choose.textContent = `${paneKindLabel(pane)} · ${paneTabName(pane) || t("pane.newShort")}`;
     choose.addEventListener("click", () => { closeMobilePanels(); revealMobileSessions(); setActive(pane, true); mobilePanelsButton.focus({ preventScroll: true }); });
     row.append(choose);
     const identity = document.createElement("small");
@@ -9228,11 +9304,7 @@ async function loadProjectsModule() {
     projectsController ||= module.mountProjectWorkspace({ root: $("#projects-root"), sidebar: $("#project-sidebar-list"),
       request: requestLocal, translate: t, availability: (ready) => { if (projecting) $("#btn-new").disabled = !ready; },
       liveSession: (reference) => localMeshEffectsAllowed() && data.mesh.some((row) => row.name === reference.name && row.created === reference.created),
-      openSessionTools: (reference, current) => {
-        const live = () => current() && localMeshEffectsAllowed() && data.mesh.some((row) => row.name === reference.name && row.created === reference.created);
-        if (!live()) { flash(t("artifacts.stale")); return; }
-        MeshPaneActions.openSessionArtifacts({document, name: reference.name, created: reference.created, translate: t, current: live});
-      },
+      openSessionTools: (reference, current) => { if (current()) openSessionArtifacts(reference); },
       mountArtifact: (root) => module.mountProjects({ root, request: requestLocal, translate: t,
         readPath: () => store.get("projects.path", ""), writePath: (path) => store.set("projects.path", path), origin: location.origin }) });
     projectsController.open();
@@ -9314,6 +9386,7 @@ async function loadWorkView() {
     workController ||= module.mountWorkView({ root: $("#work-root"), rail: $("#work-rail"), onRailChoice: closeDrawerAfterChoice,
       request: requestLocal, translate: t, documents: meshContext.capabilities.documents,
       onLegacy: () => setLegacyProjects(true, true),
+      onOpenSessionArtifacts: openSessionArtifacts,
       onOpenQuestions: (count) => showOpenQuestions(count, module.counterText(count)) });
     const target = pendingWorkTarget ?? undefined;
     pendingWorkTarget = null;
@@ -12316,7 +12389,7 @@ function hashWantedPanes(saved) {
   const fromHash = hashPaneIds(location.hash)
     .filter((id) => localMeshEffectsAllowed() || find(id)?.kind === "mesh")
     .filter((id) => !isWebPane(id) || id.startsWith("web:/") || known.has(id))
-    .filter((id) => !isDemoPane(id))
+    .filter((id) => !isDemoPane(id) && !isArtifactPane(id))
     .filter((id) => !isBoardPane(id) || !!data.mesh.find((s) => s.id === id.slice(6)));
   return fromHash.some(Boolean) ? fromHash.map((id) => ({ id, back: saved.find((w) => w.id === id)?.back })) : null;
 }
@@ -12745,7 +12818,7 @@ function suspendLocalPage() {
   syncDictationDraft(); dictation?.suspendForPageCache(); retirePageInput(true);
   inlineDictation?.suspendForPageCache();
   for (const pane of panes) {
-    pane.invalidateActionView(); pane.detach();
+    pane.invalidateActionView(pane.id); pane.detach();
     const binding = bindings.get(pane);
     if (binding) {
       binding.view = pane.actionView;
@@ -12768,6 +12841,7 @@ async function resumeLocalPage() {
   inlineDictation?.resumeFromPageCache(); renderInlineDictation();
   await startInventory(context, true);
   if (!localMeshEffectsAllowed() || meshPageFinal || meshContext !== context || epoch !== meshPageEpoch) return;
+  for (const pane of panes) if (isArtifactPane(pane.id) && !pane.artifactsPanel) pane.show(pane.id);
   if (projecting) openProjectsPresentation();
   if (flowing && flowTurn === flowGeneration) void setFlow(true);
 }

@@ -91,6 +91,26 @@ test('current Work Projects attach canonical IDs, preserve receipts and detach a
     await tools.getByRole('button',{name:'Detach session tools',exact:true}).waitFor().catch(error => {
       throw new Error(`Attachment unavailable after restart: ${JSON.stringify(restartedReads.slice(0, 20))}`, {cause: error});
     });
+    await tools.getByRole('button',{name:'Artifacts',exact:true}).click();
+    const artifacts = page.locator('.session-artifacts');
+    await artifacts.waitFor();
+    const artifactPane = page.locator('.pane').filter({has:artifacts});
+    await page.locator('.p-tools:not([hidden]) summary').waitFor({state:'visible'});
+    const terminal = page.locator('.pane').filter({has:page.locator('.p-tools:not([hidden])')});
+    await terminal.locator('[data-act="more"]').click();
+    await page.getByRole('menuitem',{name:'Close the pane — the session keeps running',exact:true}).click();
+    await terminal.waitFor({state:'detached'});
+    await page.locator('#btn-projects').click();
+    await tools.getByRole('button',{name:'Artifacts',exact:true}).click();
+    await terminal.waitFor({state:'visible'});
+    const terminalBox = await terminal.boundingBox();
+    const artifactBox = await artifactPane.boundingBox();
+    assert.ok(terminalBox && artifactBox && terminalBox.x + terminalBox.width <= artifactBox.x,
+      'reopening from Work restores the terminal beside the same Artifacts pane');
+    await artifactPane.locator('[data-act="close"]').click();
+    await artifacts.waitFor({state:'detached'});
+    await page.locator('#btn-projects').click();
+    await tools.getByRole('button',{name:'Detach session tools',exact:true}).waitFor();
     let drop=true;
     await page.route('**/api/session-project-tools/v1',async route=>{
       const body=route.request().postDataJSON();

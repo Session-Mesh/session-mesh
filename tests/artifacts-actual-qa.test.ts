@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import {nativeProbe} from "./native-probe.ts";
 import assert from 'node:assert/strict';
+import type {Page} from 'playwright-core';
 import {test} from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,27 +56,49 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     };
     const open=async()=>{
       assert.equal(await page.locator('.p-provenance-body button').filter({hasText:/^(Artifacts|Artefacts)$/}).count(),0);
-      await page.locator('.p-tools summary').first().click();
+      await page.locator('.p-tools:not([hidden]) > summary').click();
       await page.locator('.p-tools-body button').filter({hasText:/^(Artifacts|Artefacts)$/}).click();
-      await page.locator('dialog.session-artifacts').waitFor();
+      await page.locator('.session-artifacts').waitFor();
     };
-    const close=async()=>{await page.keyboard.press('Escape');await page.locator('dialog.session-artifacts').waitFor({state:'detached'});assert.match(await page.evaluate(()=>document.activeElement?.textContent||''),/Artifacts|Artefacts/);await page.locator('.p-tools summary').first().click();};
+    const artifacts = (page: Page) => page.locator('.session-artifacts');
+    const artifactPane = (page: Page) => page.locator('.pane').filter({has: artifacts(page)});
+    const terminalPane = (page: Page) => page.locator('.pane').filter({has: page.locator('.p-tools:not([hidden])')});
+    const close = async () => {
+      await artifactPane(page).locator('[data-act="close"]').click();
+      await artifacts(page).waitFor({state:'detached'});
+      await terminalPane(page).waitFor({state:'visible'});
+    };
     assert.equal((await op('create_note',{path:'qa.md',content:'synthetic'})).catalogue,'not-applicable');
-    await open();await page.getByText('No confirmed share references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('dialog.session-artifacts a').count(),0);await close();
+    await open();await page.getByText('No confirmed share references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
     const minted=await op('mint_share',{path:'qa.md',label:'QA'});assert.equal(minted.catalogue,'recorded');
     for(const lang of ['en','fr']) for(const width of [1440,390]) {
       await page.close();
       page=await mesh.openPage('qa-artifacts',{width,height:844},()=>{},undefined,{phone:width===390});
       await page.evaluate(l=>localStorage.setItem('mesh.lang',JSON.stringify(l)),lang);await page.reload();
       await page.waitForFunction(l=>document.documentElement.lang===l,lang);
-      await open();await page.locator('dialog.session-artifacts a').waitFor();
-      assert.equal(await page.locator('dialog.session-artifacts a').getAttribute('rel'),'noopener noreferrer');
-      assert.equal(await page.locator('dialog.session-artifacts a').getAttribute('href'),`http://127.0.0.1:${(upstream.address() as {port:number}).port}/s/qa#synthetic`);
-      assert.ok((await page.locator('dialog.session-artifacts').boundingBox())!.width<=width);
-      if(process.env.MESH_SHOT_DIR) await page.locator('dialog.session-artifacts').screenshot({path:path.join(process.env.MESH_SHOT_DIR,`dialog-${lang}-${width}.png`)});
+      await open();await page.locator('.session-artifacts a').waitFor();
+      assert.equal(await page.locator('.session-artifacts a').getAttribute('rel'),'noopener noreferrer');
+      assert.equal(await page.locator('.session-artifacts a').getAttribute('href'),`http://127.0.0.1:${(upstream.address() as {port:number}).port}/s/qa#synthetic`);
+      assert.ok((await page.locator('.session-artifacts').boundingBox())!.width<=width);
+      assert.equal(await page.locator('dialog[open]').count(),0);
+      if (width === 1440) {
+        const terminal = await terminalPane(page).boundingBox();
+        const panel = await artifactPane(page).boundingBox();
+        assert.ok(terminal && panel && terminal.x + terminal.width <= panel.x);
+        assert.equal(terminal.y, panel.y);
+      } else {
+        await terminalPane(page).waitFor({state:'hidden'});
+        await page.locator('#btn-mobile-panels').click();
+        await page.locator('#mobile-panels-list').getByRole('button', {name: /^terminal.*qa-artifacts/i}).click();
+        await terminalPane(page).waitFor({state:'visible'});
+        await page.locator('#btn-mobile-panels').click();
+        await page.locator('#mobile-panels-list').getByRole('button', {name: /^(?:Artifacts|Artefacts).*qa-artifacts/i}).click();
+        await artifacts(page).waitFor({state:'visible'});
+      }
+      if(process.env.MESH_SHOT_DIR) await page.locator('.session-artifacts').screenshot({path:path.join(process.env.MESH_SHOT_DIR,`pane-${lang}-${width}.png`)});
       await close();
     }
-    await mesh.restartServer();await page.reload();await page.locator('.p-provenance summary').first().waitFor();await open();await page.locator('dialog.session-artifacts a').waitFor();await close();
+    await mesh.restartServer();await page.reload();await page.locator('.p-provenance summary').first().waitFor();await open();await page.locator('.session-artifacts a').waitFor();await close();
     // The full lifecycle sequence runs once; the display matrix above has four cells.
     const ownerHeaders={Authorization:'Bearer '+mesh.token(),'Content-Type':'application/json'};
     await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders});
@@ -85,16 +108,16 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     await page.locator('#restore-go').click();
     await page.waitForFunction(()=>!document.querySelector('#restore-go') || !(document.querySelector('#restore-go') as HTMLElement).offsetParent);
     await page.close();page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
-    await open();await page.locator('dialog.session-artifacts a').waitFor();await close();
+    await open();await page.locator('.session-artifacts a').waitFor();await close();
     fs.rmSync(tokenFile);await page.evaluate(f=>active.send(`printf %s "$MESH_SESSION_TOKEN" > '${f}'\r`),tokenFile);
     for(let n=0;n<100&&!fs.existsSync(tokenFile);n++) await new Promise(r=>setTimeout(r,50));token=fs.readFileSync(tokenFile,'utf8');
     await grant();
     assert.equal((await op('revoke_share',{id:'qa-share'})).catalogue,'recorded');
-    await open();await page.getByText(/revoked|révoqué/i).last().waitFor();assert.equal(await page.locator('dialog.session-artifacts a').count(),0);await close();
+    await open();await page.getByText(/revoked|révoqué/i).last().waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
     const conf=path.join(mesh.home,'.config/session-mesh');failStorage=()=>fs.chmodSync(conf,0o755);
     const partial=await op('mint_share',{path:'qa.md',label:'disk failure'});
     assert.equal(partial.status,'success');assert.equal(partial.catalogue,'not-recorded');
-    await open();await page.getByText('Artifact references unavailable. The terminal is unaffected.',{exact:true}).waitFor();assert.equal(await page.locator('dialog.session-artifacts a').count(),0);await close();fs.chmodSync(conf,0o700);
+    await open();await page.getByText('Artifact references unavailable. The terminal is unaffected.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();fs.chmodSync(conf,0o700);
     outage=true;assert.notEqual((await op('mint_share',{path:'qa.md',label:'outage'})).status,'success');
     const terminalWitness=path.join(mesh.home,'terminal-witness');
     await page.evaluate(f=>active.send(`printf terminal-still-works > '${f}'\r`),terminalWitness);
@@ -104,7 +127,7 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     const old=sessions.mesh.find((s:any)=>s.name==='qa-artifacts');assert.ok(old);
     const killed=await fetch(mesh.base+'/api/kill/qa-artifacts',{method:'POST',headers:ownerHeaders,body:JSON.stringify({created:old.created})});assert.equal(killed.status,200);
     await mesh.newShell('qa-artifacts');await page.close();page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
-    await open();await page.getByText('No confirmed share references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('dialog.session-artifacts a').count(),0);await close();
+    await open();await page.getByText('No confirmed share references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
     assert.deepEqual(calls,['create_note','mint_share','revoke_share','mint_share','mint_share']);
   } finally {await mesh.stop();await new Promise<void>(r=>upstream.close(()=>r()));fs.rmSync(fixture,{recursive:true,force:true});}
 });
