@@ -46,6 +46,7 @@ interface Gesture {
   preview: string[];
   kind: 'pointer' | 'keyboard';
   pointer: number;
+  touch: boolean;
   x: number;
   y: number;
   width: number;
@@ -53,6 +54,7 @@ interface Gesture {
 }
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((key, i) => key === b[i]);
+const TOUCH_HOLD_MS = 450;
 
 /** The app holds its current DOM while active; only insertion markers are painted here. */
 export function createPinReorder(options: PinReorderOptions): {refresh: () => void; cancel: () => void; active: () => boolean} {
@@ -60,12 +62,16 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
   const doc = list.ownerDocument;
   const win = doc.defaultView!;
   let state: Gesture | null = null;
-  let pendingPress: {button: HTMLElement; id: number; x: number; y: number; canDrag: boolean; onButton: boolean} | null = null;
+  let pendingPress: {button: HTMLElement; id: number; x: number; y: number; timer: number} | null = null;
   let pendingTap: {button: HTMLElement; id: number} | null = null;
   let suppressClick: number | null = null;
   let keyboardActivation: {key: string} | null = null;
   let frame = 0;
   let lastFrame = 0;
+  function clearPress() {
+    if (pendingPress) win.clearTimeout(pendingPress.timer);
+    pendingPress = null;
+  }
   const pinButton = (target: EventTarget | null): HTMLElement | null => {
     if (!(target instanceof Element) || target.closest('input, textarea, select, [contenteditable]')) return null;
     return target.closest<HTMLElement>('.pin-open[data-pin-key]');
@@ -174,6 +180,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (!base.visible.includes(key)) return;
     state = {key, button, base: {order: [...base.order], visible: [...base.visible], query: base.query},
       preview: [...base.order], kind, pointer: event?.pointerId ?? -1,
+      touch: event?.pointerType === 'touch',
       x: event?.clientX ?? 0, y: event?.clientY ?? 0, width: win.innerWidth,
       validTarget: kind === 'keyboard'};
     options.hold(true);
@@ -185,7 +192,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (!state) return;
     button.dataset.dragging = 'true';
     emitPhase('pickup', state);
-    if (event) frame = win.requestAnimationFrame(tick);
+    if (event && !state.touch) frame = win.requestAnimationFrame(tick);
     return state;
   }
   function updatePointer(gesture: Gesture) {
@@ -227,20 +234,23 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     pendingTap = null;
     if (state?.kind === 'keyboard') finish(false, false, true);
     if (state?.kind === 'pointer' && event.pointerId !== state.pointer) finish(false, true);
-    pendingPress = null;
-    const handle = event.target instanceof Element && event.target.closest('.pin-drag-handle');
-    const button = handle ? handle.closest('.pin-row')?.querySelector<HTMLElement>('.pin-open') : pinButton(event.target);
+    clearPress();
+    const button = pinButton(event.target);
     if (!event.isPrimary || event.button !== 0 || !button || !list.contains(button)) return;
-    // Let the ordinary click, focus and context-menu handlers see a stationary press.
-    pendingPress = {button, id: event.pointerId, x: event.clientX, y: event.clientY,
-      canDrag: !!handle || event.pointerType === 'mouse', onButton: !handle};
+    const press = {button, id: event.pointerId, x: event.clientX, y: event.clientY, timer: 0};
+    pendingPress = press;
+    if (event.pointerType === 'touch') press.timer = win.setTimeout(() => {
+      if (pendingPress !== press) return;
+      clearPress();
+      if (begin(button, 'pointer', event)) suppressClick = event.pointerId;
+    }, TOUCH_HOLD_MS);
   }, true);
   doc.addEventListener('pointermove', event => {
     let gesture = state;
     const press = pendingPress;
     if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) {
-      pendingPress = null;
-      if (!press.canDrag) return;
+      clearPress();
+      if (event.pointerType === 'touch') return;
       suppressClick = event.pointerId;
       gesture = begin(press.button, 'pointer', event) ?? null;
     }
@@ -248,12 +258,17 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (!current(gesture)) { finish(false, true); return; }
     gesture.x = event.clientX; gesture.y = event.clientY;
     updatePointer(gesture);
+    if (!frame) frame = win.requestAnimationFrame(tick);
   }, true);
+  // Leave native scrolling enabled until a stationary touch has picked up a pin.
+  list.addEventListener('touchmove', event => {
+    if (state?.touch && event.cancelable) event.preventDefault();
+  }, {passive: false});
   doc.addEventListener('pointerup', event => {
     const press = pendingPress;
     if (press?.id === event.pointerId) {
-      pendingPress = null;
-      if (press.onButton && event.pointerType === 'touch' && options.canStart()
+      clearPress();
+      if (event.pointerType === 'touch' && options.canStart()
         && pinButton(doc.elementFromPoint(event.clientX, event.clientY)) === press.button) {
         const tap = {button: press.button, id: press.id};
         pendingTap = tap;
@@ -276,7 +291,7 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
   }, true);
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {
     doc.addEventListener(type, event => {
-      if (pendingPress?.id === event.pointerId) pendingPress = null;
+      if (pendingPress?.id === event.pointerId) clearPress();
       // Touch initially captures the innermost element. Moving capture from
       // that element to the button is part of pickup, not a cancellation.
       if (state?.kind === 'pointer' && event.pointerId === state.pointer
@@ -334,8 +349,8 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (pinButton(event.target)?.dataset.pinKey !== keyboardActivation?.key) keyboardActivation = null;
     if (state?.kind === 'keyboard' && event.target !== state.button) finish(false, false);
   }, true);
-  win.addEventListener('blur', () => { pendingPress = null; pendingTap = null; keyboardActivation = null; });
+  win.addEventListener('blur', () => { clearPress(); pendingTap = null; keyboardActivation = null; finish(false, false); });
   filter.addEventListener('input', refresh);
   win.addEventListener('resize', refresh);
-  return {refresh, cancel: () => { pendingPress = null; pendingTap = null; finish(false, true); }, active: () => state !== null};
+  return {refresh, cancel: () => { clearPress(); pendingTap = null; finish(false, true); }, active: () => state !== null};
 }
