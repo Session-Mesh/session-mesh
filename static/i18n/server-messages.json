@@ -972,6 +972,10 @@
     "key": "server.restoreOfferHeld"
   },
   {
+    "pattern": "^Artifact transfer completion unverified\\. Repeat the restore to finish this session\\.$",
+    "key": "artifacts.transferPending"
+  },
+  {
     "pattern": "^Whiteboard storage unavailable: nothing was restored and the offer is kept\\. Try again once the whiteboard storage works$",
     "key": "server.restoreBoardStoreUnavailable"
   },
