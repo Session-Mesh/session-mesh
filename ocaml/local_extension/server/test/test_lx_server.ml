@@ -58,6 +58,7 @@ type world = {
   sized : (P.session * int * int) list ref;  (** sizes it applied, latest first *)
   size_owner : [ `Nobody | `Writer | `Other ] ref;  (** who owns the size on the host double *)
   input_answer : S.host_answer ref;  (** what the host answers an input it receives *)
+  during_attach : (unit -> unit) ref;
   during_write : (unit -> unit) ref;  (** run once a frame is begun, before the host answers *)
   writer_open : [ `Ok | `Denied | `Unavailable ] ref;  (** what [write] answers *)
   writers_opened : int ref;
@@ -126,6 +127,7 @@ let config w =
     pairing_seconds = float_of_int B.pairing_seconds;
     write =
       (fun ~sw:_ session ->
+        !(w.during_attach) ();
         match !(w.writer_open) with
         | `Denied -> Error `Denied
         | `Unavailable -> Error `Unavailable
@@ -207,6 +209,7 @@ let with_world f =
           sized = ref [];
           size_owner = ref `Nobody;
           input_answer = ref `Done;
+          during_attach = ref ignore;
           during_write = ref ignore;
           writer_open = ref `Ok;
           writers_opened = ref 0;
@@ -774,6 +777,12 @@ let unpair_and_grant_bounds () =
       if i < B.grants_per_client then Alcotest.(check bool) "granted" true (r = Ok ())
       else Alcotest.(check bool) "the 65th grant" true (r = Error `Limit))
     sessions;
+  let update expected_rights rights = S.set_grant ~expected_rights t ~client_id:id (List.hd sessions) rights in
+  Alcotest.(check bool) "add input" true (update [ P.List ] [ P.List; P.Input ] = Ok ());
+  Alcotest.(check bool) "stale removal cannot overwrite an intervening edit" true
+    (update [ P.List ] [] = Error `Changed);
+  Alcotest.(check bool) "compare as a set and preserve the current grant after a conflict" true
+    (update [ P.Input; P.List ] [ P.List ] = Ok ());
   Alcotest.(check bool) "output needs list" true
     (S.set_grant t ~client_id:id (List.hd sessions) [ P.Output ] = Error `Output_without_list);
   let c = connect ~sw w in
@@ -2615,10 +2624,13 @@ let write_size_released () =
   Eio.Switch.run @@ fun sw ->
   let t = start ~sw w in
   let c = writing ~sw w in
+  w.during_write :=
+    (fun () ->
+      Alcotest.(check bool) "resize removed during claim" true
+        (S.set_grant t ~client_id:id alpha [ P.List; P.Input ] = Ok ()));
   resize c ~req:2 alpha 24 80;
   Alcotest.(check bool) "applied" true (is_ok (frame c));
-  Alcotest.(check bool) "resize removed" true
-    (S.set_grant t ~client_id:id alpha [ P.List; P.Input ] = Ok ());
+  w.during_write := ignore;
   settle ();
   Alcotest.(check int) "the writer that owned the size is closed" 1 !(w.writers_closed);
   input_send c ~req:3 alpha "a";
@@ -2736,7 +2748,11 @@ let write_bounds () =
         Alcotest.(check bool) "writers of another connection" true (is_ok (frame d))
       end)
     sessions;
-  input_send e ~req:6 (List.nth sessions 8) "x";
+  input_send e ~req:6 (List.nth sessions 7) "x";
+  Alcotest.(check bool) "eighth distinct session" true (is_ok (frame e));
+  input_send e ~req:7 (List.hd sessions) "x";
+  Alcotest.(check bool) "shared session at capacity" true (is_ok (frame e));
+  input_send e ~req:8 (List.nth sessions 8) "x";
   let f = frame e in
   check_code "too many incarnations for the client" "limit" f;
   Alcotest.(check string) "message" "too many sessions written to by this client" (message_of f);
@@ -2768,6 +2784,34 @@ let write_incarnations_and_idle () =
   settle ();
   Alcotest.(check int) "its writer is closed" 2 !(w.writers_closed);
   Alcotest.(check (list string)) "typed" [ "a"; "b" ] (typed w);
+  S.stop t
+
+let write_waiting_revocation ~attaching () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  let d = writing ~sw w in
+  let hold, release = Eio.Promise.create () in
+  let begun = ref false in
+  (if attaching then w.during_attach else w.during_write) :=
+    (fun () -> begun := true; Eio.Promise.await hold);
+  Fun.protect ~finally:(fun () -> Eio.Promise.resolve release ()) (fun () ->
+      input_send c ~req:2 alpha "first";
+      let rec wait n = if not !begun && n > 0 then (settle (); wait (n - 1)) in
+      wait 100;
+      Alcotest.(check bool) "blocked at host" true !begun;
+      input_send d ~req:2 alpha "second";
+      Eio.Time.sleep w.real 0.1;
+      Alcotest.(check int) "no concurrent attachment" (if attaching then 0 else 1) !(w.writers_opened);
+      Alcotest.(check bool) "withdraw input" true
+        (S.set_grant t ~client_id:id alpha [ P.List ] = Ok ());
+      check_code "waiting on other connection" "revoked" (frame d);
+      if attaching then check_code "attaching" "revoked" (frame c));
+  if not attaching then Alcotest.(check bool) "first committed" true (is_ok (frame c));
+  settle ();
+  Alcotest.(check (list string)) "only committed input" (if attaching then [] else [ "first" ]) (typed w);
   S.stop t
 
 (* A client that disconnects releases its writers. *)
@@ -2890,6 +2934,8 @@ let () =
           Alcotest.test_case "rights of their own" `Quick write_rights;
           Alcotest.test_case "revoked mid-write" `Quick write_revoked_mid_write;
           Alcotest.test_case "input and resize independent" `Quick write_rights_independent;
+          Alcotest.test_case "revoke attaching" `Quick (write_waiting_revocation ~attaching:true);
+          Alcotest.test_case "serialize connections" `Quick (write_waiting_revocation ~attaching:false);
           Alcotest.test_case "size released with resize" `Quick write_size_released;
           Alcotest.test_case "lease held, refusals" `Quick write_lease_held;
           Alcotest.test_case "rates and counts" `Quick write_bounds;

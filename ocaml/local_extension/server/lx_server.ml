@@ -166,6 +166,8 @@ and writer = {
   jobs : job Queue.t;  (** waiting, in order *)
   mutable wclosed : bool;
       (** decided: no frame is begun any more, and no job is queued *)
+  serial_write : Eio.Mutex.t;  (** shared across connections of this client and incarnation *)
+  mutable waiting : job option;  (** dequeued, but the host frame has not begun *)
   mutable wsized : bool;
       (** a size claim of this writer applied: it may own the terminal size *)
   wake : Eio.Condition.t;
@@ -466,6 +468,7 @@ let resolve_job job result = ignore (Eio.Promise.try_resolve (snd job.result) re
 let close_writer w error =
   if not w.wclosed then begin
     w.wclosed <- true;
+    Option.iter (fun j -> resolve_job j (Error error)) w.waiting;
     Queue.iter (fun j -> resolve_job j (Error error)) w.jobs;
     Queue.clear w.jobs;
     Eio.Condition.broadcast w.wake
@@ -478,6 +481,11 @@ let enforce t =
     (all_streams t);
   List.iter
     (fun w ->
+      Option.iter
+        (fun (j : job) ->
+          if not (Lx_grants.still_admitted t.grants j.ticket) then
+            resolve_job j (Error (P.Revoked, msg_revoked)))
+        w.waiting;
       let kept = Queue.create () in
       Queue.iter
         (fun j ->
@@ -539,6 +547,7 @@ let forget_all t ~binding ~reason =
   (* in memory whatever the disk said: the file's binding is stale, and the
      next start forgets its clients again *)
   let forgotten = t.store.clients in
+  Hashtbl.clear t.rates;
   t.store <- store;
   t.grants <-
     List.fold_left
@@ -1289,7 +1298,15 @@ let admit_write t conn client session action =
   else if existing = None && open_writers (fun w -> w.wconn == conn) >= B.writers_per_connection
   then Error "too many sessions written to on this connection"
   else if
-    existing = None && open_writers (fun w -> String.equal w.wclient client) >= B.writers_per_client
+    existing = None
+    && (let sessions =
+          List.fold_left
+            (fun acc w ->
+              if w.wclosed || not (String.equal w.wclient client) || List.exists (same w.wsession) acc
+              then acc else w.wsession :: acc)
+            [] t.writers
+        in
+        not (List.exists (same session) sessions) && List.length sessions >= B.writers_per_client)
   then Error "too many sessions written to by this client"
   else begin
     take conn_bucket n;
@@ -1338,6 +1355,7 @@ let run_writer t w =
   Fun.protect
     ~finally:(fun () ->
       w.wclosed <- true;
+      Option.iter (fun j -> resolve_job j (Error (P.Unavailable, msg_host_gone))) w.waiting;
       Queue.iter (fun j -> resolve_job j (Error (P.Unavailable, msg_host_gone))) w.jobs;
       Queue.clear w.jobs;
       t.writers <- List.filter (fun o -> o != w) t.writers)
@@ -1382,17 +1400,19 @@ let run_writer t w =
           if allowed job () then resolve_job job (Error refusal)
           else resolve_job job (Error (not_begun t))
       | Ok h ->
+          let check () =
+            if not (allowed job ()) then false
+            else begin
+              w.waiting <- None;
+              (match job.action with `Resize _ -> w.wsized <- true | `Input _ -> ());
+              true
+            end
+          in
           let answer =
             match job.action with
-            | `Input data -> h.input ~check:(allowed job) data
-            | `Resize (rows, cols) -> h.resize ~check:(allowed job) ~rows ~cols
+            | `Input data -> h.input ~check data
+            | `Resize (rows, cols) -> h.resize ~check ~rows ~cols
           in
-          (* a claim whose frame was begun may have applied, whatever the answer
-             says (another size change can blur it) *)
-          (match (job.action, answer) with
-          | `Resize _, `Not_begun -> ()
-          | `Resize _, _ -> w.wsized <- true
-          | `Input _, _ -> ());
           let result, drop = answer_of t w job answer in
           if drop then drop_host ();
           resolve_job job result
@@ -1402,7 +1422,10 @@ let run_writer t w =
     else
       match Queue.take_opt w.jobs with
       | Some job ->
-          serve job;
+          w.waiting <- Some job;
+          (* Eio use_ro takes the exclusive lock and unlocks without poisoning on cancellation. *)
+          Eio.Mutex.use_ro w.serial_write (fun () -> serve job);
+          w.waiting <- None;
           loop ()
       | None -> (
           match
@@ -1447,6 +1470,13 @@ let write_request t ~sw conn req client session action =
                           wsession = session;
                           jobs = Queue.create ();
                           wclosed = false;
+                          waiting = None;
+                          serial_write =
+                            (match List.find_opt
+                               (fun other -> String.equal other.wclient client && same other.wsession session)
+                               t.writers with
+                            | Some other -> other.serial_write
+                            | None -> Eio.Mutex.create ());
                           wsized = false;
                           wake = Eio.Condition.create ();
                         }
@@ -1856,7 +1886,7 @@ let decide t ~code ~approve =
 let known t client_id =
   List.exists (fun (c : Lx_store.client) -> c.client_id = client_id) t.store.clients
 
-let set_grant t ~client_id session rights =
+let set_grant ?expected_rights t ~client_id session rights =
   if not (P.valid_session session) then Error `Invalid
   else if not (known t client_id) then Error `Not_found
   else
@@ -1868,6 +1898,13 @@ let set_grant t ~client_id session rights =
         let is_live = List.exists (fun (l : live) -> same l.session session) live in
         let next =
           if not (known t client_id) then Error `Not_found
+          else if
+            Option.fold ~none:false
+              ~some:(fun expected ->
+                List.sort compare expected
+                <> List.sort compare (Lx_grants.rights t.grants ~client:client_id session))
+              expected_rights
+          then Error `Changed
           else if rights = [] then Ok (Lx_grants.revoke t.grants ~client:client_id session)
           else if not is_live then Error `Not_found
           else
@@ -1939,5 +1976,6 @@ let unpair t ~client_id =
     | Error message -> Error (`Failed message)
     | Ok () ->
         t.grants <- Lx_grants.revoke_client t.grants ~client:client_id;
+        Hashtbl.remove t.rates client_id;
         close_client_connections t client_id;
         Ok ()
