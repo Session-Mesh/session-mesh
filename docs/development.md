@@ -328,8 +328,10 @@ defaults to false. Only an explicit `workflow_dispatch` of a branch other than `
 `release/**` selects this pool; pull requests, pushes, tags and maintenance branches use
 GitHub's hosted runner. A selected offline pool leaves the job queued. The dedicated runner
 executes the entire existing job, including native tests and the macOS Node list, with the
-same step budgets and read-only token. It needs the Xcode command-line tools and the
-prerequisites used by `ocaml/setup-ocaml`. Read the trust boundary in
+same step budgets and read-only token. Its opam root is under the runner's temporary directory,
+and both setup and bootstrap select the workspace switch. Its versioned cache never restores
+the previous home-directory opam cache over a user's environment. It needs GnuPG, the Xcode
+command-line tools and the prerequisites used by `ocaml/setup-ocaml`. Read the trust boundary in
 [SECURITY.md](../SECURITY.md#what-is-trusted) before approving workflow changes.
 
 `public-ci-macos.yml` runs three independent jobs on the GitHub-hosted `macos-15` arm64 runner.

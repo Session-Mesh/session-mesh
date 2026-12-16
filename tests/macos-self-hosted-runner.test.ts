@@ -32,6 +32,20 @@ test('the self-hosted macOS input is opt-in and never replaces the test job', ()
   assert.match(workflow, /name: Node tests \(macOS list\)/);
 });
 
+test('the macOS job selects a private opam root and workspace switch before restoring caches', () => {
+  const preparation = workflow.indexOf('      - name: Select the isolated opam environment');
+  assert.ok(preparation >= 0 && preparation < workflow.indexOf('      - name: Restore the opam state'));
+  assert.ok(workflow.includes('echo "OPAMROOT=$RUNNER_TEMP/mesh-macos-opam" >> "$GITHUB_ENV"'));
+  for (const variable of ['OPAMSWITCH', 'MESH_OPAM_SWITCH']) {
+    assert.ok(workflow.includes(`echo "${variable}=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"`), variable);
+  }
+  assert.doesNotMatch(workflow, /~\/\.opam/);
+  assert.equal((workflow.match(/            \$\{\{ env.OPAMROOT \}\}/g) ?? []).length, 2);
+  const keys = workflow.split('\n').filter(line => /^\s+(?:key: )?opam-\$\{\{/.test(line));
+  assert.equal(keys.length, 2);
+  for (const line of keys) assert.ok(line.includes('macos15-isolated-v1-${{ runner.environment }}-'), line);
+});
+
 test('workflow validation rejects a missing event/ref/opt-in guard or different pool', () => {
   assert.deepEqual(checkWorkflow(workflow, 'macos'), []);
   for (const [from, to] of [
