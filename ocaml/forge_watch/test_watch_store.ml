@@ -1428,6 +1428,48 @@ let limit_poll () =
         (stop_at_limit store watch = Error Revoked
          && Dispatch.poll hooks store sub = Error (Storage Revoked)))
 
+let limit_rollback_preserves_signal_observation () =
+  let open Mesh_forge_signals in
+  with_store (fun path store ->
+      let owner = recipient 1. in
+      let grant = grant_pair store owner binding in
+      let head value =
+        [ Head, [ { id = "head"; value; message = Some "Head commit changed" } ] ]
+      in
+      let activity = { now = 1.; closed = false; fingerprint = "before" } in
+      let title = { grant = grant.grant_id; title = "Before" } in
+      let watch =
+        ok (register store ~recipient:owner ~binding ~activity ~display_title:title
+              ~signals:(head "A") ~baseline:(too_many ~extra:(-1) "existing"))
+      in
+      let db = Sqlite3.db_open ~mode:`READONLY path in
+      Fun.protect ~finally:(fun () -> ignore (Sqlite3.db_close db)) (fun () ->
+          let metadata () =
+            let rows = ref [] in
+            let result =
+              Sqlite3.exec_no_headers db
+                "SELECT snapshot,revision,fingerprint,next_poll,title, \
+                 (SELECT count(*) FROM events WHERE key='would-fit-alone') FROM watches \
+                 JOIN watch_signals ON watch_signals.watch=watches.id \
+                 JOIN watch_titles ON watch_titles.watch=watches.id"
+                ~cb:(fun row -> rows := List.map Option.get (Array.to_list row) :: !rows)
+            in
+            Alcotest.(check string) "metadata query succeeds" "OK"
+              (Sqlite3.Rc.to_string result);
+            !rows
+          in
+          let before = metadata () in
+          Alcotest.(check int) "one observed head, schedule and title" 1 (List.length before);
+          let activity = { activity with now = 61.; fingerprint = "after" } in
+          Alcotest.(check bool) "the generated head event counts toward the forge cap" true
+            (observe store watch ~activity ~display_title:{ title with title = "After" }
+               ~signals:(head "B") [ occurrence "would-fit-alone" ] = Error Limit);
+          Alcotest.(check (list (list string))) "the stop preserves the previous observation"
+            before (metadata ());
+          check_limit_stopped store owner grant.grant_id;
+          Alcotest.(check (list string)) "none of the overflowing events reached the inbox"
+            [ stop_text ] (texts store owner)))
+
 let limit_notice_lifecycle () =
   with_store (fun _ store ->
       let owner = recipient 1. in
@@ -1582,6 +1624,8 @@ let () =
           Alcotest.test_case "a resumed baseline past the cap stops it again" `Quick
             limit_resume;
           Alcotest.test_case "a poll past the cap delivers, then stops" `Quick limit_poll;
+          Alcotest.test_case "overflow rolls back signal snapshot, events and schedule" `Quick
+            limit_rollback_preserves_signal_observation;
           Alcotest.test_case "manual stop and forge cap exclude terminal notices" `Quick
             limit_notice_lifecycle;
           Alcotest.test_case "fresh notices wake before expired terminal retries" `Quick
