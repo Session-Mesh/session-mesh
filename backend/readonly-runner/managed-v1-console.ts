@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {displayFrame, type ConsoleFrame, type Phase} from './runner-display.ts';
-import {openSync, closeSync, existsSync} from 'node:fs';
+import {openSync, closeSync, existsSync, writeSync} from 'node:fs';
 import {ReadStream, WriteStream, isatty} from 'node:tty';
 import {createInterface} from 'node:readline';
 import {randomBytes} from 'node:crypto';
@@ -214,13 +214,22 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
   const dashboard = process.env.MESH_RUNNER_CONSOLE?.startsWith('/') === true &&
     existsSync(process.env.MESH_RUNNER_CONSOLE) && process.env.TERM !== 'dumb';
   let last: (() => void) | undefined;
-  const reset = () => { if (dashboard) output.write('\x1b[?1049l'); };
+  const reset = () => {
+    if (!dashboard || output.destroyed) return;
+    try { writeSync(outputFd, '\x1b[?1049l'); } catch { /* The controlling terminal is gone. */ }
+  };
+  const terminate = () => {
+    reset();
+    // The once listener is already removed. Preserve the normal signal exit.
+    process.kill(process.pid, 'SIGTERM');
+  };
   const resize = () => { last?.(); };
   if (dashboard) {
     output.write('\x1b[?1049h');
     reader.setPrompt('  › ');
     process.on('SIGWINCH', resize);
     process.once('exit', reset);
+    process.once('SIGTERM', terminate);
   }
   return new ManagedV1Console({isTTY: true, lines: reader, dashboard,
     write: (value, frame) => {
@@ -237,6 +246,7 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
     close: () => {
       process.off('SIGWINCH', resize);
       process.off('exit', reset);
+      process.off('SIGTERM', terminate);
       last = undefined;
       reader.close(); input.destroy(); reset(); output.end();
     }},

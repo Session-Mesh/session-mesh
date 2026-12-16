@@ -33,17 +33,26 @@ export function displayFrame(text: string, registration: string, runner: string,
   const strings = (process.env.LANGUAGE || process.env.LANG || '').startsWith('fr') ? fr : en;
   const labels = {scan: strings['runnerPairing.scan'], private: strings['runnerPairing.private'],
     manual: strings['runnerPairing.manual'], stop: strings['runnerPairing.stop'], home: strings['runnerPairing.home']};
+  const phases: Record<Phase, string> = {
+    connecting: strings['runnerPairing.connecting'], waiting: strings['runnerPairing.waiting'],
+    negotiating: strings['runnerPairing.negotiating'], paired: strings['runnerPairing.paired'],
+    viewing: strings['runnerPairing.viewing'], control: strings['runnerPairing.control'],
+  };
   const dashboard = data && 'phase' in data ? {
-    ...data, status: strings[`runnerPairing.${data.phase}`],
-    history: data.recent.map(p => strings[`runnerPairing.${p}`]),
+    ...data, status: phases[data.phase],
+    history: data.recent.map(p => phases[p]),
     activity: strings['runnerPairing.recent'], accountLabel: strings['runnerPairing.account'],
     pair: strings['runnerPairing.pair'], sessionLabel: strings['runnerPairing.session'],
     browserLabel: strings['runnerPairing.fingerprint'],
   } : null;
-  const prompt = data && 'details' in data ? {...data, details: data.details.map(([label, value]) => {
-    if (label !== strings['runnerPairing.fingerprint'] || !/^[a-f0-9]{64}$/.test(value)) return [label, value];
-    return [label, value.toUpperCase().match(/../g)!.join(':')];
-  })} : null;
+  const prompt = data && 'details' in data ? {
+    ...data,
+    fingerprintLabel: strings['runnerPairing.fingerprint'],
+    details: data.details.map(([label, value]) => {
+      if (label !== strings['runnerPairing.fingerprint'] || !/^[a-f0-9]{64}$/.test(value)) return [label, value];
+      return [label, value.toUpperCase().match(/../g)!.join(':')];
+    }),
+  } : null;
   const frame = spawnSync(helper, [], {input: JSON.stringify({text, runner, cols, rows, url, labels, prompt, dashboard}) + '\n',
     env: {LANG: 'C.UTF-8'}, timeout: 1000, maxBuffer: 65536, encoding: 'utf8'});
   return frame.status === 0 && frame.stdout ? frame.stdout : text;

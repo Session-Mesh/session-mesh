@@ -141,10 +141,13 @@ test('phone scan survives explicit PKCE login, fills one matching invitation and
       await page.locator('#account-public-sign-out').waitFor({timeout: 6000});
       assert.equal(page.url(), redirectUri);
       assert.equal(await page.evaluate(() => JSON.stringify(sessionStorage).includes('mesh-pair-v1')), false);
-      const open = () => page.evaluate(() => {
+      const open = (runnerId = 'runner') => page.evaluate(runnerId => {
         void (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.resolve(
-          {registrationId: 'reg', runnerId: 'runner'}, 'A'.repeat(43), new AbortController().signal);
-      });
+          {registrationId: 'reg', runnerId}, 'A'.repeat(43), new AbortController().signal);
+      }, runnerId);
+      await open('another-runner');
+      assert.equal(await page.locator('dialog textarea').inputValue(), '');
+      await page.locator('dialog button').last().click();
       await open();
       assert.equal(await page.locator('dialog textarea').inputValue(), qr);
       assert.equal(await page.locator('.public-runner-pin').isVisible(), false);

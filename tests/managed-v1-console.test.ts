@@ -217,6 +217,24 @@ test('Miaou displays the QR and intact consent commands, with a narrow terminal 
     }
   });
 
+test('a short console keeps the comparison and approval command within the visible rows',
+  {skip: !process.env.MESH_RUNNER_CONSOLE}, async () => {
+    const {displayFrame} = await import('../backend/readonly-runner/runner-display.ts');
+    const cols = 35, rows = 12;
+    const fingerprint = 'ab'.repeat(32);
+    const command = 'approve 1234567890abcdef';
+    const title = 'Compare both fingerprints. If they match, type the exact command below or deny.';
+    const rendered = displayFrame('', scope.registration, scope.runner, cols, rows, {title, command, details: [
+      [text.account, scope.account], [text.registration, scope.registration], [text.runner, scope.runner],
+      [text.fingerprint, fingerprint], [text.challenge, 'cd'.repeat(32)], [text.attempt, 'ef'.repeat(32)],
+    ]});
+    const lines = rendered.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
+    const screen = lines.flatMap(line => line.match(new RegExp(`.{1,${cols}}`, 'gu')) ?? ['']).slice(-rows).join('');
+    assert.ok(screen.includes(title));
+    assert.ok(screen.includes(fingerprint.toUpperCase().match(/../g)!.join(':')));
+    assert.ok(screen.includes(command));
+  });
+
 test('dashboard follows actual transitions, preserves prompts and drops invitation material', async () => {
   const f = fixture(true, () => 1, true);
   try {
@@ -239,4 +257,19 @@ test('dashboard follows actual transitions, preserves prompts and drops invitati
     assert.deepEqual(f.frames.at(-1), {account: scope.account, peer: 'AA', session: 'demo',
       phase: 'control', recent: ['viewing', 'paired', 'negotiating']});
   } finally { f.console.close(); await f.running; }
+});
+
+test('SIGTERM restores the foreground screen and retains signal termination', {
+  skip: process.platform !== 'linux',
+}, async () => {
+  const {spawnSync} = await import('node:child_process');
+  const program = `
+    import {openForegroundPairingConsole} from "./backend/readonly-runner/managed-v1-console.ts";
+    openForegroundPairingConsole({runner:"test",registration:"demo",account:"demo"}, {});
+    process.kill(process.pid, "SIGTERM");
+  `;
+  const result = spawnSync('script', ['-qec', `exec node --experimental-strip-types --input-type=module -e '${program}'`, '/dev/null'],
+    {encoding: 'utf8', timeout: 5000, env: {...process.env, TERM: 'xterm', MESH_RUNNER_CONSOLE: '/bin/true'}});
+  assert.equal(result.status, 143, result.stdout);
+  assert.match(result.stdout, /\x1b\[\?1049h[\s\S]*\x1b\[\?1049l/);
 });

@@ -80,17 +80,23 @@ let prompt cols p =
         | _ -> invalid_arg "detail")
   in
   let width = List.fold_left (fun w (k, _) -> max w (size k)) 0 items in
-  line (ink (p |> member "title" |> to_string));
-  print_newline ();
-  List.iter
-    (fun (k, v) ->
+  let fingerprint_label = p |> member "fingerprintLabel" |> to_string_option in
+  let fingerprint, context =
+    List.partition (fun (label, _) -> Some label = fingerprint_label) items
+  in
+  let detail (k, v) =
       let label = muted (pad width k) in
       (* Never truncate or elide values used for consent. *)
       if width + size v + 5 >= cols then (
         line label;
         line (ink v))
-      else line (label ^ "   " ^ ink v))
-    items;
+      else line (label ^ "   " ^ ink v)
+  in
+  List.iter detail context;
+  print_newline ();
+  line (ink (p |> member "title" |> to_string));
+  (* Keep the comparison and approval together when a short screen scrolls. *)
+  List.iter detail fingerprint;
   print_newline ();
   line (key (p |> member "command" |> to_string) ^ muted "     deny")
 
