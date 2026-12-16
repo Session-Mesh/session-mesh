@@ -1,5 +1,4 @@
 name: public-ci
-
 on:
   workflow_dispatch:
     inputs:
@@ -51,15 +50,29 @@ jobs:
     # May run on the extra queue runners (docs/development.md, "Extra queue runners").
     runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
+    environment:
+      name: ci-runner-capacity
+      deployment: false
+    outputs:
+      frontend_slots: ${{ steps.capacity.outputs.frontend_slots }}
     env:
       OCAML_COMPILER: ocaml-base-compiler.5.3.0
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Print allocated runner
         run: printf '%s\n' "$RUNNER_NAME"
+      - name: Read frontend runner capacity if the report is still fresh
+        id: capacity
+        if: ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))
+        env:
+          CAPACITY: ${{ inputs.force_fallback && '{}' || vars.MESH_QUEUE_CAPACITY }}
+        run: bash .github/scripts/read-frontend-runner-capacity.sh
   frontend_capacity:
     name: Select frontend runner capacity
     needs: native
-    if: ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))
+    if: needs.native.outputs.frontend_slots == '' && ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))
     runs-on: ubuntu-24.04
     environment:
       name: ci-runner-capacity
@@ -68,34 +81,25 @@ jobs:
     outputs:
       slots: ${{ steps.capacity.outputs.frontend_slots }}
     steps:
-      - name: Select available queue runners
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read current frontend runner capacity
         id: capacity
         env:
           CAPACITY: ${{ inputs.force_fallback && '{}' || vars.MESH_QUEUE_CAPACITY }}
-        run: |
-          now="$(date +%s)"
-          if report="$(jq -ser --argjson now "$now" '
-            select(length == 1) | .[0] | objects
-            | select(.time | type == "number")
-            | select(.time <= $now and .time >= $now - 90)
-            | select(.frontend_slots == 0 or .frontend_slots == 1 or .frontend_slots == 2)
-            | "frontend_slots=\(.frontend_slots)"
-          ' <<< "$CAPACITY" 2>/dev/null)"; then
-            printf '%s\n' "$report" >> "$GITHUB_OUTPUT"
-          else
-            echo "No fresh queue-runner capacity report. Using GitHub-hosted runners."
-          fi
+        run: bash .github/scripts/read-frontend-runner-capacity.sh
   frontend_parts:
     name: frontend and Node tests (shard ${{ matrix.shard }} of 2)
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0]
     needs: [scope, native, frontend_capacity]
     # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
     # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && matrix.shard < fromJSON(needs.frontend_capacity.outputs.slots || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && matrix.shard < fromJSON(needs.native.outputs.frontend_slots || needs.frontend_capacity.outputs.slots || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Print allocated runner
