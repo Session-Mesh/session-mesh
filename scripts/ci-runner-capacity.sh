@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Atacama <contact@atacama.tech>
 set -euo pipefail
 
 repository="${1:?usage: ci-runner-capacity.sh OWNER/REPO}"
