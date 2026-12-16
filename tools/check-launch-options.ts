@@ -196,14 +196,14 @@ async function described(request: Record<string, any>): Promise<string> {
       'paneActions.sessionRequest.create': 'Create a {preset} session for {agent}',
       'paneActions.sessionRequest.createWithModel': 'Create a {preset} session for {agent} with model {model}',
       'paneActions.sessionRequest.withOptions': '{text} (options: {options})',
-      'paneActions.sessionRequest.confirm': '{description}',
     };
     const template = templates[key] ?? key;
     return template.replace(/\{(\w+)\}/g, (_match, name: string) => String(params?.[name] ?? ''));
   });
   let shown = '';
   const gate = createSessionRequestGate({claim: async () => ({kind: 'claimed', claimNonce: 'n'.repeat(32)}),
-    confirm: (message: string) => { shown = message; return false; }, decide: async () => 'settled', notify: () => {}});
+    canAsk: () => true, choose: async ask => { shown = ask.description; return 'later'; },
+    decide: async () => 'settled', notify: () => {}});
   await gate.consider([{id: 'x', action: 'create', state: 'pending', preset: request.preset, model: request.model ?? null,
     options: request.options, source: {id: request.source?.id ?? 'agent'}}]);
   return shown;
