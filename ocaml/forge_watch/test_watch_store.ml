@@ -309,6 +309,36 @@ let recover_wake_lease () =
             | Some (same, same_ids, _) -> same = batch && same_ids = ids
             | None -> false)))
 
+let recover_separate_wake_batches () =
+  with_path (fun path ->
+      let owner = recipient 1. in
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () ->
+          let watch = ok (watch_of store ~recipient:owner ~binding:"repo/pr:17" ~baseline:[]) in
+          ok (decide_notices store watch ~allow:true);
+          let reserve now =
+            match ok (claim_notice_wake store watch ~now) with
+            | Some (head, ids, _) -> head, ids
+            | None -> Alcotest.fail "expected a wake batch"
+          in
+          let add_and_reserve now prefix =
+            ok (observe store watch [ occurrence (prefix ^ "-one"); occurrence (prefix ^ "-two") ]);
+            List.iter
+              (fun delivery ->
+                Alcotest.(check bool) "the notice was accepted" true
+                  (ok (claim store watch delivery) && ok (accept_notice store watch delivery)))
+              (ok (pending store watch));
+            let head, ids = reserve now in
+            Alcotest.(check int) "two notices first reserved together" 2 (List.length ids);
+            head, ids
+          in
+          let first = add_and_reserve 100. "first" in
+          let second = add_and_reserve 160. "second" in
+          let now = 160. +. wake_claim_lease_seconds in
+          let check = Alcotest.(check (pair string (list string))) in
+          check "oldest batch retains its head and members" first (reserve now);
+          check "the other batch retains its own head and members" second (reserve now)))
+
 let migrate_v1_wake_claim () =
   with_path (fun path ->
       let fd =
@@ -1353,6 +1383,8 @@ let () =
             recover_claim;
           Alcotest.test_case "wake reservation lease recovers after crash" `Quick
             recover_wake_lease;
+          Alcotest.test_case "expired wake batches retain their original members" `Quick
+            recover_separate_wake_batches;
           Alcotest.test_case "migrate a legacy permanent wake claim" `Quick
             migrate_v1_wake_claim;
         ] );

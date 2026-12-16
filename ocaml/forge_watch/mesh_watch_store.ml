@@ -1062,34 +1062,39 @@ let claim_notice_wake t watch ~now =
     transaction t (fun db ->
         require_notifiable db watch;
         let watch = watch.wid in
-        let rows =
+        let eligible =
+          " FROM notices n JOIN watches w ON w.id=n.watch WHERE \
+           n.watch=? AND w.notice_consent=1 AND n.acknowledged=0 AND \
+           (n.wake_claimed=0 OR n.wake_claimed_until<=?)"
+        in
+        let args = [ text watch; Db.Data.FLOAT now ] in
+        let order = "n.wake_claim_generation,n.wake_claimed_until,n.rowid" in
+        let first =
           (* Offer fresh stop notices first, then fresh ordinary notices.
              Within retries, serve the least retried and oldest claims first. *)
           query db
-            "SELECT n.id,n.wake_claim_generation,n.key GLOB ? FROM notices n \
-             JOIN watches w ON w.id=n.watch WHERE \
-             n.watch=? AND w.notice_consent=1 AND n.acknowledged=0 AND \
-             (n.wake_claimed=0 OR n.wake_claimed_until<=?) ORDER BY \
-             CASE WHEN n.wake_claim_generation=0 THEN n.key NOT GLOB ? ELSE 2 END, \
-             n.wake_claim_generation,n.wake_claimed_until,n.rowid LIMIT 64"
-            [ text stop_notice_pattern; text watch; Db.Data.FLOAT now; text stop_notice_pattern ]
-          |> List.map (function
-              | [| Db.Data.TEXT id; Db.Data.INT generation; Db.Data.INT terminal |] ->
-                  (id, generation, terminal = 1L)
-              | _ -> raise (Failure Storage))
+            ("SELECT n.id,n.wake_claim_generation,n.key GLOB ?,n.wake_claim_token" ^ eligible
+             ^ " ORDER BY CASE WHEN n.wake_claim_generation=0 THEN n.key NOT GLOB ? ELSE 2 END,"
+             ^ order ^ " LIMIT 1")
+            (text stop_notice_pattern :: args @ [ text stop_notice_pattern ])
         in
-        match rows with
+        match first with
         | [] -> None
-        | (first_id, generation, terminal) :: rest ->
+        | [ [| Db.Data.TEXT first_id; Db.Data.INT generation; Db.Data.INT terminal;
+               Db.Data.TEXT prior_token |] ] ->
             let ids =
-              (* Stops always keep their own transport identity. A prior
-                 ordinary batch must never absorb a fresh notice on retry. *)
-              if terminal then [ first_id ]
-              else first_id :: List.filter_map
-                (fun (id, claim_generation, terminal) ->
-                  if not terminal && (claim_generation = 0L) = (generation = 0L)
-                  then Some id else None)
-                rest
+              (* Stops keep a singleton identity. A retry of a prior
+                 reservation can claim only members of that same lease. *)
+              if terminal = 1L then [ first_id ]
+              else
+                query db
+                  ("SELECT n.id" ^ eligible ^ " AND n.key NOT GLOB ? AND n.wake_claim_token=? \
+                   AND (n.wake_claim_generation=0)=? ORDER BY " ^ order ^ " LIMIT 64")
+                  (args @ [ text stop_notice_pattern; text prior_token;
+                            Db.Data.INT (if generation = 0L then 1L else 0L) ])
+                |> List.map (function
+                    | [| Db.Data.TEXT id |] -> id
+                    | _ -> raise (Failure Storage))
             in
             let token =
               digest
@@ -1113,7 +1118,8 @@ let claim_notice_wake t watch ~now =
                     text watch;
                   ])
               ids;
-            Some (first_id, ids, token))
+            Some (first_id, ids, token)
+        | _ -> raise (Failure Storage))
 
 let defer_notice_wake t watch ~token ids =
   transaction t (fun db ->
