@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {test} from 'node:test';
-import {TerminalMesh,skip} from './terminal-browser-lib.ts';
+import {TerminalMesh, openPaneTools, skip} from './terminal-browser-lib.ts';
 import {REPO,removeScratch} from './mesh-server-lib.ts';
 
 test('current Work Projects attach canonical IDs, preserve receipts and detach after restart without Notes grants', {skip,timeout:90000}, async()=>{
@@ -155,7 +155,7 @@ test('real pane Tools canonical selector fences delayed reads/saves and refreshe
     const project=page.locator('.work-project > .work-session-tools');
     await project.getByRole('button',{name:'Attach session tools',exact:true}).waitFor();
     await page.locator('#btn-sessions').click();
-    await page.locator('.p-tools summary').first().click();
+    await openPaneTools(page);
     await page.locator('.p-tools-body button').filter({hasText:'Project attachment'}).click();
     const dialog=page.locator('dialog.session-project-tools');
     const choose=dialog.getByLabel('Work project and product');

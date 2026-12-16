@@ -1,12 +1,12 @@
 # Session Artifacts and Notes
 
-The **Artifacts** button inside a live session's **Tools** menu opens a catalogue
+The **Artifacts** button inside a live session's **Info → Tools** menu opens a catalogue
 of confirmed connector references. It does not copy note contents, scan conversations,
 fetch share links or widen the separate Projects/Roster artifact permissions.
 
 ## Attach session tools to a Work project
 
-**Tools → Project attachment** lists the same canonical project and product IDs as
+**Info → Tools → Project attachment** lists the same canonical project and product IDs as
 the current **Projects** view. Select the explicit product/project pair, then attach
 the exact live session. Duplicate titles are labels only. A registered project's
 current Projects page also exposes **Attached session tools**. This is Mesh-owned
@@ -75,7 +75,7 @@ mounted control, but cannot change the project selected in the originating dialo
 
 ## Legacy local project attachments (separate registry)
 
-Choose **Tools → Project attachment → Legacy local projects (separate registry)**,
+Choose **Info → Tools → Project attachment → Legacy local projects (separate registry)**,
 select a **local Mesh project**, then explicitly
 attach or detach the session. This uses the native project registry, not tracker/worklog
 projects; names or IDs from those separate registries are never matched implicitly.
