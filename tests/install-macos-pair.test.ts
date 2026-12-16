@@ -768,7 +768,8 @@ exit 0`;
     const fx = releaseFixture({...FAKES, curl: failNewPort, 'mesh-ptyhost': 'exit 97'});
     writeExecutable(path.join(fx.fakes, 'mesh-web'), 'exit 97');
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
-    const source = run(fx, path.join(SOURCE, 'install.sh'), ['--pair', 'enable', '--ptyhost', path.join(fx.fakes, 'mesh-ptyhost')], {MESH_PORT: '7690'});
+    const {checkout} = fixture(); // Redirect daemon discovery during the source install too.
+    const source = run(fx, path.join(checkout, 'install.sh'), ['--pair', 'enable', '--ptyhost', path.join(fx.fakes, 'mesh-ptyhost')], {MESH_PORT: '7690'});
     assert.equal(source.status, 0, source.output);
     const front = path.join(fx.home, 'Library/LaunchAgents', `${FRONT}.plist`);
     const before = fs.readFileSync(front);
@@ -789,7 +790,8 @@ exit 0`;
     const fx = releaseFixture({...FAKES, curl: RELEASE_FRONT_DOWN_CURL, 'mesh-ptyhost': 'exit 97'});
     writeExecutable(path.join(fx.fakes, 'mesh-web'), 'exit 97');
     writeExecutable(path.join(fx.fakes, 'plutil'), `exec "${process.execPath}" --experimental-strip-types "${path.join(SOURCE, 'tests/fixtures/fake-plutil.ts')}" "$@"`);
-    const source = run(fx, path.join(SOURCE, 'install.sh'), ['--pair', 'enable', '--ptyhost', path.join(fx.fakes, 'mesh-ptyhost')]);
+    const {checkout} = fixture(); // Redirect daemon discovery during the source install too.
+    const source = run(fx, path.join(checkout, 'install.sh'), ['--pair', 'enable', '--ptyhost', path.join(fx.fakes, 'mesh-ptyhost')]);
     assert.equal(source.status, 0, source.output);
     const frontPath = path.join(fx.home, 'Library/LaunchAgents', `${FRONT}.plist`);
     const backendPath = path.join(fx.home, 'Library/LaunchAgents', `${BACKEND}.plist`);
@@ -800,7 +802,7 @@ exit 0`;
     fs.mkdirSync(path.dirname(oldPython), {recursive: true});
     writeExecutable(oldPython, 'exit 97');
     fs.writeFileSync(frontPath, fs.readFileSync(frontPath, 'utf8')
-      .replace(`${SOURCE}/static`, `${oldRoot}/static`));
+      .replace(`${checkout}/static`, `${oldRoot}/static`));
     const opam = readJob(frontPath).EnvironmentVariables.MESH_OPAM_SWITCH;
     legacyBackendPlist(fx, path.join(oldRoot, 'server.py'), oldPython,
       opam ? `<key>MESH_OPAM_SWITCH</key><string>${opam}</string>` : '');
