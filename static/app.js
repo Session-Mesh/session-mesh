@@ -7019,9 +7019,7 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
       }
       if (response.status === 409 || response.status === 404) {
         const body = await response.json().catch(() => null);
-        if (body?.error === "stale-options") return "retry";
-        if (response.status === 404) return body?.error === "request-missing" ? "stale" : "retry";
-        return body?.error === "decision-conflict" || body?.error === "decision-invalid" ? "stale" : "lost";
+        return MeshPaneActions.sessionDecisionFailure(response.status, body?.error);
       }
       return "retry";
     } catch { return "retry"; }

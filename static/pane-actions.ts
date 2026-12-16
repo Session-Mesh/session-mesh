@@ -1359,6 +1359,15 @@ function describeSessionRequest(request: SessionActionRequest): string {
     : translate("paneActions.sessionRequest.create", params));
 }
 
+/** Preserve the answer across a lost lease. Older servers returned an unnamed 409,
+ * so only that ambiguous case shares the bounded reclaim path. */
+export function sessionDecisionFailure(status: number, error: unknown): "stale" | "retry" | "lost" {
+  if (status === 404) return error === "request-missing" ? "stale" : "retry";
+  if (status !== 409 || error === "stale-options") return "retry";
+  if (error === "decision-conflict" || error === "decision-invalid") return "stale";
+  return error === "lease-lost" || error == null ? "lost" : "retry";
+}
+
 export type SessionRequestAsk = Readonly<{ id: string; description: string }>;
 type SessionRequestClaim = Readonly<{kind: "claimed"; claimNonce: string}>;
 type SessionRequestBusy = Readonly<{kind: "busy"; leaseExpiresAt: number | null}>;
