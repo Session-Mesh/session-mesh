@@ -457,7 +457,7 @@ let starts_board_executable name command args =
 
 (* agentmcp._is_board_server(name, server) for Claude (codex=False) *)
 let claude_board_server name server =
-  List.mem name [ "mesh-board"; "mesh-work" ]
+  List.mem name [ "mesh-board"; "mesh-work"; "mesh-notes" ]
   ||
   match server with
   | `Assoc fields ->

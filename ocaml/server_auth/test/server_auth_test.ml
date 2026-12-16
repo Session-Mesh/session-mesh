@@ -720,6 +720,9 @@ let python_routes () =
 let native_only_routes =
   [
     "POST /api/session-actions/operator/restart";
+    "GET /api/session-artifacts";
+    "POST /api/session-artifacts/@self/notes";
+    "POST /api/session-project-tools/v1";
     "GET /api/local-clients";
     "POST /api/local-clients/pairing";
     "POST /api/local-clients/grant";
@@ -743,7 +746,11 @@ let test_native_only_exception () =
       Alcotest.(check bool) (id ^ " is in the registry") true
         (List.exists (fun (Route.Route q) -> Route.id q = id) Route_registry.all);
       Alcotest.(check bool) (id ^ " is not server.py's") false (List.mem id theirs);
-      Alcotest.(check string) (id ^ " is cookie only") "owner_browser"
+      let auth =
+        if id = "POST /api/session-artifacts/@self/notes" then "session_token_only"
+        else "owner_browser"
+      in
+      Alcotest.(check string) (id ^ " admission") auth
         (Auth.class_name (Route.auth r)))
     Route_registry.native_only
 
@@ -1006,7 +1013,7 @@ let test_dispatch () =
 
 let test_sets_match_python () =
   let sort l = List.sort compare l in
-  let native_only = [ ("POST", "/api/forge-watch/@self") ] in
+  let native_only = [ ("POST", "/api/forge-watch/@self"); ("POST", "/api/session-artifacts/@self/notes") ] in
   let pair = function [ m; p ] -> (m, p) | _ -> Alcotest.fail "row" in
   let show routes =
     List.map (fun (m, p) -> (Http_method.to_string m, p)) routes

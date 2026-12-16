@@ -5,16 +5,17 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type output = Whole | First_line of { limit : int }
+type output = Whole | Bounded of { limit : int } | First_line of { limit : int }
 type outcome = Exited of { code : int; output : string } | No_answer
 
 exception Over_limit
 
-let read_all flow =
+let read_all ?limit flow =
   let buf = Buffer.create 4096 and chunk = Cstruct.create 65536 in
   let rec loop () =
     match Eio.Flow.single_read flow chunk with
     | n ->
+        if Option.fold ~none:false ~some:(fun limit -> Buffer.length buf + n > limit) limit then raise Over_limit;
         Buffer.add_string buf (Cstruct.to_string ~off:0 ~len:n chunk);
         loop ()
     | exception (End_of_file | Eio.Io _) -> Buffer.contents buf
@@ -66,7 +67,7 @@ let run ~mgr ~clock ~env ~executable ~args ~stdin ~timeout output =
   | Some in_fd, Some out_fd -> (
       let stdin_fd = match stdin with Some _ -> in_fd | None -> null in
       let own_group =
-        match output with First_line _ -> true | Whole -> false
+        match output with First_line _ | Bounded _ -> true | Whole -> false
       in
       let spawned =
         try
@@ -92,7 +93,7 @@ let run ~mgr ~clock ~env ~executable ~args ~stdin ~timeout output =
           let exited = ref false in
           let finish () =
             (match output with
-            | First_line _ -> (
+            | First_line _ | Bounded _ -> (
                 try Unix.kill (-pid) Sys.sigkill with Unix.Unix_error _ -> ())
             | Whole -> (
                 if not !exited then
@@ -112,8 +113,9 @@ let run ~mgr ~clock ~env ~executable ~args ~stdin ~timeout output =
               match
                 Eio.Time.with_timeout clock timeout (fun () ->
                     match output with
-                    | Whole ->
-                        let out = read_all out_r in
+                    | Whole | Bounded _ ->
+                        let limit = match output with Bounded { limit } -> Some limit | Whole | First_line _ -> None in
+                        let out = read_all ?limit out_r in
                         let status = Eio.Process.await process in
                         exited := true;
                         Ok (code_of status, out)

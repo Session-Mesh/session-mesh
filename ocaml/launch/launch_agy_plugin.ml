@@ -36,7 +36,11 @@ let servers install bridge =
         ]
       else []
     in
-    ("mesh-board", bridge, []) :: work
+    ("mesh-board", bridge, [])
+    :: ((if Launch_install.notes_enabled install then
+           [ ("mesh-notes", bridge, [ ("MESH_MCP_MODE", "notes") ]) ]
+         else [])
+        @ work)
 
 let stdio_entry (command, env) =
   J.Object

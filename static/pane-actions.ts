@@ -26,6 +26,8 @@ export { createBackendAccountApi } from "./backend-account-api.ts";
 export { mountRemoteRunnerDiscovery } from "./remote-runner-discovery.ts";
 export {answerPinnedRunnerOffer, withoutIceCandidates} from './runner-offer-answer.ts';
 export {createAccountSwitchPicker, switchSource, switchBlocker, switchTargets, sameSwitchSource} from './account-switch-picker.ts';
+export * from "./session-artifacts.ts";
+export * from "./session-project-tools.ts";
 export * from "./agent-mail-consent.ts";
 export * from "./forge-watch-request.ts";
 export * from "./local-clients-panel.ts";

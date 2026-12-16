@@ -89,7 +89,10 @@ module Env = struct
   let parse_expected raw =
     match field raw "name" with `String _ when G7b_py.is_dict raw -> Ok raw | _ -> Error "expected: an object"
 
-  let begin_restoring name created nonce =
+  let artifact_required _ _ = false
+  let artifact_transfer _ _ _ _ = Ok ()
+  let artifact_remove _ _ = ()
+  let begin_restoring ?ordinary_resumed:_ ?artifacts_required:_ name created nonce =
     record [ `String "begin_restoring"; `String name; created; `String nonce ];
     unit_of (stub "begin_restoring")
 

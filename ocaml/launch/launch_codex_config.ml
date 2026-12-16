@@ -9,7 +9,7 @@ module T = Launch_toml
 
 exception Unsupported
 
-let mesh_server_names = [ "mesh-board"; "mesh-work" ]
+let mesh_server_names = [ "mesh-board"; "mesh-work"; "mesh-notes" ]
 
 let loads text =
   match T.loads text with

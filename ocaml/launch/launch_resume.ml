@@ -397,7 +397,7 @@ let is_copilot_board_config value =
   match decode_or_refuse value with
   | Some (J.Object [ ("mcpServers", J.Object (_ :: _ as servers)) ]) ->
       List.for_all
-        (fun (name, _) -> name = "mesh-board" || name = "mesh-work")
+        (fun (name, _) -> List.mem name [ "mesh-board"; "mesh-work"; "mesh-notes" ])
         servers
   | _ -> false
 

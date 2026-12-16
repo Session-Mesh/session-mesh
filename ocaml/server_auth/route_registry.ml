@@ -164,6 +164,18 @@ let get_api_flow_events =
   make Http_method.Get ~head:true (Parts [ Literal "/api/flow/events" ])
     Auth.Owner_browser
 
+let get_api_session_artifacts =
+  make Http_method.Get ~head:true (Parts [ Literal "/api/session-artifacts" ])
+    Auth.Owner_browser
+
+let post_api_session_notes =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/session-artifacts/@self/notes" ]) Auth.Session_token_only
+
+let post_api_session_project_tools =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/session-project-tools/v1" ]) Auth.Owner_browser
+
 let get_api_session_info =
   make Http_method.Get ~head:true (Parts [ Literal "/api/session-info" ])
     Auth.Owner_browser
@@ -650,6 +662,9 @@ let post_api_forge_watch_credentials_renew =
 let native_only =
   [
     Route.Route post_api_session_actions_operator_restart;
+    Route.Route get_api_session_artifacts;
+    Route.Route post_api_session_notes;
+    Route.Route post_api_session_project_tools;
     Route.Route get_api_local_clients;
     Route.Route post_api_local_clients_pairing;
     Route.Route post_api_local_clients_grant;

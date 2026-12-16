@@ -53,6 +53,7 @@
   mail_wake
   mail_routes
   session_info_route
+  session_artifact_routes
   forge_watch_route
   forge_watch_provider
   forge_watch_credentials
@@ -109,6 +110,8 @@
   mesh_forge_watch_api
   mesh_watch_dispatch
   mesh_connector_host
+  mesh_session_artifacts
+  mesh_artifact_lifecycle
   mesh_forge_reads
   mesh_forge_signals
   mesh_forge_notices

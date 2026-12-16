@@ -100,6 +100,7 @@ let session_token_only_routes =
     post "/api/agent-mail/@self/reply";
     post "/api/agent-mail/@self/ack";
     post "/api/forge-watch/@self";
+    post "/api/session-artifacts/@self/notes";
     post "/api/session-actions/@self/request";
     get "/api/session-actions/@self/request";
     get "/api/session-actions/@self/accounts";

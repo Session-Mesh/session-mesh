@@ -67,6 +67,9 @@ val post_api_board_self_refresh : Auth.agent Auth.request Route.t
 val post_api_board_self_revision_restore : Auth.agent Auth.request Route.t
 val get_api_agent_mail_self_peers : Auth.agent Auth.request Route.t
 val get_api_flow_events : Auth.browser_owner Auth.request Route.t
+val get_api_session_artifacts : Auth.browser_owner Auth.request Route.t
+val post_api_session_notes : Auth.agent Auth.request Route.t
+val post_api_session_project_tools : Auth.browser_owner Auth.request Route.t
 val get_api_session_info : Auth.browser_owner Auth.request Route.t
 val get_api_agent_mail_self_inbox : Auth.agent Auth.request Route.t
 val post_api_agent_mail_self_read : Auth.agent Auth.request Route.t

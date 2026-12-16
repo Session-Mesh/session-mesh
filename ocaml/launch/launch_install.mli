@@ -63,6 +63,8 @@ val claude_tui : t -> string
     sets when its settings name none, from [MESH_CLAUDE_TUI]: ["default"] when
     that is exactly [default], else ["fullscreen"]. *)
 
+val notes_enabled : t -> bool
+
 val board : t -> string
 (** [agentmcp.BOARD_MCP]: the board bridge's path, installed or not. *)
 

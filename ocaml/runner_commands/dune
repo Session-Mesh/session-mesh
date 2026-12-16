@@ -37,6 +37,7 @@
   mesh_pty_processes
   eio_main
   mesh_board_mcp
+  mesh_artifacts_worker
   mcp-kit.stdio
   mcp-kit.trace-plugin
   mesh_trace_journal
