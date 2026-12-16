@@ -142,7 +142,10 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
     if (line.key !== 'runs-on') return;
     const value = line.value || blockOf(lines, index).map((item) => item.text.trim()).join(' ');
     const expected = runnerOf(line);
-    if (queueRunners && expected === RUNNER && value === queueExpressions.get(line)) guarded.add(line);
+    if (value === expected) {
+      // A profile may pin one guarded self-hosted expression; never accept arbitrary labels.
+      if (/self-hosted/i.test(value)) guarded.add(line);
+    } else if (queueRunners && expected === RUNNER && value === queueExpressions.get(line)) guarded.add(line);
     else if (/self-hosted|mesh-queue/i.test(value)) problems.push(`line ${line.number}: self-hosted runner outside the guarded queue runner expression`);
     else if (value !== expected) problems.push(`line ${line.number}: runner ${value || '(empty)'} is not ${expected}`);
   });

@@ -104,6 +104,17 @@ install.
   image before restoring their pool labels.
   Releases never run there (the tests of `release.yml` refuse any self-hosted runner).
 
+- **The dedicated macOS test runner**, when a maintainer explicitly selects it with the
+  `self_hosted` input of `public-ci-macos.yml` on a work branch. Automatic pull-request and push
+  runs, tags, `main` and `release/**` do not select it. Its job holds no secret and a read-only
+  token, and releases never use it. Unlike the queue's containers, this runner executes as
+  its macOS user: test code can access that user's files and network. A persistent runner can
+  retain changes between jobs and write cache entries for its work branch; its results depend
+  on the integrity of the machine. Use a dedicated account without personal credentials and
+  review the code before dispatching it. Routing guards in the checked-in workflow do not
+  prevent an approved workflow change from naming its labels directly. Stop or remove the
+  runner to prevent further jobs; an unset input only affects normal routing.
+
 ### What session-mesh defends against
 
 - **Other machines on your network.** The web server listens on `127.0.0.1` by default. At startup

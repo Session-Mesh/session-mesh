@@ -1,7 +1,6 @@
 # Public CI of session-mesh on macOS: the informational macOS job, in a workflow of its own so
 # that the public-ci run ends when its own jobs end (a failed public-ci job can be re-run at once,
-# without waiting for the macOS runner). Same rules as public-ci.yml: no secret, no self-hosted
-# runner (not even the extra queue runners of public-ci.yml), read-only token, every third-party
+# without waiting for the macOS runner). Same rules as public-ci.yml: no secret, read-only token, every third-party
 # action pinned by full commit SHA (tag in the trailing comment), `pull_request` and never
 # `pull_request_target`. The same triggers as public-ci.yml, except `merge_group`: an
 # informational job holds no queue entry. tests/public-ci-workflow.test.ts and
@@ -18,6 +17,11 @@ on:
     # The same types as public-ci.yml.
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
+    inputs:
+      self_hosted:
+        description: Use the dedicated macOS ARM64 pool on a work branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,7 +43,8 @@ jobs:
   # informational, and let the other shards finish if one fails.
   macos:
     name: macos (arm64, informational) / ${{ matrix.shard }}
-    runs-on: macos-15
+    # Maintainer-requested work branches only; public events and release refs stay hosted.
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && inputs.self_hosted == true && fromJSON('["self-hosted","macOS","ARM64","mesh-macos"]') || 'macos-15' }}
     continue-on-error: true
     timeout-minutes: 45
     strategy:

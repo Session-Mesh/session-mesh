@@ -15,7 +15,7 @@ import path from 'node:path';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, type Line, parseLines, usesOf} from './public-ci-workflow-lib.ts';
 import {checkWorkflow} from './public-ci-workflow-checks.ts';
-import {MACOS_CONCURRENCY, MACOS_JOB, MACOS_JOB_NAME, MACOS_MATRIX_JOB_NAME, MACOS_SHARDS, MACOS_LIST_PATH, MACOS_RUNNER, MACOS_STEP_BUDGETS, MACOS_TIMEOUT_MINUTES,
+import {MACOS_CONCURRENCY, MACOS_JOB, MACOS_JOB_NAME, MACOS_MATRIX_JOB_NAME, MACOS_SHARDS, MACOS_LIST_PATH, MACOS_RUNNER, MACOS_RUNS_ON, MACOS_STEP_BUDGETS, MACOS_TIMEOUT_MINUTES,
   MACOS_WORKFLOW} from './public-ci-macos-checks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -81,7 +81,7 @@ describe('the informational macOS job', () => {
   test('has the pinned name, an arm64 runner, continue-on-error, a 45-minute timeout and a read-only token', () => {
     const body = macosBody();
     assert.ok(body.split('\n').includes(`    name: ${MACOS_MATRIX_JOB_NAME}`));
-    assert.match(body, new RegExp(`^ {4}runs-on: ${MACOS_RUNNER}$`, 'm'));
+    assert.equal(/^ {4}runs-on: (.+)$/m.exec(body)?.[1], MACOS_RUNS_ON);
     assert.match(body, /^ {4}continue-on-error: true$/m);
     assert.match(body, new RegExp(`^ {4}timeout-minutes: ${MACOS_TIMEOUT_MINUTES}$`, 'm'));
     assert.match(body, /^ {4}permissions:\n {6}contents: read\n/m);
@@ -179,10 +179,10 @@ describe('the informational macOS job', () => {
   describe('is rejected when', () => {
     const wf = (from: string, to: string): string[] => checkWorkflow(mutated(from, to), 'macos');
     const mutations: [string, string, string, RegExp][] = [
-      ['it runs on a Linux runner', 'runs-on: macos-15', 'runs-on: ubuntu-24.04', /is not macos-15/],
-      ['it runs on a larger paid runner', 'runs-on: macos-15', 'runs-on: macos-15-xlarge', /is not macos-15/],
-      ['it runs on an Intel runner', 'runs-on: macos-15', 'runs-on: macos-13', /is not macos-15/],
-      ['it runs on a self-hosted runner', 'runs-on: macos-15', 'runs-on: [self-hosted, macOS]', /self-hosted runner/],
+      ['it runs on a Linux runner', `runs-on: ${MACOS_RUNS_ON}`, 'runs-on: ubuntu-24.04', /runner .* is not/],
+      ['it runs on a larger paid runner', `runs-on: ${MACOS_RUNS_ON}`, 'runs-on: macos-15-xlarge', /runner .* is not/],
+      ['it runs on an Intel runner', `runs-on: ${MACOS_RUNS_ON}`, 'runs-on: macos-13', /runner .* is not/],
+      ['it runs on a self-hosted runner', `runs-on: ${MACOS_RUNS_ON}`, 'runs-on: [self-hosted, macOS]', /self-hosted runner/],
       ['it blocks (continue-on-error removed)', '    continue-on-error: true\n', '', /no job-level continue-on-error: true/],
       ['it blocks (continue-on-error: false)', 'continue-on-error: true', 'continue-on-error: false', /no job-level continue-on-error: true/],
       ['a step ignores its failure', '      - name: Node tests (macOS list)\n', '      - name: Node tests (macOS list)\n        continue-on-error: true\n',
@@ -201,7 +201,7 @@ describe('the informational macOS job', () => {
       ['an action is pinned by tag', 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', 'actions/setup-node@v4',
         /actions\/setup-node@v4 not pinned/],
       ['the job waits for another job', '    timeout-minutes: 45\n', '    timeout-minutes: 45\n    needs: native\n', /needs another job/],
-      ['the job is conditional on an event', '    runs-on: macos-15\n', '    if: github.event_name == \'push\'\n    runs-on: macos-15\n', /job-level condition/],
+      ['the job is conditional on an event', `    runs-on: ${MACOS_RUNS_ON}\n`, `    if: github.event_name == 'push'\n    runs-on: ${MACOS_RUNS_ON}\n`, /job-level condition/],
       ['one shard cancels the others on failure', 'fail-fast: false', 'fail-fast: true', /expected independent native shards/],
       ['a shard is dropped', 'shard: [core, integration, work]', 'shard: [core, integration]', /expected independent native shards/],
       ['the job is renamed', 'name: macos (arm64, informational)', 'name: macos (arm64)', /name is not/],
@@ -247,7 +247,7 @@ describe('the informational macOS job', () => {
     test('it moves back into public-ci.yml', () => {
       const problems = checkWorkflow(`${publicText}${text.slice(text.indexOf('\n  macos:\n') + 1)}`, 'public');
       assert.ok(problems.some((problem) => /belongs in public-ci-macos\.yml/.test(problem)), problems.join('\n'));
-      assert.ok(problems.some((problem) => /runner macos-15 is not ubuntu-24\.04/.test(problem)), problems.join('\n'));
+      assert.ok(problems.some((problem) => /self-hosted runner/.test(problem)), problems.join('\n'));
       assert.ok(problems.some((problem) => /continue-on-error other than false/.test(problem)), problems.join('\n'));
     });
 
@@ -272,7 +272,7 @@ describe('the informational macOS job', () => {
   test('the exception is the macos profile only: other profiles refuse a macOS runner and continue-on-error', () => {
     for (const profile of ['public', 'description', 'site', 'policy'] as const) {
       const problems = checkWorkflow(text, profile);
-      assert.ok(problems.some((problem) => /runner macos-15 is not ubuntu-24\.04/.test(problem)), `${profile}: ${problems.join('\n')}`);
+      assert.ok(problems.some((problem) => /self-hosted runner/.test(problem)), `${profile}: ${problems.join('\n')}`);
       assert.ok(problems.some((problem) => /continue-on-error other than false/.test(problem)), profile);
     }
   });

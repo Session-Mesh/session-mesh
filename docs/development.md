@@ -317,6 +317,21 @@ through `tests/helpers/golden.ts` are not recorded again.
 
 ## The macOS job
 
+Maintainers can run the same job on a dedicated macOS ARM64 runner by dispatching a work branch:
+
+```sh
+gh workflow run public-ci-macos.yml --ref <work-branch> -f self_hosted=true
+```
+
+The runner needs the labels `self-hosted`, `macOS`, `ARM64` and `mesh-macos`. The input
+defaults to false. Only an explicit `workflow_dispatch` of a branch other than `main` or
+`release/**` selects this pool; pull requests, pushes, tags and maintenance branches use
+GitHub's hosted runner. A selected offline pool leaves the job queued. The dedicated runner
+executes the entire existing job, including native tests and the macOS Node list, with the
+same step budgets and read-only token. It needs the Xcode command-line tools and the
+prerequisites used by `ocaml/setup-ocaml`. Read the trust boundary in
+[SECURITY.md](../SECURITY.md#what-is-trusted) before approving workflow changes.
+
 `public-ci-macos.yml` runs three independent jobs on the GitHub-hosted `macos-15` arm64 runner.
 The checks are named `macos (arm64, informational) / core`, `/ integration`, and `/ work`.
 Each uses `continue-on-error: true`, and none is required by the ruleset. A failed shard appears

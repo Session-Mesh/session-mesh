@@ -21,6 +21,8 @@ export const MACOS_CONCURRENCY = 'concurrency:\n  group: public-ci-macos-${{ git
   "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
 // macos-15 is an arm64 image (the Intel one is macos-15-intel); release.yml builds on the same label.
 export const MACOS_RUNNER = 'macos-15';
+// A persistent Mac accepts only explicit writer-dispatched work branches.
+export const MACOS_RUNS_ON = "${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && inputs.self_hosted == true && fromJSON('[\"self-hosted\",\"macOS\",\"ARM64\",\"mesh-macos\"]') || 'macos-15' }}";
 export const MACOS_TIMEOUT_MINUTES = 45;
 // The allow-list of the tests the job runs (one path per line, `#` comments; docs/development.md, "The macOS job").
 export const MACOS_LIST_PATH = 'tests/macos-ci-tests.txt';
@@ -32,7 +34,7 @@ function macosBlock(lines: Line[]): Line[] {
 // The runner a `runs-on:` line must name: the macOS one inside the macOS job, the shared one elsewhere.
 export function runnerFor(lines: Line[], shared: string): (line: Line) => string {
   const macos = new Set(macosBlock(lines));
-  return (line) => (macos.has(line) ? MACOS_RUNNER : shared);
+  return (line) => (macos.has(line) ? MACOS_RUNS_ON : shared);
 }
 
 // The timeout cap of a job: 45 minutes (the header safety net) for the macOS job, `shared` for every other one.
@@ -79,6 +81,13 @@ export function checkMacosWorkflow(lines: Line[]): string[] {
   }
   if (!lines.map((line) => line.raw).join('\n').includes(`\n${MACOS_CONCURRENCY}`)) {
     problems.push('concurrency is not the group public-ci-macos-${{ github.ref }}, cancelled on pull_request only');
+  }
+  const dispatch = onIndex < 0 ? undefined : blockOf(lines, onIndex).find((line) => line.indent === 2 && line.key === 'workflow_dispatch');
+  const input = dispatch && blockOf(lines, lines.indexOf(dispatch)).find((line) => line.indent === 6 && line.key === 'self_hosted');
+  const fields = input ? blockOf(lines, lines.indexOf(input)) : [];
+  if (!fields.some((line) => line.key === 'type' && line.value === 'boolean') ||
+      !fields.some((line) => line.key === 'default' && line.value === 'false')) {
+    problems.push('macOS self-hosted runner input must be boolean and default to false');
   }
   const block = macosBlock(lines);
   return block.length === 0 ? [...problems, `no job ${MACOS_JOB}`] : [...problems, ...checkMacosJob(lines, block)];
