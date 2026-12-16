@@ -34,7 +34,7 @@ after(async () => { await mesh?.stop(); });
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: {id: string; provisional?: boolean; conn: {terminal: object | null} | null} | null;
 declare const inventoryLoaded: boolean;
-declare let linePending: unknown;
+declare let linePending: {hold: unknown} | null;
 declare const line: HTMLTextAreaElement;
 declare function enterLine(): void;
 declare const Progress: typeof import('../static/known-sessions.ts');
@@ -107,7 +107,8 @@ test('an open socket does not send a line before terminal binding is confirmed',
     try {
       line.value = text;
       enterLine();
-      return {pending: !!linePending, readOnly: line.readOnly, value: line.value,
+      // An immediately captured target also sets linePending before the first await.
+      return {held: !!linePending?.hold, readOnly: line.readOnly, value: line.value,
         flash: document.querySelector('#flash')?.textContent ?? ''};
     } finally {
       // The product's hold has a five-second bound. Keep the synthetic outage inside one browser
@@ -115,7 +116,7 @@ test('an open socket does not send a line before terminal binding is confirmed',
       terminal.isBound = isBound;
     }
   }, `echo ${marker}`);
-  assert.deepEqual(heldBeforeRelease, {pending: true, readOnly: true, value: `echo ${marker}`, flash: ''},
+  assert.deepEqual(heldBeforeRelease, {held: true, readOnly: true, value: `echo ${marker}`, flash: ''},
     'the line waits without sending or refusing while binding is unconfirmed');
   await page.waitForFunction(() => !linePending && line.value === '', undefined, {timeout: 20_000});
   await page.waitForFunction((wanted) => {
