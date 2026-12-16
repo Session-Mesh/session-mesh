@@ -102,8 +102,8 @@ describe('Pi in a phone terminal', {skip}, () => {
   // recognises the agent). Black box: it enables the modes Pi enables at startup, prints a screen of
   // history, then writes 3 MB, more than the host's 2 MiB replay window, so that the window no longer
   // holds the mode-setting bytes. It logs every byte it receives and every window-size signal.
-  // bash, not sh: dash (Ubuntu's /bin/sh) gives a background job /dev/null as its standard input
-  // before `<&0` is applied, so `cat` would read nothing and the scroll would never reach the log.
+  // Keep the terminal on fd 3 before starting the background reader. Bash can
+  // handle WINCH during wait, whereas waiting on a foreground cat defers the trap.
   const FAKE_PI = `#!/bin/bash
 trap 'echo winch >> "$FAKE_PI_DIR/winch"' WINCH
 stty -icanon -echo min 1
@@ -113,7 +113,10 @@ while [ "$i" -lt 80 ]; do printf 'PI-REPLAY-%03d history line history line histo
 head -c 3000000 /dev/zero | tr '\\0' 'x' | fold -w 100
 printf '\\r\\nFLOOD-END\\r\\n'
 : > "$FAKE_PI_DIR/flooded"
-cat <&0 >> "$FAKE_PI_DIR/input"
+exec 3<&0
+cat <&3 >> "$FAKE_PI_DIR/input" &
+reader=$!
+while kill -0 "$reader" 2>/dev/null; do wait "$reader"; done
 `;
 
   for (const gesture of ['touch', 'wheel'] as const) {
