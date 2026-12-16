@@ -762,6 +762,43 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     assert.equal(await page.evaluate(() => pinReorder.active()), false);
     await waitOrder(page, pins.map(p => p.label));
   }},
+  'CHECK-15': {phone: true, check: async f => {
+    const {page} = f;
+    const other = await page.context().newPage();
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await other.goto(page.url());
+      await other.waitForFunction(() => !restoringWorkspace);
+      await page.bringToFront();
+      const beta = await pinButton(page, 'pin Beta');
+      await beta.focus();
+      await other.evaluate(keys => localStorage.setItem('mesh.pinOrder.v1', JSON.stringify(keys)),
+        [...pins].reverse().map(pin => `${pin.agent}:${pin.id}`));
+      await page.waitForFunction(id => pinnedSessions()[0]?.id === id, pins[2]!.id);
+      assert.deepEqual(await names(page), pins.map(pin => pin.label));
+      const point = await position(beta);
+      await page.evaluate(() => {
+        window.addEventListener('pointerdown', event => {
+          document.body.dataset.testPointer = String(event.pointerId);
+        }, {capture: true, once: true});
+        // Chromium may omit the release click after its own hold timeout.
+        // Deliver that click explicitly after release to cover both timings.
+        window.addEventListener('click', event => {
+          if (event.isTrusted && event.pointerType === 'touch') event.stopImmediatePropagation();
+        }, {capture: true, once: true});
+      });
+      await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{...point, id: 1}]});
+      await waitOrder(page, ['pin Gamma', 'pin Beta', 'pin Alpha']);
+      assert.equal(await page.evaluate(() => pinReorder.active()), false);
+      await cdp.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
+      const reachedList = await beta.evaluate(el => el.dispatchEvent(new PointerEvent('click', {
+        bubbles: true, cancelable: true, detail: 1, pointerType: 'touch',
+        pointerId: Number(document.body.dataset.testPointer),
+      })));
+      assert.equal(reachedList, false, 'a hold that refreshes stale order still consumes its release click');
+      await unchangedContext(f);
+    } finally { await cdp.detach(); await other.close(); }
+  }},
 };
 
 const selected = process.argv[2];

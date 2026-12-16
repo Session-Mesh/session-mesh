@@ -242,7 +242,8 @@ export function createPinReorder(options: PinReorderOptions): {refresh: () => vo
     if (event.pointerType === 'touch') press.timer = win.setTimeout(() => {
       if (pendingPress !== press) return;
       clearPress();
-      if (begin(button, 'pointer', event)) suppressClick = event.pointerId;
+      suppressClick = event.pointerId;
+      begin(button, 'pointer', event);
     }, TOUCH_HOLD_MS);
   }, true);
   doc.addEventListener('pointermove', event => {
