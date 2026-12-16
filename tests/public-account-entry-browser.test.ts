@@ -269,15 +269,20 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
 
 test('hosted account shows an explicit reload after a failed one-shot connection on desktop and phone',
   {skip}, async () => {
+    const html = await readFile(new URL('../static/index.html', import.meta.url), 'utf8');
+    const card = html.match(/<section class="account-card account-remote"[^>]*>[\s\S]*?<\/section>/)?.[0];
+    assert.ok(card);
+    const css = await readFile(new URL('../static/style.css', import.meta.url), 'utf8');
+    const fr = JSON.parse(await readFile(new URL('../static/i18n/fr.json', import.meta.url), 'utf8'));
     const bundle = await readFile(fileURLToPath(new URL('../static/public-account-entry.js', import.meta.url)));
     const bootstrap = await readFile(fileURLToPath(new URL('../static/public-account-callback-bootstrap.js', import.meta.url)));
     const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
     const callbackUri = 'https://app.example.test/app/callback.html';
     const issuer = 'https://identity.example.test';
     try {
-      for (const width of [1360, 390]) {
+      for (const width of [1360, 390, 320, 393]) {
         const context = await browser.newContext({locale: 'en-US', viewport: {width, height: 844},
-          isMobile: width === 390, hasTouch: width === 390});
+          isMobile: width < 600, hasTouch: width < 600});
         await context.addInitScript(config => {
           (window as any).MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = config;
           (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
@@ -306,9 +311,8 @@ test('hosted account shows an explicit reload after a failed one-shot connection
           await route.fulfill({contentType: 'text/html', body: `<!doctype html>
             <meta name="mesh-public-runner-app" content="v1">
             <script src="/static/public-account-callback-bootstrap.js"></script>
-            <section class="account-remote"><button id="account-public-sign-in" hidden>Sign in</button>
-            <button id="account-public-sign-out" hidden>Sign out</button>
-            <p id="account-public-auth-status" hidden></p></section>
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>${css}</style><main id="account"><div class="account-grid">${card}</div></main>
             <script type="module" src="/static/public-account-entry.js"></script>`});
         });
         await page.route(`${issuer}/app-auth/authorize**`, route => route.fulfill({contentType: 'text/html',
@@ -332,7 +336,18 @@ test('hosted account shows an explicit reload after a failed one-shot connection
         await page.getByText('This connection attempt ended.').waitFor({state: 'visible'});
         assert.equal(await page.evaluate(() => (window as any).MESH_TEST_RELOAD_REQUIRED), 1);
         const reload = page.getByRole('button', {name: 'Reload to reconnect'});
-        await reload.click();
+        await reload.waitFor();
+        if (width === 320 || width === 393) {
+          await page.locator('.account-remote-recovery').evaluate((notice, translations) => {
+            notice.querySelector('p')!.textContent = translations[0];
+            notice.querySelector('button')!.textContent = translations[1];
+          }, [fr['account.remoteRetryRequired'], fr['account.remoteRetryPage']]);
+          const fits = await page.locator('.account-remote').evaluate(card =>
+            card.scrollWidth <= card.clientWidth && [...card.querySelectorAll('.account-remote-recovery *')]
+              .every(child => child.getBoundingClientRect().right <= card.getBoundingClientRect().right));
+          assert.ok(fits, 'French recovery controls fit at ' + width + 'px');
+        }
+        await page.locator('.account-remote-recovery button').click();
         await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)
           ?.dataset.i18n === 'account.authSignedOut');
         assert.equal(await page.locator('.account-remote-recovery').count(), 0);
