@@ -328,3 +328,4 @@ tests/runner-output-source.test.ts
 tests/runner-follow-guard.test.ts
 tests/fixture-cleanup.test.ts
 tests/listing-parity-variants.test.ts
+tests/ws-scripted-host.test.ts

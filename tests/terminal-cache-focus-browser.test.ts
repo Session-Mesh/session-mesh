@@ -8,6 +8,7 @@ import {test, harness} from '../checks/dictation-browser-fixture.ts';
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
+declare function localOpenTerminal(...args: any[]): any;
 declare function openTerminalHandle(...args: any[]): any;
 
 for (const choice of ['unchanged', 'filter', 'filter-then-body']) test(`cached terminal focus respects ${choice}`, async () => {
@@ -88,4 +89,50 @@ test('a cancelled unconfirmed cache restore releases terminal focus', async () =
     assert.equal(await page.evaluate(() => active.conn), null);
     assert.notEqual(await page.evaluate(() => document.activeElement === active.term.textarea), true);
   }, false, 'en');
+});
+
+test('pending session selection focuses its terminal unless a newer header control owns focus', async () => {
+  await harness(async page => {
+    await page.evaluate(() => {
+      const state = {held: [] as (() => void)[], opened: '', releasing: false};
+      (window as any).selectionFocus = state;
+      const original = localOpenTerminal;
+      localOpenTerminal = (spec: any, events: any) => {
+        const wrapped: any = {};
+        for (const [kind, callback] of Object.entries(events)) wrapped[kind] = (...args: any[]) => {
+          if (state.releasing) return (callback as any)(...args);
+          state.held.push(() => (callback as any)(...args));
+          if (kind === 'opened') state.opened = spec.name;
+        };
+        return original(spec, wrapped);
+      };
+    });
+    for (const [session, newerHeaderFocus] of [['B', false], ['C', true]] as const) {
+      await page.locator(`#list .item[data-id="${session}"]:not(.todo .item, .pin-row .item)`).click();
+      await page.waitForFunction(session => (window as any).selectionFocus.opened === session
+        && active.id === session && active.conn.focusRequested === true, session);
+      const header = page.locator('.pane.active [data-act="more"]');
+      if (newerHeaderFocus) {
+        await header.focus();
+        assert.equal(await header.evaluate(element => element === document.activeElement), true);
+      }
+      await page.evaluate(() => {
+        const state = (window as any).selectionFocus;
+        state.releasing = true;
+        for (const run of state.held.splice(0)) run();
+      });
+      await page.waitForFunction(() => active.conn?.terminal?.isOpen()
+        && !active.conn.focusRequested && !active.conn.replaying && !active.conn.draining);
+      if (newerHeaderFocus) {
+        assert.equal(await header.evaluate(element => element === document.activeElement), true,
+          'terminal-open completion preserves the newer explicit header focus');
+        await page.keyboard.press('Enter');
+        await page.locator('.pane.active [role="menu"]').waitFor({state: 'visible'});
+      } else {
+        assert.equal(await page.evaluate(() => document.activeElement === active.term.textarea), true,
+          'without a newer focus choice, the selected terminal is ready for input');
+      }
+      await page.evaluate(() => { (window as any).selectionFocus.releasing = false; });
+    }
+  }, false, 'en', {rows: 24, cols: 80}, {viewport: {width: 1440, height: 900}});
 });

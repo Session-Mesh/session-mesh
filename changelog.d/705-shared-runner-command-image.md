@@ -6,3 +6,4 @@
   confirmed obsolete, without resending input or releasing its lease. Newly received session events
   survive older listing rounds, and opened project targets are remembered before refreshing their
   independent badge count.
+  A terminal that finishes connecting keeps focus on a control the user selected meanwhile.

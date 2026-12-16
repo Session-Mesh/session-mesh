@@ -20,6 +20,7 @@ import {test, type TestContext} from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
 import {GOLDEN_DIR} from './helpers/golden.ts';
 import {encode} from './ptyhost-wire-lib.ts';
+import {startHost, type Host, type HostFrame, type Scenario} from './helpers/ws-scripted-host.ts';
 import {REPO, freePort, removeScratch, runServer, scratchHome, stopServer, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 
@@ -27,19 +28,6 @@ const RELAY = nativeProbe('MESH_TERM_RELAY_CMD');
 const GOLDEN = path.join(GOLDEN_DIR, 'ws-terminal.json');
 const WRITE = process.env.MESH_WRITE_VECTORS === '1';
 
-type HostFrame = [string, string];   // kind, payload (latin1)
-type Scenario = {
-  name: string;
-  query: string;
-  path?: string;
-  upgrade?: boolean;                 // false: a plain GET, no upgrade headers
-  blank?: [string, string];          // [field name, text appended to its value] (a trailing blank)
-  reply?: string | null;             // the attach reply's C payload; null: never answer
-  listing?: unknown;                 // the answer to {"op": "list"}
-  down?: HostFrame[];                // sent by the host right after its reply
-  up?: Array<{text: string} | {binary: string}>;   // sent by the browser (binary in hex)
-  receipt?: (seq: number) => string; // the host's C answer to each I frame
-};
 type Observation = {
   status: number; body?: string; attach?: unknown[]; messages?: unknown[]; host?: unknown[]; close?: number | null;
 };
@@ -55,57 +43,6 @@ const listing = (extra: Record<string, unknown> = {}): unknown[] =>
   [{name: 'x', created: CREATED, pty_capabilities: ['conditional_input_v1'], ...extra}];
 
 // ------------------------------------------------------------------ scripted PTY host
-
-type Host = {scenario: Scenario; attach: unknown[]; frames: unknown[]; sockets: Set<net.Socket>};
-
-function decodeHostFrame(kind: string, body: Buffer): unknown {
-  if (kind === 'C' || kind === 'R' || kind === 'H') {
-    try { return [kind, JSON.parse(body.toString('utf8'))]; } catch { return [kind, body.toString('latin1')]; }
-  }
-  return [kind, body.toString('hex')];
-}
-
-function startHost(socketPath: string): Promise<{host: Host; server: net.Server}> {
-  const host: Host = {scenario: {name: '', query: ''}, attach: [], frames: [], sockets: new Set()};
-  const server = net.createServer(socket => {
-    host.sockets.add(socket);
-    socket.on('close', () => host.sockets.delete(socket));
-    socket.on('error', () => undefined);
-    let pending = Buffer.alloc(0);
-    let attached = false;
-    socket.on('data', data => {
-      pending = Buffer.concat([pending, data]);
-      while (pending.length >= 5 && pending.length >= 5 + pending.readUInt32BE(1)) {
-        const kind = pending.subarray(0, 1).toString('latin1');
-        const body = pending.subarray(5, 5 + pending.readUInt32BE(1));
-        pending = pending.subarray(5 + body.length);
-        if (attached) {
-          host.frames.push(decodeHostFrame(kind, body));
-          if (kind === 'I' && host.scenario.receipt) {
-            socket.write(encode('C', Buffer.from(host.scenario.receipt(body.readUInt32BE(0)))));
-          }
-          continue;
-        }
-        let request: Record<string, unknown> = {};
-        try { request = JSON.parse(body.toString('utf8')); } catch { /* answered below */ }
-        if (request.op === 'attach' || request.op === 'attach_if') {
-          host.attach.push(request);
-          const {reply: answer, down} = host.scenario;
-          if (answer === null) return;   // a host that never answers
-          attached = true;
-          socket.write(encode('C', Buffer.from(answer ?? reply())));
-          for (const [k, payload] of down ?? []) socket.write(encode(k, Buffer.from(payload, 'latin1')));
-        } else if (request.op === 'list') {
-          socket.end(encode('C', Buffer.from(JSON.stringify(host.scenario.listing ?? []))));
-        } else {
-          socket.end(encode('C', Buffer.from(JSON.stringify({ok: false, error: 'unsupported'}))));
-        }
-      }
-    });
-  });
-  fs.mkdirSync(path.dirname(socketPath), {recursive: true, mode: 0o700});
-  return new Promise(resolve => server.listen(socketPath, () => resolve({host, server})));
-}
 
 // ------------------------------------------------------------------ raw WebSocket client
 
@@ -416,7 +353,7 @@ async function againstRecorded(t: TestContext, prefix: string, start: (where: Sc
   write = false, apart: (s: Scenario) => boolean = () => false): Promise<void> {
   const where = await scratchHome(prefix);
   const sock = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
-  const {host, server} = await startHost(sock);
+  const {host, server} = await startHost(sock, reply);
   let started: Started | undefined;
   try {
     started = await start(where, sock);
