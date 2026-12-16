@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, queueRunsOn, lightQueueRunsOn} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, nativeQueueRunsOn, frontendQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -205,148 +205,141 @@ describe('public CI workflow checker', () => {
 // MESH_QUEUE_RUNNERS set to 'true', and on `workflow_dispatch` of a branch (not a tag) other than main and release/**
 // with that variable or the input queue_runners. The jobs routed there are pinned: routing another one
 // is a deliberate change.
-export const QUEUE_ROUTED_JOBS = ['native', 'scope'];
+export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'native'];
 
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
 // context's strings are lower-cased here; the expression's own literals are lower case already).
-function evaluateRunsOn(value: string, context: {event: string; ref?: string; variable?: string; input?: boolean; matrix?: Record<string, string>}): unknown {
+function evaluateRunsOn(value: string, context: {event: string; ref?: string; variable?: string; input?: boolean; native?: string; slots?: string; shard?: number}): unknown {
   const body = /^\$\{\{ (.*) \}\}$/.exec(value)?.[1];
   assert.ok(body, `not an expression: ${value}`);
   assert.doesNotMatch(body, /[;`]|=>|\bfunction\b/, 'unexpected syntax in the expression');
-  const evaluate = new Function('github', 'vars', 'inputs', 'matrix', 'fromJSON', 'startsWith', `return (${body});`);
+  const evaluate = new Function('github', 'vars', 'inputs', 'needs', 'matrix', 'fromJSON', 'startsWith', `return (${body});`);
   const startsWith = (text: unknown, prefix: unknown) => String(text ?? '').toLowerCase().startsWith(String(prefix ?? '').toLowerCase());
   const vars = context.variable === undefined ? {} : {MESH_QUEUE_RUNNERS: context.variable.toLowerCase()};
   const inputs = context.input === undefined ? {} : {queue_runners: context.input};
   const ref = (context.ref ?? 'refs/heads/feature').toLowerCase();
-  return evaluate({event_name: context.event, ref}, vars, inputs, context.matrix ?? {}, JSON.parse, startsWith);
+  const needs = {scope: {outputs: {native_available: context.native}},
+    frontend_capacity: {outputs: {slots: context.slots}}};
+  return evaluate({event_name: context.event, ref}, vars, inputs, needs, {shard: context.shard ?? 0}, JSON.parse, startsWith);
 }
 
 describe('the extra queue runners', () => {
-  const head = 'on:\n  merge_group:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  a:\n';
-  const job = (runsOn: string) => `${head}    runs-on: ${runsOn}\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n`;
-  const scopeJob = (runsOn: string) => job(runsOn).replace('\n  a:\n', '\n  scope:\n');
-  const QUEUE = ['self-hosted', 'mesh-queue'];
-  const LIGHT_QUEUE = ['self-hosted', 'mesh-queue-light'];
+  const head = 'on:\n  merge_group:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n';
+  const job = (name: string, runsOn: string) => `${head}  ${name}:\n    runs-on: ${runsOn}\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n`;
+  const native = nativeQueueRunsOn();
+  const frontend = frontendQueueRunsOn();
+  const hosted = 'ubuntu-24.04';
 
-  test('the guarded expression passes the public checks, with or without a matrix term', () => {
-    assert.deepEqual(checkWorkflow(job(queueRunsOn())), []);
-    assert.deepEqual(checkWorkflow(job(queueRunsOn("matrix.kind == 'node' && "))), []);
-  });
-
-  test('the light pool is allowed for scope alone, without a matrix prefix', () => {
-    assert.deepEqual(checkWorkflow(scopeJob(lightQueueRunsOn())), []);
-    for (const name of ['a', 'native', 'python', 'browser_parts', 'leaks', 'cla']) {
-      const text = scopeJob(lightQueueRunsOn()).replace('\n  scope:\n', `\n  ${name}:\n`);
-      assert.ok(checkWorkflow(text).some((problem) => /self-hosted runner outside the guarded/.test(problem)), name);
+  test('only the intended jobs may use their guarded queue expressions', () => {
+    for (const [name, expression] of [['native', native], ['frontend_parts', frontend]]) {
+      assert.deepEqual(checkWorkflow(job(name, expression)), []);
+      for (const other of ['scope', 'browser_parts', 'leaks', 'cla', name === 'native' ? 'frontend_parts' : 'native']) {
+        assert.match(checkWorkflow(job(other, expression)).join('\n'), /self-hosted runner outside the guarded/);
+      }
+      for (const profile of ['site', 'macos', 'description', 'policy', 'nightly'] as Profile[]) {
+        assert.match(checkWorkflow(job(name, expression), profile).join('\n'), /self-hosted runner/);
+      }
     }
-    const matrix = lightQueueRunsOn().replace('${{ ', "${{ matrix.kind == 'python' && ");
-    assert.ok(checkWorkflow(scopeJob(matrix)).some((problem) => /self-hosted runner outside the guarded/.test(problem)));
   });
 
-  test('picks the extra runners on the merge queue and manual runs only, and only when switched on', () => {
+  test('only opted-in queue and feature-branch runs use available capacity', () => {
     const cases: [string, string | undefined, boolean | undefined, boolean][] = [
       ['merge_group', 'true', undefined, true],
-      ['workflow_dispatch', 'true', false, true],
-      ['workflow_dispatch', undefined, true, true],
-      ['workflow_dispatch', 'false', true, true],
-      // Off switch: the variable unset or anything but 'true' leaves every event on the hosted runner.
+      ['merge_group', 'TRUE', undefined, true],
       ['merge_group', undefined, undefined, false],
       ['merge_group', 'false', undefined, false],
       ['merge_group', 'yes', undefined, false],
-      ['merge_group', '', undefined, false],
-      // GitHub compares strings without case.
-      ['merge_group', 'TRUE', undefined, true],
+      ['workflow_dispatch', 'true', false, true],
+      ['workflow_dispatch', undefined, true, true],
+      ['workflow_dispatch', 'false', true, true],
       ['workflow_dispatch', undefined, false, false],
-      ['workflow_dispatch', undefined, undefined, false],
-      // Never for code of an unmerged pull request or of an arbitrary push, whatever the variable says.
-      ['pull_request', 'true', undefined, false],
       ['pull_request', 'true', true, false],
       ['pull_request_target', 'true', true, false],
       ['push', 'true', true, false],
-      ['schedule', 'true', undefined, false],
+      ['schedule', 'true', true, false],
     ];
-    for (const [event, variable, input, queue] of cases) {
-      const runner = evaluateRunsOn(queueRunsOn(), {event, variable, input});
-      assert.deepEqual(runner, queue ? QUEUE : 'ubuntu-24.04', `${event}, variable ${variable}, input ${input}`);
-      assert.deepEqual(evaluateRunsOn(lightQueueRunsOn(), {event, variable, input}), queue ? LIGHT_QUEUE : 'ubuntu-24.04',
-        `light pool: ${event}, variable ${variable}, input ${input}`);
+    for (const [event, variable, input, enabled] of cases) {
+      const context = {event, variable, input, native: 'true', slots: '2'};
+      assert.deepEqual(evaluateRunsOn(native, context), enabled ? ['self-hosted', 'mesh-queue'] : hosted, context.event);
+      assert.deepEqual(evaluateRunsOn(frontend, context), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
     }
-    // A manual run of main, of a release branch or of a tag never runs there, whatever the variable and
-    // the input say: those cache scopes are the ones releases and hosted jobs restore. Any other branch may.
-    const dispatch = (ref: string, variable?: string, input?: boolean) =>
-      evaluateRunsOn(queueRunsOn(), {event: 'workflow_dispatch', ref, variable, input});
-    for (const ref of ['refs/heads/main', 'refs/heads/release/latest', 'refs/heads/release/0.1', 'refs/heads/MAIN', 'refs/heads/Release/x',
-      'refs/tags/v1.0.0', 'refs/tags/nightly-20261203']) {
-      assert.equal(dispatch(ref, 'true', true), 'ubuntu-24.04', ref);
-      assert.equal(dispatch(ref, 'true', false), 'ubuntu-24.04', ref);
-      assert.equal(dispatch(ref, undefined, true), 'ubuntu-24.04', ref);
-      assert.equal(evaluateRunsOn(lightQueueRunsOn(), {event: 'workflow_dispatch', ref, variable: 'true', input: true}),
-        'ubuntu-24.04', ref);
-    }
-    for (const ref of ['refs/heads/feature', 'refs/heads/main-next', 'refs/heads/releases']) {
-      assert.deepEqual(dispatch(ref, undefined, true), QUEUE, ref);
-      assert.deepEqual(dispatch(ref, 'true', false), QUEUE, ref);
-      assert.equal(dispatch(ref, undefined, false), 'ubuntu-24.04', ref);
-    }
-    // The merge queue's own ref is not main: the guard does not depend on it.
-    assert.deepEqual(evaluateRunsOn(queueRunsOn(), {event: 'merge_group', ref: 'refs/heads/gh-readonly-queue/main/pr-1-abc', variable: 'true'}), QUEUE);
-    const half = queueRunsOn("matrix.kind == 'x' && ");
-    assert.deepEqual(evaluateRunsOn(half, {event: 'merge_group', variable: 'true', matrix: {kind: 'x'}}), QUEUE);
-    assert.equal(evaluateRunsOn(half, {event: 'merge_group', variable: 'true', matrix: {kind: 'node'}}), 'ubuntu-24.04');
-    assert.equal(evaluateRunsOn(half, {event: 'pull_request', variable: 'true', matrix: {kind: 'x'}}), 'ubuntu-24.04');
-    assert.equal(evaluateRunsOn(half, {event: 'merge_group', matrix: {kind: 'x'}}), 'ubuntu-24.04');
-  });
-
-  const guard = queueRunsOn();
-  const refused: [string, string, RegExp][] = [
-    ['a self-hosted runner without the guard', '[self-hosted, mesh-queue]', /self-hosted runner outside the guarded/],
-    ['the queue label alone', 'mesh-queue', /self-hosted runner outside the guarded/],
-    ['the labels from an unguarded expression', `\${{ fromJSON('["self-hosted","mesh-queue"]') }}`, /self-hosted runner outside the guarded/],
-    ['a guard that admits pull_request', guard.replace("github.event_name == 'merge_group'", "github.event_name == 'pull_request'"),
-      /self-hosted runner outside the guarded/],
-    ['a guard that admits push', guard.replace("github.event_name == 'workflow_dispatch'", "github.event_name == 'push'"),
-      /self-hosted runner outside the guarded/],
-    ['a guard that admits pull_request_target', guard.replace("github.event_name == 'merge_group'", "github.event_name == 'pull_request_target'"),
-      /privileged trigger pull_request_target/],
-    ['another variable', guard.replaceAll('vars.MESH_QUEUE_RUNNERS', 'vars.OTHER_SWITCH'), /self-hosted runner outside the guarded/],
-    ['the input on every event', guard.replace("(github.event_name == 'workflow_dispatch' && ", '(') , /self-hosted runner outside the guarded/],
-    ['a dispatch of main', guard.replace("github.ref != 'refs/heads/main' && ", ''), /self-hosted runner outside the guarded/],
-    ['a dispatch of a tag', guard.replace("startsWith(github.ref, 'refs/heads/') && ", ''), /self-hosted runner outside the guarded/],
-    ['a dispatch of a release branch', guard.replace("!startsWith(github.ref, 'refs/heads/release/') && ", ''),
-      /self-hosted runner outside the guarded/],
-    ['another self-hosted label', guard.replace('"mesh-queue"', '"gpu"'), /self-hosted runner outside the guarded/],
-    ['a term that widens the guard', queueRunsOn("github.event_name != 'x' || "), /self-hosted runner outside the guarded/],
-    ['a matrix term joined with ||', queueRunsOn("matrix.kind == 'node' || "), /self-hosted runner outside the guarded/],
-    ['another fallback runner', guard.replace("|| 'ubuntu-24.04'", "|| 'ubuntu-22.04'"), /self-hosted runner outside the guarded/],
-  ];
-  for (const [label, runsOn, pattern] of refused) {
-    test(`refuses ${label}`, () => {
-      const problems = checkWorkflow(job(runsOn));
-      assert.ok(problems.some((problem) => pattern.test(problem)), `not reported:\n${problems.join('\n')}`);
-    });
-    test(`the light pool refuses ${label}`, () => {
-      const problems = checkWorkflow(scopeJob(runsOn.replaceAll('mesh-queue', 'mesh-queue-light')));
-      assert.ok(problems.some((problem) => pattern.test(problem)), `not reported:\n${problems.join('\n')}`);
-    });
-  }
-
-  test('the guarded expression is refused by every other profile', () => {
-    for (const profile of ['site', 'macos', 'description', 'policy', 'nightly'] as Profile[]) {
-      const problems = checkWorkflow(job(guard), profile);
-      assert.ok(problems.some((problem) => /self-hosted runner/.test(problem)), `${profile} accepted it:\n${problems.join('\n')}`);
-      assert.ok(checkWorkflow(scopeJob(lightQueueRunsOn()), profile).some((problem) => /self-hosted runner/.test(problem)),
-        `${profile} accepted the light pool`);
+    for (const ref of ['refs/heads/main', 'refs/heads/MAIN', 'refs/heads/release/latest', 'refs/tags/v1.0.0']) {
+      const context = {event: 'workflow_dispatch', variable: 'true', input: true, ref, native: 'true', slots: '2'};
+      for (const expression of [native, frontend]) assert.equal(evaluateRunsOn(expression, context), hosted, ref);
     }
   });
 
-  test('a self-hosted label elsewhere in the public workflow is refused', () => {
-    const text = job(guard) + '        env:\n          LABEL: self-hosted\n';
-    assert.ok(checkWorkflow(text).includes('self-hosted label outside runs-on'));
+  test('uses GitHub when the pool has no capacity and sends at most one shard per available VM', () => {
+    const context = {event: 'merge_group', variable: 'true'};
+    assert.equal(evaluateRunsOn(native, context), hosted);
+    assert.equal(evaluateRunsOn(native, {...context, native: 'false'}), hosted);
+    for (const slots of [undefined, '0', '1', '2']) {
+      for (const shard of [0, 1]) {
+        assert.deepEqual(evaluateRunsOn(frontend, {...context, slots, shard}),
+          shard < Number(slots ?? 0) ? ['self-hosted', 'mesh-queue-vm'] : hosted, `slots=${slots} shard=${shard}`);
+      }
+    }
+  });
+
+  test('rejects weaker event and availability guards and different labels', () => {
+    for (const [name, expression, availability] of [
+      ['native', native, "needs.scope.outputs.native_available == 'true' && "],
+      ['frontend_parts', frontend, "matrix.shard < fromJSON(needs.frontend_capacity.outputs.slots || '0') && "],
+    ]) {
+      for (const altered of [
+        "[self-hosted, mesh-queue]",
+        expression.replace("github.event_name == 'merge_group'", "github.event_name == 'pull_request'"),
+        expression.replace("github.event_name == 'merge_group'", "github.event_name == 'push'"),
+        expression.replace('vars.MESH_QUEUE_RUNNERS', 'vars.OTHER_SWITCH'),
+        expression.replace("github.ref != 'refs/heads/main' && ", ''),
+        expression.replace("startsWith(github.ref, 'refs/heads/') && ", ''),
+        expression.replace("!startsWith(github.ref, 'refs/heads/release/') && ", ''),
+        expression.replace(availability, ''),
+        expression.replace(/mesh-queue(?:-vm)?/, 'other-pool'),
+        expression.replace('ubuntu-24.04', 'ubuntu-22.04'),
+      ]) {
+        assert.notEqual(altered, expression);
+        assert.match(checkWorkflow(job(name, altered)).join('\n'), /self-hosted runner outside the guarded/);
+      }
+      const text = job(name, expression) + '        env:\n          LABEL: self-hosted\n';
+      assert.ok(checkWorkflow(text).includes('self-hosted label outside runs-on'));
+    }
   });
 
   const text = fs.readFileSync(path.join(WORKFLOWS, PUBLIC_WORKFLOW), 'utf8');
   const jobs = jobBlocks(parseLines(text));
+
+  test('capacity readers accept fresh reports and ignore stale or invalid input', (t) => {
+    if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-ci-capacity-'));
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    const output = path.join(dir, 'output');
+    const now = Math.floor(Date.now() / 1000);
+    const fresh = {time: now - 5, native_available: true, frontend_slots: 1};
+    for (const [name, expected] of [['scope', 'native_available=true'], ['frontend_capacity', 'frontend_slots=1']]) {
+      const job = jobs.find((item) => item.name === name)!;
+      const step = stepOf(job.block, job.block.findIndex((line) => line.key === 'id' && line.value === 'capacity'));
+      const run = blockOf(step, step.findIndex((line) => line.key === 'run')).map((line) => line.raw).join('\n');
+      for (const [report, result] of [
+        [JSON.stringify(fresh), expected],
+        [JSON.stringify({...fresh, time: now - 95}), ''],
+        [JSON.stringify({...fresh, time: now + 60}), ''],
+        [JSON.stringify({...fresh, native_available: 'true', frontend_slots: 9}), ''],
+        [JSON.stringify(fresh) + '\n' + JSON.stringify(fresh), ''],
+        ['invalid', ''],
+        ['', ''],
+      ]) {
+        fs.writeFileSync(output, '');
+        const executed = spawnSync('bash', ['-e', '-c', run], {
+          env: {...process.env, CAPACITY: report, GITHUB_OUTPUT: output},
+          encoding: 'utf8',
+        });
+        assert.equal(executed.status, 0, executed.stderr);
+        assert.equal(fs.readFileSync(output, 'utf8').trim(), result, name);
+      }
+    }
+  });
 
   test('the native cold build installs GPG before setup-ocaml verifies the opam download', () => {
     const native = jobs.find((job) => job.name === 'native')!.block;
@@ -366,8 +359,9 @@ describe('the extra queue runners', () => {
     // The routed jobs whole; the browser shards stay on the hosted runner.
     const runsOn = (name: string) => jobs.find((item) => item.name === name)!.block.find((line) => line.key === 'runs-on')!.value;
     assert.equal(runsOn('browser_parts'), 'ubuntu-24.04');
-    assert.equal(runsOn('scope'), lightQueueRunsOn());
-    assert.equal(runsOn('native'), queueRunsOn());
+    assert.equal(runsOn('scope'), 'ubuntu-24.04');
+    assert.equal(runsOn('native'), nativeQueueRunsOn());
+    assert.equal(runsOn('frontend_parts'), frontendQueueRunsOn());
   });
 
   // The extra queue runners appear in public-ci.yml alone: the checker's public profile also covers
@@ -380,8 +374,8 @@ describe('the extra queue runners', () => {
   });
 
   // The runners are unprivileged containers: no docker daemon, no AppArmor, no systemd.
-  test('no routed job needs docker, AppArmor or systemd', () => {
-    for (const item of jobs.filter((job) => QUEUE_ROUTED_JOBS.includes(job.name))) {
+  test('only the VM pool can receive jobs requiring Docker, AppArmor or systemd', () => {
+    for (const item of jobs.filter((job) => QUEUE_ROUTED_JOBS.includes(job.name) && job.name !== 'frontend_parts')) {
       const body = item.block.filter((line) => !/^\s*#/.test(line.raw)).map((line) => line.raw).join('\n');
       assert.doesNotMatch(body, /\bdocker\s|apparmor|systemctl|\bservices:|\bcontainer:/, item.name);
     }

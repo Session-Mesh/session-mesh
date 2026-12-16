@@ -101,31 +101,18 @@ function checkDockerImages(lines: Line[]): string[] {
 // repository variable MESH_QUEUE_RUNNERS set to 'true', or a manual run (`workflow_dispatch`, writers
 // only) of a branch, not a tag, other than main and release/** with that variable or the input queue_runners. A
 // manual run of main, of a release branch or of a tag never runs there, so no routed job runs in the
-// cache scope that releases and hosted jobs restore from. Every other event, and an unset variable, gives the hosted
-// runner. An optional matrix term in front (`matrix.kind == 'node' && `) routes part of a matrix only.
-// Any other form, and any other self-hosted runner, is refused.
+// cache scope that releases and hosted jobs restore from. Only the exact native and frontend expressions
+// are accepted. Each checks availability and falls back to the hosted runner.
 export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || " +
   "(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && " +
   "!startsWith(github.ref, 'refs/heads/release/') && " +
   "(vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))";
-export const QUEUE_RUNNERS_LABELS = `fromJSON('["self-hosted","mesh-queue"]')`;
-const MATRIX_TERM = /^matrix\.[a-z_]+ == '[a-z0-9_-]+' && $/;
-
-// The guarded `runs-on:` value; `matrixTerm` is '' or `matrix.<key> == '<value>' && `.
-export function queueRunsOn(matrixTerm = ''): string {
-  return `\${{ ${matrixTerm}${QUEUE_RUNNERS_GUARD} && ${QUEUE_RUNNERS_LABELS} || '${RUNNER}' }}`;
+export function nativeQueueRunsOn(): string {
+  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
 }
 
-// The classification job can use additional, lower-capacity runners. Keep the same event/ref guard.
-export function lightQueueRunsOn(): string {
-  return queueRunsOn().replace(QUEUE_RUNNERS_LABELS, `fromJSON('["self-hosted","mesh-queue-light"]')`);
-}
-
-export function isQueueRunsOn(value: string): boolean {
-  const head = '${{ ', tail = `${QUEUE_RUNNERS_GUARD} && ${QUEUE_RUNNERS_LABELS} || '${RUNNER}' }}`;
-  if (!value.startsWith(head) || !value.endsWith(tail)) return false;
-  const term = value.slice(head.length, value.length - tail.length);
-  return term === '' || MATRIX_TERM.test(term);
+export function frontendQueueRunsOn(): string {
+  return `\${{ ${QUEUE_RUNNERS_GUARD} && matrix.shard < fromJSON(needs.frontend_capacity.outputs.slots || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
 }
 
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).
@@ -133,13 +120,19 @@ export function isQueueRunsOn(value: string): boolean {
 function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RUNNER, queueRunners = false): string[] {
   const problems: string[] = [];
   const guarded = new Set<Line>();
-  const scopeLines = new Set(jobBlocks(lines).filter((job) => job.name === 'scope').flatMap((job) => job.block));
+  const queueExpressions = new Map<Line, string>();
+  for (const job of jobBlocks(lines)) {
+    const expression = job.name === 'native' ? nativeQueueRunsOn() :
+      job.name === 'frontend_parts' ? frontendQueueRunsOn() : undefined;
+    if (expression !== undefined) {
+      for (const line of job.block.filter((item) => item.key === 'runs-on')) queueExpressions.set(line, expression);
+    }
+  }
   lines.forEach((line, index) => {
     if (line.key !== 'runs-on') return;
     const value = line.value || blockOf(lines, index).map((item) => item.text.trim()).join(' ');
     const expected = runnerOf(line);
-    if (queueRunners && expected === RUNNER &&
-        (isQueueRunsOn(value) || (scopeLines.has(line) && value === lightQueueRunsOn()))) guarded.add(line);
+    if (queueRunners && expected === RUNNER && value === queueExpressions.get(line)) guarded.add(line);
     else if (/self-hosted|mesh-queue/i.test(value)) problems.push(`line ${line.number}: self-hosted runner outside the guarded queue runner expression`);
     else if (value !== expected) problems.push(`line ${line.number}: runner ${value || '(empty)'} is not ${expected}`);
   });
