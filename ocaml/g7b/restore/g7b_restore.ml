@@ -119,6 +119,9 @@ let offer_held_refusal =
 let agent_mail_presets = [ "claude"; "codex"; "pi"; "opencode"; "gemini"; "agy"; "copilot"; "vibe" ]
 let recent_seconds = 120.
 
+let artifact_transfer_unverified =
+  "Artifact transfer completion unverified. Repeat the restore to finish this session."
+
 let result code phase error more : json =
   `Assoc
     ([ ("ok", `Bool false); ("code", `String code); ("phase", `String phase); ("error", `String error) ] @ more)
@@ -370,7 +373,7 @@ module Make (E : ENV) = struct
         in
         if not transferred then
           Ok (result "completion-failed" "created"
-                "Artifact transfer completion unverified. Repeat the restore to finish this session."
+                artifact_transfer_unverified
                 [ ("id", `String new_); ("created", created) ])
         else
         let expected_nonce = Option.map fst intent in
@@ -584,7 +587,7 @@ module Make (E : ENV) = struct
   let finish_exact ~artifacts_required name entry created listed nonce =
     let* () =
       if (not artifacts_required) || E.artifact_transfer name entry.%{"created"} name created then Ok ()
-      else Error (unavailable "Artifact transfer completion unverified")
+      else Error (unavailable artifact_transfer_unverified)
     in
     let* () = E.board_transfer name entry.%{"created"} name created in
     E.purge_board name;
