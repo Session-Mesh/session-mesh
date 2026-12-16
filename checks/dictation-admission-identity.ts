@@ -103,8 +103,8 @@ for (const successor of ['recording', 'uploading']) for (const failure of [false
     api.ack('A'); for (let i = 0; !held.release && i < 200; i++) await page.waitForTimeout(10);
     assert.ok(held.release, 'actual POST response must be held');
     await page.getByRole('button', {name: 'Abandonner la dictée', exact: true}).click();
-    await page.waitForTimeout(1200);
-    assert.equal(await page.evaluate(() => (dictation.session("A",1).state)), 'idle', 'discard must retire a recovered job before the held POST response');
+    await page.waitForFunction(() => dictation.session('A', 1).state === 'idle', undefined, {timeout: 5000});
+    assert.equal(api.jobs[0]!.state, 'cancelled', 'discard must cancel the recovered job before the held POST response');
     await open(page); await page.locator('#compose-mic').focus(); await page.keyboard.down('Space');
     await page.waitForFunction(() => composeDictationSession().state === 'recording');
     await page.evaluate(() => {ctext.value="successor draft";composeOwner.change();syncDictationDraft()});
