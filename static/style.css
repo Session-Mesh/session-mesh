@@ -1706,14 +1706,17 @@ body.accounting #btn-new { display: none !important; }
 #session-request-fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Session capability references are never embedded or prefetched. */
+.detail:has(> .session-artifacts) { padding: 0; overflow: hidden; }
 .session-artifacts {
   box-sizing: border-box;
-  width: min(42rem, 90vw);
-  max-height: min(28rem, 65dvh);
+  height: 100%;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
+  padding: 16px;
+  overflow-wrap: anywhere;
 }
+.session-artifacts:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .session-artifacts li { margin-block: 1rem; overflow-wrap: anywhere; }
 .session-project-tools { width: min(42rem, 90vw); max-height: 85vh; overflow: auto; overflow-wrap: anywhere; }
 .session-project-tools select { display: block; max-width: 100%; margin-block: 1rem; min-height: 44px; }

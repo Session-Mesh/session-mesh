@@ -813,7 +813,7 @@ sandbox, which has no access to the interface's language catalogs.
 
 ## Session tools and artifacts
 
-A live session's **Tools → Artifacts** opens its catalogue of confirmed Notes share references.
+A live session's **Tools → Artifacts** opens its catalogue of confirmed Notes share references beside the terminal.
 Creating or replacing a note does not publish it: a reference appears only after an explicit,
 successful share operation. Notes must be configured separately, and each session operation needs
 an explicit grant. A pending share target is not presented as an existing document.

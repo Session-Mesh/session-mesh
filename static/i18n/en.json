@@ -931,6 +931,7 @@
   "pane.tabLabel": "{kind} · {name}",
   "pane.tabTitle": "{kind}: {name}",
   "pane.tabsLabel": "Pane tabs",
+  "pane.title.artifacts": "Artifacts · {session}",
   "pane.title.board": "Whiteboard · {session}",
   "pane.title.demo": "Static demo · {session} · v{version}",
   "pane.toBottom": "Back to the bottom",

@@ -1,8 +1,10 @@
 # Session Artifacts and Notes
 
-The **Artifacts** button inside a live session's **Tools** menu opens a catalogue
-of confirmed connector references. It does not copy note contents, scan conversations,
-fetch share links or widen the separate Projects/Roster artifact permissions.
+The **Artifacts** button inside a live session's **Tools** menu opens a
+scrollable workspace pane beside the terminal. On a phone, use **Panels** to
+switch between the terminal and the catalogue of confirmed connector references.
+The catalogue does not copy note contents, scan conversations, fetch share links
+or widen the separate Projects/Roster artifact permissions.
 
 ## Attach session tools to a Work project
 

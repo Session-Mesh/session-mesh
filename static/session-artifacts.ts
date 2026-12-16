@@ -29,51 +29,88 @@ export function parseSessionReferences(value: unknown): SessionReference[] {
   });
 }
 
-export function openSessionArtifacts(ports: {
-  document: Document; name: string; created: number; current: () => boolean;
-  translate: (key: string) => string; fetch?: typeof fetch;
-}): void {
-  const { document: doc, translate: t } = ports;
-  const dialog = doc.createElement("dialog");
-  dialog.className = "session-artifacts";
-  const title = doc.createElement("h2"); title.textContent = t("artifacts.title");
-  const close = doc.createElement("button"); close.type = "button"; close.textContent = t("common.close");
-  const status = doc.createElement("p"); status.setAttribute("role","status"); status.textContent = t("artifacts.loading");
-  const hint = doc.createElement("p"); hint.textContent = t("artifacts.observedHint");
+export type SessionArtifactTarget = Readonly<{ name: string; created: number }>;
+
+export function createSessionArtifactsPanel(ports: {
+  host: HTMLElement;
+  session: SessionArtifactTarget;
+  current: () => boolean;
+  translate: (key: string) => string;
+  request: typeof fetch;
+}) {
+  const { host, session, request, translate: t } = ports;
+  const doc = host.ownerDocument;
+  const root = doc.createElement("section");
+  root.className = "session-artifacts";
+  root.setAttribute("aria-label", t("artifacts.title"));
+  root.tabIndex = 0;
+  const status = doc.createElement("p");
+  status.setAttribute("role", "status");
+  const hint = doc.createElement("p");
+  hint.textContent = t("artifacts.observedHint");
   const list = doc.createElement("ul");
-  dialog.setAttribute("aria-label", t("artifacts.title"));
-  dialog.append(title,close,hint,status,list); doc.body.append(dialog);
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 15000);
-  const opener = doc.activeElement;
-  close.onclick = () => dialog.close();
-  dialog.addEventListener("close", () => {
-    abort.abort(); clearTimeout(timer); dialog.remove();
-    if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-  }, { once: true });
-  dialog.showModal(); close.focus();
-  const current = () => dialog.open && ports.current();
-  void (async () => {
+  root.append(hint, status, list);
+  host.replaceChildren(root);
+
+  let pending: AbortController | null = null;
+  const cancel = () => {
+    pending?.abort();
+    pending = null;
+  };
+  const revalidate = () => {
+    if (ports.current()) return true;
+    cancel();
+    list.replaceChildren();
+    status.textContent = t("artifacts.stale");
+    return false;
+  };
+
+  const reload = async () => {
+    cancel();
+    if (!revalidate()) return;
+    list.replaceChildren();
+    status.textContent = t("artifacts.loading");
+    const controller = new AbortController();
+    pending = controller;
+    const query = new URLSearchParams({ session: session.name, created: String(session.created) });
     try {
-      const response = await (ports.fetch ?? fetch)(`/api/session-artifacts?session=${encodeURIComponent(ports.name)}&created=${encodeURIComponent(ports.created)}`, { signal: abort.signal, cache: "no-store", credentials: "same-origin" });
+      const response = await request(`/api/session-artifacts?${query}`, {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        cache: "no-store",
+        credentials: "same-origin",
+      });
       if (!response.ok) throw new Error("unavailable");
       const rows = parseSessionReferences(await response.json());
-      if (!current()) { if (dialog.open) status.textContent = t("artifacts.stale"); return; }
+      if (pending !== controller || !revalidate()) return;
       status.textContent = rows.length ? "" : t("artifacts.empty");
-      for (const r of rows) {
-        const row = doc.createElement("li"), text = doc.createElement("span");
-        text.textContent = `${r.title} — ${r.connector} / ${r.kind} — ${t(`artifacts.state.${r.availability}`)}`;
+      for (const reference of rows) {
+        const row = doc.createElement("li");
+        const text = doc.createElement("span");
+        text.textContent = `${reference.title} — ${reference.connector} / ${reference.kind} — ${t(`artifacts.state.${reference.availability}`)}`;
         row.append(text);
-        if (r.url) {
-          const link = doc.createElement("a"); link.href = r.url; link.target = "_blank";
-          link.rel = "noopener noreferrer"; link.referrerPolicy = "no-referrer";
+        if (reference.url) {
+          const link = doc.createElement("a");
+          link.href = reference.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.referrerPolicy = "no-referrer";
           link.textContent = t("artifacts.open");
-          link.onclick = (event) => { if (!ports.current()) { event.preventDefault(); list.replaceChildren(); status.textContent = t("artifacts.stale"); } };
-          row.append(" ",link);
+          link.addEventListener("click", event => {
+            if (!revalidate()) event.preventDefault();
+          });
+          row.append(" ", link);
         }
         list.append(row);
       }
-    } catch { if (dialog.open) status.textContent = t("artifacts.unavailable"); }
-    finally { clearTimeout(timer); }
-  })();
+    } catch {
+      if (pending === controller && revalidate()) status.textContent = t("artifacts.unavailable");
+    } finally {
+      if (pending === controller) pending = null;
+    }
+  };
+
+  return {
+    root, reload, revalidate,
+    dispose: () => { cancel(); root.remove(); },
+  };
 }

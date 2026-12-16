@@ -940,6 +940,7 @@
   "pane.tabLabel": "{kind} · {name}",
   "pane.tabTitle": "{kind} : {name}",
   "pane.tabsLabel": "Onglets du panneau",
+  "pane.title.artifacts": "Artefacts · {session}",
   "pane.title.board": "Tableau blanc · {session}",
   "pane.title.demo": "Démo statique · {session} · v{version}",
   "pane.toBottom": "Revenir en bas",

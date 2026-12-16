@@ -6,9 +6,10 @@ import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { chromium } from "playwright-core";
+import type { createSessionArtifactsPanel } from "../static/session-artifacts.ts";
 import { chromiumLaunchOptions } from "./helpers/browser-launch.ts";
 
-test("Artifacts dialog: keyboard, narrow viewport, untrusted text, external link and stale response", {
+test("Artifacts pane: internal scrolling, untrusted text, external link and stale response", {
   timeout:20000, skip:!process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? "MESH_CHROMIUM required" : false,
 }, async () => {
   const js = await readFile(new URL("../static/pane-actions.js",import.meta.url),"utf8");
@@ -31,58 +32,68 @@ test("Artifacts dialog: keyboard, narrow viewport, untrusted text, external link
       res.writeHead(200,{"content-type":"application/json"}).end(JSON.stringify({references}));
     } else if (req.url === "/pane-actions.js") res.writeHead(200,{"content-type":"text/javascript"}).end(js);
     else if (req.url === "/style.css") res.writeHead(200,{"content-type":"text/css"}).end(css);
-    else res.writeHead(200,{"content-type":"text/html"}).end('<link rel="stylesheet" href="/style.css"><button id="info">Info</button><script src="/pane-actions.js"></script>');
+    else res.writeHead(200,{"content-type":"text/html"}).end('<link rel="stylesheet" href="/style.css"><button id="open">Artifacts</button><button id="close">Close</button><div style="position:relative;height:min(260px,65vh)"><div id="artifact-host" class="detail"></div></div><script src="/pane-actions.js"></script>');
   });
   await new Promise<void>(resolve => server.listen(0,"127.0.0.1",resolve));
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     browser = await chromium.launch(chromiumLaunchOptions(process.env.MESH_CHROMIUM || "", ["--no-sandbox"]));
     const page = await browser.newPage({viewport:{width:390,height:844}});
+    page.setDefaultTimeout(4000);
     await page.goto(`http://127.0.0.1:${(server.address() as {port:number}).port}`);
     await page.evaluate((catalogue) => {
-      const w = window as unknown as {MeshPaneActions:{openSessionArtifacts:(ports:unknown)=>void};current:boolean};
+      const w = window as unknown as {
+        MeshPaneActions: {createSessionArtifactsPanel: typeof createSessionArtifactsPanel};
+        current: boolean;
+      };
       w.current = true;
-      document.querySelector<HTMLButtonElement>("#info")!.onclick = () => w.MeshPaneActions.openSessionArtifacts({
-        document,name:"fixture",created:1,current:() => w.current,translate:(key:string) => catalogue[key] ?? key,
-      });
+      let panel: ReturnType<typeof createSessionArtifactsPanel>;
+      document.querySelector<HTMLButtonElement>("#open")!.onclick = () => {
+        panel = w.MeshPaneActions.createSessionArtifactsPanel({
+          host: document.querySelector<HTMLElement>("#artifact-host")!,
+          session: {name: "fixture", created: 1}, current: () => w.current,
+          translate: key => catalogue[key] ?? key, request: fetch,
+        });
+        void panel.reload();
+      };
+      document.querySelector<HTMLButtonElement>("#close")!.onclick = () => panel.dispose();
     },en);
-    await page.getByRole("button",{name:"Info",exact:true}).click();
+    await page.getByRole("button",{name:"Artifacts",exact:true}).click();
     await page.getByRole("link",{name:"Open externally"}).waitFor();
-    assert.equal(await page.locator("dialog img").count(),0);
-    assert.match(await page.locator("dialog").innerText(),/<img src=x/);
+    const panel = page.getByRole("region", {name: "Artifacts", exact: true});
+    assert.equal(await panel.locator("img").count(),0);
+    assert.match(await panel.innerText(),/<img src=x/);
     const link = page.getByRole("link");
     assert.equal(await link.getAttribute("rel"),"noopener noreferrer");
     assert.equal(await link.getAttribute("referrerpolicy"),"no-referrer");
-    assert.ok((await page.locator("dialog").boundingBox())!.width <= 390);
-    await page.keyboard.press("Escape");
-    await page.locator("dialog").waitFor({state:"detached",timeout:1000});
+    assert.ok((await panel.boundingBox())!.width <= 390);
     assert.equal(await page.locator("dialog").count(),0);
-    assert.equal(await page.evaluate(() => document.activeElement?.id),"info");
+    await page.getByRole("button", {name: "Close", exact: true}).click();
+    await panel.waitFor({state:"detached"});
     longList = true;
     await page.setViewportSize({width: 320, height: 400});
-    await page.getByRole("button",{name:"Info",exact:true}).click();
-    const modal = page.locator("dialog.session-artifacts");
-    const finalLink = modal.getByRole("link").last();
+    await page.getByRole("button",{name:"Artifacts",exact:true}).click();
+    const finalLink = panel.getByRole("link").last();
     await finalLink.waitFor();
-    assert.equal(await modal.getByRole("link").count(), 24);
-    assert.ok((await modal.boundingBox())!.height <= 260);
-    assert.equal(await modal.evaluate(node => node.scrollHeight > node.clientHeight), true);
-    await modal.hover();
+    assert.equal(await panel.getByRole("link").count(), 24);
+    assert.ok((await panel.boundingBox())!.height <= 260);
+    assert.equal(await panel.evaluate(node => node.scrollHeight > node.clientHeight), true);
+    await panel.hover();
     await page.mouse.wheel(0, 3600);
-    await page.waitForFunction(() => document.querySelector("dialog.session-artifacts")!.scrollTop > 0);
+    await page.waitForFunction(() => document.querySelector(".session-artifacts")!.scrollTop > 0);
     await page.waitForFunction(() => {
-      const dialog = document.querySelector("dialog.session-artifacts")!;
-      const last = dialog.querySelector("li:last-child a")!;
-      return last.getBoundingClientRect().bottom <= dialog.getBoundingClientRect().bottom;
-    });
-    await page.keyboard.press("Escape");
-    await modal.waitFor({state:"detached"});
+      const panel = document.querySelector(".session-artifacts")!;
+      const last = panel.querySelector("li:last-child a")!;
+      return last.getBoundingClientRect().bottom <= panel.getBoundingClientRect().bottom;
+    }, undefined, {timeout: 4000});
+    await page.getByRole("button", {name: "Close", exact: true}).click();
+    await panel.waitFor({state:"detached"});
     longList = false;
     delay = true;
-    await page.getByRole("button",{name:"Info",exact:true}).click();
+    await page.getByRole("button",{name:"Artifacts",exact:true}).click();
     await page.evaluate(() => { (window as unknown as {current:boolean}).current = false; });
     await page.getByText("This session was replaced or closed.",{exact:false}).waitFor();
-    assert.equal(await page.locator("dialog a").count(),0);
-    await page.keyboard.press("Escape");
+    assert.equal(await panel.getByRole("link").count(),0);
+    await page.getByRole("button", {name: "Close", exact: true}).click();
   } finally { await browser?.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });

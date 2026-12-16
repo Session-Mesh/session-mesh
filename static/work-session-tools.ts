@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
-import {openSessionArtifacts} from './session-artifacts.ts';
+import type {SessionArtifactTarget} from './session-artifacts.ts';
 
 type Context = {instance_id: string; project_id: string; product_id: string; project_created: string};
 type Session = {machine_id: string; name: string; created: number};
 type Head = {id: string; product: string};
 type Ports = {document: Document; project: Head; translate: (key: string) => string; current: () => boolean; fetch?: typeof fetch;
-  fixedSession?: {name:string;created:number}};
+  fixedSession?: SessionArtifactTarget; openArtifacts?: (session: SessionArtifactTarget) => void};
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const same = (a: unknown, b: unknown): boolean => {
   if (record(a) && record(b)) {
@@ -79,8 +79,8 @@ export function workSessionTools(ports: Ports): HTMLElement {
       const session = raw as Session, row=doc.createElement('div');
       const label=doc.createElement('span'); label.textContent=`${session.name} · ${session.created}`;
       const open=button('artifacts.title'), detach=button('artifacts.projectDetach');
-      open.disabled=session.machine_id!==machine || !live.some(s=>same(s,session));
-      open.onclick=()=>{if(valid() && !open.disabled) openSessionArtifacts({document:doc,...session,translate:t,current:valid,fetch:fetcher});};
+      open.disabled=!ports.openArtifacts || session.machine_id!==machine || !live.some(s=>same(s,session));
+      open.onclick=()=>{if(valid() && !open.disabled) ports.openArtifacts?.(session);};
       detach.onclick=()=>{void mutate('detach',session);};
       row.append(label,open,detach);list.append(row);
     }
@@ -160,6 +160,7 @@ export function workSessionTools(ports: Ports): HTMLElement {
 export function openWorkProjectAttachment(ports: {
   document: Document; name: string; created: number; translate:(key:string)=>string; current:()=>boolean;
   openLegacy?: ()=>void;
+  openArtifacts?: (session: SessionArtifactTarget) => void;
 }): void {
   const doc=ports.document,t=ports.translate,dialog=doc.createElement('dialog');
   dialog.className='session-project-tools';dialog.setAttribute('aria-label',t('artifacts.projectTitle'));
@@ -173,7 +174,13 @@ export function openWorkProjectAttachment(ports: {
     legacy.onclick=()=>{dialog.close();dialog.remove();ports.openLegacy?.();};dialog.append(legacy);
   }
   const focus=doc.activeElement as HTMLElement|null;let sequence=0;
-  close.onclick=()=>dialog.close();dialog.addEventListener('close',()=>{sequence++;dialog.remove();if(focus?.isConnected)focus.focus();},{once:true});
+  let artifactTarget: SessionArtifactTarget | null = null;
+  close.onclick=()=>dialog.close();
+  dialog.addEventListener('close',()=>{
+    sequence++;dialog.remove();
+    if(artifactTarget && ports.current()) ports.openArtifacts?.(artifactTarget);
+    else if(focus?.isConnected) focus.focus();
+  },{once:true});
   dialog.showModal();choose.disabled=true;status.textContent=t('artifacts.loading');
   void (async()=>{
     try {
@@ -193,7 +200,11 @@ export function openWorkProjectAttachment(ports: {
         const project=projects[Number(choose.value)];const issue=++sequence;slot.replaceChildren();
         if(!project)return;
         slot.append(workSessionTools({document:doc,project,translate:t,fixedSession:ports,
-          current:()=>dialog.open&&issue===sequence&&ports.current()}));
+          current:()=>dialog.open&&issue===sequence&&ports.current(),
+          ...(ports.openArtifacts ? {openArtifacts: (session: SessionArtifactTarget) => {
+            artifactTarget = session;
+            dialog.close();
+          }} : {})}));
       };
       choose.onchange=select;choose.disabled=false;status.textContent='';select();
     } catch {if(dialog.open)status.textContent=t('artifacts.projectUnavailable');}

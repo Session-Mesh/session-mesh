@@ -11,6 +11,7 @@ import type { Counts, TaskDetail } from './work-types.ts';
 import type { WorkResult } from './work-api.ts';
 import type { RecordedSessions } from './work-project-sessions.ts';
 import type { AnswerSender } from './work-answer-form.ts';
+import type { SessionArtifactTarget } from './session-artifacts.ts';
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -22,6 +23,7 @@ export type ViewContext = Readonly<{
   selectTask: (id: string) => void;
   projectSessions?: (id: string, signal: AbortSignal) => Promise<WorkResult<RecordedSessions>>;
   scopeSignal?: AbortSignal;
+  openSessionArtifacts?: (session: SessionArtifactTarget) => void;
   previewTask?: (id: string, signal: AbortSignal) => Promise<WorkResult<TaskDetail>>;
   /** Aborted before the sheet is replaced or closed. */
   previewSignal?: AbortSignal;

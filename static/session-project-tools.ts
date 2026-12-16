@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import type {ProjectHTTP, ProjectRequest, HostReply} from './project-host.ts';
 import {openWorkProjectAttachment} from './work-session-tools.ts';
+import type {SessionArtifactTarget} from './session-artifacts.ts';
 
 export interface SessionToolReference {name: string; created: number; machine_id: string}
 export interface SessionToolReceipt {project_id: string; machine_id: string; boot: string; revision: string; request_id: string}
@@ -11,6 +12,7 @@ export function sameSessionTool(a: SessionToolReference, b: SessionToolReference
 
 /** Owner-authored metadata only: this never grants Notes access or resolves a session by name. */
 export function openSessionProjectAttachment(ports: {
+  openArtifacts?: (session: SessionArtifactTarget) => void;
   document: Document; request: ProjectHTTP; name: string; created: number; machine_id?: string;
   translate: (key: string) => string; current: () => boolean;
   scopeCurrent?: () => boolean; project?: string; legacyLocal?: boolean;

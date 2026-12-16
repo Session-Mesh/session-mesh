@@ -128,7 +128,8 @@ export function renderProject(ctx: ViewContext, initialDoc: ProjectDoc, initial:
   root.append(header(ctx, doc.project, back));
   const makeTools = (scope:ProjectDoc):HTMLElement => scope.sessionTools ? workSessionTools({document,project:scope.project,translate:ctx.t,
     current:()=>root.isConnected && doc.sessionTools===true && doc.project.id===scope.project.id &&
-      doc.project.product===scope.project.product}) : Object.assign(document.createElement('div'),{hidden:true});
+      doc.project.product===scope.project.product,
+    ...(ctx.openSessionArtifacts ? {openArtifacts: ctx.openSessionArtifacts} : {})}) : Object.assign(document.createElement('div'),{hidden:true});
   let tools = makeTools(doc);
   root.append(tools);
   if (doc.truncated) root.append(notice('work-omitted', ctx.t('work.projectTruncated')));
