@@ -416,9 +416,13 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       return result.ok;
     });
     await page.evaluate(() => refresh());
-    await page.waitForFunction(previous => active.conn?.created !== previous &&
-      active.inputAck?.state === 'ready' && active.inputAck?.binding &&
-      !active.conn?.v2AwaitingCapability && localTerminalSockets.get(active.conn?.terminal)?.readyState === WebSocket.OPEN, old.created);
+    await page.waitForFunction(previous => {
+      const c = active.conn;
+      return c?.created !== previous && active.inputAck?.state === 'ready' &&
+        !!active.inputAck.binding && !!c?.terminal?.isBound(c.name, c.created) &&
+        !c.v2AwaitingCapability && !c.replaying && !c.draining && !c.replayPending &&
+        localTerminalSockets.get(c.terminal)?.readyState === WebSocket.OPEN;
+    }, old.created);
     await page.waitForFunction(() => (window as Window & {__oldAckDeletion?: boolean | null}).__oldAckDeletion !== null);
     const obsolete = await page.evaluate(oldCreated => ({
       dirtyAtDeletion: (window as Window & {__oldAckDeletion?: boolean | null}).__oldAckDeletion,
@@ -432,7 +436,8 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     assert.ok(obsolete.log.length <= 1, 'obsolete input metadata is never logged twice');
     if (obsolete.dirtyAtDeletion) assert.equal(obsolete.log.length, 1,
       'a draft still dirty at deletion is logged before it is forgotten');
-    await page.evaluate(() => active.send('CURRENT-DRAFT'));
+    assert.equal(await page.evaluate(() => active.sendRaw(new TextEncoder().encode('CURRENT-DRAFT'))), true,
+      'the current incarnation accepts the draft before its acknowledgement is observed');
     assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
     await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);
     const result = await page.evaluate(() => {
