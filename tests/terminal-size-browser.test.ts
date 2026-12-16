@@ -26,6 +26,7 @@ declare function refresh(): Promise<void>;
 declare const Pane: any;
 declare const find: (id: string) => unknown;
 declare const rowAuthoritative: (session: unknown) => boolean;
+declare const backendAccountCapabilityRead: AbortController | null;
 declare const paneMenuActions: (pane: unknown) => {id: string}[];
 declare global {
   // eslint-disable-next-line no-var
@@ -376,6 +377,10 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
         })]);
       } finally { if (timeout) clearTimeout(timeout); }
       await page.waitForFunction(() => active?.term?.rows > 0, undefined, {timeout: 10000});
+      // Startup account discovery can add a toolbar entry and wrap the bar.
+      // Its response must be applied before measuring the expected pane size.
+      await page.waitForFunction(() => backendAccountCapabilityRead === null,
+        undefined, {timeout: 10000});
       [rows, cols] = await size(page);
       let stable = 0;
       for (let i = 0; i < 40 && stable < 300; i++) {
