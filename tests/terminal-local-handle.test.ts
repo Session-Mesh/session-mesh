@@ -36,7 +36,7 @@ test('local terminal reconnect, lease and stale callbacks', async () => {
   const context = vm.createContext({WebSocket: Socket, Uint8Array, TextEncoder, crypto,
     requireLocalMesh: () => {}, localMeshEffectsAllowed: () => true,
     localActionUnavailable: () => false, t: key => key, recoveredLineTarget: null,
-    location: {protocol: 'https:', host: 'mesh.example'}, touch: false,
+    location: {protocol: 'https:', host: 'mesh.example'}, touch: false, meshCacheFocusRevision: 0,
     inputLeaseTab: 'a'.repeat(32), humanInputScopes: new Map(), enc: new TextEncoder(), active: null, inventoryLoaded: true,
     lastListing: {management: {state: 'observed'}},
     lineDirect: null, lineRecovery: null, composeOwner: null, composeRecovery: [],
