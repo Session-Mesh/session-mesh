@@ -108,11 +108,11 @@ export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars
   "!startsWith(github.ref, 'refs/heads/release/') && " +
   "(vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))";
 export function nativeQueueRunsOn(): string {
-  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
+  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
 }
 
 export function frontendQueueRunsOn(): string {
-  return `\${{ ${QUEUE_RUNNERS_GUARD} && matrix.shard < fromJSON(needs.frontend_capacity.outputs.slots || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
+  return `\${{ ${QUEUE_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
 }
 
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).

@@ -762,8 +762,10 @@ bash scripts/ci-runner-capacity.sh Session-Mesh/session-mesh |
   gh variable set MESH_QUEUE_CAPACITY --env ci-runner-capacity --repo Session-Mesh/session-mesh
 ```
 
-The hosted classification job reads capacity for `native`. A separate hosted job reads it again
-after `native` for the frontend shards. A report more than 90 seconds old is ignored. The check is
+The hosted classification job reads capacity for `native`. At the end of `native`, a report read
+for that job can also supply the frontend count, including zero. If its report is missing or has
+become stale, a hosted helper reads a fresh report after `native`. Reports more than 90 seconds
+old are ignored, as are reports inherited from a previous workflow attempt. The check is
 a snapshot, so simultaneous runs can see the same idle slot. GitHub fixes a job's runner pool at
 scheduling time. If a matching runner becomes busy or goes offline after selection, GitHub waits
 for that pool. After removing the runner from the report, rerun the workflow to select again.
@@ -809,7 +811,10 @@ rule GitHub enforces ([CONTRIBUTING.md](../CONTRIBUTING.md#merge-queue)).
 **Isolation.** The native pool uses persistent containers without a host Docker socket. The
 frontend pool uses dedicated Ubuntu VMs with Docker and AppArmor inside the guest, a Bash login
 shell for the runner user, and the distribution's `unshare-userns-restrict` profile for tests
-that need a separate PID namespace. Keep the host Docker socket and host folders out of the
+that need a separate PID namespace. The push notification tests also need a guest user-owned
+network namespace. The installed profile grants its confined subprocesses `net_admin`,
+`net_bind_service`, and `sys_admin` for loopback, HTTPS and bind mounts in those namespaces.
+Keep the host Docker socket and host folders out of the
 guest. Both pools are persistent and report required checks: a job with elevated privileges in
 its environment can affect subsequent jobs on the same runner. The native and frontend jobs hold
 only the workflow's read-only token. Releases use hosted runners.
