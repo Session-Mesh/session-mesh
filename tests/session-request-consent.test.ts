@@ -6,17 +6,28 @@
 // must never be recorded as a refusal: only an explicit "No" rejects. (Session-Mesh#615)
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
-import {createAgentMailConsentPrompt, createSessionRequestGate, setTranslator} from '../static/pane-actions.ts';
+import {createConsentPrompt, createSessionRequestGate, sessionDecisionFailure, setTranslator} from '../static/pane-actions.ts';
 import {FakeDialog, settle} from './helpers/fake-dialog.ts';
 
 setTranslator((key) => key);
+
+test('only a lost lease or legacy unnamed conflict triggers bounded reclaim', () => {
+  assert.equal(sessionDecisionFailure(409, 'lease-lost'), 'lost');
+  assert.equal(sessionDecisionFailure(409, undefined), 'lost');
+  assert.equal(sessionDecisionFailure(409, 'decision-conflict'), 'stale');
+  assert.equal(sessionDecisionFailure(409, 'decision-invalid'), 'stale');
+  assert.equal(sessionDecisionFailure(404, 'request-missing'), 'stale');
+  assert.equal(sessionDecisionFailure(404, undefined), 'retry');
+  assert.equal(sessionDecisionFailure(409, 'stale-options'), 'retry');
+  assert.equal(sessionDecisionFailure(409, 'other'), 'retry');
+});
 
 const pending = (id: string) => ({id, action: 'create', state: 'pending', preset: 'codex', model: null, source: {id: 'agent'}});
 
 /** The real in-page dialog behind the gate, over one fake dialog. */
 function world(options: {canAsk?: () => boolean; now?: () => number} = {}) {
   const dialog = new FakeDialog();
-  const prompt = createAgentMailConsentPrompt<{id: string; description: string}>(
+  const prompt = createConsentPrompt<{id: string; description: string}, "no" | "yes">(["no", "yes"],
     dialog as unknown as HTMLDialogElement,
     {blocked: () => false, describe: ask => { dialog.shows = ask.id; }});
   const claims: string[] = [];
