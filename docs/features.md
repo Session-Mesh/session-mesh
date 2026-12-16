@@ -557,11 +557,12 @@ source requires a recorded context revision; an unbound default session cannot u
   rules of the History section above. Pins made by earlier versions for Copilot and OpenCode keep working:
   they open a card too. Live pins show the session's status and location. The share icon below
   Unpin is highlighted for shared pins and muted for pins kept on this device. Drag a pinned row
-  with the mouse or use the handle on a touchscreen. The order stays in this browser after
-  reopening Sessions or reloading, including with a custom transport. A newly pinned or re-pinned conversation appears
-  first. On a touchscreen, swipe over a session title to scroll, tap to open the session or
-  long press to open the session menu. With a search filter, dropping a pin inserts it before
-  or after the target in the complete list. With the keyboard, focus the session, press Space to
+  with the mouse or hold a pinned session briefly before dragging it on a touchscreen. The order
+  stays in this browser after reopening Sessions or reloading, including with a custom transport.
+  A newly pinned or re-pinned conversation appears first. On a touchscreen, swipe over a session
+  title to scroll or tap to open the session. Releasing a held pin ends the reorder gesture.
+  With a search filter, dropping a pin inserts it before or after the target in the complete list.
+  With the keyboard, focus the session, press Space to
   pick it up, use Up/Down, then press Space or Enter to drop it. Escape cancels the move. Enter
   opens the focused session when no move is in progress.
 - **Session menu.** Right-click a session (long press on a phone) for "Rename", "Move to ›",

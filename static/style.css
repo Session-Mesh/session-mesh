@@ -663,16 +663,12 @@ input.rename { width: 100%; padding: 1px 4px; background: var(--bg); color: var(
 .restore-warnings { margin-top: 6px; padding-left: 8px; border-left: 2px solid var(--wait); overflow-wrap: anywhere; }
 
 .pin-row { position: relative; display: flex; align-items: center; }
-.pin-row .pin-open { flex: 1; min-width: 0; align-self: stretch; margin-bottom: 0; user-select: none; }
+.pin-row .pin-open { flex: 1; min-width: 0; align-self: stretch; margin-bottom: 0; user-select: none; -webkit-touch-callout: none; }
 .pin-open:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
-.pin-drag-handle { display: none; }
 @media (any-pointer: fine) {
   .pin-row .pin-open { cursor: grab; }
 }
-@media (any-pointer: coarse) {
-  .pin-drag-handle { display: grid; place-items: center; flex: none; width: 44px; align-self: stretch; min-height: 44px; color: var(--mute); cursor: grab; touch-action: none; user-select: none; }
-}
-.pin-row .pin-open[data-dragging], .pin-row:has(.pin-open[data-dragging]) .pin-drag-handle { cursor: grabbing; }
+.pin-row .pin-open[data-dragging] { cursor: grabbing; background: var(--panel-2); outline: 2px solid var(--fg); outline-offset: -2px; }
 .pin-row:is(.pin-drop-before, .pin-drop-after)::after { content: ""; position: absolute; inset-inline: 0; height: 2px; background: var(--fg); pointer-events: none; }
 .pin-row.pin-drop-before::after { top: 0; }
 .pin-row.pin-drop-after::after { bottom: 0; }

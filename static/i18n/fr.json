@@ -978,7 +978,7 @@
   "pins.renameLabelStale": "Renommage enregistré, mais le libellé de l’épingle n’a pas pu être actualisé",
   "pins.shareAcrossDevices": "Partager {label} entre les appareils",
   "pins.storageUnavailable": "Impossible d’enregistrer la modification de l’épingle",
-  "pins.reorderHelp": "Cliquer ou appuyer sur Entrée pour ouvrir. Faire glisser la ligne à la souris ou utiliser la poignée tactile. Au clavier, appuyer sur Espace pour saisir, sur Haut ou Bas pour déplacer, sur Espace ou Entrée pour déposer et sur Échap pour annuler. L’ordre est conservé dans ce navigateur.",
+  "pins.reorderHelp": "Cliquer ou appuyer sur Entrée pour ouvrir. Faire glisser la ligne à la souris ou maintenir le doigt sur la session un court instant avant de la déplacer. Au clavier, appuyer sur Espace pour saisir, sur Haut ou Bas pour déplacer, sur Espace ou Entrée pour déposer et sur Échap pour annuler. L’ordre est conservé dans ce navigateur.",
   "pins.reorder.pickup": "{label} saisi, position {position} sur {total}",
   "pins.reorder.move": "{label}, position {position} sur {total}",
   "pins.reorder.drop": "{label} déplacé à la position {position} sur {total}",

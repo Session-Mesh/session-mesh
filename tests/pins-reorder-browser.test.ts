@@ -63,11 +63,13 @@ async function mouseDrop(page: Page, from: string, to: string, fraction = 0.1): 
 }
 
 async function touchDrag(page: Page, from: string, to: string, cancel = false): Promise<void> {
-  const source = await position(row(page, from).locator('.pin-drag-handle'));
+  const source = await position(await pinButton(page, from));
   const destination = await position(row(page, to), 0.1);
   const cdp = await page.context().newCDPSession(page);
   try {
     await cdp.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{...source, id: 1}]});
+    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'touch pickup waits for a hold');
+    await page.waitForFunction(() => pinReorder.active(), undefined, {timeout: 2000});
     for (let step = 1; step <= 12; step++) {
       await cdp.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{
         x: source.x + (destination.x - source.x) * step / 12,
@@ -184,7 +186,7 @@ async function reloadOrder(page: Page, expected: string[], mobile = false): Prom
 const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture: Fixture) => Promise<void>}> = {
   'CHECK-1': {check: async f => {
     const {page} = f;
-    assert.equal(await page.locator('.pin-drag-handle:visible').count(), 0, 'the touch handle stays hidden on mouse-only devices');
+    assert.equal(await page.locator('.pin-drag-handle').count(), 0);
     await (await pinButton(page, 'pin Gamma')).focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
@@ -460,16 +462,26 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     };
     const edgeDrag = async () => {
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
-      const start = await position(row(page, many[0]!.label).locator('.pin-drag-handle'));
+      const start = await position(await pinButton(page, many[0]!.label));
       const list = await page.locator('#list').boundingBox();
       assert.ok(list);
       const end = {x: start.x, y: Math.min(800, list.y + list.height) - 6};
       await send('touchStart', [start]);
+      await page.waitForFunction(() => pinReorder.active(), undefined, {timeout: 2000});
       await send('touchMove', [{x: start.x, y: start.y + 16}]);
       await send('touchMove', [end]);
       await page.waitForTimeout(300);
       assert.ok(await page.locator('#list').evaluate(el => el.scrollTop) > 30, 'real touch edge hold scrolls the long list');
       return end;
+    };
+    const scrollOverLabel = async () => {
+      await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
+      const scrollStart = await position(row(page, many[2]!.label).locator('.name'));
+      await send('touchStart', [scrollStart]);
+      for (let i = 1; i <= 8; i++) await send('touchMove', [{x: scrollStart.x, y: scrollStart.y - i * 22}]);
+      assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a label swipe never picks up a pin');
+      await send('touchEnd', []);
+      await page.waitForFunction(() => document.querySelector('#list')!.scrollTop > 40);
     };
     try {
       // Reach an initially offscreen last row through edge autoscrolling alone.
@@ -526,26 +538,18 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
         await noOrderWrites(page);
       }
       // A swipe on the label scrolls the overflowing list without picking up a pin.
-      await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
-      const scrollStart = await position(row(page, many[2]!.label).locator('.name'));
-      await send('touchStart', [scrollStart]);
-      for (let i = 1; i <= 8; i++) await send('touchMove', [{x: scrollStart.x, y: scrollStart.y - i * 22}]);
-      assert.equal(await page.evaluate(() => pinReorder.active()), false, 'a label swipe never picks up a pin');
-      await send('touchEnd', []);
-      await page.waitForFunction(() => document.querySelector('#list')!.scrollTop > 40);
+      await scrollOverLabel();
       await waitOrder(page, many.map(p => p.label));
       await noOrderWrites(page);
       await page.waitForTimeout(300);
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
       const press = await position(row(page, many[1]!.label).locator('.item'));
       await send('touchStart', [press]);
-      await page.waitForTimeout(550);
-      assert.equal(await page.locator('.ctx-menu').count(), 1, 'long press on the session button opens the existing menu');
+      await page.waitForFunction(() => pinReorder.active(), undefined, {timeout: 2000});
+      assert.equal(await page.locator('.ctx-menu').count(), 0, 'a hold picks up the pin without opening its menu');
       await send('touchEnd', []);
-      assert.equal(await page.locator('.ctx-menu').count(), 1, 'lifting the finger leaves the menu open');
+      assert.equal(await page.evaluate(() => pinReorder.active()), false, 'release exits reorder mode');
       await waitOrder(page, many.map(p => p.label));
-      await page.keyboard.press('Escape');
-      assert.equal(await page.locator('.ctx-menu').count(), 0);
       await noOrderWrites(page);
       await unchangedContext(f);
       // Ordinary drawer dismissal/opening remains usable after drag cancellation.
@@ -559,7 +563,10 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
       await page.locator('#btn-menu').click();
       await page.locator('#list').evaluate(el => { el.scrollTop = 0; });
       await touchDrag(page, many[2]!.label, many[0]!.label);
-      await waitOrder(page, [many[2]!, many[0]!, many[1]!, ...many.slice(3)].map(p => p.label));
+      const finalOrder = [many[2]!, many[0]!, many[1]!, ...many.slice(3)].map(p => p.label);
+      await waitOrder(page, finalOrder);
+      await scrollOverLabel();
+      await waitOrder(page, finalOrder);
     } finally { await cdp.detach(); await page.unrouteAll({behavior: 'ignoreErrors'}); }
   }},
   'CHECK-9': {check: async f => {
