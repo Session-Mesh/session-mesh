@@ -94,9 +94,14 @@ install.
   Jobs on either pool have the workflow's read-only token. The native pool runs in persistent
   containers with a work-folder mount. The frontend pool runs in persistent VMs with guest
   Docker and AppArmor. The host's Docker socket is outside both environments. Jobs can acquire
-  privileges inside their container or guest and leave changes for later jobs. A runner reports
-  the results of required checks, so a runner altered by an earlier job could report a false
-  success. Stopping or removing a runner prevents it accepting jobs for its labels.
+  privileges inside their container or guest and leave changes for later jobs. Frontend shards
+  execute artifacts built by the native job, so a compromised native runner can also leave state
+  in a persistent frontend VM. The fast path trusts the native job's current-attempt capacity
+  output. A compromised native runner can influence placement within the allowed frontend pool
+  without changing the publisher's report. A runner altered by an earlier job could report a
+  false success for a required check. If a native runner may have been compromised, take it and
+  any VMs that executed its artifacts out of service. Rebuild affected runners from a known-good
+  image before restoring their pool labels.
   Releases never run there (the tests of `release.yml` refuse any self-hosted runner).
 
 ### What session-mesh defends against
