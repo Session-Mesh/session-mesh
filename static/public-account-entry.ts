@@ -86,7 +86,7 @@ function show(key: string) {
 }
 
 function signedOut(message = 'account.authSignedOut') {
-  window.MESH_PUBLIC_RUNNER_PAIRING_V1?.restoreScan?.();
+  if (message !== 'account.authFailed') window.MESH_PUBLIC_RUNNER_PAIRING_V1?.restoreScan?.();
   remotePane?.clear();
   interactiveRecovery?.remove(); interactiveRecovery = null;
   try { interactivePage?.dispose(); } catch { /* The login lifetime still closes the channel. */ }

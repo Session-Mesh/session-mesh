@@ -937,3 +937,7 @@ The operator must still compare the fingerprint and approve control separately.
 The local Miaou renderer is a trusted executable like the runner. Its path comes from the
 operator's installation or environment. It receives the invitation and local prompts over
 a pipe. It has no role in parsing operator commands or granting access.
+
+The explicit `--managed-v1 --headless` option permits output-only use with an existing
+active browser approval. It rejects new pairing challenges and configurations requesting
+interactive or scoped local access. It cannot grant consent from stdin.

@@ -71,6 +71,7 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
 };
 
 type ManagedV1Context = Readonly<{
+  progress: (phase: import('./runner-display.ts').Phase, value?: string) => void;
   provider: LocalPairingProvider;
   signal: AbortSignal;
   setObserved: (value: ObservedBrowserCertificate) => void;
@@ -294,7 +295,7 @@ async function waitForSelection(channel: RTCDataChannel, sessions: readonly Sess
 async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   ready?: PairingReadyHandoff, interactive?: Readonly<{signal: AbortSignal;
     browserFingerprint: Uint8Array;
-    confirm: ManagedV1Context['confirmInteractive']}>, signal?: AbortSignal): Promise<void> {
+    confirm: ManagedV1Context['confirmInteractive'] }>, signal?: AbortSignal, progress?: ManagedV1Context['progress']): Promise<void> {
   managedPhase = 'inventory_read';
   const current = await localInventory(config.socketPath);
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
@@ -309,6 +310,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   if (!fresh.some(session => session.name === selected.name && session.created === selected.created) ||
       !config.allowedSessions.some(allowed => allowed.name === selected.name && allowed.created === selected.created))
     fail('session_incarnation_unavailable');
+  progress?.('viewing', selected.name);
   managedPhase = 'observe';
   const scoped = interactive && ready && config.scopedLocalV1 ?
     createManagedV1ScopedControl(channel, selected,
@@ -317,7 +319,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   const control = interactive && ready && (config.interactiveV1 || scoped) ?
     startManagedV1Interactive({channel, selected, socketPath: config.socketPath,
       browserFingerprint: interactive.browserFingerprint, signal: interactive.signal,
-      confirm: interactive.confirm, allowInteractive: config.interactiveV1 === true,
+      onGranted: () => progress?.('control'), confirm: interactive.confirm, allowInteractive: config.interactiveV1 === true,
       ...(scoped ? {scoped} : {})}) : null;
   try { await observe({...config, name: selected.name, created: selected.created},
     channel, '{"v":2,"t":"history_end"}', true, signal); }
@@ -478,6 +480,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
   let selection: string | null = null;
   while (selection === null) {
     selection = await coordination.invite(config.runnerId, config.registrationId, v1?.signal);
+    v1?.progress(selection === null ? 'waiting' : 'negotiating');
     if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
   }
   // Neither accept nor submit is replayed if its response is lost.
@@ -604,12 +607,13 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
         scope: {account: config.pairingV1.account, registration: config.registrationId, runner: config.runnerId},
         attemptNonce: pairing.attemptNonce, runnerFingerprint: Buffer.from(config.localFingerprint, 'hex'),
         offerSdp: wire.description, answerSdp, signal: v1.signal});
+      v1.progress('paired', Buffer.from(interactiveFingerprint).toString('hex').toUpperCase());
     }
     managedPhase = 'inventory';
     await observeManaged(config, channel, ready,
       v1 && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint ? {signal: v1.signal,
         browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined,
-      v1?.signal);
+      v1?.signal, v1?.progress);
     managedPhase = 'close';
     await closeDataChannelGracefully(channel);
   } finally {
@@ -618,10 +622,11 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
   }
 }
 
-async function runManagedV1(config: ManagedConfig): Promise<void> {
+async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<void> {
   if (!config.pairingV1) fail('managed_config_invalid');
   const strings = (process.env.LANGUAGE || process.env.LANG || '').startsWith('fr') ? fr : en;
-  const console = openForegroundPairingConsole({account: config.pairingV1.account,
+  if (headless && (config.interactiveV1 || config.scopedLocalV1)) fail('managed_config_invalid');
+  const console = headless ? null : openForegroundPairingConsole({account: config.pairingV1.account,
     registration: config.registrationId, runner: config.runnerId}, {
     inviteHint: strings['runnerPairing.inviteHint'], invitation: strings['runnerPairing.invitation'],
     consent: strings['runnerPairing.consent'], denied: strings['runnerPairing.denied'],
@@ -633,29 +638,30 @@ async function runManagedV1(config: ManagedConfig): Promise<void> {
   });
   let observed: ObservedBrowserCertificate | null = null;
   const controller = new AbortController();
-  const consent = new ManagedV1ConsentGate(console, controller.signal);
+  const consent = console && new ManagedV1ConsentGate(console, controller.signal);
   let active: {selection: string; answerSdp: string; attemptNonce: Uint8Array} | null = null;
   try {
     const provider = await createLocalPairingProvider({statePath: config.pairingV1.statePath,
       account: config.pairingV1.account,
-      confirm: request => active ? Promise.resolve(consent.consume(request,
+      confirm: request => active && consent ? Promise.resolve(consent.consume(request,
         active.selection, active.answerSdp, active.attemptNonce)) : Promise.resolve(false),
       browserCertificateExpiresMs: request => observed && request.registration === config.registrationId &&
         request.runner === config.runnerId && Buffer.from(observed.fingerprint).equals(request.browserFingerprint) ?
         observed.expiresAtMs : Number.NaN});
-    console.setProvider(provider);
-    const consoleRun = console.run().catch(() => {}).finally(() => controller.abort());
+    console?.setProvider(provider);
+    const consoleRun = console?.run().catch(() => {}).finally(() => controller.abort());
     try { await runManaged(config, {provider, signal: controller.signal,
+      progress: (phase, value) => console?.progress(phase, value),
       setObserved: value => { observed = value; },
-      preConsent: attempt => consent.approveBeforeTransport(attempt),
-      confirmInteractive: (request, signal) => console.confirmInteractive(request, signal),
+      preConsent: attempt => consent ? consent.approveBeforeTransport(attempt) : Promise.reject(new Error('pairing_denied')),
+      confirmInteractive: (request, signal) => console?.confirmInteractive(request, signal) ?? Promise.resolve(false),
       authorize: async (request, selection, answerSdp, attemptNonce) => {
         active = {selection, answerSdp, attemptNonce};
         try { return await provider.authorize(request); }
-        finally { active = null; consent.clear(); }
+        finally { active = null; consent?.clear(); }
       }}); }
-    finally { console.close(); await consoleRun; }
-  } finally { console.close(); }
+    finally { console?.close(); await consoleRun; }
+  } finally { console?.close(); }
 }
 
 async function main(): Promise<void> {
@@ -670,11 +676,12 @@ async function main(): Promise<void> {
     await runManaged(managedConfig(raw));
     return;
   }
-  if (process.argv.length === 3 && process.argv[2] === '--managed-v1') {
+  const headless = process.argv.length === 4 && process.argv[3] === '--headless';
+  if ((process.argv.length === 3 || headless) && process.argv[2] === '--managed-v1') {
     let raw: unknown;
     try { raw = JSON.parse(await readLine(process.stdin, MAX_CONFIG_BYTES)); }
     catch { fail('managed_config_invalid'); }
-    await runManagedV1(managedConfig(raw, true));
+    await runManagedV1(managedConfig(raw, true), headless);
     return;
   }
   if (process.argv.length !== 4 || process.argv[2] !== '--config') fail('usage: mesh-readonly-runner --config FILE');

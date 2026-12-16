@@ -15,7 +15,9 @@ export function invitationLink(app: string, registration: string, runner: string
   return app + '#mesh-pair-v1=' + [registration, runner, parsed.runnerPublicKey, parsed.pairingChallenge].join('.');
 }
 
-export type ConsoleFrame = {invitation: string} |
+export type Phase = 'connecting' | 'waiting' | 'negotiating' | 'paired' | 'viewing' | 'control';
+export type Dashboard = {phase: Phase; account: string; peer: string; session: string; recent: Phase[]};
+export type ConsoleFrame = Dashboard | {invitation: string} |
   {title: string; details: [string, string][]; command: string};
 
 /** Only an operator-installed renderer. Nothing from the coordinator selects an executable. */
@@ -30,12 +32,19 @@ export function displayFrame(text: string, registration: string, runner: string,
   } catch { /* Manual pairing remains available. */ }
   const strings = (process.env.LANGUAGE || process.env.LANG || '').startsWith('fr') ? fr : en;
   const labels = {scan: strings['runnerPairing.scan'], private: strings['runnerPairing.private'],
-    manual: strings['runnerPairing.manual'], stop: strings['runnerPairing.stop']};
+    manual: strings['runnerPairing.manual'], stop: strings['runnerPairing.stop'], home: strings['runnerPairing.home']};
+  const dashboard = data && 'phase' in data ? {
+    ...data, status: strings[`runnerPairing.${data.phase}`],
+    history: data.recent.map(p => strings[`runnerPairing.${p}`]),
+    activity: strings['runnerPairing.recent'], accountLabel: strings['runnerPairing.account'],
+    pair: strings['runnerPairing.pair'], sessionLabel: strings['runnerPairing.session'],
+    browserLabel: strings['runnerPairing.fingerprint'],
+  } : null;
   const prompt = data && 'details' in data ? {...data, details: data.details.map(([label, value]) => {
     if (label !== strings['runnerPairing.fingerprint'] || !/^[a-f0-9]{64}$/.test(value)) return [label, value];
     return [label, value.toUpperCase().match(/../g)!.join(':')];
   })} : null;
-  const frame = spawnSync(helper, [], {input: JSON.stringify({text, runner, cols, rows, url, labels, prompt}) + '\n',
+  const frame = spawnSync(helper, [], {input: JSON.stringify({text, runner, cols, rows, url, labels, prompt, dashboard}) + '\n',
     env: {LANG: 'C.UTF-8'}, timeout: 1000, maxBuffer: 65536, encoding: 'utf8'});
   return frame.status === 0 && frame.stdout ? frame.stdout : text;
 }

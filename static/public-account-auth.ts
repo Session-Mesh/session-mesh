@@ -90,6 +90,14 @@ function randomVerifier(crypto: AuthBrowser['crypto']): string {
 
 /** Start an Authorization Code + PKCE S256 redirect. The verifier and state are tab-scoped and one-shot. */
 export async function beginPublicAccountSignIn(config: PublicAuthConfig, browser: AuthBrowser): Promise<void> {
+  try { await startRedirect(config, browser); }
+  catch (error) {
+    if (browser.scan) browser.restoreScan?.(browser.scan);
+    throw error;
+  }
+}
+
+async function startRedirect(config: PublicAuthConfig, browser: AuthBrowser): Promise<void> {
   const checked = checkedConfig(config);
   const state = randomVerifier(browser.crypto);
   const verifier = randomVerifier(browser.crypto);
@@ -159,7 +167,11 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
   // checked only after callback data has left the address bar.
   let pending: PendingTransaction | null = null;
   try { clearResponseUrl(browser, callback); }
-  finally { pending = consumePending(browser); }
+  finally {
+    pending = consumePending(browser);
+    // Keep only the original scan for manual retry. Never restore the PKCE transaction.
+    if (pending?.scan) browser.restoreScan?.(pending.scan);
+  }
   const checked = checkedConfig(config);
   if (!pending) throw new Error('public_account_no_pending_signin');
   if (!callback.hash.startsWith('#')) throw new Error('public_account_incomplete_callback');
@@ -204,6 +216,5 @@ export async function completePublicAccountSignIn(config: PublicAuthConfig, brow
   }
   const expiresAt = requestedAt + token.expires_in * 1000;
   if (expiresAt <= (browser.now ?? Date.now)()) throw new Error('public_account_token_expired');
-  if (pending.scan) browser.restoreScan?.(pending.scan);
   return { accessToken: token.access_token, tokenType: TOKEN_TYPE, expiresAt };
 }

@@ -32,7 +32,7 @@ let show_qr ~cols ~rows ~labels ~runner data =
           ink (labels "scan");
           muted (labels "private");
           key "code" ^ "  " ^ labels "manual";
-          muted "quit" ^ "  " ^ labels "stop";
+          key "h" ^ "  " ^ labels "home";
         ]
       in
       let longest = List.fold_left (fun w s -> max w (size s)) 0 caption in
@@ -94,6 +94,30 @@ let prompt cols p =
   print_newline ();
   line (key (p |> member "command" |> to_string) ^ muted "     deny")
 
+let dashboard ~cols ~rows ~labels ~runner d =
+  let get k = d |> member k |> to_string in
+  let phase = get "phase" in
+  let waiting = phase = "connecting" || phase = "waiting" in
+  let field key value =
+    if value <> "" then
+      line (muted (pad 21 (get key)) ^ "  " ^ ink value)
+  in
+  header runner;
+  line (mint "●  " ^ ink (get "status"));
+  print_newline ();
+  field "accountLabel" (get "account");
+  field "sessionLabel" (get "session");
+  field "browserLabel" (get "peer");
+  let events = d |> member "history" |> to_list in
+  if rows >= 20 && cols >= 44 && events <> [] then (
+    print_newline ();
+    line (muted (get "activity" ^ "  ────────────────"));
+    List.iter (fun e -> line (muted "·  " ^ to_string e)) events);
+  print_newline ();
+  line
+    ((if waiting then key "i" ^ " " ^ get "pair" ^ "    " else "")
+    ^ key "quit" ^ " " ^ labels "stop")
+
 let () =
   let frame = Yojson.Safe.from_string (read_line ()) in
   let cols = frame |> member "cols" |> to_int in
@@ -101,11 +125,12 @@ let () =
   let text = frame |> member "text" |> to_string in
   let labels k = frame |> member "labels" |> member k |> to_string in
   let runner = frame |> member "runner" |> to_string in
-  match (member "prompt" frame, frame |> member "url" |> to_string_option) with
-  | (`Assoc _ as p), _ ->
+  match (member "dashboard" frame, member "prompt" frame, frame |> member "url" |> to_string_option) with
+  | (`Assoc _ as d), _, _ -> dashboard ~cols ~rows ~labels ~runner d
+  | _, (`Assoc _ as p), _ ->
       header runner;
       prompt cols p
-  | _, Some data when show_qr ~cols ~rows ~labels ~runner data -> ()
+  | _, _, Some data when show_qr ~cols ~rows ~labels ~runner data -> ()
   | _ ->
       header runner;
       print_string text

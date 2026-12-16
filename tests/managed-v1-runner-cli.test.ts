@@ -15,8 +15,8 @@ const config = {version: 1, url: 'https://example.invalid/', bearer: 'test',
     secret: 'A'.repeat(43)},
   pairingV1: {account: 'account', statePath: '/nonexistent/pairing-state.json'}};
 
-async function runCli(mode: '--managed' | '--managed-v1', value: unknown = config): Promise<{code: number | null; stderr: string}> {
-  const child = spawn(process.execPath, ['static/vendor/readonly-runner.cjs', mode], {
+async function runCli(mode: '--managed' | '--managed-v1', value: unknown = config, flags: string[] = []): Promise<{code: number | null; stderr: string}> {
+  const child = spawn(process.execPath, ['static/vendor/readonly-runner.cjs', mode, ...flags], {
     cwd: new URL('../', import.meta.url), stdio: ['pipe', 'ignore', 'pipe'], detached: true,
     env: {...process.env, MESH_RUNNER_DIAGNOSTIC: '1'},
   });
@@ -50,4 +50,12 @@ test('scoped local projection requires a valid dedicated credential before TTY',
   const result = await runCli('--managed-v1', invalid);
   assert.equal(result.code, 1);
   assert.match(result.stderr, /phase=config code=managed_config_invalid/);
+});
+
+test('explicit headless mode rejects interactive and scoped configurations before networking', async () => {
+  for (const value of [config, {...config, interactiveV1: false}, {...config, scopedLocalV1: undefined}]) {
+    const result = await runCli('--managed-v1', value, ['--headless']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /phase=config code=managed_config_invalid/);
+  }
 });
