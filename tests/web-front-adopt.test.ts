@@ -499,6 +499,7 @@ test('native adoption rebuilds the MCP bridge and gives capable Claude a wake so
     if (front) {
       await front.stopServer().catch(() => undefined);
       await front.stopHost().catch(() => undefined);
+      await front.endSessions();
       removeScratch(front.where.scratch);
     }
     removeScratch(bin);
