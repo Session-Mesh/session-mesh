@@ -101,7 +101,12 @@ export class ProjectsUiFixture {
       {id:'session-two',name:'session-two',kind:'mesh',created:5678,cwd:'/tmp/second',pid:124,label:'Session two',pty_capabilities:['acknowledged_input_v1']},
     ],external:[],home:'/tmp',now:Date.now()/1000,management:{state:'observed',sessions:[]}}}));
     await page.goto(this.origin);
-    await page.waitForFunction(expected=>typeof meshContext !== 'undefined' && panes.length > 0 && data.mesh.length===expected,twoSessions?2:1);
+    try {
+      await page.waitForFunction(expected=>typeof meshContext !== 'undefined' && panes.length > 0 && data.mesh.length===expected,twoSessions?2:1);
+    } catch (error) {
+      await this.reportInitialRenderFailure(page,twoSessions?2:1,inventories,sockets).catch(()=>{});
+      throw error;
+    }
     await page.evaluate('openSession("session-one")');
     await page.waitForFunction('active?.conn?.terminal?.isOpen() && active.term.buffer.active.length > 80');
     await page.evaluate(`(() => {
@@ -139,6 +144,40 @@ export class ProjectsUiFixture {
     assert.deepEqual(projectRequests,[], 'Sessions boot does not load Projects module or artifact');
     return {page,input,sockets:()=>sockets,inventories:()=>inventories,output:(value:string)=>output(value)};
   }
+  private async reportInitialRenderFailure(page:Page,expectedSessions:1|2,sessionsRequests:number,socketCount:number) {
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    let metadata:unknown={stage:'initial-render',capture:'unavailable',expectedSessions,sessionsRequests,socketCount};
+    try {
+      const state=await Promise.race([page.evaluate(`(async () => {
+        const read=f=>{try{return f();}catch{return undefined;}};
+        const describe=value=>({type:typeof value,present:value!=null,isNull:value===null});
+        const count=value=>{const length=read(()=>Array.isArray(value)?value.length:undefined);
+          return Number.isSafeInteger(length)&&length>=0?length:null;};
+        const flag=f=>{const value=read(f);return typeof value==='boolean'?value:null;};
+        const promiseState=async value=>{
+          if(!value||typeof value.then!=='function')return 'absent';
+          let timer;
+          try{return await Promise.race([Promise.resolve(value).then(()=>'resolved',()=>'rejected'),
+            new Promise(resolve=>{timer=setTimeout(()=>resolve('pending'),100);})]);}
+          finally{clearTimeout(timer);}
+        };
+        const startup=read(()=>localMesh),i18nReady=read(()=>MeshI18n.ready);
+        const [localMeshState,i18nReadyState]=await Promise.all([promiseState(startup),promiseState(i18nReady)]);
+        const context=read(()=>meshContext),inventory=read(()=>data),allPanes=read(()=>panes);
+        const readiness=read(()=>typeof meshContext !== 'undefined' && panes.length > 0 && data.mesh.length===${expectedSessions});
+        const readyState=document.readyState,visibilityState=document.visibilityState;
+        return {meshContext:describe(context),MeshUI:describe(read(()=>MeshUI)),localMesh:describe(startup),data:describe(inventory),
+          panesCount:count(allPanes),meshCount:count(inventory?.mesh),externalCount:count(inventory?.external),
+          meshStopped:flag(()=>meshStopped),meshTransportOpen:flag(()=>meshTransportOpen),meshPageSuspended:flag(()=>meshPageSuspended),
+          readinessSatisfied:readiness===true,readinessEvaluable:typeof readiness==='boolean',
+          documentReadyState:['loading','interactive','complete'].includes(readyState)?readyState:'unknown',
+          visibilityState:['visible','hidden'].includes(visibilityState)?visibilityState:'unknown',localMeshState,i18nReadyState};
+      })()`),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(),1000);})]);
+      metadata={stage:'initial-render',capture:'available',expectedSessions,sessionsRequests,socketCount,...state};
+    } catch {} finally {if(timer!==undefined)clearTimeout(timer);}
+    try {console.error('Projects initial render diagnostic:',JSON.stringify(metadata));} catch {}
+  }
+
   /** The new Projects view is the default; tests driving the old workspace opt out of it first. */
   async optIntoLegacy(page:Page) {
     await page.waitForFunction('typeof meshContext !== "undefined" && meshContext !== null');await page.evaluate('store.set("projects.legacy", true)');
