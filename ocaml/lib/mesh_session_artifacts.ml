@@ -245,22 +245,22 @@ let open_private path flags =
     Unix.close fd;
     raise e
 
-let lock_file fd =
-  let deadline =
-    Mtime.add_span (Mtime_clock.now ()) (Mtime.Span.of_uint64_ns 2_500_000_000L)
-  in
+let before deadline =
+  Option.fold ~none:false
+    ~some:(fun limit -> Mtime.compare (Mtime_clock.now ()) limit < 0)
+    deadline
+
+let lock_file ~deadline fd =
   let rec acquire () =
     try Unix.lockf fd Unix.F_TLOCK 0
     with Unix.Unix_error ((Unix.EAGAIN | Unix.EACCES), _, _) ->
-      if
-        Option.fold ~none:true
-          ~some:(fun limit -> Mtime.compare (Mtime_clock.now ()) limit >= 0)
-          deadline
-      then fail ();
+      if not (before deadline) then fail ();
       Unix.sleepf 0.025;
       acquire ()
   in
   acquire ()
+
+exception Awaiting_initial_write
 
 let catalogue_missing root =
   try
@@ -273,62 +273,78 @@ let with_store ?(require_existing = false) root f =
   if Unix.realpath root <> root then fail ();
   let path = Filename.concat root "session-artifacts.json" in
   if require_existing && catalogue_missing root then fail ();
+  let deadline =
+    Mtime.add_span (Mtime_clock.now ()) (Mtime.Span.of_uint64_ns 2_500_000_000L)
+  in
   let lock_path = path ^ ".lock" in
   let flags = [ Unix.O_RDWR; Unix.O_CLOEXEC ] in
-  let lock, first_access =
-    try (open_private lock_path (Unix.O_CREAT :: Unix.O_EXCL :: flags), true)
-    with Unix.Unix_error (Unix.EEXIST, _, _) ->
-      (open_private lock_path flags, false)
-  in
-  Fun.protect
-    ~finally:(fun () -> Unix.close lock)
-    (fun () ->
-      lock_file lock;
-      let stored =
-        try
-          let fd = open_private path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] in
-          let ch = Unix.in_channel_of_descr fd in
-          Fun.protect
-            ~finally:(fun () -> close_in_noerr ch)
-            (fun () ->
-              let size = in_channel_length ch in
-              if size > 4 * 1024 * 1024 then fail ();
-              validate (Yojson.Safe.from_string (really_input_string ch size)))
-        with Unix.Unix_error (Unix.ENOENT, _, _) ->
-          (* A pre-existing lock witnesses prior use. Preserve a missing
+  let rec run () =
+    let lock, first_access =
+      try (open_private lock_path (Unix.O_CREAT :: Unix.O_EXCL :: flags), true)
+      with Unix.Unix_error (Unix.EEXIST, _, _) ->
+        (open_private lock_path flags, false)
+    in
+    match
+      Fun.protect
+        ~finally:(fun () -> Unix.close lock)
+        (fun () ->
+          lock_file ~deadline lock;
+          let stored =
+            try
+              let fd = open_private path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] in
+              let ch = Unix.in_channel_of_descr fd in
+              Fun.protect
+                ~finally:(fun () -> close_in_noerr ch)
+                (fun () ->
+                  let size = in_channel_length ch in
+                  if size > 4 * 1024 * 1024 then fail ();
+                  validate
+                    (Yojson.Safe.from_string (really_input_string ch size)))
+            with Unix.Unix_error (Unix.ENOENT, _, _) ->
+              (* A pre-existing lock witnesses prior use. Preserve a missing
              catalogue for recovery instead of replacing it with an empty map. *)
-          if require_existing || not first_access then fail () else ([], [], 0)
-      in
-      let result, changed = f stored in
-      (match changed with
-      | None -> ()
-      | Some (entries, barriers, generation) ->
-          let encoded =
-            Yojson.Safe.to_string (state entries barriers generation)
+              if require_existing then fail ()
+              else if not first_access then raise Awaiting_initial_write
+              else ([], [], 0)
           in
-          ignore (validate (state entries barriers generation));
-          if String.length encoded > 4 * 1024 * 1024 then fail ();
-          let tmp, ch =
-            Filename.open_temp_file ~temp_dir:root ~perms:0o600 ".artifacts-"
-              ".tmp"
-          in
-          Fun.protect
-            ~finally:(fun () ->
-              close_out_noerr ch;
-              if Sys.file_exists tmp then Sys.remove tmp)
-            (fun () ->
-              output_string ch encoded;
-              flush ch;
-              Unix.fsync (Unix.descr_of_out_channel ch);
-              close_out ch;
-              Unix.rename tmp path;
-              let dir =
-                Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0
+          let result, changed = f stored in
+          (match changed with
+          | None -> ()
+          | Some (entries, barriers, generation) ->
+              let encoded =
+                Yojson.Safe.to_string (state entries barriers generation)
+              in
+              ignore (validate (state entries barriers generation));
+              if String.length encoded > 4 * 1024 * 1024 then fail ();
+              let tmp, ch =
+                Filename.open_temp_file ~temp_dir:root ~perms:0o600
+                  ".artifacts-" ".tmp"
               in
               Fun.protect
-                ~finally:(fun () -> Unix.close dir)
-                (fun () -> Unix.fsync dir)));
-      result)
+                ~finally:(fun () ->
+                  close_out_noerr ch;
+                  if Sys.file_exists tmp then Sys.remove tmp)
+                (fun () ->
+                  output_string ch encoded;
+                  flush ch;
+                  Unix.fsync (Unix.descr_of_out_channel ch);
+                  close_out ch;
+                  Unix.rename tmp path;
+                  let dir =
+                    Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0
+                  in
+                  Fun.protect
+                    ~finally:(fun () -> Unix.close dir)
+                    (fun () -> Unix.fsync dir)));
+          result)
+    with
+    | result -> result
+    | exception Awaiting_initial_write ->
+        if not (before deadline) then fail ();
+        Unix.sleepf 0.025;
+        run ()
+  in
+  run ()
 
 let catalogue root id =
   ignore (identity id);

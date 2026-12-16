@@ -395,13 +395,16 @@ module Make (E : ENV) = struct
     | None -> Ok (fail_json "Not found, already restored or folder gone")
     | Some entry -> (
         guard @@ fun () ->
-        let marker = get entry "restoring" in
-        if marker <> `Null then (
-          match get marker "ordinary_resumed", get marker "nonce" with
-          | `Bool resumable, `String nonce ->
-              complete_restored name entry name ~resumable None (Some (nonce, get marker "created"))
-          | _ -> Ok (fail_json restoring_refusal))
-        else if E.unavailable_pi_profile_offer entry then Ok (fail_json pi_profile_unavailable)
+        let marker = G7b_py.get entry "restoring" in
+        if E.unavailable_pi_profile_offer entry then Ok (fail_json pi_profile_unavailable)
+        else if Option.is_some marker then (
+          match marker with
+          | Some (`Assoc _ as marker) -> (
+              match get marker "ordinary_resumed", get marker "nonce" with
+              | `Bool resumable, `String nonce ->
+                  complete_restored name entry name ~resumable None (Some (nonce, get marker "created"))
+              | _ -> Ok (fail_json restoring_refusal))
+          | Some _ | None -> Ok (fail_json restoring_refusal))
         else if offer_held st name entry.%{"created"} then Ok (fail_json offer_held_refusal)
         else
           let* entry, reason = E.restore_identity_on_disk entry in
