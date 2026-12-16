@@ -35,38 +35,17 @@ env:
   NODE_VERSION: "24"
 
 jobs:
-  # macOS arm64, informational: the native programs and the tests that need no browser, on a
-  # GitHub-hosted runner, so that a macOS-only breakage shows on the pull request instead of at
-  # release time. `continue-on-error: true` keeps a failure from failing the workflow run, and
-  # the check is not in the ruleset's required list (CONTRIBUTING.md, "Required checks"), so it
-  # never blocks a merge; its result stays visible on the pull request. To promote it: drop
-  # `continue-on-error`, add `macos (arm64, informational)` to the ruleset (renaming the job
-  # first is advisable), and relax the macOS exception of tests/public-ci-macos-checks.ts
-  # (docs/development.md, "The macOS job"). It needs no other job and no job needs it, and it is
-  # alone in this workflow: the public-ci run, and the pull request, never wait for it. The pull
-  # request's wall clock does not grow. Same toolchain as the release's macos job (macOS 13
-  # deployment target, pinned SQLite), no Chromium, no browser test. Its steps run in the system
-  # bash 3.2 (/bin/bash), as a Mac user's installers do. Timeout 45 minutes, the safety net of the
-  # workflow header (a target of ten minutes is not a cap): a cold opam state took 15 min 20 s on
-  # the first run (setup-ocaml 5.5 min, dependencies 5.5 min); main then saves the state, as the
-  # ocaml job does, and later runs are warm.
-  # Step budgets, so that a hang fails the step instead of reaching the 45-minute job timeout
-  # (which cancels the job, and with it the run: push run 44388497934 ended `cancelled` after
-  # the native tests hung for 30 minutes, public issue #77). `timeout-minutes` on a step kills
-  # its process and fails the step; the later steps (`!cancelled()`) still run and the job ends
-  # in failure, which `continue-on-error` keeps from failing the run. Budgets, far above the
-  # normal durations (setup-ocaml 6 min cold, dependencies 7 min cold, whole job 15 min cold):
-  # setup-ocaml 15, opam dependencies 15, build 15, opam repository 10,
-  # dune runtest 15, link checks 10, Node 10. They sum to more than the job timeout,
-  # but one hanging step is what matters: the typical durations of all the steps plus the largest
-  # overrun of one step (budget minus typical duration) fit in the 45 minutes, so that step ends
-  # on its own timeout first (tests/public-ci-macos-checks.ts, MACOS_STEP_BUDGETS). The job
-  # timeout stays the last safety net (docs/development.md, "The macOS job").
+  # Each shard has its own runner and timeout. Keep failures visible and
+  # informational, and let the other shards finish if one fails.
   macos:
-    name: macos (arm64, informational)
+    name: macos (arm64, informational) / ${{ matrix.shard }}
     runs-on: macos-15
     continue-on-error: true
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [core, integration, work]
     permissions:
       contents: read
     defaults:
@@ -102,6 +81,7 @@ jobs:
       # job red. Every entry goes to the Node test runner. Read first: a
       # malformed list fails the job in seconds, before the opam work.
       - name: Read the macOS test list
+        if: matrix.shard == 'core'
         run: |
           list=tests/macos-ci-tests.txt
           [ -s "$list" ] || { echo "empty or absent list: $list" >&2; exit 1; }
@@ -148,10 +128,10 @@ jobs:
         run: /bin/bash scripts/bootstrap.sh --deps-only
       # Only main writes cache entries, as in the ocaml job.
       - name: Trim the opam state before saving it
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.opam-cache.outputs.cache-hit != 'true'
+        if: matrix.shard == 'core' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.opam-cache.outputs.cache-hit != 'true'
         run: opam clean --all-switches --download-cache --logs --repo-cache --untracked --unused-repositories
       - name: Save the opam state
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.opam-cache.outputs.cache-hit != 'true'
+        if: matrix.shard == 'core' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.opam-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -175,7 +155,7 @@ jobs:
       # the runner can leave that Dune process alive and block a later Dune invocation; the Node
       # test suite still needs this probe even when the native suite fails.
       - name: Build the launch helpers probe
-        if: "!cancelled() && steps.build.outcome == 'success'"
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.shard == 'core'"
         timeout-minutes: 10
         run: |
           probes="$RUNNER_TEMP/native-probes"
@@ -186,16 +166,13 @@ jobs:
           NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh env "$probes" > "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
-      # The native tests, as scripts/bootstrap.sh runs them (same environment, same dune runtest), but
-      # as a step of their own: a red native test fails the job (a real regression stays visible) while
-      # the Node step below still reports. Known failure on macOS 15 arm64 (run
-      # 44373102590): the alcotest case "actual pure validator cancellation keeps lane independent" of
-      # ocaml/test/project_host_test.ml (socket 7) ends with "observation cancelled: not within 15 s".
-      # Its cause (a macOS defect of the cancellation of a held validator, a slow runner or a Linux
-      # assumption of the fixture) is not established; it is not skipped, so the job stays red until
-      # that is fixed or understood.
-      - name: Native tests (dune runtest)
+      # The aliases across the shards cover the same tests as dune runtest.
+      # Integration and work tracking contain the slowest suites measured in
+      # the pre-split runs. Both keep their own 15-minute step budget.
+      - name: Native tests (Dune aliases)
         if: "!cancelled() && steps.build.outcome == 'success'"
+        env:
+          NATIVE_TEST_SHARD: ${{ matrix.shard }}
         timeout-minutes: 15
         run: |
           source scripts/test-tmpdir.sh
@@ -204,10 +181,16 @@ jobs:
           mesh_prepare_test_tmpdir
           export MESH_PROJECT_VALIDATOR_ENTRY="$PWD/tools/project-observation.mjs"
           export MESH_PTYHOST_CMD="$PWD/ocaml/_build/default/bin/mesh_ptyhost_main.exe"
-          opam exec -- dune runtest --root ocaml
+          cd ocaml
+          targets="$(/bin/bash ../scripts/macos-native-test-targets.sh "$NATIVE_TEST_SHARD")"
+          [ -n "$targets" ] || { echo "empty native test shard" >&2; exit 1; }
+          printf '%s\n' "$targets"
+          aliases=()
+          while IFS= read -r target; do aliases+=("$target"); done <<< "$targets"
+          opam exec -- dune build "${aliases[@]}"
       # The release checks of release.yml (macos job), on the programs this pull request builds.
       - name: Check what the programs link and their deployment target
-        if: "!cancelled() && steps.build.outcome == 'success'"
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.shard == 'core'"
         timeout-minutes: 10
         run: |
           bin="$(opam var bin)"
@@ -219,7 +202,7 @@ jobs:
       # The Node tests run when the build succeeded, whatever the other steps did. An empty or
       # absent list is an error, never "run everything".
       - name: Node tests (macOS list)
-        if: "!cancelled() && steps.build.outcome == 'success'"
+        if: "!cancelled() && steps.build.outcome == 'success' && matrix.shard == 'core'"
         timeout-minutes: 10
         run: |
           list="$RUNNER_TEMP/macos-node-tests.txt"

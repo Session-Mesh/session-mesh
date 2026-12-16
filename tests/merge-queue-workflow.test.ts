@@ -187,7 +187,7 @@ describe('merge queue: every required check name is reported', () => {
   });
 
   test('the informational macOS job is excluded from the merge group: it is in a workflow without merge_group', () => {
-    assert.ok(jobOf('public-ci-macos.yml', 'macos (arm64, informational)'));
+    assert.ok(jobOf('public-ci-macos.yml', 'macos (arm64, informational) / ${{ matrix.shard }}'));
     for (const workflow of Object.keys(REQUIRED)) assert.doesNotMatch(read(workflow), /^ {4}name: macos \(arm64, informational\)$/m, workflow);
   });
 

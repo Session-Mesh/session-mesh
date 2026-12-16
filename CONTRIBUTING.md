@@ -55,12 +55,12 @@ pull request.
 | `frontend and Node tests` | `public-ci.yml` | Frontend type checks and builds, and the Node tests. |
 | `browser tests (Chromium, shard N of 4)` | `public-ci.yml` | The browser tests, split over four jobs (`N` is 0 to 3). |
 
-One more check runs on every pull request and is **not** required: `macos (arm64, informational)`
+Three macOS checks run on every pull request and are **not** required: `macos (arm64, informational) / …`
 (`public-ci-macos.yml`, a workflow of its own, so that the `public-ci` run never waits for the macOS
-runner). It builds and tests the native programs on a macOS arm64 runner and runs the
+runner). The shards build and test the native programs on macOS arm64. The core shard also runs the
 tests listed in `tests/macos-ci-tests.txt` (an allow-list of the Node test files known to
 pass on macOS; add yours there when it passes), so that a macOS-only breakage shows on the pull
-request. Its failure never blocks a merge, but read it when your change touches the installers,
+request. A macOS failure is visible on the PR. Read these checks when your change touches the installers,
 the shell scripts, the OCaml code or anything platform-specific; scripts must keep working with
 the bash 3.2 of macOS ([docs/development.md](docs/development.md#the-macos-job)).
 
@@ -297,7 +297,7 @@ and wait for the checks. On the queue's commit:
   warning-only and the queue's commit has no description, so a description edited after queueing
   is not checked again.
 - The other required checks (`leak check`, OCaml, frontend, browser shards) run unchanged.
-- `macos (arm64, informational)` does not run (`public-ci-macos.yml` has no `merge_group` trigger),
+- The macOS shards do not run (`public-ci-macos.yml` has no `merge_group` trigger),
   so a macOS run never holds a queue entry.
 
 Pull requests that touch `.github/workflows/`, security-relevant code, the CLA files
