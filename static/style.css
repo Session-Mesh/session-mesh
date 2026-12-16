@@ -839,6 +839,8 @@ body.projecting #btn-new { background: #c5b1f4; border-color: #c5b1f4; color: #1
 .account-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .account-remote .account-card-mark { border-color: var(--line); color: var(--mute); }
 .account-remote .btn:disabled { opacity: .55; cursor: not-allowed; }
+.account-remote > .account-card-mark + div { flex: 1; min-width: 0; }
+.account-remote-recovery .btn { max-width: 100%; white-space: normal; }
 .account-remote-connected .account-card-mark { border-color: #365543; color: var(--accent); }
 .account-invitation-guide { display: none; margin: 16px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
 body.public-account-auth-enabled .account-invitation-guide { display: block; }

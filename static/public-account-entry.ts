@@ -58,7 +58,7 @@ function showInteractiveRecovery() {
   reload.textContent = window.MeshI18n.t('account.remoteRetryPage');
   reload.addEventListener('click', () => window.location.reload());
   notice.append(message, reload);
-  section.append(notice);
+  (section.querySelector('#account-remote-title')?.parentElement ?? section).append(notice);
   interactiveRecovery = notice;
   window.dispatchEvent(new Event('mesh-runner-reload-required'));
 }
