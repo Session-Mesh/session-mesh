@@ -474,7 +474,13 @@ http.createServer=function(options,listener){fs.writeFileSync(${JSON.stringify(p
       const timer=setInterval(()=>{
         if(!fs.existsSync(${JSON.stringify(release)}))return;
         clearInterval(timer);
-        req.iterator=()=> (async function*(){yield body;fs.writeFileSync(${JSON.stringify(done)},'parsed');})();
+        req.iterator=()=> (async function*(){
+          yield body;
+          // The parent polls for existence, so only publish the completed marker.
+          const marker=${JSON.stringify(done)};
+          fs.writeFileSync(marker+'.tmp','parsed');
+          fs.renameSync(marker+'.tmp',marker);
+        })();
         listener(req,res);
       },10);
     });return;
