@@ -813,12 +813,12 @@ sandbox, which has no access to the interface's language catalogs.
 
 ## Session tools and artifacts
 
-A live session's **Info → Tools → Artifacts** opens its catalogue of confirmed Notes share references.
+A live session's **Tools → Artifacts** opens its catalogue of confirmed Notes share references.
 Creating or replacing a note does not publish it: a reference appears only after an explicit,
 successful share operation. Notes must be configured separately, and each session operation needs
 an explicit grant. A pending share target is not presented as an existing document.
 
-**Info → Tools → Project attachment** records an exact session reference in a local Mesh project. Its
+**Tools → Project attachment** records an exact session reference in a local Mesh project. Its
 Tools menu is then available in **Projects → Old view**, independently of Roster observations.
 This is project metadata, not a Notes permission or a liveness assertion: opening artifacts still
 checks the exact live incarnation. A same-name replacement is not followed, and Notes grants never

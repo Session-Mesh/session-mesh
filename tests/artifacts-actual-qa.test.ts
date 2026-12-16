@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import os from 'node:os';
-import {TerminalMesh, openPaneTools, skip} from './terminal-browser-lib.ts';
+import {TerminalMesh, skip} from './terminal-browser-lib.ts';
 declare const active: {send(s:string):void};
 const helper = nativeProbe('MESH_BOARD_MCP_CMD');
 
@@ -54,11 +54,12 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
       const text=await res.text();assert.equal(res.status,200,tool+' failed with status '+res.status);return JSON.parse(text);
     };
     const open=async()=>{
-      await openPaneTools(page);
+      assert.equal(await page.locator('.p-provenance-body button').filter({hasText:/^(Artifacts|Artefacts)$/}).count(),0);
+      await page.locator('.p-tools summary').first().click();
       await page.locator('.p-tools-body button').filter({hasText:/^(Artifacts|Artefacts)$/}).click();
       await page.locator('dialog.session-artifacts').waitFor();
     };
-    const close=async()=>{await page.keyboard.press('Escape');await page.locator('dialog.session-artifacts').waitFor({state:'detached'});assert.match(await page.evaluate(()=>document.activeElement?.textContent||''),/Artifacts|Artefacts/);await page.locator('.pane.active .p-tools > summary').click();};
+    const close=async()=>{await page.keyboard.press('Escape');await page.locator('dialog.session-artifacts').waitFor({state:'detached'});assert.match(await page.evaluate(()=>document.activeElement?.textContent||''),/Artifacts|Artefacts/);await page.locator('.p-tools summary').first().click();};
     assert.equal((await op('create_note',{path:'qa.md',content:'synthetic'})).catalogue,'not-applicable');
     await open();await page.getByText('No confirmed share references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('dialog.session-artifacts a').count(),0);await close();
     const minted=await op('mint_share',{path:'qa.md',label:'QA'});assert.equal(minted.catalogue,'recorded');
@@ -74,7 +75,7 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
       if(process.env.MESH_SHOT_DIR) await page.locator('dialog.session-artifacts').screenshot({path:path.join(process.env.MESH_SHOT_DIR,`dialog-${lang}-${width}.png`)});
       await close();
     }
-    await mesh.restartServer();await page.reload();await page.locator('.p-provenance > summary').first().waitFor();await open();await page.locator('dialog.session-artifacts a').waitFor();await close();
+    await mesh.restartServer();await page.reload();await page.locator('.p-provenance summary').first().waitFor();await open();await page.locator('dialog.session-artifacts a').waitFor();await close();
     // The full lifecycle sequence runs once; the display matrix above has four cells.
     const ownerHeaders={Authorization:'Bearer '+mesh.token(),'Content-Type':'application/json'};
     await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders});

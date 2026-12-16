@@ -236,14 +236,6 @@ declare const active: PaneView | null;
 
 /** A listing URL without `since`: the server then answers every session (`full: true`), not only the
  * rows changed since. For a route that rewrites rows, which a delta answer may not carry. */
-/** Open the session's Tools controls inside its Info disclosure. */
-export async function openPaneTools(page: Page): Promise<void> {
-  const info = page.locator('.pane.active .p-provenance');
-  if (await info.getAttribute('open') === null) await info.locator(':scope > summary').click();
-  const tools = info.locator('.p-tools');
-  if (await tools.getAttribute('open') === null) await tools.locator(':scope > summary').click();
-}
-
 export function withoutSince(url: string): string {
   const parsed = new URL(url);
   parsed.searchParams.delete('since');

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
-import {TerminalMesh, openPaneTools, skip} from './terminal-browser-lib.ts';
+import {TerminalMesh, skip} from './terminal-browser-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 
 test('actual session Tools attachment: native receipts, uncertain save, project switch, offline and replacement', {skip, timeout: 90000}, async () => {
@@ -44,7 +44,7 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
       await page.setViewportSize({width, height: 900});
       await page.evaluate(lang => localStorage.setItem('mesh.lang', JSON.stringify(lang)), language);
       await page.reload(); await page.waitForFunction(lang => document.documentElement.lang === lang, language);
-      await openPaneTools(page);
+      await page.locator('.p-tools summary').first().click();
       await page.locator('.p-tools-body button').filter({hasText: messages['artifacts.projectTitle']}).click();
       await page.getByRole('button', {name: messages['artifacts.legacyProjects'], exact:true}).click();
       const modal = page.locator('dialog.session-project-tools');
@@ -59,7 +59,7 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
     await page.setViewportSize({width: 1440, height: 900});
     await page.evaluate(() => localStorage.setItem('mesh.lang', JSON.stringify('en')));
     await page.reload(); await page.waitForFunction(() => document.documentElement.lang === 'en');
-    await openPaneTools(page);
+    await page.locator('.p-tools summary').first().click();
     await page.locator('.p-tools-body button').filter({hasText: 'Project attachment'}).click();
     await page.getByRole('button', {name:'Legacy local projects (separate registry)', exact:true}).click();
     const dialog = page.locator('dialog.session-project-tools'), select = dialog.locator('select');
@@ -158,7 +158,7 @@ test('legacy project first attachment and receipt-bound project-view detach refr
     const page = await mesh.openPage('legacy-tools', {width: 1280, height: 900});
     const dialog = page.locator('dialog.session-project-tools');
     const paneAttach = async () => {
-      await openPaneTools(page);
+      if (await page.locator('.p-tools').first().getAttribute('open') === null) await page.locator('.p-tools summary').first().click();
       await page.locator('.p-tools-body button').filter({hasText: 'Project attachment'}).click();
       await page.getByRole('button', {name:'Legacy local projects (separate registry)', exact:true}).click();
       await dialog.getByText('This exact session is not attached to this project.', {exact: true}).waitFor();
