@@ -262,12 +262,23 @@ let lock_file fd =
   in
   acquire ()
 
+let catalogue_missing root =
+  try
+    ignore (Unix.lstat (Filename.concat root "session-artifacts.json"));
+    false
+  with Unix.Unix_error (Unix.ENOENT, _, _) -> true
+
 let with_store ?(require_existing = false) root f =
   private_stat Unix.S_DIR (Unix.lstat root);
   if Unix.realpath root <> root then fail ();
   let path = Filename.concat root "session-artifacts.json" in
-  let lock =
-    open_private (path ^ ".lock") [ Unix.O_CREAT; Unix.O_RDWR; Unix.O_CLOEXEC ]
+  if require_existing && catalogue_missing root then fail ();
+  let lock_path = path ^ ".lock" in
+  let flags = [ Unix.O_RDWR; Unix.O_CLOEXEC ] in
+  let lock, first_access =
+    try (open_private lock_path (Unix.O_CREAT :: Unix.O_EXCL :: flags), true)
+    with Unix.Unix_error (Unix.EEXIST, _, _) ->
+      (open_private lock_path flags, false)
   in
   Fun.protect
     ~finally:(fun () -> Unix.close lock)
@@ -284,7 +295,9 @@ let with_store ?(require_existing = false) root f =
               if size > 4 * 1024 * 1024 then fail ();
               validate (Yojson.Safe.from_string (really_input_string ch size)))
         with Unix.Unix_error (Unix.ENOENT, _, _) ->
-          if require_existing then fail () else ([], [], 0)
+          (* A pre-existing lock witnesses prior use. Preserve a missing
+             catalogue for recovery instead of replacing it with an empty map. *)
+          if require_existing || not first_access then fail () else ([], [], 0)
       in
       let result, changed = f stored in
       (match changed with
@@ -484,12 +497,6 @@ let transfer root before after =
                 :: List.filter (fun e -> not (same before (session e))) entries,
                 barriers,
                 counter ) ))
-
-let catalogue_missing root =
-  try
-    ignore (Unix.lstat (Filename.concat root "session-artifacts.json"));
-    false
-  with Unix.Unix_error (Unix.ENOENT, _, _) -> true
 
 let restore_probe root id =
   let empty =

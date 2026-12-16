@@ -74,6 +74,18 @@ let worker ~clock ~mgr ~conf_dir ~install_dir body =
         with A.Invalid | Yojson.Json_error _ -> None)
     | Ok (Exited _ | No_answer) | Error `Timeout -> None
 
+let host_sessions host =
+  try
+    match host (request "list" []) with
+    | Host_request.Reply (`List rows)
+      when List.length rows <= 2000 && List.for_all G4_routes.valid_item rows ->
+        let names = List.map (A.get "name") rows in
+        if List.length names = List.length (List.sort_uniq compare names) then
+          Ok rows
+        else Error unavailable
+    | Reply _ | Refused _ | Refused_not_text | Unreachable -> Error unavailable
+  with A.Invalid -> Error unavailable
+
 let listing host name created nonce =
   let matches row =
     let meta = A.get "meta" row in
@@ -83,15 +95,13 @@ let listing host name created nonce =
          ~some:(fun nonce -> A.get "nonce" meta = str nonce)
          nonce
   in
-  try
-    match host (request "list" []) with
-    | Host_request.Reply (`List rows)
-      when List.for_all G4_routes.valid_item rows -> (
-        match List.filter (fun row -> A.get "name" row = str name) rows with
-        | [ row ] when matches row -> Ok ()
-        | _ -> Error (error 409 "Session replaced or missing"))
-    | Reply _ | Refused _ | Refused_not_text | Unreachable -> Error unavailable
-  with A.Invalid -> Error unavailable
+  match host_sessions host with
+  | Error error -> Error error
+  | Ok rows -> (
+      try
+        if List.exists matches rows then Ok ()
+        else Error (error 409 "Session replaced or missing")
+      with A.Invalid -> Error unavailable)
 
 let check host name created nonce =
   Result.is_ok (listing host name created (Some nonce))
@@ -137,7 +147,10 @@ let handle_notes ~host ~run ~slots agent (ctx : Route_handler.context) =
   let execute tool arguments =
     if not (current ()) then error 401 "Session changed"
     else
-      match run (request "notes-prepare" (("tool", tool) :: scope)) with
+      match
+        Mesh_artifact_lifecycle.serial (fun () ->
+            run (request "notes-prepare" (("tool", tool) :: scope)))
+      with
       | Some grant when A.get "allowed" grant = `Bool true -> (
           if A.get "status" grant = str "unavailable" then unavailable
           else if not (current ()) then error 401 "Session changed"
@@ -263,6 +276,24 @@ let handle_work ~host ~run ~slots _owner (ctx : Route_handler.context) =
                         match (verify (), result) with
                         | Error failure, _ -> failure
                         | Ok (), None -> unavailable
+                        | Ok (), Some result
+                          when A.get "action" value = str "read" -> (
+                            match host_sessions host with
+                            | Error failure -> failure
+                            | Ok rows ->
+                                let live =
+                                  List.map
+                                    (fun row ->
+                                      `Assoc
+                                        [
+                                          ("name", A.get "name" row);
+                                          ("created", A.get "created" row);
+                                        ])
+                                    rows
+                                in
+                                reply 200
+                                  (("live_sessions", `List live)
+                                  :: A.fields result))
                         | Ok (), Some result -> reply 200 (A.fields result)))))
   in
   Json_api.respond result

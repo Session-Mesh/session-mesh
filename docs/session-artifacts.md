@@ -203,12 +203,13 @@ restore can resolve a new name by its unique launch nonce. On completion failure
 the offer remains bound. Repeat the same restore to complete that live incarnation
 after repairing the catalogue from a trusted copy.
 
-Before a new restore, a validated source entry with an explicit empty list
-needs no transfer. An installation with neither a catalogue nor its lock file
-also follows the normal restore path. An unreadable catalogue, a missing source
-entry or a catalogue missing while its lock file remains needs a completion proof. The
-lock is a local indication that the catalogue was accessed. Back it up alongside
-the catalogue.
+Before a new restore Mesh reads the complete catalogue under its lock. An
+intact catalogue with no references for the old incarnation needs no transfer.
+An installation with neither file also follows the normal restore path. An
+unreadable catalogue or a missing catalogue with an existing lock requires
+completion proof. The lock records that the catalogue was accessed. Mesh
+refuses to create an empty replacement when that lock remains. Back it up
+alongside the catalogue.
 
 For a required transfer, Mesh accepts an atomic move, an existing target with
 the exact source provenance, or a validated source entry with an explicit

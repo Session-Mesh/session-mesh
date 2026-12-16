@@ -32,6 +32,12 @@ for (const mode of ['ordinary', 'exact']) {
           assert.ok(retained?.restoring?.nonce);
           assert.notEqual(retained.restoring.artifacts_empty_confirmed, true);
           assert.equal(retained?.restoring?.created, live.created);
+          if (mode === 'exact') {
+            fs.rmSync(file);
+            fs.rmSync(file + '.lock', {force: true});
+            assert.equal((await restore())?.code, 'completion-failed',
+              'a bound nonempty or unknown restore still requires proof if both files disappear');
+          }
           fs.writeFileSync(file, contents, {mode: 0o600});
           const second = await restore();
           assert.equal(second?.ok, true, JSON.stringify(second));
@@ -53,6 +59,14 @@ for (const mode of ['ordinary', 'exact']) {
 
 
 test('a pending artifact transfer does not stop the next ordinary restore in a batch', {timeout: 45000}, async () => {
+  const withBothReferences = JSON.stringify({
+    version: 1,
+    sessions: [
+      {session: source, references: [reference]},
+      {session: {name: 'bravo', created: BRAVO_CREATED}, references: [{...reference, id: 'bravo-ref'}]},
+    ],
+  });
+  let file = '';
   await withLab(async lab => {
     const response = await lab.post({names: ['alpha', 'bravo']});
     assert.equal(response.status, 200, response.text);
@@ -61,10 +75,27 @@ test('a pending artifact transfer does not stop the next ordinary restore in a b
     assert.equal(response.json.results.bravo.ok, true);
     assert.deepEqual(lab.snapshotLost().map(entry => entry.name), ['alpha']);
     assert.deepEqual((await lab.listed()).map(row => row.name).sort(), ['alpha', 'bravo']);
+  }, {
+    prepare(_home, conf) {
+      file = path.join(conf, store);
+      fs.writeFileSync(file, withBothReferences, {mode: 0o600});
+    },
+    intercept(request) {
+      if (request.op !== 'new') return;
+      if (request.name === 'alpha') fs.writeFileSync(file, '{damaged');
+      if (request.name === 'bravo') fs.writeFileSync(file, withBothReferences);
+    },
+  });
+});
+
+test('a valid catalogue for another session does not delay an ordinary restore', {timeout: 45000}, async () => {
+  await withLab(async lab => {
+    const response = await lab.post({names: ['bravo']});
+    assert.equal(response.status, 200, response.text);
+    assert.equal(response.json.results.bravo.ok, true, response.text);
+    assert.equal(lab.snapshotLost().some(row => row.name === 'bravo'), false);
+    assert.equal(fs.readFileSync(path.join(lab.mesh.confDir, store), 'utf8'), contents);
   }, {prepare(_home, conf) {
-    fs.writeFileSync(path.join(conf, store), JSON.stringify({
-      version: 1,
-      sessions: [{session: {name: 'bravo', created: BRAVO_CREATED}, references: []}],
-    }), {mode: 0o600});
+    fs.writeFileSync(path.join(conf, store), contents, {mode: 0o600});
   }});
 });
