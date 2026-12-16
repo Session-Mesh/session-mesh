@@ -944,8 +944,12 @@ earlier `MESH_FORGE_WATCH_CONFIG` setting used, which is now ignored.
 The connector uses bounded HTTPS GET calls to the approved
 forge API paths. Mesh never forwards a session token to the forge. Connector
 notices and receipts are stored separately from peer mail. Notice reads and
-wakes require a current approval for a live incarnation. Wakes use a fixed
-inbox prompt through the existing incarnation-aware transports. An unresolved
+wakes require a current approval for a live incarnation. When a watch stops at
+its event-history limit, Mesh revokes the grant and can still let the same live
+incarnation read and acknowledge its previously accepted notices and the stop
+notice, with wakes for those notices. An explicit Stop withdraws that consent.
+Forge reads always require current approval. Wakes use a fixed inbox prompt
+through the existing incarnation-aware transports. An unresolved
 wake reservation expires after two minutes so a crashed worker cannot leave
 notices unwakeable indefinitely. A retry reuses the same batch identifier; a
 transport that accepted a wake before its reply was lost can still show a

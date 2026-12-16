@@ -103,8 +103,9 @@ watch: a fine-grained GitHub token, or a GitLab project or group token.
    event. If the baseline read fails, the approval stays and the agent's next `watch.register`
    retries it.
 5. The agent reads notices with `watch.inbox` and dismisses them with `watch.ack`.
-   `watch.register` for a granted request returns the existing watch, even if the forge is
-   temporarily unavailable.
+   `watch.register` returns the ID of an existing active watch even during a forge outage.
+   An approval whose baseline has yet to succeed still needs a forge read and returns
+   `forge_unavailable` while that read fails.
 
 A refusal is reported once, as `refused`. A later `watch.register` for the same request asks
 again. An agent can have 8 pending requests, and Mesh holds 64 in total. An agent can also
@@ -113,12 +114,12 @@ have at most 32 requests pending or approved, automatic approvals included, and 
 
 An approval lasts as long as the session incarnation. A session that uses a name again needs
 new approvals. The owner can stop a watch from the session's **Info**, with **Stop watching**:
-polls and notices stop, and no wake is sent. The watch stays listed in **Info**, marked
-stopped, with **Resume watching**, which starts it again at once with a fresh baseline:
-what happened during the pause is not delivered. If the agent calls `watch.register` for a
-stopped watch, the owner is asked again, even when auto-approve covers the host; an
-approval resumes the watch the same way. Requests and approvals of sessions that no longer
-exist are removed.
+polls, notices and wakes stop. An existing watch record stays listed in **Info**, marked
+stopped, with **Resume watching**. Resuming takes a fresh baseline and skips events from the
+pause. If the first baseline failed before Mesh saved a watch record, Stop still revokes the
+approval and the agent must register again to start watching. A `watch.register` for a stopped
+watch asks the owner again even when auto-approve covers the host. Approval resumes the watch the
+same way. Requests and approvals of sessions that no longer exist are removed.
 
 Upstream polls run in rotating batches of at most 16. Each poll has a 45-second bound,
 limiting how long a slow request can delay later batches. The pilot keeps at most 128 watch
