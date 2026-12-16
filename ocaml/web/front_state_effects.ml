@@ -80,7 +80,7 @@ let proc_start pid =
   | Some t, Some b -> float_of_int b +. (float_of_int t /. 100.)
   | _ -> 0.
 
-let pi_foreground ~leader ~reported =
+let pi_foreground_linux ~leader ~reported =
   let procs = proc_table () in
   match (Process_table.find procs leader, Process_table.find procs reported) with
   | Some l, Some r
@@ -96,6 +96,160 @@ let pi_foreground ~leader ~reported =
       | None ->
           None)
   | _ -> None
+
+let same_process (a : Mesh_platform.process) (b : Mesh_platform.process) =
+  a.pid = b.pid && a.ppid = b.ppid && a.pgrp = b.pgrp && a.sid = b.sid
+  && a.tpgid = b.tpgid && a.comm = b.comm && a.incarnation = b.incarnation
+
+let live_process (p : Mesh_platform.process) = p.state <> 'Z' && p.state <> 'X'
+
+let exact_seconds incarnation =
+  (* Float integers are exact only through 2^53. The additional round trip
+     check makes the conversion safe even if the unit scale changes. *)
+  let max_exact = 9_007_199_254_740_991L in
+  if incarnation <= 0L || incarnation > max_exact then None
+  else
+    let seconds = Int64.to_float incarnation /. 1_000_000. in
+    let round_trip = Float.round (seconds *. 1_000_000.) in
+    if
+      Float.is_finite seconds && seconds > 0.
+      && Float.is_finite round_trip
+      && round_trip = Int64.to_float incarnation
+      && Int64.of_float round_trip = incarnation
+    then Some seconds
+    else None
+
+let pi_foreground_macos ~platform ~leader ~reported =
+  match platform.Mesh_pty_processes.scan () with
+  | Error _ -> None
+  | Ok ({ Mesh_platform.processes; skipped } as scan) ->
+      let by_pid = Hashtbl.create (List.length processes) in
+      List.iter (fun (p : Mesh_platform.process) -> Hashtbl.replace by_pid p.pid p) processes;
+      if skipped <> 0 || Hashtbl.length by_pid <> List.length processes then None
+      else
+        match (Hashtbl.find_opt by_pid leader, Hashtbl.find_opt by_pid reported) with
+        | Some leader_at_scan, Some reported_at_scan
+          when leader_at_scan.sid = leader
+               && reported_at_scan.sid = leader
+               && leader_at_scan.tpgid > 0
+               && reported_at_scan.pgrp = leader_at_scan.tpgid ->
+            let stable = ref true in
+            let checked_platform =
+              {
+                platform with
+                command_line =
+                  (fun pid ->
+                    let expected = Hashtbl.find_opt by_pid pid in
+                    let check () =
+                      match (expected, platform.process pid) with
+                      | Some expected, Ok current
+                        when live_process expected && live_process current
+                             && same_process expected current -> ()
+                      | Some _, Ok _ | None, Ok _
+                      | Some _, Error (Mesh_platform.Unsupported _)
+                      | Some _, Error Mesh_platform.Not_found
+                      | Some _, Error Mesh_platform.Denied
+                      | Some _, Error (Mesh_platform.Malformed _)
+                      | None, Error (Mesh_platform.Unsupported _)
+                      | None, Error Mesh_platform.Not_found
+                      | None, Error Mesh_platform.Denied
+                      | None, Error (Mesh_platform.Malformed _) ->
+                          stable := false
+                    in
+                    check ();
+                    let result = platform.command_line pid in
+                    check ();
+                    (match result with
+                    | Ok (_ :: _) -> ()
+                    | Ok []
+                    | Error (Mesh_platform.Unsupported _)
+                    | Error Mesh_platform.Not_found
+                    | Error Mesh_platform.Denied
+                    | Error (Mesh_platform.Malformed _) ->
+                        stable := false);
+                    result);
+              }
+            in
+            let round = Mesh_agent_round.of_scan checked_platform scan in
+            let revalidate pid expected =
+              match platform.process pid with
+              | Ok current
+                when live_process expected && live_process current
+                     && same_process expected current -> true
+              | Ok _
+              | Error (Mesh_platform.Unsupported _)
+              | Error Mesh_platform.Not_found
+              | Error Mesh_platform.Denied
+              | Error (Mesh_platform.Malformed _) ->
+                  false
+            in
+            let session_processes = Mesh_agent_round.session round leader in
+            let relevant_pids =
+              List.fold_left
+                (fun pids (p : Mesh_platform.process) ->
+                  p.pid :: (if Hashtbl.mem by_pid p.ppid then p.ppid :: pids else pids))
+                [] session_processes
+              |> List.sort_uniq compare
+            in
+            let relevant_stable () =
+              List.for_all
+                (fun pid ->
+                  match Hashtbl.find_opt by_pid pid with
+                  | Some p -> revalidate pid p
+                  | None -> false)
+                relevant_pids
+            in
+            let stable_before_selection = relevant_stable () in
+            let classify round process =
+              (* The shared detector trusts [comm] before it asks for argv.
+                 Read argv for every classified process so a reusable pid
+                 cannot inherit a comm-only Pi identity. *)
+              ignore (Mesh_agent_round.argv round process.Mesh_platform.pid);
+              Mesh_agent_session.kind_of round process
+            in
+            let frame = Mesh_agent_session.frame ~classify round ~sid:leader in
+            let records_stable = relevant_stable () in
+            let final_leader = platform.process leader
+            and final_reported = platform.process reported in
+            let final_relation =
+              match final_leader with
+              | Error (Mesh_platform.Unsupported _)
+              | Error Mesh_platform.Not_found
+              | Error Mesh_platform.Denied
+              | Error (Mesh_platform.Malformed _) -> false
+              | Ok l -> (
+                  match final_reported with
+                  | Error (Mesh_platform.Unsupported _)
+                  | Error Mesh_platform.Not_found
+                  | Error Mesh_platform.Denied
+                  | Error (Mesh_platform.Malformed _) -> false
+                  | Ok r ->
+                      live_process l && live_process r
+                      && same_process leader_at_scan l
+                      && same_process reported_at_scan r
+                      && l.sid = leader && l.tpgid > 0
+                      && r.sid = leader && r.pgrp = l.tpgid)
+            in
+            (match (frame.agent, exact_seconds reported_at_scan.incarnation) with
+            | Some (agent, "pi"), Some seconds
+              when !stable && stable_before_selection && records_stable
+                   && final_relation
+                   && agent.Mesh_platform.pid = reported
+                   && Mesh_agent_session.agent_in_foreground frame ->
+                Some (reported, seconds)
+            | _ -> None)
+        | _ -> None
+
+let pi_foreground ~leader ~reported =
+  match Mesh_platform.platform with
+  | Mesh_platform.Macos ->
+      pi_foreground_macos ~platform:Mesh_pty_processes.live ~leader ~reported
+  | Mesh_platform.Linux | Mesh_platform.Other _ ->
+      pi_foreground_linux ~leader ~reported
+
+module For_testing = struct
+  let pi_foreground_macos = pi_foreground_macos
+end
 
 let real ~net ~clock ~pty_socket =
   let pty = Term_session.unix_pty ~net pty_socket in

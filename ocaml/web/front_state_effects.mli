@@ -10,8 +10,8 @@
     - [host]: [server.host] on the PTY host's socket ({!Host_request}).
     - [read_host]: the host's list; the host's identity is not read yet
       ([ptyhost.host_identity] by [SO_PEERCRED]): always [None].
-    - [pi_foreground]: [_foreground_pi_report] on [/proc] ({!Mesh_discover});
-      the start time takes [USER_HZ] as 100, which OCaml cannot query.
+    - [pi_foreground]: [_foreground_pi_report] on [/proc] on Linux and on the
+      native process table on macOS ({!Mesh_agent_session}).
     - [claim_conversation]: not recorded; the identity registry
       ([respawn.claim_identity]) is still [server.py]'s.
     - [wake_trigger]: nothing; the wake dispatcher is still [server.py]'s.
@@ -25,3 +25,9 @@ val real :
 
 val random_bytes : int -> string
 (** The same operating-system randomness used by the hub. *)
+
+module For_testing : sig
+  val pi_foreground_macos :
+    platform:Mesh_pty_processes.platform ->
+    leader:int -> reported:int -> (int * float) option
+end

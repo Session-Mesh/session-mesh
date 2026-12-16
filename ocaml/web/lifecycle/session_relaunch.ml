@@ -134,8 +134,9 @@ let forget_fence t ~request_id =
     [ Filename.remove_extension path ^ ".checkpoint"; path ]
 
 (* discover.proc_start(pid): the boot time plus the start ticks (USER_HZ 100, as Front_state_effects), 0 when it
-   cannot be read *)
-let proc_start pid =
+   cannot be read. Keep this Linux/Other implementation aligned with the old
+   adapter; macOS uses the platform-aware getter used by session discovery. *)
+let proc_start_linux pid =
   let read path = try Some (In_channel.with_open_bin path In_channel.input_all) with Sys_error _ -> None in
   match pid with
   | `Int p when p > 0 -> (
@@ -148,6 +149,15 @@ let proc_start pid =
       in
       match (ticks, btime) with Some t, Some b -> `Float (float_of_int b +. (float_of_int t /. 100.)) | _ -> `Int 0)
   | _ -> `Int 0
+
+let proc_start pid =
+  match Mesh_platform.platform with
+  | Mesh_platform.Macos -> (
+      match pid with
+      | `Int p when p > 0 ->
+          Mesh_agent_discover_fs.start_json (Mesh_agent_discover_fs.proc_start p)
+      | _ -> `Int 0)
+  | Mesh_platform.Linux | Mesh_platform.Other _ -> proc_start_linux pid
 
 
 module Env (D : sig

@@ -238,6 +238,13 @@
   (:standard -open Mesh_server_auth))
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_front_state mesh_pty_client mesh_server_auth alcotest))
+
+(test
+ (name test_pi_foreground)
+ (modules test_pi_foreground)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front mesh_front_state mesh_platform mesh_pty_processes alcotest))
+
 (test
  (name native_g4_g7a_test)
  (modules native_g4_g7a_test mail_fixture_client)
