@@ -37,6 +37,9 @@ not mean every source/target account combination can be switched: the supported
 paths and required confirmations are described in [account profiles](operations.md#account-aliases-separate-claude-and-codex-accounts).
 Named-profile launches and live account switching have separate requirements:
 Pi switching needs two named profiles and revision-bound transfer support;
+on macOS, foreground identity and the selected profile overlay are checked through
+native process inspection. The [real Pi switch tests](../tests/pi-native-switch-real.test.ts)
+cover agent and operator switches while retaining the shell and conversation.
 OpenCode switching is qualified for versions 2.3.2 and 2.4.2 on Linux. See the
 [backend profile qualification](backend-account-profiles.md).
 

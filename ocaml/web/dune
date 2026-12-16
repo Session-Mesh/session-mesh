@@ -97,6 +97,8 @@
   mesh_front_listing
   mesh_pty_client
   mesh_discover
+  mesh_agent
+  mesh_pty_processes
   mtime
   mtime.clock.os
   eio_main

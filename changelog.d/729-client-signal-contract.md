@@ -6,3 +6,5 @@ kind: fixed
   to confirm its target, avoiding premature refusals while inventory is pending or unavailable.
   Closed pins open the History card for every supported client, including OpenCode conversation IDs.
   The [CLI feature matrix](docs/cli-features.md) documents delivery evidence and fallback limits.
+  Pi account switching on macOS validates the foreground process and named-profile overlay
+  through native process inspection, preserving its shell and conversation.

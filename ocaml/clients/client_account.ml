@@ -133,6 +133,70 @@ let darwin_switch_observation t ~configuration_only ~source ~observed ~kind ~con
       let* () = confirm_darwin_context ~configuration_only ~confirm ~kind ~context ~environ:t.process_env in
       Ok (merge context [ ("process_pid", pid); ("process_start", incarnation) ])
 
+let darwin_pi_profile_observation t ~source ~observed ~context ~history ~unset =
+  let bound = conflict "Pi account context unavailable; nothing was stopped" in
+  let fail () = raise Unbound in
+  match source with
+  | None -> Error bound
+  | Some source ->
+      let result =
+        try
+          let identity =
+            match t.bind_process ~source observed with
+            | Ok identity -> identity
+            | Error _ -> fail ()
+          in
+          let observed_pid = pid_of observed in
+          let pid =
+            match field "agent_pid" identity with
+            | `Int pid when pid > 0 && pid = observed_pid -> pid
+            | _ -> fail ()
+          in
+          let incarnation =
+            match field "agent_incarnation" identity with
+            | `String value
+              when String.length value >= 1 && String.length value <= 19
+                   && value.[0] <> '0'
+                   && String.for_all (fun c -> c >= '0' && c <= '9') value
+                   && (match Int64.of_string_opt value with
+                      | Some number -> number > 0L
+                      | None -> false) ->
+                value
+            | _ -> fail ()
+          in
+          let overlay_root = Filename.concat t.conf_dir "pi-agent-overlays" in
+          let request =
+            `Assoc
+              [ ("history", `String history);
+                ("overlay_root", `String overlay_root);
+                ("unset", `List (List.map (fun key -> `String key) unset)) ]
+          in
+          let overlay =
+            match
+              t.query_process ~request
+                [ "observe-pi-overlay"; string_of_int pid; incarnation ]
+            with
+            | Ok (Some (`Assoc [ ("overlay", `String overlay) ])) -> overlay
+            | Ok None | Ok (Some _) | Error _ -> fail ()
+          in
+          let roots = field "roots" context in
+          let profile = match field "config" roots with
+            | `String path -> path
+            | _ -> fail ()
+          in
+          if
+            not
+              (t.blocking_bool ~label:"pi-overlay" (fun () ->
+                   overlay_matches ~overlay ~conf_dir:t.conf_dir ~profile))
+          then fail ();
+          Ok
+            (merge context
+               [ ("process_pid", `Int pid);
+                 ("process_start", `String incarnation) ])
+        with Unbound -> Error bound
+      in
+      result
+
 (* accountswitch.process_default_context of the observed foreground agent, read in [proc_root] *)
 let observe_default ~proc ~platform ?(configuration_only = false) ~proc_root ~kind observed =
   let module Ctx = Account_context.Make ((val proc : Account_context.PROC)) in
@@ -201,23 +265,43 @@ let switch_context t ~account ~kind ~(revision : json) ?observed ?(source : json
               let roots = field "roots" context in
               try
                 let history = match field "history" roots with `String h -> h | _ -> raise Unbound in
-                (* the macOS observation (_darwin observe-pi-overlay) is not ported *)
-                if t.platform <> "linux" then raise Unbound;
-                match
-                  Ctx.process_environment ~proc_root:"/proc" ~pid:(pid_of observed)
-                    ~selected:([ "PI_CODING_AGENT_DIR"; "PI_CODING_AGENT_SESSION_DIR" ] @ overrides)
-                with
-                | Error _ -> raise Unbound
-                | Ok (values, binding) ->
-                    if
-                      List.exists (fun k -> match List.assoc_opt k values with Some v -> v <> "" | None -> false) overrides
-                      || List.assoc_opt "PI_CODING_AGENT_SESSION_DIR" values <> Some history
-                    then raise Unbound;
-                    let overlay = Option.value (List.assoc_opt "PI_CODING_AGENT_DIR" values) ~default:"" in
-                    let config = str (field "config" roots) in
-                    if not (t.blocking_bool ~label:"pi-overlay" (fun () -> overlay_matches ~overlay ~conf_dir:t.conf_dir ~profile:config))
-                    then raise Unbound;
-                    Ok (merge context (binding_fields binding))
+                (match t.platform with
+                | "linux" ->
+                    (match
+                       Ctx.process_environment ~proc_root:"/proc" ~pid:(pid_of observed)
+                         ~selected:(
+                           [ "PI_CODING_AGENT_DIR"; "PI_CODING_AGENT_SESSION_DIR" ]
+                           @ overrides)
+                     with
+                    | Error _ -> raise Unbound
+                    | Ok (values, binding) ->
+                        if
+                          List.exists
+                            (fun k ->
+                              match List.assoc_opt k values with
+                              | Some v -> v <> ""
+                              | None -> false)
+                            overrides
+                          || List.assoc_opt "PI_CODING_AGENT_SESSION_DIR" values
+                             <> Some history
+                        then raise Unbound;
+                        let overlay =
+                          Option.value
+                            (List.assoc_opt "PI_CODING_AGENT_DIR" values)
+                            ~default:""
+                        in
+                        let config = str (field "config" roots) in
+                        if
+                          not
+                            (t.blocking_bool ~label:"pi-overlay" (fun () ->
+                                 overlay_matches ~overlay ~conf_dir:t.conf_dir
+                                   ~profile:config))
+                        then raise Unbound;
+                        Ok (merge context (binding_fields binding)))
+                | "darwin" ->
+                    darwin_pi_profile_observation t ~source ~observed ~context
+                      ~history ~unset:overrides
+                | _ -> raise Unbound)
               with Unbound -> Error (conflict "Pi account context unavailable; nothing was stopped")))
   | ("claude" | "codex") when t.platform = "darwin" && Option.is_some observed ->
       let observed = Option.get observed in
