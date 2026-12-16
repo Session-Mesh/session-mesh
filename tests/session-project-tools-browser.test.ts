@@ -25,11 +25,18 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
     assert.equal(next.status, 'ok', JSON.stringify(next));
     const read = async (id: string) => (await call({op: 'project_read', project_id: id})).project.sessions;
     const page = await mesh.openPage('project-tools', {width: 1440, height: 900});
-    let loseSave = true, holdRead = false, held = false;
+    let omitSecond = false, loseSave = true, holdRead = false, held = false;
     const saves: string[] = [];
     const gate = new Promise<void>(resolve => {release = resolve;});
     await page.route('**/api/projects/v1', async route => {
       const body = route.request().postDataJSON();
+      if (omitSecond && body.op === 'project_list') {
+        const response = await route.fetch(), list = await response.json();
+        list.projects = list.projects.filter((row: {id: string}) => row.id !== second);
+        list.total = list.projects.length;
+        await route.fulfill({response, json: list});
+        return;
+      }
       if (body.op === 'project_settings') {
         saves.push(body.project_id);
         if (loseSave) {
@@ -114,6 +121,17 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
     await page.locator('#btn-projects').click();
     await page.locator('#project-sidebar-list button').filter({hasText: 'Second local project'}).click();
     const menu = page.locator('.project-session-tools details'); await menu.locator('summary').click();
+    // The workspace still displays the second project when it disappears from the fresh list.
+    omitSecond = true;
+    await menu.getByRole('button', {name: 'Project attachment', exact: true}).click();
+    await dialog.getByText('Project attachment unavailable. No new save was confirmed.', {exact: true}).waitFor({timeout: 5000});
+    assert.equal(await select.inputValue(), '');
+    for (const name of ['Attach session tools', 'Detach session tools']) {
+      assert.equal(await dialog.getByRole('button', {name, exact: true}).isDisabled(), true);
+    }
+    await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+    await dialog.waitFor({state: 'detached'});
+    omitSecond = false;
     await menu.getByRole('button', {name: 'Project attachment', exact: true}).click();
     await dialog.getByRole('button', {name: 'Detach session tools', exact: true}).waitFor({state: 'visible'});
     await dialog.getByText('This exact session is attached to this project.', {exact: true}).waitFor();

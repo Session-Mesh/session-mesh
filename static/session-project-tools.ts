@@ -120,9 +120,10 @@ export function openSessionProjectAttachment(ports: {
       const list = await call({op: 'project_list', version: 1});
       if (!valid()) return;
       if (list.status !== 'ok' || list.boot !== boot || !list.machine_id || !list.projects?.length) throw Error('projects');
+      if (ports.project && !list.projects.some(row => row.id === ports.project)) throw Error('missing project');
       machine = list.machine_id;
       for (const project of list.projects) {const option = doc.createElement('option'); option.value = project.id; option.textContent = project.title; select.append(option);}
-      if (ports.project && list.projects.some(row => row.id === ports.project)) select.value = ports.project;
+      if (ports.project) select.value = ports.project;
       await read();
     } catch {if (valid()) {status.textContent = t('artifacts.projectUnavailable'); controls();}}
   })();
