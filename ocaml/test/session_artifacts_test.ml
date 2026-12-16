@@ -32,6 +32,40 @@ let temp f =
       Unix.rmdir root)
     (fun () -> f root)
 
+let held_lock () =
+  temp (fun root ->
+      let identity = id "held" 1 in
+      ignore (A.observe root identity (reference "notes" "original"));
+      let ready, notify = Unix.pipe () in
+      match Unix.fork () with
+      | 0 ->
+          Unix.close ready;
+          let fd =
+            Unix.openfile
+              (Filename.concat root "session-artifacts.json.lock")
+              [ Unix.O_RDWR ] 0
+          in
+          Unix.lockf fd Unix.F_LOCK 0;
+          ignore (Unix.write_substring notify "1" 0 1);
+          Unix.close notify;
+          Unix.sleep 10;
+          Unix._exit 0
+      | child ->
+          Unix.close notify;
+          Fun.protect
+            ~finally:(fun () ->
+              Unix.close ready;
+              Unix.kill child Sys.sigkill;
+              ignore (Unix.waitpid [] child))
+            (fun () ->
+              let buffer = Bytes.create 1 in
+              Alcotest.(check int)
+                "child holds the lock" 1
+                (Unix.read ready buffer 0 1);
+              Alcotest.check_raises
+                "read returns while another process has the lock" A.Invalid
+                (fun () -> ignore (A.catalogue root identity))))
+
 let lifecycle () =
   temp (fun root ->
       let a = id "a" 1 and b = id "b" 2 in
@@ -453,6 +487,7 @@ let () =
           Alcotest.test_case "validation" `Quick invalid;
           Alcotest.test_case "bounds/corruption" `Quick bounded;
           Alcotest.test_case "concurrent writers" `Quick concurrent;
+          Alcotest.test_case "bounded lock contention" `Quick held_lock;
           Alcotest.test_case "ordered global revocation" `Quick ordering;
           Alcotest.test_case "legacy global revocation" `Quick legacy_revocation;
           Alcotest.test_case "transfer completion proof" `Quick transfer_proof;

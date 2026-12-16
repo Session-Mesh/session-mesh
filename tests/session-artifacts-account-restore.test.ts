@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
+import {nativeProbe} from "./native-probe.ts";
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -8,7 +9,7 @@ import {test} from 'node:test';
 import {REPO} from './mesh-server-lib.ts';
 import {ALPHA_CREATED, SID, withLab} from './restore-exact-lib.ts';
 
-const helper = path.join(REPO, 'ocaml/_build/default/bin/mesh_artifacts_main.exe');
+const helper = nativeProbe('MESH_BOARD_MCP_CMD');
 const platform = process.env.MESH_MESH_PLATFORM_CMD || path.join(REPO, 'ocaml/_build/default/platform/cli/mesh_platform_main.exe');
 const required = process.env.MESH_REQUIRE_ARTIFACTS || process.env.MESH_REQUIRE_MESH_PLATFORM;
 const skip = fs.existsSync(helper) && fs.existsSync(platform) || required ? false : 'built artifact helper and mesh-platform required';
@@ -35,10 +36,10 @@ for (const mode of ['ordinary', 'exact']) test(`account alias and artifact conti
     assert.deepEqual(target.restored_from, {name: 'alpha', created: ALPHA_CREATED});
     assert.equal(state.sessions.some((row: any) => row.session.name === 'alpha' && row.session.created === ALPHA_CREATED), false);
     assert.equal(fs.readFileSync(path.join(lab.mesh.confDir, 'notes-grants.json'), 'utf8'), originalGrant);
-    const grant = JSON.parse(execFileSync(helper, [], {input: JSON.stringify({op: 'notes-authorize', session: {name: 'alpha', created: live.created}, nonce: live.meta.nonce, tool: 'mint_share'}) + '\n',
+    const grant = JSON.parse(execFileSync(helper, ["--artifacts-worker"], {input: JSON.stringify({op: 'notes-authorize', session: {name: 'alpha', created: live.created}, nonce: live.meta.nonce, tool: 'mint_share'}) + '\n',
       encoding: 'utf8', env: {PATH: process.env.PATH, HOME: lab.mesh.home, MESH_CONF_DIR: lab.mesh.confDir}}));
     assert.equal(grant.allowed, false, 'restored account/session does not inherit Notes authority');
-  }, {env: {MESH_MESH_PLATFORM_CMD: platform, MESH_ARTIFACTS_CMD: helper, CLAUDE_CONFIG_DIR: undefined}, alphaExtra: {account: 'work'},
+  }, {env: {MESH_MESH_PLATFORM_CMD: platform, MESH_BOARD_MCP_CMD: helper, CLAUDE_CONFIG_DIR: undefined}, alphaExtra: {account: 'work'},
     prepare(home, confDir) {
       const account = path.join(home, '.agent-accounts/work/.claude');
       fs.mkdirSync(path.join(account, 'projects/fixture'), {recursive: true, mode: 0o700});

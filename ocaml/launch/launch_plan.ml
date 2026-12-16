@@ -25,7 +25,7 @@ let claude_mcp_config servers =
       let entry (s : Launch_install.server) =
         ( s.name,
           J.Object
-            ([ ("command", J.String s.command); ("args", J.List []) ]
+            ([ ("command", J.String s.command); ("args", J.List (List.map (fun arg -> J.String arg) s.args)) ]
             @
             match s.env with
             | [] -> []
@@ -46,7 +46,7 @@ let codex_items servers =
       [
         key ^ ".command="
         ^ J.encode ~ensure_ascii:true J.Compact (J.String s.command);
-        key ^ ".args=[]";
+        key ^ ".args=" ^ J.encode ~ensure_ascii:true J.Compact (J.List (List.map (fun arg -> J.String arg) s.args));
         key ^ ".env_vars="
         ^ J.encode ~ensure_ascii:true J.Compact
             (J.List (List.map (fun n -> J.String n) s.env_names));

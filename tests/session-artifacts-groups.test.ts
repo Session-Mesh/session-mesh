@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
+import {nativeProbe} from "./native-probe.ts";
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import path from 'node:path';
 import {test} from 'node:test';
-import {REPO} from './mesh-server-lib.ts';
 
-const executable=path.join(REPO,'ocaml/_build/default/bin/mesh_board_mcp_main.exe');
+const executable = nativeProbe('MESH_BOARD_MCP_CMD');
 function exchange(notes:boolean) {
   const messages=[
     {jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'synthetic-scope-test',version:'1'}}},

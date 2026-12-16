@@ -21,19 +21,20 @@ let worker ~clock ~mgr ~conf_dir ~install_dir body =
     match getenv "MESH_ARTIFACTS_CMD" with
     | Some path -> (path, [])
     | None ->
-        let bundled =
-          Launch_install.mesh_executable ~env:getenv ~source_dir:install_dir
-            "mesh-board-mcp"
-          |> Result.to_option
-        in
-        let built =
-          Filename.concat install_dir
-            "ocaml/_build/default/bin/mesh_board_mcp_main.exe"
-        in
         let path =
-          match bundled with
-          | Some path when Sys.file_exists path -> path
-          | _ -> built
+          match getenv "MESH_BOARD_MCP_CMD" with
+          | Some path -> path
+          | None -> (
+              let bundled =
+                Launch_install.mesh_executable ~env:getenv
+                  ~source_dir:install_dir "mesh-board-mcp"
+                |> Result.to_option
+              in
+              match bundled with
+              | Some path when Sys.file_exists path -> path
+              | _ ->
+                  Filename.concat install_dir
+                    "ocaml/_build/default/bin/mesh_board_mcp_main.exe")
         in
         (path, [ "--artifacts-worker" ])
   in

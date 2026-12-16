@@ -162,7 +162,7 @@ let prepare (c : config) env =
                   (`Assoc
                      [
                        ("command", `String s.command);
-                       ("args", `List []);
+                       ("args", `List (List.map (fun arg -> `String arg) s.args));
                        ( "env",
                          `Assoc (List.map (fun (k, v) -> (k, `String v)) s.env)
                        );

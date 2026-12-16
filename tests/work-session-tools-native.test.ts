@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
+import {nativeProbe} from "./native-probe.ts";
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -8,7 +9,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {removeScratch,REPO} from './mesh-server-lib.ts';
 
-const worker=process.env.MESH_ARTIFACTS_CMD || path.join(REPO,'ocaml/_build/default/bin/mesh_artifacts_main.exe');
+const worker = nativeProbe('MESH_BOARD_MCP_CMD');
 const reader=process.env.MESH_WORK_READ_CMD || path.join(REPO,'ocaml/_build/default/work_read/bin/work_read_main.exe');
 function fixture() {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'work-tools-native-'));
@@ -21,7 +22,7 @@ function fixture() {
   const env={PATH:'/usr/bin:/bin',HOME:home,WL_HOME:tracker,MESH_CONF_DIR:conf,
     MESH_WORK_INSTANCE_REGISTRATION:registration};
   const invoke=(exe:string,value:unknown) => {
-    const r=spawnSync(exe,exe===reader?['--request']:[],{env,input:JSON.stringify(value),encoding:'utf8',timeout:10000});
+    const r=spawnSync(exe,exe===reader?['--request']:['--artifacts-worker'],{env,input:JSON.stringify(value),encoding:'utf8',timeout:10000});
     assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
   };
   const context=()=> {

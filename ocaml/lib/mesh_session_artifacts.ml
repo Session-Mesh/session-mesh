@@ -245,6 +245,23 @@ let open_private path flags =
     Unix.close fd;
     raise e
 
+let lock_file fd =
+  let deadline =
+    Mtime.add_span (Mtime_clock.now ()) (Mtime.Span.of_uint64_ns 2_500_000_000L)
+  in
+  let rec acquire () =
+    try Unix.lockf fd Unix.F_TLOCK 0
+    with Unix.Unix_error ((Unix.EAGAIN | Unix.EACCES), _, _) ->
+      if
+        Option.fold ~none:true
+          ~some:(fun limit -> Mtime.compare (Mtime_clock.now ()) limit >= 0)
+          deadline
+      then fail ();
+      Unix.sleepf 0.025;
+      acquire ()
+  in
+  acquire ()
+
 let with_store ?(require_existing = false) root f =
   private_stat Unix.S_DIR (Unix.lstat root);
   if Unix.realpath root <> root then fail ();
@@ -255,7 +272,7 @@ let with_store ?(require_existing = false) root f =
   Fun.protect
     ~finally:(fun () -> Unix.close lock)
     (fun () ->
-      Unix.lockf lock Unix.F_LOCK 0;
+      lock_file lock;
       let stored =
         try
           let fd = open_private path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] in

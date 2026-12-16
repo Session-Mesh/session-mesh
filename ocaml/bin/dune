@@ -1,9 +1,3 @@
-(executable
- (name mesh_artifacts_main)
- (public_name mesh-artifacts)
- (modules mesh_artifacts_main)
- (libraries mesh_artifacts_worker))
-
 (rule
  (target mesh_event_main.exe)
  (deps ../client/bin/mesh_client_main.exe)

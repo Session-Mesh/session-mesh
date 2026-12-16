@@ -101,7 +101,7 @@ type agent = {
 
 type org = { label : string option; folder : string option; rank : json option }
 type marker = { nonce : Nonce.t; marker_created : json option;
-  ordinary_resumed : bool option; artifacts_required : bool option }
+  ordinary_resumed : bool option; artifacts_empty_confirmed : bool option }
 
 type entry = {
   name : Name.t;
@@ -170,7 +170,7 @@ let valid_marker (raw : json) =
           let flag key = match Py.get raw key with `Bool value -> Some value | _ -> None in
           Some { nonce; marker_created = (if Py.is_number c then Some c else None);
                  ordinary_resumed = flag "ordinary_resumed";
-                 artifacts_required = flag "artifacts_required" }
+                 artifacts_empty_confirmed = flag "artifacts_empty_confirmed" }
       | None -> None)
   | _ -> None
 
@@ -257,7 +257,7 @@ let entry_to_json e : json =
         [ ("restoring", `Assoc (("nonce", str m.nonce) ::
            (Option.to_list (Option.map (fun v -> ("created", v)) m.marker_created)
             @ Option.to_list (Option.map (fun v -> ("ordinary_resumed", `Bool v)) m.ordinary_resumed)
-            @ Option.to_list (Option.map (fun v -> ("artifacts_required", `Bool v)) m.artifacts_required)))) ]
+            @ Option.to_list (Option.map (fun v -> ("artifacts_empty_confirmed", `Bool v)) m.artifacts_empty_confirmed)))) ]
     | None -> [])
 
 let shells = [ "sh"; "bash"; "zsh"; "fish"; "dash"; "ash"; "ksh"; "csh"; "tcsh" ]
@@ -720,8 +720,8 @@ module Restore = struct
   let intent_nonce = nonce_of
   let bound_nonce = nonce_of
 
-  let begin_ ?ordinary_resumed ?artifacts_required s e nonce =
-    let m = { nonce; marker_created = None; ordinary_resumed; artifacts_required } in
+  let begin_ ?ordinary_resumed ?artifacts_empty_confirmed s e nonce =
+    let m = { nonce; marker_created = None; ordinary_resumed; artifacts_empty_confirmed } in
     Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
 
   let bind s e ~created =
@@ -1068,8 +1068,8 @@ module Make (S : STORE) = struct
         | Error `No_such_offer -> Error `No_such_offer
         | Ok (next, offer) -> Result.map (fun () -> offer) (required t old next))
 
-  let begin_restoring ?ordinary_resumed ?artifacts_required t offer nonce =
-    transition t (fun s -> Restore.begin_ ?ordinary_resumed ?artifacts_required s offer nonce)
+  let begin_restoring ?ordinary_resumed ?artifacts_empty_confirmed t offer nonce =
+    transition t (fun s -> Restore.begin_ ?ordinary_resumed ?artifacts_empty_confirmed s offer nonce)
   let bind_restoring t offer ~created = transition t (fun s -> Restore.bind s offer ~created)
 
   let withdraw_restoring t offer =

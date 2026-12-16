@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
-import {ALPHA_CREATED, withLab} from './restore-exact-lib.ts';
+import {ALPHA_CREATED, BRAVO_CREATED, withLab} from './restore-exact-lib.ts';
 
 const source = {name: 'alpha', created: ALPHA_CREATED};
 const reference = {
@@ -29,7 +29,8 @@ for (const mode of ['ordinary', 'exact']) {
         if (damaged) {
           assert.notEqual(first?.ok, true);
           const retained = lab.snapshotLost().find(row => row.name === source.name);
-          assert.equal(retained?.restoring?.artifacts_required, true);
+          assert.ok(retained?.restoring?.nonce);
+          assert.notEqual(retained.restoring.artifacts_empty_confirmed, true);
           assert.equal(retained?.restoring?.created, live.created);
           fs.writeFileSync(file, contents, {mode: 0o600});
           const second = await restore();
@@ -49,3 +50,21 @@ for (const mode of ['ordinary', 'exact']) {
     });
   }
 }
+
+
+test('a pending artifact transfer does not stop the next ordinary restore in a batch', {timeout: 45000}, async () => {
+  await withLab(async lab => {
+    const response = await lab.post({names: ['alpha', 'bravo']});
+    assert.equal(response.status, 200, response.text);
+    assert.equal(response.json.results.alpha.code, 'completion-failed');
+    assert.equal(response.json.results.alpha.id, 'alpha');
+    assert.equal(response.json.results.bravo.ok, true);
+    assert.deepEqual(lab.snapshotLost().map(entry => entry.name), ['alpha']);
+    assert.deepEqual((await lab.listed()).map(row => row.name).sort(), ['alpha', 'bravo']);
+  }, {prepare(_home, conf) {
+    fs.writeFileSync(path.join(conf, store), JSON.stringify({
+      version: 1,
+      sessions: [{session: {name: 'bravo', created: BRAVO_CREATED}, references: []}],
+    }), {mode: 0o600});
+  }});
+});

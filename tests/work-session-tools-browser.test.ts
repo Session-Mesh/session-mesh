@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
+import {nativeProbe} from "./native-probe.ts";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,7 @@ test('current Work Projects attach canonical IDs, preserve receipts and detach a
     root_dev:String(stat.dev),root_ino:String(stat.ino),git_dev:String(git.dev),git_ino:String(git.ino)}),{mode:0o600});
   const mesh=new TerminalMesh({WL_HOME:tracker,MESH_WORK_INSTANCE_REGISTRATION:registration,
     MESH_WORK_READ_CMD:process.env.MESH_WORK_READ_CMD || path.join(REPO,'ocaml/_build/default/work_read/bin/work_read_main.exe'),
-    MESH_ARTIFACTS_CMD:process.env.MESH_ARTIFACTS_CMD || path.join(REPO,'ocaml/_build/default/bin/mesh_artifacts_main.exe')});
+    MESH_BOARD_MCP_CMD: nativeProbe('MESH_BOARD_MCP_CMD')});
   try {
     await mesh.start();await mesh.newShell('canonical-first');await mesh.newShell('canonical-tools');
     const page=await mesh.openPage('canonical-tools',{width:1440,height:900},()=>{
@@ -123,7 +124,7 @@ test('real pane Tools canonical selector fences delayed reads/saves and refreshe
     root_dev:String(stat.dev),root_ino:String(stat.ino),git_dev:String(git.dev),git_ino:String(git.ino)}),{mode:0o600});
   const mesh=new TerminalMesh({WL_HOME:tracker,MESH_WORK_INSTANCE_REGISTRATION:registration,
     MESH_WORK_READ_CMD:process.env.MESH_WORK_READ_CMD || path.join(REPO,'ocaml/_build/default/work_read/bin/work_read_main.exe'),
-    MESH_ARTIFACTS_CMD:process.env.MESH_ARTIFACTS_CMD || path.join(REPO,'ocaml/_build/default/bin/mesh_artifacts_main.exe')});
+    MESH_BOARD_MCP_CMD: nativeProbe('MESH_BOARD_MCP_CMD')});
   let release=()=>{},releaseContext=()=>{},releaseSent=()=>{};
   const gateReady=async(p:Promise<void>,label:string)=>{
     let timer:ReturnType<typeof setTimeout>|undefined;

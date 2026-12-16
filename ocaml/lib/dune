@@ -16,7 +16,7 @@
 (library
  (name mesh_session_artifacts)
  (modules mesh_session_artifacts)
- (libraries yojson uri unix))
+ (libraries yojson uri mtime mtime.clock.os unix))
 
 (library
  (name mesh_artifact_lifecycle)

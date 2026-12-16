@@ -234,7 +234,7 @@ let servers (c : config) reach ~disabled =
             `Assoc
               ([
                  ("type", `String "local");
-                 ("command", `List [ `String s.command ]);
+                 ("command", `List (List.map (fun arg -> `String arg) (s.command :: s.args)));
                ]
               @
               if s.env = [] then []
