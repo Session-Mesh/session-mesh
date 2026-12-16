@@ -275,3 +275,17 @@ describe('callback and token exchange', () => {
     assert.equal(f.assigned, '');
   });
 });
+
+test('failed sign-in preserves the original scan for retry without restoring PKCE state', async () => {
+  const f = fixture();
+  const scan = {fragment: '#mesh-pair-v1=demo', scanned: 42};
+  const restored: unknown[] = [];
+  const browser = {...f.browser, scan, restoreScan: (item: unknown) => { restored.push(item); }};
+  await assert.rejects(beginPublicAccountSignIn({...config, issuer: 'invalid'}, browser));
+  assert.deepEqual(restored, [scan]);
+  await beginPublicAccountSignIn(config, browser);
+  f.setHref(config.redirectUri + '#error=access_denied');
+  await assert.rejects(completePublicAccountSignIn(config, browser));
+  assert.equal(f.values.has(KEY), false);
+  assert.deepEqual(restored, [scan, scan]);
+});

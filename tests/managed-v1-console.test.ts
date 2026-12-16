@@ -16,12 +16,13 @@ const text = {inviteHint: 'Invite', invitation: 'Invitation', consent: 'Consent'
 const bytes = (value: number) => Uint8Array.from({length: 32}, () => value);
 const request = {...scope, browserFingerprint: bytes(1), pairingChallenge: bytes(2), expiresAtSeconds: 100};
 
-function fixture(tty = true, nowSeconds = () => 1) {
+function fixture(tty = true, nowSeconds = () => 1, dashboard = false) {
   const input = new PassThrough();
   const reader = createInterface({input});
   let written = '', closed = false;
-  const console = new ManagedV1Console({isTTY: tty, lines: reader,
-    write: value => { written += value; }, close: () => { closed = true; reader.close(); input.destroy(); }},
+  const frames: unknown[] = [];
+  const console = new ManagedV1Console({isTTY: tty, dashboard, lines: reader,
+    write: (value, frame) => { frames.push(frame); written += value; }, close: () => { closed = true; reader.close(); input.destroy(); }},
   scope, text, nowSeconds);
   const provider = {createInvitation: async (registration: string, runner: string) => {
     assert.equal(registration, scope.registration);
@@ -30,7 +31,7 @@ function fixture(tty = true, nowSeconds = () => 1) {
   }, hasActiveApproval: async () => false, authorize: async () => null} satisfies LocalPairingProvider;
   console.setProvider(provider);
   const running = console.run();
-  return {console, input, running, get written() { return written; }, get closed() { return closed; }};
+  return {console, input, frames, running, get written() { return written; }, get closed() { return closed; }};
 }
 
 async function until(check: () => boolean) {
@@ -215,3 +216,27 @@ test('Miaou displays the QR and intact consent commands, with a narrow terminal 
       else process.env.MESH_RUNNER_APP_URL = before;
     }
   });
+
+test('dashboard follows actual transitions, preserves prompts and drops invitation material', async () => {
+  const f = fixture(true, () => 1, true);
+  try {
+    f.console.progress('waiting');
+    f.input.write('i\n');
+    await until(() => f.written.includes('{"invite":1}'));
+    const count = f.frames.length;
+    f.console.progress('waiting');
+    assert.equal(f.frames.length, count);
+    f.console.progress('negotiating');
+    const approval = f.console.confirm(request);
+    const prompt = f.frames.at(-1);
+    f.input.write('h\n');
+    f.console.progress('paired', 'AA');
+    assert.equal(f.frames.at(-1), prompt);
+    f.input.write(/approve [0-9a-f]{16}/.exec(f.written)![0] + '\n');
+    assert.ok(await approval);
+    f.console.progress('viewing', 'demo');
+    f.console.progress('control');
+    assert.deepEqual(f.frames.at(-1), {account: scope.account, peer: 'AA', session: 'demo',
+      phase: 'control', recent: ['viewing', 'paired', 'negotiating']});
+  } finally { f.console.close(); await f.running; }
+});

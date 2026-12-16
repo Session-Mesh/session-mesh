@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-import {displayFrame, type ConsoleFrame} from './runner-display.ts';
-import {openSync, closeSync} from 'node:fs';
+import {displayFrame, type ConsoleFrame, type Phase} from './runner-display.ts';
+import {openSync, closeSync, existsSync} from 'node:fs';
 import {ReadStream, WriteStream, isatty} from 'node:tty';
 import {createInterface} from 'node:readline';
 import {randomBytes} from 'node:crypto';
@@ -15,7 +15,7 @@ export type PairingConsoleText = Readonly<{
   interactiveConsent: string; session: string; incarnation: string;
 }>;
 export type PairingConsoleIo = Readonly<{
-  isTTY: boolean;
+  isTTY: boolean; dashboard?: boolean;
   lines: AsyncIterable<string>;
   write(text: string, frame?: ConsoleFrame): void;
   close(): void;
@@ -31,6 +31,11 @@ export class ManagedV1Console {
   private pending: {resolve: (approved: boolean) => void; approveCommand: string;
     expiry: number; timer: ReturnType<typeof setTimeout>} | null = null;
   private manual: {text: string; until: number} | null = null;
+  private phase: Phase = 'connecting';
+  private recent: Phase[] = [];
+  private peer = '';
+  private session = '';
+  private expiry?: NodeJS.Timeout;
   private running = false;
   private stopped = false;
 
@@ -57,6 +62,22 @@ export class ManagedV1Console {
 
   get closed(): boolean { return this.stopped; }
 
+  progress(phase: Phase, value = ''): void {
+    if (this.stopped || phase === this.phase) return;
+    this.recent = [this.phase, ...this.recent].slice(0, 3);
+    this.phase = phase;
+    if (phase === 'paired') this.peer = value;
+    if (phase === 'viewing') this.session = value.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '�');
+    if (phase !== 'waiting') this.manual = null;
+    if (!this.pending && !this.manual) this.home();
+  }
+
+  private home(): void {
+    if (this.io.dashboard && !this.stopped)
+      this.io.write(this.text.inviteHint + '\n', {phase: this.phase, recent: this.recent,
+        account: this.scope.account, peer: this.peer, session: this.session});
+  }
+
   private prompt(title: string, details: [string, string][], command: string): void {
     this.manual = null;
     const lines = [title, ...details.map(([key, value]) => key + ': ' + value), command];
@@ -66,7 +87,7 @@ export class ManagedV1Console {
   async run(): Promise<void> {
     if (this.running || this.stopped) throw new Error('pairing_console_invalid');
     this.running = true;
-    this.io.write(`${this.text.inviteHint}\n`);
+    if (this.io.dashboard) this.home(); else this.io.write(`${this.text.inviteHint}\n`);
     try {
       for await (const raw of this.io.lines) {
         const command = raw.trim();
@@ -77,17 +98,23 @@ export class ManagedV1Console {
           }
           continue;
         }
+        if (command === 'home' || command === 'h') { this.home(); continue; }
         if (command === 'code' && this.manual && this.nowSeconds() < this.manual.until) {
           this.io.write(this.manual.text);
           continue;
         }
-        if (command !== 'invite' || !this.provider) continue;
+        if ((command !== 'invite' && command !== 'i') || !this.provider || this.io.dashboard && !['connecting','waiting'].includes(this.phase)) continue;
         try {
           this.manual = null;
           const invitation = await this.provider.createInvitation(this.scope.registration, this.scope.runner);
           if (this.stopped) break;
+          if (this.pending || this.io.dashboard && !['connecting','waiting'].includes(this.phase)) continue;
           const text = this.text.invitation + '\n' + invitation + '\n';
           this.manual = {text, until: this.nowSeconds() + 300};
+          clearTimeout(this.expiry);
+          this.expiry = setTimeout(() => {
+            if (this.manual) { this.manual = null; this.home(); }
+          }, 300_000);
           this.io.write(text, {invitation});
         } catch { if (!this.stopped) this.io.write(`${this.text.denied}\n`); }
       }
@@ -151,12 +178,14 @@ export class ManagedV1Console {
     if (!pending) return;
     this.pending = null;
     clearTimeout(pending.timer);
+    this.home();
     pending.resolve(approved);
   }
 
   close(): void {
     if (this.stopped) return;
     this.manual = null;
+    clearTimeout(this.expiry);
     this.stopped = true;
     this.settlePending(false);
     this.io.close();
@@ -182,9 +211,34 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
   const reader = createInterface({input, output, terminal: true});
   input.on('error', () => reader.close());
   output.on('error', () => reader.close());
-  return new ManagedV1Console({isTTY: true, lines: reader,
-    write: (value, frame) => output.write(displayFrame(value, scope.registration, scope.runner,
-      output.columns || 80, output.rows || 24, frame)),
-    close: () => { reader.close(); input.destroy(); output.end(); }},
+  const dashboard = process.env.MESH_RUNNER_CONSOLE?.startsWith('/') === true &&
+    existsSync(process.env.MESH_RUNNER_CONSOLE) && process.env.TERM !== 'dumb';
+  let last: (() => void) | undefined;
+  const reset = () => { if (dashboard) output.write('\x1b[?1049l'); };
+  const resize = () => { last?.(); };
+  if (dashboard) {
+    output.write('\x1b[?1049h');
+    reader.setPrompt('  › ');
+    process.on('SIGWINCH', resize);
+    process.once('exit', reset);
+  }
+  return new ManagedV1Console({isTTY: true, lines: reader, dashboard,
+    write: (value, frame) => {
+      const draw = () => {
+        const rendered = displayFrame(value, scope.registration, scope.runner,
+          process.stdout.columns || output.columns || 80, process.stdout.rows || output.rows || 24, frame);
+        if (dashboard) output.write('\x1b[H\x1b[2J');
+        output.write(rendered);
+        if (dashboard) reader.prompt(true);
+      };
+      if (dashboard) last = draw;
+      draw();
+    },
+    close: () => {
+      process.off('SIGWINCH', resize);
+      process.off('exit', reset);
+      last = undefined;
+      reader.close(); input.destroy(); reset(); output.end();
+    }},
   scope, text);
 }

@@ -67,3 +67,14 @@ Scan with the phone's camera, check the destination, sign in and choose the matc
 Verify the invitation and compare the fingerprint with the local console before entering the
 exact approval command. A separate local confirmation is required to control the selected
 terminal. Type `deny` to decline a request or `quit` to stop.
+
+With the helper installed, the dashboard occupies the terminal until the runner exits.
+It shows the current browser fingerprint after pairing, the selected session, the last
+three phases and whether control was granted. Each process handles one browser and one
+selected session. Enter `i` to invite while waiting, `h` to hide the code and return home,
+or `quit` to exit. Press Enter after each command. A pending decision takes precedence
+over navigation. Resizing the terminal redraws the current view.
+
+For an unattended, output-only run use `--managed-v1 --headless` with an already approved
+browser. Omit `interactiveV1` and `scopedLocalV1`. There is no prompt or invitation in
+this mode and a new pairing request is rejected. The process ends on disconnect.

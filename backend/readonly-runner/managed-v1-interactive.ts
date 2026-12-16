@@ -27,6 +27,7 @@ export type InteractiveOptions = Readonly<{
   signal: AbortSignal;
   confirm: (request: Readonly<{name: string; created: number; browserFingerprint: Uint8Array}>,
     signal: AbortSignal) => Promise<boolean>;
+  onGranted?: () => void;
   allowInteractive?: boolean;
   scoped?: Readonly<{handle(data: unknown): Promise<void>; close(): void;
     setInteractiveGranted?(value: boolean, ready?: () => boolean): void}>;
@@ -97,6 +98,7 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
       state = 'granted';
       options.scoped?.setInteractiveGranted?.(true, () => writer?.isOpen() === true);
       send({v: 3, t: 'interactive_granted', name: selected.name, created: selected.created});
+      options.onGranted?.();
       writer.setSizeListener?.(size => {
         if (isClosed()) return;
         if (resizeInFlight) {deferredSize = size; return;}
