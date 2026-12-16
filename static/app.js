@@ -896,6 +896,9 @@ function sessionInfoRows(body) {
       if (entry.revoke && row.notWatchingYet === true) entry.notWatchingYet = true;
       // A forge watch stopped because its event history is full: no control, it cannot be resumed.
       if (!entry.revoke && !entry.resume && row.limitReached === true) entry.limitReached = true;
+      if (!entry.revoke && !entry.resume && !entry.limitReached && row.restartPending === true) {
+        entry.restartPending = true;
+      }
       return [entry];
     } catch { return []; }
   });
@@ -3235,7 +3238,7 @@ class Pane {
     this.infoRowsKey = key;
     const focused = this.infoLinks.contains(document.activeElement) ? document.activeElement : null;
     let nextFocus;
-    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic, notWatchingYet, limitReached}) => {
+    const entries = rows.map(({label, url, tooltip, revoke, resume, automatic, notWatchingYet, limitReached, restartPending}) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = url;
@@ -3282,21 +3285,24 @@ class Pane {
         item.append(" ", stop);
         if (focused?.dataset?.revoke === revoke) nextFocus = stop;
       }
-      if (resume) {
+      if (resume || restartPending) {
         const note = document.createElement("span");
         note.className = "mute p-provenance-stopped";
-        note.textContent = t("pane.forgeWatchStopped");
+        note.textContent = t(restartPending ? "pane.forgeWatchRestartPending" : "pane.forgeWatchStopped");
         const button = document.createElement("button");
         button.type = "button";
         button.className = "btn sm p-provenance-resume";
-        button.dataset.resume = resume;
         button.textContent = t("pane.forgeWatchResume");
         button.setAttribute("aria-label", t("pane.forgeWatchResumeLabel", {label}));
-        button.addEventListener("click", () => {
-          void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"));
-        });
+        button.disabled = restartPending === true;
+        if (resume) {
+          button.dataset.resume = resume;
+          button.addEventListener("click", () => {
+            void this.forgeWatchAction(button, item, resume, "resume", t("pane.forgeWatchResumeFailed"));
+          });
+          if (focused?.dataset?.resume === resume) nextFocus = button;
+        }
         item.append(" ", note, " ", button);
-        if (focused?.dataset?.resume === resume) nextFocus = button;
       }
       return item;
     });

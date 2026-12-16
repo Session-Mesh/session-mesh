@@ -149,15 +149,17 @@ succeeds, the grant disappears from Session Info, and Resume returns 404. The ag
 again. Resuming a retained watch grants it again and starts a fresh baseline read in the background,
 skipping events from the pause. While the watch is stopped, the agent's next `register` of the same
 request is a pending request for the owner, never approved automatically. "yes" resumes the watch
-the same way, and "no" is reported
-once while the watch stays stopped, so the agent's following `register` asks the owner again. Mesh keeps at most 128
-watch records: when the oldest stopped watches are removed to make room, Info no longer lists them,
-and only a new `register` of the agent, approved by the owner, brings them back.
+the same way. "no" is reported once while the watch stays stopped, so the agent's following
+`register` asks the owner again. Its retained row remains visible and **Resume watching** is
+disabled until the decision. Mesh keeps at most 128 watch records. When eligible stopped watches
+are removed to make room, Info no longer lists them. A new approved `register` brings them back.
+An event-limit stop with unread notices the agent can still read keeps its watch record.
 
 A watch also stops when the events of a poll, of its first baseline or of a resumed one would take its
 history past 20,000 events: none of them is recorded, its grant is stopped as by a revocation, and a
-`register` whose baseline hits the limit answers 409 `{"error": "limit"}`. A poll first delivers the
-events already queued. The agent's `inbox` then returns one notice, `Forge watch stopped: event
+`register` whose baseline hits the limit answers 409 `{"error": "limit"}`. On a poll, Mesh saves the
+deliveries already queued before the stop notice in the same commit. This system notice takes no
+space in the forge event history. The agent's `inbox` then returns one notice, `Forge watch stopped: event
 history limit reached for <url>`, with the notices of the watch it has not acknowledged yet, until
 it acknowledges them. The resume route refuses such a watch, since a resume would reach the same
 limit; the agent's next `register` is a pending request for the owner, as after a revocation, and
@@ -168,8 +170,10 @@ while its first or fresh baseline read is running or after it failed (the agent'
 retries it), with
 `"revoke": "<grant id>"` (the id of the revoke route), `"automatic": true` when it was granted by
 `MESH_FORGE_WATCH_AUTO_APPROVE`, and `"notWatchingYet": true` while its watch is not active: the
-page marks that row "not watching yet" and keeps its stop control. A stopped watch is a row with `"resume": "<grant id>"` (the id of the
-resume route) instead, and without `"automatic"`. A watch stopped at its event limit is a row with
+page marks that row "not watching yet" and keeps its stop control. A stopped watch has
+`"resume": "<grant id>"` (the id of the resume route) and omits `"automatic"`. If another restart
+request is pending after a refusal, `"restartPending": true` replaces `"resume"` until the owner
+decides. A watch stopped at its event limit is a row with
 `"limitReached": true` and neither `"revoke"` nor `"resume"`: the page marks it "stopped: event limit
 reached". Rows of other providers have none of these fields.
 

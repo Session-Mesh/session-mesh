@@ -2740,6 +2740,7 @@
   "pane.forgeWatchStopConfirm": "Stop watching {label}? The agent will no longer receive its comments and status events until you resume watching it.",
   "pane.forgeWatchStopFailed": "Watching could not be stopped; try again.",
   "pane.forgeWatchStopped": "stopped",
+  "pane.forgeWatchRestartPending": "stopped: restart awaiting approval",
   "pane.forgeWatchLimitReached": "stopped: event limit reached",
   "pane.forgeWatchResume": "Resume watching",
   "pane.forgeWatchResumeLabel": "Resume watching {label}",

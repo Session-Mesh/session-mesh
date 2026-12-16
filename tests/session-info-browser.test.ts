@@ -168,9 +168,11 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
     // stopped because its event history is full: marked so, without any control
     const full = {label: 'Watch example/project#44', url: 'https://github.com/example/project/pull/44',
       limitReached: true};
+    const restartPending = {label: 'Watch example/project#45', url: 'https://github.com/example/project/pull/45',
+      restartPending: true};
     const stopped = {label: watch.label, url: watch.url, resume: grant};
-    // the flag is ignored beside a stop control
-    let rows: object[] = [{...watch, limitReached: true}, plain, waiting, full];
+    // The flags are ignored beside an active grant's stop control.
+    let rows: object[] = [{...watch, limitReached: true, restartPending: true}, plain, waiting, full, restartPending];
     let answer = 500;
     const revokes: {url: string; body: string | null; method: string; type: string | undefined}[] = [];
     const resumes: typeof revokes = [];
@@ -226,6 +228,11 @@ test('a forge watch row offers a confirmed "Stop watching", then "Resume watchin
       assert.match(await fullRow.innerText(), /stopped: event limit reached/);
       assert.equal(await fullRow.getByRole('button').count(), 0);
       assert.doesNotMatch(await row.innerText(), /event limit reached/);
+      const restartRow = links.locator('li').filter({has: page.getByRole('link', {name: restartPending.label})});
+      assert.match(await restartRow.innerText(), /stopped: restart awaiting approval/);
+      const disabledResume = restartRow.getByRole('button', {name: `Resume watching ${restartPending.label}`, exact: true});
+      assert.equal(await disabledResume.isDisabled(), true);
+      assert.doesNotMatch(await row.innerText(), /restart awaiting approval/);
 
       // Dismissed: nothing is posted.
       await stop.click();

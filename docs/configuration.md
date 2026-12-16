@@ -119,15 +119,19 @@ stopped, with **Resume watching**. Resuming takes a fresh baseline and skips eve
 pause. If the first baseline failed before Mesh saved a watch record, Stop still revokes the
 approval and the agent must register again to start watching. A `watch.register` for a stopped
 watch asks the owner again even when auto-approve covers the host. Approval resumes the watch the
-same way. Requests and approvals of sessions that no longer exist are removed.
+same way. After a refused restart, another request keeps the row marked stopped and disables
+**Resume watching** while the approval dialog is pending. Requests and approvals of sessions that
+no longer exist are removed.
 
 Upstream polls run in rotating batches of at most 16. Each poll has a 45-second bound,
 limiting how long a slow request can delay later batches. The pilot keeps at most 128 watch
-records, removing the oldest stopped watches to make room (**Info** then no longer offers to
-resume them; a new request of the agent can), and 20,000 event identities per
-watch. When the events of a poll, a first baseline or a resumed one would exceed the event
-limit, none of them is recorded and the watch stops. A poll first delivers the notices already
-queued, and the web server logs the stop against the watch ID. The agent receives one notice,
+records and 20,000 forge event identities per watch. It removes the oldest eligible stopped
+watches to make room. **Info** then no longer offers to resume them. The agent can register
+again. Watches stopped at the limit keep their row while they have unread notices the agent can
+still read. When the events of a poll, a first baseline or a resumed one would exceed the event
+limit, Mesh discards the new events and stops the watch. On a poll, Mesh saves any deliveries
+already queued in the same commit, before the stop notice. The web server logs the stop against
+the watch ID. The agent receives one notice,
 `Forge watch stopped: event history limit reached for <url>`, which it reads with
 `watch.inbox` like any other. **Info** marks the watch "stopped: event limit reached", without
 **Resume watching**, since a resume would reach the same limit. A `watch.register` that hits
