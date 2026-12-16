@@ -466,6 +466,12 @@ dialog input:focus { outline: none; border-color: var(--accent); }
   .workspace-tab-add, .workspace-move { display: none; }
   /* one column on a phone: the other panes stay open, the sidebar switches */
   .pane:not(.active) { display: none; }
+  /* Keep the direct Tools entry reachable when the compact actions run out of room. */
+  .pane-head:has(.p-tools:not([hidden])) { flex-wrap: wrap; }
+  .pane-head:has(.p-tools:not([hidden])) .p-identity { flex-basis: 0; }
+  .pane-head:has(.p-tools:not([hidden])) .p-actions {
+    max-width: 100%; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto;
+  }
   /* A compact screen or 200% text can put the pane header below mid-screen.
      Keep its action menu as a scrollable viewport sheet, never PTY layout. */
   .p-menu { position: fixed; top: auto; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; width: auto; max-height: min(60dvh, 420px); }
@@ -750,11 +756,14 @@ dialog.update-notes .update-notes-title { margin: 0 0 4px; font-size: 17px; over
 .p-provenance-stop, .p-provenance-resume { margin-top: 4px; }
 .p-provenance-stopped { font-size: 0.9em; }
 .p-provenance-error { display: block; margin-top: 4px; color: var(--danger); }
-.p-provenance > summary, .p-tools > summary { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.p-provenance-body { position: absolute; z-index: 7; right: 0; top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); max-height: 60dvh; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
-.p-tools > summary { justify-content: flex-start; }
-.p-tools-body { display: flex; flex-wrap: wrap; gap: 6px; }
-.p-tools-body button { min-height: 44px; }
+.p-provenance summary, .p-tools summary { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.p-provenance-body, .p-tools-body { position: absolute; z-index: 7; right: 0; top: calc(100% + 4px); width: min(320px, calc(100vw - 16px)); max-height: 60dvh; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.p-tools-body {
+  max-height: min(14rem, 50dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
 .contextual-diff-panel { padding: 16px; min-width: 0; overflow-wrap: anywhere; }
 .contextual-diff-panel h2 { font-size: 16px; }
 .contextual-diff-panel p { font-size: 12px; color: var(--muted, #aaa); }
@@ -1697,7 +1706,14 @@ body.accounting #btn-new { display: none !important; }
 #session-request-fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Session capability references are never embedded or prefetched. */
-.session-artifacts { width: min(42rem, 90vw); max-height: 85vh; overflow: auto; }
+.session-artifacts {
+  box-sizing: border-box;
+  width: min(42rem, 90vw);
+  max-height: min(28rem, 65dvh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
 .session-artifacts li { margin-block: 1rem; overflow-wrap: anywhere; }
 .session-project-tools { width: min(42rem, 90vw); max-height: 85vh; overflow: auto; overflow-wrap: anywhere; }
 .session-project-tools select { display: block; max-width: 100%; margin-block: 1rem; min-height: 44px; }

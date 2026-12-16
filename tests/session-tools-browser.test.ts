@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {TerminalMesh, openPaneTools, skip} from './terminal-browser-lib.ts';
+import {TerminalMesh, skip} from './terminal-browser-lib.ts';
 
 declare const panes: {header(): void}[];
 declare const data: {mesh: {name: string; created: number}[]};
@@ -12,7 +12,7 @@ test('actual Tools retains focused controls on inventory render and fences a rep
   try {
     await mesh.start(); await mesh.newShell('tools-fixture');
     const page = await mesh.openPage('tools-fixture', {width: 1440, height: 900});
-    await openPaneTools(page);
+    await page.locator('.p-tools summary').first().click();
     const button = page.locator('.p-tools-body button').first(); await button.focus();
     assert.deepEqual(await page.evaluate(() => {
       const before = document.activeElement!;

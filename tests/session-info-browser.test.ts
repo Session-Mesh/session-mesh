@@ -98,7 +98,7 @@ test('native Session Info renders synthetic links, follows the pane and refreshe
       const french = await browser.newContext({locale: 'fr-FR'});
       fs.writeFileSync(flag, '');
       const frenchPage = await openSession(french, origin, token);
-      await frenchPage.locator('.pane.active .p-provenance > summary').click();
+      await frenchPage.locator('.pane.active .p-provenance summary').click();
       await frenchPage.getByRole('list', {name: 'Liens de la session'}).waitFor();
       await french.close();
 
