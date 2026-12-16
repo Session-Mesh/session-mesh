@@ -28,7 +28,7 @@ let run args =
       exit 78
   | Ok config ->
       let server =
-        if args = [ "--notes" ] || Sys.getenv_opt "MESH_MCP_MODE" = Some "notes" then
+        if args = [ "--notes" ] then
           Mesh_board_mcp.notes_server config
         else Mesh_board_mcp.server config
       in

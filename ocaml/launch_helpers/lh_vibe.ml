@@ -189,7 +189,7 @@ let mcp_value (c : config) reach limits =
                 ("name", `String (Server_name.to_string s.name));
                 ("transport", `String "stdio");
                 ("command", `String s.command);
-                ("args", `List []);
+                ("args", `List (List.map (fun arg -> `String arg) s.args));
                 ("env", `Assoc env);
               ]
             in

@@ -136,6 +136,9 @@ const ACCEPTED_STATUS = `
   POST /api/work/v1 400
   POST /api/projects/artifacts/v1 400
   POST /api/projects/issues/v1 400
+  GET /api/session-artifacts 400 Invalid session
+  POST /api/session-artifacts/@self/notes 400 Invalid Notes operation
+  POST /api/session-project-tools/v1 400 Invalid Work attachment request
   GET /api/docs 200
   GET /api/history 200
   GET /api/history/search 200

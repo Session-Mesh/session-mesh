@@ -23,7 +23,7 @@ let copilot_args (c : config) reach =
                   ([
                      ("type", `String "local");
                      ("command", `String s.command);
-                     ("args", `List []);
+                     ("args", `List (List.map (fun arg -> `String arg) s.args));
                    ]
                   @
                   if s.env = [] then []

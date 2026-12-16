@@ -132,6 +132,9 @@ let detail (loaded : Wr_load.t) reference =
   Ok
     (Wr_out.document "project"
        ([ ("project", `Assoc (project_fields row stats)) ]
+       @ (match Wr_attachment.registration loaded.ctx.root with
+         | Ok _ when Option.is_some loaded.snapshot.taxonomy -> [ ("session_tools", `Bool true) ]
+         | Ok _ | Error _ -> [])
        @ Wr_out.list "tasks" max_tasks (List.map (Wr_view.task_row ~attempts:loaded.attempts world) all_tasks)
        @ columns_fields ~shown:tasks ~all:all_tasks
        @ Wr_out.list "dependencies" max_edges (edges_json world ~all:all_tasks tasks)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
+import {nativeProbe} from "./native-probe.ts";
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import fs from 'node:fs';
@@ -8,13 +9,11 @@ import http from 'node:http';
 import os from 'node:os';
 import {TerminalMesh, skip} from './terminal-browser-lib.ts';
 declare const active: {send(s:string):void};
-const helper=path.resolve(import.meta.dirname,'../ocaml/_build/default/bin/mesh_artifacts_main.exe');
-const missingHelper=!fs.existsSync(helper) && !process.env.MESH_REQUIRE_ARTIFACTS
-  ? 'built mesh-artifacts required; MESH_REQUIRE_ARTIFACTS=1 makes absence fail' : false;
+const helper = nativeProbe('MESH_BOARD_MCP_CMD');
 
 // Auto-discovered by test-local-node.sh and the existing CI Node browser inventory
 // (terminal-browser-lib import). No manual browser/macOS allow-list is required.
-test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, desktop/mobile EN/FR', {timeout:180000,skip:missingHelper || skip}, async () => {
+test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, desktop/mobile EN/FR', {timeout:180000,skip}, async () => {
   const calls:string[] = []; let outage=false; let failStorage=()=>{};
   const upstream=http.createServer(async(req,res)=>{
     assert.equal(req.headers.authorization,'Bearer synthetic-only');
@@ -35,7 +34,7 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
   await new Promise<void>(r=>upstream.listen(0,'127.0.0.1',r));
   const fixture=fs.mkdtempSync(path.join(os.tmpdir(),'artifacts-actual-'));
   const bearer=path.join(fixture,'synthetic-token');fs.writeFileSync(bearer,'synthetic-only',{mode:0o600});
-  const mesh=new TerminalMesh({MESH_ARTIFACTS_CMD:helper,MESH_NOTES_TOKEN_FILE:bearer,MESH_NOTES_MCP_URL:`http://127.0.0.1:${(upstream.address() as {port:number}).port}/mcp`});
+  const mesh=new TerminalMesh({MESH_BOARD_MCP_CMD:helper,MESH_NOTES_TOKEN_FILE:bearer,MESH_NOTES_MCP_URL:`http://127.0.0.1:${(upstream.address() as {port:number}).port}/mcp`});
   try {
     await mesh.start();await mesh.newShell('qa-artifacts');
     let page=await mesh.openPage('qa-artifacts',{width:1440,height:900});

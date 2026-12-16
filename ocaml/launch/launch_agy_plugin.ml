@@ -30,21 +30,22 @@ let servers install bridge =
         [
           ( "mesh-work",
             Launch_install.work install,
+            [],
             [
               ("WL_AGENT", Launch_agent.Agent.to_string Launch_agent.Agent.Agy);
             ] );
         ]
       else []
     in
-    ("mesh-board", bridge, [])
+    ("mesh-board", bridge, [], [])
     :: ((if Launch_install.notes_enabled install then
-           [ ("mesh-notes", bridge, [ ("MESH_MCP_MODE", "notes") ]) ]
+           [ ("mesh-notes", bridge, [ "--notes" ], []) ]
          else [])
         @ work)
 
-let stdio_entry (command, env) =
+let stdio_entry (command, args, env) =
   J.Object
-    ([ ("command", J.String command); ("args", J.List []) ]
+    ([ ("command", J.String command); ("args", J.List (List.map (fun arg -> J.String arg) args)) ]
     @
     if env = [] then []
     else [ ("env", J.Object (List.map (fun (k, v) -> (k, J.String v)) env)) ])
@@ -105,8 +106,8 @@ let files ?bridge ?event install =
                    ( "mcpServers",
                      J.Object
                        (List.map
-                          (fun (n, command, env) ->
-                            (n, stdio_entry (command, env)))
+                          (fun (n, command, args, env) ->
+                            (n, stdio_entry (command, args, env)))
                           servers) );
                  ]) );
         ]

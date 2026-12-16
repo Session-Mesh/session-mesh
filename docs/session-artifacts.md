@@ -203,10 +203,10 @@ restore can resolve a new name by its unique launch nonce. On completion failure
 the offer remains bound. Repeat the same restore to complete that live incarnation
 after repairing the catalogue from a trusted copy.
 
-Before a new restore, an intact catalogue with no references for the old
-incarnation needs no transfer. An installation with neither a catalogue nor its
-lock file also follows the normal restore path. An unreadable catalogue, or a
-catalogue missing while its lock file remains, needs a completion proof. The
+Before a new restore, a validated source entry with an explicit empty list
+needs no transfer. An installation with neither a catalogue nor its lock file
+also follows the normal restore path. An unreadable catalogue, a missing source
+entry or a catalogue missing while its lock file remains needs a completion proof. The
 lock is a local indication that the catalogue was accessed. Back it up alongside
 the catalogue.
 

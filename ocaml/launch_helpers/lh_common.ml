@@ -30,6 +30,7 @@ let mesh_reach_env (c : config) =
 type server = {
   name : Server_name.t;
   command : string;
+  args : string list;
   env : (string * string) list;
   identity_env : string list;
 }
@@ -59,12 +60,13 @@ let mesh_servers (c : config) agent ~reach ~bridge =
     {
       name = Board;
       command = board;
+      args = [];
       env = reach;
       identity_env = [ "MESH_SESSION_TOKEN" ];
     }
     ::
     ((if Launch_install.notes_enabled c.install then
-        [ { name = Notes; command = board; env = ("MESH_MCP_MODE", "notes") :: reach;
+        [ { name = Notes; command = board; args = [ "--notes" ]; env = reach;
             identity_env = [ "MESH_SESSION_TOKEN" ] } ]
       else [])
     @ if is_executable c.sys work then
@@ -72,6 +74,7 @@ let mesh_servers (c : config) agent ~reach ~bridge =
          {
            name = Work;
            command = work;
+           args = [];
            env =
              ("WL_AGENT", Launch_agent.Agent.to_string agent)
              ::

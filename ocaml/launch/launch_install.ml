@@ -12,6 +12,7 @@ type hook = { event : string; argv : string list }
 type server = {
   name : string;
   command : string;
+  args : string list;
   env : (string * string) list;
   env_names : string list;
 }
@@ -317,13 +318,14 @@ let servers t agent =
     {
       name = "mesh-board";
       command = board;
+      args = [];
       env = [];
       env_names = t.codex_env_vars;
     }
     ::
     ((if notes_enabled t then
         [ { name = "mesh-notes"; command = board;
-            env = [ ("MESH_MCP_MODE", "notes") ]; env_names = t.codex_env_vars } ]
+            args = [ "--notes" ]; env = []; env_names = t.codex_env_vars } ]
       else [])
     @ if is_executable t.work then
        let work = t.work in
@@ -331,6 +333,7 @@ let servers t agent =
          {
            name = "mesh-work";
            command = work;
+           args = [];
            env = [ ("WL_AGENT", Launch_agent.Agent.to_string agent) ];
            env_names = t.work_env_vars;
          };

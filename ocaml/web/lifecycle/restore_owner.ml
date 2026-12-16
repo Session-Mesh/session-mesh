@@ -206,11 +206,11 @@ end) : G7b_restore.ENV with type context = json = struct
   let nonce_of n =
     match Respawn_snapshot.Nonce.of_string n with Some n -> Ok n | None -> Error (Crash "ValueError: nonce")
 
-  let begin_restoring ?ordinary_resumed ?artifacts_required name created nonce =
+  let begin_restoring ?ordinary_resumed ?artifacts_empty_confirmed name created nonce =
     let* nonce = nonce_of nonce in
     transition name created (function
       | Respawn_snapshot.Restore.Unmarked o ->
-          Result.map ignore (Result.map_error marker_error (Stores.Respawn.begin_restoring ?ordinary_resumed ?artifacts_required conf o nonce))
+          Result.map ignore (Result.map_error marker_error (Stores.Respawn.begin_restoring ?ordinary_resumed ?artifacts_empty_confirmed conf o nonce))
       | Respawn_snapshot.Restore.Intent _ | Respawn_snapshot.Restore.Bound _ ->
           (* G7b begins only an unmarked offer, under the restore lock *)
           Error (Crash "an offer already marked"))
@@ -305,9 +305,7 @@ end) : G7b_restore.ENV with type context = json = struct
   let artifact_root = Stores.conf_dir_path conf
   let artifact_required = Mesh_artifact_lifecycle.required artifact_root
   let artifact_remove = Mesh_artifact_lifecycle.remove artifact_root
-  let artifact_transfer name created target target_created =
-    if Mesh_artifact_lifecycle.transfer artifact_root name created target target_created then Ok ()
-    else Error (unavailable "Artifact transfer completion unverified")
+  let artifact_transfer = Mesh_artifact_lifecycle.transfer artifact_root
 
   let board_remove name created = Lifecycle_ends.forget_board conf name created
   let purge_board = Lifecycle_ends.purge_board t.listing

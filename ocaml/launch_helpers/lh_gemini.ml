@@ -78,7 +78,7 @@ let settings (c : config) user reach =
                   (`Assoc
                      [
                        ("command", `String s.command);
-                       ("args", `List []);
+                       ("args", `List (List.map (fun arg -> `String arg) s.args));
                        ("env", `Assoc env);
                      ])
                   servers)

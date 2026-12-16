@@ -93,6 +93,7 @@ val project_hooks : t -> Launch_agent.Agent.t -> hook list
 type server = {
   name : string;
   command : string;
+  args : string list;
   env : (string * string) list;  (** Literal values only. *)
   env_names : string list;
 }

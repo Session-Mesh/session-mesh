@@ -29,6 +29,7 @@ val mesh_reach_env : config -> Reach.t
 type server = {
   name : Server_name.t;
   command : string;
+  args : string list;
   env : (string * string) list;  (** Literal values only, never a credential. *)
   identity_env : string list;
       (** The names a client receives as references or expansions. *)

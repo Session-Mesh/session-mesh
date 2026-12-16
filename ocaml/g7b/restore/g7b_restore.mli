@@ -69,9 +69,9 @@ module type ENV = sig
   val offer_mismatch : json -> json -> string list G7b_error.r
   val parse_expected : json -> (json, string) result
 
-  val begin_restoring : ?ordinary_resumed:bool -> ?artifacts_required:bool -> string -> json -> string -> unit G7b_error.r
+  val begin_restoring : ?ordinary_resumed:bool -> ?artifacts_empty_confirmed:bool -> string -> json -> string -> unit G7b_error.r
   val artifact_required : string -> json -> bool
-  val artifact_transfer : string -> json -> string -> json -> unit G7b_error.r
+  val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
   val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
   val clear_restoring : string -> json -> unit G7b_error.r

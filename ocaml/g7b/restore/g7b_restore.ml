@@ -44,9 +44,9 @@ module type ENV = sig
   val drop_lost : string list -> required:bool -> unit G7b_error.r
   val offer_mismatch : json -> json -> string list G7b_error.r
   val parse_expected : json -> (json, string) result
-  val begin_restoring : ?ordinary_resumed:bool -> ?artifacts_required:bool -> string -> json -> string -> unit G7b_error.r
+  val begin_restoring : ?ordinary_resumed:bool -> ?artifacts_empty_confirmed:bool -> string -> json -> string -> unit G7b_error.r
   val artifact_required : string -> json -> bool
-  val artifact_transfer : string -> json -> string -> json -> unit G7b_error.r
+  val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
   val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
   val clear_restoring : string -> json -> unit G7b_error.r
@@ -355,16 +355,24 @@ module Make (E : ENV) = struct
     | Some recreated ->
         let new_ = G7b_py.to_str recreated.%{"name"} in
         let warnings = ref [] in
-        let* () = match intent with
-          | None -> Ok ()
+        let created = recreated.%{"created"} in
+        let* transferred = match intent with
+          | None -> Ok true
           | Some (nonce, bound) ->
-              let created = recreated.%{"created"} in
-              let* () =
+              let synced =
                 if bound = `Null then E.bind_restoring name entry.%{"created"} nonce created
                 else Ok ()
               in
-              E.artifact_transfer name entry.%{"created"} new_ created
+              match synced with
+              | Error Cancelled -> Error Cancelled
+              | Error _ -> Ok false
+              | Ok () -> Ok (E.artifact_transfer name entry.%{"created"} new_ created)
         in
+        if not transferred then
+          Ok (result "completion-failed" "created"
+                "Artifact transfer completion unverified. Repeat the restore to finish this session."
+                [ ("id", `String new_); ("created", created) ])
+        else
         let expected_nonce = Option.map fst intent in
         let* mail_warning = transfer_mail ?expected_nonce ~notes:warnings entry new_ listed in
         (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
@@ -407,7 +415,7 @@ module Make (E : ENV) = struct
               else
                 let nonce = E.new_nonce () in
                 let* () = E.begin_restoring ~ordinary_resumed:resumable
-                    ~artifacts_required:true name entry.%{"created"} nonce in
+                    name entry.%{"created"} nonce in
                 Ok (Some nonce)
             in
             let* created = create_restored st running name entry reason nonce in
@@ -524,7 +532,7 @@ module Make (E : ENV) = struct
     | Some r -> Ok (Error r)
     | None -> (
         let nonce = E.new_nonce () in
-        match E.begin_restoring ~artifacts_required name entry.%{"created"} nonce with
+        match E.begin_restoring ~artifacts_empty_confirmed:(not artifacts_required) name entry.%{"created"} nonce with
         | Error (Os_error _) ->
             E.log "restore: intent not recorded";
             let* () = withdraw_intent name entry in
@@ -572,8 +580,8 @@ module Make (E : ENV) = struct
 
   let finish_exact ~artifacts_required name entry created listed nonce =
     let* () =
-      if artifacts_required then E.artifact_transfer name entry.%{"created"} name created
-      else Ok ()
+      if (not artifacts_required) || E.artifact_transfer name entry.%{"created"} name created then Ok ()
+      else Error (unavailable "Artifact transfer completion unverified")
     in
     let* () = E.board_transfer name entry.%{"created"} name created in
     E.purge_board name;
@@ -712,8 +720,8 @@ module Make (E : ENV) = struct
                 Ok (result "launch-refused" "not-started" pi_profile_unavailable [ ("status", `Int 409) ])
               else
                 let artifacts_required =
-                  match field "artifacts_required" with
-                  | `Bool required -> required
+                  match field "artifacts_empty_confirmed" with
+                  | `Bool true -> false
                   | _ -> E.artifact_required name entry.%{"created"}
                 in
                 let* marked =
