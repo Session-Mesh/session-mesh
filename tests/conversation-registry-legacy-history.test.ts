@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
-import {withHistoryLab} from './history-resume-name-lib.ts';
+import {historyStep, withHistoryLab} from './history-resume-name-lib.ts';
 import {REPO} from './mesh-server-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 
@@ -78,4 +78,18 @@ test('index and registry work together with a historical index helper', async ()
     const registry = JSON.parse(fs.readFileSync(path.join(lab.where.confDir, 'conversation-names.json'), 'utf8'));
     assert.ok(registry.some((row: {name: string; label: string}) => row.name === session.name && row.label === 'Concurrent index'));
   });
+});
+
+test('history diagnostics identify the failed step and preserve the original error without retry', async () => {
+  const failure = new TypeError('fetch failed');
+  let calls = 0;
+  await assert.rejects(historyStep('discovery', async () => {
+    calls++;
+    throw failure;
+  }), (error: Error) => {
+    assert.match(error.message, /^History lab discovery failed after [0-9]+ ms$/);
+    assert.equal(error.cause, failure);
+    return true;
+  });
+  assert.equal(calls, 1);
 });
