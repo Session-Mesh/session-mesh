@@ -36,6 +36,8 @@ test('the macOS job selects a private opam root and workspace switch before rest
   const preparation = workflow.indexOf('      - name: Select the isolated opam environment');
   assert.ok(preparation >= 0 && preparation < workflow.indexOf('      - name: Restore the opam state'));
   assert.ok(workflow.includes('echo "OPAMROOT=$RUNNER_TEMP/mesh-macos-opam" >> "$GITHUB_ENV"'));
+  assert.ok(workflow.includes('mkdir -p "$RUNNER_TEMP/mesh-macos-home"'));
+  assert.ok(workflow.includes('echo "HOME=$RUNNER_TEMP/mesh-macos-home" >> "$GITHUB_ENV"'));
   for (const variable of ['OPAMSWITCH', 'MESH_OPAM_SWITCH']) {
     assert.ok(workflow.includes(`echo "${variable}=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"`), variable);
   }

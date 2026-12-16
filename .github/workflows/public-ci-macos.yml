@@ -113,6 +113,8 @@ jobs:
       - name: Select the isolated opam environment
         run: |
           # Persistent runners must never reuse the user's selected switch or opam root.
+          mkdir -p "$RUNNER_TEMP/mesh-macos-home"
+          echo "HOME=$RUNNER_TEMP/mesh-macos-home" >> "$GITHUB_ENV"
           echo "OPAMROOT=$RUNNER_TEMP/mesh-macos-opam" >> "$GITHUB_ENV"
           echo "OPAMSWITCH=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           echo "MESH_OPAM_SWITCH=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
