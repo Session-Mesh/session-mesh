@@ -75,7 +75,7 @@ let lookup host (name, created) =
   | Reply _ | Refused _ | Refused_not_text | Unreachable ->
       Error (503, "session_unavailable")
 
-(* revoke, resume, automatic, notWatchingYet and limitReached only when set:
+(* Optional watch fields only when set:
    the rows of other connectors keep their keys *)
 let row_json (row : Info.row) =
   `Assoc ([ ("label", `String row.label); ("url", `String row.url) ]
@@ -84,7 +84,8 @@ let row_json (row : Info.row) =
     @ Option.to_list (Option.map (fun id -> ("resume", `String id)) row.resume)
     @ (if row.automatic then [ ("automatic", `Bool true) ] else [])
     @ (if row.not_watching_yet then [ ("notWatchingYet", `Bool true) ] else [])
-    @ if row.limit_reached then [ ("limitReached", `Bool true) ] else [])
+    @ (if row.limit_reached then [ ("limitReached", `Bool true) ] else [])
+    @ if row.restart_pending then [ ("restartPending", `Bool true) ] else [])
 
 let answer status payload =
   Json_api.json_response ~cache_control:"no-store" status

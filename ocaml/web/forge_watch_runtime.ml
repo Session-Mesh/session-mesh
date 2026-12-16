@@ -621,11 +621,12 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
                     { Host.Session_info.label; url; tooltip;
                       revoke = (if display.stopped then None else control);
                       resume =
-                        (if display.stopped && not display.limit_reached then control
+                        (if display.stopped && not display.limit_reached && not display.restart_pending then control
                          else None);
                       automatic = display.auto;
                       not_watching_yet = not (display.stopped || display.watching);
-                      limit_reached = display.limit_reached }
+                      limit_reached = display.limit_reached;
+                      restart_pending = display.restart_pending }
                 in
                 List.filter_map row prepared
   in

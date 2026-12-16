@@ -981,14 +981,18 @@ let dead_incarnation () =
   Alcotest.(check int) "approved" 200 (fst (h.owner (decision_path approved) {|{"decision":"yes"}|}));
   await_watches clock store 1;
   let waiting = pending_id (h.agent (register_fields "https://github.com/team/repo/pull/18")) in
+  let active = pending_id (h.agent (register_fields "https://github.com/team/repo/pull/19")) in
+  Alcotest.(check int) "second watch approved" 200
+    (fst (h.owner (decision_path active) {|{"decision":"yes"}|}));
+  await_watches clock store 2;
   let original = !(h.listing) in
   List.iter
     (fun (name, listing) ->
       h.listing := listing;
       h.poll_once ();
-      Alcotest.(check int) (name ^ ": the watch stays") 1 (List.length (ok (Store.subscriptions store)));
+      Alcotest.(check int) (name ^ ": the watches stay") 2 (List.length (ok (Store.subscriptions store)));
       Alcotest.(check int) (name ^ ": the request stays") 1 (List.length (ok (Store.requests store)));
-      Alcotest.(check int) (name ^ ": the grant stays") 1 (List.length (ok (Store.grants store))))
+      Alcotest.(check int) (name ^ ": the grants stay") 2 (List.length (ok (Store.grants store))))
     [ ("invalid list", invalid_listing); ("not a list", `Assoc []); ("same incarnation", original) ];
   (* the session is replaced: same name, new creation stamp *)
   h.listing := listed ~created:2 ~nonce:new_nonce;
@@ -998,10 +1002,16 @@ let dead_incarnation () =
     (fst (h.owner (revoke_path approved) "{}"));
   Alcotest.(check (pair int string)) "but not resumed" (404, "not_found")
     (let a = h.owner (resume_path approved) "{}" in (fst a, error_code a));
+  Alcotest.(check int) "the other watch is still active before purge" 1
+    (List.length (ok (Store.subscriptions store)));
+  Alcotest.(check int) "both the active and stopped grants are still stored" 2
+    (List.length (ok (Store.displays store ~recipient:(identity 1))));
   h.poll_once ();
   Alcotest.(check int) "its request is deleted" 0 (List.length (ok (Store.requests store)));
   Alcotest.(check int) "its grant is deleted" 0 (List.length (ok (Store.grants store)));
   Alcotest.(check int) "its watch is revoked" 0 (List.length (ok (Store.subscriptions store)));
+  Alcotest.(check int) "the stopped grant is deleted too" 0
+    (List.length (ok (Store.displays store ~recipient:(identity 1))));
   (* an incarnation created once the list was asked for cannot be in it *)
   match Runtime.present h.backend.identity with
   | Some present ->
@@ -1087,7 +1097,8 @@ let owner_info ~sw ~env ~master address =
 
 (* A Session Info row of a forge watch: label, link, title, grant id,
    whether it was granted automatically and whether it is not watching yet. *)
-let info_row ?tooltip ?(automatic = false) ?(not_yet = false) ?(limit = false) ?revoke ?resume
+let info_row ?tooltip ?(automatic = false) ?(not_yet = false) ?(limit = false)
+    ?(restart_pending = false) ?revoke ?resume
     label url =
   `Assoc
     ([ ("label", `String label); ("url", `String url) ]
@@ -1096,7 +1107,8 @@ let info_row ?tooltip ?(automatic = false) ?(not_yet = false) ?(limit = false) ?
     @ Option.to_list (Option.map (fun id -> ("resume", `String id)) resume)
     @ (if automatic then [ ("automatic", `Bool true) ] else [])
     @ (if not_yet then [ ("notWatchingYet", `Bool true) ] else [])
-    @ if limit then [ ("limitReached", `Bool true) ] else [])
+    @ (if limit then [ ("limitReached", `Bool true) ] else [])
+    @ if restart_pending then [ ("restartPending", `Bool true) ] else [])
 
 (* A self-contained installation with no subscribed agent hooks. *)
 let install_hooks dir =
@@ -1387,14 +1399,15 @@ let mcp_forge_watch binary forge () =
   in
   let label = match forge with Github -> "team/repo #17" | Gitlab -> "group/sub/repo #3" in
   let grant = ref "" in
-  let check_info ?(stopped = false) message address titles =
+  let check_info ?(stopped = false) ?(restart_pending = false) message address titles =
     let before = !calls in
     let status, body = owner_info ~sw ~env ~master address in
     Alcotest.(check int) "owner route status" 200 status;
     let expected =
       List.map
         (fun tooltip ->
-          if stopped then info_row ?tooltip ~resume:!grant label request
+          if restart_pending then info_row ?tooltip ~restart_pending label request
+          else if stopped then info_row ?tooltip ~resume:!grant label request
           else info_row ?tooltip ~revoke:!grant label request)
         titles
     in
@@ -1555,8 +1568,20 @@ let mcp_forge_watch binary forge () =
           Alcotest.(check int) "no watch while pending" 0
             (List.length (ok (Store.subscriptions backend.Forge_watch_route.store)));
           check_info "a pending request is not a Session Info row" address [];
+          Alcotest.(check int) "the owner refuses the first restart" 200
+            (fst (owner address (decision_path again) {|{"decision":"no"}|}));
+          let answer = watch_raw rpc "register" [ ("request", `String request) ] in
+          Alcotest.(check bool) "the refusal is reported once" true
+            (U.member "structuredContent" answer |> U.member "error" = `String "refused");
+          check_info ~stopped:true "the refused watch stays stopped" address title;
+          let pending = watch_raw rpc "register" [ ("request", `String request) ] in
+          let next = U.member "structuredContent" pending |> U.member "pending" |> U.member "id" |> U.to_string in
+          Alcotest.(check bool) "the new request has its own approval ID" true (next <> again);
+          check_info ~restart_pending:true "the stopped row remains during the new request" address title;
+          Alcotest.(check int) "resume cannot approve the pending request" 404
+            (fst (owner address (resume_path !grant) "{}"));
           Alcotest.(check int) "the owner approves" 200
-            (fst (owner address (decision_path again) {|{"decision":"yes"}|}));
+            (fst (owner address (decision_path next) {|{"decision":"yes"}|}));
           await_watches clock backend.Forge_watch_route.store 1;
           Alcotest.(check string) "the approval resumes the same watch" watch (register rpc);
           check_messages "nothing of the pause is replayed" [] rpc;

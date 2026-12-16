@@ -119,8 +119,8 @@ val revoke_ungranted : t -> (unit, error) result
 
 val purge_absent :
   t -> present:(Mesh_mail_ids.Identity.t -> bool) -> (grant list, error) result
-(** Delete the rows of incarnations [present] rejects and revoke their active
-    watches; the deleted granted rows are returned. Call it only with a
+(** Delete the rows of incarnations [present] rejects and revoke their
+    watches and notice consent. Return all deleted grants for cleanup. Call it only with a
     successful session list. *)
 
 val find :
@@ -149,10 +149,11 @@ val register :
     racing the baseline read can never leave an active watch behind a refused
     or stopped pair. With [approval], the pair must still be in that
     activation, else [Error Revoked]: a baseline read before the owner stopped
-    and resumed the watch never reactivates it. At most 128 active watches ([Error Limit]); a new watch
-    removes the oldest stopped ones, with their events and notices, so that
-    the table never holds more than 128. A resumed watch waiting for its
-    baseline is never removed; when no other row can go, [Error Limit].
+    and resumed the watch never reactivates it. A new watch removes the
+    oldest eligible stopped rows with their events and notices, keeping at most
+    128 rows. A resumed watch waiting for a baseline and a watch with readable
+    unread notices from a limit stop are retained. When no row can be evicted,
+    the registration returns [Error Limit].
 
     A [baseline] that would take the watch's history past
     {!max_event_count} events stops the watch in the same transaction, as
@@ -167,13 +168,14 @@ val observe : ?display_title:display_title -> t -> watch -> occurrence list -> (
 (** Record a complete poll atomically, only into the activation of [watch].
     Duplicate event keys retain their original delivery state. Events that
     would take the history past {!max_event_count} record nothing and answer
-    [Error Limit]; the caller delivers what is pending, then calls
-    {!stop_at_limit}. *)
+    [Error Limit]. The same transaction records already pending or claimed
+    deliveries in the local inbox and stops the watch with its limit notice. *)
 
 val stop_at_limit : t -> watch -> (unit, error) result
 (** Stop [watch], active in its activation (else [Error Revoked]), because its
-    event history is full: the watch becomes inactive and marked so, its
-    grant [`Revoked] (stopped, as by the owner, so that a new request of the
+    event history is full. Earlier pending and claimed deliveries go into the
+    local inbox. The watch becomes inactive and marked so, its grant [`Revoked]
+    (stopped, as by the owner, so that a new request of the
     agent waits for the owner and the watch is not {!resumable}), and one
     notice for the agent, "Forge watch stopped: event history limit reached
     for <binding>", is recorded. The notices of such a watch, this one and
@@ -189,6 +191,7 @@ type display = {
   grant_ref : string;  (** the grant id, what the owner stops or resumes *)
   auto : bool;  (** an active watch whose grant was automatic *)
   stopped : bool;  (** stopped by the owner or at the event limit *)
+  restart_pending : bool;  (** A later approval request after a refusal to restart. *)
   watching : bool;
       (** granted and its watch active; [false] for a granted row whose baseline
           read is running or failed (not watching yet), and for a stopped row *)

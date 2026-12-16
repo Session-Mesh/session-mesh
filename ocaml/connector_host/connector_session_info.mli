@@ -20,6 +20,7 @@ type row = {
           next request. Kept only with [revoke]; [false] for every other
           connector. *)
   limit_reached : bool;
+  restart_pending : bool;
       (** A forge watch stopped because its event history is full: it cannot be
           resumed. Kept only without [revoke] and [resume]; [false] for every
           other connector. *)
