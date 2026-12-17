@@ -166,6 +166,9 @@ jobs:
           NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh env "$probes" > "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env"
           cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
+          # The integration shard builds this fixture in a separate workspace.
+          # The core Node suite copies it when simulating Codex on macOS.
+          opam exec -- dune build --root ocaml test/codex_test_sleeper.exe
       # The aliases across the shards cover the same tests as dune runtest.
       # Integration and work tracking contain the slowest suites measured in
       # the pre-split runs. Both keep their own 15-minute step budget.

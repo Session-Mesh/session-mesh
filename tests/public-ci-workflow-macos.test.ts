@@ -152,6 +152,10 @@ describe('the informational macOS job', () => {
     const nativeTests = body.indexOf('- name: Native tests (Dune aliases)');
     assert.ok(probe >= 0, 'launch helpers probe step is missing');
     assert.ok(nativeTests >= 0, 'native test step is missing');
+    const preparation = body.slice(probe, nativeTests);
+    assert.ok(preparation.includes("matrix.shard == 'core'"));
+    assert.ok(preparation.includes('opam exec -- dune build --root ocaml test/codex_test_sleeper.exe'),
+      'the macOS Node suite needs the native Codex sleeper in its own job');
     assert.ok(probe < nativeTests, 'the probe must be ready before a timed-out Dune suite can block a later Dune invocation');
   });
 
