@@ -121,8 +121,9 @@ Select the row for the host and account you want to renew.
   Use the private-file setup above to recover an expired token whose identity Mesh cannot verify.
 - **GitLab.com** can rotate the current token before expiration if it has `self_rotate` permission.
   Use a token with `read_api` and `self_rotate` for this workflow. The new token is requested
-  with a 90-day expiration, and GitLab revokes the old one immediately. Use a dedicated token
-  for each configured account. Any other tool or alias using the old token loses access as well.
+  with a 90-day expiration, and GitLab revokes the old one immediately. Mesh checks that each
+  token it rotates is dedicated to a single configured account. Any other tool using the old
+  token loses access as well.
 
 Mesh saves successful replacements privately and existing watches pick them up on their next read.
 Finish any manual file edit before starting a browser renewal. If the dialog was already open,
@@ -133,9 +134,11 @@ If Mesh reports that it could not confirm the directory update, verify the confi
 file on the server. The replacement is visible and its persistence after restart is unconfirmed.
 For GitLab, complete recovery before trying another rotation. Check the configured file and the
 private `.gitlab.com.renewal` marker in the same directory. If Mesh received the replacement, the
-marker may contain it. Recover the replacement locally, or create a fresh token on GitLab if it
-was lost. After installing and verifying the credential, remove the marker. Keep the token and the
-marker out of chat and logs.
+marker may contain it. An unfinished reservation can contain padding or partial data. Verify any
+recovered credential locally, or create a fresh token on GitLab if the replacement was lost. After
+installing and verifying the credential, remove the marker. If Mesh confirms installation and reports a
+cleanup problem, verify the installed credential and check the marker before trying another
+rotation. Keep the token and the marker out of chat and logs.
 
 Other forge hosts continue to use the private-file setup.
 

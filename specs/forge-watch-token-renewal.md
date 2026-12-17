@@ -8,8 +8,9 @@ This change builds on the named accounts in #724.
 
 - The credentials dialog reads only existing private credential entries. It returns host, optional
   alias and a revision that identifies the file selected for replacement. It exposes no token or
-  filesystem path. The row stays disabled after the server rejects its revision, until Mesh reloads
-  the list. A confirmed renewal remains visible alongside any error refreshing the list.
+  filesystem path. The row stays disabled after the server rejects its revision. Reopening the
+  dialog enables the row when Mesh loads a different revision. A confirmed renewal remains visible
+  alongside any error refreshing the list.
 - For GitHub.com, the page opens GitHub's fine-grained token form with Pull requests read access
   and a 90-day expiration preselected. The owner selects the repositories on GitHub and pastes the
   replacement in Mesh. Mesh uses the fixed GitHub `GET /user` endpoint to confirm that the old and
@@ -18,12 +19,14 @@ This change builds on the named accounts in #724.
   When the old identity cannot be verified, the UI directs the owner to the manual file workflow.
 - For GitLab.com, an explicit action requests a 90-day replacement through the fixed GitLab
   personal access token self-rotation endpoint. The old token is revoked immediately. Before
-  posting, Mesh checks that the current token is active and eligible, reserves a private
-  destination and prevents concurrent operations on the credential. Mesh makes one rotation
-  request and never retries it after an uncertain outcome. A private marker allows operator
-  recovery if the result is uncertain or the replacement could not be installed. When GitLab
-  returns a replacement, Mesh syncs it into that marker before installing a separate staged copy.
-  The marker stays in place until the credential directory update is confirmed.
+  posting, Mesh checks that the current token is active and eligible and that no other configured
+  alias uses the same token. It writes and syncs a reservation large enough for a bounded
+  replacement in a private marker. A failed reservation leaves the current token in use. Later
+  storage errors can still require recovery. Mesh makes one
+  rotation request and never retries it after an uncertain outcome. When GitLab returns a
+  replacement, Mesh syncs it into the marker before installing a separate staged copy. The marker
+  stays in place until the credential directory update is confirmed. Mesh reports marker cleanup
+  failures for recovery, including after a replacement was installed.
 - Successful renewal changes the file read by existing watches on the selected account. Watch
   identities, approvals, and poll schedules are preserved. No server restart is needed.
   Other forge hosts retain their existing private-file workflow.
