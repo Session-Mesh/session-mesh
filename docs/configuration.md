@@ -125,11 +125,17 @@ Select the row for the host and account you want to renew.
   for each configured account. Any other tool or alias using the old token loses access as well.
 
 Mesh saves successful replacements privately and existing watches pick them up on their next read.
-For a GitLab rotation whose outcome is uncertain, avoid repeating the request. Check the credential
-directory on the server for the private marker `.gitlab.com.renewal`. If Mesh received the
-replacement, the marker may contain it. Recover the replacement locally, or create a fresh token
-on GitLab if the replacement was lost. After installing and verifying the credential, remove the
-marker. Keep the token and the marker out of chat and logs.
+Finish any manual file edit before starting a browser renewal. If the dialog was already open,
+reload it to refresh the file revision. Mesh serializes renewals. A manual editor working
+concurrently outside that lock can race with the final write.
+
+If Mesh reports that it could not confirm the directory update, verify the configured credential
+file on the server. The replacement is visible and its persistence after restart is unconfirmed.
+For GitLab, complete recovery before trying another rotation. Check the configured file and the
+private `.gitlab.com.renewal` marker in the same directory. If Mesh received the replacement, the
+marker may contain it. Recover the replacement locally, or create a fresh token on GitLab if it
+was lost. After installing and verifying the credential, remove the marker. Keep the token and the
+marker out of chat and logs.
 
 Other forge hosts continue to use the private-file setup.
 
