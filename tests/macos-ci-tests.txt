@@ -295,6 +295,7 @@ tests/wrapped-links.test.ts
 # tests/wake-idle-gate.test.ts
 tests/pi-native-switch-real.test.ts
 tests/pi-parallel-profiles-real.test.ts
+tests/runner-bundle-messages.test.ts
 tests/runner-candidate-policy.test.ts
 tests/runner-interactive-handoff.test.ts
 tests/runner-interactive-v3.test.ts
