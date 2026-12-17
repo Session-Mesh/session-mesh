@@ -42,6 +42,7 @@ let traces =
     "lx_input_newGrantWrites.itf.json";
     "lx_input_reductionResolvesQueue.itf.json";
     "lx_input_relaunchNoCarry.itf.json";
+    "lx_input_retireWhileAttaching.itf.json";
     "lx_input_outputAlone.itf.json";
     "lx_input_revokeWhileBegun.itf.json";
     "lx_input_unpairMidWrite.itf.json";
