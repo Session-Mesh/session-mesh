@@ -1417,10 +1417,10 @@ let live_now t session =
    attachment in doubt ([`Closed], [`Timeout], a refusal outside the known
    reasons) closes it: the next request opens a new one. *)
 let answer_of t w job (answer : host_answer) =
-  let gone_or code message =
+  let gone_or ?(unknown = msg_host_gone) code message =
     match live_now t w.wsession with
     | Some false -> (P.Not_found, msg_no_session)
-    | None -> (P.Unavailable, msg_host_gone)
+    | None -> (P.Unavailable, unknown)
     | Some true -> (code, message)
   in
   match (answer, job.action) with
@@ -1433,8 +1433,8 @@ let answer_of t w job (answer : host_answer) =
   | `Refused _, _ -> (Error (P.Internal, msg_host_refused), true)
   | `Other_owner, _ -> (Error (P.Busy, msg_size_owned), false)
   | `Not_applied, _ -> (Error (gone_or P.Busy msg_size_not_applied), true)
-  | `Timeout, _ -> (Error (gone_or P.Unavailable msg_no_ack), true)
-  | `Closed, _ -> (Error (gone_or P.Unavailable msg_no_ack), true)
+  | `Timeout, _ -> (Error (gone_or ~unknown:msg_no_ack P.Unavailable msg_no_ack), true)
+  | `Closed, _ -> (Error (gone_or ~unknown:msg_no_ack P.Unavailable msg_no_ack), true)
 
 (* One writer's fiber: its jobs in order, each checked right before its frame
    is begun ([check] runs with no yield before the host write starts):
