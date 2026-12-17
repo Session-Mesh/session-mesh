@@ -76,29 +76,22 @@ describe('touch scrolling on a phone', {skip}, () => {
     });
     await tab.locator('#line-text').focus();
     await tab.keyboard.type('draft');
-    await tab.waitForFunction(() => active.term.buffer.active.baseY >= 20);
-    const distanceFromEnd = () => tab.evaluate(() => active.term.buffer.active.baseY - active.term.buffer.active.viewportY);
-    // A late terminal resize may return the viewport to the end. Require stable buffer geometry
-    // and a reader that stays above the latest output before observing composer changes.
-    await tab.waitForFunction(() => {
-      const term = active.term, buffer = term.buffer.active, now = performance.now();
-      const geometry = `${term.rows}:${term.cols}:${buffer.baseY}`;
-      const probe = (window as any).__scrollPrecondition ??= {geometry, since: now};
-      if (probe.geometry !== geometry) { probe.geometry = geometry; probe.since = now; return false; }
-      if (buffer.baseY - buffer.viewportY < 10) {
-        term.scrollLines(-20);
-        probe.since = now;
-        return false;
-      }
-      return now - probe.since >= 200;
-    });
-    assert.ok(await distanceFromEnd() >= 10, 'the reader is above the latest output');
+    // A programmatic scroll leaves follow-output enabled. Wait for attachment to settle,
+    // then use the same history gesture as the reader before measuring the focused field.
+    await tab.waitForFunction(() => active.conn?.autoRedraw === null && active.conn.initialFollow === null
+      && active.term.buffer.active.baseY >= 20);
+    const [x, y0, y1] = await terminalTouchPath(tab, 300);
+    await swipe(tab, x, y0, y1);
+    await tab.waitForFunction(() => active.term.buffer.active.baseY - active.term.buffer.active.viewportY >= 10);
+    assert.ok(await tab.locator('#line-text').evaluate(node => document.activeElement === node),
+      'the composer is focused while reading scrollback');
     await tab.evaluate(() => {
       (window as any).__lineResizes = 0;
       new MutationObserver(() => (window as any).__lineResizes++)
         .observe(document.querySelector('#line-text')!, {attributes: true, attributeFilter: ['style']});
     });
     await tab.keyboard.type(' while reading');
+    assert.equal(await tab.locator('#line-text').inputValue(), 'draft while reading');
     assert.equal(await tab.evaluate(() => (window as any).__lineResizes), 0,
       'a one-line draft does not repeatedly resize the focused composer');
     const oneLineHeight = await tab.locator('#line-text').evaluate(node => node.getBoundingClientRect().height);
