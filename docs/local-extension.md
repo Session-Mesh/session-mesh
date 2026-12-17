@@ -466,16 +466,11 @@ falls back to unacknowledged input. The attachment's output is read and dropped.
   actor's lease clean, so that an accepted input does not leave it dirty and hold back the
   agent's wake-ups; only a host connection already closed (the host gone) prevents it. The `H`
   frame carries no input; it can be sent after a revocation.
-- A size claim is an `R` frame `{"rows", "cols", "size": "claim"}` followed by an empty `I` frame
-  (too short to hold a sequence number), which the host answers `invalid_frame` with sequence 0,
-  without writing anything. The host reads an
-  attachment's frames in order, and announces each size change to an attachment that claims with
-  an `S` frame `{rows, cols, owner}`: the last `S` frame before that answer is the one the claim
-  caused (`owner: "you"`: applied; `"other"`: another client owns the size), and none means the
-  host did not take the claim. `S` frames go to every attachment that claims: when another client
-  changes the size between the claim and that answer, the outcome reported can be wrong (`busy`
-  for a claim that applied, or `{}` for a claim the host ignored while this writer already owned
-  the size).
+- A size claim uses an `R` frame with `rows`, `cols`, `size: "claim"` and a positive
+  `resize_ack_v1` sequence number. The host replies with a `C` frame carrying `resize_ack_v1: true`,
+  the sequence, the session creation time, the actor slot and generation, and `accepted`. Only a
+  matching acknowledgement confirms the result. Shared `S` frames can help explain a refusal
+  but cannot confirm that a claim took effect. A missing reply times out as `unavailable`.
 
 ## Conformance examples
 
