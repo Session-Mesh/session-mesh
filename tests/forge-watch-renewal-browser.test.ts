@@ -404,6 +404,56 @@ test('a shared GitLab token can be corrected while failed marker cleanup blocks 
   } finally { await browser.close(); }
 });
 
+test('a reload after GitLab marker unlink requires an explicit rotation of the new revision', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    const original = {host: 'gitlab.com', account: 'work', revision: 'a'.repeat(64)};
+    const installed = {...original, revision: 'b'.repeat(64)};
+    const renewed = {...original, revision: 'c'.repeat(64)};
+    const requests: {method: string; credential: unknown}[] = [];
+    let credential = original;
+    await servePage(page, async route => {
+      const method = route.request().method();
+      if (method === 'GET') {
+        requests.push({method, credential});
+        return route.fulfill({json: {credentials: [credential]}});
+      }
+      assert.equal(method, 'POST');
+      const body = route.request().postDataJSON();
+      assert.deepEqual(body, credential);
+      requests.push({method, credential: body});
+      if (credential === original) {
+        // The token is installed and unlink succeeded. Only the cleanup directory sync failed.
+        credential = installed;
+        return route.fulfill({status: 503, json: {error: 'gitlab_marker_cleanup_required'}});
+      }
+      assert.equal(credential, installed, 'only one explicit retry is expected');
+      credential = renewed;
+      return route.fulfill({json: {ok: true}});
+    });
+
+    const dialog = await openRenewal(page);
+    const rotate = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Account work'});
+    await rotate.click();
+    await dialog.getByText(/^The replacement is installed\./).waitFor();
+    assert.ok(await rotate.isDisabled(), 'the same document still blocks another rotation');
+    assert.deepEqual(requests, [{method: 'GET', credential: original}, {method: 'POST', credential: original}]);
+
+    await page.reload();
+    await openRenewal(page);
+    await rotate.and(page.locator('button:enabled')).waitFor();
+    assert.deepEqual(requests.slice(2), [{method: 'GET', credential: installed}]);
+
+    await rotate.click();
+    await dialog.getByText('Credential renewed.', {exact: true}).waitFor();
+    assert.deepEqual(requests.slice(2), [
+      {method: 'GET', credential: installed}, {method: 'POST', credential: installed},
+      {method: 'GET', credential: renewed},
+    ]);
+  } finally { await browser.close(); }
+});
+
 test('provider-specific errors are read only for their own forge', {skip, timeout: 30_000}, async () => {
   const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
   try {
