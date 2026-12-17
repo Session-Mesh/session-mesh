@@ -71,6 +71,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      ocaml_available: ${{ steps.capacity.outputs.ocaml_available }}
       native_available: ${{ steps.capacity.outputs.native_available }}
       capacity_attempt: ${{ steps.capacity.outputs.attempt }}
     steps:
@@ -86,7 +87,7 @@ jobs:
             | select(.time | type == "number")
             | select(.time <= $now and .time >= $now - 90)
             | select(.native_available | type == "boolean")
-            | "native_available=\(.native_available)"
+            | "ocaml_available=\(.ocaml_available == true)", "native_available=\(.native_available)"
           ' <<< "$CAPACITY" 2>/dev/null)"; then
             printf '%s\nattempt=%s\n' "$report" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           else
@@ -526,7 +527,7 @@ jobs:
     name: OCaml build, tests and native ptyhost gate
     needs: scope
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ubuntu-24.04
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || 'ubuntu-24.04' }}
     # Measured on a 2-vCPU runner: warm opam state (restore from the cache), about 7 minutes.
     # Cold (no cache entry yet, or a changed key): the compiler and every dependency are built
     # from source first, about 15 minutes before the project build and tests start, so such a run

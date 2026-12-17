@@ -101,7 +101,7 @@ function checkDockerImages(lines: Line[]): string[] {
 // repository variable MESH_QUEUE_RUNNERS set to 'true', or a manual run (`workflow_dispatch`, writers
 // only) of a branch, not a tag, other than main and release/** with that variable or the input queue_runners. A
 // manual run of main, of a release branch or of a tag never runs there, so no routed job runs in the
-// cache scope that releases and hosted jobs restore from. Only the exact native and frontend expressions
+// cache scope that releases and hosted jobs restore from. Only the exact guarded expressions
 // are accepted. Each checks availability and falls back to the hosted runner.
 export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || " +
   "(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && " +
@@ -113,6 +113,10 @@ export function summaryQueueRunsOn(): string {
 
 export function nativeQueueRunsOn(): string {
   return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
+}
+
+export function ocamlQueueRunsOn(): string {
+  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || '${RUNNER}' }}`;
 }
 
 export function frontendQueueRunsOn(): string {
@@ -127,6 +131,7 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
   const queueExpressions = new Map<Line, string>();
   for (const job of jobBlocks(lines)) {
     const expression = job.name === 'native' ? nativeQueueRunsOn() :
+      job.name === 'ocaml' ? ocamlQueueRunsOn() :
       job.name === 'frontend_parts' ? frontendQueueRunsOn() :
       job.name === 'browser' || job.name === 'frontend' ? summaryQueueRunsOn() : undefined;
     if (expression !== undefined) {
