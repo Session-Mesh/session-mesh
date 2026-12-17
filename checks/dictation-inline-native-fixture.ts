@@ -85,7 +85,11 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
     });
     fs.chmodSync(where.scratch, 0o700);
     socket = path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock');
-    host = spawn(argv[0]!, [], {cwd: REPO, env: where.env, stdio: ['ignore', 'ignore', 'pipe']});
+    // Start the controlled editor as the PTY program. Typing a command into
+    // a login shell can wait up to ten seconds for a prompt before exec.
+    const editor = path.join(where.scratch, 'editor');
+    fs.writeFileSync(editor, `#!/bin/sh\nexec ${quote(process.execPath)} --experimental-strip-types ${quote(path.join(REPO, 'checks/dictation-native-editor.ts'))} "$PWD"\n`, {mode: 0o700});
+    host = spawn(argv[0]!, [], {cwd: REPO, env: {...where.env, SHELL: editor}, stdio: ['ignore', 'ignore', 'pipe']});
     host.stderr!.on('data', bytes => {hostErrors = (hostErrors + bytes).slice(-8192);});
     host.on('error', error => {hostErrors = error.message;});
     await waitFor('private native host', 7000, async () => {
@@ -99,8 +103,7 @@ export async function withNativeEditor(run: (f: NativeFixture) => Promise<void>,
     const createAt = async (target: string, directory: string): Promise<number> => {
       const file = path.join(directory, 'buffer.json');
       if (fs.existsSync(file)) fs.unlinkSync(file);
-      assert.deepEqual(await request(socket, {op: 'new', name: target, cwd: where!.home,
-        command: `exec ${quote(process.execPath)} --experimental-strip-types ${quote(path.join(REPO, 'checks/dictation-native-editor.ts'))} ${quote(directory)}`}), {ok: true, name: target});
+      assert.deepEqual(await request(socket, {op: 'new', name: target, cwd: directory}), {ok: true, name: target});
       await waitFor('controlled raw-mode native editor', 7000, () => fs.existsSync(file));
       const rows = await request(socket, {op: 'list'}) as {name: string; created: number}[];
       const session = rows.find(row => row.name === target)!;
