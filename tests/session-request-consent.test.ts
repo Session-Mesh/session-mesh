@@ -47,6 +47,65 @@ function world(options: {canAsk?: () => boolean; now?: () => number} = {}) {
 }
 
 describe('session request consent', () => {
+  test('an answer to an outdated open dialog does not claim the revised request', async () => {
+    const {dialog, gate, claims, decided, notices} = world();
+    const first = gate.consider([{...pending('a'), options_revision: 'old'}]);
+    await gate.consider([{...pending('a'), options_revision: 'new'}]);
+    dialog.click('yes');
+    await first;
+    assert.deepEqual([claims, decided], [[], []]);
+    assert.deepEqual(notices, ['paneActions.sessionRequest.changed']);
+    const updated = gate.reconsider();
+    await settle();
+    assert.equal(dialog.open, true);
+    dialog.click('no');
+    await updated;
+    assert.deepEqual(decided, ['a:reject']);
+  });
+  test('withdrawal of the first dialog cannot orphan its replacement', async () => {
+    const {dialog, gate, claims} = world();
+    const first = gate.consider([pending('a'), pending('b')]);
+    const second = gate.consider([pending('b')]);
+    await settle();
+    assert.deepEqual([dialog.open, dialog.shows], [true, 'b']);
+    await gate.consider([]);
+    await settle();
+    assert.equal(dialog.open, false);
+    await Promise.all([first, second]);
+    assert.deepEqual(claims, []);
+  });
+
+  test('a removed request is not shown when the earlier dialog finishes', async () => {
+    const {dialog, gate, claims} = world();
+    const first = gate.consider([pending('a'), pending('b')]);
+    await gate.consider([pending('a')]);
+    dialog.escape();
+    await settle();
+    assert.equal(dialog.open, false);
+    await first;
+    assert.deepEqual(claims, []);
+  });
+
+  test('a waiting request uses the latest description and revision', async () => {
+    const revisions: (string | undefined)[] = [];
+    const descriptions: string[] = [];
+    let visible = true;
+    const gate = createSessionRequestGate({
+      canAsk: () => visible,
+      choose: async ask => { descriptions.push(ask.description); return 'yes'; },
+      claim: async () => ({kind: 'claimed', claimNonce: 'n'.repeat(32)}),
+      decide: async (_id, _approve, _nonce, revision) => { revisions.push(revision); return 'settled'; },
+      notify: () => {},
+    });
+    const first = gate.consider([pending('a'), {...pending('b'), options_revision: 'old'}]);
+    visible = false;
+    const next = gate.consider([pending('a'), {...pending('b'), model: 'updated-model', options_revision: 'new'}]);
+    visible = true;
+    await Promise.all([first, next]);
+    assert.deepEqual(revisions, [undefined, 'new']);
+    assert.equal(descriptions[1], 'paneActions.sessionRequest.createWithModel');
+  });
+
   test('a page the owner cannot see does not claim, and claims once it can', async () => {
     let visible = false;
     const {dialog, gate, claims, decided} = world({canAsk: () => visible});
