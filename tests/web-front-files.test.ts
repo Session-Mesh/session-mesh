@@ -298,13 +298,14 @@ async function observe(where: Where, token: string, v: Vector): Promise<Observed
   let opened: string | null = null;
   // up to 3 s after a 200 (the opener was started), 200 ms otherwise (it must not run)
   const started = (response as {status?: number}).status === 200;
-  for (let i = 0; v.path.startsWith('/api/external-open') && i < (started ? 120 : 8); i += 1) {
+  const attempts = started ? 120 : 8;
+  for (let i = 0; v.path.startsWith('/api/external-open') && i <= attempts; i += 1) {
     // A long argument may be written separately after the opener name and its newline.
     if (fs.existsSync(`${where.opened}.done`)) {
       opened = fs.readFileSync(where.opened, 'utf8');
       break;
     }
-    await sleep(25);
+    if (i < attempts) await sleep(25);
   }
   if (opened === null) assert.ok(!fs.existsSync(where.opened), "opener did not finish writing its arguments");
   return {response, uploads: tree(where.uploads, where.scratch.scratch), outside: tree(where.outside, where.scratch.scratch), opened};
