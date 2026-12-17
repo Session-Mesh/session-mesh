@@ -287,6 +287,21 @@ describe('account choice of the New session dialog', {skip: SKIP}, () => {
     return {page, sent};
   }
 
+  test('a preset without profiles ignores a remembered alias and preserves it for Codex', async () => {
+    declare(three());
+    const {page, sent} = await dialog(4, {remembered: 'work'});
+    await preset(page, 'codex');
+    assert.equal(await account(page).inputValue(), 'work');
+    await preset(page, 'gemini');
+    assert.equal(await account(page).isDisabled(), true);
+    await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/new'), {timeout: 5000}), submit(page)]);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]!.preset, 'gemini');
+    assert.equal(Object.hasOwn(sent[0]!, 'account'), false);
+    await preset(page, 'codex');
+    assert.equal(await account(page).inputValue(), 'work');
+  });
+
   test('three aliases, sorted by label; one without a folder for the agent is refused in the dialog', async () => {
     declare(three());
     const {page, sent} = await dialog(4);

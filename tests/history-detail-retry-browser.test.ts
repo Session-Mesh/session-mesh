@@ -93,7 +93,11 @@ describe('history detail retry', {skip}, () => {
       await item.click();
     }
     assert.equal(calls.length, 1);
-    release.open();
+    try {
+      await page.evaluate(key => (active as {showHist(id: string): Promise<void>}).showHist(key), KEY);
+      assert.equal(await page.locator('.card.hist [data-hact^="resume"]').count(), 0);
+      assert.equal(await page.locator('.card.hist').getByText(ui('hist.loading')).count(), 1);
+    } finally { release.open(); }
     await page.locator('.card.hist .recap').getByText('Single pending detail').waitFor();
     assert.equal(calls.length, 1);
   });

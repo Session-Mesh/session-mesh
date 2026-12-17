@@ -3039,7 +3039,7 @@ class Pane {
     const box = $(".detail", this.el);
     box.hidden = false;
     if (this.hist?.key !== id) {
-      const request = this.hist = { key: id, d: hist.by.get(id) || null };
+      const request = this.hist = { key: id, summary: hist.by.get(id) || null, d: null };
       box.innerHTML = `<div class="card hist"><p class="mute">${esc(t("hist.loading"))}</p></div>`;
       this.header();
       saveLayout();
@@ -3120,7 +3120,7 @@ class Pane {
     const isBoard = s?.kind === "board";
     const isDemo = s?.kind === "demo";
     const isContext = s?.kind === "contextual-diff";
-    const h = !s && this.hist?.d;
+    const h = !s && (this.hist?.d || this.hist?.summary);
     const mesh = s?.kind === "mesh" || (!s && this.actionKind === "mesh" && !!paneTargets.identity(this.id));
     this.outputOnlyBanner.hidden = !(mesh && outputOnlyTerminal());
     const title = s ? (isDemo ? t("pane.title.demo", { session: label(find(s.session) || s), version: s.version }) : isBoard ? t("pane.title.board", { session: label(find(s.session) || s) }) : isWeb ? webLabel(s) : label(s)) : h ? histTitle(h) : paneTargets.identity(this.id)?.name || "—";
@@ -11720,7 +11720,8 @@ function accountChoice() {
     if (!managed || option.disabled) return {refused: t("new.managedProfileRefused")};
     return {managed, selection: option.value};
   }
-  if (!option?.value) return {};
+  // Only an explicit no-profile declaration makes a remembered alias irrelevant.
+  if (!option?.value || owner?.account?.profilePolicy === null) return {};
   if (option.dataset.gone) return { refused: t("new.accountGone", { id: option.value }) };
   if (option.disabled || !owner?.account?.profilePolicy) return { refused: t("server.accountNoFolder", {
     label: option.text, agent: owner?.account?.profilePolicy?.label || owner?.name || form.preset.value }) };
