@@ -28,13 +28,14 @@ let env pairs k = List.assoc_opt k pairs
 let show = function
   | Ok { Codex_wake.folder; codex_home } ->
       Printf.sprintf "ok %s %s" folder (Option.value codex_home ~default:"-")
-  | Error reason -> "refused: " ^ reason
+  | Error `Unavailable -> "unavailable"
+  | Error (`Refused reason) -> "refused: " ^ reason
 
 let check name ~getenv account expected =
   Alcotest.(check string)
     name expected
     (show
-       (Codex_wake.declared_home ~getenv ~account_home:declared (item account)))
+       (Codex_wake.declared_home ~getenv ~account_home:(fun id -> Ok (declared id)) (item account)))
 
 let test_default () =
   let plain = env [ ("HOME", "/home/u") ] in

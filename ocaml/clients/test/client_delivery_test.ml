@@ -33,7 +33,7 @@ let runtime ?(codex_enabled = false) ?(host = fun _ -> Error (Pty_error.Transpor
       getenv = (function "MESH_CODEX_QUEUE_WAKE" -> if codex_enabled then None else Some "0" | _ -> None);
       host_list = (fun () -> None);
       blocking = (fun f -> f ());
-      account_home = (fun _ -> None);
+      account_home = (fun _ -> Ok None);
       log = ignore;
     }
   in
@@ -159,7 +159,7 @@ let refused_codex_account_is_not_waiting () =
     conf_dir = directory;
     getenv = (function "HOME" | "PATH" -> Some directory | _ -> None);
     host_list = (fun () -> None);
-    blocking = (fun f -> f ()); account_home = (fun _ -> None); log = ignore;
+    blocking = (fun f -> f ()); account_home = (fun _ -> Ok None); log = ignore;
   } in
   let rt = runtime ~codex directory in
   let client = Client_delivery.Codex.create rt in
@@ -201,13 +201,14 @@ let codex_observation_keeps_account_and_idle_guards () =
   Out_channel.with_open_bin binary (fun out -> output_string out "#!/bin/sh\nexit 0\n");
   Unix.chmod binary 0o700;
   let observed = ref None and declared = ref directory in
+  let available = ref true in
   let host = `Assoc ["name", `String "session"; "created", `Float 123.;
     "pid", `Int 42; "meta", `Assoc ["account", `String "work"]] in
   let codex = Codex_wake.create ~inspect_process:(fun _ -> !observed) {
     conf_dir = directory;
     getenv = (function "HOME" | "PATH" -> Some directory | _ -> None);
     host_list = (fun () -> Some (`List [host]));
-    blocking = (fun f -> f ()); account_home = (fun _ -> Some !declared); log = ignore;
+    blocking = (fun f -> f ()); account_home = (fun _ -> if !available then Ok (Some !declared) else Error `Unavailable); log = ignore;
   } in
   let client = Client_delivery.Codex.create (runtime ~codex directory) in
   let req = request "codex" in
@@ -223,6 +224,11 @@ let codex_observation_keeps_account_and_idle_guards () =
   Alcotest.(check bool) "observed wrong-home rollout is unsupported" true
     ((target ()).readiness = Client_delivery.Unsupported);
   observed := Some (thread, rollout);
+  available := false;
+  observe ();
+  Alcotest.(check bool) "unavailable account lookup keeps the same target waiting" true
+    ((target ()).readiness = Client_delivery.Waiting);
+  available := true;
   observe ();
   let ready = target () in
   Alcotest.(check bool) "corrected observation revalidates the same incarnation" true

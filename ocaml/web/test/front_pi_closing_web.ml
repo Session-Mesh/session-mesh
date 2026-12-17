@@ -51,7 +51,7 @@ let mail_routes ~sw ~env ~(config : Front_env.t) =
               getenv = (fun _ -> None);
               host_list = (fun () -> None);
               blocking = (fun f -> f ());
-              account_home = (fun _ -> None);
+              account_home = (fun _ -> Ok None);
               log = ignore;
             };
       }

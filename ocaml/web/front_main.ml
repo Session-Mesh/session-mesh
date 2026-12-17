@@ -323,22 +323,24 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
       let sessions = ref None in
       let wake = ref None in
       (* the declared aliases, for the Codex wake: the view's cache, set once
-         the configuration owner runs (below); until then every alias is
-         unknown and an alias session is not woken *)
+         the configuration owner runs. Before then or during a refresh failure,
+         keep the wake pending without using stale account data. *)
       let view_accounts = ref None in
       let account_home id =
         match !view_accounts with
-        | None -> None
+        | None -> Error `Unavailable
         | Some view ->
-            ignore (View_accounts.refresh view);
-            List.find_map
-              (fun (a : G5_aliases.Alias.t) ->
-                if (a.id :> string) = id then
-                  Option.map
-                    (fun (f : G5_ids.Folder.t) -> (f :> string))
-                    (G5_aliases.Alias.folder a G5_env.Codex)
-                else None)
-              (View_accounts.accounts view).Front_config.declared
+            (match View_accounts.refresh view with
+            | Error `Protection_unavailable -> Error `Unavailable
+            | Ok () ->
+                Ok (List.find_map
+                  (fun (a : G5_aliases.Alias.t) ->
+                    if (a.id :> string) = id then
+                      Option.map
+                        (fun (f : G5_ids.Folder.t) -> (f :> string))
+                        (G5_aliases.Alias.folder a G5_env.Codex)
+                    else None)
+                  (View_accounts.accounts view).Front_config.declared))
       in
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
       let idle = Listing_idle.create () in

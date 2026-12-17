@@ -19,7 +19,7 @@ type deps = {
   getenv : string -> string option;
   host_list : unit -> json option;
   blocking : 'a. (unit -> 'a) -> 'a;
-  account_home : string -> string option;
+  account_home : string -> (string option, [ `Unavailable ]) result;
   log : string -> unit;
 }
 
@@ -282,7 +282,7 @@ let default_home getenv =
   match getenv "CODEX_HOME" with
   | Some v when v <> "" ->
       if Queue.valid_home v then Ok { folder = v; codex_home = Some v }
-      else Error "the default Codex home is not an absolute folder"
+      else Error (`Refused "the default Codex home is not an absolute folder")
   | Some _ | None ->
       let home =
         match getenv "HOME" with
@@ -292,7 +292,7 @@ let default_home getenv =
       in
       let folder = Filename.concat home ".codex" in
       if Queue.valid_home folder then Ok { folder; codex_home = None }
-      else Error "the default Codex home is not an absolute folder"
+      else Error (`Refused "the default Codex home is not an absolute folder")
 
 let declared_home ~getenv ~account_home item =
   let meta = Yojson.Safe.Util.member "meta" item in
@@ -303,11 +303,12 @@ let declared_home ~getenv ~account_home item =
   | None | Some `Null | Some (`String "default") -> default_home getenv
   | Some (`String id) -> (
       match account_home id with
-      | Some home when Queue.valid_home home ->
+      | Error `Unavailable -> Error `Unavailable
+      | Ok (Some home) when Queue.valid_home home ->
           Ok { folder = home; codex_home = Some home }
-      | Some _ | None ->
-          Error "its account alias is not declared with a Codex folder")
-  | Some _ -> Error "its account is malformed"
+      | Ok (Some _ | None) ->
+          Error (`Refused "its account alias is not declared with a Codex folder"))
+  | Some _ -> Error (`Refused "its account is malformed")
 
 (* the same folder once links are resolved: /proc gives resolved paths *)
 let same_folder a b =
@@ -330,7 +331,8 @@ let threads ?inspect_process ~require_idle candidates =
       List.map
         (fun (name, created, pid, declared) ->
           let checked, reason = match declared with
-            | Error reason -> Refused Account_refused, Some reason
+            | Error `Unavailable -> Awaiting, None
+            | Error (`Refused reason) -> Refused Account_refused, Some reason
             | Ok { folder; codex_home } -> (match inspect pid with
                 | None -> Awaiting, None
                 | Some (thread, _) when not (Queue.is_thread thread) -> Awaiting, None
