@@ -8,6 +8,7 @@ import {approvalActive, canonicalBase64url32, parseSignedEnvelope, verifySignedE
 const DATABASE = 'session-mesh-hosted-account';
 const STORE = 'browser-certificates';
 const KEY = 'account';
+const PINNED_KEY = 'runner-pinned-key-v1';
 const APPROVAL_KEY = 'runner-approval-v1';
 const CERTIFICATE_NAME = 'ECDSA';
 const CERTIFICATE_CURVE = 'P-256';
@@ -47,6 +48,7 @@ export type HostedRunnerCertificateStore = Readonly<{
   /** Load an existing certificate and its pin without generating or authorizing anything. */
   load(): Promise<HostedRunnerCertificate | null>;
   /** Read only an active signed approval for this exact account, runner and stored certificate. */
+  loadRetained(): Promise<{key: string; envelope: string; browserCertificate: RTCCertificate} | null>;
   loadApproval(runnerPublicKey: string): Promise<string | null>;
   /** Persist an approval only after the browser verified proof, ready and exact session selection. */
   saveVerifiedApproval(runnerPublicKey: string, envelope: string): Promise<boolean>;
@@ -90,11 +92,12 @@ function read(database: IDBDatabase, key = KEY): Promise<unknown> {
   });
 }
 
-function writeValue(database: IDBDatabase, key: string, value: string): Promise<void> {
+function writeApproval(database: IDBDatabase, publicKey: string, value: string): Promise<void> {
   return new Promise((resolve, reject) => {
     let transaction: IDBTransaction;
     try { transaction = database.transaction(STORE, 'readwrite');
-      transaction.objectStore(STORE).put(value, key); }
+      transaction.objectStore(STORE).put(value, APPROVAL_KEY);
+      transaction.objectStore(STORE).put(publicKey, PINNED_KEY); }
     catch { reject(unavailable()); return; }
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(unavailable());
@@ -288,10 +291,25 @@ export function createHostedRunnerCertificateStore(
       if (!stored || !await approvalFor(envelope, runnerPublicKey, stored.browserCertificate)) return false;
       const database = await open(options.indexedDB ?? indexedDB,
         await runnerDatabaseName(options.accountNamespace, options.runner));
-      try { await writeValue(database, APPROVAL_KEY, envelope); return true; }
+      try { await writeApproval(database, runnerPublicKey, envelope); return true; }
       finally { database.close(); }
     } catch { return false; }
   }
 
-  return Object.freeze({prepare, load, loadApproval, saveVerifiedApproval});
+  async function loadRetained() {
+    const stored = await load();
+    if (!stored) return null;
+    try {
+      const database = await open(options.indexedDB ?? indexedDB,
+        await runnerDatabaseName(options.accountNamespace, options.runner));
+      try {
+        const key = await read(database, PINNED_KEY);
+        if (typeof key !== 'string' || !canonicalBase64url32(key)) return null;
+        const envelope = await approvalFor(await read(database, APPROVAL_KEY), key, stored.browserCertificate);
+        return envelope ? {key, envelope, browserCertificate: stored.browserCertificate} : null;
+      } finally { database.close(); }
+    } catch { return null; }
+  }
+
+  return Object.freeze({prepare, load, loadApproval, loadRetained, saveVerifiedApproval});
 }

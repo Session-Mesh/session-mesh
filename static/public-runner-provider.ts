@@ -48,6 +48,18 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
     dialog.append(title, help, input, error, pin, prepare, confirm, cancel);
     doc.body.append(dialog);
     let prepared: TrustedPublicPairing | null = null;
+    if (!input.value) {
+      const saved = await certificateStore.loadRetained();
+      if (signal.aborted) { dialog.remove(); active = false; return null; }
+      if (saved) {
+        prepared = {pinnedKey: saved.key, retainedApproval: saved.envelope,
+          browserCertificate: saved.browserCertificate, directScopedInventory: true};
+        help.textContent = t('account.runnerRemembered');
+        input.hidden = true; prepare.hidden = true; confirm.hidden = false;
+        pin.textContent = t('account.runnerQrFingerprint') + ' ' + browserCertificateSha256(saved.browserCertificate);
+        pin.hidden = false;
+      }
+    }
     let settled = false;
     return new Promise<TrustedPublicPairing | null>(resolve => {
       const finish = (value: TrustedPublicPairing | null) => {

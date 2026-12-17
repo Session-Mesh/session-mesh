@@ -301,6 +301,7 @@
   "account.authSignedIn": "Signed in. Registered runners are shown below; connections are not enabled here yet.",
   "account.authSignedInRemote": "Signed in. Select a runner below to connect.",
   "account.runnerQrTitle": "Connect to this runner",
+  "account.runnerRemembered": "This browser is already paired with this runner. Confirm the connection.",
   "account.runnerQrHelp": "Check the scanned invitation or paste the one shown by the runner. Compare the browser fingerprint with its local consent prompt before approving there.",
   "account.runnerQrInput": "One-time runner invitation",
   "account.runnerQrPrepare": "Check invitation",

@@ -255,7 +255,9 @@ test('a retained signed approval survives reload only for the same account, runn
       const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
       const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
         enabled: true});
-      return store.loadApproval(publicText);
+      const retained = await store.loadRetained();
+      if (retained?.key !== publicText) throw new Error('missing pinned runner');
+      return retained.envelope;
     }, first.publicText);
     assert.equal(persisted, first.envelope);
     const oversized = await page.evaluate(async publicText => {
@@ -280,7 +282,7 @@ test('a retained signed approval survives reload only for the same account, runn
       database.close();
       const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
         enabled: true});
-      return store.loadApproval(publicText);
+      return store.loadRetained();
     }, first.publicText);
     assert.equal(oversized, null);
   });

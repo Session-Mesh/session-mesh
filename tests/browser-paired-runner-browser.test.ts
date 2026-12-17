@@ -208,16 +208,24 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 if (path === '/coordination/v1/receive') return Response.json(await wire.receive(body.after));
                 throw new Error('unexpected_route');
               };
-              const resolver = (window as any).__publicRunnerQrResolver ??=
+              const resolver = mode === 'public_save_abort' ? api.createPublicRunnerQrResolver(
+                {MeshI18n: {t: (key: string) => key}}, document, () => qr) :
+                (window as any).__publicRunnerQrResolver ??=
                 api.createPublicRunnerQrResolver({MeshI18n: {t: (key: string) => key}}, document);
               const bridge = {enabled: true, resolve: async (selectedRunner: any, pairingAccount: string,
                 signal: AbortSignal) => {
                 const resolved = resolver(selectedRunner, pairingAccount, signal);
+                for (let i = 0; i < 100 && !document.querySelector('dialog.public-runner-pairing[open]'); i++)
+                  await new Promise(resolve => setTimeout(resolve, 10));
                 const dialog = document.querySelectorAll<HTMLDialogElement>('dialog.public-runner-pairing');
                 const current = dialog[dialog.length - 1]!;
                 const input = current.querySelector('textarea')!;
-                input.value = qr;
-                current.querySelector<HTMLButtonElement>('button')!.click();
+                if (mode === 'public_scoped_reconnect') {
+                  if (!input.hidden || input.value) throw new Error('unexpected_invitation');
+                } else {
+                  input.value = qr;
+                  current.querySelector<HTMLButtonElement>('button')!.click();
+                }
                 const confirm = [...current.querySelectorAll<HTMLButtonElement>('button')][1]!;
                 for (let i = 0; i < 100 && confirm.hidden; i++)
                   await new Promise(resolve => setTimeout(resolve, 10));
@@ -315,7 +323,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           assert.equal(result.selectionPosts, 1, mode);
           continue;
         }
-        assert.deepEqual(result.result, ['opened', 'A', '{"t":"history_end"}', 'B']);
+        assert.deepEqual(result.result, ['opened', 'A', '{"t":"history_end"}', 'B'], mode);
         assert.equal(result.ready, true);
         assert.equal(result.selected, true);
         assert.equal(result.earlyOutput, false);
