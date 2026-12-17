@@ -44,11 +44,11 @@ type view
 
 val view : t -> Mesh_agent_round.t -> view
 
-val agent_info : t -> view -> pid:int -> kind:string -> (string * json) list
+val agent_info : ?claude_profile:(int -> (string * string) option) -> t -> view -> pid:int -> kind:string -> (string * json) list
 (** [agent_info(pid, kind)]: the agent's fields, then [pid] and [argv].
     @raise Describe_failed *)
 
-val describe : t -> view -> sid:int -> json
+val describe : ?claude_profile:(int -> (string * string) option) -> t -> view -> sid:int -> json
 (** [describe(procs, sid)]: [{"cwd", "cmd", "agent"}].
     @raise Describe_failed *)
 

@@ -145,6 +145,11 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
         files;
         describe =
           Listing_describe.create ~home
+            ~claude_root:(fun id ->
+              match List.filter (fun (a : G5_aliases.Alias.t) -> (a.id :> string) = id)
+                      (Atomic.get accounts_now).declared with
+              | [ a ] -> Option.map (fun path -> (path : G5_ids.Folder.t :> string)) a.claude_config_dir
+              | _ -> None)
             ~cache_dir:(Result.to_option (Mesh_paths.cache_dir getenv))
             ~getenv ~self_pid:(Unix.getpid ());
         observability = Listing_observability.create_real ~mono:real.mono;

@@ -15,6 +15,8 @@ type route = { session : string; activity : [ `Idle | `Running | `Pending ] opti
 (** A live route an OpenCode process reported: its conversation
     ([ses_[A-Za-z0-9]{1,96}]) and what it does. *)
 
+val claude_profile : root:string -> int -> (string * string) option
+
 val read_opencode_route : address:string -> pid:int -> process_start:string -> route option
 (** [accountswitch.read_opencode_route(address, identity)]: [None] unless the
     socket and its folder belong to this user (the folder closed to others),

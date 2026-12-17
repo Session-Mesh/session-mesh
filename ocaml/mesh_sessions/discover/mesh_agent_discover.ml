@@ -119,15 +119,23 @@ let started pid = Fs.proc_start pid
 
 let py_str = Transcript.py_str
 
-let claude_info t pid =
+let claude_info t ~root ~binding pid =
   let info = [ ("type", `String "claude") ] in
-  let path = Printf.sprintf "%s/.claude/sessions/%d.json" t.home pid in
+  let path = Printf.sprintf "%s/sessions/%d.json" root pid in
   match In_channel.with_open_bin path In_channel.input_all with
   | exception Sys_error _ -> info
   | raw -> (
       match loads raw with
       | Error `Deep | Error `Invalid -> info
-      | Ok (`Assoc _ as meta) ->
+      | Ok (`Assoc _ as meta)
+        when (match binding with
+          | None -> true
+          | Some start ->
+              get "pid" meta = `Int pid && get "procStart" meta = `String start
+              && (match get "sessionId" meta with
+                  | `String sid -> String.length sid >= 8 && String.length sid <= 64
+                    && String.for_all (function '0'..'9' | 'a'..'z' | 'A'..'Z' | '-' | '_' -> true | _ -> false) sid
+                  | _ -> false)) ->
           let sid = get "sessionId" meta in
           let since =
             match get "statusUpdatedAt" meta with
@@ -148,7 +156,7 @@ let claude_info t pid =
               ]
           in
           let paths =
-            if truthy sid then Fs.glob (Printf.sprintf "%s/.claude/projects/*/%s.jsonl" t.home (py_str sid)) else []
+            if truthy sid then Fs.glob (Printf.sprintf "%s/projects/*/%s.jsonl" root (py_str sid)) else []
           in
           (match paths with
           | [] -> info
@@ -907,10 +915,16 @@ let vibe_info t v pid =
 
 (* ----------------------------------------------------------- agent_info *)
 
-let agent_info t v ~pid ~kind =
+let agent_info ?claude_profile t v ~pid ~kind =
   let info =
     match kind with
-    | "claude" -> claude_info t pid
+    | "claude" -> (
+        match claude_profile with
+        | None -> claude_info t ~root:(Filename.concat t.home ".claude") ~binding:None pid
+        | Some resolve -> (
+            match resolve pid with
+            | Some (root, start) -> claude_info t ~root ~binding:(Some start) pid
+            | None -> [ ("type", `String "claude") ]))
     | "codex" -> codex_info t v pid
     | "pi" -> pi_info t v pid
     | "opencode" -> opencode_info t v pid
@@ -924,14 +938,14 @@ let agent_info t v ~pid ~kind =
 
 let set k value fields = if List.mem_assoc k fields then List.map (fun (k', v') -> if k' = k then (k, value) else (k', v')) fields else fields @ [ (k, value) ]
 
-let describe t v ~sid =
+let describe ?claude_profile t v ~sid =
   let frame = Session.frame v.round ~sid in
   let fg = frame.foreground in
   let agent =
     match frame.agent with
     | None -> `Null
     | Some ((p : Round.process), kind) ->
-        let fields = agent_info t v ~pid:p.pid ~kind in
+        let fields = agent_info ?claude_profile t v ~pid:p.pid ~kind in
         let foreground =
           match (Round.find v.round sid, Round.find v.round p.pid) with
           | Some leader, Some state -> state.pgrp = leader.tpgid

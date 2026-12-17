@@ -64,6 +64,17 @@ let process_environment pid selected =
 
 (* ------------------------------------------------- read_opencode_route *)
 
+(* The process confirms a configured directory. It cannot supply an arbitrary
+   directory for the listing to read. Reject glob metacharacters in this root. *)
+let claude_profile ~root pid =
+  match process_environment pid [ "CLAUDE_CONFIG_DIR" ] with
+  | Some (env, binding)
+    when List.assoc_opt "CLAUDE_CONFIG_DIR" env = Some root
+         && not (Filename.is_relative root)
+         && not (String.exists (function '*' | '?' | '[' -> true | _ -> false) root) ->
+      Some (root, binding.process_start)
+  | _ -> None
+
 external peer_credentials : Unix.file_descr -> int * int = "mesh_front_listing_peer_credentials"
 
 let route_id s =
