@@ -958,7 +958,12 @@ identity on the fixed GitHub API. GitLab.com rotation sends one POST to the fixe
 endpoint and records a private marker before the request. This prevents a second request
 after an uncertain result. Credential responses bypass the watch cache. The routes return
 neither token values nor raw forge errors. The service writes replacements with private
-permissions and renames them atomically.
+permissions and renames them atomically. The advisory lock serializes Mesh writers. The final
+revision and contents check detects manual edits completed before that check. Complete manual
+edits outside an in-progress renewal, since uncoordinated local writes can race with the rename.
+The service confirms success after syncing the containing directory. If that sync fails after a
+rename, Mesh reports the uncertainty. For GitLab the separate private recovery marker remains
+available for inspection.
 
 The connector uses bounded HTTPS GET calls to the approved
 forge API paths. Mesh never forwards a session token to the forge. Connector

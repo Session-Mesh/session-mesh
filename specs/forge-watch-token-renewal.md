@@ -8,7 +8,8 @@ This change builds on the named accounts in #724.
 
 - The credentials dialog reads only existing private credential entries. It returns host, optional
   alias and a revision that identifies the file selected for replacement. It exposes no token or
-  filesystem path. A stale revision must be refreshed before a new replacement is attempted.
+  filesystem path. The row stays disabled after the server rejects its revision, until Mesh loads
+  a different revision. A confirmed renewal remains visible alongside any error refreshing the list.
 - For GitHub.com, the page opens GitHub's fine-grained token form with Pull requests read access
   and a 90-day expiration preselected. The owner selects the repositories on GitHub and pastes the
   replacement in Mesh. Mesh uses the fixed GitHub `GET /user` endpoint to confirm that the old and
@@ -20,7 +21,9 @@ This change builds on the named accounts in #724.
   posting, Mesh checks that the current token is active and eligible, reserves a private
   destination and prevents concurrent operations on the credential. Mesh makes one rotation
   request and never retries it after an uncertain outcome. A private marker allows operator
-  recovery if the result is uncertain or the replacement could not be installed.
+  recovery if the result is uncertain or the replacement could not be installed. When GitLab
+  returns a replacement, Mesh syncs it into that marker before installing a separate staged copy.
+  The marker stays in place until the credential directory update is confirmed.
 - Successful renewal changes the file read by existing watches on the selected account. Watch
   identities, approvals, and poll schedules are preserved. No server restart is needed.
   Other forge hosts retain their existing private-file workflow.
@@ -33,8 +36,14 @@ This change builds on the named accounts in #724.
 - Mesh sends the token only to its fixed provider endpoint over HTTPS. Credential validation
   and rotation responses bypass the watch response cache. The browser clears its replacement
   input and the server returns bounded error codes without returning a secret.
-- Record live filesystem metadata to reject stale replacements and preserve manually changed
-  credentials. The new file is private and becomes visible via atomic rename.
+- Mesh serializes renewals with an advisory lock and checks the current file metadata and contents
+  immediately before replacement. The new private file becomes visible via atomic rename. Complete
+  manual edits before starting a browser renewal. An editor running concurrently outside the lock
+  can race with the final rename.
+- Mesh confirms renewal after syncing the directory entry. If the rename succeeded and the
+  directory sync failed, the replacement is visible and its persistence after restart is
+  unconfirmed. The browser reports that state and directs the owner to verify the credential on
+  the server. A GitLab rotation requires recovery before another attempt.
 - Native fixtures exercise same-account replacement, stale revisions, browser authorization,
   immediate rotation, lost responses and secure local recovery. Browser fixtures exercise
   provider-specific actions, exact account selection and display of sanitized errors.
