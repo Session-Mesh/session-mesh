@@ -1071,12 +1071,21 @@ describe('pins of every History agent', {skip}, () => {
     await first.getByRole('menuitem', {name: 'This device only', exact: true}).click();
     await waitForDevicePin(first, 'codex', CODEX_ID);
     await first.reload();
-    await first.waitForFunction(() => pinnedSessions().some(p => p.id === '01a162e0-89bf-75d2-93db-abc74e04973f' && p.scope === 'device'));
+    // Device storage is readable before the workspace and shared pin queue settle.
+    await first.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
+    await first.evaluate(() => syncPins());
+    await waitForDevicePin(first, 'codex', CODEX_ID);
     await second.evaluate(() => syncPins());
     assert.equal(await second.locator('.pinned-sessions .name').count(), 0);
     await second.context().setOffline(true);
-    await first.locator('[data-pin-scope="shared"]').click();
-    await first.waitForFunction(() => pinnedSessions().some(p => p.scope === 'shared'));
+    const [share] = await Promise.all([
+      first.waitForResponse(response => new URL(response.url()).pathname === '/api/pins'
+        && response.request().method() === 'POST'),
+      first.locator('[data-pin-scope="shared"]').click(),
+    ]);
+    assert.ok(share.ok(), 'sharing the restored device pin succeeds');
+    await first.waitForFunction(id => pinnedSessions().some(p =>
+      p.agent === 'codex' && p.id === id && p.scope === 'shared'), CODEX_ID);
     await second.context().setOffline(false);
     await second.locator('[data-pin-scope="device"]').waitFor({timeout: 10000});
     await first.locator('[data-pin-scope="device"]').click();

@@ -310,3 +310,23 @@ function accepts(target: net.NetConnectOpts): Promise<boolean> {
     socket.on('error', () => resolve(false));
   });
 }
+
+export function withForegroundAgents(foreground: ReadonlyMap<string, string | null>): (page: Page) => Promise<void> {
+  return async page => {
+    // Every listing request, with or without a query; asked without `since`, so that each answer is a
+    // full one that carries every session's row to rewrite (a delta carries only the changed rows).
+    await page.route(/\/api\/sessions(\?|$)/, async route => {
+      try {
+        const response = await route.fetch({url: withoutSince(route.request().url())});
+        const body = await response.json();
+        for (const session of body.mesh ?? []) {
+          const agent = foreground.get(session.id);
+          if (agent) {
+            session.agent = {type: agent, status: 'idle', foreground: true, updated: Date.now() / 1000, pid: 1, argv: [agent]};
+          }
+        }
+        await route.fulfill({response, json: body});
+      } catch { /* the page was closed while a poll was in flight */ }
+    });
+  };
+}

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
 import type {Page} from 'playwright-core';
-import {TerminalMesh} from './terminal-browser-lib.ts';
+import {TerminalMesh, withForegroundAgents} from './terminal-browser-lib.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const active: any, panes: any[], workspaceGroups: any[], projecting: boolean;
@@ -21,6 +21,7 @@ declare function setExplorer(on: boolean): void;
 declare function setManagement(on: boolean): void;
 declare function setFlow(on: boolean): void;
 declare function openWeb(target: string): Promise<void>;
+declare function refresh(): Promise<void>;
 declare function find(id: string): any;
 
 const mobile = {width: 390, height: 800};
@@ -197,7 +198,9 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     assert.equal(await p.evaluate(() => active.id), 'swipe-b');
     await p.keyboard.press('Escape');
     // The existing creation-time guard still rejects an Actions target replaced while open.
-    await p.evaluate(() => { find(active.id).agent = {type:'pi',foreground:true}; active.header(); });
+    // A real inventory refresh must preserve the fixture's Pi identity.
+    await p.evaluate(() => refresh());
+    assert.equal(await p.evaluate(() => find(active.id).agent?.type), 'pi');
     await actions(p);
     await p.evaluate(() => { find(active.id).created++; });
     await p.locator('[data-mobile-action=pi-scroll]').click();
@@ -298,7 +301,8 @@ async function run(id: string) {
     await mesh.start({forgeWatchUnconfigured: id === 'AC-3'});
     await mesh.newShell('swipe-a');
     await mesh.newShell('swipe-b');
-    const page = await mesh.openPage('swipe-a', mobile, undefined, undefined, {phone: true});
+    const routes = id === 'AC-6' ? withForegroundAgents(new Map([['swipe-b', 'pi']])) : undefined;
+    const page = await mesh.openPage('swipe-a', mobile, undefined, undefined, {phone: true, routes});
     await page.evaluate(() => { (window as any).__mobileAcceptanceDocument = true; });
     let mainNavigations = 0;
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) mainNavigations++; });

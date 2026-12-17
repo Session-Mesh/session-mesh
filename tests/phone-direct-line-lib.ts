@@ -8,7 +8,7 @@
 // Needs MESH_CHROMIUM (the tests are skipped without it).
 import {after, afterEach, before} from 'node:test';
 import type {Page} from 'playwright-core';
-import {type PaneView, TerminalMesh, withoutSince} from './terminal-browser-lib.ts';
+import {type PaneView, TerminalMesh, withForegroundAgents} from './terminal-browser-lib.ts';
 
 declare global {
   // app.js script-scope bindings, used inside page functions
@@ -51,23 +51,7 @@ export function recordInputFrames(): void {
 export const foreground = new Map<string, Agent>();
 
 export function asAgent(_name: string): (page: Page) => Promise<void> {
-  return async page => {
-    // Every listing request, with or without a query; asked without `since`, so that each answer is a
-    // full one that carries every session's row to rewrite (a delta carries only the changed rows).
-    await page.route(/\/api\/sessions(\?|$)/, async route => {
-      try {
-        const response = await route.fetch({url: withoutSince(route.request().url())});
-        const body = await response.json();
-        for (const session of body.mesh ?? []) {
-          const agent = foreground.get(session.id);
-          if (agent) {
-            session.agent = {type: agent, status: 'idle', foreground: true, updated: Date.now() / 1000, pid: 1, argv: [agent]};
-          }
-        }
-        await route.fulfill({response, json: body});
-      } catch { /* the page was closed while a poll was in flight */ }
-    });
-  };
+  return withForegroundAgents(foreground);
 }
 
 export const frames = (page: Page): Promise<string[]> => page.evaluate(() => window.__input.slice());
