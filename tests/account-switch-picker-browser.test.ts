@@ -259,11 +259,12 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
     let posts = 0;
     let pending: Route | undefined;
     let refuse = !stalled;
+    let status = stalled ? 'idle' : 'busy';
     await page.route('**/api/sessions*', route => route.fulfill({json: {
       mesh: [{kind: 'mesh', id: 'uncertain', name: 'uncertain', created: 123,
         activity: 124, attached: 0, cwd: mesh.home, rank: 0, account: 'work',
         account_label: 'Work', account_context_revision: revision, known_agent: 'pi',
-        switch_qualified: true, agent: {type: 'pi', status: 'idle', foreground: true,
+        switch_qualified: true, agent: {type: 'pi', status, foreground: true,
           pid: 77, started: 100, session_id: piConversation}}],
       external: [], folders: [], moved: {}, opens: {}, home: mesh.home, now: 2000, gen: 1, full: true,
     }}));
@@ -275,6 +276,8 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
       posts++;
       if (refuse) {
         refuse = false;
+        assert.equal(route.request().postDataJSON().source.interrupt, true);
+        status = 'idle';
         return route.fulfill({status: 409, json: {refused: 'foreground_unavailable'}});
       }
       if (stalled) { pending = route; return; }
@@ -285,7 +288,7 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
     await page.routeWebSocket('**/ws/**', socket => socket.onMessage(() => {}));
     await page.goto(`${mesh.base}/login?token=${encodeURIComponent(mesh.token())}`);
     await page.goto(`${mesh.base}/`);
-    await page.locator('#list .item[data-id="uncertain"]').click();
+    await page.locator('#list .item[data-id="uncertain"][draggable="true"]').click();
     const badge = page.locator('#panes .pane.active .p-account');
     const pick = async () => { await badge.click(); await page.locator('[data-switch-menu] [role=menuitem]').first().click(); };
     await pick();
@@ -294,6 +297,7 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
       await dialog.locator('[data-switch-confirm]').click();
       await dialog.waitFor({state: 'hidden'});
       assert.equal(posts, 1);
+      await page.evaluate(() => refresh());
       await pick();
       await dialog.waitFor({state: "visible"});
       assert.equal(await dialog.locator('[data-switch-confirm]').isEnabled(), true);
@@ -308,7 +312,7 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
         return raw;
       });
       await page.reload();
-      await page.locator('#list .item[data-id="uncertain"]').click();
+      await page.locator('#list .item[data-id="uncertain"][draggable="true"]').click();
       await pick();
       await dialog.locator('[data-switch-confirm]').click();
       await dialog.getByText(/inventory unavailable/i).waitFor();
@@ -322,7 +326,7 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
     await sent;
     if (mode === 'reload-before-reply') {
       await page.reload();
-      await page.locator('#list .item[data-id="uncertain"]').click();
+      await page.locator('#list .item[data-id="uncertain"][draggable="true"]').click();
       await badge.click();
       await dialog.locator('[data-switch-status]').getByText(/outcome unknown/i).waitFor();
       assert.equal(posts, 1);
@@ -345,7 +349,7 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
     assert.equal(await dialog.locator('[data-switch-confirm]').isDisabled(), true);
     await dialog.locator('[data-switch-cancel]').click();
     await page.reload();
-    await page.locator('#list .item[data-id="uncertain"]').click();
+    await page.locator('#list .item[data-id="uncertain"][draggable="true"]').click();
     await page.locator('#panes .pane.active .p-account').click();
     await dialog.locator('[data-switch-status]').getByText(/outcome unknown/i).waitFor();
     assert.equal(await dialog.locator('[data-switch-confirm]').isDisabled(), true);
