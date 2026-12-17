@@ -12,7 +12,8 @@ type InputPane = {
   inputLease?: {dirty: boolean};
   inputAck?: {state: string; pendingBytes: number; pendingHumanBytes: number; blocked?: boolean; retry(): boolean;
     binding?: {slot: number; generation: number; actorNonce: string}};
-  conn?: {terminal: object; v2AwaitingCapability?: boolean};
+  conn?: {terminal: object; v2AwaitingCapability?: boolean; name: string; created: number;
+    replaying?: boolean; draining?: boolean; replayPending?: boolean};
   el: HTMLElement;
 };
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
@@ -30,6 +31,18 @@ const VIEWPORT = {width: 1200, height: 720};
 const fence = 'browser-input-owner-0123456789abcdef';
 
 describe('acknowledged browser input against a real PTY host', {skip}, () => {
+  // Capability negotiation can finish before the terminal has drained its history.
+  // Check admission separately from the later ACK or rendered output.
+  async function sendAfterReplay(page: Awaited<ReturnType<TerminalMesh['openPage']>>, name: string, text: string) {
+    await page.waitForFunction(expected => {
+      const c = active?.conn;
+      return c?.name === expected && c.replaying === false && !c.draining && !c.replayPending &&
+        !c.v2AwaitingCapability && localTerminalSockets.get(c.terminal)?.readyState === 1 &&
+        active.inputAck?.state === 'ready' && !!active.inputAck.binding;
+    }, name);
+    assert.equal(await page.evaluate(({name, text}) => active.conn?.name === name &&
+      active.sendRaw(new TextEncoder().encode(text), false), {name, text}), true, 'terminal accepted input');
+  }
   const mesh = new TerminalMesh({EIO_BACKEND: 'posix'});
   before(() => mesh.start());
   after(() => mesh.stop());
@@ -208,7 +221,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
       name: row.name, created: row.created, creation_receipt: row.creation_receipt,
       fence_id: fence}) as {reason?: string}).reason, 'input_pending',
     'the native dirty lease must survive a local uncertain drop');
-    await page.evaluate(() => active.send("printf 'AFTER-REVIEW\\n'\r"));
+    await sendAfterReplay(page, 'ack-uncertain', "printf 'AFTER-REVIEW\\n'\r");
     await waitForRow(page, 'AFTER-REVIEW');
     await page.context().close();
   });
@@ -484,8 +497,7 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     try {
       if (phone) await page.locator('#btn-menu').click();
       await page.locator(`#list .loose .item[data-id="${old}"]`).click();
-      await page.waitForFunction(() => active?.inputAck?.state === 'ready' && active.inputAck.binding && !active.conn?.v2AwaitingCapability);
-      await page.evaluate(() => active.send('unfinished command'));
+      await sendAfterReplay(page, old, 'unfinished command');
       await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);
       const entry = (await request(mesh.socketPath, {op: 'list_bound'}) as {name:string;created:number}[]).find(row => row.name === old)!;
       await page.evaluate(name => (active as any).show(name), current);
