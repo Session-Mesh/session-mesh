@@ -2533,7 +2533,7 @@ let write_rights () =
    [revoked] before the revocation is acknowledged, and its bytes never reach
    the host, even once the right is granted again. *)
 let write_revoked_mid_write () =
-  let scenario ?(after = fun _ _ -> ()) ~what ~revoke ~expect () =
+  let scenario ?(after = fun _ _ -> ()) ?(stopping = false) ~what ~revoke ~expect () =
     with_world @@ fun w ->
     seed w [ (alpha, [ P.List; P.Input ]) ];
     Eio.Switch.run @@ fun sw ->
@@ -2557,8 +2557,19 @@ let write_revoked_mid_write () =
     revoke ~sw t w;
     (* acknowledged: nothing more may begin *)
     w.during_write := ignore;
-    Eio.Promise.resolve release ();
-    let got = answers c [ 2; 3; 4 ] in
+    let got =
+      if stopping then (
+        (* Stop must answer the queue while the host still holds request 2. *)
+        let queued =
+          Fun.protect ~finally:(fun () -> Eio.Promise.resolve release ())
+            (fun () -> answers c [ 3; 4 ])
+        in
+        Alcotest.(check bool) "no early host reply" false (List.mem_assoc 2 queued);
+        answers c [ 2 ] @ queued)
+      else (
+        Eio.Promise.resolve release ();
+        answers c [ 2; 3; 4 ])
+    in
     Alcotest.(check bool) (what ^ ": the begun frame is answered by the host") true
       (is_ok (List.assoc 2 got));
     check_code (what ^ ": waiting") expect (List.assoc 3 got);
@@ -2585,7 +2596,7 @@ let write_revoked_mid_write () =
     ~revoke:(fun ~sw:_ t _ -> Alcotest.(check bool) "acknowledged" true (S.unpair t ~client_id:id = Ok ()))
     ();
   scenario ~what:"logout of every device" ~expect:"revoked" ~revoke:(fun ~sw:_ t _ -> S.logout_all t) ();
-  scenario ~what:"stop" ~expect:"shutting_down" ~revoke:(fun ~sw t _ ->
+  scenario ~stopping:true ~what:"stop" ~expect:"shutting_down" ~revoke:(fun ~sw t _ ->
       (* the stop waits for the answer of the frame begun: it runs beside *)
       Eio.Fiber.fork ~sw (fun () -> S.stop t))
     ()
