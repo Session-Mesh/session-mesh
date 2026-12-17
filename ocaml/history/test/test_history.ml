@@ -1181,7 +1181,11 @@ let test_db_carries_every_agent () =
         put
           (Filename.concat vibe (Printf.sprintf "generations/%016d/manifest.json" n))
           (Yojson.Safe.to_string
-             (o [ ("checkpoint", o [ ("chunks", `List (List.map (fun c -> s (String.make 64 c)) chunks)) ]) ]))
+             (o [ ("checkpoint", o [ ("chunks", `List (List.map (fun c -> s (String.make 64 c)) chunks)) ]) ]));
+        (* A new checkpoint can land in the same directory timestamp tick. *)
+        List.iter
+          (fun dir -> set_mtime (Filename.concat vibe dir) 1_790_001_000.)
+          [ "generations"; "chunks" ]
       in
       chunk 'a' [ "vibe one"; "a vibe line about tapir" ];
       generation 1 [ 'a' ];

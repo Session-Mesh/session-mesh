@@ -839,13 +839,28 @@ let fresh_entry ~rand agent =
     g = 0;
   }
 
+let vibe_checkpoint_changed path (entry : entry) =
+  match vibe_manifest (Filename.dirname path) with
+  | None -> false
+  | Some manifest -> (
+      match entry.inc with
+      | Oc _ -> true
+      | Hashes hashes ->
+          manifest <> hashes
+          && List.sort_uniq String.compare manifest
+             <> List.sort_uniq String.compare hashes)
+
 let parse ~rand path (agent : Agent.t) (old : entry option) =
   match stat_stamp path agent with
   | None -> None
   | Some (mtime, size) -> (
       let sig_ = Stamp.Ns mtime in
       match old with
-      | Some e when Stamp.equal e.stamp sig_ && e.size = size -> old
+      | Some e
+        when Stamp.equal e.stamp sig_ && e.size = size
+             (* A Vibe checkpoint can advance during the same directory tick. *)
+             && (agent <> Vibe || not (vibe_checkpoint_changed path e)) ->
+          old
       | _ ->
           let entry =
             match old with
