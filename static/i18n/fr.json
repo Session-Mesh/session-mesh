@@ -2797,6 +2797,8 @@
   "forgeRenew.githubMismatch": "Le nouveau jeton appartient à un autre compte GitHub.",
   "forgeRenew.gitlabRejected": "GitLab a refusé le renouvellement. Vérifie que le jeton existant est actif et dispose des permissions read_api et self_rotate.",
   "forgeRenew.gitlabRecovery": "L’ancien jeton GitLab a peut-être déjà été révoqué. Suis la procédure de récupération du guide de configuration du suivi de forge puis recharge cette page avant de tenter un autre renouvellement.",
+  "forgeRenew.githubDurability": "Le jeton de remplacement est visible. Mesh n’a pas pu confirmer qu’il sera conservé après un redémarrage. Vérifie le fichier d’identifiant configuré, puis rouvre cette fenêtre pour le recharger.",
+  "forgeRenew.gitlabDurability": "Le jeton de remplacement est visible. Mesh n’a pas pu confirmer qu’il sera conservé après un redémarrage. Vérifie le fichier d’identifiant configuré et le marqueur de récupération avant de renouveler à nouveau le jeton.",
   "forgeRenew.writeFailed": "Impossible d’enregistrer l’identifiant renouvelé.",
   "pane.forgeWatchAccount": "Compte : {account}",
   "pane.forgeWatchWithAccount": "{label} avec le compte « {account} »",

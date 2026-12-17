@@ -2782,6 +2782,8 @@
   "forgeRenew.githubMismatch": "The new token belongs to a different GitHub account.",
   "forgeRenew.gitlabRejected": "GitLab refused rotation. Check that the existing token is active and has the read_api and self_rotate scopes.",
   "forgeRenew.gitlabRecovery": "The old GitLab token may already be revoked. Follow the recovery steps in the forge watch configuration guide and reload this page before attempting another rotation.",
+  "forgeRenew.githubDurability": "The replacement is visible now, but Mesh could not confirm it will survive a restart. Check the configured credential file, then reopen this panel to reload it.",
+  "forgeRenew.gitlabDurability": "The replacement is visible now, but Mesh could not confirm it will survive a restart. Check the configured credential file and the recovery marker before rotating again.",
   "forgeRenew.writeFailed": "Could not save the renewed credential.",
   "pane.forgeWatchAccount": "Account: {account}",
   "pane.forgeWatchWithAccount": "{label} with account “{account}”",
