@@ -9,7 +9,7 @@ module T = Launch_toml
 
 exception Unsupported
 
-let mesh_server_names = [ "mesh-board"; "mesh-work"; "mesh-notes" ]
+let mesh_server_names = [ "mesh-board"; "mesh-work" ]
 
 let loads text =
   match T.loads text with
@@ -178,6 +178,13 @@ let is_board_server name server =
   List.mem name mesh_server_names
   ||
   let get k = List.assoc_opt [ k ] server in
+  (name = "mesh-notes"
+   && match get "command", get "args" with
+      | Some (T.String command), Some (T.Array [ T.String "--notes" ]) ->
+          Launch_text.is_abs command
+          && List.mem (Launch_text.basename command) [ "mesh-board-mcp"; "mesh_board_mcp_main.exe" ]
+      | _ -> false)
+  ||
   String.length name > 6
   && String.ends_with ~suffix:"-board" name
   && starts_board_executable name (get "command")
@@ -344,9 +351,9 @@ let current_board_words token name key value =
       else write_override token ("mcp_servers." ^ name) kept
 
 (* _codex_token_without_board *)
-let token_without_board board token = function
+let token_without_board managed board token = function
   | None -> token.words
-  | Some (Server (name, key, value)) when List.mem name mesh_server_names ->
+  | Some (Server (name, key, value)) when List.mem name managed ->
       current_board_words token name key value
   | Some (Server (name, _, _)) ->
       if List.mem name board then [] else token.words
@@ -354,7 +361,7 @@ let token_without_board board token = function
       let kept =
         List.filter_map
           (fun (server, table) ->
-            if List.mem server mesh_server_names then
+            if List.mem server managed then
               Option.map (fun t -> (server, t)) (user_board_limits table)
             else if List.mem server board then None
             else Some (server, table))
@@ -366,7 +373,8 @@ let token_without_board board token = function
         | [] -> []
         | kept -> write_override token "mcp_servers" (T.Table kept))
 
-let strip_board argv =
+let strip_board ?(notes_enabled = false) argv =
+  let managed = if notes_enabled then "mesh-notes" :: mesh_server_names else mesh_server_names in
   match
     let toks =
       List.map
@@ -380,7 +388,7 @@ let strip_board argv =
           if is_board_server name server then Some name else None)
         composed
     in
-    List.concat_map (fun (t, o) -> token_without_board board t o) toks
+    List.concat_map (fun (t, o) -> token_without_board managed board t o) toks
   with
   | words -> Ok words
   | exception Unsupported -> Error `Unsupported

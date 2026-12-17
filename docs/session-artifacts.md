@@ -175,7 +175,8 @@ ID. Upstream errors use generic messages to protect capabilities, and Mesh sends
 the configured Notes credential to Notes.
 
 An upstream success plus local recording failure returns `status: success` and
-`catalogue: not-recorded`, with a warning. Session responses carry operation and recording
+`catalogue: not-recorded`, with a warning. A write that was published but could
+not be confirmed durable returns `catalogue: uncertain`. Session responses carry operation and recording
 status. The owner can view recorded references in the private catalogue. Do **not**
 replay creation or minting to repair local recording. A lost response/interrupted helper
 is `uncertain`; it does not prove that Notes did nothing. There is no automatic mutation
@@ -187,6 +188,8 @@ retry. Ordinary terminal actions are independent of connector networking.
 metadata and sensitive capability URLs. It is bounded to 256 exact session incarnations,
 128 references each, 4096 revocation fences, and 4 MiB total. Catalogue v3 reads/migrates
 v1/v2 atomically on mutation and adds one bounded transfer-provenance stamp per target.
+When the revocation table fills, v4 records a generation floor and drops old fences.
+This keeps existing tombstones and rejects any older in-flight observations.
 Writes use a cross-process lock, synced private
 temporary file and atomic rename. Bounds/corruption fail closed rather than silently
 overwriting unrelated references.
@@ -203,7 +206,8 @@ Restore records a nonce before launching when a transfer may be needed. It
 binds the confirmed session birth time before moving references. The ordinary
 restore can resolve a new name by its unique launch nonce. On completion failure,
 the offer remains bound. Repeat the same restore to complete that live incarnation
-after repairing the catalogue from a trusted copy.
+after repairing the catalogue from a trusted copy. Complete pending transfers before
+rolling back to a release that predates artifact-aware restore.
 
 Before a new restore Mesh reads the complete catalogue under its lock. An
 intact catalogue with no references for the old incarnation needs no transfer.

@@ -50,6 +50,12 @@ export function openSessionProjectAttachment(ports: {
     if (!bound(reply) || reply.project_id !== value.project_id || reply.request_id !== value.request_id || !reply.project_id || !reply.request_id || !reply.revision || !reply.machine_id) return;
     ports.confirmed?.({project_id: reply.project_id, request_id: reply.request_id, revision: reply.revision, machine_id: reply.machine_id, boot: reply.boot});
   };
+  const confirmed = async (reply: HostReply, value: ProjectRequest) => {
+    status.textContent = t('artifacts.projectSaved');
+    if (ports.confirmed && valid()) dialog.close();
+    notify(reply, value);
+    if (valid()) await read();
+  };
   const read = async () => {
     if (!valid()) return;
     const issue = ++sequence, id = select.value; selected = null; controls();
@@ -84,8 +90,7 @@ export function openSessionProjectAttachment(ports: {
         pending = value; status.textContent = t('artifacts.projectUncertain'); return;
       }
       if (!bound(reply)) {status.textContent = t('artifacts.projectUnavailable'); selected = null; return;}
-      status.textContent = t('artifacts.projectSaved'); notify(reply, value);
-      if (valid()) await read();
+      await confirmed(reply, value);
     } catch (error) {
       if (!valid() || selected !== scope) return;
       if (value && transport && error instanceof transport.ProjectTransportError && error.reason === 'uncertain') {pending = value; status.textContent = t('artifacts.projectUncertain');}
@@ -100,8 +105,7 @@ export function openSessionProjectAttachment(ports: {
       const reply = await call({op: 'project_status', version: 1, project_id: value.project_id, request_id: value.request_id});
       if (pending !== value) return;
       if (bound(reply) && reply.intent_state === 'confirmed' && reply.intent_kind === 'settings') {
-        pending = null; status.textContent = t('artifacts.projectSaved'); notify(reply, value);
-        if (valid()) await read();
+        pending = null; await confirmed(reply, value);
       }
       else if (valid()) status.textContent = t('artifacts.projectUncertain');
     } catch {if (valid()) status.textContent = t('artifacts.projectUncertain');}

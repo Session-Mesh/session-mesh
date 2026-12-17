@@ -363,40 +363,40 @@ module Make (E : ENV) = struct
         let new_ = G7b_py.to_str recreated.%{"name"} in
         let warnings = ref [] in
         let created = recreated.%{"created"} in
-        let* transferred = match intent with
-          | None -> Ok true
-          | Some (nonce, bound) ->
-              let synced =
-                if bound = `Null then E.bind_restoring name entry.%{"created"} nonce created
-                else Ok ()
-              in
-              match synced with
+        let expected_nonce = Option.map fst intent in
+        let* bound =
+          match intent with
+          | Some (nonce, `Null) -> (
+              match E.bind_restoring name entry.%{"created"} nonce created with
               | Error Cancelled -> Error Cancelled
               | Error _ -> Ok false
-              | Ok () -> Ok (E.artifact_transfer name entry.%{"created"} new_ created)
+              | Ok () -> Ok true)
+          | _ -> Ok true
+        in
+        let* mail_warning =
+          if resumable && bound then transfer_mail ?expected_nonce ~notes:warnings entry new_ listed
+          else Ok None
+        in
+        let transferred =
+          bound && (Option.is_none intent || E.artifact_transfer name entry.%{"created"} new_ created)
         in
         if not transferred then
           Ok (result "completion-failed" "created"
                 artifact_transfer_unverified
                 [ ("id", `String new_); ("created", created) ])
-        else
-        let expected_nonce = Option.map fst intent in
-        let* mail_warning =
-          if resumable then transfer_mail ?expected_nonce ~notes:warnings entry new_ listed
-          else Ok None
-        in
-        (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
-        let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) in
-        let agent = entry.%{"agent"} in
-        Ok
-          (`Assoc
-            ([ ("ok", `Bool true); ("id", `String new_); ("resumed", `Bool resumable) ]
-            @ (if !warnings <> [] then [ ("warnings", `List (List.map (fun w -> `String w) !warnings)) ] else [])
-            @
-            if G7b_py.truthy agent && not resumable then
-              let r = match reason with Some r when List.mem_assoc r not_relaunched -> r | _ -> "unknown" in
-              [ ("note", `String (fst (List.assoc r not_relaunched))) ]
-            else []))
+        else (
+          (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
+          let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) in
+          let agent = entry.%{"agent"} in
+          Ok
+            (`Assoc
+              ([ ("ok", `Bool true); ("id", `String new_); ("resumed", `Bool resumable) ]
+              @ (if !warnings <> [] then [ ("warnings", `List (List.map (fun w -> `String w) !warnings)) ] else [])
+              @
+              if G7b_py.truthy agent && not resumable then
+                let r = match reason with Some r when List.mem_assoc r not_relaunched -> r | _ -> "unknown" in
+                [ ("note", `String (fst (List.assoc r not_relaunched))) ]
+              else [])))
 
   let withdraw_intent name entry =
     match E.clear_restoring name entry.%{"created"} with
@@ -449,7 +449,14 @@ module Make (E : ENV) = struct
                 Ok (fail_json intent_write_failure)
             | Error e -> Error e
             | Ok () ->
-                let* created = create_restored st running name entry reason nonce in
+                let created = create_restored st running name entry reason nonce in
+                let* created =
+                  match created, nonce with
+                  | Error (Http { cls = Host_not_reached; _ }), Some _ ->
+                      let* () = withdraw_intent name entry in
+                      created
+                  | _ -> created
+                in
                 match created with
                 | Error refusal ->
                     let* () = if Option.is_some nonce then E.clear_restoring name entry.%{"created"} else Ok () in
@@ -601,13 +608,16 @@ module Make (E : ENV) = struct
           | Some _ | None -> Some live)
 
   let finish_exact ~artifacts_required name entry created listed nonce =
+    let transfer () = transfer_mail ~expected_nonce:nonce entry name listed in
+    (* A required catalogue repair may take longer than Mail's retention window. *)
+    let* early_mail = if artifacts_required then transfer () else Ok None in
     let* () =
       if (not artifacts_required) || E.artifact_transfer name entry.%{"created"} name created then Ok ()
       else Error (unavailable artifact_transfer_unverified)
     in
     let* () = E.board_transfer name entry.%{"created"} name created in
     E.purge_board name;
-    let* mail_warning = transfer_mail ~expected_nonce:nonce entry name listed in
+    let* mail_warning = if artifacts_required then Ok early_mail else transfer () in
     match mail_warning with
     | Some w -> Error (Crash w)
     | None ->
@@ -666,7 +676,7 @@ module Make (E : ENV) = struct
                     | Ok () -> Ok ()
                     | Error (Os_error _) ->
                         E.log "restore: birth date not recorded";
-                        Ok ()
+                        if artifacts_required then Error (unavailable artifact_transfer_unverified) else Ok ()
                     | Error e -> Error e)
               in
               finish_exact ~artifacts_required name entry created listed intent.nonce

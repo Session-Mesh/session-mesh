@@ -45,7 +45,10 @@ let record root v =
          `String (if observation = `Null then "not-applicable" else "recorded")
        )
       :: fields)
-  with _ ->
+  with
+  | A.Publication_uncertain ->
+      `Assoc (("catalogue", `String "uncertain") :: fields)
+  | _ ->
     `Assoc
       (("catalogue", `String "not-recorded")
       :: ( "warning",
@@ -87,8 +90,7 @@ let run v =
     | "list" ->
         A.exact [ "op"; "session" ] v;
         if
-          A.catalogue_missing root
-          && not (Mesh_artifact_lifecycle.lock_exists root)
+          A.catalogue_uninitialized root
         then
           `Assoc
             [

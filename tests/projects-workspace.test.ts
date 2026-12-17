@@ -435,12 +435,24 @@ for (const width of [1280, 390]) test(`actual I1 native typed repository ${REAL_
     await page.evaluate('window.i1Saved={pane:active,term:active.term,conn:active.conn,target:paneTargets.capture(active,true)}');
     const requests: Record<string, unknown>[] = [];
     page.on('request', request => { if (request.url().endsWith('/api/projects/v1')) requests.push(request.postDataJSON()); });
+    const capturedStamps: string[] = [];
+    const observationPages = new Map<string, Buffer[]>();
     // Keep automatic admission pending long enough to exercise concurrent manual refresh.
     await page.route('**/api/projects/v1', async route => {
-      if (route.request().postDataJSON()?.op === 'project_observation_start') {
-        await new Promise(resolve => setTimeout(resolve, 200));
+      const op = route.request().postDataJSON()?.op;
+      if (op === 'project_observation_start') await new Promise(resolve => setTimeout(resolve, 200));
+      if (op !== 'project_observation_page') return route.continue();
+      const response = await route.fetch();
+      const reply = await response.json();
+      if (reply.observation_state === 'complete') {
+        const pages = observationPages.get(reply.observation_id) ?? [];
+        observationPages.set(reply.observation_id, pages);
+        pages[reply.page_index] = Buffer.from(reply.data_base64, 'base64');
+        if (reply.page_index + 1 === reply.descriptor.page_count) {
+          capturedStamps.push(JSON.parse(Buffer.concat(pages).toString('utf8')).generated_at);
+        }
       }
-      await route.continue();
+      await route.fulfill({response});
     });
     await enter(page, width === 390);
     if (width === 390) { await page.locator('#btn-projects-menu').click(); await page.locator('#btn-new').click(); } else await page.locator('#btn-new').click();
@@ -545,7 +557,8 @@ for (const width of [1280, 390]) test(`actual I1 native typed repository ${REAL_
           .observe(status, { childList: true, characterData: true, subtree: true });
       });
       const stamp = await page.locator('#project-overview > p[role="status"]').getAttribute('data-observed-at');
-      assert.ok(stamp, 'the displayed context retains its precise native observation time');
+      assert.ok(capturedStamps.at(-1), 'the collector returned an observation stamp');
+      assert.equal(stamp, capturedStamps.at(-1));
       fs.writeFileSync(path.join(repository, 'README.md'), readme + '\nFresh observation evidence.\n');
       git('add', 'README.md'); git('-c', 'user.name=I1 Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'Refresh observation fixture');
       const refreshedCommit = git('rev-parse', 'HEAD').trim();
@@ -560,11 +573,8 @@ for (const width of [1280, 390]) test(`actual I1 native typed repository ${REAL_
       await page.waitForFunction(commit => (window as any).observedStatusWrites > 0 &&
         document.querySelector('#project-overview > p[role="status"]')?.textContent?.startsWith('Context observed') &&
         document.querySelector('.projects-repository-observation')?.textContent?.includes(commit), refreshedCommit);
-      await page.waitForFunction(previous => {
-        const current = document.querySelector<HTMLElement>('#project-overview > p[role="status"]')?.dataset.observedAt;
-        return typeof current === 'string' && current !== previous;
-      }, stamp);
-      assert.notEqual(await page.locator('#project-overview > p[role="status"]').getAttribute('data-observed-at'), stamp);
+      assert.equal(await page.locator('#project-overview > p[role="status"]').getAttribute('data-observed-at'),
+        capturedStamps.at(-1), 'the refreshed stamp comes from the catalog');
       await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); window.tickProjectContext(30000); });
       assert.equal(starts().length, before + 1, 'hidden document does not start captures');
       const resume = page.waitForRequest(request => request.url().endsWith('/api/projects/v1') && request.postDataJSON()?.op === 'project_observation_start');

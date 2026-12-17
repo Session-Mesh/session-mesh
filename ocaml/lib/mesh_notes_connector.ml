@@ -325,6 +325,6 @@ let execute tool args =
         else
           try
             let observed = observation uri tool args (A.get "result" outcome) in
-            `Assoc (("observation", observed) :: A.fields outcome)
+            `Assoc [ ("status", `String "success"); ("observation", observed) ]
           with _ -> `Assoc [ ("status", `String "uncertain") ]
       with _ -> `Assoc [ ("status", `String "unavailable") ])

@@ -245,6 +245,49 @@ let ordering () =
         "other session revoke" true
         (A.get "url" (row ()) = `Null))
 
+let failed_initialization () =
+  temp (fun root ->
+      let scope = id "first" 1 in
+      Alcotest.check_raises "first admission fails before publication" A.Invalid
+        (fun () -> ignore (A.with_store root (fun _ -> A.fail ())));
+      Alcotest.(check bool) "failed initialization proves an empty catalogue"
+        true (A.catalogue_uninitialized root);
+      ignore (A.observe root scope (reference "notes" "first"));
+      Alcotest.(check int) "retry publishes the catalogue" 1 (count root scope);
+      Sys.remove (Filename.concat root "session-artifacts.json");
+      Alcotest.(check bool) "a missing published catalogue stays unknown"
+        false (A.catalogue_uninitialized root);
+      Alcotest.check_raises "a published catalogue cannot be recreated" A.Invalid
+        (fun () -> ignore (A.begin_observation root)))
+
+let full_fences () =
+  temp (fun root ->
+      let scope = id "source" 1 in
+      ignore (A.observe root scope (reference "notes" "target"));
+      ignore (A.observe root scope (reference "notes" "untouched"));
+      let delayed =
+        match A.get "generation" (A.begin_observation root) with
+        | `Int n -> n
+        | _ -> assert false
+      in
+      ignore (A.with_store root (fun (entries, _, generation, floor) ->
+          let fences = List.init 4096 (fun n ->
+              `Assoc [ ("connector", `String "notes");
+                       ("id", `String (Printf.sprintf "previous-%d" n));
+                       ("barrier", `Int generation) ]) in
+          (`Null, Some (entries, fences, generation, floor))));
+      ignore (A.revoke root scope "notes" "target");
+      let get_ref name =
+        A.catalogue root scope |> A.get "references" |> A.list
+        |> List.find (fun r -> A.get "id" r = `String name)
+      in
+      Alcotest.(check bool) "revoked link removed" true (A.get "url" (get_ref "target") = `Null);
+      Alcotest.(check bool) "unrelated link preserved" true (A.get "url" (get_ref "untouched") <> `Null);
+      Alcotest.check_raises "compaction refuses an in-flight observation" A.Invalid
+        (fun () -> ignore (A.observe ~generation:delayed root scope (reference "notes" "previous-0")));
+      ignore (A.observe root scope (reference "notes" "previous-0"));
+      Alcotest.(check bool) "fresh confirmation after compaction" true (A.get "url" (get_ref "previous-0") <> `Null))
+
 let outcomes () =
   List.iter
     (fun reason ->
@@ -336,8 +379,8 @@ let transfer_proof () =
         "new empty store does not prove old scope empty" true
         (A.get "transfer_status" absent = `String "source-absent");
       ignore
-        (A.with_store root (fun (entries, barriers, generation) ->
-             (`Null, Some (A.entry a [] :: entries, barriers, generation))));
+        (A.with_store root (fun (entries, barriers, generation, floor) ->
+             (`Null, Some (A.entry a [] :: entries, barriers, generation, floor))));
       let empty = A.transfer root a b in
       Alcotest.(check bool)
         "valid existing empty scope" true
@@ -374,8 +417,8 @@ let knowledge_proof () =
         (A.get "catalogue_present" absent = `Bool true
         && A.get "source_present" absent = `Bool false);
       ignore
-        (A.with_store root (fun (entries, barriers, generation) ->
-             (`Null, Some (A.entry a [] :: entries, barriers, generation))));
+        (A.with_store root (fun (entries, barriers, generation, floor) ->
+             (`Null, Some (A.entry a [] :: entries, barriers, generation, floor))));
       let zero = A.catalogue root a in
       Alcotest.(check bool)
         "explicit zero scope is affirmative" true
@@ -471,9 +514,9 @@ let native_routing () =
            (record true (`Assoc [ ("action", `String "remove") ]))
         = `String "not-recorded");
       ignore
-        (A.with_store root (fun (entries, barriers, counter) ->
+        (A.with_store root (fun (entries, barriers, counter, floor) ->
              ( `Null,
-               Some (A.entry (id "empty" 3) [] :: entries, barriers, counter) )));
+               Some (A.entry (id "empty" 3) [] :: entries, barriers, counter, floor) )));
       check "affirmative source zero" true
         (A.get "required" (A.restore_probe root (id "empty" 3)) = `Bool false);
       check "native zero transfer completion" true
@@ -502,7 +545,9 @@ let () =
           Alcotest.test_case "bounded lock contention" `Quick held_lock;
           Alcotest.test_case "missing catalogue after use" `Quick
             missing_after_use;
+          Alcotest.test_case "recover failed initialization" `Quick failed_initialization;
           Alcotest.test_case "ordered global revocation" `Quick ordering;
+          Alcotest.test_case "revocation fence capacity" `Quick full_fences;
           Alcotest.test_case "legacy global revocation" `Quick legacy_revocation;
           Alcotest.test_case "transfer completion proof" `Quick transfer_proof;
           Alcotest.test_case "restore knowledge proof" `Quick knowledge_proof;

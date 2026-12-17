@@ -55,12 +55,14 @@ export function createSessionArtifactsPanel(ports: {
   host.replaceChildren(root);
 
   let pending: AbortController | null = null;
+  let stale = false;
   const cancel = () => {
     pending?.abort();
     pending = null;
   };
-  const revalidate = () => {
+  const validate = () => {
     if (ports.current()) return true;
+    stale = true;
     cancel();
     list.replaceChildren();
     status.textContent = t("artifacts.stale");
@@ -69,7 +71,8 @@ export function createSessionArtifactsPanel(ports: {
 
   const reload = async () => {
     cancel();
-    if (!revalidate()) return;
+    if (!validate()) return;
+    stale = false;
     list.replaceChildren();
     status.textContent = t("artifacts.loading");
     const controller = new AbortController();
@@ -83,7 +86,7 @@ export function createSessionArtifactsPanel(ports: {
       });
       if (!response.ok) throw new Error("unavailable");
       const rows = parseSessionReferences(await response.json());
-      if (pending !== controller || !revalidate()) return;
+      if (pending !== controller || !validate()) return;
       status.textContent = rows.length ? "" : t("artifacts.empty");
       for (const reference of rows) {
         const row = doc.createElement("li");
@@ -98,21 +101,22 @@ export function createSessionArtifactsPanel(ports: {
           link.referrerPolicy = "no-referrer";
           link.textContent = t("artifacts.open");
           link.addEventListener("click", event => {
-            if (!revalidate()) event.preventDefault();
+            if (!validate()) event.preventDefault();
           });
           row.append(" ", link);
         }
         list.append(row);
       }
     } catch {
-      if (pending === controller && revalidate()) status.textContent = t("artifacts.unavailable");
+      if (pending === controller && validate()) status.textContent = t("artifacts.unavailable");
     } finally {
       if (pending === controller) pending = null;
     }
   };
 
   return {
-    root, reload, revalidate,
+    root, reload,
+    revalidate: () => { if (validate() && stale) void reload(); },
     dispose: () => { cancel(); root.remove(); },
   };
 }

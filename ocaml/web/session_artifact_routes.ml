@@ -132,74 +132,93 @@ let handle_list ~host ~run _owner (ctx : Route_handler.context) =
   in
   Json_api.respond result
 
-let handle_notes ~host ~run ~slots agent (ctx : Route_handler.context) =
+let active_session host name created =
+  match host (request "list_bound" []) with
+  | Host_request.Reply (`List rows) when List.length rows <= 2000 ->
+      List.exists
+        (function
+          | `Assoc fields ->
+              List.assoc_opt "name" fields = Some (str name)
+              && Option.fold ~none:false
+                   ~some:(fun value -> Py_request.number_equal value created)
+                   (List.assoc_opt "created" fields)
+          | _ -> false)
+        rows
+  | Reply _ | Refused _ | Refused_not_text | Unreachable -> false
+
+let handle_notes ~clock ~host ~run ~slots agent (ctx : Route_handler.context) =
   let cap = 600 * 1024 in
   let session = Auth.agent_session agent in
   let name = Token.Session_name.to_string (Token.live_session session)
   and created = Token.live_created session
   and nonce = Token.Nonce.to_string (Token.live_nonce session) in
-  let current () = check host name created nonce in
+  let current () =
+    check host name created nonce && active_session host name created
+  in
   let scope =
     [ ("session", identity name (`Float created)); ("nonce", str nonce) ]
   in
   let denied = reply 403 [ ("status", str "denied") ] in
   let uncertain = reply 200 [ ("status", str "uncertain") ] in
-  let execute tool arguments =
-    if not (current ()) then error 401 "Session changed"
+  let dispatch tool arguments =
+    if not (current ()) then Error (error 401 "Session changed")
     else
       match
         Mesh_artifact_lifecycle.serial (fun () ->
             run (request "notes-prepare" (("tool", tool) :: scope)))
       with
       | Some grant when A.get "allowed" grant = `Bool true -> (
-          if A.get "status" grant = str "unavailable" then unavailable
-          else if not (current ()) then error 401 "Session changed"
+          if A.get "status" grant = str "unavailable" then Error unavailable
+          else if not (current ()) then Error (error 401 "Session changed")
           else
             match
               run
                 (request "notes-call"
                    (("tool", tool) :: ("arguments", arguments) :: scope))
             with
-            | None -> uncertain
-            | Some outcome -> (
-                match A.get "status" outcome with
-                | `String "success" ->
-                    let recorded =
-                      Mesh_artifact_lifecycle.serial (fun () ->
-                          run
-                            (request "notes-record"
-                               [
-                                 ("session", identity name (`Float created));
-                                 ("generation", A.get "generation" grant);
-                                 ("outcome", outcome);
-                                 ("attributed", `Bool (current ()));
-                               ]))
-                    in
-                    let status =
-                      match Option.map (A.get "catalogue") recorded with
-                      | Some (`String ("recorded" | "not-applicable") as status)
-                        ->
-                          status
-                      | _ -> str "not-recorded"
-                    in
-                    reply 200
-                      ([ ("status", str "success"); ("catalogue", status) ]
-                      @
-                      if status = str "not-recorded" then
-                        [
-                          ( "warning",
-                            str
-                              "Upstream succeeded; reference not recorded. Do \
-                               not replay the operation." );
-                        ]
-                      else [])
-                | `String "denied" -> denied
-                | `String
-                    ("invalid" | "unavailable" | "upstream-error" | "uncertain")
-                  as status ->
-                    reply 200 [ ("status", status) ]
-                | _ -> uncertain))
-      | _ -> denied
+            | None -> Error uncertain
+            | Some outcome -> Ok (grant, outcome))
+      | Some _ -> Error denied
+      | None -> Error unavailable
+  in
+  let execute tool arguments =
+    (* Bound dispatch independently of recording. A confirmed revoke still
+       fences the shared link if its caller is no longer live or waiting. *)
+    match Eio.Time.with_timeout clock 40. (fun () -> Ok (dispatch tool arguments)) with
+    | Error `Timeout -> uncertain
+    | Ok (Error refused) -> refused
+    | Ok (Ok (grant, outcome)) -> (
+        match A.get "status" outcome with
+        | `String "success" ->
+            let recorded =
+              Mesh_artifact_lifecycle.serial (fun () ->
+                  let attributed = tool <> str "revoke_share" && current () in
+                  run
+                    (request "notes-record"
+                       [
+                         ("session", identity name (`Float created));
+                         ("generation", A.get "generation" grant);
+                         ("outcome", outcome);
+                         ("attributed", `Bool attributed);
+                       ]))
+            in
+            let status =
+              match Option.map (A.get "catalogue") recorded with
+              | Some (`String ("recorded" | "not-applicable" | "uncertain") as status) -> status
+              | _ -> str "not-recorded"
+            in
+            reply 200
+              ([ ("status", str "success"); ("catalogue", status) ]
+              @
+              if status = str "uncertain" then
+                [ ("warning", str "Upstream succeeded; catalogue update unconfirmed. Do not replay the operation.") ]
+              else if status = str "not-recorded" then
+                [ ("warning", str "Upstream succeeded; reference not recorded. Do not replay the operation.") ]
+              else [])
+        | `String "denied" -> denied
+        | `String ("invalid" | "unavailable" | "upstream-error" | "uncertain") as status ->
+            reply 200 [ ("status", status) ]
+        | _ -> uncertain)
   in
   match Json_api.read_body ~cap ctx.body with
   | Error `Unreadable -> Json_api.unreadable
@@ -316,7 +335,7 @@ let routes ~clock ~mgr ~conf_dir ~install_dir ~host =
           handle_list ~host ~run:call_worker );
       Native
         ( Route_registry.post_api_session_notes,
-          handle_notes ~host ~run:call_worker ~slots:notes_slots );
+          handle_notes ~clock ~host ~run:call_worker ~slots:notes_slots );
       Native
         ( Route_registry.post_api_session_project_tools,
           handle_work ~host ~run:call_worker ~slots:work_slots );

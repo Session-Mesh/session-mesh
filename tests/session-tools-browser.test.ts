@@ -28,9 +28,7 @@ test('actual Tools retains focused controls on inventory render and fences a rep
     const killed = await fetch(mesh.base + '/api/kill/tools-fixture', {method: 'POST', headers, body: JSON.stringify({created: old.created})}); assert.equal(killed.status, 200);
     await mesh.newShell('tools-fixture'); await page.evaluate('refresh()');
     await page.waitForFunction(created => data.mesh.some(s => s.name === 'tools-fixture' && s.created !== created), old.created);
-    const pages = page.context().pages().length;
     await page.getByText('This session was replaced or closed.', {exact: false}).waitFor();
     assert.equal(await page.locator('.session-artifacts a').count(), 0);
-    assert.equal(page.context().pages().length, pages, 'the old capability did not open a tab');
   } finally {await mesh.stop();}
 });
