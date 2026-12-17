@@ -38,6 +38,7 @@ let traces =
   [
     "lx_input_revokeInHand.itf.json";
     "lx_input_regrantNoRevive.itf.json";
+    "lx_input_regrantWhileBegun.itf.json";
     "lx_input_newGrantWrites.itf.json";
     "lx_input_reductionResolvesQueue.itf.json";
     "lx_input_relaunchNoCarry.itf.json";

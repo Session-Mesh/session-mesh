@@ -157,11 +157,11 @@ module lx_input {
   pure def setStatus(s: St, k: int, status: str): St =
     { ...s, reqs: s.reqs.set(k, { ...s.reqs.get(k), status: status }) }
 
-  // a request of the generation is in hand or begun
-  pure def busy(s: St, c: str, i: int, g: int): bool =
+  // The listener serializes each client and incarnation across generations.
+  pure def busy(s: St, c: str, i: int): bool =
     s.reqs.keys().exists(k => {
       val x = s.reqs.get(k)
-      x.client == c and x.inc == i and x.gen == g and (x.status == "inHand" or x.status == "begun")
+      x.client == c and x.inc == i and (x.status == "inHand" or x.status == "begun")
     })
 
   // the first queued request of the generation (-1: none)
@@ -177,7 +177,7 @@ module lx_input {
   pure def takeOne(s: St): St =
     tuples(CLIENTS, INCARNATIONS).fold(s, (acc, key) => {
       val w = acc.writers.get(key)
-      if (not(w.open) or busy(acc, key._1, key._2, w.gen)) acc
+      if (not(w.open) or busy(acc, key._1, key._2)) acc
       else {
         val k = headQueued(acc, key._1, key._2, w.gen)
         if (k == -1) acc
@@ -501,10 +501,9 @@ module lx_input {
     allReqs(x => x.answers <= 1 and ((x.status == "done") iff (x.answers == 1))),
     st.stopping implies allReqs(x => x.status == "done"),
     tuples(CLIENTS, INCARNATIONS).forall(key => {
-      val g = st.writers.get(key).gen
       st.reqs.keys().filter(k => {
         val x = st.reqs.get(k)
-        x.client == key._1 and x.inc == key._2 and x.gen == g and (x.status == "inHand" or x.status == "begun")
+        x.client == key._1 and x.inc == key._2 and (x.status == "inHand" or x.status == "begun")
       }).size() <= 1
     }),
   }
@@ -559,6 +558,24 @@ module lx_input {
       .then(doBegin(0))
       .expect(caught(Set("stamp_ignored", "check_at_request_only"), noBeginAfterRevocation and noBeginUnadmitted)
               and (BUG != "none" or (obs.answers.get(0) == "revoked" and st.reqs.get(1).status == "inHand")))
+      // The broken variants may have begun the withdrawn request instead.
+      .then(if (st.reqs.get(0).status == "begun") doAnswer(0, true) else doBegin(1))
+      .expect(BUG != "none" or st.reqs.get(1).status == "begun")
+      .then(if (st.reqs.get(1).status == "begun") doAnswer(1, true) else doBegin(1))
+      .expect(BUG != "none" or (obs.answers.get(0) == "revoked" and obs.answers.get(1) == "written" and obs.typed == Set(1)))
+
+  run regrantWhileBegunTest =
+    init
+      .then(doSend("a", 1))
+      .then(doBegin(0))
+      .then(doGrant("a", 1, Set()))
+      .then(doGrant("a", 1, Set("list", "input", "resize")))
+      .then(doSend("a", 1))
+      .expect(oneAnswer and st.reqs.get(1).status == "queued")
+      .then(doAnswer(0, true))
+      .then(doBegin(1))
+      .then(doAnswer(1, true))
+      .expect(obs.typed == Set(0, 1) and obs.answers.get(0) == "written" and obs.answers.get(1) == "written")
 
   // a request sent under a new grant goes through
   run newGrantWritesTest =
