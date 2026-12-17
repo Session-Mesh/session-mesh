@@ -15,6 +15,18 @@ const result = await build({
   entryPoints: ['backend/readonly-runner/runner.ts'],
   outfile: 'static/vendor/readonly-runner.cjs',
   bundle: true,
+  // Keep unrelated web translations out of the committed runner bundle.
+  plugins: [{
+    name: 'runner-messages',
+    setup(builder) {
+      builder.onLoad({filter: /[\\/]static[\\/]i18n[\\/](en|fr)\.json$/}, async ({path}) => {
+        const messages = JSON.parse(await readFile(path, 'utf8'));
+        const keys = Object.keys(messages).filter(key => key.startsWith('runnerPairing.')).sort();
+        if (!keys.length) throw new Error('Missing runner messages');
+        return {loader: 'json', contents: JSON.stringify(Object.fromEntries(keys.map(key => [key, messages[key]])))};
+      });
+    },
+  }],
   platform: 'node',
   format: 'cjs',
   target: 'node22',
