@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, nativeQueueRunsOn, frontendQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, nativeQueueRunsOn, frontendQueueRunsOn, browserQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -205,12 +205,12 @@ describe('public CI workflow checker', () => {
 // MESH_QUEUE_RUNNERS set to 'true', and on `workflow_dispatch` of a branch (not a tag) other than main and release/**
 // with that variable or the input queue_runners. The jobs routed there are pinned: routing another one
 // is a deliberate change.
-export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'native', 'browser', 'frontend'];
+export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'browser_parts', 'native', 'browser', 'frontend'];
 
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
 // context's strings are lower-cased here; the expression's own literals are lower case already).
-function evaluateRunsOn(value: string, context: {event: string; ref?: string; variable?: string; input?: boolean; native?: string; nativeSlots?: string; slots?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
+function evaluateRunsOn(value: string, context: {event: string; ref?: string; variable?: string; input?: boolean; native?: string; nativeSlots?: string; browserAvailable?: string; slots?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
   const body = /^\$\{\{ (.*) \}\}$/.exec(value)?.[1];
   assert.ok(body, `not an expression: ${value}`);
   assert.doesNotMatch(body, /[;`]|=>|\bfunction\b/, 'unexpected syntax in the expression');
@@ -222,7 +222,7 @@ function evaluateRunsOn(value: string, context: {event: string; ref?: string; va
   const currentAttempt = '2';
   const attempt = (job: string) => context.previous === job ? '1' : currentAttempt;
   const needs = {scope: {outputs: {native_available: context.native, capacity_attempt: attempt('scope')}},
-    native: {outputs: {frontend_slots: context.nativeSlots, capacity_attempt: attempt('native')}},
+    native: {outputs: {frontend_slots: context.nativeSlots, browser_available: context.browserAvailable, capacity_attempt: attempt('native')}},
     frontend_capacity: {outputs: {slots: context.slots, capacity_attempt: attempt('frontend_capacity')}}};
   return evaluate({event_name: context.event, ref, run_attempt: currentAttempt}, vars, inputs, needs, {shard: context.shard ?? 0}, JSON.parse, startsWith);
 }
@@ -233,12 +233,14 @@ describe('the extra queue runners', () => {
   const summary = summaryQueueRunsOn();
   const native = nativeQueueRunsOn();
   const frontend = frontendQueueRunsOn();
+  const browser = browserQueueRunsOn();
   const hosted = 'ubuntu-24.04';
 
   test('only the intended jobs may use their guarded queue expressions', () => {
-    for (const [name, expression] of [['native', native], ['frontend_parts', frontend], ['browser', summary], ['frontend', summary]]) {
+    for (const [name, expression] of [['native', native], ['frontend_parts', frontend], ['browser_parts', browser], ['browser', summary], ['frontend', summary]]) {
       assert.deepEqual(checkWorkflow(job(name, expression)), []);
-      for (const other of ['scope', 'browser_parts', 'leaks', 'cla', name === 'native' ? 'frontend_parts' : 'native']) {
+      for (const other of ['scope', 'leaks', 'cla', name === 'browser_parts' ? 'frontend_parts' : 'browser_parts',
+        name === 'native' ? 'frontend_parts' : 'native']) {
         assert.match(checkWorkflow(job(other, expression)).join('\n'), /self-hosted runner outside the guarded/);
       }
       for (const profile of ['site', 'macos', 'description', 'policy', 'nightly'] as Profile[]) {
@@ -268,10 +270,24 @@ describe('the extra queue runners', () => {
       assert.deepEqual(evaluateRunsOn(native, context), enabled ? ['self-hosted', 'mesh-queue'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(summary, context), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(frontend, context), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
+      assert.deepEqual(evaluateRunsOn(browser, {...context, shard: 2, browserAvailable: 'true'}),
+        enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
     }
     for (const ref of ['refs/heads/main', 'refs/heads/MAIN', 'refs/heads/release/latest', 'refs/tags/v1.0.0']) {
       const context = {event: 'workflow_dispatch', variable: 'true', input: true, ref, native: 'true', slots: '2'};
       for (const expression of [native, frontend, summary]) assert.equal(evaluateRunsOn(expression, context), hosted, ref);
+      assert.equal(evaluateRunsOn(browser, {...context, shard: 2, browserAvailable: 'true'}), hosted, ref);
+    }
+  });
+
+  test('sends only browser shard two to a VM when the current native report has spare capacity', () => {
+    const context = {event: 'merge_group', variable: 'true', shard: 2};
+    assert.equal(evaluateRunsOn(browser, context), hosted);
+    assert.equal(evaluateRunsOn(browser, {...context, browserAvailable: 'false'}), hosted);
+    assert.equal(evaluateRunsOn(browser, {...context, browserAvailable: 'true', previous: 'native'}), hosted);
+    for (const shard of [0, 1, 2, 3]) {
+      assert.deepEqual(evaluateRunsOn(browser, {...context, shard, browserAvailable: 'true'}),
+        shard === 2 ? ['self-hosted', 'mesh-queue-vm'] : hosted);
     }
   });
 
@@ -301,6 +317,7 @@ describe('the extra queue runners', () => {
     for (const [name, expression, availability] of [
       ['native', native, "needs.scope.outputs.native_available == 'true' && "],
       ['frontend_parts', frontend, "matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && "],
+      ['browser_parts', browser, "matrix.shard == 2 && needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.browser_available == 'true' && "],
     ]) {
       for (const altered of [
         "[self-hosted, mesh-queue]",
@@ -332,7 +349,7 @@ describe('the extra queue runners', () => {
     const output = path.join(dir, 'output');
     const now = Math.floor(Date.now() / 1000);
     const fresh = {time: now - 5, native_available: true, frontend_slots: 1};
-    for (const [name, expected] of [['scope', 'native_available=true'], ['frontend_capacity', 'frontend_slots=1']]) {
+    for (const [name, expected] of [['scope', 'native_available=true'], ['frontend_capacity', 'frontend_slots=1\nbrowser_available=false']]) {
       const job = jobs.find((item) => item.name === name)!;
       const step = stepOf(job.block, job.block.findIndex((line) => line.key === 'id' && line.value === 'capacity'));
       const runIndex = step.findIndex((line) => line.key === 'run');
@@ -340,6 +357,9 @@ describe('the extra queue runners', () => {
         step[runIndex].value;
       for (const [report, result] of [
         [JSON.stringify(fresh), expected + '\nattempt=2'],
+        [JSON.stringify({...fresh, browser_available: true}), expected + '\nattempt=2'],
+        [JSON.stringify({...fresh, frontend_slots: 2, browser_available: true}),
+          (name === 'scope' ? expected : 'frontend_slots=2\nbrowser_available=true') + '\nattempt=2'],
         [JSON.stringify({...fresh, time: now - 95}), ''],
         [JSON.stringify({...fresh, time: now + 60}), ''],
         [JSON.stringify({...fresh, native_available: 'true', frontend_slots: 9}), ''],
@@ -356,6 +376,28 @@ describe('the extra queue runners', () => {
         assert.equal(executed.status, 0, executed.stderr);
         assert.equal(fs.readFileSync(output, 'utf8').trim(), result, name);
       }
+    }
+  });
+
+  test('the publisher offers a Chromium slot only after reserving two idle frontend VMs', (t) => {
+    if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-ci-capacity-publisher-'));
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$RUNNER_PAGES"\n', {mode: 0o755});
+    const vm = {status: 'online', busy: false, labels: [{name: 'self-hosted'}, {name: 'mesh-queue-vm'}]};
+    const native = {...vm, labels: [{name: 'self-hosted'}, {name: 'mesh-queue'}]};
+    for (const idleVms of [0, 1, 2, 3]) {
+      const runners = [native, ...Array(idleVms).fill(vm), {...vm, busy: true}, {...vm, status: 'offline'}];
+      const result = spawnSync('bash', ['scripts/ci-runner-capacity.sh', 'org/repo'], {
+        cwd: ROOT,
+        env: {...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_PAGES: JSON.stringify([{runners}])},
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.native_available, true);
+      assert.equal(report.frontend_slots, Math.min(idleVms, 2));
+      assert.equal(report.browser_available, idleVms === 3);
     }
   });
 
@@ -384,9 +426,8 @@ describe('the extra queue runners', () => {
       const value = item.block.find((line) => line.key === 'runs-on')!.value;
       assert.ok(value.includes(QUEUE_RUNNERS_GUARD), `${item.name}: ${value}`);
     }
-    // The routed jobs whole; the browser shards stay on the hosted runner.
     const runsOn = (name: string) => jobs.find((item) => item.name === name)!.block.find((line) => line.key === 'runs-on')!.value;
-    assert.equal(runsOn('browser_parts'), 'ubuntu-24.04');
+    assert.equal(runsOn('browser_parts'), browser);
     for (const name of ['frontend', 'browser']) assert.equal(runsOn(name), summary);
     assert.equal(runsOn('scope'), 'ubuntu-24.04');
     assert.equal(runsOn('native'), nativeQueueRunsOn());
