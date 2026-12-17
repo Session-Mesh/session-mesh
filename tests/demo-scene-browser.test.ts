@@ -13,7 +13,7 @@ import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {after, afterEach, before, beforeEach, describe, test} from 'node:test';
 import type {Browser, BrowserContext, Page} from 'playwright-core';
-import {closeContexts, gotoOk, hostList, launchBrowser, ownerPost, shellWithToken, signedContext, skip, sleep, ui, waitFor} from './browser-fixtures/batch2-support.ts';
+import {closeContexts, gotoOk, hostList, launchBrowser, ownerPost, readyShellEnvironment, shellWithToken, signedContext, skip, sleep, ui, waitFor} from './browser-fixtures/batch2-support.ts';
 import {request} from './ptyhost-wire-lib.ts';
 import {TerminalMesh} from './terminal-browser-lib.ts';
 
@@ -56,6 +56,14 @@ function gearScene(version = 0): Json {
 }
 
 const FRAME = 'iframe.web:not([hidden])';
+
+test('shell readiness skips empty and inherited snapshots and propagates read errors', async () => {
+  const ready = 'LANG=C\0MESH_SESSION_TOKEN=fixture\0';
+  const snapshots = ['', 'LANG=C\0', 'OTHER=MESH_SESSION_TOKEN=fixture\0', ready, 'unexpected extra read'];
+  assert.equal(await readyShellEnvironment(() => snapshots.shift()!), ready);
+  assert.equal(snapshots.length, 1);
+  await assert.rejects(readyShellEnvironment(() => { throw new Error('shell exited'); }), /shell exited/);
+});
 
 describe('demo scenes', {skip}, () => {
   let mesh: TerminalMesh;
