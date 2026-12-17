@@ -313,7 +313,7 @@ let signal_instances () =
   let codex = Codex_wake.create {
     conf_dir = directory; getenv = (fun _ -> Some "0");
     host_list = (fun () -> fail_transport ()); blocking = (fun f -> f ());
-    account_home = (fun _ -> None); log = ignore;
+    account_home = (fun _ -> Ok None); log = ignore;
   } in
   let runtime = Client_delivery.create_runtime
       ~environment:{ home = directory; cache_dir = None; getenv = (fun _ -> None) }

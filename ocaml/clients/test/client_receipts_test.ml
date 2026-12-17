@@ -19,7 +19,7 @@ let probe () =
   let claude = Claude_poster.create { directory; confirm_seconds = 2.; clock;
     send = (fun ~path:_ _ -> incr sends; true) } in
   let codex = Codex_wake.create { conf_dir = directory; getenv = (fun _ -> Some "0");
-    host_list = (fun () -> None); blocking = (fun f -> f ()); account_home = (fun _ -> None); log = ignore } in
+    host_list = (fun () -> None); blocking = (fun f -> f ()); account_home = (fun _ -> Ok None); log = ignore } in
   let runtime = Client_delivery.create_runtime
     ~environment:{home=directory;cache_dir=None;getenv=(fun _ -> None)}
     ~host:(fun _ -> failwith "No terminal fallback allowed") ~now:clock

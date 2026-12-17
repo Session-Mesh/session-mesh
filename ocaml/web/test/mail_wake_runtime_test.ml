@@ -296,7 +296,7 @@ let trigger_storm deferral () =
               getenv = (fun _ -> None);
               host_list = (fun () -> None);
               blocking = (fun f -> f ());
-              account_home = (fun _ -> None);
+              account_home = (fun _ -> Ok None);
               log = ignore;
             };
       }
@@ -433,7 +433,7 @@ let connector_wake ~refusals ~lost_reply () =
               conf_dir = directory;
               getenv = (fun _ -> None);
               host_list = (fun () -> None);
-              account_home = (fun _ -> None);
+              account_home = (fun _ -> Ok None);
               blocking = (fun f -> f ());
               log = ignore;
             };
@@ -557,7 +557,7 @@ let codex_failed_verification_releases_claim () =
               conf_dir = directory;
               getenv = (fun _ -> None);
               host_list = (fun () -> None);
-              account_home = (fun _ -> None);
+              account_home = (fun _ -> Ok None);
               blocking = (fun f -> f ());
               log = ignore;
             };
@@ -674,7 +674,7 @@ let codex_peer_does_not_block_idle_recipient peer () =
   let codex = Codex_wake.create ~inspect_process {
     conf_dir = directory; getenv;
     host_list = (fun () -> Some (`List rows)); blocking = (fun f -> f ());
-    account_home = (fun _ -> None); log = ignore;
+    account_home = (fun _ -> Ok None); log = ignore;
   } in
   ignore (seed_poster directory);
   let wake = Mail_wake.create {

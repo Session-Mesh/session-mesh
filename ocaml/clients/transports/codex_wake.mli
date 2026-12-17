@@ -50,11 +50,12 @@ type deps = {
   host_list : unit -> Yojson.Safe.t option;
       (** the host's [list], [None] when it is not a valid list *)
   blocking : 'a. (unit -> 'a) -> 'a;
-  account_home : string -> string option;
+  account_home : string -> (string option, [ `Unavailable ]) result;
       (** The Codex folder an account alias declares ([codex_home] of the
           declared aliases, the folder a launch under that alias sets as
-          [CODEX_HOME]); [None] for an alias that is not declared or has no
-          Codex folder. Called on the fiber, never in [blocking]. *)
+          [CODEX_HOME]); [Ok None] for an alias that is not declared or has no
+          Codex folder. [Error `Unavailable] keeps the wake pending until
+          the account cache is available. Called on the fiber, never in [blocking]. *)
   log : string -> unit;
 }
 
@@ -113,8 +114,8 @@ type declared = { folder : string; codex_home : string option }
 
 val declared_home :
   getenv:(string -> string option) ->
-  account_home:(string -> string option) ->
+  account_home:(string -> (string option, [ `Unavailable ]) result) ->
   Yojson.Safe.t ->
-  (declared, string) result
+  (declared, [ `Unavailable | `Refused of string ]) result
 (** The declared home of a host list item's [meta.account]; [Error] is the
-    reason logged. *)
+    reason logged for a refusal, or [`Unavailable] to retry after a transient lookup failure. *)
