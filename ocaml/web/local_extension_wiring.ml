@@ -155,7 +155,7 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
             | Ok { kind = 'C'; payload } -> (
                 match Yojson.Safe.from_string payload with
                 | `Assoc fields when List.assoc_opt "ok" fields = Some (`Bool true) -> (
-                    match actor fields with Some a -> Ok a | None -> Error `Unavailable)
+                    match actor fields with Some a -> Ok a | None -> Error `Unsupported)
                 | `Assoc _ -> Error `Denied
                 | _ -> Error `Unavailable
                 | exception Yojson.Json_error _ -> Error `Unavailable)
