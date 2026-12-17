@@ -17,10 +17,10 @@ const profiles = [
   {backend: 'codex', id: 'managed', label: 'Managed', context_revision: revision, enabled: true, switch_qualified: true, managed: true},
 ];
 
-test('only exact, idle, revision-bound live Claude/Codex sessions expose a switch', () => {
+test('only exact, revision-bound live Claude/Codex sessions expose a switch', () => {
   assert.ok(switchSource(source, true));
   for (const changed of [{kind: 'history'}, {created: null}, {switch_qualified: false},
-    {agent: {...source.agent, status: 'busy'}},
+    {agent: {...source.agent, status: undefined}},
     {agent: {...source.agent, foreground: false}},
     {agent: {...source.agent, pid: null}},
     {agent: {...source.agent, type: 'opencode'}}, {agent: {...source.agent, session_id: null}},
@@ -78,7 +78,7 @@ test('an ineligible session names one reason, and none exactly when a switch is 
   assert.equal(switchBlocker(unbound, true), 'noRevision', 'a session launched before the profile migration');
   assert.equal(switchBlocker({...unbound, switch_qualified: false}, true), 'noRevision');
   assert.equal(switchBlocker({...source, account: null, default_context_revision: undefined}, true), 'noRevision');
-  assert.equal(switchBlocker({...source, agent: {...source.agent, status: 'busy'}}, true), 'busy');
+  assert.equal(switchBlocker({...source, agent: {...source.agent, status: 'busy'}}, true), null);
   assert.equal(switchBlocker({...source, agent: {...source.agent, foreground: false}}, true), 'busy');
   assert.equal(switchBlocker({...source, agent: {...source.agent, session_id: null}}, true), 'noConversation');
   assert.equal(switchBlocker({...source, agent: {...source.agent, session_id: 'short'}}, true), 'noConversation');
@@ -97,4 +97,17 @@ test('an ineligible session names one reason, and none exactly when a switch is 
     const session = {...source, ...changed};
     assert.equal(switchBlocker(session, true) === null, switchSource(session, true) !== null, JSON.stringify(changed));
   }
+});
+
+test('active switches require a fresh interrupt choice without weakening identity checks', () => {
+  for (const type of ['claude', 'codex', 'pi']) for (const status of ['busy', 'waiting', 'error']) {
+    const active = {...source, agent: {...source.agent, type, status}};
+    const choice = switchSource(active, true)!;
+    assert.equal(choice.interrupt, true);
+    assert.ok(!sameSwitchSource(choice, {...active, agent: {...active.agent, status: 'idle'}}));
+    for (const change of [{foreground: false}, {pid: null}, {session_id: null}])
+      assert.equal(switchSource({...active, agent: {...active.agent, ...change}}, true), null);
+  }
+  assert.equal(switchSource({...source, agent: {...source.agent, type: 'opencode',
+    session_id: 'ses_validConversation', status: 'busy'}}, true), null);
 });

@@ -274,6 +274,8 @@ end
 
 (** {1 The restart} *)
 
+val operator_status_matches : interrupt:bool -> json -> bool
+
 type legacy_switch = { target : string option; carry : unit -> unit G7b_error.r }
 (** [switch = (target, carry)] of a legacy account switch; [target]: [None]
     for the default account. *)
@@ -296,7 +298,8 @@ type 'context native_switch = {
   source_context : 'context;
   target_context : 'context;
   request_id : string;
-  operator : bool;  (** [initiator == "operator"]: the idle state is checked again before the stop. *)
+  interrupt : bool;
+  operator : bool;  (** [initiator == "operator"]: recheck identity and require idle unless interruption was confirmed. *)
 }
 
 (** The [switch] argument of [replace_session]: a legacy switch (one copy

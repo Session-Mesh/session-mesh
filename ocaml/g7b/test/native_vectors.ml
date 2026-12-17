@@ -36,6 +36,7 @@ let native_of args : json G7b_relaunch.switch =
       source_context = field sw "source_context";
       target_context = field sw "target_context";
       request_id = Relaunch_vectors.s sw "request_id";
+      interrupt = false;
       operator = field sw "initiator" = `String "operator";
     }
 

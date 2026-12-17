@@ -500,13 +500,13 @@ connectors, harness installation and advanced workflow actions remain future wor
 
 ## Changing a live session's account
 
-For a qualified, idle Claude Code, Codex or Pi session on Linux, the account badge in its terminal
+For a qualified Claude Code, Codex or Pi session on Linux, the account badge in its terminal
 header opens a dropdown of destinations (a bottom sheet on a phone; arrow keys move, Escape closes).
 It offers enabled, non-managed profiles of the **same backend**. Choosing one opens a small
 confirmation naming the session and both accounts; confirm it: Mesh copies the conversation transcript to that account's
 folder and sends it to its provider, then resumes the agent in the same terminal. Opening or
 cancelling the picker changes nothing. The badges in the sidebar and pinned rows remain labels
-because those rows are themselves navigation buttons. Historical, unbound, busy and unsupported
+because those rows are themselves navigation buttons. Historical, unbound and unsupported
 sessions cannot use this control. Pi needs two named native profiles and the Mesh extension's
 activity reports; the default account is not eligible for Pi switches.
 
@@ -517,10 +517,13 @@ approvals or in-flight work. If a request fails or its outcome is uncertain, ins
 and request status before trying again. Acceptance of a request is not completion: the picker
 shows the durable result (including failure or unknown outcome), and retains the receipt when
 closed and reopened in the same browser tab. A missing response remains uncertain and cannot
-be submitted again from that session's picker. If the agent starts working after confirmation
-but before its bound stop, a fresh observable idle check refuses the operator's switch without
-stopping it; this is not an atomic checkpoint against every possible new input. A default-account
-source requires a recorded context revision; an unbound default session cannot use the picker.
+be submitted again from that session's picker.
+
+For a busy, waiting or failed Claude Code, Codex or Pi agent, choose **Interrupt and switch accounts**.
+This stops the current task. Only the saved conversation can be resumed. OpenCode must be idle
+with no pending items. Mesh rechecks the foreground process and conversation before stopping it.
+If the agent moves between idle and active, choose the account again to confirm the new state.
+A default account needs a recorded context revision to use the picker.
 
 ## Restarting a running agent
 
