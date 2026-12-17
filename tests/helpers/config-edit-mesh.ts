@@ -6,6 +6,7 @@
 // also speak as an agent. Nothing here touches the caller's mesh: HOME, configuration, runtime
 // directory, port and settings file are all under one scratch directory.
 import assert from 'node:assert/strict';
+import {retryBindCollision} from './bind-retry.ts';
 import {type ChildProcess, spawn} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +38,10 @@ export class ConfigMesh {
   }
 
   static async start(prefix: string, initial: Settings | ((home: string) => Settings) | null, mode = 0o640): Promise<ConfigMesh> {
+    return retryBindCollision(() => ConfigMesh.startOnce(prefix, initial, mode));
+  }
+
+  private static async startOnce(prefix: string, initial: Settings | ((home: string) => Settings) | null, mode: number): Promise<ConfigMesh> {
     const where = await scratchHome(prefix);
     const bin = path.join(where.scratch, 'bin');
     fs.mkdirSync(bin);
@@ -56,7 +61,7 @@ export class ConfigMesh {
     const {child, result, output} = await runServer(where);
     let host: ChildProcess | undefined;
     try {
-      assert.equal(result.listened, true, result.output);
+      if (!result.listened) throw new Error(`mesh-web did not listen:\n${result.output}`);
       const nativeHost = nativePtyhost();
       host = spawn(nativeHost[0], nativeHost.slice(1), {cwd: REPO, stdio: 'ignore',
         env: {PATH, HOME: where.home, XDG_RUNTIME_DIR: path.join(where.home, 'run'), LANG: 'C'}});
