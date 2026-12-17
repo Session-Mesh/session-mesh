@@ -213,11 +213,11 @@ rolling back to a release that predates artifact-aware restore.
 Before a new restore Mesh reads the complete catalogue under its lock. An
 intact catalogue with no references for the old incarnation needs no transfer.
 An installation with neither file or a lock awaiting first publication also
-follows the normal restore path. Mesh marks new locks as pending at creation and
-seals them when it finds or publishes a catalogue. An unreadable catalogue or a
-missing catalogue with a sealed lock requires completion proof. Mesh refuses to
-create an empty replacement when a sealed lock remains. Back the lock up
-alongside the catalogue.
+follows the normal restore path. Mesh installs new locks with their pending
+state already set and seals them when it finds or publishes a catalogue. An
+unreadable catalogue or a missing catalogue with a sealed lock requires
+completion proof. Mesh refuses to create an empty replacement when a sealed
+lock remains. Back the lock up alongside the catalogue.
 
 For a required transfer, Mesh accepts an atomic move, an existing target with
 the exact source provenance, or a validated source entry with an explicit

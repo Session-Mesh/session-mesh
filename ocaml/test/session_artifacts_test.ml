@@ -278,6 +278,22 @@ let invalid_existing_without_lock () =
       Alcotest.check_raises "refuse to overwrite missing catalogue history" A.Invalid
         (fun () -> ignore (A.begin_observation root)))
 
+let initialization_with_owner_execute_mask () =
+  temp (fun root ->
+      let previous_mask = Unix.umask 0o100 in
+      Fun.protect ~finally:(fun () -> ignore (Unix.umask previous_mask)) (fun () ->
+          let disk_full = Unix.Unix_error (Unix.ENOSPC, "write", "catalogue") in
+          Alcotest.check_raises "admission reached the first write" disk_full
+            (fun () -> ignore (A.with_store root (fun _ -> raise disk_full)));
+          Alcotest.(check bool) "retry state survives the owner-execute mask"
+            true (A.catalogue_uninitialized root);
+          let scope = id "masked" 1 in
+          ignore (A.observe root scope (reference "notes" "first"));
+          Alcotest.(check int) "retry published the reference" 1 (count root scope);
+          Sys.remove (Filename.concat root "session-artifacts.json");
+          Alcotest.(check bool) "published history remains sealed"
+            false (A.catalogue_uninitialized root)))
+
 let full_fences () =
   temp (fun root ->
       let scope = id "source" 1 in
@@ -565,6 +581,7 @@ let () =
             missing_after_use;
           Alcotest.test_case "recover failed initialization" `Quick failed_initialization;
           Alcotest.test_case "preserve corrupt catalogue history" `Quick invalid_existing_without_lock;
+          Alcotest.test_case "initialize under owner-execute umask" `Quick initialization_with_owner_execute_mask;
           Alcotest.test_case "ordered global revocation" `Quick ordering;
           Alcotest.test_case "revocation fence capacity" `Quick full_fences;
           Alcotest.test_case "legacy global revocation" `Quick legacy_revocation;
