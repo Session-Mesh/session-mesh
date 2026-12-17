@@ -25,7 +25,8 @@ test('the owner sees the translated recovery warning on desktop and phone', {ski
         // dialog is open counts as withdrawn, and the dialog closes (a poll would otherwise close it).
         const request = {id: `mock-${width}`, action: 'switch_account', state: 'pending',
           source: {id: 'example'}, account: 'work', from_account: 'default', preset: 'codex', model: null};
-        let listed = true;
+        // A dialog opened before the French catalog loads correctly rejects its changed text.
+        let listed = false;
         await page.route('**/api/sessions*', async route => {
           try {
             const response = await route.fetch();
@@ -39,11 +40,12 @@ test('the owner sees the translated recovery warning on desktop and phone', {ski
         await page.waitForFunction(() => MeshI18n.serverMessage('An older target copy was retained for recovery. It may receive late writes; review it before cleanup.').startsWith('Une ancienne'));
         await page.bringToFront();
         await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus());
+        await page.locator('#lang-select option[value="fr"]').waitFor({state: 'attached'});
+        listed = true;
         void page.evaluate(value => { void sessionRequestGate.consider([value]); }, request);
         await page.locator('#dlg-session-request[open]').waitFor();
         await page.locator('#dlg-session-request button[value="yes"]').click();
         const flash = page.locator('#flash');
-        listed = false;
         await flash.waitFor({state: 'visible'});
         assert.match(await flash.innerText(), /ancienne copie.*conservée/i);
       } finally { await context.close(); }
