@@ -65,7 +65,7 @@ module type CLIENT = sig
     val adoption_refusal : Yojson.Safe.t -> string option
     val argv : Launch_install.t -> Launch_fs.t -> string list ->
       Launch_argv.conversation -> (Client_command.t, resume_error) result
-    val restore : install:Launch_install.t -> fs:Launch_fs.t ->
+    val restore : ?strict:bool -> install:Launch_install.t -> fs:Launch_fs.t ->
       environ:(string * string) list -> home:string -> Yojson.Safe.t ->
       Yojson.Safe.t option -> string list G7b_error.r
     (** Account-aware recovery of a saved observation, retaining the existing

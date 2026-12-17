@@ -100,6 +100,18 @@ let client_operations (module C : Client_intf.CLIENT) () =
   ignore (C.Events.project_hooks (Lazy.force install));
   ignore (C.Events.timeout (Lazy.force install))
 
+let strict_resume_forwarding () =
+  let fs = Launch_fs.real ~env:(fun _ -> None) in
+  let agent = `Assoc [
+    ("type", `String "codex");
+    ("session_id", `String "owned-conversation");
+    ("argv", `List [ `String "codex"; `String "--future-option" ]);
+  ] in
+  let result = Mesh_clients.Codex.Resume.restore ~strict:true
+      ~install:(Lazy.force install) ~fs ~environ:[] ~home:"/fixture" agent None in
+  Alcotest.(check bool) "strict operator restore refuses unknown saved Codex options" true
+    (Result.is_error result)
+
 let expected_route = function
   | "claude" -> "claude-socket"
   | "codex" -> "codex-queue"
@@ -1030,6 +1042,7 @@ let () = Alcotest.run "client declarations" [
     "registered history identity policy", `Quick, history_identity_policy;
     "ninth independent client", `Quick, ninth_client;
     "extension signal state and routing", `Quick, signal_instances ]);
+  ("resume", [ "strict policy reaches registered Codex restore", `Quick, strict_resume_forwarding ]);
   ("operations", List.map (fun ((module C : Client_intf.CLIENT) as declaration) -> C.name, `Quick, client_operations declaration) declarations);
   ("signal", ("no unsafe native fallback", `Quick, no_unsafe_fallback) ::
       List.map (fun ((module C : Client_intf.CLIENT) as declaration) -> C.name, `Quick, signal_route declaration) declarations);

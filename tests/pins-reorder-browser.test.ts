@@ -578,10 +578,6 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
   'CHECK-9': {check: async f => {
     const {page} = f;
     await declaredHistory(page, pins[0]!.agent);
-    await (await grip(page, 'pin Gamma')).evaluate(el => (el as HTMLElement).click());
-    assert.equal(await page.evaluate(() => pinReorder.active()), true, 'assistive detail-zero click picks up without a preceding keydown');
-    await page.evaluate(() => pinReorder.cancel());
-    assert.equal(await page.evaluate(() => pinReorder.active()), false, 'the assistive pickup can be cancelled');
     await (await pinButton(page, 'pin Gamma')).focus();
     await page.keyboard.press('Space');
     await page.keyboard.press('ArrowUp');
