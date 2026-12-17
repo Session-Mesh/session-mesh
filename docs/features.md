@@ -1527,6 +1527,9 @@ with the same name.
 Cancelling or losing the connection leaves the runner available for an explicit new request.
 Firefox can use the same pairing flow. The browser converts its local WebRTC answer to the
 shared signaling format before sending it.
+After a verified pairing, this browser remembers the runner key alongside the signed approval.
+Select the same runner and confirm to reconnect while the approval and certificate remain valid.
+A different account, runner or browser requires its own pairing. Control still needs local consent.
 An experimental `--managed-v1` runner can also provide one scoped session row and, after a
 second approval on the runner's local terminal, direct input and resize with native PTY
 acknowledgements. This mode is opt-in; the ordinary Account page does not enable it by default.
