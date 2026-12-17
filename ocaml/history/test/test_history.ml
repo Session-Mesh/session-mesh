@@ -1196,7 +1196,17 @@ let test_db_carries_every_agent () =
       chunk 'd' [ "vibe rewritten about narwhal" ];
       generation 3 [ 'd' ];
       Alcotest.(check (list string)) "vibe: the new checkpoint" [ "vibe:" ^ vibe_id ] (found "narwhal");
-      Alcotest.(check (list string)) "vibe: a dropped chunk's text gone" [] (found "pangolin"))
+      Alcotest.(check (list string)) "vibe: a dropped chunk's text gone" [] (found "pangolin");
+      (* The manifest can reach disk before its last chunk. Keep the same
+         directory stamps even when that chunk becomes readable. *)
+      generation 4 [ 'd'; 'e' ];
+      Alcotest.(check (list string)) "vibe: pending chunk" [] (found "wombat");
+      chunk 'e' [ "a late chunk about wombat" ];
+      set_mtime (Filename.concat vibe "chunks") 1_790_001_000.;
+      Alcotest.(check (list string)) "vibe: late chunk" [ "vibe:" ^ vibe_id ] (found "wombat");
+      generation 5 [ 'e' ];
+      Alcotest.(check (list string)) "vibe: removal without addition" [] (found "narwhal");
+      Alcotest.(check (list string)) "vibe: retained chunk" [ "vibe:" ^ vibe_id ] (found "wombat"))
 
 let test_db_failure_stops_the_helper_and_the_index_answers () =
   with_db (fun h idx db ->
