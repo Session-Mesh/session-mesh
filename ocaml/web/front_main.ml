@@ -330,9 +330,9 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
         match !view_accounts with
         | None -> Error `Unavailable
         | Some view ->
-            (match View_accounts.refresh view with
-            | Error `Protection_unavailable -> Error `Unavailable
-            | Ok () ->
+            (match View_accounts.aliases_for_wake view with
+            | Error `Unavailable -> Error `Unavailable
+            | Ok aliases ->
                 Ok (List.find_map
                   (fun (a : G5_aliases.Alias.t) ->
                     if (a.id :> string) = id then
@@ -340,7 +340,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                         (fun (f : G5_ids.Folder.t) -> (f :> string))
                         (G5_aliases.Alias.folder a G5_env.Codex)
                     else None)
-                  (View_accounts.accounts view).Front_config.declared))
+                  aliases))
       in
       let wake_trigger () = Option.iter Mail_wake.trigger !wake in
       let idle = Listing_idle.create () in
