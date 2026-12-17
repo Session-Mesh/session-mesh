@@ -529,12 +529,10 @@ let input_to_an_exited_program_is_harmless () =
       with_stream (attach fixture "leaver") (fun reader ->
           with_stream (attach fixture "leaver") (fun writer ->
               send writer.socket "exit 0\r";
-              (try
-                 for _ = 1 to 64 do
-                   send writer.socket (String.make 65536 'y')
-                 done
-               with Unix.Unix_error ((Unix.EPIPE | Unix.ECONNRESET), _, _) ->
-                 ());
+              send_to_retired (fun () ->
+                  for _ = 1 to 64 do
+                    send writer.socket (String.make 65536 'y')
+                  done);
               Alcotest.(check string)
                 "exit frame" {|{"code":0}|}
                 (Yojson.Basic.to_string
