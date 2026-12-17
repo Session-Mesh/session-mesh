@@ -1527,7 +1527,8 @@ let handle t ~sw conn line =
         | (Unpaired | Paired _), P.Hello _ ->
             fail t conn req P.Bad_request "hello was already sent"
         | (Unpaired | Paired _), P.Ping -> reply t conn req P.Pong
-        | Paired client, (P.Pair_request _ | P.Sessions_list | P.Output_open _ | P.Cancel _)
+        | Paired client, (P.Pair_request _ | P.Sessions_list | P.Output_open _ | P.Cancel _
+                          | P.Input_send _ | P.Terminal_resize _)
           when Some client = t.config.project_client_id ->
             fail t conn req P.Forbidden "this client is scoped to session projection"
         | (Unpaired | Paired _), P.Pair_request { label } ->

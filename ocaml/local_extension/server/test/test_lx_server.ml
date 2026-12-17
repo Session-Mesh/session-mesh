@@ -2427,6 +2427,19 @@ let resize c ~req session rows cols =
     (request ~req "terminal.resize"
        [ ("session", session_json session); ("rows", `Int rows); ("cols", `Int cols) ])
 
+let projection_cannot_write () =
+  with_world @@ fun w ->
+  w.project_client_id := Some Lx_vectors.credential.P.client_id;
+  seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  input_send c ~req:2 alpha "test";
+  check_code "projection excludes input" "forbidden" (frame c);
+  resize c ~req:3 alpha 24 80;
+  check_code "projection excludes resize" "forbidden" (frame c);
+  S.stop t
+
 let typed w = List.rev_map snd !(w.typed)
 let message_of j = Yojson.Safe.Util.(member "error" j |> member "message" |> to_string)
 
@@ -2941,6 +2954,7 @@ let () =
         ] );
       ( "writers",
         [
+          Alcotest.test_case "projection stays read-only" `Quick projection_cannot_write;
           Alcotest.test_case "gated by hello features" `Quick write_operations_gated;
           Alcotest.test_case "rights of their own" `Quick write_rights;
           Alcotest.test_case "revoked mid-write" `Quick write_revoked_mid_write;
