@@ -197,10 +197,19 @@ let request c op fields =
   send c (`Assoc ([ ("v", `Int 1); ("req", `Int req); ("op", `String op) ] @ fields));
   req
 
-let code_of j =
-  match member "error" j with
-  | `Null -> "written"
-  | e -> Yojson.Safe.Util.(member "code" e |> to_string)
+let input_result line =
+  let limits =
+    { Mesh_jsonl_value.max_bytes = P.Bounds.response_line_bytes;
+      max_depth = 32; invalid_utf8 = Mesh_jsonl_value.Reject }
+  in
+  match Mesh_jsonl_rpc_envelope.decode_frame limits line with
+  | Error _ -> Error "invalid reply envelope"
+  | Ok frame -> (
+      match P.decode_frame ~op:"input.send" frame with
+      | Ok (P.Reply P.Written) -> Ok "written"
+      | Ok (P.Failure (code, _)) -> Ok (P.code_to_string code)
+      | Ok _ -> Error "expected a final input.send reply"
+      | Error reason -> Error reason)
 
 let disconnected c =
   c.reader <- None;
@@ -208,13 +217,16 @@ let disconnected c =
 
 (* An answer to an input.send (other frames are ignored); one answer per
    request. *)
-let dispatch w c j =
+let dispatch w c line =
+  let j = Yojson.Safe.from_string line in
   match member "req" j with
   | `Int req -> (
       match Hashtbl.find_opt w.by_req (c.name, req) with
       | Some k ->
           if Hashtbl.mem w.seen k then failf "request %d answered twice: %s" k (Yojson.Safe.to_string j);
-          Hashtbl.replace w.seen k (code_of j)
+          (match input_result line with
+          | Ok result -> Hashtbl.replace w.seen k result
+          | Error reason -> failf "request %d: %s" k reason)
       | None -> ())
   | _ -> ()
 
@@ -228,7 +240,7 @@ let read_frames w c ~quiet ~until_eof =
               Ok
                 (match Rpc.Reader.next reader with
                 | None -> `Eof
-                | Some (Mesh_jsonl_lines.Line l) -> `Frame (Yojson.Safe.from_string l)
+                | Some (Mesh_jsonl_lines.Line l) -> `Frame l
                 | Some Mesh_jsonl_lines.Too_long -> failwith "a frame over the bound"
                 | exception Eio.Io _ -> `Eof))
         with
@@ -482,6 +494,8 @@ let abstraction w =
 let projection = [ ("obs", Projection.whole) ]
 
 let () =
+  if Result.is_ok (input_result {|{"v":1,"req":1}|}) then
+    failwith "a request number alone cannot confirm a write";
   Sys.set_signal Sys.sigalrm
     (Sys.Signal_handle
        (fun _ ->
