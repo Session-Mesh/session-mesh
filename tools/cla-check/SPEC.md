@@ -122,6 +122,10 @@ For a `merge_group` check only, the checker additionally accepts a committer nam
 signatory or maintainer for register changes, nor on a pull-request check. No alias is derived
 from changes in the queued commits.
 
+For queue rebases the committer may also be the Forge Train app with the exact
+name and ID-qualified noreply address in `queueCommitters`. The app receives no
+author, signatory or register maintenance rights. Ordinary PR checks still apply.
+
 ## Rule 2: integrity of the register
 
 Compare the signatory lines of the base (B) with those of the test merge commit (M). A commit of

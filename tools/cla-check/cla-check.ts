@@ -237,6 +237,9 @@ function addressesToCheck(commit: Commit): [string, 'author' | 'committer'][] {
  *  ID-qualified maintainer addresses; it is valid only for that login's committer identity. */
 function queueCommitters(maintainers: Set<string>): Map<string, string> {
   const aliases = new Map<string, string>();
+  // GitHub records the app that enqueued the PR as the rebase committer.
+  // This alias never enters the set used for authors or register edits.
+  aliases.set('370197560+session-mesh-forge-train[bot]@users.noreply.github.com', 'session-mesh-forge-train[bot]');
   for (const address of maintainers) {
     const match = /^[0-9]+\+([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)@users\.noreply\.github\.com$/.exec(address);
     if (match) aliases.set(`${match[1]}@users.noreply.github.com`, match[1]!);
