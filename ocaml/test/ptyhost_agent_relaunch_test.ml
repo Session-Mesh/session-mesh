@@ -1133,10 +1133,6 @@ let await_size_reads_matching_frame () =
       );
     ]
 
-let send_to_retired send =
-  try send () with
-  | Unix.Unix_error ((Unix.EPIPE | Unix.ECONNRESET | Unix.ENOTCONN), _, _) -> ()
-
 let retired_write_errors_are_narrow () =
   List.iter
     (fun error -> send_to_retired (fun () -> raise (Unix.Unix_error (error, "write", ""))))

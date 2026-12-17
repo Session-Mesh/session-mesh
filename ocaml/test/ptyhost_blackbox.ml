@@ -135,3 +135,8 @@ let contains haystack needle =
        || loop (offset + 1))
   in
   loop 0
+
+(* Only for deliberately racing the close of a retired attachment. *)
+let send_to_retired send =
+  try send () with
+  | Unix.Unix_error ((Unix.EPIPE | Unix.ECONNRESET | Unix.ENOTCONN), _, _) -> ()
