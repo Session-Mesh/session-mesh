@@ -57,10 +57,10 @@ before(async () => {
   // The board bridge only has to exist and be executable: this test never talks MCP. The event helper is the real one.
   fs.writeFileSync(path.join(meshBin, 'mesh-board-mcp'), '#!/bin/sh\nexit 0\n', {mode: 0o755});
   fs.symlinkSync(nativeProbe('MESH_EVENT_CMD'), path.join(meshBin, 'mesh-event'));
-  fs.writeFileSync(path.join(bin, 'copilot'), `${fakeAgentPrologue('copilot')}for a in "$@"; do printf '%s\\n' "$a"; done | { printf 'argv-start\\n'; cat; printf 'argv-end\\n'; } >> '${log('argv.log')}'
-printf '%s\\n' "$MESH_SESSION_TOKEN" >> '${log('token.log')}'
+  fs.writeFileSync(path.join(bin, 'copilot'), `${fakeAgentPrologue('copilot')}for a in "$@"; do printf '%s\\n' "$a"; done | { printf 'argv-start\\n'; cat; printf 'argv-end\\n'; } >> '${log('argv.log')}'."$MESH_SESSION"
+printf '%s\\n' "$MESH_SESSION_TOKEN" >> '${log('token.log')}'."$MESH_SESSION"
+printf '%s\\n' "$MESH_EVENT_BIN" >> '${log('event-bin.log')}'."$MESH_SESSION"
 printf '%s\\n' "$MESH_SESSION" >> '${log('session.log')}'
-printf '%s\\n' "$MESH_EVENT_BIN" >> '${log('event-bin.log')}'
 while IFS= read -r line; do printf '%s\\n' "$line" >> '${log('input.log')}'; done
 `, {mode: 0o755});
   pathEnv = `${bin}:${process.env.PATH}`;
@@ -86,8 +86,8 @@ async function listing(): Promise<Listed> {
 const agentOf = async (name: string) => (await listing()).mesh.find(item => item.id === name)?.agent;
 
 /** The argv a launch recorded, one list of words per launch. */
-function launches(): string[][] {
-  const all = lines('argv.log');
+function launches(name: string): string[][] {
+  const all = lines('argv.log.' + name);
   const result: string[][] = [];
   let current: string[] | null = null;
   for (const line of all) {
@@ -102,7 +102,7 @@ async function launch(name: string, command?: string): Promise<void> {
   const before = lines('session.log').length;
   const response = await post('/api/new', command ? {preset: 'custom', cwd: mesh.home, name, command} : {preset: 'copilot', cwd: mesh.home, name});
   assert.equal(response.status, 200, await response.clone().text());
-  await until(`the fake copilot of ${name}`, () => lines('session.log').length > before);
+  await until(`the fake copilot of ${name}`, () => lines('session.log').slice(before).includes(name));
 }
 
 const HOOKS = JSON.parse(fs.readFileSync(path.join(REPO, 'copilot-mesh-plugin', 'hooks', 'hooks.json'), 'utf8')) as
@@ -116,25 +116,25 @@ function hook(name: string, event: string, payload: Record<string, unknown>, ext
   assert.ok(entry, `the plugin registers ${event}`);
   execFileSync('bash', ['-c', entry.bash], {cwd: REPO, stdio: ['pipe', 'pipe', 'pipe'], input: JSON.stringify({
     sessionId: CONVERSATION, timestamp: Date.now(), cwd: mesh.home, ...payload}), env: {
-    PATH: process.env.PATH, HOME: mesh.home, MESH_PORT: String(mesh.port), MESH_SESSION_TOKEN: lines('token.log')[index],
-    MESH_EVENT_BIN: lines('event-bin.log')[index], ...extraEnv}});
+    PATH: process.env.PATH, HOME: mesh.home, MESH_PORT: String(mesh.port), MESH_SESSION_TOKEN: lines('token.log.' + name).at(-1),
+    MESH_EVENT_BIN: lines('event-bin.log.' + name).at(-1), ...extraEnv}});
 }
 
 describe('Copilot CLI preset', () => {
   test('launches as the agent copilot with the board server and the plugin as options, and no credential in them', async () => {
     await launch('cp-main');
-    const [argv] = launches();
+    const [argv] = launches('cp-main');
     assert.deepEqual(argv.filter(word => word.startsWith('--')), ['--additional-mcp-config', '--plugin-dir']);
     const config = JSON.parse(argv[argv.indexOf('--additional-mcp-config') + 1]);
     assert.deepEqual(config, {mcpServers: {'mesh-board': {type: 'local', command: path.join(fakes, 'meshbin', 'mesh-board-mcp'),
       args: [], env: {MESH_CONF_DIR: mesh.confDir, MESH_PORT: String(mesh.port)}}}});
     assert.equal(argv[argv.indexOf('--plugin-dir') + 1], path.join(REPO, 'copilot-mesh-plugin'));
-    const token = lines('token.log')[0];
+    const token = lines('token.log.cp-main')[0];
     assert.match(token, /^ms1\./);
-    const everything = lines('argv.log').join('\n');
+    const everything = lines('argv.log.cp-main').join('\n');
     assert.ok(!everything.includes(token), 'the session token is not in the command line');
     assert.ok(!everything.includes(MARKER), 'no ambient credential is copied into the command line');
-    assert.equal(lines('event-bin.log')[0], path.join(fakes, 'meshbin', 'mesh-event'));
+    assert.equal(lines('event-bin.log.cp-main')[0], path.join(fakes, 'meshbin', 'mesh-event'));
     assert.equal((await listing()).mesh.find(item => item.id === 'cp-main')?.known_agent, 'copilot');
   });
 
@@ -185,7 +185,7 @@ describe('Copilot CLI preset', () => {
       {sessions: {identity: {id: string; created: number}}[]}).sessions.find(item => item.identity.id === 'cp-main')!.identity.created;
     hook('cp-main', 'userPromptSubmitted', {prompt: 'work'});
     await until('working', async () => (await agentOf('cp-main'))?.status === 'busy');
-    const peerToken = lines('token.log')[lines('session.log').lastIndexOf('cp-peer')];
+    const peerToken = lines('token.log.cp-peer').at(-1);
     const sent = await fetch(`${mesh.base}/api/agent-mail/@self/send`, {method: 'POST', body: JSON.stringify({
       target: 'cp-main', target_created: created, kind: 'message', text: 'hello'}),
     headers: {Authorization: `MeshSession ${peerToken}`, 'Content-Type': 'application/json'}});
@@ -205,7 +205,7 @@ describe('Copilot CLI preset', () => {
     // A custom command is not a Mesh preset: it gets neither the board nor the plugin at first. The conversation it
     // names in its arguments is the one restored, and the options the user chose are kept.
     await launch('cp-strict', `copilot --resume=${OTHER} --deny-tool 'shell(rm)' --model gpt-x`);
-    assert.deepEqual(launches().at(-1), [`--resume=${OTHER}`, '--deny-tool', 'shell(rm)', '--model', 'gpt-x']);
+    assert.deepEqual(launches('cp-strict').at(-1), [`--resume=${OTHER}`, '--deny-tool', 'shell(rm)', '--model', 'gpt-x']);
     const identity = await agentOf('cp-main');
     assert.equal(identity?.session_id, CONVERSATION);
     assert.equal((await agentOf('cp-strict'))?.session_id, OTHER);
@@ -220,7 +220,7 @@ describe('Copilot CLI preset', () => {
       return data.restorable.find(item => item.name === 'cp-main');
     });
     assert.deepEqual([restorable.agent, restorable.resumable], ['copilot', true]);
-    const before = launches().length;
+    const before = lines('session.log').length;
     // On Linux the fake's argv is `sh <script> ...`, a launcher Mesh cannot read (below). On macOS the fakes run
     // with argv[0] set to the agent's name (helpers/fake-agent.ts), so Mesh reads them as it reads the real
     // binary: that refusal can only be shown on Linux, and only cp-main is restored elsewhere.
@@ -228,8 +228,8 @@ describe('Copilot CLI preset', () => {
     const restored = await post('/api/restore', {names: unreadableLauncher ? ['cp-main', 'cp-strict'] : ['cp-main']});
     const answer = await restored.json() as {results: Record<string, {ok: boolean; error?: string}>};
     assert.equal(restored.status, 200);
-    await until('the restored copilot', () => launches().length > before);
-    const main = launches()[before];
+    await until('the restored copilot', () => lines('session.log').slice(before).includes('cp-main'));
+    const main = launches('cp-main').at(-1)!;
     assert.equal(main[0], `--resume=${CONVERSATION}`);
     assert.equal(main.filter(word => word === '--additional-mcp-config').length, 1, 'the board option is not duplicated');
     assert.equal(main.filter(word => word === '--plugin-dir').length, 1);
@@ -242,7 +242,7 @@ describe('Copilot CLI preset', () => {
       assert.match(answer.results['cp-strict'].error ?? '', /--deny-tool/);
     }
     await new Promise(resolve => setTimeout(resolve, 500));
-    assert.equal(launches().length, before + 1, 'nothing was started for the refused one');
+    assert.equal(lines('session.log').length, before + 1, 'nothing was started for the refused one');
   });
 });
 
