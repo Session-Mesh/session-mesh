@@ -8,8 +8,8 @@ This change builds on the named accounts in #724.
 
 - The credentials dialog reads only existing private credential entries. It returns host, optional
   alias and a revision that identifies the file selected for replacement. It exposes no token or
-  filesystem path. The row stays disabled after the server rejects its revision, until Mesh loads
-  a different revision. A confirmed renewal remains visible alongside any error refreshing the list.
+  filesystem path. The row stays disabled after the server rejects its revision, until Mesh reloads
+  the list. A confirmed renewal remains visible alongside any error refreshing the list.
 - For GitHub.com, the page opens GitHub's fine-grained token form with Pull requests read access
   and a 90-day expiration preselected. The owner selects the repositories on GitHub and pastes the
   replacement in Mesh. Mesh uses the fixed GitHub `GET /user` endpoint to confirm that the old and
