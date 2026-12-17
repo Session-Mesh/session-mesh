@@ -130,7 +130,7 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
             ("created", `Float session.created);
             ("size", `String "claim");
             ( "input_ack_v2",
-              `Assoc [ ("mode", `String "new"); ("created", `Float session.created) ] );
+              `Assoc [ ("mode", `String "new"); ("created", `Float session.created); ("draft", `Bool false) ] );
           ]
       in
       let actor fields =

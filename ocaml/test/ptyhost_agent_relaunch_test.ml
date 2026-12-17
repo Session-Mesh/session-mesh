@@ -442,6 +442,24 @@ let acknowledged_v2_stale_resize () =
     Unix.close old;
     Unix.close current)
 
+let acknowledged_v2_no_draft () =
+  with_host ~lease_grace:"600" (fun fixture ->
+    let created = member "created" (new_agent fixture) in
+    let socket, reply = v2_attachment ~operation:"attach_if"
+      ~attach_fields:[ ("created", created) ] fixture
+      [ ("mode", `String "new"); ("created", created); ("draft", `Bool false) ] in
+    expect "no-draft writer attached" (member "ok" reply = `Bool true);
+    expect "no-draft input accepted"
+      (member "input_ack" (v2_input socket 1 "a") = `Bool true);
+    (* Disconnect after the ack, without a final H frame. *)
+    close_attachment socket;
+    ignore (wait_until "released without draft grace" 3. (fun () ->
+      member "ok" (switch_fence fixture "switch_input_acquire" created fence_id)
+      = `Bool true));
+    expect "release no-draft fence"
+      (member "ok" (switch_fence fixture "switch_input_release" created fence_id)
+       = `Bool true))
+
 let acknowledged_v2_revoked_dirty () =
   with_host ~lease_grace:"1.5" (fun fixture ->
     let created = member "created" (new_agent fixture) in
@@ -1919,6 +1937,8 @@ let () =
              acknowledged_v2_resize_fences;
            Alcotest.test_case "versioned stale resize isolation" `Slow
              acknowledged_v2_stale_resize;
+           Alcotest.test_case "no-draft disconnect releases only its own lease" `Slow
+             acknowledged_v2_no_draft;
            Alcotest.test_case "revoked dirty actor keeps disconnect grace" `Slow
              acknowledged_v2_revoked_dirty;
           Alcotest.test_case "acknowledged terminal reports do not own a draft" `Slow
