@@ -115,6 +115,10 @@ export function nativeQueueRunsOn(): string {
   return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
 }
 
+export function ocamlQueueRunsOn(): string {
+  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || '${RUNNER}' }}`;
+}
+
 export function frontendQueueRunsOn(): string {
   return `\${{ ${QUEUE_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
 }
@@ -131,6 +135,7 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
   const queueExpressions = new Map<Line, string>();
   for (const job of jobBlocks(lines)) {
     const expression = job.name === 'native' ? nativeQueueRunsOn() :
+      job.name === 'ocaml' ? ocamlQueueRunsOn() :
       job.name === 'frontend_parts' ? frontendQueueRunsOn() :
       job.name === 'browser_parts' ? browserQueueRunsOn() :
       job.name === 'browser' || job.name === 'frontend' ? summaryQueueRunsOn() : undefined;

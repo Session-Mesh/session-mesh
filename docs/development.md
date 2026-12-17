@@ -793,9 +793,12 @@ bash scripts/ci-runner-capacity.sh Session-Mesh/session-mesh |
   gh variable set MESH_QUEUE_CAPACITY --env ci-runner-capacity --repo Session-Mesh/session-mesh
 ```
 
-The hosted classification job reads capacity for `native`. At the end of `native`, a report read
+The classification job reads capacity for `native` and `ocaml`. The OCaml job requires a fresh
+`ocaml_available` boolean and an idle `mesh-queue-ocaml` runner. Keep this pool separate from
+`mesh-queue`, `mesh-queue-vm` and `mesh-queue-light`. Any overlap disables OCaml routing.
+At the end of `native`, a report read
 for that job can also supply the frontend count, including zero. If its report is missing or has
-become stale, a hosted helper reads a fresh report after `native`. The reader rejects reports
+become stale, a capacity helper reads a fresh report after `native`. The reader rejects reports
 older than 90 seconds. Selection ignores outputs inherited from a previous workflow attempt.
 GitHub uses the current-attempt output when it assigns the pool, so a report can expire in the
 interval between validation and assignment. Simultaneous runs can see the same idle slot. If a
