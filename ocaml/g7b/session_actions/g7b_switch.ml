@@ -890,6 +890,7 @@ module Make (E : ENV) = struct
                   source_context = sc;
                   target_context = tc;
                   request_id = str_of (G7b_py.item item "id");
+                  interrupt = G7b_py.is_true (G7b_py.get_or_null binding "interrupt");
                   operator = G7b_py.eq (G7b_py.get_or_null binding "initiator") (`String "operator");
                 }
           | None -> G7b_relaunch.Legacy { target; carry }

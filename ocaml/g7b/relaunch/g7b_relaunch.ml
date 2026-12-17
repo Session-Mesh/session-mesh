@@ -196,6 +196,13 @@ module type ENV = sig
       s) for one composer report that [verify_peer] accepted. *)
 end
 
+(* An interrupt confirmation is tied to a known active state. A stale
+   idle selection must never stop an agent which has since started work. *)
+let operator_status_matches ~interrupt = function
+  | `String "idle" -> not interrupt
+  | `String ("busy" | "waiting" | "error") -> interrupt
+  | _ -> false
+
 type legacy_switch = { target : string option; carry : unit -> unit G7b_error.r }
 
 type native_carry =
@@ -208,6 +215,7 @@ type 'context native_switch = {
   source_context : 'context;
   target_context : 'context;
   request_id : string;
+  interrupt : bool;
   operator : bool;
 }
 
@@ -839,7 +847,7 @@ module Make (E : ENV) = struct
             (E.switch_profile_context ~id:(E.context_id target_context) ~known_agent:kind
                ~revision:(E.context_revision target_context) ())
 
-  let operator_switch_idle ~source ~kind ~source_context =
+  let operator_switch_foreground ~interrupt ~source ~kind ~source_context =
     let* described = E.describe_with_hooks [ source ] in
     guard @@ fun () ->
     let id = G7b_py.item source "name" and created = G7b_py.item source "created" in
@@ -849,7 +857,7 @@ module Make (E : ENV) = struct
       | None -> `Assoc []
     in
     if
-      (not (G7b_py.eq (G7b_py.get_or_null agent "status") (`String "idle")))
+      (not (operator_status_matches ~interrupt (G7b_py.get_or_null agent "status")))
       || (not (G7b_py.is_true (G7b_py.get_or_null agent "foreground")))
       || (not (G7b_py.eq (G7b_py.get_or_null agent "pid") (ctx_item source_context "process_pid")))
       || (not
@@ -1088,7 +1096,7 @@ module Make (E : ENV) = struct
           | Some _ -> Error (conflict "Conflicting restart bindings; nothing was stopped")
           | None -> Ok ()
         in
-        let* () = if native.operator then operator_switch_idle ~source ~kind:known_agent ~source_context else Ok () in
+        let* () = if native.operator then operator_switch_foreground ~interrupt:native.interrupt ~source ~kind:known_agent ~source_context else Ok () in
         let* () = if receipt_report then assert_receipt_route ~known_agent source_context else Ok () in
         stop_agent ~profile_binding:(E.context_json source_context) ~fence:(fence, state) ~source ~known_agent ()
       in
