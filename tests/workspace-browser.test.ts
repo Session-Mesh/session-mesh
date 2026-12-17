@@ -163,6 +163,7 @@ describe('the tab-group workspace', {skip}, () => {
 
   test('direct phone panels preserve the document, the terminal and the focus', async () => {
     const tab = await workspace();
+    const terminal = await tab.evaluateHandle(() => active);
     const document = path.join(home, 'panels.md');
     fs.writeFileSync(document, '# Panel document\n', 'utf8');
     await tab.setViewportSize({width: 390, height: 800});
@@ -176,7 +177,8 @@ describe('the tab-group workspace', {skip}, () => {
     // adjacent document at desktop width before exercising the phone selector.
     await tab.setViewportSize({width: 1000, height: 700});
     await tab.evaluate(p => openWeb(p), document);
-    await tab.waitForFunction(() => panes.some((p: any) => p.id.startsWith('web:')));
+    await tab.waitForFunction(original => panes.length === 2 && panes.includes(original)
+      && panes.some((p: any) => p.id.startsWith('web:')), terminal);
     await tab.setViewportSize({width: 390, height: 800});
     await button.click();
     await tab.getByRole('button', {name: `${ui('pane.kind.terminal')} · workspace`, exact: true}).click();
@@ -187,10 +189,18 @@ describe('the tab-group workspace', {skip}, () => {
     assert.ok(await button.evaluate(el => document.activeElement === el));
     await button.click();
     await tab.getByRole('button', {name: `${ui('pane.kind.document')} · panels.md`, exact: true}).click();
+    await tab.waitForFunction(() => active?.id?.startsWith('web:'));
     await button.click();
     await tab.getByRole('button', {name: ui('mobilePanels.closeLabel', {name: 'panels.md'}), exact: true}).click();
+    // Closing a panel must restore the original terminal before the sheet
+    // is dismissed. Escape must leave that same terminal selected.
+    assert.deepEqual(await tab.evaluate(original => ({
+      count: panes.length, retained: panes.includes(original), selected: active === original,
+    }), terminal), {count: 1, retained: true, selected: true});
     await tab.keyboard.press('Escape');
-    await tab.waitForFunction(() => active?.id === 'workspace');
+    assert.equal(await button.getAttribute('aria-expanded'), 'false');
+    assert.ok(await tab.evaluate(original => active === original && active.id === 'workspace', terminal));
+    await terminal.dispose();
     assert.ok(!requests.some(url => url.includes('/api/kill') || url.includes('/api/stop')));
     await tab.reload({waitUntil: 'domcontentloaded'});
     await tab.waitForFunction(() => active?.id === 'workspace');
