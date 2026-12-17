@@ -139,6 +139,18 @@ launch() {   # launch NAME COMMAND...: a new session, so stopping it never signa
     >>"$BASE/$name.log" 2>&1 < /dev/null &
 }
 
+# SIGKILL leaves a socket file behind. Wait for a listening Unix stream
+# on that exact path, even when the previous web process is still up.
+host_listening() {
+  [ -S "$SOCK" ] && MESH_SOCKET="$SOCK" awk '
+    $4 == "00010000" && $5 == "0001" {
+      for (i = 1; i <= 7; i++) sub(/^[^[:space:]]+[[:space:]]+/, "")
+      if ($0 == ENVIRON["MESH_SOCKET"]) { found = 1; exit }
+    }
+    END { exit !found }
+  ' /proc/net/unix
+}
+
 start() {
   safety_check
   require_runtime
@@ -152,11 +164,10 @@ start() {
   fi
   local i
   for i in $(seq 1 100); do
-    if [ -S "$SOCK" ] && port_busy; then break; fi
+    if host_listening && port_busy; then report; return; fi
     sleep 0.1
   done
-  if ! { [ -S "$SOCK" ] && port_busy; }; then die "did not come up, see $BASE/server.log and $BASE/ptyhost.log"; fi
-  report
+  die "did not come up, see $BASE/server.log and $BASE/ptyhost.log"
 }
 
 stop_pid() {   # stop the launcher's own process in pid file $1, nothing else
