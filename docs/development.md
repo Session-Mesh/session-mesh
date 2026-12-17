@@ -82,7 +82,13 @@ most dependencies from that commit. It pins `mcp-kit`, the test-only `ppx_hook`,
 the forge clients `ocaml-github` and `ocaml-gitlab`, and their dependencies
 `hand-json` and `rw-kind` to public source revisions.
 
-### Linux OCaml compile image
+On macOS the script runs with the system bash 3.2 and needs no bubblewrap: there the demo compiler
+launcher refuses to run, and its tests check that refusal ([bubblewrap](#bubblewrap-and-ubuntu-2404)).
+Its Playwright Chromium goes to `~/.cache/ms-playwright` there too, where the tests look for it.
+The test sockets need a short temporary directory: when `TMPDIR` is unset or is the default per-user
+directory under `/var/folders`, the script uses `/private/tmp` instead; another `TMPDIR` is kept.
+
+### Linux amd64 OCaml compile image
 
 `tools/ci-ocaml-linux/Dockerfile` is an optional Linux compile environment. Its Ubuntu 24.04 / OCaml
 5.3 base manifest is pinned by digest, and `scripts/bootstrap.sh --deps-only` installs Dune 3.24.2
@@ -91,7 +97,8 @@ and project dependencies from the repository commit and source revisions pinned 
 from application source. The build context allowlist in `Dockerfile.dockerignore` keeps source files
 and local state out of the image.
 
-Build the image and compile the OCaml install targets from a checkout root:
+Use a disposable checkout where the container user `opam` can write to `ocaml/_build`.
+Build the image and compile the OCaml install targets from the checkout root:
 
 ```sh
 docker build --file tools/ci-ocaml-linux/Dockerfile --tag session-deck-ocaml-ci:local .
@@ -107,12 +114,6 @@ The image entrypoint selects opam switch `5.3` (OCaml 5.3.0). The base image is 
 and OCaml package inputs are pinned; Ubuntu system packages
 installed with `apt-get` still follow the archive available when the image is built. For a published
 or shared image, record and use the resulting image digest as well as this source revision.
-
-On macOS the script runs with the system bash 3.2 and needs no bubblewrap: there the demo compiler
-launcher refuses to run, and its tests check that refusal ([bubblewrap](#bubblewrap-and-ubuntu-2404)).
-Its Playwright Chromium goes to `~/.cache/ms-playwright` there too, where the tests look for it.
-The test sockets need a short temporary directory: when `TMPDIR` is unset or is the default per-user
-directory under `/var/folders`, the script uses `/private/tmp` instead; another `TMPDIR` is kept.
 
 ### Running the suite from inside a Mesh session
 
