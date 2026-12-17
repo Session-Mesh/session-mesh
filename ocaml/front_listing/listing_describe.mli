@@ -17,6 +17,7 @@ type t
     rounds. *)
 
 val create :
+  claude_root:(string -> string option) ->
   home:string -> cache_dir:string option -> getenv:(string -> string option) -> self_pid:int -> t
 
 type round
@@ -33,7 +34,7 @@ val finish : t -> unit
 val note_host_parents : t -> round -> json list -> unit
 (** [HOST_PIDS.add(procs[s["pid"]][2])] for the listed sessions. *)
 
-val describe : t -> round -> pid:int -> json
+val describe : t -> round -> account:json -> pid:int -> json
 (** [discover.describe(procs, pid)]: [{"cwd", "cmd", "agent"}].
     @raise Mesh_agent_discover.Describe_failed where Python raises. *)
 

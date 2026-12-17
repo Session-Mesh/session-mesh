@@ -220,7 +220,8 @@ let list_sessions config raw =
     List.map
       (fun s ->
         let pid = match member "pid" s with `Int p -> p | _ -> 0 in
-        let described = Listing_describe.describe d round ~pid in
+        let account = member "account" (`Assoc (Rows.meta s)) in
+        let described = Listing_describe.describe d round ~account ~pid in
         mesh_row config described s org.view_sessions)
       raw
     |> Rows.mesh_order

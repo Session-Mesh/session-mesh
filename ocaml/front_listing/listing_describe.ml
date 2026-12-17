@@ -12,13 +12,14 @@ type json = Yojson.Safe.t
 
 type t = {
   discover : Discover.t;
+  claude_root : string -> string option;
   self_pid : int;
   mutable host_pids : int list;
   lock : Mutex.t;
 }
 
-let create ~home ~cache_dir ~getenv ~self_pid =
-  { discover = Discover.create ~home ~cache_dir ~getenv; self_pid; host_pids = []; lock = Mutex.create () }
+let create ~claude_root ~home ~cache_dir ~getenv ~self_pid =
+  { claude_root; discover = Discover.create ~home ~cache_dir ~getenv; self_pid; host_pids = []; lock = Mutex.create () }
 
 type round = { table : Round.t; view : Discover.view }
 
@@ -51,7 +52,15 @@ let note_host_parents t r raw =
       | _ -> ())
     raw
 
-let describe t r ~pid = Discover.describe t.discover r.view ~sid:pid
+let describe t r ~account ~pid =
+  let claude_profile =
+    match account with
+    | `Null | `String "" | `String "default" -> None
+    | `String id ->
+        Some (fun pid -> Option.bind (t.claude_root id) (fun root -> Listing_routes.claude_profile ~root pid))
+    | _ -> Some (fun _ -> None)
+  in
+  Discover.describe ?claude_profile t.discover r.view ~sid:pid
 
 let read_file path =
   match In_channel.with_open_bin path In_channel.input_all with
@@ -170,7 +179,7 @@ let external_sessions t r =
               match host with
               | None -> None
               | Some host -> (
-                  let d = describe t r ~pid:p.pid in
+                  let d = describe t r ~account:`Null ~pid:p.pid in
                   match d with
                   | `Assoc fields ->
                       Some
