@@ -289,3 +289,147 @@ test('uncertain credential writes keep provider-specific recovery state', {skip,
     assert.ok(!(await page.content()).includes(fixtureToken));
   } finally { await browser.close(); }
 });
+
+test('a late rejection blocks only the submitted revision after reopening', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    const selected = {host: 'github.com', account: 'work', revision: 'a'.repeat(64)};
+    const other = {host: 'github.com', revision: selected.revision};
+    let revision = selected.revision, posts = 0;
+    const attempts = Array.from({length: 2}, () => ({
+      received: Promise.withResolvers<string>(), release: Promise.withResolvers<void>(),
+    }));
+    await servePage(page, async route => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({json: {credentials: [{...selected, revision}, other]}});
+      }
+      const {received, release} = attempts[posts++];
+      received.resolve(route.request().postDataJSON().revision);
+      await release.promise;
+      return route.fulfill({status: 409, json: {error: 'credential_changed'}});
+    });
+    const dialog = await openRenewal(page);
+    const named = dialog.getByRole('button', {name: 'Replace token · github.com · Account work'});
+    const defaultAccount = dialog.getByRole('button', {name: 'Replace token · github.com · Default account'});
+    const stale = dialog.getByText('This credential changed. Close and reopen the panel to reload it.', {exact: true});
+    const submit = async () => {
+      await named.click();
+      await dialog.getByLabel('New token', {exact: true}).fill(fixtureToken);
+      await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
+    };
+    const reopen = async () => {
+      await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+      await page.locator('#btn-forge-watch-credentials').click();
+      await named.waitFor();
+    };
+
+    await submit();
+    assert.equal(await attempts[0].received.promise, selected.revision);
+    await reopen();
+    attempts[0].release.resolve();
+    await stale.waitFor();
+    assert.ok(await named.isDisabled());
+    assert.ok(await defaultAccount.isEnabled(), 'the same revision on another account remains usable');
+    await reopen();
+    await stale.waitFor();
+    assert.ok(await named.isDisabled(), 'the rejected revision stays disabled in subsequent views');
+    assert.equal(posts, 1);
+
+    const next = 'b'.repeat(64);
+    revision = next;
+    await reopen();
+    assert.ok(await named.isEnabled());
+    assert.equal(await stale.count(), 0);
+    await submit();
+    assert.equal(await attempts[1].received.promise, next);
+    revision = 'c'.repeat(64);
+    await reopen();
+    assert.ok(await named.isDisabled(), 'the pending request still protects the fresh listing');
+    attempts[1].release.resolve();
+    await named.and(page.locator('button:enabled')).waitFor();
+    assert.equal(await stale.count(), 0, 'a late rejection does not invalidate a newer revision');
+    assert.equal(posts, 2);
+  } finally { await browser.close(); }
+});
+
+test('a shared GitLab token can be corrected while failed marker cleanup blocks another rotation', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    const selected = {host: 'gitlab.com', account: 'work', revision: 'a'.repeat(64)};
+    const other = {host: 'gitlab.com', account: 'team', revision: 'b'.repeat(64)};
+    const bodies: unknown[] = [];
+    let revision = selected.revision;
+    await servePage(page, async route => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({json: {credentials: [{...selected, revision}, other]}});
+      }
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      if (body.revision === selected.revision) {
+        return route.fulfill({status: 409, json: {error: 'gitlab_shared_credential'}});
+      }
+      revision = 'd'.repeat(64);
+      return route.fulfill({status: 503, json: {error: 'gitlab_marker_cleanup_required'}});
+    });
+    const dialog = await openRenewal(page);
+    const rotation = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Account work'});
+    const otherRotation = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Account team'});
+    const shared = dialog.getByText('Another configured account uses this GitLab token. Configure a separate token for each account, then reopen this panel before rotating.', {exact: true});
+    const cleanup = dialog.getByText('The replacement is installed. Check and clear the GitLab recovery marker, then reload this page before attempting another rotation.', {exact: true});
+    const reopen = async () => {
+      await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+      await page.locator('#btn-forge-watch-credentials').click();
+      await rotation.waitFor();
+    };
+
+    await rotation.click();
+    await shared.waitFor();
+    assert.ok(await rotation.isEnabled(), 'shared tokens do not set a persistent recovery lock');
+    assert.ok(await otherRotation.isEnabled());
+    const separate = 'c'.repeat(64);
+    revision = separate;
+    await reopen();
+    assert.equal(await shared.count(), 0);
+    await rotation.click();
+    await cleanup.waitFor();
+    assert.ok(await rotation.isDisabled());
+    assert.ok(await otherRotation.isEnabled());
+    await reopen();
+    await cleanup.waitFor();
+    assert.ok(await rotation.isDisabled(), 'marker cleanup gates even a newly listed revision');
+    assert.ok(await otherRotation.isEnabled());
+    assert.deepEqual(bodies, [selected, {...selected, revision: separate}]);
+  } finally { await browser.close(); }
+});
+
+test('provider-specific errors are read only for their own forge', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    const github = {host: 'github.com', revision: 'a'.repeat(64)};
+    const gitlab = {host: 'gitlab.com', revision: 'b'.repeat(64)};
+    await servePage(page, async route => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({json: {credentials: [github, gitlab]}});
+      }
+      const {host} = route.request().postDataJSON();
+      const error = host === 'github.com' ? 'gitlab_marker_cleanup_required' : 'github_token_rejected';
+      return route.fulfill({status: 503, json: {error}});
+    });
+    const dialog = await openRenewal(page);
+    const replace = dialog.getByRole('button', {name: 'Replace token · github.com · Default account'});
+    const rotate = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Default account'});
+    await replace.click();
+    await dialog.getByLabel('New token', {exact: true}).fill(fixtureToken);
+    await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
+    await dialog.getByText('Could not confirm renewal.', {exact: true}).waitFor();
+    assert.ok(await replace.isEnabled());
+    assert.equal(await dialog.getByText(/The replacement is installed/).count(), 0);
+    await rotate.click();
+    await dialog.getByText(/The old GitLab token may already be revoked/).waitFor();
+    assert.ok(await rotate.isDisabled());
+    assert.equal(await dialog.getByText('GitHub rejected the new token.', {exact: true}).count(), 0);
+  } finally { await browser.close(); }
+});

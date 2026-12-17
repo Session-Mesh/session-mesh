@@ -7354,6 +7354,7 @@ const forgeCredentialsStatus = $("#forge-watch-credentials-status");
 const forgeGithubForm = $("#forge-watch-github-form");
 const forgeGithubToken = $("#forge-watch-github-token");
 const forgeCredentialResults = new Map();
+const forgeRejectedCredentialRevisions = new Map();
 const forgeCredentialsNeedingRecovery = new Map();
 let forgeCredentialsView = 0;
 const forgeRenewErrors = new Map([
@@ -7364,9 +7365,11 @@ const forgeRenewErrors = new Map([
   ["github_identity_unverified", "forgeRenew.githubIdentity"],
   ["github_token_rejected", "forgeRenew.githubRejected"],
   ["github_account_mismatch", "forgeRenew.githubMismatch"],
+  ["gitlab_shared_credential", "forgeRenew.gitlabShared"],
   ["gitlab_rotation_rejected", "forgeRenew.gitlabRejected"],
   ["gitlab_rotation_unknown", "forgeRenew.gitlabRecovery"],
   ["gitlab_recovery_required", "forgeRenew.gitlabRecovery"],
+  ["gitlab_marker_cleanup_required", "forgeRenew.gitlabMarkerCleanup"],
   ["credential_write_failed", "forgeRenew.writeFailed"],
 ]);
 let forgeCredentialsRead = null, forgeRenewalPending = null, forgeGithubTarget = null;
@@ -7414,6 +7417,7 @@ function renderForgeCredential(credential) {
   button.type = "button";
   button.className = "btn";
   button.dataset.forgeCredentialAction = key;
+  button.dataset.forgeCredentialRevision = credential.revision;
   button.textContent = t(github ? "forgeRenew.githubReplace" : "forgeRenew.gitlabRotate");
   button.setAttribute("aria-label", `${button.textContent} · ${title.textContent}`);
   row.append(title);
@@ -7448,14 +7452,13 @@ function renderForgeCredential(credential) {
 function showForgeCredentialResults() {
   for (const button of forgeCredentialsBody.querySelectorAll("[data-forge-credential-action]")) {
     const key = button.dataset.forgeCredentialAction;
-    const result = forgeCredentialResults.get(key);
-    button.disabled = forgeRenewalPending !== null || forgeCredentialsNeedingRecovery.has(key)
-      || result === "forgeRenew.changed" || result === "forgeRenew.githubDurability";
-  }
-  for (const status of forgeCredentialsBody.querySelectorAll("[data-forge-credential-status]")) {
-    const key = status.dataset.forgeCredentialStatus;
+    const rejection = forgeRejectedCredentialRevisions.get(key);
+    const rejected = rejection?.revision === button.dataset.forgeCredentialRevision;
+    const recovery = forgeCredentialsNeedingRecovery.get(key);
+    button.disabled = forgeRenewalPending !== null || recovery !== undefined || rejected;
+    const status = button.parentElement.querySelector("[data-forge-credential-status]");
     const result = forgeRenewalPending === key ? "forgeRenew.saving"
-      : forgeCredentialsNeedingRecovery.get(key) ?? forgeCredentialResults.get(key);
+      : recovery ?? (rejected ? rejection.result : forgeCredentialResults.get(key));
     const message = result ? t(result) : "";
     if (status.textContent !== message) status.textContent = message;
   }
@@ -7485,6 +7488,8 @@ async function loadForgeCredentials(renewed = false) {
       const key = forgeCredentialKey(credential);
       if (seen.has(key)) continue;
       seen.add(key);
+      const rejection = forgeRejectedCredentialRevisions.get(key);
+      if (rejection && rejection.revision !== credential.revision) forgeRejectedCredentialRevisions.delete(key);
       renderForgeCredential(credential);
     }
     forgeCredentialsStatus.textContent = renewed ? t("forgeRenew.saved") : seen.size ? "" : t("forgeRenew.empty");
@@ -7504,7 +7509,8 @@ async function renewForgeCredential(credential, body) {
   forgeRenewalPending = key;
   forgeCredentialsStatus.textContent = "";
   showForgeCredentialResults();
-  const fallback = credential.host === "gitlab.com" ? "forgeRenew.gitlabRecovery" : "forgeRenew.saveFailed";
+  const gitlab = credential.host === "gitlab.com";
+  const fallback = gitlab ? "forgeRenew.gitlabRecovery" : "forgeRenew.saveFailed";
   let result = fallback;
   try {
     const request = requestLocal(`${forgeCredentialsPath}/renew`, {
@@ -7514,19 +7520,25 @@ async function renewForgeCredential(credential, body) {
     body = null;
     const response = await request;
     const data = await response.json();
+    const error = data?.error;
     if (response.ok && data?.ok === true) result = "forgeRenew.saved";
-    else if (data?.error === "credential_durability_unknown") {
-      result = credential.host === "gitlab.com" ? "forgeRenew.gitlabDurability" : "forgeRenew.githubDurability";
-    } else result = forgeRenewErrors.get(data?.error) ?? fallback;
+    else if (error === "credential_durability_unknown") {
+      result = gitlab ? "forgeRenew.gitlabDurability" : "forgeRenew.githubDurability";
+    } else if (typeof error === "string" && !error.startsWith(gitlab ? "github_" : "gitlab_")) {
+      result = forgeRenewErrors.get(error) ?? fallback;
+    }
   } catch { /* The response might have been lost after the forge rotated the token. */ }
-  if (result === "forgeRenew.gitlabRecovery" || result === "forgeRenew.gitlabDurability") {
+  const rejected = result === "forgeRenew.changed" || result === "forgeRenew.githubDurability";
+  if (rejected) forgeRejectedCredentialRevisions.set(key, {revision: credential.revision, result});
+  if (result === "forgeRenew.gitlabRecovery" || result === "forgeRenew.gitlabDurability"
+      || result === "forgeRenew.gitlabMarkerCleanup") {
     forgeCredentialsNeedingRecovery.set(key, result);
   }
   forgeRenewalPending = null;
   if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed()) return;
   if (result === "forgeRenew.saved") await loadForgeCredentials(view === forgeCredentialsView);
   else {
-    if (view === forgeCredentialsView) forgeCredentialResults.set(key, result);
+    if (!rejected && view === forgeCredentialsView) forgeCredentialResults.set(key, result);
     showForgeCredentialResults();
   }
 }
