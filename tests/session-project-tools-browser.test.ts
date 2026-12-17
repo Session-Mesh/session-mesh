@@ -49,7 +49,11 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
         }
       }
       if (body.op === 'project_read' && body.project_id === first && holdRead && !held) {
-        held = true; const response = await route.fetch(); await gate; await route.fulfill({response}); return;
+        held = true;
+        const response = await route.fetch();
+        await gate;
+        await route.fulfill({response, headers: {...response.headers(), 'x-fixture-delayed-project': '1'}});
+        return;
       }
       await route.continue();
     });
@@ -109,17 +113,34 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
     assert.deepEqual(await read(first), []);
     await select.selectOption(second);
     await dialog.getByText('This exact session is not attached to this project.', {exact: true}).waitFor();
+    await page.evaluate(project => {
+      const originalFetch = window.fetch;
+      window.fetch = async (input, options) => {
+        const reply = await originalFetch(input, options);
+        if (!reply.headers.has('x-fixture-delayed-project') || !reply.body) return reply;
+        window.fetch = originalFetch;
+        const body = reply.body, getReader = body.getReader.bind(body);
+        Object.defineProperty(body, 'getReader', {value: () => {
+          const reader = getReader(), cancel = reader.cancel.bind(reader);
+          reader.cancel = async reason => {
+            try {await cancel(reason);}
+            finally {
+              // The transport decodes the buffered reply synchronously after
+              // cleanup. Let its and the dialog's promise continuations drain.
+              setTimeout(() => {document.documentElement.dataset.delayedProjectHandled = project;}, 0);
+            }
+          };
+          return reader;
+        }});
+        return reply;
+      };
+    }, first);
     holdRead = true; await select.selectOption(first);
     await waitFor('first project read held', 5000, () => held);
     await select.selectOption(second);
     await dialog.getByRole('button', {name: 'Attach session tools', exact: true}).click({trial: true});
-    const oldReply = page.waitForResponse(response => {
-      const body = response.request().postDataJSON();
-      return response.url().endsWith('/api/projects/v1') &&
-        body?.op === 'project_read' && body.project_id === first;
-    });
     release();
-    await (await oldReply).finished();
+    await page.waitForFunction(project => document.documentElement.dataset.delayedProjectHandled === project, first);
     assert.equal(await select.inputValue(), second);
     await dialog.getByRole('button', {name: 'Attach session tools', exact: true}).click();
     await dialog.getByText('This exact session is attached to this project.', {exact: true}).waitFor();

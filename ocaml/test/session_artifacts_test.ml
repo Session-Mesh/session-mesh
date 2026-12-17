@@ -248,8 +248,12 @@ let ordering () =
 let failed_initialization () =
   temp (fun root ->
       let scope = id "first" 1 in
-      Alcotest.check_raises "first admission fails before publication" A.Invalid
-        (fun () -> ignore (A.with_store root (fun _ -> A.fail ())));
+      let disk_full = Unix.Unix_error (Unix.ENOSPC, "write", "catalogue") in
+      Alcotest.check_raises "first admission fails before publication" disk_full
+        (fun () -> ignore (A.with_store root (fun _ -> raise disk_full)));
+      let lock = Filename.concat root "session-artifacts.json.lock" in
+      Alcotest.(check int) "retry evidence needs no bytes written to the lock"
+        0 (Unix.stat lock).Unix.st_size;
       Alcotest.(check bool) "failed initialization proves an empty catalogue"
         true (A.catalogue_uninitialized root);
       ignore (A.observe root scope (reference "notes" "first"));
@@ -258,6 +262,20 @@ let failed_initialization () =
       Alcotest.(check bool) "a missing published catalogue stays unknown"
         false (A.catalogue_uninitialized root);
       Alcotest.check_raises "a published catalogue cannot be recreated" A.Invalid
+        (fun () -> ignore (A.begin_observation root)))
+
+let invalid_existing_without_lock () =
+  temp (fun root ->
+      let catalogue = Filename.concat root "session-artifacts.json" in
+      let ch = open_out_gen [ Open_wronly; Open_creat; Open_excl ] 0o600 catalogue in
+      output_string ch "{}";
+      close_out ch;
+      Alcotest.check_raises "refuse corrupted catalogue" A.Invalid
+        (fun () -> ignore (A.catalogue root (id "old" 1)));
+      Unix.rename catalogue (catalogue ^ ".damaged");
+      Alcotest.(check bool) "a moved catalogue still witnesses prior use"
+        false (A.catalogue_uninitialized root);
+      Alcotest.check_raises "refuse to overwrite missing catalogue history" A.Invalid
         (fun () -> ignore (A.begin_observation root)))
 
 let full_fences () =
@@ -546,6 +564,7 @@ let () =
           Alcotest.test_case "missing catalogue after use" `Quick
             missing_after_use;
           Alcotest.test_case "recover failed initialization" `Quick failed_initialization;
+          Alcotest.test_case "preserve corrupt catalogue history" `Quick invalid_existing_without_lock;
           Alcotest.test_case "ordered global revocation" `Quick ordering;
           Alcotest.test_case "revocation fence capacity" `Quick full_fences;
           Alcotest.test_case "legacy global revocation" `Quick legacy_revocation;
