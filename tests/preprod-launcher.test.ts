@@ -155,8 +155,15 @@ test('a pre-production mesh creates, restores and closes sessions, and the live 
     process.kill(hostPid, 'SIGKILL');
     for (const shell of shells) { try { process.kill(-shell, 'SIGKILL'); } catch { /* already gone */ } }
     await waitFor(async () => alive(hostPid) ? undefined : true, 10000, 'the PTY host to end');
-    const restarted = run(where, 'start');
+    // SIGKILL leaves a socket inode while mesh-web keeps its port open.
+    // Hold the replacement before exec to expose any premature readiness.
+    const delayed = path.join(where.root, 'delayed-host');
+    const marker = path.join(where.root, 'starting');
+    fs.writeFileSync(delayed, '#!/bin/sh\nsleep 0.4\n: > "$STARTING"\nexec "$REAL_HOST"\n', {mode: 0o700});
+    const restarted = run(where, 'start', {MESH_PTYHOST_CMD: delayed, STARTING: marker,
+      REAL_HOST: where.env.MESH_PTYHOST_CMD});
     assert.equal(restarted.status, 0, restarted.stderr);
+    assert.ok(fs.existsSync(marker), 'start returned before the replacement PTY host started');
     const restorable = await waitFor(async () => {
       const names = (await sessions()).restorable.map(e => e.name).sort();
       return names.length ? names : undefined;
