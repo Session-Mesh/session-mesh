@@ -94,6 +94,13 @@ describe('CLA check', () => {
     assert.deepEqual(offenders(repo), ['mathiasbourgoin@users.noreply.github.com committer']);
   });
 
+  test('rejects the queue app as committer on a pull request', () => {
+    const repo = new Repo();
+    const app = {name: 'session-mesh-forge-train[bot]', email: '370197560+session-mesh-forge-train[bot]@users.noreply.github.com'};
+    repo.commit(MAINTAINER, {'a.txt': 'a\n'}, app);
+    assert.deepEqual(offenders(repo), [app.email + ' committer']);
+  });
+
   test('accepts GitHub as committer when the author has signed', () => {
     const repo = new Repo();
     repo.commit(ADA, {'feature.txt': 'code\n', 'CLA-SIGNATORIES.md': repo.register() + row(ADA)}, WEB);

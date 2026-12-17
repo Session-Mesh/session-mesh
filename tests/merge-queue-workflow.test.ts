@@ -405,6 +405,20 @@ describe('merge queue: the cla job', () => {
     assert.equal(result.status, 0, result.out);
   });
 
+  test('accepts the queue app only as the rebase committer with its exact identity', () => {
+    const app = {name: 'session-mesh-forge-train[bot]', email: '370197560+session-mesh-forge-train[bot]@users.noreply.github.com'};
+    const files = {'a.txt': 'a\n'};
+    const valid = queued(repo => repo.commit(MAINTAINER, files, app));
+    assert.equal(valid.status, 0, valid.out);
+    for (const [author, committer] of [
+      [app, MAINTAINER], [MAINTAINER, {...app, name: 'other[bot]'}],
+      [MAINTAINER, {...app, email: app.email.replace('370197560', '42')}],
+    ] as const) {
+      const result = queued(repo => repo.commit(author, files, committer));
+      assert.equal(result.status, 1, result.out);
+    }
+  });
+
   test('rejects a login-only maintainer address as an author', () => {
     const result = queued(repo => repo.commit({name: 'mathiasbourgoin', email: 'mathiasbourgoin@users.noreply.github.com'},
       {'a.txt': 'a\n'}, MAINTAINER));
