@@ -429,8 +429,9 @@ describe('the extra queue runners', () => {
     fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$RUNNER_PAGES"\n', {mode: 0o755});
     const vm = {status: 'online', busy: false, labels: [{name: 'self-hosted'}, {name: 'mesh-queue-vm'}]};
     const native = {...vm, labels: [{name: 'self-hosted'}, {name: 'mesh-queue'}]};
+    const dedicated = {...vm, labels: [{name: "self-hosted"}, {name: "mesh-queue-ocaml"}]};
     for (const idleVms of [0, 1, 2, 3]) {
-      const runners = [native, ...Array(idleVms).fill(vm), {...vm, busy: true}, {...vm, status: 'offline'}];
+      const runners = [native, dedicated, ...Array(idleVms).fill(vm), {...vm, busy: true}, {...vm, status: 'offline'}];
       const result = spawnSync('bash', ['scripts/ci-runner-capacity.sh', 'org/repo'], {
         cwd: ROOT,
         env: {...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_PAGES: JSON.stringify([{runners}])},
@@ -441,6 +442,7 @@ describe('the extra queue runners', () => {
       assert.equal(report.native_available, true);
       assert.equal(report.frontend_slots, Math.min(idleVms, 2));
       assert.equal(report.browser_available, idleVms === 3);
+      assert.equal(report.ocaml_available, true);
     }
   });
 
