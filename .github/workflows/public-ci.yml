@@ -33,7 +33,11 @@ jobs:
     name: OCaml build, tests and native ptyhost gate
     needs: scope
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: [self-hosted, mesh-radagast]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [mesh-radagast, mesh-radagast-vm]
+    runs-on: [self-hosted, '${{ matrix.runner }}']
     # Measured on a 2-vCPU runner: warm opam state (restore from the cache), about 7 minutes.
     # Cold (no cache entry yet, or a changed key): the compiler and every dependency are built
     # from source first, about 15 minutes before the project build and tests start, so such a run
@@ -47,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 53d7c2704a7fe8bfecba2e15e0bf9a70cf93e0e5
+          ref: e26baa5a16159a916c5c93afc0f8c6831c744204
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
