@@ -245,8 +245,8 @@ let private_stat kind st =
     || (kind = Unix.S_REG && st.Unix.st_nlink <> 1)
   then fail ()
 
-let open_private ?(mode = 0o600) path flags =
-  let fd = Unix.openfile path flags mode in
+let open_private path flags =
+  let fd = Unix.openfile path flags 0o600 in
   try
     let a = Unix.lstat path and b = Unix.fstat fd in
     private_stat Unix.S_REG a;
@@ -290,9 +290,8 @@ let legacy_initialization_retry lock =
     Unix.read lock bytes 0 length = length
     && Bytes.equal bytes (Bytes.of_string retry_initialization))
 
-(* Create new locks with a pending bit in the same syscall. This leaves
-   durable retry evidence even when the first catalogue write cannot
-   allocate space. Empty legacy locks still witness prior use. *)
+(* Install new locks with their pending bit already set. Empty legacy locks
+   still witness prior use. *)
 let pending_initialization lock =
   (Unix.fstat lock).Unix.st_perm land 0o100 <> 0
 
@@ -303,6 +302,34 @@ let seal_initialization lock =
   if legacy_initialization_retry lock then Unix.ftruncate lock 0;
   Unix.fchmod lock 0o600;
   Unix.fsync lock
+
+let sync_directory root =
+  let dir = Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
+  Fun.protect ~finally:(fun () -> Unix.close dir) (fun () -> Unix.fsync dir)
+
+let open_catalogue_lock root path =
+  let flags = [ Unix.O_RDWR; Unix.O_CLOEXEC ] in
+  match open_private path flags with
+  | fd -> fd
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+      let mode = if catalogue_missing root then 0o700 else 0o600 in
+      let tmp, ch =
+        Filename.open_temp_file ~temp_dir:root ~perms:0o600 ".artifacts-lock-" ".tmp"
+      in
+      Fun.protect
+        ~finally:(fun () ->
+          close_out_noerr ch;
+          if Sys.file_exists tmp then Sys.remove tmp)
+        (fun () ->
+          let fd = Unix.descr_of_out_channel ch in
+          (* Set the exact mode before anyone can see the lock. A concurrent
+             initializer must win without its lock inode being replaced. *)
+          Unix.fchmod fd mode;
+          Unix.fsync fd;
+          (match Mesh_accounts_carry.rename_noreplace tmp path with
+          | () -> sync_directory root
+          | exception Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+          open_private path flags)
 
 let catalogue_uninitialized root =
   private_stat Unix.S_DIR (Unix.lstat root);
@@ -331,13 +358,7 @@ let with_store ?(require_existing = false) root f =
     Mtime.add_span (Mtime_clock.now ()) (Mtime.Span.of_uint64_ns 2_500_000_000L)
   in
   let lock_path = path ^ ".lock" in
-  let flags = [ Unix.O_RDWR; Unix.O_CLOEXEC ] in
-  let mode = if catalogue_missing root then 0o700 else 0o600 in
-  let lock =
-    try open_private ~mode lock_path (Unix.O_CREAT :: Unix.O_EXCL :: flags)
-    with Unix.Unix_error (Unix.EEXIST, _, _) ->
-      open_private lock_path flags
-  in
+  let lock = open_catalogue_lock root lock_path in
   Fun.protect
     ~finally:(fun () -> Unix.close lock)
     (fun () ->
@@ -389,13 +410,9 @@ let with_store ?(require_existing = false) root f =
               Unix.rename tmp path;
               try
                 if retry then seal_initialization lock;
-                let dir = Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
-                Fun.protect
-                  ~finally:(fun () -> Unix.close dir)
-                  (fun () -> Unix.fsync dir)
+                sync_directory root
               with _ -> raise Publication_uncertain));
       result)
-
 
 let catalogue root id =
   ignore (identity id);
