@@ -132,13 +132,17 @@ concurrently outside that lock can race with the final write.
 
 If Mesh reports that it could not confirm the directory update, verify the configured credential
 file on the server. The replacement is visible and its persistence after restart is unconfirmed.
-For GitLab, complete recovery before trying another rotation. Check the configured file and the
-private `.gitlab.com.renewal` marker in the same directory. If Mesh received the replacement, the
-marker may contain it. An unfinished reservation can contain padding or partial data. Verify any
-recovered credential locally, or create a fresh token on GitLab if the replacement was lost. After
-installing and verifying the credential, remove the marker. If Mesh confirms installation and reports a
-cleanup problem, verify the installed credential and check the marker before trying another
-rotation. Keep the token and the marker out of chat and logs.
+For GitLab, complete recovery before trying another rotation. Attempting to rotate a revoked token
+can revoke its replacement. Keep the old token out of every other alias during recovery.
+See [GitLab token reuse detection](https://docs.gitlab.com/api/personal_access_tokens/#automatic-reuse-detection).
+
+Check the configured file and the private `.gitlab.com.renewal` marker in the same directory.
+If Mesh received the replacement, the marker may contain it. An unfinished reservation can contain
+padding or partial data. Verify any recovered credential locally, or create a fresh token on
+GitLab if the replacement was lost. After installing and verifying the credential, remove the
+marker. If Mesh confirms installation and reports a cleanup problem, verify the installed
+credential and check the marker before trying another rotation. Keep the token and the marker out
+of chat and logs.
 
 Other forge hosts continue to use the private-file setup.
 
