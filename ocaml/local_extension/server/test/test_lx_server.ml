@@ -1660,9 +1660,11 @@ let stop_with_reader w t c =
   Eio.Fiber.both
     (fun () -> S.stop t)
     (fun () ->
-      List.iter
-        (fun j -> Alcotest.(check bool) "only the flooded stream remains" true (member "req" j = `Int 2))
-        (read_whole ~delay:0. w c))
+      match read_whole ~delay:0. w c with
+      | [ final ] ->
+          Alcotest.(check bool) "only the flooded stream remains" true (member "req" final = `Int 2);
+          check_code "flooded stream ends" "shutting_down" final
+      | frames -> Alcotest.failf "expected one shutdown frame, got %d" (List.length frames))
 
 let cancel_while_a_refusal_waits_for_the_writer () =
   with_world @@ fun w ->
