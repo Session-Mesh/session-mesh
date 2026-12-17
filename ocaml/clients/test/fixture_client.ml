@@ -81,7 +81,7 @@ module Client : Client_intf.CLIENT = struct
     let manual_resume = Some [ Client_intf.Literal name; Literal "resume"; Conversation ]
     let valid_id sid = sid = "owned-conversation"
     let adoption_refusal _ = None
-    let restore ~install:_ ~fs:_ ~environ:_ ~home agent _ =
+    let restore ?strict:_ ~install:_ ~fs:_ ~environ:_ ~home agent _ =
       match agent with
       | `Assoc fields -> (match List.assoc_opt "session_id" fields with
           | Some (`String sid) -> Ok [ name; "restore"; home; sid ]

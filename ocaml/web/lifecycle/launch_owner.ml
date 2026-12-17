@@ -262,7 +262,7 @@ let resume_argv ?strict (d : deps) agent context =
   let install = d.lh.Lh_types.install and fs = Launch_fs.real ~env:d.getenv in
   let home = Mesh_pycompat.expanduser ~environ:d.getenv "~" in
   match Mesh_clients.named (str_field "type" agent) with
-  | Some (module Client) -> Client.Resume.restore ~install ~fs ~environ:d.process_env ~home agent context
+  | Some (module Client) -> Client.Resume.restore ?strict ~install ~fs ~environ:d.process_env ~home agent context
   | None -> Restore_launch.resume_argv ?strict ~install ~fs ~environ:d.process_env ~home agent context
 
 let stored_of_options (options : Front_config.options) kind =

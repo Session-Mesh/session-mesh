@@ -82,10 +82,10 @@ module Make (D : DEFINITION) : CLIENT = struct
       then Some "The conversation of a Copilot running outside the mesh cannot be known (no hook reports it, and a /new or \
         /resume may have changed it since it started): the agent was not stopped"
       else None
-    let restore ~install ~fs ~environ ~home agent context =
+    let restore ?strict ~install ~fs ~environ ~home agent context =
       match agent with
       | `Assoc fields when List.assoc_opt "type" fields = Some (`String name) ->
-          Restore_launch.resume_argv ~install ~fs ~environ ~home agent context
+          Restore_launch.resume_argv ?strict ~install ~fs ~environ ~home agent context
       | _ -> Error (G7b_error.bad_request "Client resume declaration mismatch")
     let argv install fs argv conversation =
       match D.resumable with
