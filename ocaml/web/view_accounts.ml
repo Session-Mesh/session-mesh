@@ -199,7 +199,7 @@ let refresh_now t =
       (Front_config.Set_accounts
          {
            Front_config.signature =
-             (if transient then cache.signature
+             (if transient then Front_config.Not_read
               else Front_config.Signature signature);
            file;
            declared = accounts;
@@ -218,6 +218,15 @@ let refresh t =
   else Ok ()
 
 let accounts t = Front_config.call t.hub Front_config.Accounts
+let aliases_for_wake t =
+  Front_config.with_accounts_refresh t.hub (fun () ->
+      refresh_now t;
+      let cache = accounts t in
+      if cache.signature = Front_config.Not_read
+         || (native_mode t && cache.file <> Front_config.Read_whole)
+      then Error `Unavailable
+      else Ok cache.declared)
+
 let native_profile_mode = native_mode
 
 let run_program ~mgr ~clock ~command ~env ~conf_dir () =

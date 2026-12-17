@@ -81,7 +81,21 @@ async function scenario(registry: Registry): Promise<void> {
     fs.writeFileSync(path.join(bin, 'codex'),
       `#!/bin/bash\nexec -a codex '${process.execPath}' '${path.join(bin, 'fake-codex.js')}' "$@"\n`, {mode: 0o755});
     fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
+    const outage = path.join(control, 'unavailable');
+    const attempts = path.join(control, 'attempts');
     if (registry === 'legacy') {
+      const helper = path.join(bin, 'platform-wrapper');
+      fs.writeFileSync(helper, [
+        '#!/bin/sh',
+        `if [ "$1" = accounts ] && [ "$2" = list ] && [ -f '${outage}' ]; then`,
+        `  echo failed >> '${attempts}'`,
+        `  echo '{"code":"helper-unavailable","error":"temporary"}'`,
+        '  exit 1',
+        'fi',
+        `exec '${PLATFORM}' "$@"`,
+        '',
+      ].join('\n'), {mode: 0o755});
+      where.env.MESH_MESH_PLATFORM_CMD = helper;
       fs.writeFileSync(path.join(where.confDir, 'accounts.json'),
         JSON.stringify({v: 1, accounts: [{id: 'work', label: 'Work', codex_home: workHome}]}), {mode: 0o600});
     } else {
@@ -150,6 +164,11 @@ async function scenario(registry: Registry): Promise<void> {
       assert.ok(parsed.status === 200 || parsed.status === 202, `${method} ${target}: ${parsed.status} ${parsed.body.toString('utf8')}`);
       return JSON.parse(parsed.body.toString('utf8'));
     };
+    if (registry === 'legacy') {
+      fs.writeFileSync(outage, '');
+      // Invalidate any aliases read during startup without changing the account.
+      fs.appendFileSync(path.join(where.confDir, 'accounts.json'), ' ');
+    }
     // one approved message to each Codex: the first read asks the owner, who allows this sender always
     for (const target of targets) {
       const sent = await call('gem0', 'POST', '/api/agent-mail/@self/send',
@@ -164,6 +183,15 @@ async function scenario(registry: Registry): Promise<void> {
       return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) : [];
     };
     const forThread = (thread: string) => calls().filter(c => c.argv.includes(thread));
+    if (registry === 'legacy') {
+      for (let i = 0; i < 150 && (!fs.existsSync(attempts)
+        || fs.readFileSync(attempts, 'utf8').trim().split('\n').length < 6); i++) await sleep(100);
+      assert.ok(fs.existsSync(attempts) && fs.readFileSync(attempts, 'utf8').trim().split('\n').length >= 6,
+        'the account helper stayed unavailable across refresh attempts');
+      assert.equal(forThread(targets[1]!.thread).length, 0, 'no stale account wake');
+      assert.doesNotMatch(output, /work1 is not woken/, 'temporary unavailability does not refuse the alias');
+      fs.unlinkSync(outage);
+    }
     for (let i = 0; i < 300 && !(forThread(targets[0]!.thread).length && forThread(targets[1]!.thread).length
       && forThread(targets[4]!.thread).length); i += 1) {
       await sleep(100);

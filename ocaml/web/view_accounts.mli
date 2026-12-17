@@ -64,6 +64,11 @@ val refresh : t -> (unit, [ `Protection_unavailable ]) result
 val accounts : t -> Front_config.accounts
 (** The cache as the last refresh left it ([_ACCOUNTS]). *)
 
+val aliases_for_wake :
+  t -> (G5_aliases.Alias.t list, [ `Unavailable ]) result
+(** Refresh and take the alias snapshot under the same lock. A transient
+    helper failure keeps notifications pending even with legacy accounts. *)
+
 val native_profile_mode : t -> bool
 (** [_native_profile_mode()]: [backend-profiles.json] or
     [backend-profiles.migrated] in the configuration folder, as a link too. *)
