@@ -112,7 +112,7 @@ type config = {
   hello_seconds : float;
   pairing_seconds : float;
   write :
-    sw:Eio.Switch.t -> P.session -> (host_writer, [ `Denied | `Unavailable ]) result;
+    sw:Eio.Switch.t -> P.session -> (host_writer, [ `Denied | `Unavailable | `Unsupported ]) result;
 }
 
 type state = Fresh | Unpaired | Paired of string
@@ -168,6 +168,7 @@ and writer = {
       (** decided: no frame is begun any more, and no job is queued *)
   serial_write : Eio.Mutex.t;  (** shared across connections of this client and incarnation *)
   mutable waiting : job option;  (** dequeued, but the host frame has not begun *)
+  mutable begun : job option;  (** host frame started, acknowledgement outstanding *)
   mutable wsized : bool;
       (** a size claim of this writer applied: it may own the terminal size *)
   wake : Eio.Condition.t;
@@ -1344,7 +1345,9 @@ let answer_of t w job (answer : host_answer) =
   | `Refused _, _ -> (Error (P.Internal, msg_host_refused), true)
   | `Other_owner, _ -> (Error (P.Busy, msg_size_owned), false)
   | `Not_applied, _ -> (Error (gone_or P.Busy msg_size_not_applied), true)
-  | `Timeout, _ -> (Error (gone_or ~unknown:msg_no_ack P.Unavailable msg_no_ack), true)
+  (* The host has already consumed the acknowledgement budget. A listing
+     would delay the reply and cannot establish whether the frame ran. *)
+  | `Timeout, _ -> (Error (P.Unavailable, msg_no_ack), true)
   | `Closed, _ -> (Error (gone_or ~unknown:msg_no_ack P.Unavailable msg_no_ack), true)
 
 (* One writer's fiber: its jobs in order, each checked right before its frame
@@ -1365,7 +1368,8 @@ let run_writer t w =
   let host = ref None in
   let drop_host () =
     Option.iter (fun h -> h.close ()) !host;
-    host := None
+    host := None;
+    w.wsized <- false
   in
   let allowed job () =
     (not w.wclosed) && (not t.stopping) && (not w.wconn.broken)
@@ -1384,7 +1388,8 @@ let run_writer t w =
             | Ok h ->
                 host := Some h;
                 Ok h
-            | Error `Unavailable -> (
+            | Error `Unavailable -> Error (P.Unavailable, msg_host_gone)
+            | Error `Unsupported -> (
                 match live_now t w.wsession with
                 | Some false -> Error (P.Not_found, msg_no_session)
                 | Some true -> Error (P.Unavailable, msg_input_unsupported)
@@ -1405,6 +1410,7 @@ let run_writer t w =
             if not (allowed job ()) then false
             else begin
               w.waiting <- None;
+              w.begun <- Some job;
               (match job.action with `Resize _ -> w.wsized <- true | `Input _ -> ());
               true
             end
@@ -1416,7 +1422,8 @@ let run_writer t w =
           in
           let result, drop = answer_of t w job answer in
           if drop then drop_host ();
-          resolve_job job result
+          resolve_job job result;
+          w.begun <- None
   in
   let rec loop () =
     if w.wclosed then ()
@@ -1472,6 +1479,7 @@ let write_request t ~sw conn req client session action =
                           jobs = Queue.create ();
                           wclosed = false;
                           waiting = None;
+                          begun = None;
                           serial_write =
                             (match List.find_opt
                                (fun other -> String.equal other.wclient client && same other.wsession session)
@@ -1739,7 +1747,20 @@ let stop t =
         t.conns;
       Ok ()
     in
-    (match Eio.Time.with_timeout t.config.clock B.stop_drain_seconds drain with
+    (* Give outstanding host acknowledgements half the drain window, reserving
+       the rest for delivery of an uncertain result. try_resolve keeps a late
+       acknowledgement from generating a second reply. *)
+    let begun = List.filter_map (fun w -> w.begun) t.writers in
+    let drain_with_replies () =
+      match begun with
+      | [] -> drain ()
+      | jobs ->
+          Eio.Fiber.first drain (fun () ->
+              Eio.Time.sleep t.config.clock (B.stop_drain_seconds /. 2.);
+              List.iter (fun job -> resolve_job job (Error (P.Unavailable, msg_no_ack))) jobs;
+              Eio.Fiber.await_cancel ())
+    in
+    (match Eio.Time.with_timeout t.config.clock B.stop_drain_seconds drain_with_replies with
     | Ok () | Error `Timeout -> ());
     (* at the bound: a connection with no frame being written is closed
        between two lines; one whose write is stuck, as it is *)

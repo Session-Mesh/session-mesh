@@ -38,7 +38,8 @@
     arrives and again right before its frame is begun ([host_writer]'s
     [check]): a revocation acknowledged by the same functions has already
     ended the requests still waiting, and no frame of them is begun after
-    it; a frame already begun gets the host's answer. *)
+    it; a frame already begun gets the host's answer subject to the
+    shutdown deadline described in {!stop}. *)
 
 type peer = { uid : int; pid : int }
 (** [-1] when unknown. *)
@@ -138,11 +139,11 @@ type config = {
   write :
     sw:Eio.Switch.t ->
     Lx_protocol.session ->
-    (host_writer, [ `Denied | `Unavailable ]) result;
+    (host_writer, [ `Denied | `Unavailable | `Unsupported ]) result;
       (** a writer of this incarnation, its attachment held by [sw];
           [`Denied] when the host refuses it (not live, ending, its input
           held by another writer, no writer slot), [`Unavailable] when it
-          does not answer or offers no acknowledged input *)
+          does not answer, [`Unsupported] when it offers no acknowledged input *)
 }
 
 type t
@@ -158,7 +159,10 @@ val start : sw:Eio.Switch.t -> config -> (t, string) result
     behind. *)
 
 val stop : t -> unit
-(** Waiting pairing requests and open streams end with [shutting_down];
+(** A begun write still awaiting its host answer halfway through the drain
+    window gets [unavailable] with an explicit warning that the operation
+    may have been applied. A later host answer cannot trigger another reply.
+    Waiting pairing requests and open streams end with [shutting_down];
     their last frames get at most [Bounds.stop_drain_seconds] to be written,
     then every connection is closed (between two lines when its client read
     them; as it is otherwise), the socket is removed (only if it is still the one bound here)

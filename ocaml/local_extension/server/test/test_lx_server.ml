@@ -39,6 +39,7 @@ type world = {
   binding : string ref;
   binding_fails : bool ref;  (** the sign-in cannot be read for now *)
   live : S.live list option ref;
+  listings : int ref;
   uid : (int -> int) ref;  (** what the server is told of the peer's uid *)
   mock : Eio_mock.Clock.t;
   real : float Eio.Time.clock_ty Eio.Resource.t;
@@ -60,7 +61,7 @@ type world = {
   input_answer : S.host_answer ref;  (** what the host answers an input it receives *)
   during_attach : (unit -> unit) ref;
   during_write : (unit -> unit) ref;  (** run once a frame is begun, before the host answers *)
-  writer_open : [ `Ok | `Denied | `Unavailable ] ref;  (** what [write] answers *)
+  writer_open : [ `Ok | `Denied | `Unavailable | `Unsupported ] ref;  (** what [write] answers *)
   writers_opened : int ref;
   writers_closed : int ref;
 }
@@ -84,6 +85,7 @@ let config w =
     binding = (fun () -> if !(w.binding_fails) then None else Some !(w.binding));
     live =
       (fun () ->
+        incr w.listings;
         if !(w.live_yields) then for _ = 1 to 20 do Eio.Fiber.yield () done;
         !(w.live));
     project_client_id = !(w.project_client_id);
@@ -129,6 +131,7 @@ let config w =
       (fun ~sw:_ session ->
         !(w.during_attach) ();
         match !(w.writer_open) with
+        | `Unsupported -> Error `Unsupported
         | `Denied -> Error `Denied
         | `Unavailable -> Error `Unavailable
         | `Ok -> (
@@ -190,6 +193,7 @@ let with_world f =
           binding = ref "binding-0";
           binding_fails = ref false;
           live = ref (live_of [ alpha; beta ]);
+          listings = ref 0;
           uid = ref Fun.id;
           mock = Eio_mock.Clock.make ();
           real = (Eio.Stdenv.clock env :> float Eio.Time.clock_ty Eio.Resource.t);
@@ -2673,6 +2677,46 @@ let write_size_released () =
   Alcotest.(check int) "that writer is closed too" 2 !(w.writers_closed);
   S.stop t
 
+let stop_with_unanswered_input () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  let hold, release = Eio.Promise.create () in
+  let begun, started = Eio.Promise.create () in
+  w.during_write := (fun () -> Eio.Promise.resolve started (); Eio.Promise.await hold);
+  input_send c ~req:2 alpha "first";
+  Eio.Promise.await begun;
+  Eio.Fiber.fork ~sw (fun () -> S.stop t);
+  settle ();
+  advance w (B.stop_drain_seconds /. 2.);
+  let reply = Fun.protect ~finally:(fun () -> Eio.Promise.resolve release ()) (fun () -> frame c) in
+  check_code "begun frame has an uncertain outcome" "unavailable" reply;
+  Alcotest.(check string) "the client must not assume it can retry"
+    "the PTY host did not answer in time; the request may have been applied" (message_of reply);
+  Alcotest.(check bool) "no duplicate reply" true (closed c)
+
+let dropped_size_claim () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  resize c ~req:2 alpha 24 80;
+  Alcotest.(check bool) "size claimed" true (is_ok (frame c));
+  w.input_answer := `Closed;
+  input_send c ~req:3 alpha "x";
+  check_code "attachment lost" "unavailable" (frame c);
+  w.input_answer := `Done;
+  input_send c ~req:4 alpha "y";
+  Alcotest.(check bool) "new attachment" true (is_ok (frame c));
+  Alcotest.(check bool) "resize removed" true
+    (S.set_grant t ~client_id:id alpha [ P.List; P.Input ] = Ok ());
+  settle ();
+  Alcotest.(check int) "only the lost attachment closed" 1 !(w.writers_closed);
+  S.stop t
+
 (* The host refuses: another writer holds the input (an account switch),
    its queue is full, or it takes no new writer. Each is an explicit error;
    nothing is written. *)
@@ -2695,8 +2739,11 @@ let write_lease_held () =
   input_send c ~req:4 alpha "x";
   check_code "the incarnation moved on" "not_found" (frame c);
   w.input_answer := `Timeout;
+  let at_write = ref (-1) in
+  w.during_write := (fun () -> at_write := !(w.listings));
   input_send c ~req:5 alpha "x";
   let f = frame c in
+  Alcotest.(check int) "no second host request after timeout" !at_write !(w.listings);
   check_code "no answer" "unavailable" f;
   Alcotest.(check string) "it says the outcome is unknown"
     "the PTY host did not answer in time; the request may have been applied" (message_of f);
@@ -2721,7 +2768,15 @@ let write_lease_held () =
   check_code "no new writer" "busy" (frame c);
   w.writer_open := `Unavailable;
   input_send c ~req:7 alpha "x";
-  check_code "no acknowledged input on the host" "unavailable" (frame c);
+  let unavailable = frame c in
+  check_code "host unavailable" "unavailable" unavailable;
+  Alcotest.(check string) "transport failure" "the PTY host is not available" (message_of unavailable);
+  w.writer_open := `Unsupported;
+  input_send c ~req:71 alpha "x";
+  let unsupported = frame c in
+  check_code "no acknowledged input on the host" "unavailable" unsupported;
+  Alcotest.(check string) "missing capability" "the PTY host does not offer acknowledged input"
+    (message_of unsupported);
   w.writer_open := `Ok;
   input_send c ~req:8 alpha "y";
   Alcotest.(check bool) "then written" true (is_ok (frame c));
@@ -2977,6 +3032,8 @@ let () =
           Alcotest.test_case "revoke attaching" `Quick (write_waiting_revocation ~attaching:true);
           Alcotest.test_case "serialize connections" `Quick (write_waiting_revocation ~attaching:false);
           Alcotest.test_case "size released with resize" `Quick write_size_released;
+          Alcotest.test_case "size claim ends with attachment" `Quick dropped_size_claim;
+          Alcotest.test_case "stop with unanswered input" `Quick stop_with_unanswered_input;
           Alcotest.test_case "lease held, refusals" `Quick write_lease_held;
           Alcotest.test_case "rates and counts" `Quick write_bounds;
           Alcotest.test_case "incarnations, idle" `Quick write_incarnations_and_idle;
