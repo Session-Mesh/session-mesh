@@ -79,14 +79,21 @@ export async function runHistoryServer(where: Scratch): ReturnType<typeof runSer
   }
 }
 
-// Only fixed labels reach the test report. Routes can contain session names or query strings.
+// Only fixed labels reach the test report. Routes and server output can contain private data.
+type HistoryProgress = {headers: boolean; serverExited: boolean; output: string};
 export async function historyStep<T>(step: 'restart' | 'create' | 'discovery' | 'rename' | 'history' | 'resume' | 'request',
-    run: () => Promise<T>): Promise<T> {
+    run: () => Promise<T>, progress?: () => HistoryProgress): Promise<T> {
   const started = performance.now();
   try {
     return await run();
   } catch (cause) {
-    throw new Error(`History lab ${step} failed after ${Math.round(performance.now() - started)} ms`, {cause});
+    let message = `History lab ${step} failed after ${Math.round(performance.now() - started)} ms`;
+    if (step === 'history' && progress) {
+      const {headers, serverExited, output} = progress();
+      const missing = output.includes('mesh-web: native route: RuntimeError: mesh-history with conversation-name support is required');
+      message += ` (awaiting ${headers ? 'body' : 'headers'}, server exited: ${serverExited}, missing-helper log observed: ${missing})`;
+    }
+    throw new Error(message, {cause});
   }
 }
 
@@ -216,11 +223,15 @@ export class HistoryLab {
     const step = route === '/api/new' ? 'create' : route === '/api/sessions' ? 'discovery'
       : route === '/api/organize' ? 'rename' : route === '/api/history' ? 'history'
       : route === '/api/history/resume' ? 'resume' : 'request';
+    const offset = step === 'history' ? this.serverOutput().length : 0;
+    let headers = false;
     const {response, text} = await historyStep(step, async () => {
       const response = await fetch(base + route, {method, headers: {Authorization: `Bearer ${token}`, Origin: base,
         'Content-Type': 'application/json'}, body: body === undefined ? undefined : JSON.stringify(body)});
+      headers = true;
       return {response, text: await response.text()};
-    });
+    }, () => ({headers, serverExited: this.server.exitCode !== null || this.server.signalCode !== null,
+      output: this.serverOutput().slice(offset)}));
     let json: any = null;
     try { json = JSON.parse(text); } catch { /* a plain-text refusal */ }
     return {status: response.status, json, text};

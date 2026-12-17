@@ -228,5 +228,5 @@ process.stdout.write(frame.op === 'close' ? '{"version":2,"result":null}\\n' : r
     await lab.restartServer();
     assert.equal((await lab.call('GET', '/api/history')).status, 500);
     await waitFor('missing helper diagnosis', 5000,
-      () => /RuntimeError: mesh-history with conversation-name support is required/.test(lab.serverOutput()));
+      () => /mesh-web: native route: RuntimeError: mesh-history with conversation-name support is required/.test(lab.serverOutput()));
   }));

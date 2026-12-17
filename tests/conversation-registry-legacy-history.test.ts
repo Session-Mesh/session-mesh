@@ -80,6 +80,23 @@ test('index and registry work together with a historical index helper', async ()
   });
 });
 
+test('history failures distinguish headers from body without including server output', async () => {
+  const marker = 'mesh-web: native route: RuntimeError: mesh-history with conversation-name support is required';
+  const failure = new TypeError('fetch failed');
+  for (const headers of [false, true]) {
+    let calls = 0;
+    await assert.rejects(historyStep('history', async () => { calls++; throw failure; },
+      () => ({headers, serverExited: !headers, output: 'private fixture data\n' + (headers ? marker : '')})),
+    (error: Error) => {
+      assert.ok(error.message.endsWith(`(awaiting ${headers ? 'body' : 'headers'}, server exited: ${!headers}, missing-helper log observed: ${headers})`));
+      assert.doesNotMatch(error.message, /private fixture|native route/);
+      assert.equal(error.cause, failure);
+      return true;
+    });
+    assert.equal(calls, 1);
+  }
+});
+
 test('history diagnostics identify the failed step and preserve the original error without retry', async () => {
   const failure = new TypeError('fetch failed');
   let calls = 0;
