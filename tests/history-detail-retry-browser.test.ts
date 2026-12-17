@@ -87,7 +87,9 @@ describe('history detail retry', {skip}, () => {
       await route.fulfill({json: {...TRANSCRIPT, recap: 'Single pending detail'}});
     });
     await item.click();
-    await page.locator('.card.hist').getByText(ui('hist.loading')).waitFor();
+    // A refresh while the detail is in flight must not replace the loading card with a list summary.
+    await page.evaluate(() => refresh());
+    assert.equal(await page.locator('.card.hist').getByText(ui('hist.loading')).isVisible(), true);
     for (let round = 0; round < 3; round += 1) {
       await page.evaluate(() => document.body.classList.add('drawer'));
       await item.click();

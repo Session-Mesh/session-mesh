@@ -3045,7 +3045,7 @@ class Pane {
     const box = $(".detail", this.el);
     box.hidden = false;
     if (this.hist?.key !== id) {
-      const request = this.hist = { key: id, d: hist.by.get(id) || null };
+      const request = this.hist = { key: id, pending: true, d: hist.by.get(id) || null };
       box.innerHTML = `<div class="card hist"><p class="mute">${esc(t("hist.loading"))}</p></div>`;
       this.header();
       saveLayout();
@@ -3063,13 +3063,16 @@ class Pane {
         box.innerHTML = `<div class="card hist"><p class="mute">${esc(error)}</p></div>`;
         return;
       }
-      this.hist.d = d;
+      request.d = d;
+      request.pending = false;
     }
     this.renderHist();
     this.header();
   }
 
   renderHist() {
+    // Inventory refreshes may update the header, but the list summary is not the full detail.
+    if (this.hist?.pending) return;
     const d = this.hist?.d;
     if (!d) return;
     const live = liveOf(d.id, d.agent);
