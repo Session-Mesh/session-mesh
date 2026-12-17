@@ -143,7 +143,8 @@ describe('progressive session list', {skip}, () => {
     } finally { await page.context().close(); }
   });
   test('rename remains responsive while an inventory request is delayed', {timeout: 45_000}, async () => {
-    const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    // Settle beta's terminal before editing, so a late socket-open focus cannot blur the editor.
+    const page = await mesh.openPage('beta', VIEW, undefined, watchErrors);
     let release!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; });
     let intercepted!: () => void;
@@ -152,6 +153,7 @@ describe('progressive session list', {skip}, () => {
     const failureSeen = new Promise<void>(resolve => { failedRefresh = resolve; });
     const laterBlocked = new Promise<void>(resolve => { releaseLater = resolve; });
     let inventoryCalls = 0;
+    const renamePosts: Array<{op: string; id: string; label: string}> = [];
     let postStarted = 0, postFinished = 0, postStatus = 0;
     try {
       await page.waitForFunction(() => inventoryLoaded && document.querySelector('#list .item[data-id="beta"]:not(.row-loading)') !== null);
@@ -165,6 +167,8 @@ describe('progressive session list', {skip}, () => {
         await route.fulfill({response}).catch(() => {});
       });
       await page.route('**/api/organize', async route => {
+        const {op, id, label} = route.request().postDataJSON();
+        renamePosts.push({op, id, label});
         postStarted = Date.now();
         const response = await route.fetch();
         postStatus = response.status();
@@ -206,6 +210,7 @@ describe('progressive session list', {skip}, () => {
       await page.waitForTimeout(100);
       assert.equal(await page.locator('#list .item[data-id="beta"] .name').innerText(),
         'renamed synthetic session','stale inventory and failed refresh do not erase the receipt');
+      assert.deepEqual(renamePosts, [{op:'rename', id:'beta', label:'renamed synthetic session'}]);
     } finally {
       release();
       releaseLater();
