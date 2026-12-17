@@ -7354,7 +7354,7 @@ const forgeCredentialsStatus = $("#forge-watch-credentials-status");
 const forgeGithubForm = $("#forge-watch-github-form");
 const forgeGithubToken = $("#forge-watch-github-token");
 const forgeCredentialResults = new Map();
-const forgeCredentialsNeedingRecovery = new Set();
+const forgeCredentialsNeedingRecovery = new Map();
 let forgeCredentialsView = 0;
 const forgeRenewErrors = new Map([
   ["invalid_fields", "forgeRenew.invalid"],
@@ -7448,13 +7448,14 @@ function renderForgeCredential(credential) {
 function showForgeCredentialResults() {
   for (const button of forgeCredentialsBody.querySelectorAll("[data-forge-credential-action]")) {
     const key = button.dataset.forgeCredentialAction;
+    const result = forgeCredentialResults.get(key);
     button.disabled = forgeRenewalPending !== null || forgeCredentialsNeedingRecovery.has(key)
-      || forgeCredentialResults.get(key) === "forgeRenew.changed";
+      || result === "forgeRenew.changed" || result === "forgeRenew.githubDurability";
   }
   for (const status of forgeCredentialsBody.querySelectorAll("[data-forge-credential-status]")) {
     const key = status.dataset.forgeCredentialStatus;
     const result = forgeRenewalPending === key ? "forgeRenew.saving"
-      : forgeCredentialsNeedingRecovery.has(key) ? "forgeRenew.gitlabRecovery" : forgeCredentialResults.get(key);
+      : forgeCredentialsNeedingRecovery.get(key) ?? forgeCredentialResults.get(key);
     const message = result ? t(result) : "";
     if (status.textContent !== message) status.textContent = message;
   }
@@ -7513,9 +7514,14 @@ async function renewForgeCredential(credential, body) {
     body = null;
     const response = await request;
     const data = await response.json();
-    result = response.ok && data?.ok === true ? "forgeRenew.saved" : forgeRenewErrors.get(data?.error) ?? fallback;
+    if (response.ok && data?.ok === true) result = "forgeRenew.saved";
+    else if (data?.error === "credential_durability_unknown") {
+      result = credential.host === "gitlab.com" ? "forgeRenew.gitlabDurability" : "forgeRenew.githubDurability";
+    } else result = forgeRenewErrors.get(data?.error) ?? fallback;
   } catch { /* The response might have been lost after the forge rotated the token. */ }
-  if (result === "forgeRenew.gitlabRecovery") forgeCredentialsNeedingRecovery.add(key);
+  if (result === "forgeRenew.gitlabRecovery" || result === "forgeRenew.gitlabDurability") {
+    forgeCredentialsNeedingRecovery.set(key, result);
+  }
   forgeRenewalPending = null;
   if (!forgeCredentialsDialog.open || !forgeCredentialsAllowed()) return;
   if (result === "forgeRenew.saved") await loadForgeCredentials(view === forgeCredentialsView);

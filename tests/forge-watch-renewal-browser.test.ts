@@ -240,3 +240,52 @@ test('a failed refresh preserves confirmed rotation but an initial failure does 
     assert.equal(await status.innerText(), failure);
   } finally { await browser.close(); }
 });
+
+test('uncertain credential writes keep provider-specific recovery state', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    const github = {host: 'github.com', account: 'work', revision: 'a'.repeat(64)};
+    const gitlab = {host: 'gitlab.com', account: 'team', revision: 'b'.repeat(64)};
+    const bodies: unknown[] = [];
+    let githubRevision = github.revision;
+    await servePage(page, async route => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({json: {credentials: [{...github, revision: githubRevision}, gitlab]}});
+      }
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({status: 503, json: {error: 'credential_durability_unknown'}});
+    });
+
+    const dialog = await openRenewal(page);
+    const replace = dialog.getByRole('button', {name: 'Replace token · github.com · Account work'});
+    const rotate = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Account team'});
+    const githubWarning = dialog.getByText('The replacement is visible now, but Mesh could not confirm it will survive a restart. Check the configured credential file, then reopen this panel to reload it.', {exact: true});
+    const gitlabWarning = dialog.getByText('The replacement is visible now, but Mesh could not confirm it will survive a restart. Check the configured credential file and the recovery marker before rotating again.', {exact: true});
+    const reopen = async () => {
+      await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+      await page.locator('#btn-forge-watch-credentials').click();
+      await replace.waitFor();
+    };
+    await replace.click();
+    const input = dialog.getByLabel('New token', {exact: true});
+    await input.fill(fixtureToken);
+    await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
+    await githubWarning.waitFor();
+    assert.ok(await replace.isDisabled());
+    assert.ok(await rotate.isEnabled());
+
+    await rotate.click();
+    await gitlabWarning.waitFor();
+    assert.ok(await rotate.isDisabled());
+    githubRevision = 'c'.repeat(64);
+    await reopen();
+    assert.ok(await replace.isEnabled(), 'a different GitHub revision can be replaced');
+    assert.equal(await githubWarning.count(), 0);
+    await gitlabWarning.waitFor();
+    assert.ok(await rotate.isDisabled(), 'uncertain GitLab rotation remains blocked after reopening');
+    assert.equal(await dialog.getByText('Credential renewed.', {exact: true}).count(), 0);
+    assert.deepEqual(bodies, [{...github, token: fixtureToken}, gitlab]);
+    assert.ok(!(await page.content()).includes(fixtureToken));
+  } finally { await browser.close(); }
+});
