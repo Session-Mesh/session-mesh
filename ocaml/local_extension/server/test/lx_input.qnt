@@ -202,7 +202,8 @@ module lx_input {
     val s1 = { ...s, writers: s.writers.set(key, { ...w, open: false }) }
     s1.reqs.keys().fold(s1, (acc, k) => {
       val x = acc.reqs.get(k)
-      if (x.client == key._1 and x.inc == key._2 and x.gen == w.gen) withdraw(acc, k, a)
+      if (x.client == key._1 and x.inc == key._2 and x.gen == w.gen)
+        withdraw(acc, k, if (a == "not_found" and x.status == "inHand") "revoked" else a)
       else acc
     })
 
@@ -600,6 +601,17 @@ module lx_input {
       .then(doSend("a", 1))
       .then(doGrant("a", 1, Set("list", "resize")))
       .expect(holds2("lazy_revoke", withdrawalResolvesQueue))
+
+  // Retirement withdraws the ticket already taken by the writer. Requests
+  // still in its queue refer to an incarnation that no longer exists.
+  run retireWhileAttachingTest =
+    init
+      .then(doSend("a", 1))
+      .then(doSend("a", 1))
+      .then(doRelaunch)
+      .expect(obs.answers.get(0) == "revoked" and obs.answers.get(1) == "not_found")
+      .then(doBegin(0))
+      .expect(BUG != "none" or (obs.begun == List() and obs.typed == Set()))
 
   // a relaunch: the old incarnation's writer closes, its begun frame gets
   // the host's answer; the new incarnation needs a grant of its own
