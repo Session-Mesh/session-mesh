@@ -9,7 +9,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
-import {REPO, type Scratch} from './mesh-server-lib.ts';
+import {isBindCollision} from './helpers/bind-retry.ts';
+import {freePort, REPO, type Scratch} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
 import {request as hostRequest, waitFor} from './ptyhost-wire-lib.ts';
 import {accepts, exchange, parseResponse, sleep, type Parsed} from './web-front-lib.ts';
@@ -130,7 +131,12 @@ export class Side {
     return this.token;
   }
 
-  async startServer(): Promise<void> {
+  async startServer(): Promise<void> { return this.listen(0); }
+
+  /** Only for fixtures that read where.port anew on every request, including after restart. */
+  async startServerOnAvailablePort(): Promise<void> { return this.listen(4); }
+
+  private async listen(retries: number): Promise<void> {
     let output = '';
     const child = spawn(nativeProbe(this.probe), [path.join(REPO, 'static')], {env: this.where.env, stdio: ['ignore', 'pipe', 'pipe']});
     child.stdout!.on('data', chunk => { output += chunk; });
@@ -148,6 +154,14 @@ export class Side {
       if (child.exitCode !== null) break;
       if (output.includes('mesh-web on') && await accepts(this.where.port)) return;
       await sleep(25);
+    }
+    // Only a failed bind before the startup banner can move a scratch port.
+    // Timeouts, signals and errors after startup must still fail the test.
+    if (retries > 0 && child.exitCode !== null && child.exitCode !== 0
+        && !output.includes('mesh-web on') && isBindCollision(output)) {
+      this.where.port = await freePort();
+      this.where.env.MESH_PORT = String(this.where.port);
+      return this.listen(retries - 1);
     }
     await stop();
     throw new Error(`${this.probe} did not listen:\n${output}`);
