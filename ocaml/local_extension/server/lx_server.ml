@@ -465,10 +465,11 @@ let all_streams t = List.concat_map (fun c -> c.streams) t.conns
    answer. *)
 let resolve_job job result = ignore (Eio.Promise.try_resolve (snd job.result) result)
 
-let close_writer w error =
+let close_writer ?waiting_error w error =
   if not w.wclosed then begin
     w.wclosed <- true;
-    Option.iter (fun j -> resolve_job j (Error error)) w.waiting;
+    let waiting_error = Option.value waiting_error ~default:error in
+    Option.iter (fun j -> resolve_job j (Error waiting_error)) w.waiting;
     Queue.iter (fun j -> resolve_job j (Error error)) w.jobs;
     Queue.clear w.jobs;
     Eio.Condition.broadcast w.wake
@@ -800,12 +801,12 @@ let retire t (live : live list) =
         List.iter
           (fun s -> if not (List.exists (same s.session) sessions) then s.retired <- true)
           (all_streams t);
-        (* a writer of an incarnation that left the list: its waiting requests
-           end with [not_found], as a request naming it would *)
+        (* Retirement withdraws the ticket already taken by the writer. Queued
+           requests name an incarnation that no longer exists. *)
         List.iter
           (fun w ->
             if not (List.exists (same w.wsession) sessions) then
-              close_writer w (P.Not_found, "no such session"))
+              close_writer ~waiting_error:(P.Revoked, msg_revoked) w (P.Not_found, msg_no_session))
           t.writers;
         t.grants <- Lx_grants.retain_live t.grants ~live:sessions;
         enforce t

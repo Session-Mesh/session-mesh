@@ -45,6 +45,7 @@ const scenarios = [
   "newGrantWrites",
   "reductionResolvesQueue",
   "relaunchNoCarry",
+  "retireWhileAttaching",
   "outputAlone",
   "revokeWhileBegun",
   "unpairMidWrite",
