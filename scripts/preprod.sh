@@ -167,6 +167,7 @@ start() {
     if host_listening && port_busy; then report; return; fi
     sleep 0.1
   done
+  if host_listening && port_busy; then report; return; fi
   die "did not come up, see $BASE/server.log and $BASE/ptyhost.log"
 }
 
