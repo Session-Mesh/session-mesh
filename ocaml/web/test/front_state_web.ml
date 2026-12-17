@@ -7,6 +7,7 @@
 
 (* Test server only, never installed: mesh-web with POST /api/event answered
    on the state hub (State_routes.event_routes). mesh-web binds it with the
-   native listing; tests/web-front-state.test.ts checks mesh-web itself. *)
+   native listing. The event fault vectors need exactly two host reads,
+   without interference from the background listing worker. *)
 
 let () = Front_main.run ~native_events:true ()

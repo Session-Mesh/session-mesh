@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// POST /api/event answered on mesh-web's state hub (ocaml/front_state, ocaml/web/state_routes.ml), on one
-// scripted PTY host: the requests go in a fixed order, so the event state (token buckets, deduplication,
+// POST /api/event answered on mesh-web's state hub (ocaml/front_state, ocaml/web/state_routes.ml), with
+// scripted PTY hosts: the requests go in a fixed order, so the event state (token buckets, deduplication,
 // ordering) goes through the same sequence on every run. Every answer must equal, byte for byte but for the
 // headers a server writes for itself (date, server, connection), the one recorded in
 // tests/fixtures/golden/web-front-state.json, which holds server.py's answers. MESH_WRITE_VECTORS=1 rewrites the
@@ -15,6 +15,8 @@ import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {isDeepStrictEqual} from 'node:util';
+import {Side} from './web-front-sides-lib.ts';
+import {prepareStart} from './helpers/harness-backend.ts';
 import {GOLDEN_DIR} from './helpers/golden.ts';
 import {removeScratch, runServer, scratchHome, stopServer} from './mesh-server-lib.ts';
 import {exchange, parseResponse, type Parsed} from './web-front-lib.ts';
@@ -154,6 +156,8 @@ test('the hub answers POST /api/event as recorded', {timeout: 600_000}, async t 
   const where = await scratchHome('front-state-');
   let server: ChildProcess | undefined;
   let host: Host | undefined;
+  let isolated: Side | undefined;
+  let scripted: Host | undefined;
   try {
     host = await scriptedHost(path.join(where.env.XDG_RUNTIME_DIR!, 'session-mesh', 'ptyhost.sock'));
     const started = await runServer(where);
@@ -243,27 +247,37 @@ test('the hub answers POST /api/event as recorded', {timeout: 600_000}, async t 
       ({name: `host ${mode}`, auth: 'agent1', host: mode, body: ev({type: 'working', id: `h-${mode}`, detail: C})}));
     hostSteps.push(() => ({name: 'host pid-text', auth: 'pi1', host: 'pid-text',
       body: ev({type: 'working', detail: {source: 'pi', pid: 4242}})}));
+    // The full server also lists sessions in the background. That reader can
+    // consume the good reply meant for authentication. Use the same event
+    // handler without the listing worker only for the two-read fault cases.
+    const fault = await scratchHome('front-event-fault-');
+    isolated = new Side('event', fault, 'MESH_FRONT_STATE_WEB');
+    prepareStart(fault.confDir);
+    const faultToken = fs.readFileSync(path.join(fault.confDir, 'token'), 'utf8').trim();
+    scripted = await scriptedHost(isolated.socket);
+    await isolated.startServer();
     steps.push(...hostSteps);
 
     const observed: Record<string, unknown> = {};
     for (const make of steps) {
       const step = make();
-      const request = requestOf(step, token);
+      const request = requestOf(step, step.host ? faultToken : token);
       const observe = async (port: number): Promise<unknown> => {
-        host!.mode.value = step.host ?? 'normal';
-        host!.lists.count = 0;
+        if (step.host) {
+          scripted!.mode.value = step.host;
+          scripted!.lists.count = 0;
+        }
         const {data} = await exchange(port, request, {quiet: 3000});
         let response: unknown;
         try { response = normalise(parseResponse(data)); }
         catch (error) { response = `unparsed (${(error as Error).message}): ${JSON.stringify(data.toString('latin1').slice(0, 200))}`; }
-        // the deformed list must be the route's own read, after the authentication's: at least two lists (a
-        // finished turn also starts server.py's wake dispatcher, which lists the host on its own schedule)
-        return step.host ? {response, routeRead: host!.lists.count >= 2} : {response};
+        if (!step.host) return {response};
+        assert.equal(scripted!.lists.count, 2, step.name);
+        return {response, routeRead: true};
       };
       assert.ok(!Object.hasOwn(observed, step.name), `one step per name: ${step.name}`);
-      observed[step.name] = await observe(where.port);
+      observed[step.name] = await observe(step.host ? fault.port : where.port);
     }
-    host.mode.value = 'normal';
     assert.ok(host.ops.includes('cancel_submit'), `a turn after a finished one withdraws the notice: ${[...new Set(host.ops)]}`);
 
     // Writers and readers on one keep-alive connection: an applied event, its duplicate, an invalid one, a stale one.
@@ -305,6 +319,11 @@ test('the hub answers POST /api/event as recorded', {timeout: 600_000}, async t 
     t.diagnostic(`${Object.keys(recorded).length} answers checked`);
     assert.deepEqual(failures, [], failures.join('\n'));
   } finally {
+    if (isolated) {
+      await isolated.stopServer();
+      scripted?.server.close();
+      removeScratch(isolated.where.scratch);
+    }
     if (server) await stopServer(server);
     host?.server.close();
     removeScratch(where.scratch);
