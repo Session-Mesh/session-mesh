@@ -54,11 +54,12 @@ let note_host_parents t r raw =
 
 let describe t r ~account ~pid =
   let claude_profile =
-    match account with
-    | `Null | `String "" | `String "default" -> None
-    | `String id ->
+    match (Mesh_platform.platform, account) with
+    | (Mesh_platform.Macos | Mesh_platform.Other _), _ -> None
+    | Mesh_platform.Linux, (`Null | `String "" | `String "default") -> None
+    | Mesh_platform.Linux, `String id ->
         Some (fun pid -> Option.bind (t.claude_root id) (fun root -> Listing_routes.claude_profile ~root pid))
-    | _ -> Some (fun _ -> None)
+    | Mesh_platform.Linux, _ -> Some (fun _ -> None)
   in
   Discover.describe ?claude_profile t.discover r.view ~sid:pid
 
