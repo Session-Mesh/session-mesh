@@ -27,6 +27,7 @@ declare const Pane: any;
 declare const find: (id: string) => unknown;
 declare const rowAuthoritative: (session: unknown) => boolean;
 declare const backendAccountCapabilityRead: AbortController | null;
+declare const inventoryPoller: {stop(): void};
 declare const paneMenuActions: (pane: unknown) => {id: string}[];
 declare global {
   // eslint-disable-next-line no-var
@@ -226,6 +227,9 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
     // this is an agent-specific recovery action for an already-open Codex session, not a terminal escape
     // sequence the browser may emit on its own.
     const {page, name} = await terminal();
+    // Keep the real shell inventory from replacing the synthetic foreground
+    // agent between opening the menu and clicking its command.
+    await page.evaluate(() => inventoryPoller.stop());
     const rawAvailable = () => page.evaluate(() => paneMenuActions(active).some(action => action.id === 'raw'));
     assert.ok(!await rawAvailable());
 
