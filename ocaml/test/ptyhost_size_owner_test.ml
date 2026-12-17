@@ -119,12 +119,13 @@ let attach ?(fields = []) socket_path (rows, cols) =
 
 let claim = [ ("size", `String "claim") ]
 
-let resize socket ?mode (rows, cols) =
+let resize socket ?mode ?ack (rows, cols) =
   write_frame socket 'R'
     (Yojson.Basic.to_string
        (`Assoc
           ([ ("rows", `Int rows); ("cols", `Int cols) ]
-          @ Option.fold ~none:[] ~some:(fun m -> [ ("size", `String m) ]) mode)))
+          @ Option.fold ~none:[] ~some:(fun m -> [ ("size", `String m) ]) mode
+          @ Option.fold ~none:[] ~some:(fun n -> [ ("resize_ack_v1", `Int n) ]) ack)))
 
 let check label expected actual = Alcotest.(check string) label expected actual
 
@@ -177,9 +178,8 @@ let former_clients_take_the_size () =
 
 (* What the local extension's writer relies on (docs/local-extension.md, "The
    PTY host side of a writer"): an acknowledged attachment of the incarnation
-   with "size":"claim" and no geometry changes no size; an R claim followed by
-   an I frame of sequence 0 yields the S frame of that claim, then the
-   [invalid_frame] answer of the I frame, with nothing written; the claim never
+   with "size":"claim" and no geometry changes no size. An R claim produces
+   the S frame before its actor-specific acknowledgement. The claim never
    takes the size from another owner; an accepted I frame is answered, and an
    H frame reports its lease clean. *)
 let acknowledged_claimant_learns_the_outcome () =
@@ -211,9 +211,7 @@ let acknowledged_claimant_learns_the_outcome () =
       let actor = member "input_ack_v2" reply in
       expect "an acknowledged actor" (member "slot" actor <> `Null);
       check "attaching changed no size" "40x116 other" (next_size writer);
-      (* the claim under another owner: S, then the answer to I 0 *)
-      resize writer ~mode:"claim" (30, 90);
-      write_frame writer 'I' "";
+      resize writer ~mode:"claim" ~ack:7 (30, 90);
       let rec until_answer sizes =
         match read_frame writer with
         | 'S', payload ->
@@ -224,16 +222,20 @@ let acknowledged_claimant_learns_the_outcome () =
       in
       let sizes, answer = until_answer [] in
       Alcotest.(check (list string)) "the claim's S frame comes first" [ "other" ] sizes;
-      expect "sequence 0 is answered" (member "seq" answer = `Int 0);
-      expect "and refused, nothing written"
-        (member "input_ack" answer = `Bool false
-        && member "reason" answer = `String "invalid_frame");
+      let check_ack seq answer =
+        expect "resize acknowledged for this actor"
+          (member "resize_ack_v1" answer = `Bool true
+          && member "seq" answer = `Int seq && member "created" answer = created
+          && member "slot" answer = member "slot" actor
+          && member "generation" answer = member "generation" actor)
+      in
+      check_ack 7 answer;
       check "the owner kept the size" "40x116 you" (next_size desk);
       Unix.close desk;
       check "the desk left" "40x116 none" (next_size writer);
-      resize writer ~mode:"claim" (30, 90);
-      write_frame writer 'I' "";
-      let sizes, _ = until_answer [] in
+      resize writer ~mode:"claim" ~ack:8 (30, 90);
+      let sizes, answer = until_answer [] in
+      check_ack 8 answer;
       Alcotest.(check (list string)) "nobody owned it: the claim takes it" [ "you" ] sizes;
       let seq = Bytes.create 4 in
       Bytes.set_int32_be seq 0 1l;

@@ -423,7 +423,10 @@ test('resize follows the matching claim reply even when size notifications disag
   const frames: string[] = [];
   const actor = {created: ALPHA.created, slot: 2, generation: 7};
   const pty = await host(where, {writer(kind, payload) {
-    if (kind === 'C') return [['C', {ok: true, input_ack_v2: actor, pty_capabilities: ['acknowledged_input_v2']}]];
+    if (kind === 'C') {
+      assert.deepEqual(JSON.parse(payload.toString()).input_ack_v2, {mode: 'new', created: ALPHA.created, draft: false});
+      return [['C', {ok: true, input_ack_v2: actor, pty_capabilities: ['acknowledged_input_v2']}]];
+    }
     frames.push(kind);
     if (kind === 'I') return [['C', {input_ack: false, seq: 0, reason: 'invalid_frame'}]];
     if (kind !== 'R') return [];
