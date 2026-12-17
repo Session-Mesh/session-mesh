@@ -378,7 +378,11 @@ test('the front answers the owner\'s account switch as mesh-web does, on real PT
     for (const f of fixtures) fs.writeFileSync(f.garble, '');
     await operator('no envelope from the helper', 'cx1');
     for (const f of fixtures) fs.rmSync(f.garble);
-    await operator('interrupt stale', 'cx1', p => ({source: {...p.source, interrupt: true}, target: p.target}));
+    const stale = await operator('interrupt stale', 'cx1', p => ({source: {...p.source, interrupt: true}, target: p.target}));
+    for (const response of stale) {
+      assert.equal(response.status, 409);
+      assert.deepEqual(JSON.parse(response.body), {refused: 'foreground_unavailable'});
+    }
     // a busy agent: the refusal the page shows as such
     for (const f of fixtures) age(f, f.sids.get('cx1'));
     await operator('busy', 'cx1');

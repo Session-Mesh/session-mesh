@@ -664,12 +664,17 @@ module Make (E : ENV) = struct
                 let described = E.describe listed in
                 let entry = W.session_action_entry described source in
                 let interrupt = G7b_py.is_true (G7b_py.get_or_null expected "interrupt") in
+                let status_matches entry =
+                  G7b_relaunch.operator_status_matches ~interrupt (agent_field entry "status")
+                in
+                let foreground_unavailable () =
+                  json_reply ~status:409 ~no_store:true (`Assoc [ ("refused", `String "foreground_unavailable") ])
+                in
                 match entry with
-                | Some entry when not interrupt && G7b_py.eq (agent_field entry "status") (`String "busy") ->
-                    json_reply ~status:409 ~no_store:true (`Assoc [ ("refused", `String "foreground_unavailable") ])
+                | Some entry when not (status_matches entry) -> foreground_unavailable ()
                 | _ -> (
                     let eligible_foreground entry =
-                      G7b_relaunch.operator_status_matches ~interrupt (agent_field entry "status")
+                      status_matches entry
                       && G7b_py.is_true (agent_field entry "foreground")
                       && G7b_py.eq (agent_field entry "pid") (e "agent_pid")
                       && G7b_py.eq (agent_field entry "started") (e "agent_started")
@@ -764,7 +769,9 @@ module Make (E : ENV) = struct
                                     false
                                 | None, _ -> false
                               in
-                              if not unchanged then Error (conflict "Session changed before switch request")
+                              if Option.fold ~none:false ~some:(fun entry -> not (status_matches entry)) latest then
+                                foreground_unavailable ()
+                              else if not unchanged then Error (conflict "Session changed before switch request")
                               else
                                 let binding =
                                   match binding with
