@@ -206,13 +206,14 @@ jobs:
     # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
     # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: [self-hosted, mesh-barad-dur-vm-2]
+    runs-on: [self-hosted, '${{ matrix.runner }}']
     timeout-minutes: 45
     # Spread the Node browser workload over four shards using deterministic file-size weights.
     strategy:
       fail-fast: false
       matrix:
         shard: [2]
+        runner: [mesh-barad-dur-vm, mesh-radagast-vm]
     env:
       SHARDS: 4
       SHARD: ${{ matrix.shard }}
