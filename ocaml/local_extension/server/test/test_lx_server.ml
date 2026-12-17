@@ -1632,6 +1632,38 @@ let frames_besides ~req c n =
   in
   go []
 
+(* Read every line to the end of the connection, [delay] of real time after
+   each data frame; a line cut by the close fails the test. The frames that
+   are not data frames are returned. *)
+let read_whole ~delay w c =
+  let others = ref [] in
+  let rec go () =
+    match recv ~within:10. c with
+    | `Frame j when member "event" j = `String "output.data" ->
+        if delay > 0. then Eio.Time.sleep w.real delay;
+        go ()
+    | `Frame j ->
+        others := j :: !others;
+        go ()
+    | `Eof -> ()
+    | `Silent -> Alcotest.fail "the connection stays open after the stop"
+    | `Too_long -> Alcotest.fail "a frame over the bound"
+    | exception Yojson.Json_error m -> Alcotest.failf "a line cut by the stop: %s" m
+  in
+  go ();
+  List.rev !others
+
+(* The cancellation reply can overtake queued data from stream 2. Keep
+   reading during shutdown: the drain deadline uses the frozen test clock,
+   and a small socket buffer cannot hold the remaining frames. *)
+let stop_with_reader w t c =
+  Eio.Fiber.both
+    (fun () -> S.stop t)
+    (fun () ->
+      List.iter
+        (fun j -> Alcotest.(check bool) "only the flooded stream remains" true (member "req" j = `Int 2))
+        (read_whole ~delay:0. w c))
+
 let cancel_while_a_refusal_waits_for_the_writer () =
   with_world @@ fun w ->
   seed w [ (alpha, full) ];
@@ -1654,7 +1686,7 @@ let cancel_while_a_refusal_waits_for_the_writer () =
   Alcotest.(check (list string)) "cancelled, then the cancel's answer"
     [ {|{"v":1,"req":5,"ok":true,"reason":"cancelled"}|}; {|{"v":1,"req":6,"ok":true}|} ]
     (frames_besides ~req:2 c 2);
-  S.stop t
+  stop_with_reader w t c
 
 (* The same for a stream whose host ended it while its final frame waits
    for the writer: a cancel then replaces that ending, and the stream ends
@@ -1677,7 +1709,7 @@ let cancel_while_an_ended_final_waits_for_the_writer () =
   Alcotest.(check (list string)) "cancelled, then the cancel's answer"
     [ {|{"v":1,"req":3,"ok":true,"reason":"cancelled"}|}; {|{"v":1,"req":4,"ok":true}|} ]
     (frames_besides ~req:2 c 2);
-  S.stop t
+  stop_with_reader w t c
 
 (* ------------------------------------------------------ output.admitted *)
 
@@ -1901,27 +1933,6 @@ let stop_with_backlog what client =
   settle ();
   Alcotest.(check int) "released" 0 (observing w alpha);
   Alcotest.(check int) "no connection left" 0 (S.connections t)
-
-(* Read every line to the end of the connection, [delay] of real time after
-   each data frame; a line cut by the close fails the test. The frames that
-   are not data frames are returned. *)
-let read_whole ~delay w c =
-  let others = ref [] in
-  let rec go () =
-    match recv ~within:10. c with
-    | `Frame j when member "event" j = `String "output.data" ->
-        if delay > 0. then Eio.Time.sleep w.real delay;
-        go ()
-    | `Frame j ->
-        others := j :: !others;
-        go ()
-    | `Eof -> ()
-    | `Silent -> Alcotest.fail "the connection stays open after the stop"
-    | `Too_long -> Alcotest.fail "a frame over the bound"
-    | exception Yojson.Json_error m -> Alcotest.failf "a line cut by the stop: %s" m
-  in
-  go ();
-  List.rev !others
 
 let shutting_down_whole what = function
   | [ final ] -> check_code what "shutting_down" final
