@@ -144,6 +144,7 @@ describe('progressive session list', {skip}, () => {
   });
   test('rename remains responsive while an inventory request is delayed', {timeout: 45_000}, async () => {
     const page = await mesh.openPage('alpha', VIEW, undefined, watchErrors);
+    await page.waitForFunction(() => inventoryLoaded && document.querySelector('#list .item[data-id="beta"]:not(.row-loading)') !== null);
     let release!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; });
     let intercepted!: () => void;
