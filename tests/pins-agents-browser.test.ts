@@ -107,8 +107,10 @@ async function board(specs: Spec[], locale = 'en'): Promise<{page: Page; errors:
       if (!String(error).includes('Route is already handled')) throw error;
     });
   });
-  await page.goto(`${lab.base}/login?token=${encodeURIComponent(lab.token)}`);
-  await page.goto('about:blank');
+  // Sign in without booting a first copy of the app and its background
+  // requests. Only the board under test should navigate this page.
+  const login = await context.request.post(`${lab.base}/login`, {form: {token: lab.token}});
+  assert.ok(login.ok(), `pin fixture login returned ${login.status()}`);
   await page.goto(`${lab.base}/`);
   await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
   if (specs.length) await page.locator(`#list .item[data-id="${specs[0]!.id}"]`).waitFor({timeout: READY_TIMEOUT_MS});
