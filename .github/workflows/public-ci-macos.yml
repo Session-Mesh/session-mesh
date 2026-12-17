@@ -1,22 +1,7 @@
-# Public CI of session-mesh on macOS: the informational macOS job, in a workflow of its own so
-# that the public-ci run ends when its own jobs end (a failed public-ci job can be re-run at once,
-# without waiting for the macOS runner). Same rules as public-ci.yml: no secret, no self-hosted
-# runner (not even the extra queue runners of public-ci.yml), read-only token, every third-party
-# action pinned by full commit SHA (tag in the trailing comment), `pull_request` and never
-# `pull_request_target`. The same triggers as public-ci.yml, except `merge_group`: an
-# informational job holds no queue entry. tests/public-ci-workflow.test.ts and
-# tests/public-ci-workflow-macos.test.ts enforce these rules.
-# Ten minutes per job is a target, not a limit: timeout-minutes is a safety net that ends a
-# hung job (45 minutes), never a cap that cancels a slow runner's run.
+# Temporary manual diagnostic for issue 752. Never merge this branch.
 name: public-ci-macos
 
 on:
-  push:
-    # main, and the maintenance branches (release/latest, ...): CONTRIBUTING.md, "Branches and versions".
-    branches: [main, "release/**"]
-  pull_request:
-    # The same types as public-ci.yml.
-    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 
 permissions:
@@ -38,14 +23,13 @@ jobs:
   # Each shard has its own runner and timeout. Keep failures visible and
   # informational, and let the other shards finish if one fails.
   macos:
-    name: macos (arm64, informational) / ${{ matrix.shard }}
+    name: Standalone listener diagnostic / ${{ matrix.shard }}
     runs-on: macos-15
-    continue-on-error: true
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, integration, work]
+        shard: [core]
     permissions:
       contents: read
     defaults:
@@ -151,66 +135,14 @@ jobs:
           echo "MESH_PTYHOST_CMD=$bin/mesh-ptyhost" >> "$GITHUB_ENV"
           echo "MESH_MESH_HISTORY_CMD=$bin/mesh-history" >> "$GITHUB_ENV"
           echo "MESH_LOGOUT_ALL_CMD=$bin/mesh-logout-all" >> "$GITHUB_ENV"
-      # Prepare the native test probe before the full suite. If dune runtest hits its step timeout,
-      # the runner can leave that Dune process alive and block a later Dune invocation; the Node
-      # test suite still needs this probe even when the native suite fails.
-      - name: Build the launch helpers probe
-        if: "!cancelled() && steps.build.outcome == 'success' && matrix.shard == 'core'"
-        timeout-minutes: 10
-        run: |
-          probes="$RUNNER_TEMP/native-probes"
-          list="$RUNNER_TEMP/native-probes-macos.txt"
-          grep -E '^MESH_LAUNCH_HELPERS_PROBE[[:space:]]' tests/native-probes.txt > "$list"
-          [ "$(wc -l < "$list" | tr -d ' ')" -eq 1 ] || { echo "MESH_LAUNCH_HELPERS_PROBE is not listed once in tests/native-probes.txt" >&2; exit 1; }
-          NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh build "$probes" opam exec -- dune
-          NATIVE_PROBES_LIST="$list" /bin/bash scripts/native-probes.sh env "$probes" > "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env"
-          cat "$RUNNER_TEMP/native-probes.env" >> "$GITHUB_ENV"
-      # The aliases across the shards cover the same tests as dune runtest.
-      # Integration and work tracking contain the slowest suites measured in
-      # the pre-split runs. Both keep their own 15-minute step budget.
-      - name: Native tests (Dune aliases)
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        env:
-          NATIVE_TEST_SHARD: ${{ matrix.shard }}
-        timeout-minutes: 15
+      - name: Run listener cases with visible progress
+        timeout-minutes: 5
         run: |
           source scripts/test-tmpdir.sh
-          # macOS TMPDIR is too long for socket paths (scripts/test-local.sh, prepare_scratch).
           export TMPDIR=/private/tmp
           mesh_prepare_test_tmpdir
-          export MESH_PROJECT_VALIDATOR_ENTRY="$PWD/tools/project-observation.mjs"
-          export MESH_PTYHOST_CMD="$PWD/ocaml/_build/default/bin/mesh_ptyhost_main.exe"
           cd ocaml
-          targets="$(/bin/bash ../scripts/macos-native-test-targets.sh "$NATIVE_TEST_SHARD")"
-          [ -n "$targets" ] || { echo "empty native test shard" >&2; exit 1; }
-          printf '%s\n' "$targets"
-          aliases=()
-          while IFS= read -r target; do aliases+=("$target"); done <<< "$targets"
-          opam exec -- dune build "${aliases[@]}"
-      # The release checks of release.yml (macos job), on the programs this pull request builds.
-      - name: Check what the programs link and their deployment target
-        if: "!cancelled() && steps.build.outcome == 'success' && matrix.shard == 'core'"
-        timeout-minutes: 10
-        run: |
-          bin="$(opam var bin)"
-          /bin/bash scripts/release-check-macos.sh links "$bin/mesh-ptyhost" "$bin/mesh-board-mcp" "$bin/mesh-read" \
-            "$bin/mesh-platform" "$bin/mesh-history" "$bin/mesh-logout-all" "$bin/work-read" "$bin/work-mcp" "$bin/work-write" \
-            "$bin/mesh-web"
-          /bin/bash scripts/release-check-macos.sh linker-log "$RUNNER_TEMP/build.log"
-          opam exec -- /bin/bash scripts/release-check-macos.sh runtime-minos "$MACOSX_DEPLOYMENT_TARGET"
-      # The Node tests run when the build succeeded, whatever the other steps did. An empty or
-      # absent list is an error, never "run everything".
-      - name: Node tests (macOS list)
-        if: "!cancelled() && steps.build.outcome == 'success' && matrix.shard == 'core'"
-        timeout-minutes: 10
-        run: |
-          list="$RUNNER_TEMP/macos-node-tests.txt"
-          [ -s "$list" ] || { echo "empty or absent list: $list" >&2; exit 1; }
-          npm ci --ignore-scripts --no-audit --no-fund
-          source scripts/test-tmpdir.sh
-          export TMPDIR=/private/tmp
-          mesh_prepare_test_tmpdir
-          files=()
-          while IFS= read -r file; do files+=("$file"); done < "$list"
-          node --experimental-strip-types --test --test-concurrency=4 -- "${files[@]}"
+          opam exec -- dune build local_extension/server/test/test_lx_server.exe
+          cd local_extension/test
+          test -s vectors-v1.jsonl
+          node -e 'const result = require("node:child_process").spawnSync("../../_build/default/local_extension/server/test/test_lx_server.exe", ["--color=never"], {stdio: "inherit", timeout: 90000, killSignal: "SIGKILL"}); if(result.error) throw result.error; process.exit(result.status ?? 1)'
