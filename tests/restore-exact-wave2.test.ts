@@ -156,6 +156,8 @@ test('a History resume waits for a restore in flight and is refused as just rest
     const restored = await page;
     assert.equal(restored.json.results.alpha.ok, true, restored.text);
     assert.equal(await resume, 409, 'the resume saw the conversation the restore has just started');
+    await waitFor('the restored agent started', 10000, () => lab.starts() >= 1);
+    // Keep the full observation window for a duplicate after the first launch.
     await new Promise(resolve => setTimeout(resolve, 1500));
     assert.equal((await lab.listed()).length, 1, 'one session on the conversation');
     assert.equal(lab.starts(), 1, 'one agent on the conversation');

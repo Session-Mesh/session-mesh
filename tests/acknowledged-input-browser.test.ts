@@ -33,13 +33,13 @@ const fence = 'browser-input-owner-0123456789abcdef';
 describe('acknowledged browser input against a real PTY host', {skip}, () => {
   // Capability negotiation can finish before the terminal has drained its history.
   // Check admission separately from the later ACK or rendered output.
-  async function sendAfterReplay(page: Awaited<ReturnType<TerminalMesh['openPage']>>, name: string, text: string) {
-    await page.waitForFunction(expected => {
+  async function sendAfterReplay(page: Awaited<ReturnType<TerminalMesh['openPage']>>, name: string, text: string, mode: 'ack' | 'legacy' = 'ack') {
+    await page.waitForFunction(({expected, mode}) => {
       const c = active?.conn;
       return c?.name === expected && c.replaying === false && !c.draining && !c.replayPending &&
         !c.v2AwaitingCapability && localTerminalSockets.get(c.terminal)?.readyState === 1 &&
-        active.inputAck?.state === 'ready' && !!active.inputAck.binding;
-    }, name);
+        (mode === 'legacy' ? active.inputAck === null : active.inputAck?.state === 'ready' && !!active.inputAck.binding);
+    }, {expected: name, mode});
     assert.equal(await page.evaluate(({name, text}) => active.conn?.name === name &&
       active.sendRaw(new TextEncoder().encode(text), false), {name, text}), true, 'terminal accepted input');
   }
@@ -728,11 +728,11 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
     assert.equal(await page.evaluate(() => active.inputAck), null);
     assert.equal(new URL(await page.evaluate(() => localTerminalSockets.get(active.conn!.terminal).url)).searchParams.has('input_ack'), false);
-    await page.evaluate(() => active.send("printf 'LEGACY-FIRST\\n'\r"));
+    await sendAfterReplay(page, 'legacy-reconnect', "printf 'LEGACY-FIRST\\n'\r", 'legacy');
     await waitForRow(page, 'LEGACY-FIRST');
     await page.evaluate(() => localTerminalSockets.get(active.conn!.terminal).close());
     await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === WebSocket.OPEN);
-    await page.evaluate(() => active.send("printf 'LEGACY-SECOND\\n'\r"));
+    await sendAfterReplay(page, 'legacy-reconnect', "printf 'LEGACY-SECOND\\n'\r", 'legacy');
     await waitForRow(page, 'LEGACY-SECOND');
     await page.context().close();
   });
