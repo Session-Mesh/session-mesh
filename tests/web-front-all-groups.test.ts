@@ -9,10 +9,13 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import test from 'node:test';
 import {removeScratch, REPO, scratchHome} from './mesh-server-lib.ts';
 import {nativeProbe} from './native-probe.ts';
+import {isBindCollision} from './helpers/bind-retry.ts';
+import {Side} from './web-front-sides-lib.ts';
 import {accepts, exchange, parseResponse, sleep} from './web-front-lib.ts';
 
 const FRONT_ALL_WEB = nativeProbe('MESH_FRONT_ALL_WEB');
@@ -50,4 +53,35 @@ test('every native group binds its routes once', async () => {
     }
     removeScratch(where.scratch);
   }
+});
+
+test('front startup and restart leave an occupied fixture port to its owner', async () => {
+  const where = await scratchHome('front-bind-');
+  const side = new Side('front', where);
+  try {
+    for (let start = 0; start < 2; start++) {
+      const listener = net.createServer(socket => socket.destroy());
+      try {
+        await new Promise<void>((resolve, reject) => {
+          listener.once('error', reject);
+          listener.listen(0, '127.0.0.1', resolve);
+        });
+        const address = listener.address();
+        assert.ok(address && typeof address !== 'string');
+        where.port = address.port;
+        where.env.MESH_PORT = String(address.port);
+        if (start === 0) {
+          await assert.rejects(side.startServer(), (error: Error) => isBindCollision(error.message));
+          assert.equal(where.port, address.port);
+        }
+        await side.startServerOnAvailablePort();
+        assert.notEqual(where.port, address.port);
+        assert.equal(where.env.MESH_PORT, String(where.port));
+        assert.equal(listener.listening, true);
+      } finally {
+        listener.close();
+        await side.stopServer();
+      }
+    }
+  } finally { removeScratch(where.scratch); }
 });

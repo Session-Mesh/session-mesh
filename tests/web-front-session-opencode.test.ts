@@ -309,8 +309,8 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     web.writeToken();
     fs.writeFileSync(path.join(front.where.confDir, 'token'), web.token + '\n', {mode: 0o600});
     fs.writeFileSync(path.join(front.where.confDir, 'cookie-generation'), '0\n', {mode: 0o600});
-    await web.startServer();
-    await front.startServer();
+    await web.startServerOnAvailablePort();
+    await front.startServerOnAvailablePort();
     front.token = web.token;
 
     // the sessions, launched by the owner: oc1 and oc3 under oc-a, oc2 under oc-b
@@ -436,8 +436,8 @@ test('the front runs an approved OpenCode account switch and repairs its checkpo
     }));
     await Promise.all(switching);
     for (const f of fixtures) fs.rmSync(f.stall);
-    await web.startServer();
-    await front.startServer();
+    await web.startServerOnAvailablePort();
+    await front.startServerOnAvailablePort();
     front.token = web.token;
     // the switch changed oc1's incarnation: the owner's decision reads the request again
     await decide('the killed switch, decided again', 'switch oc1 to oc-a');
