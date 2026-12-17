@@ -16,9 +16,11 @@ type error =
   | Github_account_mismatch
   | Gitlab_rotation_rejected
   | Gitlab_rotation_unknown
+  | Gitlab_shared_credential
   | Write_failed
   | Durability_unknown
   | Gitlab_recovery_required
+  | Gitlab_marker_cleanup_required
 
 let response_error = function
   | Not_found -> (404, "not_found")
@@ -29,14 +31,18 @@ let response_error = function
   | Github_account_mismatch -> (422, "github_account_mismatch")
   | Gitlab_rotation_rejected -> (422, "gitlab_rotation_rejected")
   | Gitlab_rotation_unknown -> (502, "gitlab_rotation_unknown")
+  | Gitlab_shared_credential -> (409, "gitlab_shared_credential")
   | Write_failed -> (503, "credential_write_failed")
   | Durability_unknown -> (503, "credential_durability_unknown")
   | Gitlab_recovery_required -> (503, "gitlab_recovery_required")
+  | Gitlab_marker_cleanup_required -> (503, "gitlab_marker_cleanup_required")
 
 let host_name = function Github -> "github.com" | Gitlab -> "gitlab.com"
 
+let credential_bytes = 4096
+
 let token_valid text =
-  String.length text > 0 && String.length text < 4096
+  String.length text > 0 && String.length text < credential_bytes
   && String.for_all (fun c -> c >= '!' && c <= '~') text
 
 let github_pat text =
@@ -72,21 +78,21 @@ let request = function
 let os f fallback =
   try f () with Unix.Unix_error _ | Sys_error _ -> fallback
 
-let safe_dir path =
-  os
-    (fun () ->
-      let st = Unix.lstat path in
-      st.st_kind = Unix.S_DIR && st.st_uid = Unix.geteuid ()
-      && st.st_perm land 0o022 = 0)
-    false
+let safe_dir_stat st =
+  st.Unix.st_kind = Unix.S_DIR && st.st_uid = Unix.geteuid ()
+  && st.st_perm land 0o022 = 0
+
+let safe_dir path = os (fun () -> safe_dir_stat (Unix.lstat path)) false
+
+let private_regular_stat st =
+  st.Unix.st_kind = Unix.S_REG && st.st_uid = Unix.geteuid ()
+  && st.st_perm land 0o077 = 0 && st.st_perm land 0o400 <> 0
 
 let private_stat path =
   os
     (fun () ->
       let st = Unix.lstat path in
-      if st.st_kind = Unix.S_REG && st.st_uid = Unix.geteuid ()
-         && st.st_perm land 0o077 = 0 && st.st_perm land 0o400 <> 0
-         && st.st_size > 0 && st.st_size <= 4096
+      if private_regular_stat st && st.st_size > 0 && st.st_size <= credential_bytes
       then Some st else None)
     None
 
@@ -142,8 +148,7 @@ let stage_matches fd path =
 let remove_stage fd path =
   if stage_matches fd path then remove path
 
-let write fd token =
-  let text = token ^ "\n" in
+let write_all fd text =
   let rec finish offset =
     let remaining = String.length text - offset in
     if remaining > 0 then
@@ -152,8 +157,28 @@ let write fd token =
       | written -> finish (offset + written)
       | exception Unix.Unix_error (Unix.EINTR, _, _) -> finish offset
   in
-  finish 0;
-  Unix.fsync fd
+  finish 0
+
+let write_replacement ~sync_file fd token =
+  let text = token ^ "\n" in
+  ignore (Unix.lseek fd 0 Unix.SEEK_SET);
+  write_all fd text;
+  Unix.ftruncate fd (String.length text);
+  sync_file fd
+
+let reservation_header = "\000Mesh GitLab renewal reservation (not a credential)\000"
+
+let reserve_marker fd =
+  (* A real, bounded write also reserves space on systems that compress
+     repeated bytes. The last NUL keeps a partial overwrite invalid. *)
+  let bytes = credential_bytes - String.length reservation_header - 1 in
+  let padding =
+    In_channel.with_open_bin "/dev/urandom" (fun channel ->
+        match In_channel.really_input_string channel bytes with
+        | Some data -> data
+        | None -> raise (Sys_error "Unable to write the GitLab renewal reservation"))
+  in
+  write_all fd (reservation_header ^ padding ^ "\000")
 
 let open_stage path =
   Unix.openfile path [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ] 0o600
@@ -188,7 +213,8 @@ let open_lock tokens_dir =
     | Ok _ as result -> result
     | Error _ as result -> close fd; result
 
-let make ?(sync_dir = Unix.fsync) ~tokens_dir ~read ~now
+let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Unix.unlink)
+    ~tokens_dir ~read ~now
     ~(identity : G4_routes.backends) (send : transport) =
   let ( let* ) = Result.bind in
   let path ~account host =
@@ -199,17 +225,18 @@ let make ?(sync_dir = Unix.fsync) ~tokens_dir ~read ~now
     && safe_dir tokens_dir
     && (account = None || safe_dir (Forge_watch_provider.token_dir ~tokens_dir account))
   in
+  let accounts () =
+    None ::
+    (Sys.readdir tokens_dir |> Array.to_list |> List.sort String.compare
+     |> List.filter_map (fun name ->
+          if String.starts_with ~prefix:"@" name then
+            Option.map Option.some (Api.account (String.sub name 1 (String.length name - 1)))
+          else None))
+  in
   let list () =
     identity.blocking (fun () ->
         if not (dirs ~account:None) then []
         else
-          let aliases =
-            os (fun () -> Sys.readdir tokens_dir |> Array.to_list |> List.sort String.compare) []
-            |> List.filter_map (fun name ->
-              if String.starts_with ~prefix:"@" name then
-                Option.map Option.some (Api.account (String.sub name 1 (String.length name - 1)))
-              else None)
-          in
           List.concat_map
             (fun account ->
               if dirs ~account then
@@ -219,7 +246,33 @@ let make ?(sync_dir = Unix.fsync) ~tokens_dir ~read ~now
                       (private_stat (path ~account host)))
                   [ Github; Gitlab ]
               else [])
-            (None :: aliases))
+            (os accounts [ None ]))
+  in
+  let gitlab_is_dedicated ~account token =
+    let lstat path =
+      try Some (Unix.lstat path)
+      with Unix.Unix_error ((Unix.ENOENT | Unix.ENOTDIR), _, _) -> None
+    in
+    let same_token other =
+      let safe_account =
+        other = None
+        || Option.fold ~none:false ~some:safe_dir_stat
+             (lstat (Forge_watch_provider.token_dir ~tokens_dir other))
+      in
+      safe_account
+      && match lstat (path ~account:other Gitlab) with
+         | Some st when private_regular_stat st ->
+             (match read ~account:other (host_name Gitlab) with
+             | Ok value -> value = token
+             | Error () -> raise (Sys_error "Unable to check a configured GitLab credential"))
+         | _ -> false
+    in
+    identity.blocking (fun () ->
+        os (fun () ->
+            if List.exists (fun other -> other <> account && same_token other) (accounts ())
+            then Error Gitlab_shared_credential
+            else Ok ())
+          (Error Write_failed))
   in
   let snapshot ~account ~expected host =
     identity.blocking (fun () ->
@@ -252,7 +305,7 @@ let make ?(sync_dir = Unix.fsync) ~tokens_dir ~read ~now
           ~finally:(fun () -> remove_stage fd stage; close_out_noerr out)
           (fun () ->
             Unix.fchmod fd 0o600;
-            write fd token;
+            write_replacement ~sync_file fd token;
             if not (stage_matches fd stage) then Error Write_failed
             else if not (unchanged ~account host original) then Error Changed
             else (
@@ -282,14 +335,35 @@ let make ?(sync_dir = Unix.fsync) ~tokens_dir ~read ~now
   in
   let gitlab ~account original =
     let target = path ~account Gitlab in
-    let marker = Filename.concat (Filename.dirname target) ".gitlab.com.renewal" in
+    let dir = Filename.dirname target in
+    let marker = Filename.concat dir ".gitlab.com.renewal" in
+    let old = snd original in
+    let marker_unchanged fd expected =
+      stage_matches fd marker
+      && Option.fold ~none:true
+           ~some:(fun before ->
+             let current = Unix.fstat fd in
+             current.st_size = before.Unix.st_size
+             && current.st_mtime = before.st_mtime && current.st_ctime = before.st_ctime)
+           expected
+    in
+    let cleanup dir_fd fd expected ~failure result =
+      os
+        (fun () ->
+          if marker_unchanged fd expected then (
+            unlink_marker marker;
+            sync_dir dir_fd;
+            result)
+          else Error failure)
+        (Error failure)
+    in
     let preflight () =
       identity.blocking (fun () ->
           if not (unchanged ~account Gitlab original) then Error Changed
           else
             os
               (fun () ->
-                let dir_fd = open_dir (Filename.dirname target) in
+                let dir_fd = open_dir dir in
                 match open_stage marker with
                 | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
                     close dir_fd;
@@ -298,63 +372,88 @@ let make ?(sync_dir = Unix.fsync) ~tokens_dir ~read ~now
                     close dir_fd;
                     Error Write_failed
                 | fd ->
-                    match Unix.fchmod fd 0o600; sync_dir dir_fd with
-                    | () -> Ok (dir_fd, fd)
+                    let expected = ref None in
+                    match
+                      Unix.fchmod fd 0o600;
+                      reserve_marker fd;
+                      let snapshot = Unix.fstat fd in
+                      expected := Some snapshot;
+                      sync_file fd;
+                      sync_dir dir_fd;
+                      snapshot
+                    with
+                    | snapshot -> Ok (dir_fd, fd, snapshot)
                     | exception (Unix.Unix_error _ | Sys_error _) ->
-                        remove_stage fd marker;
+                        let result =
+                          cleanup dir_fd fd !expected ~failure:Gitlab_recovery_required (Error Write_failed)
+                        in
                         close fd;
                         close dir_fd;
-                        Error Write_failed)
+                        result)
               (Error Write_failed))
     in
+    let marker_present () =
+      identity.blocking (fun () ->
+          try
+            ignore (Unix.lstat marker);
+            Error Gitlab_recovery_required
+          with
+          | Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
+          | Unix.Unix_error _ -> Error Write_failed)
+    in
     (* A successful rotate invalidates the old token immediately. Keep the
-       private marker on uncertain outcomes. Write a received replacement to
-       the marker before installing it from a separate file. Keep the marker
+       private marker on uncertain outcomes and retain any recovered token
        until the replacement's directory entry has been synced. *)
     Eio.Cancel.protect (fun () ->
-        let* dir_fd, fd = preflight () in
-        let retain = ref false in
-        Fun.protect
-          ~finally:(fun () ->
-            identity.blocking (fun () ->
-                if not !retain then remove_stage fd marker;
-                close fd;
-                close dir_fd))
-          (fun () ->
-            let old = snd original in
-            if not (gitlab_ready send old) then Error Gitlab_rotation_rejected
-            else if not (identity.blocking (fun () -> stage_matches fd marker)) then
-              Error Write_failed
-            else if not (identity.blocking (fun () -> unchanged ~account Gitlab original)) then
-              Error Changed
-            else (
-              retain := true;
-              let utc = Unix.gmtime (now () +. (90. *. 86400.)) in
-              let date = Printf.sprintf "%04d-%02d-%02d"
-                  (utc.tm_year + 1900) (utc.tm_mon + 1) utc.tm_mday in
-              match send (Gitlab_rotate date) ~token:old with
-              | Ok ((400 | 401 | 403 | 404 | 405), _) ->
-                  retain := false;
-                  Error Gitlab_rotation_rejected
-              | Ok (200, body) -> (
-                  match List.assoc_opt "token" (object_fields body) with
-                  | Some (`String replacement) when token_valid replacement && replacement <> old ->
-                      identity.blocking (fun () ->
-                          os
-                            (fun () ->
-                              if not (stage_matches fd marker) then Error Gitlab_recovery_required
-                              else (
-                                write fd replacement;
-                                match install ~account Gitlab original ~dir_fd ~target replacement with
-                                | Ok () ->
-                                    retain := false;
-                                    Ok ()
-                                | Error fault ->
-                                    Error (if fault = Durability_unknown then fault
-                                           else Gitlab_recovery_required)))
-                            (Error Gitlab_recovery_required))
-                  | _ -> Error Gitlab_rotation_unknown)
-              | Ok _ | Error () -> Error Gitlab_rotation_unknown)))
+        let* () = marker_present () in
+        let* () = gitlab_is_dedicated ~account old in
+        let* dir_fd, fd, snapshot = preflight () in
+        let expected = Some snapshot in
+        let close_marker () = identity.blocking (fun () -> close fd; close dir_fd) in
+        let discard error =
+          identity.blocking (fun () ->
+              cleanup dir_fd fd expected ~failure:Gitlab_recovery_required (Error error))
+        in
+        Fun.protect ~finally:close_marker (fun () ->
+            if not (gitlab_ready send old) then discard Gitlab_rotation_rejected
+            else
+              let ready =
+                let* () = gitlab_is_dedicated ~account old in
+                identity.blocking (fun () ->
+                    os
+                      (fun () ->
+                        if not (marker_unchanged fd expected) then Error Write_failed
+                        else if not (unchanged ~account Gitlab original) then Error Changed
+                        else Ok ())
+                      (Error Write_failed))
+              in
+              match ready with
+              | Error error -> discard error
+              | Ok () ->
+                  let utc = Unix.gmtime (now () +. (90. *. 86400.)) in
+                  let date = Printf.sprintf "%04d-%02d-%02d"
+                      (utc.tm_year + 1900) (utc.tm_mon + 1) utc.tm_mday in
+                  match send (Gitlab_rotate date) ~token:old with
+                  | Ok ((400 | 401 | 403 | 404 | 405), _) -> discard Gitlab_rotation_rejected
+                  | Ok (200, body) -> (
+                      match List.assoc_opt "token" (object_fields body) with
+                      | Some (`String replacement) when token_valid replacement && replacement <> old ->
+                          identity.blocking (fun () ->
+                              os
+                                (fun () ->
+                                  if not (marker_unchanged fd expected) then Error Gitlab_recovery_required
+                                  else (
+                                    write_replacement ~sync_file fd replacement;
+                                    let recovered = Some (Unix.fstat fd) in
+                                    match install ~account Gitlab original ~dir_fd ~target replacement with
+                                    | Ok () ->
+                                        cleanup dir_fd fd recovered ~failure:Gitlab_marker_cleanup_required (Ok ())
+                                    | Error fault ->
+                                        Error (if fault = Durability_unknown then fault
+                                               else Gitlab_recovery_required)))
+                                (Error Gitlab_recovery_required))
+                      | _ -> Error Gitlab_rotation_unknown)
+                  | Ok _ | Error () -> Error Gitlab_rotation_unknown))
   in
   let active = ref false in
   let renew ~account ~revision operation =

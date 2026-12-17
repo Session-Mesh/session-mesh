@@ -2067,7 +2067,7 @@ let renew_gitlab () =
           Unix.rename recovery (recovery ^ ".moved");
           private_write recovery "fixture-unrelated-file";
           Ok (200, ready));
-      credential_error "replaced staging prevents upstream mutation" 503 "credential_write_failed"
+      credential_error "replaced staging prevents upstream mutation" 503 "gitlab_recovery_required"
         (credential_post h original);
       Alcotest.(check int) "replaced stage causes no POST" 0 !posts;
       Alcotest.(check string) "another actor's file is preserved" "fixture-unrelated-file"
@@ -2089,7 +2089,12 @@ let renew_gitlab () =
       credential_error "network loss is an unknown rotation outcome" 502 "gitlab_rotation_unknown"
         (credential_post h (body ()));
       Alcotest.(check int) "one attempted POST" 2 !posts;
-      Alcotest.(check int) "unknown outcome leaves empty marker" 0 (Unix.stat recovery).st_size;
+      Alcotest.(check int) "unknown outcome retains a full-size reservation" 4096
+        (Unix.stat recovery).st_size;
+      let padded = In_channel.with_open_bin recovery In_channel.input_all in
+      Alcotest.(check bool) "reservation is distinguishable from a token" true
+        (String.starts_with ~prefix:"\000Mesh GitLab renewal reservation" padded
+         && padded.[String.length padded - 1] = '\000');
       credential_error "unknown outcome blocks subsequent rotation" 503 "gitlab_recovery_required"
         (credential_post h (body ()));
       Alcotest.(check int) "no retry while recovery is required" 2 !posts;
@@ -2104,6 +2109,168 @@ let renew_gitlab () =
       Alcotest.(check string) "recovery retains returned token" "fixture-for-recovery\n"
         (In_channel.with_open_bin recovery In_channel.input_all);
       Alcotest.(check int) "watch GET transport was never used for renewals" 0 (List.length !(h.calls)))
+
+let gitlab_tokens_are_independently_renewable () =
+  let module Credentials = Forge_watch_credentials in
+  let calls = ref [] and posts = ref [] in
+  let during_lookup = ref (fun () -> ()) in
+  let renew operation ~token =
+    match operation with
+    | Credentials.Gitlab_self ->
+        calls := token :: !calls;
+        !during_lookup ();
+        Ok (200, {|{"active":true,"scopes":["self_rotate"]}|})
+    | Credentials.Gitlab_rotate _ ->
+        posts := token :: !posts;
+        if token = "fixture-shared" then Error ()
+        else Ok (200, {|{"token":"fixture-work-renewed"}|})
+    | Credentials.Github_user -> Alcotest.fail "unexpected GitHub request"
+  in
+  with_runtime ~renew (fun h ->
+      let work = Filename.concat h.tokens "@work" in
+      private_directory work;
+      let default = Filename.concat h.tokens "gitlab.com" in
+      let named = Filename.concat work "gitlab.com" in
+      private_write default "fixture-shared";
+      private_write named "fixture-shared\n";
+      let rotate account = credential_post h (renewal_body h ~host:"gitlab.com" account) in
+      credential_error "default token is shared" 409 "gitlab_shared_credential" (rotate None);
+      credential_error "named token is shared" 409 "gitlab_shared_credential" (rotate (Some "work"));
+      Alcotest.(check bool) "duplicates were rejected before contacting GitLab" true
+        (!calls = [] && !posts = []);
+      Alcotest.(check bool) "rejecting duplicates never reserves a marker" false
+        (Sys.file_exists (Filename.concat h.tokens ".gitlab.com.renewal")
+         || Sys.file_exists (Filename.concat work ".gitlab.com.renewal"));
+      private_write named "fixture-invalid token";
+      credential_error "an unreadable configured token blocks the rotation" 503
+        "credential_write_failed" (rotate None);
+      Alcotest.(check bool) "unreadable inventory also avoids GitLab" true (!calls = [] && !posts = []);
+      private_write named "fixture-work";
+      during_lookup := (fun () -> private_write named "fixture-shared");
+      credential_error "a duplicate added during the lookup prevents the POST" 409
+        "gitlab_shared_credential" (rotate None);
+      Alcotest.(check (list string)) "duplicate introduced after preflight never reached POST" [] !posts;
+      during_lookup := (fun () -> ());
+      private_write named "fixture-work";
+      credential_error "default rotation loses the response" 502 "gitlab_rotation_unknown" (rotate None);
+      private_write named "fixture-shared";
+      credential_error "another alias cannot repeat the uncertain rotation" 409
+        "gitlab_shared_credential" (rotate (Some "work"));
+      private_write named "fixture-work";
+      Alcotest.(check int) "a different token is still renewable" 200 (fst (rotate (Some "work")));
+      Alcotest.(check (list string)) "only distinct tokens reached POST"
+        [ "fixture-shared"; "fixture-work" ] (List.rev !posts))
+
+let gitlab_reservation_and_cleanup () =
+  let module Credentials = Forge_watch_credentials in
+  let fail_reservation = ref false and fail_unlink = ref false and fail_after_unlink = ref false in
+  let marker_unlinked = ref false and reject = ref false and marker = ref "" in
+  let during_sync = ref (fun () -> ()) in
+  let maximum_token = String.make 4095 'x' in
+  let calls = ref 0 and posts = ref 0 in
+  let sync_file fd =
+    if !fail_reservation then (
+      Alcotest.(check int) "the injected sync failure happens after a full preflight write"
+        4096 (Unix.fstat fd).st_size;
+      raise (Unix.Unix_error (Unix.ENOSPC, "fsync", "")));
+    Unix.fsync fd
+  in
+  let unlink_marker path =
+    if !fail_unlink then raise (Unix.Unix_error (Unix.EACCES, "unlink", ""));
+    Unix.unlink path;
+    marker_unlinked := true
+  in
+  let sync_dir fd =
+    if !fail_after_unlink && !marker_unlinked then
+      raise (Unix.Unix_error (Unix.EIO, "fsync", ""));
+    !during_sync ();
+    Unix.fsync fd
+  in
+  let renew operation ~token:_ =
+    incr calls;
+    match operation with
+    | Credentials.Gitlab_self -> Ok (200, {|{"active":true,"scopes":["self_rotate"]}|})
+    | Credentials.Gitlab_rotate _ ->
+        incr posts;
+        Alcotest.(check int) "entire reservation exists before the POST" 4096 (Unix.stat !marker).st_size;
+        if !reject then Ok (403, "{}")
+        else Ok (200, Yojson.Safe.to_string (`Assoc [ "token", `String maximum_token ]))
+    | Credentials.Github_user -> Alcotest.fail "unexpected GitHub request"
+  in
+  with_runtime ~credential:false (fun h ->
+      let read = Runtime.token ~tokens_dir:h.tokens in
+      let credentials =
+        Credentials.make ~sync_file ~sync_dir ~unlink_marker ~tokens_dir:h.tokens
+          ~read ~now:h.backend.now ~identity:h.backend.identity renew
+      in
+      let address = serve_backend ~env:h.env ~sw:h.sw h.config { h.backend with credentials } in
+      let h = { h with address } in
+      let target = Filename.concat h.tokens "gitlab.com" in
+      marker := Filename.concat h.tokens ".gitlab.com.renewal";
+      let old = "fixture-gitlab" in
+      let install_old () = private_write target old in
+      let rotate () = credential_post h (renewal_body h ~host:"gitlab.com" None) in
+      let unchanged () =
+        Alcotest.(check string) "the old credential remains in use" old (ok (read ~account:None "gitlab.com"))
+      in
+      install_old ();
+      fail_reservation := true;
+      credential_error "failed reservation is rejected before transport" 503
+        "credential_write_failed" (rotate ());
+      Alcotest.(check int) "no forge request when reservation fails" 0 !calls;
+      Alcotest.(check bool) "failed reservation was removed" false (Sys.file_exists !marker);
+      unchanged ();
+      fail_unlink := true;
+      credential_error "failed reservation cleanup needs recovery" 503
+        "gitlab_recovery_required" (rotate ());
+      Alcotest.(check bool) "failed cleanup keeps the marker" true (Sys.file_exists !marker);
+      fail_reservation := false;
+      credential_error "retained marker blocks another attempt" 503
+        "gitlab_recovery_required" (rotate ());
+      Alcotest.(check int) "no forge request when cleanup was blocked" 0 !calls;
+      Unix.unlink !marker;
+
+      reject := true;
+      credential_error "upstream rejection with failed cleanup needs recovery" 503
+        "gitlab_recovery_required" (rotate ());
+      Alcotest.(check int) "one refused POST" 1 !posts;
+      unchanged ();
+      Unix.unlink !marker;
+
+      reject := false;
+      credential_error "installed token with leftover marker reports cleanup separately" 503
+        "gitlab_marker_cleanup_required" (rotate ());
+      Alcotest.(check int) "the exactly maximum-size token is installed" 4095
+        (String.length (ok (read ~account:None "gitlab.com")));
+      Alcotest.(check bool) "marker contains only the recovered token and its newline" true
+        (In_channel.with_open_bin !marker In_channel.input_all = maximum_token ^ "\n");
+      credential_error "installed credential is not rotated again while marker remains" 503
+        "gitlab_recovery_required" (rotate ());
+      Alcotest.(check int) "the retained marker blocks a repeat POST" 2 !posts;
+      Unix.unlink !marker;
+
+      install_old ();
+      fail_unlink := false;
+      marker_unlinked := false;
+      fail_after_unlink := true;
+      credential_error "unconfirmed directory sync after cleanup is not success" 503
+        "gitlab_marker_cleanup_required" (rotate ());
+      Alcotest.(check bool) "checked unlink ran before the directory sync failed" true
+        (!marker_unlinked && not (Sys.file_exists !marker));
+      Alcotest.(check bool) "replacement still installed" true
+        (ok (read ~account:None "gitlab.com") = maximum_token);
+
+      install_old ();
+      fail_after_unlink := false;
+      during_sync := (fun () ->
+          if read ~account:None "gitlab.com" = Ok maximum_token then (
+            Unix.rename !marker (!marker ^ ".moved");
+            private_write !marker "fixture-foreign-marker"));
+      credential_error "post-install cleanup preserves a substituted marker" 503
+        "gitlab_marker_cleanup_required" (rotate ());
+      Alcotest.(check string) "the other actor's marker is preserved" "fixture-foreign-marker"
+        (In_channel.with_open_bin !marker In_channel.input_all);
+      Alcotest.(check int) "no provider retries" 4 !posts)
 
 let renewal_durability_unknown () =
   let module Credentials = Forge_watch_credentials in
@@ -2187,6 +2354,10 @@ let () =
           Alcotest.test_case "renewal methods, destinations and headers" `Quick renewal_requests;
           Alcotest.test_case "owner-only GitHub replacement" `Quick renew_github;
           Alcotest.test_case "GitLab rotation and recovery" `Quick renew_gitlab;
+          Alcotest.test_case "GitLab rejects shared tokens across the default and named accounts"
+            `Quick gitlab_tokens_are_independently_renewable;
+          Alcotest.test_case "GitLab reserves data before rotating and checks marker cleanup"
+            `Quick gitlab_reservation_and_cleanup;
           Alcotest.test_case "durability failures leave visible replacements and a recovery marker"
             `Quick renewal_durability_unknown;
         ] );
