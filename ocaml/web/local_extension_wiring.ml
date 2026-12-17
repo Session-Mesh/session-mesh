@@ -114,12 +114,9 @@ let observe (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.se
      accepted, an [H] frame reports the actor's lease clean: the extension
      holds no draft, and a lease left dirty would hold back the agent's
      wake-ups and an account switch.
-   - size: an [R] frame with ["size": "claim"], which the host applies only
-     while no other client owns the size, then an [I] frame with sequence 0,
-     which the host answers [invalid_frame] without writing anything: the
-     host reads an attachment's frames in order, so the last [S] frame
-     before that answer is the one the claim caused, and none means the claim
-     was not taken (a fence, an ending). *)
+   - size: an [R] frame with a sequence number. Only its actor-bound
+     [resize_ack_v1] reply confirms the claim. Shared size announcements
+     can describe a different attachment's request. *)
 let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.session) =
   match Pty.connect ~sw with
   | Error `Host_unreachable -> Error `Unavailable
@@ -172,10 +169,8 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
           close ();
           Error `Unavailable
       | Ok (Ok (slot, generation)) ->
-          (* the reader: acks are handed over one at a time; each carries the
-             count of S frames read before it and the last one's role *)
           let acks = Eio.Stream.create max_int in
-          let sizes = ref 0 and role = ref "" in
+          let role = ref "" in
           let closed, set_closed = Eio.Promise.create () in
           Eio.Fiber.fork_daemon ~sw (fun () ->
               let rec read () =
@@ -183,14 +178,29 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
                 | Ok { kind = 'C'; payload } ->
                     (match Yojson.Safe.from_string payload with
                     | `Assoc fields -> (
-                        match (List.assoc_opt "input_ack" fields, List.assoc_opt "seq" fields) with
-                        | Some (`Bool ok), Some (`Int seq) ->
+                        let get key = List.assoc_opt key fields in
+                        match
+                          ( get "seq",
+                            get "input_ack",
+                            get "resize_ack_v1",
+                            get "accepted" )
+                        with
+                        | Some (`Int seq), Some (`Bool ok), None, _ ->
                             let reason =
-                              match List.assoc_opt "reason" fields with
+                              match get "reason" with
                               | Some (`String r) -> r
                               | _ -> "unknown"
                             in
-                            Eio.Stream.add acks (seq, ok, reason, !sizes, !role)
+                            Eio.Stream.add acks (`Input seq, ok, reason)
+                        | ( Some (`Int seq),
+                            None,
+                            Some (`Bool true),
+                            Some (`Bool accepted) )
+                          when get "slot" = Some (`Int slot)
+                               && get "generation" = Some (`Int generation)
+                               && get "created" = Some (`Float session.created)
+                          ->
+                            Eio.Stream.add acks (`Resize seq, accepted, !role)
                         | _ -> ())
                     | _ -> ()
                     | exception Yojson.Json_error _ -> ());
@@ -199,9 +209,7 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
                     (match Yojson.Safe.from_string payload with
                     | `Assoc fields -> (
                         match List.assoc_opt "owner" fields with
-                        | Some (`String owner) ->
-                            incr sizes;
-                            role := owner
+                        | Some (`String owner) -> role := owner
                         | _ -> ())
                     | _ -> ()
                     | exception Yojson.Json_error _ -> ());
@@ -212,16 +220,17 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
               (try read () with Eio.Io _ -> ());
               ignore (Eio.Promise.try_resolve set_closed ());
               `Stop_daemon);
-          let next_seq = ref 1 in
+          let next_seq = ref 1 and next_resize = ref 1 in
           let frame kind payload = Pty.send conn { Mesh_wire.kind; payload } in
           let await_ack seq =
             match
-              Eio.Time.with_timeout clock Lx_protocol.Bounds.host_ack_seconds (fun () ->
+              Eio.Time.with_timeout clock Lx_protocol.Bounds.host_ack_seconds
+                (fun () ->
                   Ok
                     (Eio.Fiber.first
                        (fun () ->
                          let rec until () =
-                           let ((s, _, _, _, _) as ack) = Eio.Stream.take acks in
+                           let ((s, _, _) as ack) = Eio.Stream.take acks in
                            if s = seq then Some ack else until ()
                          in
                          until ())
@@ -268,34 +277,40 @@ let write (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.sess
               match frame 'I' (seq_bytes seq ^ data) with
               | Error `Closed -> `Closed
               | Ok () -> (
-                  match await_ack seq with
-                  | `Ack (_, true, _, _, _) ->
+                  match await_ack (`Input seq) with
+                  | `Ack (_, true, _) ->
                       (* the host records a sequence number only when it
                          accepts the input: a refused one is used again *)
                       next_seq := seq + 1;
                       `Done
-                  | `Ack (_, false, reason, _, _) -> `Refused reason
+                  | `Ack (_, false, reason) -> `Refused reason
                   | (`Closed | `Timeout) as other -> other)
           in
           let resize ~check ~rows ~cols : Lx_server.host_answer =
             if not (check ()) then `Not_begun
             else
-              let before = !sizes in
+              let seq = !next_resize in
+              (* A fenced claim can be refused without a fresh size announcement. *)
+              role := "";
+              next_resize := if seq = 0x7fff_ffff then 1 else seq + 1;
               let claim =
                 Yojson.Safe.to_string
-                  (`Assoc [ ("rows", `Int rows); ("cols", `Int cols); ("size", `String "claim") ])
+                  (`Assoc
+                     [
+                       ("rows", `Int rows);
+                       ("cols", `Int cols);
+                       ("size", `String "claim");
+                       ("resize_ack_v1", `Int seq);
+                     ])
               in
               match frame 'R' claim with
               | Error `Closed -> `Closed
               | Ok () -> (
-                  match frame 'I' "" with
-                  | Error `Closed -> `Closed
-                  | Ok () -> (
-                      match await_ack 0 with
-                      | `Ack (_, _, _, count, owner) when count > before -> (
-                          match owner with "you" -> `Done | "other" -> `Other_owner | _ -> `Not_applied)
-                      | `Ack _ -> `Not_applied
-                      | (`Closed | `Timeout) as other -> other))
+                  match await_ack (`Resize seq) with
+                  | `Ack (_, true, _) -> `Done
+                  | `Ack (_, false, "other") -> `Other_owner
+                  | `Ack _ -> `Not_applied
+                  | (`Closed | `Timeout) as other -> other)
           in
           Ok { Lx_server.input; resize; close })
 
