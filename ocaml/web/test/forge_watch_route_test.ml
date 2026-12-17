@@ -1250,13 +1250,23 @@ let production_session_info binary () =
       Alcotest.(check int) "owner route status" 200 status;
       J.from_string body
     in
+    (* displays_current can withhold the entire list while a background
+       poll owns the store. Only retry that empty publication when rows
+       are expected. Check nonempty responses and permission loss at once. *)
+    let rec visible_rows remaining =
+      match rows () with
+      | `Assoc [("rows", `List [])] when remaining > 0 ->
+          Eio.Time.sleep clock 0.02;
+          visible_rows (remaining - 1)
+      | result -> result
+    in
     let row = info_row ~automatic:true ~revoke:automatic "group/sub/repo #3" binding in
     let extra = info_row ~revoke:manual "team/project #42" second in
     let not_yet = info_row ~not_yet:true ~revoke:manual "team/project #42" second in
     Alcotest.(check bool)
       "an automatic grant shows its revoke control and mark; a grant without a baseline yet \
        can be stopped too, marked not watching yet"
-      true (rows () = `Assoc [("rows", `List [row; not_yet])]);
+      true (visible_rows 100 = `Assoc [("rows", `List [row; not_yet])]);
     List.iter (fun notice ->
       set_notice (Some notice);
       Alcotest.(check bool) "same name/stamp/agent loses the forge read permission"
@@ -1264,10 +1274,10 @@ let production_session_info binary () =
       ["opencode-unreadable"; "opencode-unsupported"];
     set_notice None;
     Alcotest.(check bool) "the same watch returns when the agent is ready"
-      true (rows () = `Assoc [("rows", `List [row; not_yet])]);
+      true (visible_rows 100 = `Assoc [("rows", `List [row; not_yet])]);
     with_store (fun store -> ignore (ok (Store.register store ~recipient:owner ~binding:second ~baseline:[])));
     Alcotest.(check bool) "two granted watches on different forges appear together" true
-      (rows () = `Assoc [("rows", `List [row; extra])]);
+      (visible_rows 100 = `Assoc [("rows", `List [row; extra])]);
     let post ?origin path body =
       owner_post ~sw ~env ~credential:(`Cookie master) ?origin address path body
     in
@@ -1276,7 +1286,7 @@ let production_session_info binary () =
     Alcotest.(check int) "the owner stops from the page" 200 (fst (post (revoke_path manual) "{}"));
     let stopped_extra = info_row ~resume:manual "team/project #42" second in
     Alcotest.(check bool) "the stopped watch stays, to be resumed; the other is untouched" true
-      (rows () = `Assoc [("rows", `List [row; stopped_extra])]);
+      (visible_rows 100 = `Assoc [("rows", `List [row; stopped_extra])]);
     Alcotest.(check int) "the owner approves a request" 200
       (fst (post (decision_path waiting) {|{"decision":"yes"}|}));
     Alcotest.(check int) "decided once" 404
@@ -1288,25 +1298,14 @@ let production_session_info binary () =
        same, with its stop control, not watching yet *)
     let approved_row = info_row ~not_yet:true ~revoke:waiting "team/project #43" pending in
     Alcotest.(check bool) "a stopped row loses its automatic mark" true
-      (rows () = `Assoc [("rows", `List [stopped_row; stopped_extra; approved_row])]);
+      (visible_rows 100 = `Assoc [("rows", `List [stopped_row; stopped_extra; approved_row])]);
     Alcotest.(check int) "a cross-origin resume is refused" 403
       (fst (post ~origin:"https://evil.example" (resume_path manual) "{}"));
     Alcotest.(check int) "the owner resumes from the page" 200 (fst (post (resume_path manual) "{}"));
     (* without a credential the background baseline fails: store it here *)
     with_store (fun store -> ignore (ok (Store.register store ~recipient:owner ~binding:second ~baseline:[])));
-    (* the publication yields nothing while the background read holds the
-       store; the page refreshes *)
-    let expected =
-      `Assoc [ ("rows", `List [ stopped_row; extra; approved_row ]) ]
-    in
-    let rec settle n =
-      let r = rows () in
-      if r <> expected && n > 0 then (
-        Eio.Time.sleep clock 0.02;
-        settle (n - 1))
-      else r
-    in
-    Alcotest.(check bool) "the resumed watch is active again" true (settle 100 = expected);
+    Alcotest.(check bool) "the resumed watch is active again" true
+      (visible_rows 100 = `Assoc [("rows", `List [stopped_row; extra; approved_row])]);
     with_store (fun store ->
         Alcotest.(check (list string)) "the former file granted nothing"
           (List.sort compare [ waiting; manual ])
