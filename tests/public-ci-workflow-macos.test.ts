@@ -187,7 +187,7 @@ describe('the informational macOS job', () => {
       ['the native tests lose their step timeout', '        timeout-minutes: 15\n        run: |\n          source scripts/test-tmpdir.sh', '        run: |\n          source scripts/test-tmpdir.sh', /step name: Native tests has no timeout-minutes/],
       ['the native tests get a step timeout above their budget', 'timeout-minutes: 15\n        run: |\n          source scripts/test-tmpdir.sh', 'timeout-minutes: 30\n        run: |\n          source scripts/test-tmpdir.sh', /step name: Native tests has no timeout-minutes within 1\.\.15/],
       ['setup-ocaml loses its step timeout', '        timeout-minutes: 15\n', '', /step uses: ocaml\/setup-ocaml@ has no timeout-minutes/],
-      ['the Node step loses its step timeout', '- name: Node tests (macOS list)\n        if: "!cancelled() && steps.build.outcome == \'success\' && matrix.shard == \'core\'"\n        timeout-minutes: 10\n',
+      ['the Node step loses its step timeout', '- name: Node tests (macOS list)\n        if: "!cancelled() && steps.build.outcome == \'success\'"\n        timeout-minutes: 10\n',
         '- name: Node tests (macOS list)\n        if: "!cancelled() && steps.build.outcome == \'success\'"\n', /has no timeout-minutes within 1\.\.10/],
       ['the job timeout is shortened below the worst case of one hanging step', '    timeout-minutes: 45\n', '    timeout-minutes: 35\n',
         /exceeds the 35-minute job timeout/],
@@ -205,7 +205,7 @@ describe('the informational macOS job', () => {
       ['the Node step discovers its tests', 'list="$RUNNER_TEMP/macos-node-tests.txt"', 'list="$(find tests -name \'*.test.ts\')"',
         /discovers tests|does not read the list/],
       ['the Node step ignores the list', 'list="$RUNNER_TEMP/macos-node-tests.txt"', 'list=/dev/null', /does not read the list/],
-      ['the Node step runs although the build failed', "        if: \"!cancelled() && steps.build.outcome == 'success' && matrix.shard == 'core'\"\n        timeout-minutes: 10\n        run: |\n          list=\"$RUNNER_TEMP/macos-node-tests.txt\"", "        if: '!cancelled()'\n        timeout-minutes: 10\n        run: |\n          list=\"$RUNNER_TEMP/macos-node-tests.txt\"",
+      ['the Node step runs although the build failed', "        if: \"!cancelled() && steps.build.outcome == 'success'\"\n        timeout-minutes: 10\n        run: |\n          list=\"$RUNNER_TEMP/macos-node-tests.txt\"", "        if: '!cancelled()'\n        timeout-minutes: 10\n        run: |\n          list=\"$RUNNER_TEMP/macos-node-tests.txt\"",
         /Node tests step does not run on the expected shard and build outcome/],
       ['the native tests no longer run on the build outcome', "- name: Native tests (Dune aliases)\n        if: \"!cancelled() && steps.build.outcome == 'success'\"\n", '- name: Native tests (Dune aliases)\n',
         /Native tests step does not run on the expected shard and build outcome/],
@@ -277,6 +277,24 @@ describe('the informational macOS job', () => {
     // Same grammar as the job's read loop: `#` starts a comment, blanks are removed, empty lines skipped.
     const entries = fs.readFileSync(path.join(ROOT, MACOS_LIST_PATH), 'utf8').split('\n')
       .map((line) => line.replace(/#.*/, '').replace(/\s+/g, '')).filter((line) => line !== '');
+
+    test('the three Node lists cover the allow-list exactly once', (t) => {
+      const step = text.split('      - name: Read the macOS test list\n')[1]!.split('\n      #')[0]!;
+      assert.ok(step.includes('NODE_TEST_SHARD: ${{ matrix.shard }}'));
+      const script = step.split('        run: |\n')[1]!;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'macos-node-list-'));
+      t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+      const all = MACOS_SHARDS.flatMap(shard => {
+        execFileSync('/bin/bash', ['-eo', 'pipefail', '-c', script], {
+          cwd: ROOT, env: {...process.env, RUNNER_TEMP: dir, NODE_TEST_SHARD: shard},
+        });
+        const files = fs.readFileSync(path.join(dir, 'macos-node-tests.txt'), 'utf8').trim().split('\n');
+        if (shard === 'integration') assert.deepEqual(files, ['tests/install-macos-pair.test.ts']);
+        if (shard === 'work') assert.deepEqual(files, ['tests/install-release.test.ts']);
+        return files;
+      });
+      assert.deepEqual(all.sort(), [...entries].sort());
+    });
 
     test('lists tests, each once, and every listed path exists', () => {
       assert.ok(entries.length >= 10, `only ${entries.length} entries`);
