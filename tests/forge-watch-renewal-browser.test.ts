@@ -148,6 +148,8 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
     const stale = dialog.getByText('This credential changed. Close and reopen the panel to reload it.', {exact: true});
     await stale.waitFor();
+    assert.ok(await named.isDisabled(), 'a rejected revision cannot be submitted again');
+    assert.ok(await unnamed.isEnabled(), 'other accounts remain available');
     assert.deepEqual(bodies.at(-1), {...github, revision: 'd'.repeat(64), token: fixtureToken});
     await dialog.getByRole('button', {name: 'Close', exact: true}).click();
     await page.locator('#btn-forge-watch-credentials').click();
@@ -209,5 +211,32 @@ test('French mobile configuration handles missing routes and hides renewal on cu
     assert.ok(await custom.locator('#btn-forge-watch-credentials').isHidden());
     await custom.locator('#btn-forge-watch-credentials').evaluate(element => (element as HTMLButtonElement).click());
     assert.ok(await custom.locator('#dlg-forge-watch-credentials').isHidden());
+  } finally { await browser.close(); }
+});
+
+test('a failed refresh preserves confirmed rotation but an initial failure does not imply success', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    let rotated = false;
+    await servePage(page, async route => {
+      if (route.request().method() === 'POST') {
+        assert.equal(rotated, false);
+        rotated = true;
+        return route.fulfill({json: {ok: true}});
+      }
+      if (rotated) return route.fulfill({status: 503, json: {}});
+      return route.fulfill({json: {credentials: [{host: 'gitlab.com', revision: 'a'.repeat(64)}]}});
+    });
+    const dialog = await openRenewal(page);
+    const status = dialog.locator('#forge-watch-credentials-status');
+    const failure = 'Could not load forge watch credentials.';
+    await dialog.getByRole('button', {name: /Rotate token/}).click();
+    await dialog.getByText(failure, {exact: false}).waitFor();
+    assert.equal(await status.innerText(), 'Credential renewed. ' + failure);
+    await dialog.getByRole('button', {name: 'Close', exact: true}).click();
+    await page.locator('#btn-forge-watch-credentials').click();
+    await dialog.getByText(failure, {exact: true}).waitFor();
+    assert.equal(await status.innerText(), failure);
   } finally { await browser.close(); }
 });
