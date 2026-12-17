@@ -41,6 +41,7 @@ const broken = [
 const scenarios = [
   "revokeInHand",
   "regrantNoRevive",
+  "regrantWhileBegun",
   "newGrantWrites",
   "reductionResolvesQueue",
   "relaunchNoCarry",
