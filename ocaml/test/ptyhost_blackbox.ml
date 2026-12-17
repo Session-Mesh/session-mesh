@@ -140,3 +140,10 @@ let contains haystack needle =
 let send_to_retired send =
   try send () with
   | Unix.Unix_error ((Unix.EPIPE | Unix.ECONNRESET | Unix.ENOTCONN), _, _) -> ()
+
+(* Give the installed shell the agent's argv[0]. macOS can kill a copied
+   system executable before it reaches the fixture script. *)
+let write_agent_shell path =
+  write_shell path {|#!/bin/bash
+exec -a "${0##*/}" /bin/bash "$@"
+|}

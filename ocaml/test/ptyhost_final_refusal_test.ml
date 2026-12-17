@@ -37,7 +37,7 @@ let post_signal_refusal_retires_old_stream () =
   List.iter (fun path -> Unix.mkdir path 0o700) [home; runtime];
   let shell = Filename.concat scratch "shell.sh" and agent = Filename.concat scratch "claude" in
   write_shell shell "#!/bin/sh\nexec /bin/sh -i\n";
-  write_shell agent (file_contents (Unix.realpath "/bin/bash"));
+  write_agent_shell agent;
   let script = Filename.concat scratch "agent.sh" in
   write_shell script "#!/bin/sh\ntrap 'echo hup > \"$HOME/hup\"; exit 0' HUP\necho ready > \"$HOME/ready\"\nwhile :; do sleep 0.05; done\n";
   let argv = [|Unix.realpath Sys.executable_name; "--host"|] in
