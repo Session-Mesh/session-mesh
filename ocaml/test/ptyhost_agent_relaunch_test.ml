@@ -82,11 +82,7 @@ let with_host ?(grace = "0.5") ?lease_grace ?(agent_name = "claude") f =
     (fun dir -> Unix.mkdir (Filename.concat scratch dir) 0o700)
     [ "home"; "run"; "bin" ];
   write_shell (Filename.concat scratch "bin/agent.sh") agent_script;
-  (* A renamed copy of bash runs the script with the requested process name
-     on Linux and macOS alike (a script's own name is not, on macOS). *)
-  write_shell
-    (Filename.concat scratch ("bin/" ^ agent_name))
-    (file_contents (Unix.realpath "/bin/bash"));
+  write_agent_shell (Filename.concat scratch ("bin/" ^ agent_name));
   let shell = Filename.concat scratch "shell.sh" in
   write_shell shell "#!/bin/sh\nexec /bin/sh -i\n";
   let launch () =
