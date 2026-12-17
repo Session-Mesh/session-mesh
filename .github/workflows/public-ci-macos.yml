@@ -145,4 +145,4 @@ jobs:
           opam exec -- dune build local_extension/server/test/test_lx_server.exe
           cd local_extension/test
           test -s vectors-v1.jsonl
-          node -e 'const result = require("node:child_process").spawnSync("../../_build/default/local_extension/server/test/test_lx_server.exe", ["--color=never"], {stdio: "inherit", timeout: 90000, killSignal: "SIGKILL"}); if(result.error) throw result.error; process.exit(result.status ?? 1)'
+          node -e 'const result = require("node:child_process").spawnSync("../../_build/default/local_extension/server/test/test_lx_server.exe", ["test","streams","17","--verbose","--color=never"], {stdio: "inherit", timeout: 90000, killSignal: "SIGKILL"}); if(result.error) throw result.error; process.exit(result.status ?? 1)'

@@ -1633,6 +1633,7 @@ let frames_besides ~req c n =
   go []
 
 let cancel_while_a_refusal_waits_for_the_writer () =
+  Printf.eprintf "streams 17: start\n%!";
   with_world @@ fun w ->
   seed w [ (alpha, full) ];
   Eio.Switch.run @@ fun sw ->
@@ -1641,20 +1642,29 @@ let cancel_while_a_refusal_waits_for_the_writer () =
   output_open c ~req:2 alpha;
   settle ();
   (* the client reads nothing: the stream's writer blocks, holding the lock *)
+  Printf.eprintf "streams 17: flood\n%!";
   flood w alpha ~total:(600 * 1024) ~piece:(32 * 1024);
+  Printf.eprintf "streams 17: flood complete\n%!";
   w.host_down := true;
+  Printf.eprintf "streams 17: second open\n%!";
   output_open c ~req:5 alpha;
   settle ();
+  Printf.eprintf "streams 17: check observer\n%!";
   Alcotest.(check int) "the host was asked" 2 !(w.observed);
+  Printf.eprintf "streams 17: cancel\n%!";
   send c (request ~req:6 "cancel" [ ("target", `Int 5) ]);
+  Printf.eprintf "streams 17: cancel sent\n%!";
   Eio.Time.sleep w.real 0.3;
   settle ();
   (* the client reads: the stream's frames, then the open's end, then the
      cancel's answer *)
+  Printf.eprintf "streams 17: drain\n%!";
   Alcotest.(check (list string)) "cancelled, then the cancel's answer"
     [ {|{"v":1,"req":5,"ok":true,"reason":"cancelled"}|}; {|{"v":1,"req":6,"ok":true}|} ]
     (frames_besides ~req:2 c 2);
-  S.stop t
+  Printf.eprintf "streams 17: stop\n%!";
+  S.stop t;
+  Printf.eprintf "streams 17: stopped\n%!"
 
 (* The same for a stream whose host ended it while its final frame waits
    for the writer: a cancel then replaces that ending, and the stream ends
