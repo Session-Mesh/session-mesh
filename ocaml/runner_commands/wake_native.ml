@@ -9,7 +9,7 @@
    output (Mesh_claude_wake_request). Exit 0 with an answer, 2 for a request it
    refuses. *)
 
-let () =
+let run _args =
   let text = In_channel.input_all stdin in
   match Mesh_claude_wake_request.decode text with
   | Error reason ->

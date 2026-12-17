@@ -19,15 +19,25 @@ One archive `mesh-<os>-<arch>.tar.gz` holds one directory `mesh-<os>-<arch>/`:
 | `mesh` | the launcher: `./mesh run`, `./mesh install`, `./mesh doctor` |
 | `env.sh` | sourced by every entry point: sets `MESH_BIN_DIR` to `bin/` and names the bundled Node by absolute path; it puts only `bin/` on `PATH`, so mesh sessions keep the user's own `python3` and `node` |
 | `app/` | the code of the built commit (no tests, no OCaml sources), with `install.sh` |
-| `bin/` | the wrapper `mesh-ptyhost` and the native `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `mesh-attach`, `mesh-event` (the agents' state hook), `mesh-rename`, `work-mcp`, `work-read` and `work-write` (the web server runs the last two for `/api/work/v1`), and `mesh-web`, which runs `libexec/mesh-web` with the bundle's environment |
-| `libexec/` | the native PTY host `mesh-ptyhost`, which `bin/mesh-ptyhost` executes, and the OCaml front server `mesh-web` ([ocaml/README.md](../ocaml/README.md)), which `bin/mesh-web` executes; with the optional Roster CLIs, `mesh-roster-roadmap` and `mesh-roster-pipeline`, which run them with the bundled Node |
+| `bin/` | the canonical images `mesh-runner` and `mesh-client`; wrappers `mesh-ptyhost` and `mesh-web`; Runner aliases `mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `mesh-attach`, `mesh-rename`, `work-mcp`, `work-read` and `work-write` (the web server runs the last two for `/api/work/v1`); and the `mesh-event` Client alias (the agents' state hook) |
+| `libexec/` | the native PTY host `mesh-ptyhost` and OCaml front server `mesh-web` ([ocaml/README.md](../ocaml/README.md)), invoked by the wrappers in `bin/`; with the optional Roster CLIs, `mesh-roster-roadmap` and `mesh-roster-pipeline`, which run them with the bundled Node |
 | `runtime/` | Node |
 | `lib/` | the shared libraries of the native programs that the system does not provide |
-| `licenses/` | `THIRD-PARTY.md`, the index of every embedded component with its version, licence and licence text; `SOURCE`, the repository and revision of the corresponding source; the project's licence and notice; and the texts not kept elsewhere in the bundle: `ocaml/` (the opam packages linked into the native programs), `sqlite/` (the SQLite compiled into `mesh-history` and `mesh-web`), `gmp/` (the GMP compiled into `mesh-web`), `go/` (the Go runtime in esbuild), `lib/<library>/` (each library copied into `lib/`) |
-| `bundle.json` | the source revision, the runtime versions and the SHA-256 of the fifteen native programs |
+| `licenses/` | `THIRD-PARTY.md`, the index of every embedded component with its version, licence and licence text; `SOURCE`, the repository and revision of the corresponding source; the project's licence and notice; and the texts not kept elsewhere in the bundle: `ocaml/` (the opam packages linked into the two native programs), `sqlite/` (the SQLite compiled into the Runner image), `gmp/` (the GMP compiled into the Runner image), `go/` (the Go runtime in esbuild), `lib/<library>/` (each library copied into `lib/`) |
+| `bundle.json` | the source revision, the runtime versions and the SHA-256 of the seventeen native command paths |
 
 The installer checks a bundle against its `bundle.json` before it uses it: a bundle whose native
 programs do not match is refused.
+
+The canonical images `bin/mesh-runner` and `bin/mesh-client`, plus all fifteen legacy native
+command paths, share exactly two images after native transformations. The Runner image has its
+canonical path and fourteen legacy aliases (`bin/` commands plus `libexec/mesh-ptyhost` and
+`libexec/mesh-web`); the Client image has its canonical path and `bin/mesh-event`. The seventeen
+native paths retain every command name, argument contract and separate process lifetime, and
+`bundle.json` records a hash for each path. The other two public Runner helpers, `mesh-sessions`
+and `mesh-claude-wake`, are not bundled; `demo-maintain` is a checkout-only Runner alias and is
+not installed. The wrapper paths `bin/mesh-ptyhost` and `bin/mesh-web` remain wrappers around their
+`libexec/` executables.
 
 ## Run an extracted bundle
 
@@ -83,8 +93,8 @@ new one.
 The release workflow (`.github/workflows/release.yml`) builds every bundle on its own platform's
 runner, the macOS arm64 one included, on every run. To build one by hand, run
 on the target platform with curl, tar, Git, npm and the compiled native executables available.
-Linux builds also need `patchelf`; macOS builds use the system `otool`, `install_name_tool` and
-`codesign`. The third-party notices also need `opam` with the switch the native
+Linux builds also need `patchelf`; macOS builds use the system `otool` to check library dependencies.
+The third-party notices also need `opam` with the switch the native
 programs were built in (`MESH_OPAM_SWITCH`, else the current switch): dune's link rules name the
 opam packages linked into each program, and the build copies each package's licence text from the
 switch, or from its source (`opam source`) when the switch has none. These are builder
@@ -111,16 +121,17 @@ bash scripts/build-bundle.sh --output /absolute/artifacts \
 bash scripts/smoke-bundle.sh /absolute/artifacts/mesh-linux-x86_64.tar.gz
 ```
 
-The native directory must contain `mesh-ptyhost`, `mesh-board-mcp`, `mesh-read`, `mesh-platform`,
-`mesh-history`, `mesh-logout-all`, `mesh-open`, `mesh-profile`, `work-read`, `work-mcp`,
-`work-write` and `mesh-web` built from the intended source revision. The command
+The native directory must contain the distinct executable images `mesh-runner` and `mesh-client`
+built from the intended source revision. The build creates all fifteen legacy aliases after native
+library transformations, then records all seventeen native paths in `bundle.json`. The command
 `scripts/bootstrap.sh --install-only` installs them into an opam switch, and `opam var bin` names
 its directory. Release builds set
-`MESH_SQLITE_PREFIX` to a directory dedicated to the pinned SQLite that `mesh-history` carries
+`MESH_SQLITE_PREFIX` to a directory dedicated to the pinned SQLite that the Runner image carries
 (`scripts/build-sqlite.sh` refuses a non-empty directory it did not create, and never deletes
 anything else), and `MESH_GMP_PREFIX` likewise to one dedicated to the pinned, static GMP that
-`mesh-web` carries (`scripts/build-gmp.sh`, for zarith, which its HTTPS client needs);
-`scripts/smoke-bundle.sh` runs the History probe on the extracted `bin/mesh-history`, checks that
+the Runner image carries (`scripts/build-gmp.sh`, for zarith, which its HTTPS client needs);
+`scripts/smoke-bundle.sh` checks the canonical pair and all fifteen aliases as executable hardlinks
+without invoking them during that check. It then runs the History probe on the extracted `bin/mesh-history`, checks that
 `bin/mesh-web` starts and refuses to serve without its static directory or with an invalid port
 (`scripts/smoke-web.sh`), and, on Linux, fails if either needs a `libsqlite3` or `libgmp` shared library. On Linux the build copies
 the non-system shared libraries they and Node need into `lib/` and rejects unresolved ones; it also
@@ -164,5 +175,4 @@ protocol. An archive is releasable only after its target platform's smoke test h
 the rule the release workflow applies before it publishes a platform. The macOS bundle is also
 checked file by file (`scripts/release-check-macos.sh bundle`): every Mach-O file must be built for
 macOS 13.5 or older and load no library by an absolute path outside `/usr/lib` and
-`/System/Library`. On macOS, the ad-hoc signature the build applies is not an Apple notarization or
-a Developer ID signature.
+`/System/Library`. The build does not provide Apple notarization or a Developer ID signature.

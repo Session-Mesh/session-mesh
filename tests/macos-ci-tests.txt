@@ -32,6 +32,7 @@
 # The Local clients panel test imports the page module in Node, with no browser; no macOS run is claimed.
 # The forge watch request gate and prompt tests use in-process Node APIs and fake dialogs; they passed
 # twice in a row in the macOS job of their pull request.
+# The multicall probe handover test uses portable Node APIs and installed native images; no macOS run is claimed.
 #
 # Node tests
 tests/agent-guide-copy.test.ts
@@ -130,6 +131,7 @@ tests/mesh-attach-name-taken.test.ts
 tests/mesh-attach-not-responding.test.ts
 tests/mobile-actions-focus.test.ts
 tests/native-host-alignment.test.ts
+tests/native-probes-multicall.test.ts
 tests/opencode-events.test.ts
 tests/opencode-lineage-real.test.ts
 tests/opencode-v2-events.test.ts
@@ -228,6 +230,7 @@ tests/view-hardening.test.ts
 tests/web-front-local-extension.test.ts
 tests/web-page-panel.test.ts
 tests/wire-vectors.test.ts
+tests/work-native-dispatch.test.ts
 tests/workflow-yaml-plain-scalars.test.ts
 tests/wrapped-links.test.ts
 
@@ -323,3 +326,6 @@ tests/managed-v1-pty-writer.test.ts
 tests/managed-v1-pty-writer-native.test.ts
 tests/runner-output-source.test.ts
 tests/runner-follow-guard.test.ts
+tests/fixture-cleanup.test.ts
+tests/listing-parity-variants.test.ts
+tests/ws-scripted-host.test.ts

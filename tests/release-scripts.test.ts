@@ -18,6 +18,173 @@ import {after, before, describe, test} from 'node:test';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
+describe('bundle-native-aliases.sh: shared native image storage', () => {
+  const helper = path.join(REPO, 'scripts/bundle-native-aliases.sh');
+  const bundleRunnerPaths = [
+    ...['work-read', 'work-write', 'work-mcp', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach',
+      'mesh-history', 'mesh-board-mcp', 'mesh-platform', 'mesh-open', 'mesh-profile'].map(name => `bin/${name}`),
+    'libexec/mesh-ptyhost', 'libexec/mesh-web',
+  ];
+  const nativeRunnerNames = ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history',
+    'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-attach', 'mesh-rename', 'mesh-web'];
+
+  function stage(mode: 'bundle' | 'native' | 'source' = 'bundle') {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-aliases-'));
+    fs.mkdirSync(path.join(root, 'bin'));
+    fs.mkdirSync(path.join(root, 'libexec'));
+    const runner = path.join(root, mode === 'bundle' ? 'bin/mesh-runner' : 'mesh-runner');
+    const client = path.join(root, mode === 'bundle' ? 'bin/mesh-client' : 'mesh-client');
+    fs.writeFileSync(runner, '#!/bin/sh\nprintf "%s\\n" "${0##*/}"\n', {mode: 0o755});
+    fs.writeFileSync(client, '#!/bin/sh\nprintf "client:%s\\n" "${0##*/}"\n', {mode: 0o755});
+    return root;
+  }
+
+  function run(root: string, mode?: 'bundle' | 'native' | 'source') {
+    return spawnSync('bash', mode ? [helper, root, mode] : [helper, root], {encoding: 'utf8'});
+  }
+
+  test('bundle mode creates all fifteen legacy paths beside two canonical images', () => {
+    const root = stage();
+    const extracted = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-aliases-extracted-'));
+    const archive = path.join(extracted, 'bundle.tar');
+    try {
+      assert.equal(run(root).status, 0);
+      assert.equal(run(root).status, 0, 'sharing is idempotent');
+      const packed = spawnSync('tar', ['-cf', archive, '-C', root, 'bin', 'libexec'], {encoding: 'utf8'});
+      assert.equal(packed.status, 0, packed.stderr);
+      const unpacked = spawnSync('tar', ['-xf', archive, '-C', extracted], {encoding: 'utf8'});
+      assert.equal(unpacked.status, 0, unpacked.stderr);
+      const runner = fs.statSync(path.join(extracted, 'bin/mesh-runner'));
+      for (const relative of bundleRunnerPaths) {
+        const alias = fs.statSync(path.join(extracted, relative));
+        assert.equal(runner.dev, alias.dev);
+        assert.equal(runner.ino, alias.ino, 'all fifteen Runner paths refer to one extracted file');
+        const command = spawnSync(path.join(extracted, relative), [], {encoding: 'utf8'});
+        assert.equal(command.status, 0, command.stderr);
+        assert.equal(command.stdout.trim(), path.basename(relative), 'invoked name remains available to dispatch');
+      }
+      const client = fs.statSync(path.join(extracted, 'bin/mesh-client'));
+      const event = fs.statSync(path.join(extracted, 'bin/mesh-event'));
+      assert.equal(client.ino, event.ino, 'mesh-event hardlinks to the client image');
+      assert.notEqual(runner.ino, client.ino, 'Runner and Client images remain distinct');
+    } finally {
+      fs.rmSync(root, {recursive: true, force: true});
+      fs.rmSync(extracted, {recursive: true, force: true});
+    }
+  });
+
+  test('native and source modes materialize direct aliases, with source-only helpers', () => {
+    for (const mode of ['native', 'source'] as const) {
+      const root = stage(mode);
+      try {
+        assert.equal(run(root, mode).status, 0);
+        for (const name of nativeRunnerNames) {
+          const alias = fs.statSync(path.join(root, name));
+          assert.equal(alias.ino, fs.statSync(path.join(root, 'mesh-runner')).ino, name);
+        }
+        assert.equal(fs.statSync(path.join(root, 'mesh-event')).ino,
+          fs.statSync(path.join(root, 'mesh-client')).ino);
+        if (mode === 'source') {
+          for (const name of ['mesh-sessions', 'mesh-claude-wake']) {
+            assert.equal(fs.statSync(path.join(root, name)).ino, fs.statSync(path.join(root, 'mesh-runner')).ino);
+          }
+        }
+      } finally { fs.rmSync(root, {recursive: true, force: true}); }
+    }
+  });
+
+  test('canonical pair missing, non-executable or identical refuses without creating aliases', () => {
+    for (const failure of ['missing-runner', 'non-executable-client', 'identical'] as const) {
+      const root = stage();
+      try {
+        const runner = path.join(root, 'bin/mesh-runner');
+        const client = path.join(root, 'bin/mesh-client');
+        if (failure === 'missing-runner') fs.rmSync(runner);
+        else if (failure === 'non-executable-client') fs.chmodSync(client, 0o644);
+        else fs.writeFileSync(client, fs.readFileSync(runner), {mode: 0o755});
+        const result = run(root);
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, failure === 'missing-runner'
+          ? /missing executable canonical image.*mesh-runner/
+          : failure === 'non-executable-client'
+            ? /missing executable canonical image.*mesh-client/
+            : /canonical images must differ/);
+        assert.equal(fs.existsSync(path.join(root, 'bin/work-read')), false);
+        assert.equal(fs.existsSync(path.join(root, 'bin/mesh-event')), false);
+      } finally { fs.rmSync(root, {recursive: true, force: true}); }
+    }
+  });
+
+  test('corrupt present aliases refuse before creating missing aliases or replacing any file', () => {
+    for (const failure of ['different', 'non-executable'] as const) {
+      const root = stage();
+      try {
+        const valid = path.join(root, 'bin/work-read');
+        const late = path.join(root, 'libexec/mesh-web');
+        fs.copyFileSync(path.join(root, 'bin/mesh-runner'), valid);
+        if (failure === 'different') fs.writeFileSync(late, '#!/bin/sh\nexit 12\n', {mode: 0o755});
+        else { fs.copyFileSync(path.join(root, 'bin/mesh-runner'), late); fs.chmodSync(late, 0o644); }
+        const beforeValid = fs.statSync(valid);
+        const beforeLate = fs.statSync(late);
+        const bytesValid = fs.readFileSync(valid);
+        const bytesLate = fs.readFileSync(late);
+        const result = run(root);
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, failure === 'different'
+          ? /existing alias .*mesh-web differs from its canonical image/
+          : /existing alias is not an executable file: .*mesh-web/);
+        assert.equal(fs.statSync(valid).ino, beforeValid.ino);
+        assert.equal(fs.statSync(late).ino, beforeLate.ino);
+        assert.deepEqual(fs.readFileSync(valid), bytesValid);
+        assert.deepEqual(fs.readFileSync(late), bytesLate);
+        assert.equal(fs.existsSync(path.join(root, 'bin/work-write')), false);
+      } finally { fs.rmSync(root, {recursive: true, force: true}); }
+    }
+  });
+
+  test('existing symlink aliases become real hardlinks and canonical symlinks normalize after validation', () => {
+    const root = stage();
+    try {
+      const runner = path.join(root, 'bin/mesh-runner');
+      fs.renameSync(runner, path.join(root, 'bin/runner-image'));
+      fs.symlinkSync('runner-image', runner);
+      fs.symlinkSync('mesh-runner', path.join(root, 'bin/work-read'));
+      assert.equal(run(root).status, 0);
+      assert.equal(fs.lstatSync(runner).isSymbolicLink(), false);
+      assert.equal(fs.lstatSync(path.join(root, 'bin/work-read')).isSymbolicLink(), false);
+      assert.equal(fs.statSync(runner).ino, fs.statSync(path.join(root, 'bin/work-read')).ino);
+    } finally { fs.rmSync(root, {recursive: true, force: true}); }
+  });
+
+  test('a missing, non-executable or Runner-identical canonical Client refuses before creating aliases', () => {
+    for (const failure of ['missing', 'non-executable', 'identical'] as const) {
+      const root = stage();
+      try {
+        const client = path.join(root, 'bin/mesh-client');
+        if (failure === 'missing') fs.rmSync(client);
+        else if (failure === 'non-executable') fs.chmodSync(client, 0o644);
+        else fs.writeFileSync(client, fs.readFileSync(path.join(root, 'bin/mesh-runner')), {mode: 0o755});
+        const result = run(root);
+        assert.equal(result.status, 1, result.stderr);
+        assert.match(result.stderr, failure === 'identical'
+          ? /canonical images must differ/
+          : /missing executable canonical image.*mesh-client/);
+        assert.equal(fs.existsSync(path.join(root, 'bin/work-read')), false);
+        assert.equal(fs.existsSync(path.join(root, 'libexec/mesh-web')), false);
+        assert.equal(fs.existsSync(path.join(root, 'bin/mesh-event')), false);
+      } finally { fs.rmSync(root, {recursive: true, force: true}); }
+    }
+  });
+
+  test('bundle creation shares the final images after native library patching', () => {
+    const script = fs.readFileSync(path.join(REPO, 'scripts/build-bundle.sh'), 'utf8');
+    const closure = script.indexOf('bash "$ROOT/scripts/bundle-native-libs.sh" "$BUNDLE"');
+    const sharing = script.indexOf('bash "$ROOT/scripts/bundle-native-aliases.sh" "$BUNDLE"');
+    const manifest = script.indexOf('const native={}');
+    assert.ok(closure >= 0 && sharing > closure && manifest > sharing);
+  });
+});
+
 let scratch = '';
 
 before(() => {
@@ -191,7 +358,8 @@ describe('build-bundle.sh: the Node archive', () => {
   const PINS = path.join(REPO, 'scripts', 'bundle', 'node.sha256');
   const version = /NODE_VERSION=\$\{MESH_BUNDLE_NODE_VERSION:-([0-9.]+)\}/.exec(fs.readFileSync(path.join(REPO, 'scripts', 'build-bundle.sh'), 'utf8'))?.[1];
 
-  function build(nodeVersion: string, profile: 'present' | 'missing' | 'not-executable' = 'present', inspectCopy = false, omit: string[] = []) {
+  function build(nodeVersion: string, canonical: 'present' | 'missing-runner' | 'missing-client' |
+    'non-executable-runner' | 'non-executable-client' | 'identical' = 'present', inspectCopy = false) {
     const dir = fs.mkdtempSync(path.join(scratch, 'build-'));
     const fakes = path.join(dir, 'fakes');
     const native = path.join(dir, 'native');
@@ -200,82 +368,87 @@ describe('build-bundle.sh: the Node archive', () => {
     const log = path.join(dir, 'curl.log');
     fs.writeFileSync(path.join(fakes, 'curl'), `#!/bin/bash\necho "$*" >> '${log}'\nwhile (($#)); do [[ $1 == -o ]] && printf other > "$2"; shift; done\n`, {mode: 0o755});
     for (const name of ['uv', 'patchelf', 'zstd']) fs.writeFileSync(path.join(fakes, name), '#!/bin/sh\nexit 97\n', {mode: 0o755});
-    for (const name of ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web',
-      'mesh-attach', 'mesh-event', 'mesh-rename']) {
-      if ((name === 'mesh-profile' && profile === 'missing') || omit.includes(name)) continue;
-      fs.writeFileSync(path.join(native, name), `fixture ${name}`, {mode: name === 'mesh-profile' && profile === 'not-executable' ? 0o644 : 0o755});
+    for (const name of ['mesh-runner', 'mesh-client']) {
+      if ((name === 'mesh-runner' && canonical === 'missing-runner') ||
+          (name === 'mesh-client' && canonical === 'missing-client')) continue;
+      const contents = canonical === 'identical' ? 'same-image' : `fixture ${name}`;
+      const mode = (name === 'mesh-runner' && canonical === 'non-executable-runner') ||
+        (name === 'mesh-client' && canonical === 'non-executable-client') ? 0o644 : 0o755;
+      fs.writeFileSync(path.join(native, name), contents, {mode});
     }
-    const copied = path.join(dir, 'copied-profile');
-    const copiedWeb = path.join(dir, 'copied-web');
+    const copiedRunner = path.join(dir, 'copied-runner');
+    const copiedClient = path.join(dir, 'copied-client');
     const copiedWrapper = path.join(dir, 'copied-web-wrapper');
     // Stop at the first dependency installation, after the real bundle's copy phase.
     fs.writeFileSync(path.join(fakes, 'npm'), `#!/bin/bash
 while (($#)); do [[ $1 == --prefix ]] && app=$2; shift; done
 MESH_BUNDLE_ROOT=\${app%/app/demo-compiler}
 source "$MESH_BUNDLE_ROOT/env.sh"
-cp -p "$MESH_BIN_DIR/mesh-profile" '${copied}' || exit 96
-cp -p "$MESH_BUNDLE_ROOT/libexec/mesh-web" '${copiedWeb}' || exit 95
+cp -p "$MESH_BIN_DIR/mesh-runner" '${copiedRunner}' || exit 96
+cp -p "$MESH_BIN_DIR/mesh-client" '${copiedClient}' || exit 95
 cp -p "$MESH_BIN_DIR/mesh-web" '${copiedWrapper}' || exit 94
-# The native helper commands, not a wrapper that runs the Python commands of app/bin.
-for name in mesh-attach mesh-event mesh-rename; do cmp -s "$MESH_BIN_DIR/$name" '${native}'/"$name" || exit 93; done
+# Legacy aliases are deliberately not copied as separate native inputs.
+for name in work-read mesh-event mesh-history; do [ ! -e "$MESH_BIN_DIR/$name" ] || exit 93; done
+[ ! -e "\${MESH_BIN_DIR%/bin}/libexec/mesh-web" ] || exit 92
+[ ! -e "\${MESH_BIN_DIR%/bin}/libexec/mesh-ptyhost" ] || exit 91
 exit 97
 `, {mode: 0o755});
     const args = inspectCopy ? ['--node', process.execPath, '--skip-compiler-test'] : [];
     const result = spawnSync('bash', [path.join(REPO, 'scripts', 'build-bundle.sh'), '--output', path.join(dir, 'out'), '--native-bin', native, ...args],
       {env: {...process.env, PATH: `${fakes}:/usr/bin:/bin`, TMPDIR: dir, MESH_BUNDLE_NODE_VERSION: nodeVersion}, encoding: 'utf8', timeout: 60000});
-    return {...result, dir, native, copied, copiedWeb, copiedWrapper, curl: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''};
+    return {...result, dir, native, copiedRunner, copiedClient, copiedWrapper, curl: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : ''};
   }
 
-  for (const profile of ['missing', 'not-executable'] as const) {
-    test(`a ${profile} mesh-profile refuses the bundle before downloads or output`, () => {
-      const result = build(version ?? '', profile);
+  for (const canonical of ['missing-runner', 'missing-client', 'non-executable-runner', 'non-executable-client', 'identical'] as const) {
+    test(`a ${canonical} canonical native image refuses before downloads or output`, () => {
+      const result = build(version ?? '', canonical);
       assert.equal(result.status, 2, result.stderr);
-      assert.match(result.stderr, /bundle: missing executable mesh-profile/);
+      assert.match(result.stderr, canonical === 'identical'
+        ? /native images must differ/
+        : new RegExp(`bundle: missing executable ${canonical.includes('runner') ? 'mesh-runner' : 'mesh-client'}`));
       assert.equal(result.curl, '');
       assert.ok(!fs.existsSync(path.join(result.dir, 'out')));
     });
   }
 
-  test('a missing mesh-web refuses the bundle before downloads or output', () => {
-    const result = build(version ?? '', 'present', false, ['mesh-web']);
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /bundle: missing executable mesh-web/);
-    assert.equal(result.curl, '');
-    assert.ok(!fs.existsSync(path.join(result.dir, 'out')));
-  });
-
-  test('the real copy phase places mesh-profile in bin/, found through bundled MESH_BIN_DIR, and mesh-web in libexec/ behind its bin/ wrapper', () => {
+  test('the real copy phase places only the canonical pair and preserves the web wrapper', () => {
     const result = build(version ?? '', 'present', true);
     assert.equal(result.status, 97, result.stderr);
-    assert.deepEqual(fs.readFileSync(result.copied), fs.readFileSync(path.join(result.native, 'mesh-profile')));
-    fs.accessSync(result.copied, fs.constants.X_OK);
-    assert.deepEqual(fs.readFileSync(result.copiedWeb), fs.readFileSync(path.join(result.native, 'mesh-web')));
-    fs.accessSync(result.copiedWeb, fs.constants.X_OK);
+    assert.deepEqual(fs.readFileSync(result.copiedRunner), fs.readFileSync(path.join(result.native, 'mesh-runner')));
+    fs.accessSync(result.copiedRunner, fs.constants.X_OK);
+    assert.deepEqual(fs.readFileSync(result.copiedClient), fs.readFileSync(path.join(result.native, 'mesh-client')));
+    fs.accessSync(result.copiedClient, fs.constants.X_OK);
     assert.deepEqual(fs.readFileSync(result.copiedWrapper), fs.readFileSync(path.join(REPO, 'scripts/bundle/mesh-web')));
     fs.accessSync(result.copiedWrapper, fs.constants.X_OK);
     assert.equal(result.curl, '', 'no download or runtime dependency installation was attempted');
   });
 
-  // install.sh accepts a bundle only when its bundle.json records exactly as many native programs as
-  // it counts (bundle_intact): the two lists change together, in one commit. Each recorded program is also
-  // one of the files install.sh requires (BUNDLE_FILES).
-  test('bundle.json records as many native programs as install.sh checks', () => {
+  // install.sh keeps the historical 15-path format and recognizes canonical 17-path bundles by
+  // their pair of images. All legacy paths remain required by BUNDLE_FILES; canonical paths are
+  // validated conditionally so older releases remain installable.
+  test('bundle.json records canonical paths and legacy paths required by install.sh', () => {
     const source = fs.readFileSync(path.join(REPO, 'scripts/build-bundle.sh'), 'utf8');
     const script = /<<'JS'\n([\s\S]*?)\nJS/.exec(source)?.[1] ?? '';
     const recorded = /for\(const path of \[([^\]]*)\]\)/.exec(script)?.[1]?.match(/'[^']+'/g) ?? [];
-    const counted = /\(\(count == (\d+)\)\)/.exec(fs.readFileSync(path.join(REPO, 'install.sh'), 'utf8'))?.[1];
-    assert.equal(recorded.length, Number(counted), `bundle.json: ${recorded.join(' ')}; install.sh counts ${counted}`);
+    assert.equal(recorded.length, 17, `bundle.json: ${recorded.join(' ')}`);
     const files = /\nBUNDLE_FILES=\(([^)]*)\)/.exec(fs.readFileSync(path.join(REPO, 'install.sh'), 'utf8'))?.[1]?.split(/\s+/) ?? [];
-    for (const file of recorded) assert.ok(files.includes(file.slice(1, -1)), `BUNDLE_FILES misses ${file}`);
+    for (const file of recorded) {
+      const name = file.slice(1, -1);
+      if (name === 'bin/mesh-runner' || name === 'bin/mesh-client') continue;
+      assert.ok(files.includes(name), `BUNDLE_FILES misses ${file}`);
+    }
+    const installer = fs.readFileSync(path.join(REPO, 'install.sh'), 'utf8');
+    assert.match(installer, /\$dir\/bin\/mesh-runner/);
+    assert.match(installer, /\$dir\/bin\/mesh-client/);
     assert.ok(files.includes('bin/mesh-web'), 'BUNDLE_FILES misses the mesh-web wrapper');
   });
 
-  test('bundle.json records the profile helper hash along with every native program', () => {
+  test('bundle.json records the canonical images and every legacy native alias path', () => {
     const source = fs.readFileSync(path.join(REPO, 'scripts/build-bundle.sh'), 'utf8');
     const script = /<<'JS'\n([\s\S]*?)\nJS/.exec(source)?.[1];
     assert.ok(script, 'the production bundle manifest writer');
     const root = fs.mkdtempSync(path.join(scratch, 'manifest-'));
-    const native = ['libexec/mesh-ptyhost', 'bin/mesh-board-mcp', 'bin/mesh-read', 'bin/mesh-platform', 'bin/mesh-history',
+    const native = ['bin/mesh-runner', 'bin/mesh-client', 'libexec/mesh-ptyhost', 'bin/mesh-board-mcp', 'bin/mesh-read', 'bin/mesh-platform', 'bin/mesh-history',
       'bin/mesh-logout-all', 'bin/mesh-open', 'bin/mesh-profile', 'bin/work-read', 'bin/work-mcp', 'bin/work-write', 'libexec/mesh-web',
       'bin/mesh-attach', 'bin/mesh-event', 'bin/mesh-rename'];
     for (const file of [...native, 'runtime/python/bin/python3']) {
@@ -418,6 +591,64 @@ esac`;
     const result = closure(false);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /bundle: no licence found for the copied library .*libfoo\.so\.1/);
+  });
+
+  test('patches every executable consistently when a later executable introduces a library', (t) => {
+    const dir = fs.mkdtempSync(path.join(scratch, 'libs-order-'));
+    const fakes = path.join(dir, 'fakes');
+    const system = path.join(dir, 'system');
+    const share = path.join(dir, 'share');
+    const bundle = path.join(dir, 'bundle');
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+    for (const sub of [fakes, system, share, path.join(bundle, 'bin'), path.join(bundle, 'libexec'), path.join(bundle, 'runtime/node/bin'),
+      path.join(share, 'doc/libfoo1'), path.join(share, 'common-licenses')]) fs.mkdirSync(sub, {recursive: true});
+    fs.writeFileSync(path.join(system, 'libfoo.so.1'), 'library');
+    fs.writeFileSync(path.join(share, 'doc/libfoo1/copyright'), 'libfoo licence\n');
+    const runnerPaths = [
+      ...['work-write', 'work-mcp', 'work-read', 'mesh-logout-all', 'mesh-read', 'mesh-rename', 'mesh-attach',
+        'mesh-history', 'mesh-board-mcp', 'mesh-platform', 'mesh-open', 'mesh-profile'].map(name => `bin/${name}`),
+      'libexec/mesh-ptyhost', 'libexec/mesh-web',
+    ];
+    const runnerCanonical = 'bin/mesh-runner';
+    const clientCanonical = 'bin/mesh-client';
+    const clientAlias = 'bin/mesh-event';
+    for (const relative of [runnerCanonical, clientCanonical, ...runnerPaths, clientAlias, 'bin/middle']) {
+      fs.writeFileSync(path.join(bundle, relative), relative === clientCanonical || relative === clientAlias
+        ? 'client-native-image' : 'native-image', {mode: 0o755});
+    }
+    const fake = (name: string, body: string) => fs.writeFileSync(path.join(fakes, name), `#!/bin/bash\n${body}\n`, {mode: 0o755});
+    const nativePaths = [runnerCanonical, clientCanonical, ...runnerPaths, clientAlias];
+    fake('find', `if [[ $* == *-perm* ]]; then printf '%s\\n' ${nativePaths.map(relative => shellQuote(path.join(bundle, relative))).join(' ')} ${shellQuote(path.join(bundle, 'bin/middle'))};
+elif [[ $1 == ${shellQuote(path.join(bundle, 'lib'))} ]]; then printf '%s\\n' ${shellQuote(path.join(bundle, 'lib/libfoo.so.1'))};
+else exec /usr/bin/find "$@"; fi`);
+    fake('file', 'echo "$1: ELF 64-bit LSB executable"');
+    fake('ldd', `case $1 in */middle) echo "  libfoo.so.1 => ${system}/libfoo.so.1 (0x1)" ;; esac`);
+    fake('patchelf', 'printf "\\nRPATH:%s" "$2" >> "$3"');
+    fake('dpkg-query', `if [[ $1 == -W ]]; then case $2 in *source:Package*) echo 'foo 1.2' ;; *) echo 'libfoo1 1.2' ;; esac; exit 0; fi
+[[ $2 == ${shellQuote(path.join(system, 'libfoo.so.1'))} ]] || exit 1; echo "libfoo1:amd64: $2"`);
+    fs.writeFileSync(path.join(share, 'common-licenses/GPL-2'), 'GPL text');
+    const result = spawnSync('bash', [path.join(REPO, 'scripts', 'bundle-native-libs.sh'), bundle],
+      {env: {...process.env, PATH: `${fakes}:/usr/bin:/bin`, MESH_BUNDLE_SHARE_ROOT: share}, encoding: 'utf8', timeout: 30000});
+    assert.equal(result.status, 0, result.stderr);
+    const runnerImage = fs.readFileSync(path.join(bundle, runnerCanonical));
+    for (const relative of runnerPaths) assert.deepEqual(fs.readFileSync(path.join(bundle, relative)), runnerImage,
+      `${relative} receives the same RPATH transformation`);
+    assert.deepEqual(fs.readFileSync(path.join(bundle, clientCanonical)), fs.readFileSync(path.join(bundle, clientAlias)),
+      'the canonical Client and mesh-event receive the same RPATH transformation');
+    assert.notDeepEqual(fs.readFileSync(path.join(bundle, clientCanonical)), runnerImage,
+      'the Client remains distinct after its native transformation');
+    const aliases = path.join(dir, 'aliases');
+    for (const relative of [runnerCanonical, clientCanonical, ...runnerPaths]) {
+      fs.mkdirSync(path.dirname(path.join(aliases, relative)), {recursive: true});
+      fs.copyFileSync(path.join(bundle, relative), path.join(aliases, relative));
+    }
+    fs.copyFileSync(path.join(bundle, clientAlias), path.join(aliases, clientAlias));
+    const clientBytes = fs.readFileSync(path.join(aliases, clientCanonical));
+    assert.equal(spawnSync('bash', [path.join(REPO, 'scripts', 'bundle-native-aliases.sh'), aliases]).status, 0);
+    assert.deepEqual(fs.readFileSync(path.join(aliases, clientAlias)), clientBytes);
+    assert.notDeepEqual(fs.readFileSync(path.join(aliases, clientAlias)),
+      fs.readFileSync(path.join(aliases, runnerCanonical)));
   });
 });
 

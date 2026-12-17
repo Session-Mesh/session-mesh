@@ -68,6 +68,8 @@ describe('phone direct writing: how it starts', {skip}, () => {
     assert.equal(await direct(page), false);
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => (document.querySelector('#line-text') as HTMLTextAreaElement).value === '' && linePending === null);
+    // Completion clears the editor once Enter is queued; its frame follows the paste ACK.
+    await page.waitForFunction(() => window.__input.join('').endsWith('\r'));
     const sent = (await frames(page)).join('');
     assert.ok(sent.includes('hello /not-a-command') && sent.endsWith('\r'), JSON.stringify(sent));
   });

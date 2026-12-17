@@ -18,7 +18,7 @@ import {GMP_PIN, gmpStandIns} from './helpers/gmp-stand-ins.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const CHECK = path.join(REPO, 'scripts', 'release-check-macos.sh');
-const SYSTEM_ONLY = 'out/mesh-ptyhost:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1345.100.2)\n';
+const SYSTEM_ONLY = 'out/mesh-runner:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1345.100.2)\n';
 
 let scratch = '';
 
@@ -62,7 +62,7 @@ after(() => {
 describe('release-check-macos.sh links', () => {
   test('accepts an executable that links libSystem only', () => {
     const {env} = fakeTools('links-ok', SYSTEM_ONLY, '');
-    assert.equal(check(env, ['links', 'out/mesh-ptyhost']).status, 0);
+    assert.equal(check(env, ['links', 'out/mesh-runner']).status, 0);
   });
 
   for (const [label, extra] of [
@@ -72,15 +72,15 @@ describe('release-check-macos.sh links', () => {
   ]) {
     test(`refuses an executable that also links ${label}`, () => {
       const {env} = fakeTools(`links-${label.replace(/\W/g, '')}`, SYSTEM_ONLY + extra, '');
-      const result = check(env, ['links', 'out/mesh-ptyhost']);
+      const result = check(env, ['links', 'out/mesh-runner']);
       assert.equal(result.status, 1, result.output);
       assert.match(result.output, /must link \/usr\/lib\/libSystem\.B\.dylib only/);
     });
   }
 
   test('refuses an executable that links nothing it can name', () => {
-    const {env} = fakeTools('links-none', 'out/mesh-ptyhost:\n', '');
-    assert.equal(check(env, ['links', 'out/mesh-ptyhost']).status, 1);
+    const {env} = fakeTools('links-none', 'out/mesh-runner:\n', '');
+    assert.equal(check(env, ['links', 'out/mesh-runner']).status, 1);
   });
 });
 
@@ -128,7 +128,7 @@ describe('release-check-macos.sh runtime-minos', () => {
   });
 });
 
-// opam, apk and strip are recorders; `opam exec ... dune build` creates the twelve programs. The
+// opam, apk and strip are recorders; `opam exec ... dune build` creates the canonical pair. The
 // switch reads only the default repository, which the script has set to the pin; the repository
 // listing has the layout of opam 2.6.
 const FAKE_OPAM = `#!/bin/sh
@@ -139,7 +139,7 @@ case "$*" in
   'repository list --all'*) printf '# Repository # Url # Switches(rank)\\ndefault      %s <default>\\n' "$PINNED_REPOSITORY" ;;
   *'ocamlc -version') echo 5.3.0 ;;
   *'dune build'*) mkdir -p _build/install/default/bin
-    for program in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web mesh-attach mesh-event mesh-rename; do : > "_build/install/default/bin/$program"; done ;;
+    printf runner > _build/install/default/bin/mesh-runner; printf client > _build/install/default/bin/mesh-client ;;
 esac
 `;
 
@@ -176,8 +176,8 @@ printf '#define SQLITE_VERSION  "3.54.1"\\n' > "$dest/sqlite-amalgamation-354010
     {cwd: REPO, env, encoding: 'utf8'});
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(fs.readdirSync(path.join(scratch, name, 'out')).sort(),
-    ['mesh-attach', 'mesh-board-mcp', 'mesh-event', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-platform', 'mesh-profile', 'mesh-ptyhost', 'mesh-read', 'mesh-rename', 'mesh-web', 'work-mcp', 'work-read', 'work-write'],
-    'the fifteen programs are copied out');
+    ['mesh-client', 'mesh-runner'],
+    'only the canonical pair is copied out');
   assert.deepEqual(fs.readdirSync(tmp), [], 'the copy of the repository it builds in is removed');
   return fs.readFileSync(calls, 'utf8').split('\n').filter((line) => !line.includes('--switch=static'));
 }

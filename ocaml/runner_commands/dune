@@ -1,0 +1,43 @@
+(library
+ (name mesh_runner_commands)
+ (modules history_native open_native profile_native wake_native provision_capability platform_native ptyhost_native web_native sessions_native board_mcp_native demo_maintain_native)
+ (libraries
+  mesh_history
+  mesh_flow
+  conversation_protocol
+  mesh_board_store
+  mesh_cli
+  mesh_platform
+  mesh_pty_support
+  mesh_wire
+  mesh_python_text
+  eio
+  eio_posix
+  yojson
+  unix
+  mesh_backend_profile
+  mesh_backend_consent
+  mesh_backend_store
+  mesh_claude_wake
+  mesh_update
+  mesh_accounts
+  mesh_accounts_carry
+  mesh_opencode_transfer
+  mesh_account_resolver
+  mesh_agent_settings
+  mesh_launch
+  mesh_ptyhost
+  mesh_web_front
+  mesh_web_lifecycle
+  mesh_sessions
+  mesh_agent
+  mesh_agent_claude
+  mesh_agent_codex
+  mesh_pty_processes
+  eio_main
+  mesh_board_mcp
+  mcp-kit.stdio
+  mcp-kit.trace-plugin
+  mesh_trace_journal
+  mesh_demo_store
+  mesh_session_cli))

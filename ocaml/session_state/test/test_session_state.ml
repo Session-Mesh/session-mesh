@@ -157,6 +157,32 @@ let test_reported () =
       check_json ("copilot " ^ Y.to_string case) (member "both" expected) (`List (Reported_state.apply_copilot_hooks first)))
     (list (member "meshes" input)) (list (member "meshes" result))
 
+let test_agy_quiet_boundary () =
+  let state ~now ~received ~activity hook =
+    let entry =
+      `Assoc
+        [ ("agent", `Assoc [ ("type", `String "agy") ]);
+          ("hook", `Assoc [ ("type", `String hook); ("received", `Float received) ]);
+          ("activity", `Float activity) ]
+    in
+    match Reported_state.apply_reported_state ~now ~agy_quiet:4. [ entry ] with
+    | [ result ] -> str (member "status" (member "agent" result))
+    | _ -> Alcotest.fail "one entry expected"
+  in
+  List.iter
+    (fun (source, received, activity) ->
+      List.iter
+        (fun (now, expected) ->
+          Alcotest.(check string)
+            (Printf.sprintf "%s: silence %.1f seconds" source (now -. 100.)) expected
+            (state ~now ~received ~activity "working"))
+        [ (103.5, "busy"); (104., "waiting"); (104.5, "waiting") ])
+    [ ("latest hook", 100., 99.); ("latest terminal output", 99., 100.) ];
+  Alcotest.(check string) "a new report restarts the silence" "busy"
+    (state ~now:104.5 ~received:104. ~activity:100. "working");
+  Alcotest.(check string) "a completed turn stays idle after silence" "idle"
+    (state ~now:110. ~received:100. ~activity:99. "done")
+
 (* ------------------------------------------------------- sessions state *)
 
 module T = Sessions_state
@@ -348,6 +374,38 @@ let test_scoped_row () =
   publish [];
   assert (read () = Error `Out_of_scope)
 
+(* A round's host read precedes discovery: a hook accepted while discovery
+   runs must survive that older list, then appear on the next fresh listing. *)
+let test_stale_listing_keeps_new_hook () =
+  let module S = Event_state in
+  let state = S.create () in
+  let incarnation = S.Incarnation.make ~name:"hooked" ~nonce:"new" in
+  let sid = "c0ffee00-1111-4222-8333-44445555a003" in
+  let event =
+    match E.of_body ~now:1000. ~steady:20.
+      (`Assoc [ ("v", `Int 0); ("type", `String "working"); ("id", `String "w1");
+                ("detail", `Assoc [ ("source", `String "gemini"); ("session", `String sid) ]) ]) with
+    | Ok event -> event
+    | Error _ -> Alcotest.fail "valid hook"
+  in
+  Alcotest.(check bool) "first event id" false (S.duplicate state incarnation event.id);
+  Alcotest.(check bool) "accepted" true (S.apply state incarnation event ~pi_process:None);
+  ignore (S.expose ~read_at:15. state ~mesh:[] ~raw:[]);
+  ignore (S.expose ~read_at:20. state ~mesh:[] ~raw:[]);
+  Alcotest.(check bool) "equal timestamp keeps event" true (S.current_type state incarnation = Some E.Working);
+  Alcotest.(check bool) "stale read keeps event and dedup" true (S.duplicate state incarnation event.id);
+  let raw nonce = [ `Assoc [ ("name", `String "hooked"); ("meta", `Assoc [ ("nonce", `String nonce) ]) ] ] in
+  let mesh = [ `Assoc [ ("name", `String "hooked"); ("agent", `Assoc [ ("type", `String "gemini") ]) ] ] in
+  let rows = S.expose ~read_at:25. ~prune:false state ~mesh ~raw:(raw "other") in
+  check_json "another incarnation gets no hook" `Null (member "hook" (List.hd rows));
+  let rows = S.expose ~read_at:25. state ~mesh ~raw:(raw "new")
+    |> Reported_state.apply_reported_state ~now:1001. ~agy_quiet:30. in
+  check_json "fresh listing recovers hook conversation" (`String sid)
+    (member "session_id" (member "agent" (List.hd rows)));
+  ignore (S.expose ~read_at:30. state ~mesh:[] ~raw:[]);
+  Alcotest.(check bool) "later absence prunes event" true (S.current_type state incarnation = None);
+  Alcotest.(check bool) "later absence prunes dedup" false (S.duplicate state incarnation event.id)
+
 let () =
   Alcotest.run "session_state"
     [ ("scope", [ Alcotest.test_case "exact incarnation" `Quick test_scoped_row ]);
@@ -357,5 +415,7 @@ let () =
           Alcotest.test_case "event state" `Quick test_event_state;
           Alcotest.test_case "reported state" `Quick test_reported;
           Alcotest.test_case "sessions state" `Quick test_sessions ] );
-      ("event state", [ Alcotest.test_case "numbered events" `Quick test_numbered_events ]);
+      ("event state", [ Alcotest.test_case "numbered events" `Quick test_numbered_events;
+                        Alcotest.test_case "stale listing keeps newer hook" `Quick test_stale_listing_keeps_new_hook ]);
+      ("reported state", [ Alcotest.test_case "agy quiet boundary" `Quick test_agy_quiet_boundary ]);
       ("copilot hooks", [ Alcotest.test_case "the hooks win over argv" `Quick test_copilot_hooks_win_over_argv ]) ]

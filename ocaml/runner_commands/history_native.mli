@@ -5,10 +5,5 @@
 (*                                                                            *)
 (******************************************************************************)
 
-let () =
-  match Mesh_read.Config.from_env () with
-  | Error message ->
-      prerr_endline ("mesh-read: " ^ message);
-      exit 78
-  | Ok config ->
-      Mcp_kit_stdio.run_channels (Mesh_read.server config) stdin stdout
+(** Native History, board, conversation and flow entrypoints, selected lazily. *)
+val run : string list -> unit

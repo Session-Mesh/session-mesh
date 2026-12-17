@@ -10,6 +10,7 @@ import {fakeRelaunchingClaude, installFakeClaude, MANAGED} from './claude-wake-l
 import {removeScratch, scratchHome} from './mesh-server-lib.ts';
 import {request, waitFor} from './ptyhost-wire-lib.ts';
 import {HISTORY, Side} from './web-front-sides-lib.ts';
+import {childClosed, withFixtureCleanup} from './helpers/fixture-cleanup.ts';
 
 type Session = {id: string; agent?: {session_id?: string} | null};
 type Listed = {name: string; created: number; meta: {nonce?: string}};
@@ -19,7 +20,10 @@ test('the native front restarts Claude on the original wake socket', {
 }, async () => {
   const {bin, PATH, MESH_BIN_DIR} = installFakeClaude(fakeRelaunchingClaude());
   let front: Side | undefined;
-  try {
+  let hostReady = false;
+  let hostClosed: Promise<void> | undefined;
+  let serverClosed: Promise<void> | undefined;
+  await withFixtureCleanup(async () => {
     const where = await scratchHome('crw-oc-', {PATH, MESH_BIN_DIR, MESH_MESH_HISTORY_CMD: HISTORY});
     const side = new Side('front', where);
     front = side;
@@ -38,7 +42,10 @@ test('the native front restarts Claude on the original wake socket', {
     fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [where.home], enabled_agents: ['claude']}));
     where.env.MESH_LAUNCH_SETTINGS = settings;
     await side.startHost();
+    hostClosed = childClosed(side.host!);
+    hostReady = true;
     await side.startServer();
+    serverClosed = childClosed(side.child!);
 
     const origin = `http://127.0.0.1:${where.port}`;
     const post = (target: string, value: Record<string, unknown>, credentials: Record<string, string>) =>
@@ -118,12 +125,25 @@ test('the native front restarts Claude on the original wake socket', {
     assert.ok(args.includes('--resume'));
     assert.equal(args[args.indexOf('--resume') + 1], sid);
     await waitFor('the native front lists the resumed conversation', 10_000, async () => await conversation() === sid);
-  } finally {
-    if (front) {
-      await front.stopServer().catch(() => undefined);
-      await front.stopHost().catch(() => undefined);
-      removeScratch(front.where.scratch);
-    }
-    removeScratch(bin);
-  }
+  }, () => [
+    async () => { await front?.stopServer(); },
+    async () => { await serverClosed; },
+    async () => {
+      if (!front || !hostReady) return;
+      const side = front;
+      const sessions = await request(side.socket, {op: 'list'}) as {name: string}[];
+      await withFixtureCleanup(async () => {}, () => [
+        ...sessions.map(session => async () => {
+          assert.deepEqual(await request(side.socket, {op: 'kill', name: session.name}), {ok: true});
+        }),
+        async () => { await waitFor('the restart fixture sessions are reaped', 20_000,
+          async () => (await request(side.socket, {op: 'list'}) as unknown[]).length === 0); },
+      ]);
+    },
+    async () => { await front?.stopHost(); },
+    async () => { await hostClosed; },
+    async () => { await front?.endSessions(); },
+    () => { if (front) removeScratch(front.where.scratch); },
+    () => { removeScratch(bin); },
+  ]);
 });

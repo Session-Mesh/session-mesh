@@ -222,7 +222,7 @@ let run t program command body =
                        ((if program = Work_read then child_env_read else child_env)
                           ~getenv:t.installation.getenv))
                ~fds:[ (0, in_fd, `Blocking); (1, out_fd, `Blocking); (2, null, `Blocking) ]
-               ~executable:command [ command; "--request" ])
+               ~executable:command [ name; "--request" ])
         with Eio.Io _ | Unix.Unix_error _ -> Error ()
       in
       Eio_unix.Fd.close in_fd;

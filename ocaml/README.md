@@ -3,12 +3,21 @@
 This directory is the opam package `session_mesh`. It builds the following local programs for the release bundles and native release assets.
 The project-tracking commands `work-mcp`, `work-read` and `work-write` have their own sections.
 
+The 19 public Dune command names comprise the canonical `mesh-runner` and `mesh-client` images,
+sixteen legacy Runner aliases and the separate `mesh-event` Client alias. Bundles ship all seventeen
+native paths as hardlinks to exactly two images: the canonical pair, fourteen Runner aliases
+(`mesh-board-mcp`, `mesh-read`, `mesh-platform`, `mesh-history`, `mesh-logout-all`, `mesh-open`,
+`mesh-profile`, `work-read`, `work-mcp`, `work-write`, `mesh-attach`, `mesh-rename`,
+`libexec/mesh-ptyhost` and `libexec/mesh-web`) and `mesh-event`. The other two source-install
+Runner helpers, `mesh-sessions` and `mesh-claude-wake`, remain outside bundles. The checkout-only
+`demo-maintain` Runner alias is not installed. `bin/mesh-ptyhost` and `bin/mesh-web` remain wrappers.
+
 | Program | What it is | Used by |
 |---|---|---|
 | `mesh-ptyhost` | The PTY host, the only one: the Unix-socket protocol that the web server's PTY host client (`pty_client/`) speaks, implemented with Eio, plus a `processes` operation that serves process facts (process table, argv, working directory, terminal) to its local clients where they cannot read `/proc` themselves (macOS). | `./install.sh` finds it on `PATH` or in the opam switch, or takes `--ptyhost PATH` ([Native PTY host](../docs/install.md#native-pty-host)). |
 | `mesh-board-mcp` | The stdio MCP server for the whiteboard, demos, agent mail, session requests and the agent guide. | The web server, which finds it in the opam switch named by `MESH_OPAM_SWITCH`. |
 | `mesh-platform` | A diagnostic CLI that prints, as JSON, what the `mesh_platform` library sees on this system: capabilities, runtime directory, process table, one process or its command line, and whether a Linux-only feature is available. | Tests and manual checks. |
-| `mesh-read` | A stdio MCP server with 2 tools, `list_sessions` and `read_transcript`, that reads local Claude and Codex transcripts under `$HOME/.claude/projects` and `$HOME/.codex/sessions`. | Not wired by the web server; an agent configuration can add it. |
+| `mesh-read` | A stdio MCP server with 2 tools, `list_sessions` and `read_transcript`, that reads local Claude and Codex transcripts under `$HOME/.claude/projects` and `$HOME/.codex/sessions`. It does not initialize work repository or tracing setup. | Not wired by the web server; an agent configuration can add it. |
 | `mesh-history` | The History index: a SQLite database (FTS5 full-text search) driven over stdin/stdout in JSON lines. | The web server serves the History database in its own process (`History_db_local`) and starts a helper for it only when `MESH_HISTORY_CMD` names one (see "Front state, cluster 5"); it runs `mesh-history --flow-read` for `GET /api/flow/events`. |
 | `mesh-logout-all` | The command that signs every browser out: it asks the local mesh, with the master token, to raise the cookie generation, and raises it in `cookie-generation` itself when no mesh answers. | The user, through `~/.local/bin/mesh-logout-all`, which `./install.sh` links to the release's program (bundle or native programs) or, for a source install, to the opam switch's. |
 | `mesh-open` | Opens a local file in a panel. It uses the session token when supplied and checks for a session shell in its ancestry before it will read the master token. | Users and agents, through the release executable or the opam switch. |
@@ -356,9 +365,8 @@ Projects view: one subcommand per run (`products`, `projects`, `project`, `task`
 `sessions-of`), one bounded JSON document on standard output. It is read-only (no write, no lock,
 no repository creation) and reuses the text cleaning, renderers and question fold of `work_mcp`.
 The server starts it through `POST /api/work/v1`. It is built and installed with the package
-(`public_name work-read`, like `work-mcp`), and a release ships both: `bin/work-read` and
-`bin/work-mcp` of a bundle, and the release assets `work-read-<platform>` and
-`work-mcp-<platform>`. See
+(`public_name work-read`, like `work-mcp`), and a release ships the canonical `mesh-runner` image;
+the bundle and native installer provide `work-read` and `work-mcp` as hardlink aliases. See
 [docs/work-read.md](../docs/work-read.md); tests: `dune runtest work_read`.
 By hand: `WL_HOME=/tmp/demo ./_build/default/work_read/bin/work_read_main.exe products`.
 
@@ -564,6 +572,10 @@ and exits 1 without touching the file; only a mesh that does not answer leads to
 generation is read, created, repaired and raised as `cookiegen.py` did (`lib/mesh_generation.mli`).
 The library `mesh_cli` (`mesh_paths`, `mesh_generation`, `mesh_local_http`, `mesh_python_text`) is
 shared by the native command-line programs.
+
+In a release bundle, `mesh-logout-all` shares the transformed native image with `work-read`,
+`work-write` and `work-mcp`; its invoked name selects its existing logout behavior. Source installs
+and standalone release assets may still contain separate image copies.
 
 ## History index libraries (`history/`)
 

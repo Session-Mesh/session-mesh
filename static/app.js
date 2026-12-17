@@ -1595,8 +1595,19 @@ class Pane {
     const key = `${c.name}\0${c.created}`;
     // A dropped uncertain frame may have reached the native input queue.
     // Do not send H(false) merely because the local copy was dropped.
-    this.inputAcks.delete(key);
-    this.inputLeases.delete(key);
+    const previous = this.inputAcks.get(key);
+    if (previous?.lease?.dirty) {
+      // Keep the uncertain lease addressable until a later listing proves its
+      // incarnation obsolete. The new attachment gets a distinct actor and lease.
+      const retained = `${key}\0${previous.id}`;
+      this.inputAcks.delete(key);
+      this.inputLeases.delete(key);
+      this.inputAcks.set(retained, previous);
+      this.inputLeases.set(retained, previous.lease);
+    } else {
+      this.inputAcks.delete(key);
+      this.inputLeases.delete(key);
+    }
     this.attach(c.name);
     return true;
   }
@@ -2169,11 +2180,13 @@ class Pane {
     const c = this.conn;
     if (!c || c.closed || this.id !== c.name || active !== this) return false;
     c.focusRequested = true;
+    c.focusRevision = meshCacheFocusRevision;
     return this.applySelectedTerminalFocus(c);
   }
   applySelectedTerminalFocus(c) {
     if (!c?.focusRequested) return false;
-    if (c.closed || this.conn !== c || this.id !== c.name || active !== this) {
+    if (c.closed || this.conn !== c || this.id !== c.name || active !== this
+        || c.focusRevision !== meshCacheFocusRevision) {
       c.focusRequested = false;
       return false;
     }
@@ -3605,7 +3618,7 @@ class Pane {
       initializing: true, cacheRestore: opts.cacheRestore === true,
       waitingListing: outputOnlyTerminal() ? !outputOnlyIdentityReady(session) : !this.inputLease,
       followOutput: true, followCandidate: false, followFrame: 0, preserveViewport: null, bottomSync: false,
-      focusRequested: opts.focusTerminal === true, draining: true };
+      focusRequested: opts.focusTerminal === true, focusRevision: meshCacheFocusRevision, draining: true };
     this.conn = c;
     // The old draft belongs to the previous connection; re-evaluate it only
     // after the new incarnation is known, including a legacy/no-ACK terminal.
@@ -12554,7 +12567,7 @@ window.addEventListener("pagehide", (event) => {
   else disposeLocalPage();
 });
 window.addEventListener("pageshow", (event) => {if (event.persisted) void resumeLocalPage();});
-// Cached focus must not overtake a choice made while inventory or the socket waited.
+// Cached or selected terminal focus must not overtake a newer choice while its socket waited.
 document.addEventListener("focusin", () => { meshCacheFocusRevision++; });
 function retirePageInput(preserveDraft = false) {
   if (preserveDraft && composeOwner?.open && !composeOwner.pending && cdlg.open && ctext.value) {

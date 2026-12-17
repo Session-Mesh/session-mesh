@@ -34,6 +34,9 @@ after(async () => { await mesh?.stop(); });
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: {id: string; provisional?: boolean; conn: {terminal: object | null} | null} | null;
 declare const inventoryLoaded: boolean;
+declare const paneTargets: {identity(id: string): unknown};
+declare function find(id: string): unknown;
+declare function rowAuthoritative(session: unknown): boolean;
 declare let linePending: {hold: unknown} | null;
 declare const line: HTMLTextAreaElement;
 declare function enterLine(): void;
@@ -96,8 +99,9 @@ const flashText = (page: Page) => page.evaluate(() => document.querySelector('#f
 
 test('an open socket does not send a line before terminal binding is confirmed', {skip}, async () => {
   const page = await mesh.openPage('alpha', VIEW);
-  await page.waitForFunction(() => inventoryLoaded && !active?.provisional
-    && localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1 && active.id === 'alpha',
+  await page.waitForFunction(() => inventoryLoaded && active?.id === 'alpha' && !active.provisional
+    && !!paneTargets.identity(active.id) && rowAuthoritative(find(active.id))
+    && localTerminalSockets.get(active.conn?.terminal)?.readyState === 1,
     undefined, {timeout: 20_000});
   const marker = 'HELD_LINE_BINDING_6204';
   const heldBeforeRelease = await page.evaluate((text) => {

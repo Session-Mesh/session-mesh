@@ -5,4 +5,5 @@
 (*                                                                            *)
 (******************************************************************************)
 
-let () = exit (Work_read.Wr_cmd.main (List.tl (Array.to_list Sys.argv)))
+(** Native mesh-claude-wake entrypoint, selected lazily by the runner. *)
+val run : string list -> unit

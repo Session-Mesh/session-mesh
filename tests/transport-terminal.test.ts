@@ -36,7 +36,7 @@ function harness(capabilities: string[] = [], options: TestTransportOptions = {}
   const context = vm.createContext({Uint8Array, TextEncoder, TextDecoder, crypto, DataView,
     requireLocalMesh: () => {}, localMeshEffectsAllowed: () => true,
     localActionUnavailable: () => false, t: (key: string) => key, recoveredLineTarget: null, touch: false,
-    inputLeaseTab: 'a'.repeat(32), humanInputScopes: new Map(), enc: new TextEncoder(), active: null, inventoryLoaded: true,
+    inputLeaseTab: 'a'.repeat(32), humanInputScopes: new Map(), enc: new TextEncoder(), active: null, inventoryLoaded: true, meshCacheFocusRevision: 0,
     lastListing: {management: {state: 'observed'}},
     lineDirect: null, lineRecovery: null, composeOwner: null, composeRecovery: [],
     renderInlineDictation: () => {}, cancelInlineCapture: () => {},

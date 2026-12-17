@@ -264,12 +264,12 @@ let open_document ~port ~by_session auth ~target ~reload ~watch =
   | Unreadable reason | No_answer reason | Failed reason ->
       fail ("session-mesh is not responding (" ^ reason ^ ")")
 
-let () =
+let run args =
   (* Let the HTTP client report EPIPE when the peer closes during a write. *)
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let conf = value (Mesh_paths.conf_dir getenv) in
   ignore (value (Mesh_paths.cache_dir getenv));
-  let file, reload, watch = parse (List.tl (Array.to_list Sys.argv)) in
+  let file, reload, watch = parse args in
   let lower_file = String.lowercase_ascii file in
   if
     String.starts_with ~prefix:"http://" lower_file

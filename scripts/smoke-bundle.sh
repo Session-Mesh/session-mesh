@@ -14,11 +14,36 @@ tar -xzf "$archive" -C "$scratch"
 launcher=$(find "$scratch" -maxdepth 3 -type f -name mesh -print)
 [ -n "$launcher" ] && [ "$(printf '%s\n' "$launcher" | wc -l | tr -d ' ')" = 1 ]
 bundle=$(dirname "$launcher")
+# The canonical pair and all fifteen legacy native paths share exactly two images.
+# Check the extracted archive only; do not invoke operator commands here.
+runner="$bundle/bin/mesh-runner"
+client_image="$bundle/bin/mesh-client"
+for image in "$runner" "$client_image"; do
+  [ -x "$image" ] || { echo "smoke-bundle: $image is missing or not executable" >&2; exit 1; }
+done
+if cmp -s "$runner" "$client_image"; then
+  echo "smoke-bundle: canonical Runner and Client images unexpectedly match" >&2
+  exit 1
+fi
+for alias in \
+  "$bundle/bin/work-read" "$bundle/bin/work-write" "$bundle/bin/work-mcp" "$bundle/bin/mesh-logout-all" \
+  "$bundle/bin/mesh-read" "$bundle/bin/mesh-rename" "$bundle/bin/mesh-attach" \
+  "$bundle/bin/mesh-history" "$bundle/bin/mesh-board-mcp" "$bundle/bin/mesh-platform" \
+  "$bundle/bin/mesh-open" "$bundle/bin/mesh-profile" \
+  "$bundle/libexec/mesh-ptyhost" "$bundle/libexec/mesh-web"; do
+  [ -x "$alias" ] || { echo "smoke-bundle: $alias is missing or not executable" >&2; exit 1; }
+  cmp -s "$runner" "$alias" || { echo "smoke-bundle: $alias differs from mesh-runner" >&2; exit 1; }
+  [ "$runner" -ef "$alias" ] || { echo "smoke-bundle: $alias is not a hardlink to mesh-runner" >&2; exit 1; }
+done
+client="$bundle/bin/mesh-event"
+[ -x "$client" ] || { echo "smoke-bundle: $client is missing or not executable" >&2; exit 1; }
+cmp -s "$client_image" "$client" || { echo "smoke-bundle: $client differs from mesh-client" >&2; exit 1; }
+[ "$client_image" -ef "$client" ] || { echo "smoke-bundle: $client is not a hardlink to mesh-client" >&2; exit 1; }
 mkdir -p "$scratch/home" "$scratch/run" "$scratch/work"
 chmod 700 "$scratch/home" "$scratch/run"
 bash "$(dirname "$0")/smoke-profile.sh" "$bundle/bin/mesh-profile" "$scratch"
-# mesh-history and mesh-web carry their own pinned SQLite, and mesh-web its own pinned GMP: on Linux
-# neither may need a libsqlite3 or libgmp shared library (readelf -d, which must succeed; when
+# The Runner image carries pinned SQLite and GMP: on Linux it may need neither a libsqlite3 nor a
+# libgmp shared library (readelf -d, which must succeed; when
 # binutils is missing, the first such name found by searching the whole binary). mesh-history must
 # then pass the History probe whatever the system's SQLite is, and mesh-web its own probe, through
 # its wrapper bin/mesh-web.
@@ -277,6 +302,29 @@ try {
   const revokedJobURL = await readyDictation(); // Ready, deliberately unsettled across native logout.
   // Installation links must select the bundle's native programs, including through ~/.local/bin,
   // never a source helper run by a Python interpreter.
+  const readerImage = fs.statSync(path.join(bundle, 'bin/work-read'));
+  for (const name of ['work-write', 'work-mcp']) {
+    const alias = fs.statSync(path.join(bundle, 'bin', name));
+    assert.equal(readerImage.dev, alias.dev);
+    assert.equal(readerImage.ino, alias.ino, 'work commands share one extracted native image');
+  }
+  const workMcp = spawnSync(path.join(bundle, 'bin/work-mcp'), [], {
+    env, encoding: 'utf8', timeout: 10000,
+    input: [
+      {jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'bundle-smoke', version: '1'},
+      }},
+      {jsonrpc: '2.0', method: 'notifications/initialized'},
+      {jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}},
+    ].map(frame => JSON.stringify(frame)).join('\n') + '\n',
+  });
+  assert.ifError(workMcp.error);
+  assert.equal(workMcp.status, 0, workMcp.stderr);
+  assert.equal(workMcp.stderr, '');
+  const workFrames = workMcp.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(workFrames.map(frame => frame.id), [1, 2]);
+  assert.equal(workFrames[0].result.serverInfo.name, 'work-mcp');
+  assert.equal(workFrames[1].result.tools.length, 19);
   const commands = path.join(env.HOME, '.local', 'bin');
   fs.mkdirSync(commands, {recursive: true});
   for (const name of ['mesh-open', 'mesh-logout-all', 'mesh-event', 'mesh-attach', 'mesh-rename']) {

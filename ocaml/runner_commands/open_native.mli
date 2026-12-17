@@ -5,4 +5,5 @@
 (*                                                                            *)
 (******************************************************************************)
 
-let () = exit (Work_write.Ww_cmd.main (List.tl (Array.to_list Sys.argv)))
+(** Native mesh-open entrypoint, selected lazily by the runner. *)
+val run : string list -> unit

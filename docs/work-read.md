@@ -76,7 +76,34 @@ The same route carries the one write op, `answer`: the server parses the request
 
 Status: 200 on success; 400 for a refused request (the program's `invalid_input`, or the server's own check); 404 for `not_found`; 409 for `work-write`'s `already_answered`; 502 for any other failure of the program (`internal` included) or an output line over the cap; 503 when the program is not installed or busy; 504 on timeout, also when the program blocks because its output after the first line is never read; the program's process group is killed and its slot freed in every case. A program that prints nothing, prints a line without its final newline, or is killed by a signal is a 502 `internal` (JSON); only a complete line is relayed. Every answer of the route is JSON with `Cache-Control: no-store`, except the refusals made before the route runs: 401 (authentication) and 403 (foreign `Origin`) are `text/plain`, and so is the 415 of a write op. A body over 16 384 bytes is a 400 `invalid_input` from the server, which stops reading it after 16 385 bytes; below that, a read op over 4096 bytes is refused by `work-read` with a 400 `invalid_input` (`work-write` takes up to the same 16 384 bytes). The server's own errors have the program's shape, `{"error": {"code", "message"}}`, with the codes `invalid_input` (400), `not_available` (503), `busy` (503), `output_too_large` (502) and `timeout` (504).
 
-Packaging: a source install gets `work-read` from `dune install` in the opam switch. A release ships it on every platform: a bundle holds it as `bin/work-read`, the directory `MESH_BIN_DIR` names; a release installed from its native programs gets the asset `work-read-<platform>` as `bin/work-read`, and `install.sh` links `app/bin/work-read` to it. `scripts/release-smoke.sh` runs a request against each built program, and `scripts/smoke-bundle.sh` calls `/api/work/v1` on each extracted bundle.
+Packaging: a source install gets `work-read` as a hardlink alias of `mesh-runner` in the opam switch. Every release platform ships the canonical Runner and Client assets; the bundle and native installer materialize legacy command names as hardlinks. In a bundle, `bin/work-read` is under the directory `MESH_BIN_DIR` names. `scripts/release-smoke.sh` checks each canonical native program, and `scripts/smoke-bundle.sh` calls `/api/work/v1` on each extracted bundle.
+
+The bundle ships the canonical images `bin/mesh-runner` and `bin/mesh-client`, plus fifteen legacy
+native paths as hardlinks to those two images. Fourteen Runner aliases are `bin/work-read`,
+`bin/work-write`, `bin/work-mcp`, `bin/mesh-logout-all`, `bin/mesh-read`, `bin/mesh-rename`,
+`bin/mesh-attach`, `bin/mesh-history`, `bin/mesh-board-mcp`, `bin/mesh-platform`, `bin/mesh-open`,
+`bin/mesh-profile`, `libexec/mesh-ptyhost` and `libexec/mesh-web`; `bin/mesh-event` is the Client
+alias. The other two source-install Runner helpers `mesh-sessions` and `mesh-claude-wake` are not
+bundled; checkout-only `demo-maintain` is not installed. The wrappers `bin/mesh-ptyhost` and
+`bin/mesh-web` remain in place. Every command name, argument contract and separate process lifetime
+is preserved.
+The work commands retain their arguments and exit codes; `mesh-read` keeps its standard two-tool MCP
+protocol and transcript behavior. `mesh-rename` retains the session rename command, `mesh-attach`
+retains its session listing/attachment behavior, and `mesh-history` keeps its JSON-lines History
+protocol. A directly renamed image can select a mode explicitly: `PATH_TO_IMAGE work-read ...`,
+`PATH_TO_IMAGE work-write --request`, `PATH_TO_IMAGE work-mcp`, `PATH_TO_IMAGE mesh-read`,
+`PATH_TO_IMAGE mesh-rename`, `PATH_TO_IMAGE mesh-attach` or `PATH_TO_IMAGE mesh-history`.
+An unknown filename without a mode is refused before any request is read.
+The `work-mcp` mode keeps its stdio protocol and ignores command-line arguments; the reader and writer
+keep their strict argument parsing. Only `work-mcp` startup clears the session token from its process
+environment; the writer still refuses an agent token.
+
+The server still accepts arbitrary absolute paths in `MESH_WORK_READ_CMD` and
+`MESH_WORK_WRITE_CMD`. It executes the configured file with `work-read` or `work-write` as the
+native program's `argv[0]`, according to the already checked request, followed by `--request`.
+This changes `argv[0]` for custom native overrides that previously received their filesystem
+path; shell-script overrides keep the usual script-path `$0`. Request authorization and the
+reader and writer libraries' checks remain unchanged.
 
 ## Tests
 

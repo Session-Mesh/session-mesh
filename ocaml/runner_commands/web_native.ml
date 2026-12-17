@@ -13,4 +13,6 @@
    serves (Front_composition.mesh_web): server.py, behind it, opens none of
    it. *)
 
-let () = Front_composition.run ~native_dictation:true Front_composition.mesh_web
+let run arguments =
+  let argv = Array.of_list (Sys.argv.(0) :: arguments) in
+  Front_composition.run ~argv ~native_dictation:true Front_composition.mesh_web

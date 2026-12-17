@@ -359,7 +359,7 @@ describe('release.yml as committed', () => {
     inOrder([at('linux', /"\$ALPINE_IMAGE"/), at('linux', /exec bash \/src\/scripts\/release-build-static\.sh \/src \/out/),
       at('linux', /"statically linked"/), at('linux', /not a dynamic executable/), at('linux', /bash scripts\/release-smoke\.sh "\$RUNNER_TEMP\/out"/),
       at('linux', /release-assets\.sh name "\$RUNNER_TEMP\/out" "\$\{\{ matrix\.target \}\}"/), at('linux', /actions\/upload-artifact@/)]);
-    assert.match(raw('linux'), /for program in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web mesh-attach mesh-event mesh-rename; do/);
+    assert.match(raw('linux'), /for program in mesh-runner mesh-client; do/);
     assert.match(raw('linux'), /name: programs-\$\{\{ matrix\.target \}\}\n/);
   });
 
@@ -372,11 +372,13 @@ describe('release.yml as committed', () => {
       at('macos', /opam exec -- bash scripts\/release-check-macos\.sh runtime-minos "\$MACOSX_DEPLOYMENT_TARGET"/),
       at('macos', /release-smoke\.sh/), at('macos', /actions\/upload-artifact@/)]);
     const linked = scriptOf(lines, links);
-    for (const program of ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web',
-      'mesh-attach', 'mesh-event', 'mesh-rename']) {
+    for (const program of ['mesh-runner', 'mesh-client']) {
       assert.match(linked, new RegExp(`"\\$RUNNER_TEMP/out/${program}"`), `links check misses ${program}`);
     }
-    assert.match(raw('macos'), /for program in mesh-ptyhost mesh-board-mcp mesh-read mesh-platform mesh-history mesh-logout-all mesh-open mesh-profile work-read work-mcp work-write mesh-web mesh-attach mesh-event mesh-rename; do/);
+    assert.match(raw('macos'), /for program in mesh-runner mesh-client; do/);
+    assert.match(raw('macos'), /cp -L "ocaml\/_build\/install\/default\/bin\/\$program" "\$RUNNER_TEMP\/out\/\$program"/);
+    assert.doesNotMatch(raw('macos'), /bundle-native-aliases\.sh.*opam var bin/, 'the cold build aliases its copied binaries during smoke, not from an uninstalled switch');
+    assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'release-smoke.sh'), 'utf8'), /bundle-native-aliases\.sh.*"\$bin" native/);
     assert.equal(job('macos').find((line) => line.key === 'MACOSX_DEPLOYMENT_TARGET')?.value, '13.0');
     assert.match(raw('macos'), /run: test "\$MACOSX_DEPLOYMENT_TARGET" = "\$\(bash scripts\/release-floor\.sh macos-programs\)"/);
     assert.match(job('macos').find((line) => line.key === 'key')?.value ?? '', /^release-opam-macos-arm64-.*\$\{\{ env\.MACOSX_DEPLOYMENT_TARGET \}\}/);
@@ -413,27 +415,17 @@ describe('release.yml as committed', () => {
 
   // mesh-web, the front server, is one of the native programs: built, checked, smoke-tested,
   // named and attested in every job that handles them.
-  test('mesh-web is built, checked and shipped as every other native program', () => {
-    assert.match(raw('linux'), /for program in [^;]*\bmesh-web\b[^;]*; do\n\s+info="\$\(file/);
-    assert.match(scriptOf(lines, at('macos', /release-check-macos\.sh links\b/)), /"\$RUNNER_TEMP\/out\/mesh-web"/);
-    assert.match(scriptOf(lines, at('macos-bundle', /release-check-macos\.sh links\b/)), /"\$bin\/mesh-web"/);
-    assert.match(raw('publish'), /for program in [^;]*\bmesh-web\b[^;]*; do\n\s+for target in linux-x86_64 linux-aarch64 macos-arm64/);
-    assert.match(raw('publish'), /work-read, work-mcp, work-write, mesh-web, mesh-attach, mesh-event and mesh-rename for linux-x86_64/);
-    for (const script of ['release-build-static.sh', 'release-assets.sh', 'build-bundle.sh']) {
-      assert.match(fs.readFileSync(path.join(ROOT, 'scripts', script), 'utf8'), /\bwork-write mesh-web mesh-attach mesh-event mesh-rename\b/, script);
-    }
+  test('the native release publishes two canonical images and makes aliases only for smoke checks', () => {
+    assert.match(raw('linux'), /for program in mesh-runner mesh-client; do/);
+    assert.match(raw('macos'), /for program in mesh-runner mesh-client; do/);
+    assert.match(raw('publish'), /for program in mesh-runner mesh-client; do\n\s+for target in linux-x86_64 linux-aarch64 macos-arm64/);
+    assert.match(raw('linux'), /release-smoke\.sh "\$RUNNER_TEMP\/out"/);
+    assert.match(raw('linux'), /release-assets\.sh name "\$RUNNER_TEMP\/out"/);
   });
 
-  // mesh-attach, mesh-event and mesh-rename, the native session helpers the installers and the
-  // bundle take: built, checked and shipped as the other native programs, in every job.
-  test('mesh-attach, mesh-event and mesh-rename are built, checked and shipped as every other native program', () => {
-    for (const program of ['mesh-attach', 'mesh-event', 'mesh-rename']) {
-      assert.match(raw('linux'), new RegExp(`for program in [^;]*\\b${program}\\b[^;]*; do\\n\\s+info="\\$\\(file`), program);
-      assert.match(raw('macos'), new RegExp(`for program in [^;]*\\b${program}\\b[^;]*; do\\n\\s+cp -L "ocaml/_build/install/default/bin/\\$program"`), program);
-      assert.match(scriptOf(lines, at('macos', /release-check-macos\.sh links\b/)), new RegExp(`"\\$RUNNER_TEMP/out/${program}"`), program);
-      assert.match(scriptOf(lines, at('macos-bundle', /release-check-macos\.sh links\b/)), new RegExp(`"\\$bin/${program}"`), program);
-      assert.match(raw('publish'), new RegExp(`for program in [^;]*\\b${program}\\b[^;]*; do\\n\\s+for target in linux-x86_64 linux-aarch64 macos-arm64`), program);
-    }
+  test('the macOS bundle build link-checks the canonical pair before packaging', () => {
+    const bundleLinks = scriptOf(lines, at('macos-bundle', /release-check-macos\.sh links\b/));
+    assert.match(bundleLinks, /"\$bin\/mesh-runner" "\$bin\/mesh-client"/);
   });
 
   // The floors, written once in install.sh, read by scripts/release-floor.sh.
@@ -471,8 +463,7 @@ describe('release.yml as committed', () => {
       at('macos-bundle', /release-check-macos\.sh bundle "\$RUNNER_TEMP\/out\/mesh-\$TARGET\.tar\.gz" "\$\(bash scripts\/release-floor\.sh macos-bundle\)"/),
       at('macos-bundle', /bash scripts\/smoke-bundle\.sh/), at('macos-bundle', /actions\/upload-artifact@/)]);
     const bundleLinks = scriptOf(lines, at('macos-bundle', /release-check-macos\.sh links\b/));
-    for (const program of ['mesh-ptyhost', 'mesh-board-mcp', 'mesh-read', 'mesh-platform', 'mesh-history', 'mesh-logout-all', 'mesh-open', 'mesh-profile', 'work-read', 'work-mcp', 'work-write', 'mesh-web',
-      'mesh-attach', 'mesh-event', 'mesh-rename']) {
+    for (const program of ['mesh-runner', 'mesh-client']) {
       assert.match(bundleLinks, new RegExp(`"\\$bin/${program}"`), `links check misses ${program}`);
     }
     assert.match(job('macos-bundle').find((line) => line.key === 'key')?.value ?? '', /\$\{\{ env\.MACOSX_DEPLOYMENT_TARGET \}\}/);
@@ -557,7 +548,7 @@ describe('release.yml as committed', () => {
     const publish = raw(RELEASE_WRITE_JOB);
     assert.match(publish, /download-artifact@[0-9a-f]{40} # [^\n]*\n\s+with:\n\s+name: release-files\n\s+path: dist\n/);
     assert.match(publish, /sha256sum --check --strict SHA256SUMS/);
-    assert.match(publish, /test "\$\{#present\[@\]\}" -eq 50 \|\| test "\$\{#present\[@\]\}" -eq 51/);
+    assert.match(publish, /test "\$\{#present\[@\]\}" -eq 11 \|\| test "\$\{#present\[@\]\}" -eq 12/);
     assert.match(publish, /expected=\(install\.sh SHA256SUMS "session-mesh-\$RELEASE_TAG\.tar\.gz" mesh-linux-x86_64\.tar\.gz mesh-linux-arm64\.tar\.gz\)/);
     assert.match(publish, /if \[ -e mesh-macos-arm64\.tar\.gz \]; then expected\+=\(mesh-macos-arm64\.tar\.gz\); fi\n\s+test "\$\(printf '%s\\n' "\$\{present\[@\]\}"\)" = "\$\(printf '%s\\n' "\$\{expected\[@\]\}" \| LC_ALL=C sort\)"/);
   });

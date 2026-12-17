@@ -115,5 +115,7 @@ test('a refused logout-all and a GET close nothing and keep the cookie valid', a
   assert.ok([404, 405].includes(await request('GET', '/api/logout-all', `${cookie}\r\n`)));
   assert.equal(await outcome(socket, 500), 'open');
   assert.equal(generation(), now);
-  assert.equal(await request('GET', '/api/sessions', `${cookie}\r\n`), 200);
+  // Check cookie validity without waiting for a complete native inventory.
+  assert.equal(await request('GET', '/api/sessions?since=0', `${cookie}\r\n`), 200);
+  assert.equal(await request('GET', '/api/sessions?since=0', 'Cookie: mesh_auth=invalid\r\n'), 401);
 });
