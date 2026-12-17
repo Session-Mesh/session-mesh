@@ -11,7 +11,7 @@ import {createRunnerOutputSource} from './runner-output-source.ts';
 import {createRunnerInteractiveControl} from './runner-interactive-v3.ts';
 import {createRunnerInventoryControl} from './runner-inventory-v3.ts';
 import type {ExactRunnerSession, RunnerOutputProtocol, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
-import {descriptionToSdp, localCandidateToSignal, parseSignalMessage, sdpToDescription, signalToCandidate} from
+import {descriptionToSdp, localCandidateToSignal, parseSignalMessage, localAnswerToDescription, signalToCandidate} from
   './runner-signaling-v1.ts';
 import type {SignalMessage} from './runner-signaling-v1.ts';
 import type {MeshTransport} from './transport-contract.ts';
@@ -258,7 +258,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
       const offeredPin = paired ? runnerSdpFingerprint(offer.sdp!) : pin;
       const answer = await answerPinnedRunnerOffer(peer, offer, offeredPin!);
       if (!answer.sdp || sdpPin(answer.sdp) !== ownPin) throw new TypeError('browser_answer_pin_mismatch');
-      const outbound = sdpToDescription('answer', answer.sdp, paired ? {
+      const outbound = localAnswerToDescription(answer.sdp, paired ? {
         attempt_nonce: encodeBase64url32(attemptNonce!),
         ...(options.pairing.retainedApproval === undefined ?
           {pairing_challenge: encodeBase64url32(pairingChallenge!)} : {}),

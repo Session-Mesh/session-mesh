@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {candidateToSignal, descriptionToSdp, localCandidateToSignal, parseSignalMessage, sdpToDescription, signalToCandidate} from
+import {candidateToSignal, descriptionToSdp, localCandidateToSignal, parseSignalMessage, localAnswerToDescription, sdpToDescription, signalToCandidate} from
   '../static/runner-signaling-v1.ts';
 
 const pin = Array(32).fill('ab').join(':');
@@ -94,4 +94,19 @@ test('unsupported SDP, unknown fields, wrong role, embedded ICE and malformed ca
   }}), TypeError);
   assert.throws(() => candidateToSignal({candidate:
     'candidate:1 1 udp 2113937151 192.0.2.1 12345 typ relay'}), TypeError);
+});
+
+test('Firefox answers use the existing wire profile without changing ICE or DTLS identity', () => {
+  const origin = 'o=mozilla...THIS_IS_SDPARTA-99.0 42 2 IN IP4 0.0.0.0';
+  const ff = browserAnswer.replace('o=- 42 2 IN IP4 127.0.0.1', origin)
+    .replace('t=0 0', 't=0 0\r\na=sendrecv')
+    .replace('a=ice-ufrag:', 'a=sendrecv\r\na=extmap-allow-mixed\r\na=ice-ufrag:')
+    .replace('262144', '1073741823');
+  assert.throws(() => sdpToDescription('answer', ff), TypeError);
+  const expected = browserAnswer.replace('a=ice-ufrag:', 'a=sendrecv\r\na=ice-ufrag:');
+  assert.equal(descriptionToSdp(localAnswerToDescription(ff)).sdp, expected);
+  for (const bad of [ff.replace('mozilla','unknown'),ff.replace('1073741823','123'),
+    ff.replace('a=mid:0','a=mid:0\r\na=unknown:1'),ff.replace('a=sendrecv','a=sendrecv\r\na=sendrecv')])
+    assert.throws(() => localAnswerToDescription(bad), TypeError);
+  assert.throws(() => sdpToDescription('offer', nativeOffer.replace('o=rtc 42 2 IN IP4 127.0.0.1', origin)), TypeError);
 });
