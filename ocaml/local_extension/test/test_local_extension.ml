@@ -149,14 +149,14 @@ let every_vector_round_trips () =
   let lines =
     List.filter (( <> ) "") (String.split_on_char '\n' (read_file fixture))
   in
-  Alcotest.(check int) "sixteen conformance examples" 16 (List.length lines);
+  Alcotest.(check int) "twenty conformance examples" 20 (List.length lines);
   let ids =
     List.map
       (fun l -> Yojson.Safe.Util.to_string (member "id" (to_safe l)))
       lines
   in
   Alcotest.(check int)
-    "unique ids" 16
+    "unique ids" 20
     (List.length (List.sort_uniq compare ids));
   List.iter (fun l -> check_vector (to_safe l)) lines
 
@@ -516,7 +516,7 @@ let frames_are_closed () =
         (P.code_to_string code) true
         (P.code_of_string (P.code_to_string code) = Some code))
     P.all_codes;
-  Alcotest.(check int) "seventeen codes" 17 (List.length P.all_codes)
+  Alcotest.(check int) "eighteen codes" 18 (List.length P.all_codes)
 
 let bounds () =
   let open P.Bounds in

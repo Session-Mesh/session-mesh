@@ -519,6 +519,16 @@ q.local-label { quotes: "\201C" "\201D"; }
 .local-right { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 6px; margin: 0; color: var(--fg); }
 #dlg-local-clients .local-right input { display: inline-block; flex: none; width: auto; margin: 0; padding: 0; }
 .local-history-note { margin: 0 0 6px; }
+.local-write-rights { border: 1px solid var(--danger); border-radius: 6px; margin: 4px 0 6px; padding: 4px 8px; min-width: 0; }
+.local-write-rights legend { font-size: 12px; padding: 0 4px; color: var(--danger); overflow-wrap: anywhere; }
+.local-confirm { border-left: 3px solid var(--danger); padding: 4px 8px; margin: 4px 0; font-size: 12px; }
+.local-confirm[hidden] { display: none; }
+.local-confirm-title { display: block; margin: 0 0 4px; overflow-wrap: anywhere; }
+.local-client p.local-confirm-text { margin: 0 0 6px; overflow-wrap: anywhere; }
+.local-write-active-list { list-style: none; margin: 0; padding: 0; flex: 1 0 100%; display: grid; gap: 4px; }
+.local-write-active { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
+  border-left: 3px solid var(--danger); padding-left: 6px; }
+.local-write-marker { color: var(--danger); overflow-wrap: anywhere; min-width: 0; }
 .tag.local-readers, .p-local-readers { color: var(--accent); }
 .mailbox-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mailbox-head h2 { margin: 0; }

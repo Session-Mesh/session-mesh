@@ -119,12 +119,13 @@ let attach ?(fields = []) socket_path (rows, cols) =
 
 let claim = [ ("size", `String "claim") ]
 
-let resize socket ?mode (rows, cols) =
+let resize socket ?mode ?ack (rows, cols) =
   write_frame socket 'R'
     (Yojson.Basic.to_string
        (`Assoc
           ([ ("rows", `Int rows); ("cols", `Int cols) ]
-          @ Option.fold ~none:[] ~some:(fun m -> [ ("size", `String m) ]) mode)))
+          @ Option.fold ~none:[] ~some:(fun m -> [ ("size", `String m) ]) mode
+          @ Option.fold ~none:[] ~some:(fun n -> [ ("resize_ack_v1", `Int n) ]) ack)))
 
 let check label expected actual = Alcotest.(check string) label expected actual
 
@@ -175,6 +176,78 @@ let former_clients_take_the_size () =
       check "its departure frees the size" "30x90 none" (next_size desk);
       Unix.close desk)
 
+(* What the local extension's writer relies on (docs/local-extension.md, "The
+   PTY host side of a writer"): an acknowledged attachment of the incarnation
+   with "size":"claim" and no geometry changes no size. An R claim produces
+   the S frame before its actor-specific acknowledgement. The claim never
+   takes the size from another owner; an accepted I frame is answered, and an
+   H frame reports its lease clean. *)
+let acknowledged_claimant_learns_the_outcome () =
+  with_host (fun socket_path ->
+      let created =
+        match request socket_path {|{"op":"list"}|} with
+        | `List [ row ] -> member "created" row
+        | _ -> Alcotest.fail "one session"
+      in
+      let desk = attach ~fields:claim socket_path (40, 116) in
+      check "the desk owns the size" "40x116 you" (next_size desk);
+      let writer = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+      Unix.setsockopt_float writer Unix.SO_RCVTIMEO 5.;
+      Unix.connect writer (Unix.ADDR_UNIX socket_path);
+      write_frame writer 'C'
+        (Yojson.Basic.to_string
+           (`Assoc
+              [
+                ("op", `String "attach_if");
+                ("name", `String "size");
+                ("created", created);
+                ("size", `String "claim");
+                ("input_ack_v2", `Assoc [ ("mode", `String "new"); ("created", created) ]);
+              ]));
+      let kind, reply = read_frame writer in
+      expect "a control reply first" (kind = 'C');
+      let reply = Yojson.Basic.from_string reply in
+      expect "attached" (member "ok" reply = `Bool true);
+      let actor = member "input_ack_v2" reply in
+      expect "an acknowledged actor" (member "slot" actor <> `Null);
+      check "attaching changed no size" "40x116 other" (next_size writer);
+      resize writer ~mode:"claim" ~ack:7 (30, 90);
+      let rec until_answer sizes =
+        match read_frame writer with
+        | 'S', payload ->
+            let json = Yojson.Basic.from_string payload in
+            until_answer (Yojson.Basic.Util.to_string (member "owner" json) :: sizes)
+        | 'C', payload -> (List.rev sizes, Yojson.Basic.from_string payload)
+        | _ -> until_answer sizes
+      in
+      let sizes, answer = until_answer [] in
+      Alcotest.(check (list string)) "the claim's S frame comes first" [ "other" ] sizes;
+      let check_ack seq answer =
+        expect "resize acknowledged for this actor"
+          (member "resize_ack_v1" answer = `Bool true
+          && member "seq" answer = `Int seq && member "created" answer = created
+          && member "slot" answer = member "slot" actor
+          && member "generation" answer = member "generation" actor)
+      in
+      check_ack 7 answer;
+      check "the owner kept the size" "40x116 you" (next_size desk);
+      Unix.close desk;
+      check "the desk left" "40x116 none" (next_size writer);
+      resize writer ~mode:"claim" ~ack:8 (30, 90);
+      let sizes, answer = until_answer [] in
+      check_ack 8 answer;
+      Alcotest.(check (list string)) "nobody owned it: the claim takes it" [ "you" ] sizes;
+      let seq = Bytes.create 4 in
+      Bytes.set_int32_be seq 0 1l;
+      write_frame writer 'I' (Bytes.to_string seq ^ "typed\n");
+      let _, answer = until_answer [] in
+      expect "input accepted" (member "input_ack" answer = `Bool true && member "seq" answer = `Int 1);
+      write_frame writer 'H'
+        (Yojson.Basic.to_string
+           (`Assoc
+              [ ("slot", member "slot" actor); ("generation", member "generation" actor); ("dirty", `Bool false) ]));
+      Unix.close writer)
+
 let () =
   let argv = Sys.argv in
   if Array.length argv < 2 then
@@ -193,5 +266,7 @@ let () =
             first_claim_owns_later_claims_follow;
           Alcotest.test_case "clients without the field take the size" `Quick
             former_clients_take_the_size;
+          Alcotest.test_case "an acknowledged claimant learns its outcome" `Quick
+            acknowledged_claimant_learns_the_outcome;
         ] );
     ]

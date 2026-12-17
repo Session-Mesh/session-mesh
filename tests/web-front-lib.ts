@@ -145,9 +145,13 @@ const frame = (kind: string, payload: string): Buffer => {
 };
 
 /** A PTY host that answers `list` with `listing()`, accepts every `attach` (and then holds the
- * connection, sending nothing), and refuses every other request. */
+ * connection, sending nothing). An optional writer handles attach_if and subsequent frames. */
 /** Options read at each attach: [beforeAttach] runs before the reply, [down] frames follow it. */
-export type HostOptions = {beforeAttach?: () => Promise<void>; down?: [string, string][]};
+export type HostOptions = {
+  beforeAttach?: () => Promise<void>;
+  down?: [string, string][];
+  writer?: (kind: string, payload: Buffer) => [string, object][];
+};
 
 export function fakePtyHost(socketPath: string, listing: () => unknown[], options: HostOptions = {}): Promise<net.Server> {
   const server = net.createServer(socket => {
@@ -155,13 +159,19 @@ export function fakePtyHost(socketPath: string, listing: () => unknown[], option
     let pending = Buffer.alloc(0);
     let attached = false;
     socket.on('data', data => {
-      if (attached) return;   // the relay's frames: nothing to answer
+      if (attached && !options.writer) return;   // the relay's frames: nothing to answer
       pending = Buffer.concat([pending, data]);
       while (pending.length >= 5 && pending.length >= 5 + pending.readUInt32BE(1)) {
+        const kind = String.fromCharCode(pending[0]);
         const body = pending.subarray(5, 5 + pending.readUInt32BE(1));
         pending = pending.subarray(5 + body.length);
         let request: Record<string, unknown> = {};
         try { request = JSON.parse(body.toString('utf8')); } catch { /* refused below */ }
+        if (options.writer && (attached || request.op === 'attach_if')) {
+          attached = true;
+          for (const [type, value] of options.writer(kind, body)) socket.write(frame(type, JSON.stringify(value)));
+          continue;
+        }
         if (request.op === 'attach') {
           attached = true;
           void (options.beforeAttach ?? (async () => {}))().then(() => {

@@ -39,6 +39,7 @@ type world = {
   binding : string ref;
   binding_fails : bool ref;  (** the sign-in cannot be read for now *)
   live : S.live list option ref;
+  listings : int ref;
   uid : (int -> int) ref;  (** what the server is told of the peer's uid *)
   mock : Eio_mock.Clock.t;
   real : float Eio.Time.clock_ty Eio.Resource.t;
@@ -51,9 +52,19 @@ type world = {
   before_answer : (unit -> unit) ref;  (** run inside [observe], before the host answers *)
   observed : int ref;  (** [observe] calls *)
   ancestors : (S.peer -> int list) ref;  (** what the server reads of the requester's ancestry *)
+  mutable on_listing : unit -> unit;
   live_yields : bool ref;  (** the host's list takes a while: [live] yields first *)
   project_client_id : string option ref;
   project : (P.session -> (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result) ref;
+  typed : (P.session * string) list ref;  (** input the host double accepted, latest first *)
+  sized : (P.session * int * int) list ref;  (** sizes it applied, latest first *)
+  size_owner : [ `Nobody | `Writer | `Other ] ref;  (** who owns the size on the host double *)
+  input_answer : S.host_answer ref;  (** what the host answers an input it receives *)
+  during_attach : (unit -> unit) ref;
+  during_write : (unit -> unit) ref;  (** run once a frame is begun, before the host answers *)
+  writer_open : [ `Ok | `Denied | `Unavailable | `Unsupported ] ref;  (** what [write] answers *)
+  writers_opened : int ref;
+  writers_closed : int ref;
 }
 
 (* An observation of the host double: the test pushes its events. *)
@@ -75,6 +86,8 @@ let config w =
     binding = (fun () -> if !(w.binding_fails) then None else Some !(w.binding));
     live =
       (fun () ->
+        incr w.listings;
+        w.on_listing ();
         if !(w.live_yields) then for _ = 1 to 20 do Eio.Fiber.yield () done;
         !(w.live));
     project_client_id = !(w.project_client_id);
@@ -116,6 +129,54 @@ let config w =
     log = (fun line -> w.logs := line :: !(w.logs));
     hello_seconds = B.hello_seconds;
     pairing_seconds = float_of_int B.pairing_seconds;
+    write =
+      (fun ~sw:_ session ->
+        !(w.during_attach) ();
+        match !(w.writer_open) with
+        | `Unsupported -> Error `Unsupported
+        | `Denied -> Error `Denied
+        | `Unavailable -> Error `Unavailable
+        | `Ok -> (
+            match !(w.live) with
+            | Some live when List.exists (fun (l : S.live) -> l.session = session) live ->
+                incr w.writers_opened;
+                let closed = ref false in
+                Ok
+                  {
+                    S.input =
+                      (fun ~check data ->
+                        if !closed then `Closed
+                        else if not (check ()) then `Not_begun
+                        else begin
+                          (* the frame is begun: what follows is the host's *)
+                          !(w.during_write) ();
+                          match !(w.input_answer) with
+                          | `Done ->
+                              w.typed := (session, data) :: !(w.typed);
+                              `Done
+                          | other -> other
+                        end);
+                    resize =
+                      (fun ~check ~rows ~cols ->
+                        if !closed then `Closed
+                        else if not (check ()) then `Not_begun
+                        else begin
+                          !(w.during_write) ();
+                          match !(w.size_owner) with
+                          | `Other -> `Other_owner
+                          | `Nobody | `Writer ->
+                              w.size_owner := `Writer;
+                              w.sized := (session, rows, cols) :: !(w.sized);
+                              `Done
+                        end);
+                    close =
+                      (fun () ->
+                        if not !closed then begin
+                          closed := true;
+                          incr w.writers_closed
+                        end);
+                  }
+            | _ -> Error `Denied));
   }
 
 let with_world f =
@@ -134,6 +195,7 @@ let with_world f =
           binding = ref "binding-0";
           binding_fails = ref false;
           live = ref (live_of [ alpha; beta ]);
+          listings = ref 0;
           uid = ref Fun.id;
           mock = Eio_mock.Clock.make ();
           real = (Eio.Stdenv.clock env :> float Eio.Time.clock_ty Eio.Resource.t);
@@ -146,9 +208,19 @@ let with_world f =
           before_answer = ref ignore;
           observed = ref 0;
           ancestors = ref (fun _ -> []);
+          on_listing = (fun () -> ());
           live_yields = ref false;
           project_client_id = ref None;
           project = ref (fun _ -> Error `Unavailable);
+          typed = ref [];
+          sized = ref [];
+          size_owner = ref `Nobody;
+          input_answer = ref `Done;
+          during_attach = ref ignore;
+          during_write = ref ignore;
+          writer_open = ref `Ok;
+          writers_opened = ref 0;
+          writers_closed = ref 0;
         }
       in
       f w)
@@ -712,6 +784,12 @@ let unpair_and_grant_bounds () =
       if i < B.grants_per_client then Alcotest.(check bool) "granted" true (r = Ok ())
       else Alcotest.(check bool) "the 65th grant" true (r = Error `Limit))
     sessions;
+  let update expected_rights rights = S.set_grant ~expected_rights t ~client_id:id (List.hd sessions) rights in
+  Alcotest.(check bool) "add input" true (update [ P.List ] [ P.List; P.Input ] = Ok ());
+  Alcotest.(check bool) "stale removal cannot overwrite an intervening edit" true
+    (update [ P.List ] [] = Error `Changed);
+  Alcotest.(check bool) "compare as a set and preserve the current grant after a conflict" true
+    (update [ P.Input; P.List ] [ P.List ] = Ok ());
   Alcotest.(check bool) "output needs list" true
     (S.set_grant t ~client_id:id (List.hd sessions) [ P.Output ] = Error `Output_without_list);
   let c = connect ~sw w in
@@ -2180,6 +2258,10 @@ let setups =
     ("admitted-refused", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
     ("admitted-replay", ([ alpha ], [ (alpha, full) ]));
     ("admitted-cancel-first", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
+    ("write-refused", ([ alpha ], [ (alpha, [ P.List; P.Output ]) ]));
+    ("write-granted", ([ alpha ], [ (alpha, [ P.List; P.Input; P.Resize ]) ]));
+    ("write-lease-held", ([ alpha ], [ (alpha, [ P.List; P.Input ]) ]));
+    ("write-revoked", ([ alpha ], [ (alpha, [ P.List; P.Output; P.Input ]) ]));
   ]
 
 (* Values the server makes up: the credential and the pairing code. *)
@@ -2268,6 +2350,9 @@ let replay_vector w json =
             if String.starts_with ~prefix:"revoke" action then
               Alcotest.(check bool) (id ^ ": revoked") true
                 (S.set_grant t ~client_id:Lx_vectors.credential.client_id alpha [] = Ok ())
+            else if action = "sets the rights of alpha for this client to list+output" then
+              Alcotest.(check bool) (id ^ ": reduced") true
+                (S.set_grant t ~client_id:Lx_vectors.credential.client_id alpha [ P.List; P.Output ] = Ok ())
             else
               let approve = String.starts_with ~prefix:"approves" action in
               match S.decide t ~code:!last_code ~approve with
@@ -2286,12 +2371,572 @@ let replay_vector w json =
               w.live := live_of [];
               host_event w alpha `Exit
             end
+            else if action = "another writer holds alpha's input" then
+              w.input_answer := `Refused "switch_input_fenced"
+            else if action = "the other writer releases alpha's input" then w.input_answer := `Done
+            else if action = "assert: alpha's terminal was resized" then
+              Alcotest.(check bool) (id ^ ": resized") true (!(w.sized) <> [])
+            else if String.starts_with ~prefix:"assert: alpha received the input lines: " action then begin
+              let prefix = "assert: alpha received the input lines: " in
+              let lines =
+                String.sub action (String.length prefix) (String.length action - String.length prefix)
+                |> Str.split (Str.regexp_string ", ")
+              in
+              Alcotest.(check (list string)) (id ^ ": typed") (List.map (fun l -> l ^ "\n") lines) (List.rev_map snd !(w.typed))
+            end
+            else if action = "assert: the PTY host received no input and no resize" then begin
+              Alcotest.(check bool) (id ^ ": nothing typed") true (!(w.typed) = []);
+              Alcotest.(check bool) (id ^ ": no size") true (!(w.sized) = [])
+            end
         | other -> Alcotest.failf "%s: a step from %s" id other);
         walk rest
   in
   walk steps;
   S.stop t;
   remove w.store_path
+
+(* ---------------------------------------------------------------- writers *)
+
+let write_features = [ P.feature_input_send; P.feature_terminal_resize ]
+
+let hello_writing ?(features = write_features) () =
+  request "hello"
+    [
+      ("versions", `List [ `Int 1 ]);
+      ("client", `String "test");
+      ( "credential",
+        `Assoc
+          [
+            ("client_id", `String Lx_vectors.credential.P.client_id);
+            ("secret", `String Lx_vectors.credential.P.secret);
+          ] );
+      ("features", `List (List.map (fun f -> `String f) features));
+    ]
+
+let writing ~sw w =
+  let c = connect ~sw w in
+  send c (hello_writing ());
+  let reply = frame c in
+  Alcotest.(check bool) "paired" true (is_ok reply);
+  Alcotest.(check bool) "the write features are enabled" true
+    (member "features" reply = `List (List.map (fun f -> `String f) write_features));
+  c
+
+let session_json (s : P.session) = `Assoc [ ("name", `String s.name); ("created", `Float s.created) ]
+
+let input_send c ~req session data =
+  send c
+    (request ~req "input.send"
+       [ ("session", session_json session); ("data", `String (Base64.encode_string data)) ])
+
+let resize c ~req session rows cols =
+  send c
+    (request ~req "terminal.resize"
+       [ ("session", session_json session); ("rows", `Int rows); ("cols", `Int cols) ])
+
+let projection_cannot_write () =
+  with_world @@ fun w ->
+  w.project_client_id := Some Lx_vectors.credential.P.client_id;
+  seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  input_send c ~req:2 alpha "test";
+  check_code "projection excludes input" "forbidden" (frame c);
+  resize c ~req:3 alpha 24 80;
+  check_code "projection excludes resize" "forbidden" (frame c);
+  S.stop t
+
+let typed w = List.rev_map snd !(w.typed)
+let message_of j = Yojson.Safe.Util.(member "error" j |> member "message" |> to_string)
+
+(* An answer to [req], in any order with the answers to other requests. *)
+let answers c reqs =
+  let rec go acc =
+    if List.for_all (fun r -> List.mem_assoc r acc) reqs then acc
+    else
+      let f = frame c in
+      match member "req" f with
+      | `Int r -> go ((r, f) :: acc)
+      | _ -> Alcotest.failf "a frame without req: %s" (Yojson.Safe.to_string f)
+  in
+  go []
+
+(* Without the features, the operations are unknown, as before they existed,
+   whatever their fields; a granted [input] is not shown in the list. *)
+let write_operations_gated () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = paired ~sw w in
+  input_send c ~req:2 alpha "ls\n";
+  let f = frame c in
+  check_code "unknown" "unknown_op" f;
+  Alcotest.(check string) "the message of a server without it" {|unknown operation "input.send"|}
+    (message_of f);
+  send c
+    (request ~req:3 "input.send"
+       [ ("session", session_json alpha); ("data", `String (Base64.encode_string (String.make 9000 'x'))) ]);
+  check_code "unknown, whatever its size" "unknown_op" (frame c);
+  send c (request ~req:4 "terminal.resize" [ ("rows", `String "x") ]);
+  check_code "unknown, whatever its fields" "unknown_op" (frame c);
+  send c (request ~req:5 "sessions.list" []);
+  let rights = Yojson.Safe.Util.(member "sessions" (frame c) |> to_list |> List.hd |> member "rights") in
+  Alcotest.(check string) "rights it does not know are not shown" {|["list"]|} (Yojson.Safe.to_string rights);
+  (* a feature named alone turns on its operation alone *)
+  let one = connect ~sw w in
+  send one (hello_writing ~features:[ P.feature_input_send ] ());
+  ignore (frame one);
+  resize one ~req:2 alpha 24 80;
+  check_code "resize stays unknown" "unknown_op" (frame one);
+  send one (request ~req:3 "sessions.list" []);
+  let rights = Yojson.Safe.Util.(member "sessions" (frame one) |> to_list |> List.hd |> member "rights") in
+  Alcotest.(check string) "input shown, resize not" {|["list","input"]|} (Yojson.Safe.to_string rights);
+  Alcotest.(check (list string)) "nothing typed" [] (typed w);
+  Alcotest.(check int) "no writer opened" 0 !(w.writers_opened);
+  S.stop t
+
+(* Each right is its own: output never gives input, list alone gives
+   neither, and an incarnation the client may not list is not_found. *)
+let write_rights () =
+  with_world @@ fun w ->
+  seed w [ (alpha, full); (beta, [ P.List; P.Input ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  input_send c ~req:2 alpha "ls\n";
+  let f = frame c in
+  check_code "output and replay give no input" "forbidden" f;
+  Alcotest.(check string) "message" "input is not granted for this session" (message_of f);
+  resize c ~req:3 beta 30 100;
+  let f = frame c in
+  check_code "input gives no resize" "forbidden" f;
+  Alcotest.(check string) "message" "resize is not granted for this session" (message_of f);
+  input_send c ~req:4 Lx_vectors.absent "ls\n";
+  check_code "absent" "not_found" (frame c);
+  input_send c ~req:5 beta "echo typed\n";
+  let f = frame c in
+  Alcotest.(check bool) "written" true (is_ok f);
+  Alcotest.(check string) "an empty answer" {|{"v":1,"req":5,"ok":true}|} (Yojson.Safe.to_string f);
+  Alcotest.(check (list string)) "the host received it" [ "echo typed\n" ] (typed w);
+  Alcotest.(check bool) "input needs list" true
+    (S.set_grant t ~client_id:id alpha [ P.Input ] = Error `Input_without_list);
+  Alcotest.(check bool) "resize needs list" true
+    (S.set_grant t ~client_id:id alpha [ P.Resize ] = Error `Resize_without_list);
+  Alcotest.(check bool) "list and resize, without output" true
+    (S.set_grant t ~client_id:id alpha [ P.List; P.Resize ] = Ok ());
+  resize c ~req:6 alpha 30 100;
+  Alcotest.(check bool) "resized" true (is_ok (frame c));
+  Alcotest.(check bool) "applied" true (!(w.sized) = [ (alpha, 30, 100) ]);
+  w.size_owner := `Other;
+  resize c ~req:7 alpha 40 120;
+  let f = frame c in
+  check_code "another client owns the size" "busy" f;
+  Alcotest.(check string) "message" "another client owns the terminal size; nothing was applied"
+    (message_of f);
+  resize c ~req:8 alpha 1 100;
+  check_code "rows out of bounds" "bad_request" (frame c);
+  send c
+    (request ~req:9 "input.send"
+       [ ("session", session_json beta); ("data", `String (Base64.encode_string (String.make 8193 'x'))) ]);
+  check_code "over 8 KiB" "limit" (frame c);
+  send c (request ~req:10 "input.send" [ ("session", session_json beta); ("data", `String "not base64!") ]);
+  check_code "not base64" "bad_request" (frame c);
+  send c (request ~req:11 "input.send" [ ("session", session_json beta); ("data", `String "") ]);
+  check_code "empty" "bad_request" (frame c);
+  Alcotest.(check int) "one writer per incarnation" 2 !(w.writers_opened);
+  S.stop t
+
+(* A revocation while a frame is being written: the frame already begun
+   completes and gets the host's answer; a request still waiting ends with
+   [revoked] before the revocation is acknowledged, and its bytes never reach
+   the host, even once the right is granted again. *)
+let write_revoked_mid_write () =
+  let scenario ?(after = fun _ _ -> ()) ?(stopping = false) ~what ~revoke ~expect () =
+    with_world @@ fun w ->
+    seed w [ (alpha, [ P.List; P.Input ]) ];
+    Eio.Switch.run @@ fun sw ->
+    let t = start ~sw w in
+    let c = writing ~sw w in
+    let hold, release = Eio.Promise.create () in
+    let begun = ref false in
+    w.during_write :=
+      (fun () ->
+        begun := true;
+        Eio.Promise.await hold);
+    input_send c ~req:2 alpha "first";
+    input_send c ~req:3 alpha "second";
+    input_send c ~req:4 alpha "third";
+    let rec wait n = if (not !begun) && n > 0 then (settle (); wait (n - 1)) in
+    wait 100;
+    Alcotest.(check bool) (what ^ ": the first frame is begun") true !begun;
+    (* the requests behind it reach the server and wait *)
+    Eio.Time.sleep w.real 0.2;
+    settle ();
+    revoke ~sw t w;
+    (* acknowledged: nothing more may begin *)
+    w.during_write := ignore;
+    let got =
+      if stopping then (
+        (* Stop must answer the queue while the host still holds request 2. *)
+        let queued =
+          Fun.protect ~finally:(fun () -> Eio.Promise.resolve release ())
+            (fun () -> answers c [ 3; 4 ])
+        in
+        Alcotest.(check bool) "no early host reply" false (List.mem_assoc 2 queued);
+        answers c [ 2 ] @ queued)
+      else (
+        Eio.Promise.resolve release ();
+        answers c [ 2; 3; 4 ])
+    in
+    Alcotest.(check bool) (what ^ ": the begun frame is answered by the host") true
+      (is_ok (List.assoc 2 got));
+    check_code (what ^ ": waiting") expect (List.assoc 3 got);
+    check_code (what ^ ": waiting") expect (List.assoc 4 got);
+    Alcotest.(check (list string)) (what ^ ": the host received the begun frame only") [ "first" ] (typed w);
+    after t c;
+    S.stop t
+  in
+  scenario ~what:"input removed" ~expect:"revoked"
+    ~revoke:(fun ~sw:_ t _ ->
+      Alcotest.(check bool) "acknowledged" true (S.set_grant t ~client_id:id alpha [ P.List ] = Ok ()))
+    ~after:(fun t c ->
+  input_send c ~req:5 alpha "after";
+  check_code "after the revocation" "forbidden" (frame c);
+  Alcotest.(check bool) "granted again" true (S.set_grant t ~client_id:id alpha [ P.List; P.Input ] = Ok ());
+  input_send c ~req:6 alpha "regranted";
+      Alcotest.(check bool) "a new request is written" true (is_ok (frame c)))
+    ();
+  scenario ~what:"grant removed" ~expect:"revoked"
+    ~revoke:(fun ~sw:_ t _ ->
+      Alcotest.(check bool) "acknowledged" true (S.set_grant t ~client_id:id alpha [] = Ok ()))
+    ();
+  scenario ~what:"unpaired" ~expect:"revoked"
+    ~revoke:(fun ~sw:_ t _ -> Alcotest.(check bool) "acknowledged" true (S.unpair t ~client_id:id = Ok ()))
+    ();
+  scenario ~what:"logout of every device" ~expect:"revoked" ~revoke:(fun ~sw:_ t _ -> S.logout_all t) ();
+  scenario ~stopping:true ~what:"stop" ~expect:"shutting_down" ~revoke:(fun ~sw t _ ->
+      (* the stop waits for the answer of the frame begun: it runs beside *)
+      Eio.Fiber.fork ~sw (fun () -> S.stop t))
+    ()
+
+(* Removing [resize] leaves [input] working, and the other way round: each
+   right ends only its own requests. *)
+let write_rights_independent () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Output; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  input_send c ~req:2 alpha "a";
+  Alcotest.(check bool) "input" true (is_ok (frame c));
+  Alcotest.(check bool) "resize removed" true
+    (S.set_grant t ~client_id:id alpha [ P.List; P.Output; P.Input ] = Ok ());
+  input_send c ~req:3 alpha "b";
+  Alcotest.(check bool) "input goes on" true (is_ok (frame c));
+  resize c ~req:4 alpha 24 80;
+  check_code "resize ends" "forbidden" (frame c);
+  Alcotest.(check bool) "input removed, output kept" true
+    (S.set_grant t ~client_id:id alpha [ P.List; P.Output ] = Ok ());
+  input_send c ~req:5 alpha "c";
+  check_code "input ends" "forbidden" (frame c);
+  settle ();
+  Alcotest.(check int) "the writer is closed with its last right" 1 !(w.writers_closed);
+  Alcotest.(check (list string)) "typed" [ "a"; "b" ] (typed w);
+  S.stop t
+
+(* A writer whose size claim applied may own the terminal size until its
+   attachment closes: removing [resize] closes it, even though [input]
+   remains, so the size is released; the next input opens a new writer. *)
+let write_size_released () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  w.during_write :=
+    (fun () ->
+      Alcotest.(check bool) "resize removed during claim" true
+        (S.set_grant t ~client_id:id alpha [ P.List; P.Input ] = Ok ()));
+  resize c ~req:2 alpha 24 80;
+  Alcotest.(check bool) "applied" true (is_ok (frame c));
+  w.during_write := ignore;
+  settle ();
+  Alcotest.(check int) "the writer that owned the size is closed" 1 !(w.writers_closed);
+  input_send c ~req:3 alpha "a";
+  Alcotest.(check bool) "input goes on through a new writer" true (is_ok (frame c));
+  Alcotest.(check (list string)) "typed" [ "a" ] (typed w);
+  (* a claim reported busy may still have applied (another size change
+     between the claim and its answer): its writer is closed all the same *)
+  Alcotest.(check bool) "resize granted again" true
+    (S.set_grant t ~client_id:id alpha [ P.List; P.Input; P.Resize ] = Ok ());
+  w.size_owner := `Other;
+  resize c ~req:4 alpha 30 90;
+  check_code "reported busy" "busy" (frame c);
+  Alcotest.(check bool) "resize removed again" true
+    (S.set_grant t ~client_id:id alpha [ P.List; P.Input ] = Ok ());
+  settle ();
+  Alcotest.(check int) "that writer is closed too" 2 !(w.writers_closed);
+  S.stop t
+
+let stop_with_unanswered_input () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  let hold, release = Eio.Promise.create () in
+  let begun, started = Eio.Promise.create () in
+  w.during_write := (fun () -> Eio.Promise.resolve started (); Eio.Promise.await hold);
+  input_send c ~req:2 alpha "first";
+  Eio.Promise.await begun;
+  Eio.Fiber.fork ~sw (fun () -> S.stop t);
+  settle ();
+  advance w (B.stop_drain_seconds /. 2.);
+  let reply = Fun.protect ~finally:(fun () -> Eio.Promise.resolve release ()) (fun () -> frame c) in
+  check_code "begun frame has an uncertain outcome" "unavailable" reply;
+  Alcotest.(check string) "the client must not assume it can retry"
+    "the PTY host did not answer in time; the request may have been applied" (message_of reply);
+  Alcotest.(check bool) "no duplicate reply" true (closed c)
+
+let dropped_size_claim () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  resize c ~req:2 alpha 24 80;
+  Alcotest.(check bool) "size claimed" true (is_ok (frame c));
+  w.input_answer := `Closed;
+  input_send c ~req:3 alpha "x";
+  check_code "attachment lost" "unavailable" (frame c);
+  w.input_answer := `Done;
+  input_send c ~req:4 alpha "y";
+  Alcotest.(check bool) "new attachment" true (is_ok (frame c));
+  Alcotest.(check bool) "resize removed" true
+    (S.set_grant t ~client_id:id alpha [ P.List; P.Input ] = Ok ());
+  settle ();
+  Alcotest.(check int) "only the lost attachment closed" 1 !(w.writers_closed);
+  S.stop t
+
+(* The host refuses: another writer holds the input (an account switch),
+   its queue is full, or it takes no new writer. Each is an explicit error;
+   nothing is written. *)
+let write_lease_held () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input; P.Resize ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  w.input_answer := `Refused "switch_input_fenced";
+  input_send c ~req:2 alpha "x";
+  let f = frame c in
+  check_code "fenced" "busy" f;
+  Alcotest.(check string) "message" "another writer holds the terminal's input; nothing was written"
+    (message_of f);
+  w.input_answer := `Refused "input_pending";
+  input_send c ~req:3 alpha "x";
+  check_code "the terminal does not read" "slow_consumer" (frame c);
+  w.input_answer := `Refused "stale_incarnation";
+  input_send c ~req:4 alpha "x";
+  check_code "the incarnation moved on" "not_found" (frame c);
+  w.input_answer := `Timeout;
+  let at_write = ref (-1) in
+  w.during_write := (fun () -> at_write := !(w.listings));
+  input_send c ~req:5 alpha "x";
+  let f = frame c in
+  Alcotest.(check int) "no second host request after timeout" !at_write !(w.listings);
+  check_code "no answer" "unavailable" f;
+  Alcotest.(check string) "it says the outcome is unknown"
+    "the PTY host did not answer in time; the request may have been applied" (message_of f);
+  w.input_answer := `Closed;
+  let listing, started = Eio.Promise.create () in
+  w.during_write := (fun () ->
+      advance w (B.host_ack_seconds -. 0.25);
+      w.on_listing <- (fun () -> Eio.Promise.resolve started (); Eio.Time.sleep w.mock 5.));
+  input_send c ~req:50 alpha "x";
+  Eio.Time.with_timeout_exn w.real 5. (fun () -> Eio.Promise.await listing);
+  advance w 0.3;
+  let closed = frame c in
+  w.on_listing <- (fun () -> ());
+  check_code "late disconnect does not add another listing timeout" "unavailable" closed;
+  Alcotest.(check string) "late disconnect preserves uncertainty" (message_of f) (message_of closed);
+  let before = !(w.live) in
+  List.iter
+    (fun (req, answer, listing, code) ->
+      w.input_answer := answer;
+      w.during_write := (fun () -> w.live := listing);
+      input_send c ~req alpha "x";
+      let reply = frame c in
+      w.live := before;
+      check_code "liveness after lost acknowledgement" code reply;
+      if listing = None then
+        Alcotest.(check string) "unknown liveness preserves the warning"
+          (message_of f) (message_of reply))
+    [ (51, `Timeout, None, "unavailable"); (52, `Closed, None, "unavailable");
+      (53, `Closed, Some [], "not_found") ];
+  w.during_write := (fun () -> ());
+  w.input_answer := `Done;
+  w.writer_open := `Denied;
+  input_send c ~req:6 alpha "x";
+  check_code "no new writer" "busy" (frame c);
+  w.writer_open := `Unavailable;
+  input_send c ~req:7 alpha "x";
+  let unavailable = frame c in
+  check_code "host unavailable" "unavailable" unavailable;
+  Alcotest.(check string) "transport failure" "the PTY host is not available" (message_of unavailable);
+  w.writer_open := `Unsupported;
+  input_send c ~req:71 alpha "x";
+  let unsupported = frame c in
+  check_code "no acknowledged input on the host" "unavailable" unsupported;
+  Alcotest.(check string) "missing capability" "the PTY host does not offer acknowledged input"
+    (message_of unsupported);
+  w.writer_open := `Ok;
+  input_send c ~req:8 alpha "y";
+  Alcotest.(check bool) "then written" true (is_ok (frame c));
+  Alcotest.(check (list string)) "only the accepted input" [ "y" ] (typed w);
+  S.stop t
+
+(* The rates of a connection and of a client, and the count of incarnations
+   written to: past them, [limit], and nothing is written or charged. *)
+let write_bounds () =
+  with_world @@ fun w ->
+  let sessions =
+    List.init 9 (fun i -> { P.name = Printf.sprintf "w%d" i; created = 100. +. float_of_int i })
+  in
+  w.live := live_of sessions;
+  seed w (List.map (fun s -> (s, [ P.List; P.Input; P.Resize ])) sessions);
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let s0 = List.hd sessions in
+  let c = writing ~sw w in
+  let chunk = String.make B.input_bytes 'k' in
+  for i = 1 to B.input_rate_connection / B.input_bytes do
+    input_send c ~req:(100 + i) s0 chunk;
+    Alcotest.(check bool) "within the rate" true (is_ok (frame c))
+  done;
+  input_send c ~req:2 s0 "x";
+  let f = frame c in
+  check_code "over the connection's rate" "limit" f;
+  Alcotest.(check string) "message" "input over 65536 bytes per second on this connection" (message_of f);
+  let d = writing ~sw w in
+  for i = 1 to B.input_rate_connection / B.input_bytes do
+    input_send d ~req:(100 + i) s0 chunk;
+    Alcotest.(check bool) "another connection" true (is_ok (frame d))
+  done;
+  let e = writing ~sw w in
+  input_send e ~req:2 s0 "x";
+  let f = frame e in
+  check_code "over the client's rate" "limit" f;
+  Alcotest.(check string) "message" "input over 131072 bytes per second for this client" (message_of f);
+  advance w 1.0;
+  input_send c ~req:3 s0 "x";
+  Alcotest.(check bool) "a second later" true (is_ok (frame c));
+  for i = 1 to B.resize_rate_connection do
+    resize c ~req:(200 + i) s0 24 80;
+    Alcotest.(check bool) "resizes within the rate" true (is_ok (frame c))
+  done;
+  resize c ~req:4 s0 24 80;
+  check_code "over the resize rate" "limit" (frame c);
+  advance w 1.0;
+  List.iteri
+    (fun i s ->
+      if i > 0 && i < B.writers_per_connection then begin
+        input_send c ~req:(300 + i) s "x";
+        Alcotest.(check bool) "writers within the bound" true (is_ok (frame c))
+      end)
+    sessions;
+  input_send c ~req:5 (List.nth sessions B.writers_per_connection) "x";
+  check_code "too many incarnations on a connection" "limit" (frame c);
+  List.iteri
+    (fun i s ->
+      (* [d] writes to w0 already: three more reach its bound *)
+      if i >= 4 && i < 7 then begin
+        input_send d ~req:(400 + i) s "x";
+        Alcotest.(check bool) "writers of another connection" true (is_ok (frame d))
+      end)
+    sessions;
+  input_send e ~req:6 (List.nth sessions 7) "x";
+  Alcotest.(check bool) "eighth distinct session" true (is_ok (frame e));
+  input_send e ~req:7 (List.hd sessions) "x";
+  Alcotest.(check bool) "shared session at capacity" true (is_ok (frame e));
+  input_send e ~req:8 (List.nth sessions 8) "x";
+  let f = frame e in
+  check_code "too many incarnations for the client" "limit" f;
+  Alcotest.(check string) "message" "too many sessions written to by this client" (message_of f);
+  S.stop t
+
+(* A grant names an incarnation: the next one of the same name is not
+   granted, and the writer of the old one ends with it. An idle writer is
+   closed and a later request opens a new one. *)
+let write_incarnations_and_idle () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  input_send c ~req:2 alpha "a";
+  Alcotest.(check bool) "written" true (is_ok (frame c));
+  advance w (B.writer_idle_seconds +. 1.);
+  Alcotest.(check int) "the idle writer is closed" 1 !(w.writers_closed);
+  input_send c ~req:3 alpha "b";
+  Alcotest.(check bool) "written again" true (is_ok (frame c));
+  Alcotest.(check int) "by a new writer" 2 !(w.writers_opened);
+  w.live := live_of [ alpha_again; beta ];
+  send c (request ~req:4 "sessions.list" []);
+  ignore (frame c);
+  input_send c ~req:5 alpha_again "c";
+  check_code "a new incarnation is not granted" "not_found" (frame c);
+  input_send c ~req:6 alpha "c";
+  check_code "the old one is gone" "not_found" (frame c);
+  settle ();
+  Alcotest.(check int) "its writer is closed" 2 !(w.writers_closed);
+  Alcotest.(check (list string)) "typed" [ "a"; "b" ] (typed w);
+  S.stop t
+
+let write_waiting_revocation ~attaching () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  let d = writing ~sw w in
+  let hold, release = Eio.Promise.create () in
+  let begun = ref false in
+  (if attaching then w.during_attach else w.during_write) :=
+    (fun () -> begun := true; Eio.Promise.await hold);
+  Fun.protect ~finally:(fun () -> Eio.Promise.resolve release ()) (fun () ->
+      input_send c ~req:2 alpha "first";
+      let rec wait n = if not !begun && n > 0 then (settle (); wait (n - 1)) in
+      wait 100;
+      Alcotest.(check bool) "blocked at host" true !begun;
+      input_send d ~req:2 alpha "second";
+      Eio.Time.sleep w.real 0.1;
+      Alcotest.(check int) "no concurrent attachment" (if attaching then 0 else 1) !(w.writers_opened);
+      Alcotest.(check bool) "withdraw input" true
+        (S.set_grant t ~client_id:id alpha [ P.List ] = Ok ());
+      check_code "waiting on other connection" "revoked" (frame d);
+      if attaching then check_code "attaching" "revoked" (frame c));
+  if not attaching then Alcotest.(check bool) "first committed" true (is_ok (frame c));
+  settle ();
+  Alcotest.(check (list string)) "only committed input" (if attaching then [] else [ "first" ]) (typed w);
+  S.stop t
+
+(* A client that disconnects releases its writers. *)
+let write_disconnect_releases () =
+  with_world @@ fun w ->
+  seed w [ (alpha, [ P.List; P.Input ]) ];
+  Eio.Switch.run @@ fun sw ->
+  let t = start ~sw w in
+  let c = writing ~sw w in
+  input_send c ~req:2 alpha "a";
+  Alcotest.(check bool) "written" true (is_ok (frame c));
+  c.close ();
+  let rec wait n = if !(w.writers_closed) = 0 && n > 0 then (Eio.Time.sleep w.real 0.01; wait (n - 1)) in
+  wait 100;
+  Alcotest.(check int) "released" 1 !(w.writers_closed);
+  S.stop t
 
 let vectors_replayed () =
   let lines =
@@ -2391,6 +3036,23 @@ let () =
           Alcotest.test_case "stop: a reader paused past the bound" `Quick stop_reader_paused_past_bound;
           Alcotest.test_case "stream bounds" `Quick stream_bounds;
           Alcotest.test_case "writer stall" `Quick writer_stall;
+        ] );
+      ( "writers",
+        [
+          Alcotest.test_case "projection stays read-only" `Quick projection_cannot_write;
+          Alcotest.test_case "gated by hello features" `Quick write_operations_gated;
+          Alcotest.test_case "rights of their own" `Quick write_rights;
+          Alcotest.test_case "revoked mid-write" `Quick write_revoked_mid_write;
+          Alcotest.test_case "input and resize independent" `Quick write_rights_independent;
+          Alcotest.test_case "revoke attaching" `Quick (write_waiting_revocation ~attaching:true);
+          Alcotest.test_case "serialize connections" `Quick (write_waiting_revocation ~attaching:false);
+          Alcotest.test_case "size released with resize" `Quick write_size_released;
+          Alcotest.test_case "size claim ends with attachment" `Quick dropped_size_claim;
+          Alcotest.test_case "stop with unanswered input" `Quick stop_with_unanswered_input;
+          Alcotest.test_case "lease held, refusals" `Quick write_lease_held;
+          Alcotest.test_case "rates and counts" `Quick write_bounds;
+          Alcotest.test_case "incarnations, idle" `Quick write_incarnations_and_idle;
+          Alcotest.test_case "disconnect releases" `Quick write_disconnect_releases;
         ] );
       ("vectors", [ Alcotest.test_case "replayed against the listener" `Quick vectors_replayed ]);
     ]

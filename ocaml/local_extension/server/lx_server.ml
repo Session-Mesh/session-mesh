@@ -75,6 +75,21 @@ type observation = {
   close : unit -> unit;
 }
 
+type host_answer =
+  [ `Done
+  | `Not_begun
+  | `Refused of string
+  | `Other_owner
+  | `Not_applied
+  | `Closed
+  | `Timeout ]
+
+type host_writer = {
+  input : check:(unit -> bool) -> string -> host_answer;
+  resize : check:(unit -> bool) -> rows:int -> cols:int -> host_answer;
+  close : unit -> unit;
+}
+
 type config = {
   socket_path : string;
   store_path : string;
@@ -96,6 +111,8 @@ type config = {
   log : string -> unit;
   hello_seconds : float;
   pairing_seconds : float;
+  write :
+    sw:Eio.Switch.t -> P.session -> (host_writer, [ `Denied | `Unavailable | `Unsupported ]) result;
 }
 
 type state = Fresh | Unpaired | Paired of string
@@ -123,6 +140,11 @@ type conn = {
           open from the client's point of view, so [cancel] finds them *)
   mutable queued : int;  (** bytes pending in all its streams *)
   space : Eio.Condition.t;  (** a chunk was sent or dropped *)
+  input_rate : bucket;  (** bytes of [input.send] *)
+  resize_rate : bucket;  (** [terminal.resize] requests *)
+  mutable answers : unit Eio.Promise.t list;
+      (** the answers of its [input.send] and [terminal.resize] requests
+          still to be written: an unpairing closes the connection after them *)
 }
 
 and opening = {
@@ -132,6 +154,35 @@ and opening = {
       (** its final frame is written (or will never be), or it became a
           stream *)
 }
+
+(* The writer of one connection to one incarnation: [input.send] and
+   [terminal.resize] requests, served one at a time on one host attachment
+   ([config.write]), opened at the first request and closed after
+   [B.writer_idle_seconds] without one. *)
+and writer = {
+  wconn : conn;
+  wclient : string;
+  wsession : P.session;
+  jobs : job Queue.t;  (** waiting, in order *)
+  mutable wclosed : bool;
+      (** decided: no frame is begun any more, and no job is queued *)
+  serial_write : Eio.Mutex.t;  (** shared across connections of this client and incarnation *)
+  mutable waiting : job option;  (** dequeued, but the host frame has not begun *)
+  mutable begun : job option;  (** host frame started, acknowledgement outstanding *)
+  mutable wsized : bool;
+      (** a size claim of this writer applied: it may own the terminal size *)
+  wake : Eio.Condition.t;
+}
+
+and job = {
+  jreq : Yojson.Safe.t option;
+  action : [ `Input of string | `Resize of int * int ];
+  ticket : Lx_grants.ticket;  (** the grant of [input] or [resize] *)
+  result : (P.reply, P.code * string) result Eio.Promise.t
+    * (P.reply, P.code * string) result Eio.Promise.u;
+}
+
+and bucket = { mutable tokens : float; mutable at : float; rate : float }
 
 and stream = {
   req : Yojson.Safe.t option;
@@ -200,6 +251,9 @@ type t = {
   mutable binding_unknown : bool;
       (** the last read of the sign-in failed: credentials and pairings wait *)
   stopped : unit Eio.Promise.t * unit Eio.Promise.u;
+  mutable writers : writer list;
+  rates : (string, bucket * bucket) Hashtbl.t;
+      (** per client: bytes of input, resize requests *)
 }
 
 let limits =
@@ -402,12 +456,54 @@ let all_streams t = List.concat_map (fun c -> c.streams) t.conns
    [output] (revoked, reduced, unpaired, forgotten) ends with [revoked], at
    once, before the change is acknowledged. A stream whose incarnation was
    retired ends with the host's own end instead, unless the owner revokes
-   that incarnation for its client ([set_grant]) or unpairs the client. *)
+   that incarnation for its client ([set_grant]) or unpairs the client.
+
+   The same holds for writers: a waiting [input.send] or [terminal.resize]
+   whose grant no longer holds its right ends with [revoked] here, and a
+   writer whose client holds neither [input] nor [resize] on its incarnation
+   any more is closed, so that no frame of it is begun after the change is
+   acknowledged. A request whose frame was already begun gets the host's
+   answer. *)
+let resolve_job job result = ignore (Eio.Promise.try_resolve (snd job.result) result)
+
+let close_writer ?waiting_error w error =
+  if not w.wclosed then begin
+    w.wclosed <- true;
+    let waiting_error = Option.value waiting_error ~default:error in
+    Option.iter (fun j -> resolve_job j (Error waiting_error)) w.waiting;
+    Queue.iter (fun j -> resolve_job j (Error error)) w.jobs;
+    Queue.clear w.jobs;
+    Eio.Condition.broadcast w.wake
+  end
+
 let enforce t =
   List.iter
     (fun s ->
       if (not s.retired) && not (Lx_grants.still_admitted t.grants s.ticket) then revoke s)
-    (all_streams t)
+    (all_streams t);
+  List.iter
+    (fun w ->
+      Option.iter
+        (fun (j : job) ->
+          if not (Lx_grants.still_admitted t.grants j.ticket) then
+            resolve_job j (Error (P.Revoked, msg_revoked)))
+        w.waiting;
+      let kept = Queue.create () in
+      Queue.iter
+        (fun j ->
+          if Lx_grants.still_admitted t.grants j.ticket then Queue.push j kept
+          else resolve_job j (Error (P.Revoked, msg_revoked)))
+        w.jobs;
+      Queue.clear w.jobs;
+      Queue.transfer kept w.jobs;
+      let holds right =
+        Lx_grants.check t.grants ~client:w.wclient ~live:true w.wsession right = Ok ()
+      in
+      (* a writer that may own the size keeps it until its attachment closes:
+         without [resize], it closes, and the host releases the size *)
+      if (not (holds P.Input || holds P.Resize)) || (w.wsized && not (holds P.Resize)) then
+        close_writer w (P.Revoked, msg_revoked))
+    t.writers
 
 (* ------------------------------------------------------------------- store *)
 
@@ -431,7 +527,8 @@ let close_client_connections t client_id =
       if c.state = Paired client_id then begin
         c.state <- Unpaired;
         List.iter revoke c.streams;
-        let finals = List.map (fun s -> fst s.final_written) c.streams in
+        List.iter (fun w -> if w.wconn == c then close_writer w (P.Revoked, msg_revoked)) t.writers;
+        let finals = List.map (fun s -> fst s.final_written) c.streams @ c.answers in
         if finals = [] then c.shutdown ()
         else
           Eio.Fiber.fork ~sw:t.sw (fun () ->
@@ -452,6 +549,7 @@ let forget_all t ~binding ~reason =
   (* in memory whatever the disk said: the file's binding is stale, and the
      next start forgets its clients again *)
   let forgotten = t.store.clients in
+  Hashtbl.clear t.rates;
   t.store <- store;
   t.grants <-
     List.fold_left
@@ -704,6 +802,13 @@ let retire t (live : live list) =
         List.iter
           (fun s -> if not (List.exists (same s.session) sessions) then s.retired <- true)
           (all_streams t);
+        (* Retirement withdraws the ticket already taken by the writer. Queued
+           requests name an incarnation that no longer exists. *)
+        List.iter
+          (fun w ->
+            if not (List.exists (same w.wsession) sessions) then
+              close_writer ~waiting_error:(P.Revoked, msg_revoked) w (P.Not_found, msg_no_session))
+          t.writers;
         t.grants <- Lx_grants.retain_live t.grants ~live:sessions;
         enforce t
     | Error _ -> ()
@@ -723,6 +828,16 @@ let sessions_list t conn req client =
                 Option.bind
                   (List.find_opt (fun (l : live) -> same l.session session) live)
                   (fun l -> l.agent)
+              in
+              (* a right a connection did not turn on is not shown: a client
+                 written before it existed reads the rows it knows *)
+              let rights =
+                List.filter
+                  (fun r ->
+                    match P.right_feature r with
+                    | None -> true
+                    | Some feature -> List.mem feature conn.features)
+                  rights
               in
               { P.session; agent; rights })
             (Lx_grants.visible t.grants ~client
@@ -1005,12 +1120,12 @@ let open_stream t conn o client session replay =
             | `Cancelled ->
                 (* an observation the host returned all the same is released
                    before the final frame *)
-                Option.iter (fun obs -> obs.close ()) !returned;
+                Option.iter (fun (obs : observation) -> obs.close ()) !returned;
                 end_cancelled ()
             | `Answer (Error `Denied) -> refuse (P.Not_found, msg_no_session)
             | `Answer (Error `Unavailable) -> refuse (P.Unavailable, msg_host_gone)
             | `Answer (Ok obs) ->
-                Fun.protect ~finally:obs.close @@ fun () ->
+                Fun.protect ~finally:(obs : observation).close @@ fun () ->
                 (* admission, after the host answered: everything is read
                    again, and nothing yields until the stream is registered *)
                 let admission =
@@ -1116,8 +1231,308 @@ let cancel t ~sw conn req target =
           answer_after (fst o.answered)
       | None -> reply t conn req P.Cancel_ok)
 
+(* ---------------------------------------------------------------- writers *)
+
+let msg_input_forbidden = "input is not granted for this session"
+let msg_resize_forbidden = "resize is not granted for this session"
+let msg_input_held = "another writer holds the terminal's input; nothing was written"
+let msg_writer_refused =
+  "the terminal takes no new writer now (another writer holds its input, or every writer slot \
+   is in use); nothing was written"
+let msg_size_owned = "another client owns the terminal size; nothing was applied"
+let msg_size_not_applied = "the terminal size cannot be claimed now; nothing was applied"
+let msg_input_slow = "the terminal is not reading its input; nothing was written"
+let msg_no_ack = "the PTY host did not answer in time; the request may have been applied"
+let msg_host_refused = "the PTY host refused the request"
+let msg_input_unsupported = "the PTY host does not offer acknowledged input"
+
+let bucket rate = { tokens = rate; at = neg_infinity; rate }
+
+(* Refill for the time elapsed (at most one second's worth), then whether [n]
+   fits. Nothing is taken. *)
+let room t b n =
+  let now = Eio.Time.now t.config.clock in
+  if b.at = neg_infinity then b.tokens <- b.rate
+  else b.tokens <- Float.min b.rate (b.tokens +. ((now -. b.at) *. b.rate));
+  b.at <- now;
+  b.tokens >= n
+
+let take b n = b.tokens <- b.tokens -. n
+
+let client_rates t client =
+  match Hashtbl.find_opt t.rates client with
+  | Some pair -> pair
+  | None ->
+      let pair =
+        (bucket (float_of_int B.input_rate_client), bucket (float_of_int B.resize_rate_client))
+      in
+      Hashtbl.replace t.rates client pair;
+      pair
+
+(* The bounds of a request that passed its checks: the rates of the
+   connection and of the client, then the count of incarnations written to.
+   Nothing is charged unless every bound holds. *)
+let admit_write t conn client session action =
+  let conn_bucket, client_bucket, n, over_conn, over_client =
+    match action with
+    | `Input data ->
+        ( conn.input_rate,
+          fst (client_rates t client),
+          float_of_int (String.length data),
+          Printf.sprintf "input over %d bytes per second on this connection" B.input_rate_connection,
+          Printf.sprintf "input over %d bytes per second for this client" B.input_rate_client )
+    | `Resize _ ->
+        ( conn.resize_rate,
+          snd (client_rates t client),
+          1.,
+          Printf.sprintf "more than %d resizes per second on this connection"
+            B.resize_rate_connection,
+          Printf.sprintf "more than %d resizes per second for this client" B.resize_rate_client )
+  in
+  let existing =
+    List.find_opt
+      (fun w -> w.wconn == conn && (not w.wclosed) && same w.wsession session)
+      t.writers
+  in
+  let open_writers p = List.length (List.filter (fun w -> (not w.wclosed) && p w) t.writers) in
+  if not (room t conn_bucket n) then Error over_conn
+  else if not (room t client_bucket n) then Error over_client
+  else if existing = None && open_writers (fun w -> w.wconn == conn) >= B.writers_per_connection
+  then Error "too many sessions written to on this connection"
+  else if
+    existing = None
+    && (let sessions =
+          List.fold_left
+            (fun acc w ->
+              if w.wclosed || not (String.equal w.wclient client) || List.exists (same w.wsession) acc
+              then acc else w.wsession :: acc)
+            [] t.writers
+        in
+        not (List.exists (same session) sessions) && List.length sessions >= B.writers_per_client)
+  then Error "too many sessions written to by this client"
+  else begin
+    take conn_bucket n;
+    take client_bucket n;
+    Ok existing
+  end
+
+(* What a request whose frame was not begun ends with: the server's stop, or
+   a withdrawn grant (a revocation, a reduction, an unpairing). *)
+let not_begun t = if t.stopping then (P.Shutting_down, msg_stopping) else (P.Revoked, msg_revoked)
+
+let live_now t session =
+  match t.config.live () with
+  | None -> None
+  | Some live -> Some (List.exists (fun (l : live) -> same l.session session) live)
+
+(* The host's answer, as the client reads it. An answer that leaves the
+   attachment in doubt ([`Closed], [`Timeout], a refusal outside the known
+   reasons) closes it: the next request opens a new one. *)
+let answer_of t w job ~deadline (answer : host_answer) =
+  let gone_or ?(unknown = msg_host_gone) code message =
+    match live_now t w.wsession with
+    | Some false -> (P.Not_found, msg_no_session)
+    | None -> (P.Unavailable, unknown)
+    | Some true -> (code, message)
+  in
+  match (answer, job.action) with
+  | `Done, `Input _ -> (Ok P.Written, false)
+  | `Done, `Resize _ -> (Ok P.Resized, false)
+  | `Not_begun, _ -> (Error (not_begun t), false)
+  | `Refused "switch_input_fenced", _ -> (Error (P.Busy, msg_input_held), false)
+  | `Refused "input_pending", _ -> (Error (P.Slow_consumer, msg_input_slow), false)
+  | `Refused "stale_incarnation", _ -> (Error (P.Not_found, msg_no_session), true)
+  | `Refused _, _ -> (Error (P.Internal, msg_host_refused), true)
+  | `Other_owner, _ -> (Error (P.Busy, msg_size_owned), false)
+  | `Not_applied, _ -> (Error (gone_or P.Busy msg_size_not_applied), true)
+  (* The host has already consumed the acknowledgement budget. A listing
+     would delay the reply and cannot establish whether the frame ran. *)
+  | `Timeout, _ -> (Error (P.Unavailable, msg_no_ack), true)
+  | `Closed, _ ->
+      (* A late disconnect leaves only the remainder of the original budget
+         to distinguish a vanished session from an uncertain write. *)
+      let left = deadline -. Eio.Time.now t.config.clock in
+      let uncertain = (P.Unavailable, msg_no_ack) in
+      let reason =
+        if left <= 0. then uncertain
+        else
+          match Eio.Time.with_timeout t.config.clock left (fun () ->
+              Ok (gone_or ~unknown:msg_no_ack P.Unavailable msg_no_ack)) with
+          | Ok reason -> reason
+          | Error `Timeout -> uncertain
+      in
+      (Error reason, true)
+
+(* One writer's fiber: its jobs in order, each checked right before its frame
+   is begun ([check] runs with no yield before the host write starts):
+   against the grant it was authorized under, the pairing, the writer and the
+   server's state. A job whose frame was begun gets the host's answer, even if
+   a revocation came meanwhile. *)
+let run_writer t w =
+  Fun.protect
+    ~finally:(fun () ->
+      w.wclosed <- true;
+      Option.iter (fun j -> resolve_job j (Error (P.Unavailable, msg_host_gone))) w.waiting;
+      Queue.iter (fun j -> resolve_job j (Error (P.Unavailable, msg_host_gone))) w.jobs;
+      Queue.clear w.jobs;
+      t.writers <- List.filter (fun o -> o != w) t.writers)
+  @@ fun () ->
+  Eio.Switch.run @@ fun wsw ->
+  let host = ref None in
+  let drop_host () =
+    Option.iter (fun h -> h.close ()) !host;
+    host := None;
+    w.wsized <- false
+  in
+  let allowed job () =
+    (not w.wclosed) && (not t.stopping) && (not w.wconn.broken)
+    && w.wconn.state = Paired w.wclient
+    && (not (Eio.Promise.is_resolved (fst job.result)))
+    && Lx_grants.still_admitted t.grants job.ticket
+  in
+  let serve job =
+    if not (allowed job ()) then resolve_job job (Error (not_begun t))
+    else
+      let opened =
+        match !host with
+        | Some h -> Ok h
+        | None -> (
+            match t.config.write ~sw:wsw w.wsession with
+            | Ok h ->
+                host := Some h;
+                Ok h
+            | Error `Unavailable -> Error (P.Unavailable, msg_host_gone)
+            | Error `Unsupported -> (
+                match live_now t w.wsession with
+                | Some false -> Error (P.Not_found, msg_no_session)
+                | Some true -> Error (P.Unavailable, msg_input_unsupported)
+                | None -> Error (P.Unavailable, msg_host_gone))
+            | Error `Denied -> (
+                match live_now t w.wsession with
+                | Some false -> Error (P.Not_found, msg_no_session)
+                | Some true -> Error (P.Busy, msg_writer_refused)
+                | None -> Error (P.Unavailable, msg_host_gone)))
+      in
+      match opened with
+      | Error refusal ->
+          (* the grant may have been withdrawn while the host was asked *)
+          if allowed job () then resolve_job job (Error refusal)
+          else resolve_job job (Error (not_begun t))
+      | Ok h ->
+          let check () =
+            if not (allowed job ()) then false
+            else begin
+              w.waiting <- None;
+              w.begun <- Some job;
+              (match job.action with `Resize _ -> w.wsized <- true | `Input _ -> ());
+              true
+            end
+          in
+          let deadline = Eio.Time.now t.config.clock +. B.host_ack_seconds in
+          let answer =
+            match job.action with
+            | `Input data -> h.input ~check data
+            | `Resize (rows, cols) -> h.resize ~check ~rows ~cols
+          in
+          let result, drop = answer_of t w job ~deadline answer in
+          if drop then drop_host ();
+          resolve_job job result;
+          w.begun <- None
+  in
+  let rec loop () =
+    if w.wclosed then ()
+    else
+      match Queue.take_opt w.jobs with
+      | Some job ->
+          w.waiting <- Some job;
+          (* Eio use_ro takes the exclusive lock and unlocks without poisoning on cancellation. *)
+          Eio.Mutex.use_ro w.serial_write (fun () -> serve job);
+          w.waiting <- None;
+          loop ()
+      | None -> (
+          match
+            Eio.Time.with_timeout t.config.clock B.writer_idle_seconds (fun () ->
+                Eio.Condition.await_no_mutex w.wake;
+                Ok ())
+          with
+          | Ok () -> loop ()
+          | Error `Timeout -> if Queue.is_empty w.jobs then w.wclosed <- true else loop ())
+  in
+  Fun.protect ~finally:drop_host loop
+
+let write_request t ~sw conn req client session action =
+  let right, forbidden =
+    match action with
+    | `Input _ -> (P.Input, msg_input_forbidden)
+    | `Resize _ -> (P.Resize, msg_resize_forbidden)
+  in
+  match t.config.live () with
+  | None -> fail t conn req P.Unavailable msg_host_gone
+  | Some live -> (
+      let is_live = List.exists (fun (l : live) -> same l.session session) live in
+      (* the connection may have been unpaired while the host answered *)
+      if conn.state <> Paired client then fail t conn req P.Not_paired msg_not_paired
+      else if t.stopping then fail t conn req P.Shutting_down msg_stopping
+      else
+        match Lx_grants.authorize t.grants ~client ~live:is_live session right with
+        | Error `Not_found -> fail t conn req P.Not_found msg_no_session
+        | Error `Forbidden -> fail t conn req P.Forbidden forbidden
+        | Ok ticket -> (
+            match admit_write t conn client session action with
+            | Error message -> fail t conn req P.Limit message
+            | Ok existing ->
+                let w =
+                  match existing with
+                  | Some w -> w
+                  | None ->
+                      let w =
+                        {
+                          wconn = conn;
+                          wclient = client;
+                          wsession = session;
+                          jobs = Queue.create ();
+                          wclosed = false;
+                          waiting = None;
+                          begun = None;
+                          serial_write =
+                            (match List.find_opt
+                               (fun other -> String.equal other.wclient client && same other.wsession session)
+                               t.writers with
+                            | Some other -> other.serial_write
+                            | None -> Eio.Mutex.create ());
+                          wsized = false;
+                          wake = Eio.Condition.create ();
+                        }
+                      in
+                      t.writers <- t.writers @ [ w ];
+                      Eio.Fiber.fork_daemon ~sw (fun () ->
+                          run_writer t w;
+                          `Stop_daemon);
+                      w
+                in
+                let job = { jreq = req; action; ticket; result = Eio.Promise.create () } in
+                Queue.push job w.jobs;
+                Eio.Condition.broadcast w.wake;
+                conn.in_flight <- conn.in_flight + 1;
+                t.answering <- t.answering + 1;
+                let answered, answer_written = Eio.Promise.create () in
+                conn.answers <- answered :: conn.answers;
+                Eio.Fiber.fork_daemon ~sw (fun () ->
+                    Fun.protect
+                      ~finally:(fun () ->
+                        conn.answers <- List.filter (fun p -> p != answered) conn.answers;
+                        Eio.Promise.resolve answer_written ();
+                        conn.in_flight <- conn.in_flight - 1;
+                        t.answering <- t.answering - 1;
+                        Eio.Condition.broadcast t.answered)
+                      (fun () ->
+                        match Eio.Promise.await (fst job.result) with
+                        | Ok value -> reply t conn job.jreq value
+                        | Error (code, message) -> fail t conn job.jreq code message);
+                    `Stop_daemon)))
+
 let handle t ~sw conn line =
-  match P.decode_request_line limits line with
+  match P.decode_request_line ~enabled:(fun op -> List.mem op conn.features) limits line with
   | Error (req, error) -> send t conn ?req (E.error req error)
   | Ok (envelope, request) -> (
       let req = envelope.E.req in
@@ -1127,24 +1542,32 @@ let handle t ~sw conn line =
         match (conn.state, request) with
         | Fresh, P.Hello { versions; credential; features; client = _ } ->
             hello t conn req ~versions ~credential ~features
-        | Fresh, (P.Ping | P.Pair_request _ | P.Sessions_list | P.Sessions_project _ | P.Output_open _ | P.Cancel _) ->
+        | Fresh,
+          ( P.Ping | P.Pair_request _ | P.Sessions_list | P.Sessions_project _ | P.Output_open _ | P.Cancel _
+          | P.Input_send _ | P.Terminal_resize _ ) ->
             fail t conn req P.Unauthenticated "hello is the first request"
         | (Unpaired | Paired _), P.Hello _ ->
             fail t conn req P.Bad_request "hello was already sent"
         | (Unpaired | Paired _), P.Ping -> reply t conn req P.Pong
-        | Paired client, (P.Pair_request _ | P.Sessions_list | P.Output_open _ | P.Cancel _)
+        | Paired client, (P.Pair_request _ | P.Sessions_list | P.Output_open _ | P.Cancel _
+                          | P.Input_send _ | P.Terminal_resize _)
           when Some client = t.config.project_client_id ->
             fail t conn req P.Forbidden "this client is scoped to session projection"
         | (Unpaired | Paired _), P.Pair_request { label } ->
             pair_request t ~sw conn req ~label
         | (Unpaired | Paired _), P.Cancel { target } -> cancel t ~sw conn req target
-        | Unpaired, (P.Sessions_list | P.Sessions_project _ | P.Output_open _) ->
+        | Unpaired,
+          (P.Sessions_list | P.Sessions_project _ | P.Output_open _ | P.Input_send _ | P.Terminal_resize _) ->
             fail t conn req P.Not_paired msg_not_paired
         | Paired client, P.Sessions_list -> sessions_list t conn req client
         | Paired client, P.Sessions_project session ->
             sessions_project t conn req client session
         | Paired client, P.Output_open { session; replay } ->
-            output_open t ~sw conn req client session replay)
+            output_open t ~sw conn req client session replay
+        | Paired client, P.Input_send { session; data } ->
+            write_request t ~sw conn req client session (`Input data)
+        | Paired client, P.Terminal_resize { session; rows; cols } ->
+            write_request t ~sw conn req client session (`Resize (rows, cols)))
 
 let serve_connection t flow =
   let peer =
@@ -1180,6 +1603,9 @@ let serve_connection t flow =
         openings = [];
         queued = 0;
         space = Eio.Condition.create ();
+        input_rate = bucket (float_of_int B.input_rate_connection);
+        resize_rate = bucket (float_of_int B.resize_rate_connection);
+        answers = [];
       }
     in
     if t.stopping then fail t conn None P.Shutting_down "the web server is stopping"
@@ -1269,6 +1695,8 @@ let start ~sw config =
               stopping = false;
               binding_unknown = false;
               stopped = Eio.Promise.create ();
+              writers = [];
+              rates = Hashtbl.create 4;
             }
           in
           (match read with
@@ -1319,6 +1747,7 @@ let stop t =
     List.iter (fun p -> p.resolve Shutting_down) waiting;
     let streams = all_streams t in
     List.iter (fun s -> finish s (Failed (P.Shutting_down, msg_stopping))) streams;
+    List.iter (fun w -> close_writer w (P.Shutting_down, msg_stopping)) t.writers;
     let drain () =
       List.iter (fun s -> Eio.Promise.await (fst s.final_written)) streams;
       (* no yield between the check and the wait *)
@@ -1332,7 +1761,20 @@ let stop t =
         t.conns;
       Ok ()
     in
-    (match Eio.Time.with_timeout t.config.clock B.stop_drain_seconds drain with
+    (* Give outstanding host acknowledgements half the drain window, reserving
+       the rest for delivery of an uncertain result. try_resolve keeps a late
+       acknowledgement from generating a second reply. *)
+    let begun = List.filter_map (fun w -> w.begun) t.writers in
+    let drain_with_replies () =
+      match begun with
+      | [] -> drain ()
+      | jobs ->
+          Eio.Fiber.first drain (fun () ->
+              Eio.Time.sleep t.config.clock (B.stop_drain_seconds /. 2.);
+              List.iter (fun job -> resolve_job job (Error (P.Unavailable, msg_no_ack))) jobs;
+              Eio.Fiber.await_cancel ())
+    in
+    (match Eio.Time.with_timeout t.config.clock B.stop_drain_seconds drain_with_replies with
     | Ok () | Error `Timeout -> ());
     (* at the bound: a connection with no frame being written is closed
        between two lines; one whose write is stuck, as it is *)
@@ -1481,7 +1923,7 @@ let decide t ~code ~approve =
 let known t client_id =
   List.exists (fun (c : Lx_store.client) -> c.client_id = client_id) t.store.clients
 
-let set_grant t ~client_id session rights =
+let set_grant ?expected_rights t ~client_id session rights =
   if not (P.valid_session session) then Error `Invalid
   else if not (known t client_id) then Error `Not_found
   else
@@ -1493,13 +1935,23 @@ let set_grant t ~client_id session rights =
         let is_live = List.exists (fun (l : live) -> same l.session session) live in
         let next =
           if not (known t client_id) then Error `Not_found
+          else if
+            Option.fold ~none:false
+              ~some:(fun expected ->
+                List.sort compare expected
+                <> List.sort compare (Lx_grants.rights t.grants ~client:client_id session))
+              expected_rights
+          then Error `Changed
           else if rights = [] then Ok (Lx_grants.revoke t.grants ~client:client_id session)
           else if not is_live then Error `Not_found
           else
             (* the policy decides validity and bounds; the store follows it *)
             match Lx_grants.grant t.grants ~client:client_id session rights with
             | Ok g -> Ok g
-            | Error (`Invalid | `Output_without_list | `Replay_without_output | `Limit) as e -> e
+            | Error
+                ( `Invalid | `Output_without_list | `Replay_without_output | `Input_without_list
+                | `Resize_without_list | `Limit ) as e ->
+                e
         in
         match next with
         | Error _ as e -> e
@@ -1561,5 +2013,21 @@ let unpair t ~client_id =
     | Error message -> Error (`Failed message)
     | Ok () ->
         t.grants <- Lx_grants.revoke_client t.grants ~client:client_id;
+        Hashtbl.remove t.rates client_id;
         close_client_connections t client_id;
         Ok ()
+
+module For_test = struct
+  let withdrawal_probe t =
+    let pending =
+      List.concat_map
+        (fun w -> Option.to_list w.waiting @ List.of_seq (Queue.to_seq w.jobs))
+        t.writers
+    in
+    fun () ->
+      List.for_all
+        (fun (j : job) ->
+          Lx_grants.still_admitted t.grants j.ticket
+          || Eio.Promise.is_resolved (fst j.result))
+        pending
+end

@@ -7,8 +7,9 @@
 
 (** The listener of the local session extension (docs/local-extension.md): a
     Unix socket of mode [0600] where a program of the same user pairs with the
-    operator's approval, lists the incarnations it was granted, and reads
-    their output.
+    operator's approval, lists the incarnations it was granted, reads their
+    output and, with the [input] and [resize] rights, types into them or
+    claims their size.
 
     Three checks stand before a request is served: the socket's mode and its
     directory (only this user can connect), the peer's user id read from the
@@ -29,7 +30,16 @@
     host's bytes are read as they come: live output past a stream's bound
     (1 MiB, 4 MiB for the connection) ends that stream with
     [slow_consumer] and never holds up the host or another stream; the
-    replay waits for room instead and is never cut. *)
+    replay waits for room instead and is never cut.
+
+    An [input.send] or a [terminal.resize] goes through the writer of its
+    connection and incarnation, an acknowledged attachment of the PTY host
+    ([config.write]), one request at a time. Its grant is checked when it
+    arrives and again right before its frame is begun ([host_writer]'s
+    [check]): a revocation acknowledged by the same functions has already
+    ended the requests still waiting, and no frame of them is begun after
+    it; a frame already begun gets the host's answer subject to the
+    shutdown deadline described in {!stop}. *)
 
 type peer = { uid : int; pid : int }
 (** [-1] when unknown. *)
@@ -61,6 +71,31 @@ type observation = {
       (** the next output bytes ([D]), the exit ([X]), or the end of the
           host's stream without [X] *)
   close : unit -> unit;  (** idempotent; the host releases its observer *)
+}
+
+(** What the PTY host answered to one input or one size claim of a writer. *)
+type host_answer =
+  [ `Done  (** input: the host accepted the bytes; size: applied, this writer owns it *)
+  | `Not_begun  (** [check] refused: no frame was begun *)
+  | `Refused of string
+    (** the host refused the input, with its reason: ["switch_input_fenced"]
+        (another writer holds the input lease), ["input_pending"] (its queue
+        is full), ["stale_incarnation"], or another *)
+  | `Other_owner  (** another client owns the size: nothing applied *)
+  | `Not_applied  (** the host did not take the size (a fence, an ending) *)
+  | `Closed  (** the attachment ended without an answer *)
+  | `Timeout  (** no answer within {!Lx_protocol.Bounds.host_ack_seconds} *) ]
+
+(** One acknowledged writer of one incarnation on the PTY host: an
+    attachment with acknowledged input (docs/local-extension.md, "The PTY
+    host side of a writer"). Its calls are made one at a time. *)
+type host_writer = {
+  input : check:(unit -> bool) -> string -> host_answer;
+      (** [check] runs right before the frame is begun, with no yield in
+          between: [false], nothing is sent ([`Not_begun]) *)
+  resize : check:(unit -> bool) -> rows:int -> cols:int -> host_answer;
+      (** a claim of the size, never a take-over; [check] as for [input] *)
+  close : unit -> unit;  (** idempotent *)
 }
 
 type config = {
@@ -101,6 +136,14 @@ type config = {
   log : string -> unit;
   hello_seconds : float;  (** {!Lx_protocol.Bounds.hello_seconds} *)
   pairing_seconds : float;  (** {!Lx_protocol.Bounds.pairing_seconds} *)
+  write :
+    sw:Eio.Switch.t ->
+    Lx_protocol.session ->
+    (host_writer, [ `Denied | `Unavailable | `Unsupported ]) result;
+      (** a writer of this incarnation, its attachment held by [sw];
+          [`Denied] when the host refuses it (not live, ending, its input
+          held by another writer, no writer slot), [`Unavailable] when it
+          does not answer, [`Unsupported] when it offers no acknowledged input *)
 }
 
 type t
@@ -116,7 +159,10 @@ val start : sw:Eio.Switch.t -> config -> (t, string) result
     behind. *)
 
 val stop : t -> unit
-(** Waiting pairing requests and open streams end with [shutting_down];
+(** A begun write still awaiting its host answer halfway through the drain
+    window gets [unavailable] with an explicit warning that the operation
+    may have been applied. A later host answer cannot trigger another reply.
+    Waiting pairing requests and open streams end with [shutting_down];
     their last frames get at most [Bounds.stop_drain_seconds] to be written,
     then every connection is closed (between two lines when its client read
     them; as it is otherwise), the socket is removed (only if it is still the one bound here)
@@ -167,6 +213,7 @@ val decide :
     cannot be read. *)
 
 val set_grant :
+  ?expected_rights:Lx_protocol.right list ->
   t ->
   client_id:string ->
   Lx_protocol.session ->
@@ -174,15 +221,26 @@ val set_grant :
   ( unit,
     [ `Not_found
     | `Invalid
+    | `Changed
     | `Output_without_list
     | `Replay_without_output
+    | `Input_without_list
+    | `Resize_without_list
     | `Limit
     | `Unavailable
     | `Failed of string ] )
   result
 (** Set the client's rights on a live incarnation; [[]] removes the grant.
+    [expected_rights] compares the previous set after the live check. A mismatch
+    returns [`Changed] without modifying any grant.
     [`Not_found]: no such client, or the incarnation is not live. *)
 
 val unpair :
   t -> client_id:string -> (unit, [ `Not_found | `Failed of string ]) result
 (** Forget the client and its grants, and close its connections. *)
+
+module For_test : sig
+  val withdrawal_probe : t -> (unit -> bool)
+  (** Capture unbegun requests before an owner action. Calling the probe on
+      return checks resolution of withdrawn tickets without yielding. *)
+end

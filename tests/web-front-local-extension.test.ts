@@ -35,12 +35,12 @@ async function prepare(): Promise<Where> {
   return {...where, runtime, token, cookie, socket: path.join(runtime, 'session-mesh', `extension-${where.port}.sock`)};
 }
 
-function host(where: Where): Promise<net.Server> {
+function host(where: Where, options: Parameters<typeof fakePtyHost>[2] = {}): Promise<net.Server> {
   return fakePtyHost(path.join(where.runtime, 'session-mesh', 'ptyhost.sock'), () => [
     {...ALPHA, pid: 10, cwd: '/x', activity: ALPHA.created,
       meta: {known_agent: 'claude'}, attached: 0},
     {...BETA, pid: 11, cwd: '/y', activity: BETA.created, meta: {}, attached: 0},
-  ]);
+  ], options);
 }
 
 /** mesh-web announces its port before it claims the extension socket: wait for the socket, and show mesh-web's
@@ -265,6 +265,66 @@ test('dedicated runner reads only a fresh authoritative incarnation row', {timeo
     assert.equal((await page(where, 'POST', '/api/local-clients/grant',
       {client_id: credential.client_id, session: ALPHA, rights: []})).status, 200);
     assert.deepEqual(await reader.project(ALPHA), {kind: 'out_of_scope'});
+  } finally {
+    await front?.stop();
+    pty.close();
+    removeScratch(where.scratch);
+  }
+});
+
+test('resize follows the matching claim reply even when size notifications disagree', {timeout: 60_000}, async () => {
+  const where = await prepare();
+  const frames: string[] = [];
+  const actor = {created: ALPHA.created, slot: 2, generation: 7};
+  const pty = await host(where, {writer(kind, payload) {
+    if (kind === 'C') {
+      assert.deepEqual(JSON.parse(payload.toString()).input_ack_v2, {mode: 'new', created: ALPHA.created, draft: false});
+      return [['C', {ok: true, input_ack_v2: actor, pty_capabilities: ['acknowledged_input_v2']}]];
+    }
+    frames.push(kind);
+    if (kind === 'I') return [['C', {input_ack: false, seq: 0, reason: 'invalid_frame'}]];
+    if (kind !== 'R') return [];
+    const {resize_ack_v1: seq, rows} = JSON.parse(payload.toString());
+    const accepted = rows === 30;
+    const ack = {...actor, resize_ack_v1: true, seq, accepted};
+    // A fenced claim receives a refusal without a new size announcement.
+    if (rows === 31) return [['C', ack]];
+    return [
+      ['S', {owner: accepted ? 'other' : 'you', rows, cols: 80}],
+      ['C', {...ack, accepted: !accepted, generation: 6}],
+      ['C', {...ack, accepted: !accepted, seq: seq + 1}],
+      ['C', ack],
+    ];
+  }});
+  let front: Front | undefined;
+  try {
+    front = await startFront({...where.env, MESH_LOCAL_EXTENSION: '1'}, where.port);
+    await extensionSocket(where, front);
+    const pair = await Client.connect(where.socket);
+    pair.send(hello());
+    await pair.next();
+    pair.send({v: 1, req: 2, op: 'pair.request', label: 'resize test'});
+    const pending = await pair.next();
+    assert.equal((await page(where, 'POST', '/api/local-clients/pairing',
+      {code: pending.code, approve: true})).status, 200);
+    const {credential} = await pair.next();
+    pair.close();
+    assert.equal((await page(where, 'POST', '/api/local-clients/grant',
+      {client_id: credential.client_id, session: ALPHA, rights: ['list', 'resize']})).status, 200);
+    const writer = await Client.connect(where.socket);
+    writer.send({...hello(credential), features: ['terminal.resize']});
+    assert.equal((await writer.next()).paired, true);
+    for (const [req, rows] of [[2, 30], [3, 31]]) {
+      writer.send({v: 1, req, op: 'terminal.resize', session: ALPHA, rows, cols: 80});
+      const answer = await writer.next();
+      if (rows === 30) assert.equal(answer.ok, true);
+      else {
+        assert.equal(answer.error.code, 'busy');
+        assert.match(answer.error.message, /cannot be claimed now/);
+      }
+    }
+    assert.deepEqual(frames, ['R', 'R']);
+    writer.close();
   } finally {
     await front?.stop();
     pty.close();

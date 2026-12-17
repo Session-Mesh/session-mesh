@@ -7215,8 +7215,8 @@ const localClientsPanel = MeshPaneActions.createLocalClientsPanel({
   sessions: () => data.mesh.filter((s) => typeof s.name === "string" && typeof s.created === "number")
     .map((s) => ({ name: s.name, created: s.created, label: label(s) })),
   decide: (code, approve) => localClientsAnswer("/api/local-clients/pairing", { code, approve }),
-  grant: (clientId, session, rights) => localClientsAnswer("/api/local-clients/grant",
-    { client_id: clientId, session: { name: session.name, created: session.created }, rights }),
+  grant: (clientId, session, rights, expectedRights) => localClientsAnswer("/api/local-clients/grant",
+    { client_id: clientId, session: { name: session.name, created: session.created }, rights, expected_rights: expectedRights }),
   unpair: (clientId) => localClientsAnswer("/api/local-clients/unpair", { client_id: clientId }),
   reload: () => pollLocalClients(true),
 });

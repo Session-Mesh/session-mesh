@@ -16,7 +16,8 @@
     - [POST /api/local-clients/pairing] [{code, approve}]: answer a waiting
       pairing request;
     - [POST /api/local-clients/grant] [{client_id, session: {name, created},
-      rights}]: set a client's rights on a live incarnation ([[]] removes them);
+      rights}]: set a client's rights on a live incarnation ([[]] removes them).
+      Optional [expected_rights] rejects stale updates with 409;
     - [POST /api/local-clients/unpair] [{client_id}].
 
     Without the extension, each POST answers 404. *)
