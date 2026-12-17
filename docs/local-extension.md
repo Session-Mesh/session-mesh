@@ -494,7 +494,7 @@ same socket, without anything of its own: one host connection per writer, an `at
 incarnation with acknowledged input:
 
 ```json
-{"op": "attach_if", "name": N, "created": T, "size": "claim", "input_ack_v2": {"mode": "new", "created": T}}
+{"op": "attach_if", "name": N, "created": T, "size": "claim", "input_ack_v2": {"mode": "new", "created": T, "draft": false}}
 ```
 
 without `rows` and `cols`, so attaching changes no size. The host refuses it (`denied`) for an
@@ -509,7 +509,8 @@ falls back to unacknowledged input. The attachment's output is read and dropped.
   `internal` and the writer's attachment is replaced. After each `I` frame, whatever its answer, and
   also when the request is cancelled because its client went away, an `H` frame reports the
   actor's lease clean, so that an accepted input does not leave it dirty and hold back the
-  agent's wake-ups; only a host connection already closed (the host gone) prevents it. The `H`
+  agent's wake-ups. If the connection drops before that frame arrives, the host releases this
+  writer’s lease on detach. Browser drafts keep their usual grace period. The `H`
   frame carries no input; it can be sent after a revocation.
 - A size claim uses an `R` frame with `rows`, `cols`, `size: "claim"` and a positive
   `resize_ack_v1` sequence number. The host replies with a `C` frame carrying `resize_ack_v1: true`,

@@ -285,6 +285,7 @@ type input_actor_v2 = {
   created : float;
   actor_nonce : string;
   lease_id : string;
+  retain_draft : bool;
   mutable last : int;
   mutable previous : string;
 }
@@ -2023,10 +2024,14 @@ let prepare_attach env observer sessions fields =
               in
               if created <> s.created then invalid_arg "input_ack_v2_created";
               (match List.assoc_opt "mode" requested with
-              | Some (`String "new") when keys = [ "created"; "mode" ] ->
+              | Some (`String "new")
+                when keys = [ "created"; "mode" ]
+                     || (keys = [ "created"; "draft"; "mode" ]
+                         && List.assoc_opt "op" fields = Some (`String "attach_if")
+                         && List.assoc_opt "draft" requested = Some (`Bool false)) ->
                   if Option.is_some s.switch_input_fence then
                     invalid_arg "input_ack_v2_fenced";
-                  Some (`New created)
+                  Some (`New (created, not (List.mem_assoc "draft" requested)))
               | Some (`String "resume")
                 when keys =
                   [ "actor_nonce"; "created"; "generation"; "mode"; "slot" ] ->
@@ -2071,7 +2076,7 @@ let prepare_attach env observer sessions fields =
            again after that read. *)
         let new_nonce =
           match v2_request with
-          | Some (`New created) ->
+          | Some (`New (created, _)) ->
               let nonce = mint_actor_nonce env in
               if s.created <> created || Option.is_some s.switch_input_fence
                  || not s.alive || s.finishing || s.agent_stopping
@@ -2105,7 +2110,7 @@ let prepare_attach env observer sessions fields =
                      && not (Hashtbl.mem s.input_ack_active actor.lease_id) ->
                   Some (Ack_v2 actor)
               | _ -> invalid_arg "input_ack_v2_stale")
-          | Some (`New created) ->
+          | Some (`New (created, retain_draft)) ->
               let actor_nonce =
                 match new_nonce with
                 | Some nonce -> nonce
@@ -2145,7 +2150,7 @@ let prepare_attach env observer sessions fields =
               s.input_ack_generation <- s.input_ack_generation + 1;
               let generation = s.input_ack_generation in
               let actor = {
-                slot; generation; created; actor_nonce;
+                slot; generation; created; actor_nonce; retain_draft;
                 lease_id = Printf.sprintf "!v2:%d:%d" slot generation;
                 last = 0; previous = "";
               } in
@@ -2306,6 +2311,12 @@ let attach ?(origin = false) ?snapshot ?replay_geometry ?size_attach ?incarnatio
         match Hashtbl.find_opt s.input_ack_active id with
         | Some active when active == client ->
             Hashtbl.remove s.input_ack_active id;
+            (* A one-shot writer has no browser draft to preserve if its final
+               clean frame was lost. Only the active actor owns this lease. *)
+            (match ack with
+            | Ack_v2 actor when not actor.retain_draft ->
+                Hashtbl.remove s.human_leases (None, id)
+            | _ -> ());
             (match ack with Ack_v1 _ -> Hashtbl.remove s.input_ack_v1_pending id | _ -> ())
         | _ -> ()) input_ack;
       s.birth_clients :=
