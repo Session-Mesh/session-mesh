@@ -375,6 +375,7 @@ describe('account switch requests', {skip: SKIP}, () => {
         const parallel = await fixtureSession('claude', 'native-claude-parallel', 'client');
         const parallelLaunch = () => launches().findLast(fields => fields[2] === parallel.name)!;
         const originalParallelLaunch = parallelLaunch();
+        assert.equal(parallel.sid, originalParallelLaunch[3], 'the listing uses the named Claude session ID');
         const parallelTty = terminal(originalParallelLaunch[5]!);
         const parallelTranscript = path.join(roots.client, 'projects', 'test-workspace', parallel.sid + '.jsonl');
         const originalParallelTranscript = fs.readFileSync(parallelTranscript);

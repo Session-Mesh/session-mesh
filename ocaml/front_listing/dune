@@ -21,6 +21,7 @@
   mesh_identity
   mesh_agent
   mesh_agent_discover
+  mesh_platform
   mesh_project_reads
   mesh_py_json
   mesh_safe_file
