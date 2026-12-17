@@ -1492,6 +1492,8 @@ An account-hosted page can list registered runners. With an independently provis
 certificate and runner pairing, it can request a direct,
 read-only connection, choose one exact session on that runner and show the result in Account.
 Cancelling or losing the connection leaves the runner available for an explicit new request.
+Firefox can use the same pairing flow. The browser converts its local WebRTC answer to the
+shared signaling format before sending it.
 An experimental `--managed-v1` runner can also provide one scoped session row and, after a
 second approval on the runner's local terminal, direct input and resize with native PTY
 acknowledgements. This mode is opt-in; the ordinary Account page does not enable it by default.

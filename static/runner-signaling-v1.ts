@@ -290,3 +290,29 @@ export function signalToCandidate(value: unknown): RTCIceCandidateInit {
     (c.ufrag === undefined ? '' : ` ufrag ${c.ufrag}`) +
     (c.network_cost === undefined ? '' : ` network-cost ${c.network_cost}`), sdpMid: '0', sdpMLineIndex: 0};
 }
+
+// Firefox emits a Mozilla origin, a larger SCTP limit and redundant
+// session/media attributes. Canonicalize only a locally generated answer.
+// Keep the closed wire grammar, ICE credentials and DTLS fingerprint intact.
+function localAnswerRows(rows: string[]): string[] {
+  const match = /^o=mozilla\.\.\.THIS_IS_SDPARTA-[0-9]{1,4}\.[0-9]{1,4} ([0-9]{1,20}) ([0-9]{1,20}) IN IP4 0\.0\.0\.0$/.exec(rows[1] ?? '');
+  if (!match) return rows;
+  rows[1] = 'o=- ' + match[1] + ' ' + match[2] + ' IN IP4 127.0.0.1';
+  const media = rows.indexOf(FIXED.media);
+  if (media < 0) fail();
+  for (const attr of [FIXED.extmap_mixed, FIXED.sendrecv]) {
+    const first = rows.indexOf(attr), last = rows.lastIndexOf(attr);
+    if (first >= 0 && first < media && last > media) {
+      rows[attr === FIXED.extmap_mixed ? last : first] = '';
+    }
+  }
+  return rows.filter(Boolean).map(row =>
+    row === 'a=max-message-size:1073741823' ? FIXED.max_message : row);
+}
+
+export function localAnswerToDescription(sdp: string,
+  pairing?: {attempt_nonce: string; pairing_challenge?: string}): SignalMessage {
+  if (typeof sdp !== 'string' || new TextEncoder().encode(sdp).length > 16_384) fail();
+  const rows = sdp.split(/\r\n|\n|\r/).filter(Boolean);
+  return sdpToDescription('answer', localAnswerRows(rows).join('\r\n'), pairing);
+}
