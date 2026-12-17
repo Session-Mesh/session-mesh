@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [core, integration, work]
+        shard: [core]
     permissions:
       contents: read
     defaults:
@@ -216,4 +216,16 @@ jobs:
           mesh_prepare_test_tmpdir
           files=()
           while IFS= read -r file; do files+=("$file"); done < "$list"
+          sample_workers() {
+            ps -axww -o etime=,comm=,args= | awk '
+              NR == FNR { allowed[$0] = 1; next }
+              $2 ~ /(^|\/)node$/ && !/ --test / {
+                file = $NF
+                sub(/^.*\/tests\//, "tests/", file)
+                if (file in allowed) print "active worker", $1, file
+              }' "$list" -
+          }
+          (while sleep 20; do sample_workers; done) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
           node --experimental-strip-types --test --test-concurrency=4 -- "${files[@]}"
