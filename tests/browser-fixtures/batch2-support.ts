@@ -78,9 +78,19 @@ export async function killAllSessions(mesh: TerminalMesh): Promise<void> {
   await waitFor('no session left', 10000, async () => (await hostList(mesh)).length === 0);
 }
 
-/** The MESH_SESSION_TOKEN of a session's shell, from its process environment. */
-export function sessionToken(pid: number): string {
-  const raw = fs.readFileSync(`/proc/${pid}/environ`).toString('latin1');
+/** As in batch 0, a listed child can still show an empty or inherited
+ * environment. Wait for the fixture marker and propagate read errors. */
+export async function readyShellEnvironment(read: () => string): Promise<string> {
+  let raw = '';
+  await waitFor('shell environment after exec', 5000, () => {
+    raw = read();
+    return raw.split('\0').some(item => item.startsWith('MESH_SESSION_TOKEN='));
+  });
+  return raw;
+}
+
+async function sessionToken(pid: number): Promise<string> {
+  const raw = await readyShellEnvironment(() => fs.readFileSync(`/proc/${pid}/environ`, 'latin1'));
   const found = raw.split('\0').find(item => item.startsWith('MESH_SESSION_TOKEN='));
   assert.ok(found, 'the shell has a session token');
   return found.slice('MESH_SESSION_TOKEN='.length);
@@ -91,7 +101,7 @@ export async function shellWithToken(mesh: TerminalMesh, name: string): Promise<
   await ownerPost(mesh, '/api/new', {preset: 'shell', cwd: mesh.home, name});
   const row = (await hostList(mesh)).find(entry => entry.name === name);
   assert.ok(row, `session ${name} listed`);
-  return {Authorization: `MeshSession ${sessionToken(row.pid)}`, 'Content-Type': 'application/json'};
+  return {Authorization: `MeshSession ${await sessionToken(row.pid)}`, 'Content-Type': 'application/json'};
 }
 
 /**
