@@ -17,6 +17,7 @@ type error =
   | Gitlab_rotation_rejected
   | Gitlab_rotation_unknown
   | Write_failed
+  | Durability_unknown
   | Gitlab_recovery_required
 
 let response_error = function
@@ -29,6 +30,7 @@ let response_error = function
   | Gitlab_rotation_rejected -> (422, "gitlab_rotation_rejected")
   | Gitlab_rotation_unknown -> (502, "gitlab_rotation_unknown")
   | Write_failed -> (503, "credential_write_failed")
+  | Durability_unknown -> (503, "credential_durability_unknown")
   | Gitlab_recovery_required -> (503, "gitlab_recovery_required")
 
 let host_name = function Github -> "github.com" | Gitlab -> "gitlab.com"
@@ -186,7 +188,8 @@ let open_lock tokens_dir =
     | Ok _ as result -> result
     | Error _ as result -> close fd; result
 
-let make ~tokens_dir ~read ~now ~(identity : G4_routes.backends) (send : transport) =
+let make ?(sync_dir = Unix.fsync) ~tokens_dir ~read ~now
+    ~(identity : G4_routes.backends) (send : transport) =
   let ( let* ) = Result.bind in
   let path ~account host =
     Forge_watch_provider.token_path ~tokens_dir ~account (host_name host)
@@ -238,17 +241,26 @@ let make ~tokens_dir ~read ~now ~(identity : G4_routes.backends) (send : transpo
     && read ~account (host_name host) = Ok token
     && Option.map (revision ~account host) (private_stat (path ~account host)) = Some expected
   in
-  let install ~account host original ~dir_fd ~fd ~stage ~target =
-    if not (unchanged ~account host original) then Error Changed
-    else if not (stage_matches fd stage) then Error Write_failed
-    else
-      os
-        (fun () ->
-          Unix.rename stage target;
-          (* Once renamed, the new credential is already serving reads. *)
-          os (fun () -> Unix.fsync dir_fd) ();
-          Ok ())
-        (Error Write_failed)
+  let install ~account host original ~dir_fd ~target token =
+    os
+      (fun () ->
+        let stage, out =
+          Filename.open_temp_file ~temp_dir:(Filename.dirname target) ~perms:0o600
+            ("." ^ host_name host ^ ".") ".renewal" in
+        let fd = Unix.descr_of_out_channel out in
+        Fun.protect
+          ~finally:(fun () -> remove_stage fd stage; close_out_noerr out)
+          (fun () ->
+            Unix.fchmod fd 0o600;
+            write fd token;
+            if not (stage_matches fd stage) then Error Write_failed
+            else if not (unchanged ~account host original) then Error Changed
+            else (
+              Unix.rename stage target;
+              (* The replacement is visible, but confirming its directory entry
+                 is a separate step. *)
+              os (fun () -> sync_dir dir_fd; Ok ()) (Error Durability_unknown))))
+      (Error Write_failed)
   in
   let github ~account token original =
     let* () = if token = snd original then Error Github_token_rejected else Ok () in
@@ -265,21 +277,12 @@ let make ~tokens_dir ~read ~now ~(identity : G4_routes.backends) (send : transpo
               (fun () ->
                 let dir_fd = open_dir dir in
                 Fun.protect ~finally:(fun () -> close dir_fd) (fun () ->
-                    let stage, out =
-                      Filename.open_temp_file ~temp_dir:dir ~perms:0o600
-                        ".github.com." ".renewal" in
-                    let fd = Unix.descr_of_out_channel out in
-                    Fun.protect
-                      ~finally:(fun () -> remove_stage fd stage; close_out_noerr out)
-                      (fun () ->
-                        Unix.fchmod fd 0o600;
-                        write fd token;
-                        install ~account Github original ~dir_fd ~fd ~stage ~target)))
+                    install ~account Github original ~dir_fd ~target token))
               (Error Write_failed))
   in
   let gitlab ~account original =
     let target = path ~account Gitlab in
-    let stage = Filename.concat (Filename.dirname target) ".gitlab.com.renewal" in
+    let marker = Filename.concat (Filename.dirname target) ".gitlab.com.renewal" in
     let preflight () =
       identity.blocking (fun () ->
           if not (unchanged ~account Gitlab original) then Error Changed
@@ -287,7 +290,7 @@ let make ~tokens_dir ~read ~now ~(identity : G4_routes.backends) (send : transpo
             os
               (fun () ->
                 let dir_fd = open_dir (Filename.dirname target) in
-                match open_stage stage with
+                match open_stage marker with
                 | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
                     close dir_fd;
                     Error Gitlab_recovery_required
@@ -295,31 +298,32 @@ let make ~tokens_dir ~read ~now ~(identity : G4_routes.backends) (send : transpo
                     close dir_fd;
                     Error Write_failed
                 | fd ->
-                    match Unix.fchmod fd 0o600; Unix.fsync dir_fd with
+                    match Unix.fchmod fd 0o600; sync_dir dir_fd with
                     | () -> Ok (dir_fd, fd)
-                    | exception Unix.Unix_error _ ->
-                        remove_stage fd stage;
+                    | exception (Unix.Unix_error _ | Sys_error _) ->
+                        remove_stage fd marker;
                         close fd;
                         close dir_fd;
                         Error Write_failed)
               (Error Write_failed))
     in
     (* A successful rotate invalidates the old token immediately. Keep the
-       private stage on uncertain outcomes and retain any received replacement
-       there if installing it fails. Never retry a rotate in this handler. *)
+       private marker on uncertain outcomes. Write a received replacement to
+       the marker before installing it from a separate file. Keep the marker
+       until the replacement's directory entry has been synced. *)
     Eio.Cancel.protect (fun () ->
         let* dir_fd, fd = preflight () in
         let retain = ref false in
         Fun.protect
           ~finally:(fun () ->
             identity.blocking (fun () ->
-                if not !retain then remove_stage fd stage;
+                if not !retain then remove_stage fd marker;
                 close fd;
                 close dir_fd))
           (fun () ->
             let old = snd original in
             if not (gitlab_ready send old) then Error Gitlab_rotation_rejected
-            else if not (identity.blocking (fun () -> stage_matches fd stage)) then
+            else if not (identity.blocking (fun () -> stage_matches fd marker)) then
               Error Write_failed
             else if not (identity.blocking (fun () -> unchanged ~account Gitlab original)) then
               Error Changed
@@ -338,10 +342,16 @@ let make ~tokens_dir ~read ~now ~(identity : G4_routes.backends) (send : transpo
                       identity.blocking (fun () ->
                           os
                             (fun () ->
-                              write fd replacement;
-                              match install ~account Gitlab original ~dir_fd ~fd ~stage ~target with
-                              | Ok () -> Ok ()
-                              | Error _ -> Error Gitlab_recovery_required)
+                              if not (stage_matches fd marker) then Error Gitlab_recovery_required
+                              else (
+                                write fd replacement;
+                                match install ~account Gitlab original ~dir_fd ~target replacement with
+                                | Ok () ->
+                                    retain := false;
+                                    Ok ()
+                                | Error fault ->
+                                    Error (if fault = Durability_unknown then fault
+                                           else Gitlab_recovery_required)))
                             (Error Gitlab_recovery_required))
                   | _ -> Error Gitlab_rotation_unknown)
               | Ok _ | Error () -> Error Gitlab_rotation_unknown)))

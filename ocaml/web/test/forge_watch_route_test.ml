@@ -2105,6 +2105,54 @@ let renew_gitlab () =
         (In_channel.with_open_bin recovery In_channel.input_all);
       Alcotest.(check int) "watch GET transport was never used for renewals" 0 (List.length !(h.calls)))
 
+let renewal_durability_unknown () =
+  let module Credentials = Forge_watch_credentials in
+  let fail_sync = ref true and posts = ref 0 in
+  let sync_dir fd =
+    if !fail_sync then raise (Unix.Unix_error (Unix.EIO, "fsync", ""));
+    Unix.fsync fd
+  in
+  let renew operation ~token:_ =
+    match operation with
+    | Credentials.Github_user -> Ok (200, {|{"id":42}|})
+    | Credentials.Gitlab_self -> Ok (200, {|{"active":true,"scopes":["self_rotate"]}|})
+    | Credentials.Gitlab_rotate _ ->
+        incr posts;
+        fail_sync := true;
+        Ok (200, {|{"token":"fixture-rotated"}|})
+  in
+  with_runtime ~credential:false (fun h ->
+      let read = Runtime.token ~tokens_dir:h.tokens in
+      let credentials =
+        Credentials.make ~sync_dir ~tokens_dir:h.tokens ~read ~now:h.backend.now
+          ~identity:h.backend.identity renew in
+      let backend = { h.backend with credentials } in
+      let address = serve_backend ~env:h.env ~sw:h.sw h.config backend in
+      let h = { h with address } in
+      let github = Filename.concat h.tokens "github.com" in
+      let gitlab = Filename.concat h.tokens "gitlab.com" in
+      let marker = Filename.concat h.tokens ".gitlab.com.renewal" in
+      private_write github "ghp_fixture";
+      private_write gitlab "fixture-gitlab";
+      credential_error "GitHub reports unconfirmed durability after publication"
+        503 "credential_durability_unknown"
+        (credential_post h (renewal_body ~token:"ghp_fixture_new" h ~host:"github.com" None));
+      Alcotest.(check string) "GitHub replacement is visible" "ghp_fixture_new"
+        (read ~account:None "github.com" |> ok);
+      fail_sync := false;
+      let rotate () = credential_post h (renewal_body h ~host:"gitlab.com" None) in
+      credential_error "GitLab reports unconfirmed durability after publication"
+        503 "credential_durability_unknown" (rotate ());
+      Alcotest.(check string) "GitLab replacement is visible" "fixture-rotated"
+        (read ~account:None "gitlab.com" |> ok);
+      Alcotest.(check int) "retained marker is private" 0o600 (Unix.stat marker).st_perm;
+      Alcotest.(check string) "retained marker contains the replacement" "fixture-rotated\n"
+        (In_channel.with_open_bin marker In_channel.input_all);
+      fail_sync := false;
+      credential_error "retained marker prevents another rotation" 503 "gitlab_recovery_required"
+        (rotate ());
+      Alcotest.(check int) "only the original POST reached GitLab" 1 !posts)
+
 let () =
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in
   let argv =
@@ -2139,6 +2187,8 @@ let () =
           Alcotest.test_case "renewal methods, destinations and headers" `Quick renewal_requests;
           Alcotest.test_case "owner-only GitHub replacement" `Quick renew_github;
           Alcotest.test_case "GitLab rotation and recovery" `Quick renew_gitlab;
+          Alcotest.test_case "durability failures leave visible replacements and a recovery marker"
+            `Quick renewal_durability_unknown;
         ] );
       ( "poll scheduling",
         [ Alcotest.test_case "bounded deadline-ordered sweep" `Quick poll_schedule;
