@@ -52,6 +52,7 @@ type world = {
   before_answer : (unit -> unit) ref;  (** run inside [observe], before the host answers *)
   observed : int ref;  (** [observe] calls *)
   ancestors : (S.peer -> int list) ref;  (** what the server reads of the requester's ancestry *)
+  mutable on_listing : unit -> unit;
   live_yields : bool ref;  (** the host's list takes a while: [live] yields first *)
   project_client_id : string option ref;
   project : (P.session -> (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result) ref;
@@ -86,6 +87,7 @@ let config w =
     live =
       (fun () ->
         incr w.listings;
+        w.on_listing ();
         if !(w.live_yields) then for _ = 1 to 20 do Eio.Fiber.yield () done;
         !(w.live));
     project_client_id = !(w.project_client_id);
@@ -206,6 +208,7 @@ let with_world f =
           before_answer = ref ignore;
           observed = ref 0;
           ancestors = ref (fun _ -> []);
+          on_listing = (fun () -> ());
           live_yields = ref false;
           project_client_id = ref None;
           project = ref (fun _ -> Error `Unavailable);
@@ -2747,6 +2750,18 @@ let write_lease_held () =
   check_code "no answer" "unavailable" f;
   Alcotest.(check string) "it says the outcome is unknown"
     "the PTY host did not answer in time; the request may have been applied" (message_of f);
+  w.input_answer := `Closed;
+  let listing, started = Eio.Promise.create () in
+  w.during_write := (fun () ->
+      advance w (B.host_ack_seconds -. 0.25);
+      w.on_listing <- (fun () -> Eio.Promise.resolve started (); Eio.Time.sleep w.mock 5.));
+  input_send c ~req:50 alpha "x";
+  Eio.Time.with_timeout_exn w.real 5. (fun () -> Eio.Promise.await listing);
+  advance w 0.3;
+  let closed = frame c in
+  w.on_listing <- (fun () -> ());
+  check_code "late disconnect does not add another listing timeout" "unavailable" closed;
+  Alcotest.(check string) "late disconnect preserves uncertainty" (message_of f) (message_of closed);
   let before = !(w.live) in
   List.iter
     (fun (req, answer, listing, code) ->

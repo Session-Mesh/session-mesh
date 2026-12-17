@@ -1328,7 +1328,7 @@ let live_now t session =
 (* The host's answer, as the client reads it. An answer that leaves the
    attachment in doubt ([`Closed], [`Timeout], a refusal outside the known
    reasons) closes it: the next request opens a new one. *)
-let answer_of t w job (answer : host_answer) =
+let answer_of t w job ~deadline (answer : host_answer) =
   let gone_or ?(unknown = msg_host_gone) code message =
     match live_now t w.wsession with
     | Some false -> (P.Not_found, msg_no_session)
@@ -1348,7 +1348,20 @@ let answer_of t w job (answer : host_answer) =
   (* The host has already consumed the acknowledgement budget. A listing
      would delay the reply and cannot establish whether the frame ran. *)
   | `Timeout, _ -> (Error (P.Unavailable, msg_no_ack), true)
-  | `Closed, _ -> (Error (gone_or ~unknown:msg_no_ack P.Unavailable msg_no_ack), true)
+  | `Closed, _ ->
+      (* A late disconnect leaves only the remainder of the original budget
+         to distinguish a vanished session from an uncertain write. *)
+      let left = deadline -. Eio.Time.now t.config.clock in
+      let uncertain = (P.Unavailable, msg_no_ack) in
+      let reason =
+        if left <= 0. then uncertain
+        else
+          match Eio.Time.with_timeout t.config.clock left (fun () ->
+              Ok (gone_or ~unknown:msg_no_ack P.Unavailable msg_no_ack)) with
+          | Ok reason -> reason
+          | Error `Timeout -> uncertain
+      in
+      (Error reason, true)
 
 (* One writer's fiber: its jobs in order, each checked right before its frame
    is begun ([check] runs with no yield before the host write starts):
@@ -1415,12 +1428,13 @@ let run_writer t w =
               true
             end
           in
+          let deadline = Eio.Time.now t.config.clock +. B.host_ack_seconds in
           let answer =
             match job.action with
             | `Input data -> h.input ~check data
             | `Resize (rows, cols) -> h.resize ~check ~rows ~cols
           in
-          let result, drop = answer_of t w job answer in
+          let result, drop = answer_of t w job ~deadline answer in
           if drop then drop_host ();
           resolve_job job result;
           w.begun <- None
