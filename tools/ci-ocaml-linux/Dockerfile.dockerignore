@@ -1,0 +1,9 @@
+**
+!scripts/
+scripts/**
+!scripts/bootstrap.sh
+!scripts/release-pins.sh
+!ocaml/
+ocaml/**
+!ocaml/dune-project
+!ocaml/session_mesh.opam
