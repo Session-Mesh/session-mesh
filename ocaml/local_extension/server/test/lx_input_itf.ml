@@ -396,6 +396,7 @@ let gate w k =
 let do_step w (step : Itf.Step.t) =
   let a = act_of step in
   let name = str (field a "name") in
+  let withdrawn = S.For_test.withdrawal_probe w.server in
   w.result <- "ok";
   (match name with
   | "init" -> ()
@@ -454,7 +455,25 @@ let do_step w (step : Itf.Step.t) =
           release_all w;
           Eio.Fiber.List.iter (fun c -> read_frames w c ~quiet:10. ~until_eof:true) w.clients)
   | other -> failf "unknown action %s" other);
-  pump_all w
+  (match name with
+  | "grant" | "unpair" | "logout_all" when not (withdrawn ()) ->
+      failf "%s returned before resolving withdrawn requests" name
+  | _ -> ());
+  pump_all w;
+  (* A waiting host callback has already entered the writer. Two such
+     callbacks for one client and incarnation must never overlap, even
+     when the first writer was closed by a grant change. *)
+  let active = Hashtbl.create 4 in
+  Hashtbl.iter
+    (fun (client, _) k ->
+      match Hashtbl.find_opt w.gates k with
+      | None -> ()
+      | Some gate ->
+          let key = (client, gate.g_session) in
+          if Hashtbl.mem active key then
+            failf "requests %d and %d overlap at the host" (Hashtbl.find active key) k;
+          Hashtbl.add active key k)
+    w.by_req
 
 (* A hang blocks every fiber, timers included: the alarm turns it into a
    failure of the replay. *)
