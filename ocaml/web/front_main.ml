@@ -689,7 +689,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
         @ (if native_local_extension then
              Local_extension_routes.routes ~proxy_trust (fun () -> local_extension)
            else [])
-        @ Session_artifact_routes.routes ~clock ~mgr ~conf_dir:config.conf_dir ~install_dir
+        @ Session_artifact_routes.routes ~sw ~clock ~mgr ~conf_dir:config.conf_dir ~install_dir
             ~host:(fun body -> Host_request.request pty ~clock body)
         @ forge_watch
         @ (if native_push then push_routes ~sw ~net ~clock ?push_listing config

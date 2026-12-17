@@ -245,8 +245,8 @@ let private_stat kind st =
     || (kind = Unix.S_REG && st.Unix.st_nlink <> 1)
   then fail ()
 
-let open_private path flags =
-  let fd = Unix.openfile path flags 0o600 in
+let open_private ?(mode = 0o600) path flags =
+  let fd = Unix.openfile path flags mode in
   try
     let a = Unix.lstat path and b = Unix.fstat fd in
     private_stat Unix.S_REG a;
@@ -273,8 +273,6 @@ let lock_file ~deadline fd =
   in
   acquire ()
 
-exception Awaiting_initial_write
-
 let catalogue_missing root =
   try
     ignore (Unix.lstat (Filename.concat root "session-artifacts.json"));
@@ -283,7 +281,7 @@ let catalogue_missing root =
 
 let retry_initialization = "initial-write-not-published\n"
 
-let initialization_retry lock =
+let legacy_initialization_retry lock =
   let length = String.length retry_initialization in
   if (Unix.fstat lock).Unix.st_size <> length then false
   else (
@@ -292,10 +290,18 @@ let initialization_retry lock =
     Unix.read lock bytes 0 length = length
     && Bytes.equal bytes (Bytes.of_string retry_initialization))
 
-let save_initialization_retry lock =
-  let length = String.length retry_initialization in
-  ignore (Unix.lseek lock 0 Unix.SEEK_SET);
-  if Unix.write_substring lock retry_initialization 0 length <> length then fail ();
+(* Create new locks with a pending bit in the same syscall. This leaves
+   durable retry evidence even when the first catalogue write cannot
+   allocate space. Empty legacy locks still witness prior use. *)
+let pending_initialization lock =
+  (Unix.fstat lock).Unix.st_perm land 0o100 <> 0
+
+let initialization_retry lock =
+  pending_initialization lock || legacy_initialization_retry lock
+
+let seal_initialization lock =
+  if legacy_initialization_retry lock then Unix.ftruncate lock 0;
+  Unix.fchmod lock 0o600;
   Unix.fsync lock
 
 let catalogue_uninitialized root =
@@ -326,87 +332,70 @@ let with_store ?(require_existing = false) root f =
   in
   let lock_path = path ^ ".lock" in
   let flags = [ Unix.O_RDWR; Unix.O_CLOEXEC ] in
-  let rec run () =
-    let lock, first_access =
-      try (open_private lock_path (Unix.O_CREAT :: Unix.O_EXCL :: flags), true)
-      with Unix.Unix_error (Unix.EEXIST, _, _) ->
-        (open_private lock_path flags, false)
-    in
-    match
-      Fun.protect
-        ~finally:(fun () -> Unix.close lock)
-        (fun () ->
-          lock_file ~deadline lock;
-          let retry = not first_access && initialization_retry lock in
-          let initializing = ref false and published = ref false in
-          try
-            let stored =
-              try
-                let fd = open_private path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] in
-                let ch = Unix.in_channel_of_descr fd in
-                Fun.protect
-                  ~finally:(fun () -> close_in_noerr ch)
-                  (fun () ->
-                    let size = in_channel_length ch in
-                    if size > 4 * 1024 * 1024 then fail ();
-                    validate
-                      (Yojson.Safe.from_string (really_input_string ch size)))
-              with Unix.Unix_error (Unix.ENOENT, _, _) ->
-                (* A pre-existing lock witnesses prior use. Preserve a missing
-               catalogue for recovery instead of replacing it with an empty map. *)
-                if require_existing then fail ()
-                else if not (first_access || retry) then raise Awaiting_initial_write
-                else (
-                  initializing := true;
-                  ([], [], 0, 0))
-            in
-            let result, changed = f stored in
-            (match changed with
-            | None -> ()
-            | Some (entries, barriers, generation, floor) ->
-                let encoded =
-                  Yojson.Safe.to_string (state entries barriers generation floor)
-                in
-                ignore (validate (state entries barriers generation floor));
-                if String.length encoded > 4 * 1024 * 1024 then fail ();
-                let tmp, ch =
-                  Filename.open_temp_file ~temp_dir:root ~perms:0o600
-                    ".artifacts-" ".tmp"
-                in
-                Fun.protect
-                  ~finally:(fun () ->
-                    close_out_noerr ch;
-                    if Sys.file_exists tmp then Sys.remove tmp)
-                  (fun () ->
-                    output_string ch encoded;
-                    flush ch;
-                    Unix.fsync (Unix.descr_of_out_channel ch);
-                    close_out ch;
-                    if retry then (
-                      Unix.ftruncate lock 0;
-                      Unix.fsync lock);
-                    Unix.rename tmp path;
-                    published := true;
-                    let dir =
-                      Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0
-                    in
-                    Fun.protect
-                      ~finally:(fun () -> Unix.close dir)
-                      (fun () -> Unix.fsync dir)));
-            result
-          with error ->
-            if !initializing && not !published then (
-              try save_initialization_retry lock
-              with Unix.Unix_error _ | Invalid -> ());
-            if !published then raise Publication_uncertain else raise error)
-    with
-    | result -> result
-    | exception Awaiting_initial_write ->
-        if not (before deadline) then fail ();
-        Unix.sleepf 0.025;
-        run ()
+  let mode = if catalogue_missing root then 0o700 else 0o600 in
+  let lock =
+    try open_private ~mode lock_path (Unix.O_CREAT :: Unix.O_EXCL :: flags)
+    with Unix.Unix_error (Unix.EEXIST, _, _) ->
+      open_private lock_path flags
   in
-  run ()
+  Fun.protect
+    ~finally:(fun () -> Unix.close lock)
+    (fun () ->
+      lock_file ~deadline lock;
+      let retry =
+        if not (initialization_retry lock) then false
+        else if catalogue_missing root then true
+        else (
+          (* An existing file witnesses publication even if it cannot be
+             decoded. Keep the evidence after a repair move. *)
+          seal_initialization lock;
+          false)
+      in
+      let stored =
+        match open_private path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] with
+        | fd ->
+            let ch = Unix.in_channel_of_descr fd in
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr ch)
+              (fun () ->
+                let size = in_channel_length ch in
+                if size > 4 * 1024 * 1024 then fail ();
+                validate (Yojson.Safe.from_string (really_input_string ch size)))
+        | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+            if require_existing || not retry then fail ();
+            ([], [], 0, 0)
+      in
+      let result, changed = f stored in
+      (match changed with
+      | None -> ()
+      | Some (entries, barriers, generation, floor) ->
+          let value = state entries barriers generation floor in
+          ignore (validate value);
+          let encoded = Yojson.Safe.to_string value in
+          if String.length encoded > 4 * 1024 * 1024 then fail ();
+          let tmp, ch =
+            Filename.open_temp_file ~temp_dir:root ~perms:0o600
+              ".artifacts-" ".tmp"
+          in
+          Fun.protect
+            ~finally:(fun () ->
+              close_out_noerr ch;
+              if Sys.file_exists tmp then Sys.remove tmp)
+            (fun () ->
+              output_string ch encoded;
+              flush ch;
+              Unix.fsync (Unix.descr_of_out_channel ch);
+              close_out ch;
+              Unix.rename tmp path;
+              try
+                if retry then seal_initialization lock;
+                let dir = Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
+                Fun.protect
+                  ~finally:(fun () -> Unix.close dir)
+                  (fun () -> Unix.fsync dir)
+              with _ -> raise Publication_uncertain));
+      result)
+
 
 let catalogue root id =
   ignore (identity id);

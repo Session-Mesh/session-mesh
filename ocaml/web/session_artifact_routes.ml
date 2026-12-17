@@ -146,7 +146,7 @@ let active_session host name created =
         rows
   | Reply _ | Refused _ | Refused_not_text | Unreachable -> false
 
-let handle_notes ~clock ~host ~run ~slots agent (ctx : Route_handler.context) =
+let handle_notes ~sw ~clock ~host ~run ~slots agent (ctx : Route_handler.context) =
   let cap = 600 * 1024 in
   let session = Auth.agent_session agent in
   let name = Token.Session_name.to_string (Token.live_session session)
@@ -181,16 +181,16 @@ let handle_notes ~clock ~host ~run ~slots agent (ctx : Route_handler.context) =
       | Some _ -> Error denied
       | None -> Error unavailable
   in
-  let execute tool arguments =
-    (* Bound dispatch independently of recording. A confirmed revoke still
-       fences the shared link if its caller is no longer live or waiting. *)
-    match Eio.Time.with_timeout clock 40. (fun () -> Ok (dispatch tool arguments)) with
+  let execute ~handoff tool arguments =
+    (* Leave room for helper cleanup and the recording wait within the
+       bridge deadline. *)
+    match Eio.Time.with_timeout clock 34. (fun () -> Ok (dispatch tool arguments)) with
     | Error `Timeout -> uncertain
     | Ok (Error refused) -> refused
     | Ok (Ok (grant, outcome)) -> (
         match A.get "status" outcome with
         | `String "success" ->
-            let recorded =
+            let record () =
               Mesh_artifact_lifecycle.serial (fun () ->
                   let attributed = tool <> str "revoke_share" && current () in
                   run
@@ -202,10 +202,31 @@ let handle_notes ~clock ~host ~run ~slots agent (ctx : Route_handler.context) =
                          ("attributed", `Bool attributed);
                        ]))
             in
+            (* Own the recording attempt in the server so that a confirmed
+               revoke can still be recorded after the caller stops waiting. *)
+            let result, resolve = Eio.Promise.create () in
+            Eio.Fiber.fork_daemon ~sw (fun () ->
+                Fun.protect ~finally:(fun () -> decr slots) (fun () ->
+                    let attempt () =
+                      try Ok (record ()) with
+                      | A.Invalid | Eio.Io _ | Unix.Unix_error _ -> Ok None
+                    in
+                    let recorded =
+                      (* Allow a confirmed revoke to reach its bounded worker
+                         even if the catalogue guard is contended. *)
+                      if tool = str "revoke_share" then attempt ()
+                      else Eio.Time.with_timeout clock 20. attempt
+                    in
+                    Eio.Promise.resolve resolve recorded);
+                `Stop_daemon);
+            handoff := true;
             let status =
-              match Option.map (A.get "catalogue") recorded with
-              | Some (`String ("recorded" | "not-applicable" | "uncertain") as status) -> status
-              | _ -> str "not-recorded"
+              match Eio.Time.with_timeout clock 8. (fun () -> Eio.Promise.await result) with
+              | Error `Timeout -> str "uncertain"
+              | Ok recorded -> (
+                  match Option.map (A.get "catalogue") recorded with
+                  | Some (`String ("recorded" | "not-applicable" | "uncertain") as status) -> status
+                  | _ -> str "not-recorded")
             in
             reply 200
               ([ ("status", str "success"); ("catalogue", status) ]
@@ -238,9 +259,10 @@ let handle_notes ~clock ~host ~run ~slots agent (ctx : Route_handler.context) =
                   error 429 "Connector busy; do not automatically replay"
                 else (
                   incr slots;
+                  let handoff = ref false in
                   Fun.protect
-                    ~finally:(fun () -> decr slots)
-                    (fun () -> execute tool arguments))
+                    ~finally:(fun () -> if not !handoff then decr slots)
+                    (fun () -> execute ~handoff tool arguments))
             | _ -> error 400 "Invalid Notes operation")
         | Ok _ | Error `Invalid -> error 400 "Invalid Notes operation"
       in
@@ -325,7 +347,7 @@ let handle_work ~host ~run ~slots _owner (ctx : Route_handler.context) =
   in
   Json_api.respond result
 
-let routes ~clock ~mgr ~conf_dir ~install_dir ~host =
+let routes ~sw ~clock ~mgr ~conf_dir ~install_dir ~host =
   let call_worker = worker ~clock ~mgr ~conf_dir ~install_dir in
   let notes_slots = ref 0 and work_slots = ref 0 in
   Route_handler.
@@ -335,7 +357,7 @@ let routes ~clock ~mgr ~conf_dir ~install_dir ~host =
           handle_list ~host ~run:call_worker );
       Native
         ( Route_registry.post_api_session_notes,
-          handle_notes ~clock ~host ~run:call_worker ~slots:notes_slots );
+          handle_notes ~sw ~clock ~host ~run:call_worker ~slots:notes_slots );
       Native
         ( Route_registry.post_api_session_project_tools,
           handle_work ~host ~run:call_worker ~slots:work_slots );

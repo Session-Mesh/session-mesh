@@ -16,6 +16,9 @@ const helper = nativeProbe('MESH_BOARD_MCP_CMD');
 // (terminal-browser-lib import). No manual browser/macOS allow-list is required.
 test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, desktop/mobile EN/FR', {timeout:180000,skip}, async () => {
   const calls:string[] = []; let outage=false; let failStorage=()=>{};
+  let holdRevoke = false, releaseRevoke = () => {}, revokeReached = () => {};
+  const pendingRevoke = new Promise<void>(resolve => {releaseRevoke = resolve;});
+  const revokeStarted = new Promise<void>(resolve => {revokeReached = resolve;});
   const upstream=http.createServer(async(req,res)=>{
     assert.equal(req.headers.authorization,'Bearer synthetic-only');
     const chunks=[]; for await(const chunk of req) chunks.push(chunk);
@@ -24,6 +27,7 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     let result:unknown={protocolVersion:'2025-11-25',capabilities:{},serverInfo:{name:'synthetic',version:'1'}};
     if(rpc.method==='tools/call') {
       calls.push(rpc.params.name);
+      if (holdRevoke && rpc.params.name === 'revoke_share') {revokeReached(); await pendingRevoke;}
       if(rpc.params.arguments.label==='disk failure') failStorage();
       if(outage) {res.writeHead(503).end('synthetic outage');return;}
       result={isError:false,content:[],structuredContent:rpc.params.name==='mint_share'
@@ -134,11 +138,19 @@ test('actual Tools -> Artifacts, synthetic Notes, durable restart and restore, d
     await page.evaluate(f=>active.send(`printf terminal-still-works > '${f}'\r`),terminalWitness);
     for(let n=0;n<100&&!fs.existsSync(terminalWitness);n++) await new Promise(r=>setTimeout(r,50));
     assert.equal(fs.readFileSync(terminalWitness,'utf8'),'terminal-still-works');
+    outage = false;
+    assert.equal((await op('mint_share',{path:'qa.md',label:'before stopping'})).catalogue,'recorded');
+    holdRevoke = true;
+    const revocation = op('revoke_share',{id:'qa-share'});
+    void revocation.catch(() => {});
+    await revokeStarted;
     const sessions=await (await fetch(mesh.base+'/api/sessions',{headers:ownerHeaders})).json();
     const old=sessions.mesh.find((s:any)=>s.name==='qa-artifacts');assert.ok(old);
     const killed=await fetch(mesh.base+'/api/kill/qa-artifacts',{method:'POST',headers:ownerHeaders,body:JSON.stringify({created:old.created})});assert.equal(killed.status,200);
+    releaseRevoke();
+    assert.deepEqual(await revocation,{status:'success',catalogue:'recorded'});
     await mesh.newShell('qa-artifacts');await page.close();page=await mesh.openPage('qa-artifacts',{width:1440,height:900});
     await open();await page.getByText('No confirmed share references for this session.',{exact:true}).waitFor();assert.equal(await page.locator('.session-artifacts a').count(),0);await close();
-    assert.deepEqual(calls,['create_note','mint_share','revoke_share','mint_share','mint_share']);
-  } finally {await mesh.stop();await new Promise<void>(r=>upstream.close(()=>r()));fs.rmSync(fixture,{recursive:true,force:true});}
+    assert.deepEqual(calls,['create_note','mint_share','revoke_share','mint_share','mint_share','mint_share','revoke_share']);
+  } finally {releaseRevoke();await mesh.stop();await new Promise<void>(r=>upstream.close(()=>r()));fs.rmSync(fixture,{recursive:true,force:true});}
 });

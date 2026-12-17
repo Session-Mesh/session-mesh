@@ -175,9 +175,10 @@ ID. Upstream errors use generic messages to protect capabilities, and Mesh sends
 the configured Notes credential to Notes.
 
 An upstream success plus local recording failure returns `status: success` and
-`catalogue: not-recorded`, with a warning. A write that was published but could
-not be confirmed durable returns `catalogue: uncertain`. Session responses carry operation and recording
-status. The owner can view recorded references in the private catalogue. Do **not**
+`catalogue: not-recorded`, with a warning. If recording is still in progress when
+the response is due, or if Mesh cannot confirm the write is durable, the response
+reports `catalogue: uncertain`. The recording attempt can continue after that
+response. The owner can view recorded references in the private catalogue. Do **not**
 replay creation or minting to repair local recording. A lost response/interrupted helper
 is `uncertain`; it does not prove that Notes did nothing. There is no automatic mutation
 retry. Ordinary terminal actions are independent of connector networking.
@@ -211,10 +212,11 @@ rolling back to a release that predates artifact-aware restore.
 
 Before a new restore Mesh reads the complete catalogue under its lock. An
 intact catalogue with no references for the old incarnation needs no transfer.
-An installation with neither file also follows the normal restore path. An
-unreadable catalogue or a missing catalogue with an existing lock requires
-completion proof. The lock records that the catalogue was accessed. Mesh
-refuses to create an empty replacement when that lock remains. Back it up
+An installation with neither file or a lock awaiting first publication also
+follows the normal restore path. Mesh marks new locks as pending at creation and
+seals them when it finds or publishes a catalogue. An unreadable catalogue or a
+missing catalogue with a sealed lock requires completion proof. Mesh refuses to
+create an empty replacement when a sealed lock remains. Back the lock up
 alongside the catalogue.
 
 For a required transfer, Mesh accepts an atomic move, an existing target with
