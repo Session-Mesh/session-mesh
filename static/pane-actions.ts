@@ -1412,6 +1412,7 @@ export function createSessionRequestGate(ports: Readonly<{
   const deferMs = Math.max(1, ports.deferMs ?? 60_000);
   let shown: string | null = null;
   let latest: readonly unknown[] = [];
+  let current = new Map<string, SessionActionRequest>();
   const notifiedLease = new Map<string, number>();
   const now = ports.now ?? Date.now;
   const jitterMs = ports.jitterMs ?? ((id: string) => 50 + ([...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 201));
@@ -1453,10 +1454,12 @@ export function createSessionRequestGate(ports: Readonly<{
         decisions.delete(id); claims.delete(id); lost.delete(id);
         ports.notify(translate("paneActions.sessionRequest.stale"));
       }
-      const open = new Set(values.flatMap(value => valid(value) ? [value.id] : []));
-      if (shown !== null && !open.has(shown)) void ports.withdraw?.(shown);
-      for (const value of values) {
-        if (!valid(value) || handled.has(value.id) || inFlight.has(value.id)) continue;
+      current = new Map(values.filter(valid).map(row => [row.id, row] as const));
+      if (shown !== null && !current.has(shown)) void ports.withdraw?.(shown);
+      for (const id of current.keys()) {
+        // Another poll can replace the list while an earlier prompt is awaiting a choice.
+        const value = current.get(id);
+        if (!value || handled.has(value.id) || inFlight.has(value.id)) continue;
         if (!ports.canAsk()) return;
         if ((deferredUntil.get(value.id) ?? 0) > now()) continue;
         const leaseHint = typeof value.lease_expires_at === "number" && Number.isFinite(value.lease_expires_at)
@@ -1482,7 +1485,7 @@ export function createSessionRequestGate(ports: Readonly<{
           decisions.delete(value.id);
           shown = value.id;
           let choice: ConsentChoice<"no" | "yes">;
-          try { choice = await ports.choose({ id: value.id, description }); } finally { shown = null; }
+          try { choice = await ports.choose({ id: value.id, description }); } finally { if (shown === value.id) shown = null; }
           if (choice === "withdrawn" || choice === "overtaken") {
             // Decided elsewhere or withdrawn while shown: nothing to answer.
             handled.add(value.id);
@@ -1493,6 +1496,13 @@ export function createSessionRequestGate(ports: Readonly<{
             // Dismissed or never shown: leave the request pending and ask again later.
             deferredUntil.set(value.id, now() + deferMs);
             inFlight.delete(value.id); continue;
+          }
+          const row = current.get(value.id);
+          if (!row || describeSessionRequest(row) !== description ||
+              (typeof row.options_revision === "string" ? row.options_revision : undefined) !== revision) {
+            inFlight.delete(value.id);
+            ports.notify(translate(row ? "paneActions.sessionRequest.changed" : "paneActions.sessionRequest.stale"));
+            continue;
           }
           answer = { approve: choice === "yes", description, revision };
           decisions.set(value.id, answer);

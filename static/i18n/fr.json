@@ -957,6 +957,7 @@
   "paneActions.sessionRequest.refuse": "Non",
   "paneActions.sessionRequest.allow": "Oui",
   "paneActions.sessionRequest.withdrawn": "Demande décidée ailleurs ou retirée ; la fenêtre a été fermée.",
+  "paneActions.sessionRequest.changed": "La demande a changé. Relisez-la avant de répondre.",
   "paneActions.sessionRequest.stale": "Demande déjà décidée ou expirée.",
   "paneActions.sessionRequest.switchAccount": "L’agent « {agent} » demande à passer du compte {from} au compte {to}. Toute sa conversation sera copiée dans le dossier du compte {to} et envoyée au fournisseur de ce compte ; l’agent sera arrêté, puis repris sous ce compte.",
   "picker.alreadyOpen": "un sélecteur est déjà ouvert",
