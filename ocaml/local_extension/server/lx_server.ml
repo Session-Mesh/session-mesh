@@ -1981,3 +1981,18 @@ let unpair t ~client_id =
         Hashtbl.remove t.rates client_id;
         close_client_connections t client_id;
         Ok ()
+
+module For_test = struct
+  let withdrawal_probe t =
+    let pending =
+      List.concat_map
+        (fun w -> Option.to_list w.waiting @ List.of_seq (Queue.to_seq w.jobs))
+        t.writers
+    in
+    fun () ->
+      List.for_all
+        (fun (j : job) ->
+          Lx_grants.still_admitted t.grants j.ticket
+          || Eio.Promise.is_resolved (fst j.result))
+        pending
+end
