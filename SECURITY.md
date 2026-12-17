@@ -954,16 +954,18 @@ earlier `MESH_FORGE_WATCH_CONFIG` setting used, which is now ignored.
 Credential renewal is a separate owner-browser operation. Its mutations use the owner's
 cookie and a same-origin JSON request. The account and credential revision are checked
 against the private files before replacement. GitHub.com replacement checks the account
-identity on the fixed GitHub API. GitLab.com rotation sends one POST to the fixed self-rotation
-endpoint and records a private marker before the request. This prevents a second request
-after an uncertain result. Credential responses bypass the watch cache. The routes return
+identity on the fixed GitHub API. Before posting to the fixed GitLab.com self-rotation endpoint,
+Mesh requires a dedicated token for the selected account and writes and syncs a private recovery
+reservation. The marker blocks another rotation for that credential after an uncertain result.
+Credential responses bypass the watch cache. The routes return
 neither token values nor raw forge errors. The service writes replacements with private
 permissions and renames them atomically. The advisory lock serializes Mesh writers. The final
 revision and contents check detects manual edits completed before that check. Complete manual
 edits outside an in-progress renewal, since uncoordinated local writes can race with the rename.
 The service confirms success after syncing the containing directory. If that sync fails after a
 rename, Mesh reports the uncertainty. For GitLab the separate private recovery marker remains
-available for inspection.
+available for inspection. After a successful installation Mesh checks and syncs marker removal.
+If cleanup is uncertain, it directs the owner to verify the credential and marker.
 
 The connector uses bounded HTTPS GET calls to the approved
 forge API paths. Mesh never forwards a session token to the forge. Connector
