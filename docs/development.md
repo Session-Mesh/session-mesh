@@ -331,11 +331,14 @@ SQLite. A 15-minute native test step runs the Dune aliases selected by
 - `integration` runs the `ocaml/test` subtree, which includes the slower PTY and project host suites.
 - `work` runs the `ocaml/work_*` and `ocaml/worklog` subtrees, including the work MCP server suite.
 - `core` runs the root alias and all remaining subtrees. It also checks SPDX headers, release link
-  and deployment targets, and runs the Node tests listed in `tests/macos-ci-tests.txt`.
+  and deployment targets, and runs the remaining Node tests from `tests/macos-ci-tests.txt`.
+
+The Node list is partitioned once across the same three jobs. The two longest installer suites
+run separately, `install-macos-pair.test.ts` on `integration` and `install-release.test.ts` on `work`.
 
 Dune applies the same platform conditions within each alias as it does for `dune runtest`. New
 directories enter the corresponding shard automatically. Each job prints its alias list before
-running it. The Node and link checks in `core` still run when its native shard fails. The integration
+running it. Node tests still run when their native shard fails. The integration
 shard includes the project-host cancellation test that previously failed on macOS 15 arm64
 (run 44373102590).
 

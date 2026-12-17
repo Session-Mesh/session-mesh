@@ -162,7 +162,7 @@ function checkMacosTests(block: Line[]): string[] {
     ['Native tests', buildSucceeded],
     ['Build the launch helpers probe', buildSucceeded + " && matrix.shard == 'core'"],
     ['Check what the programs link', buildSucceeded + " && matrix.shard == 'core'"],
-    ['Node tests', buildSucceeded + " && matrix.shard == 'core'"],
+    ['Node tests', buildSucceeded],
   ]) {
     const guard = steps.find((item) => item.startsWith(`name: ${label}`))?.split('\n')[1];
     if (guard !== `        if: "${condition}"`) {
