@@ -243,3 +243,9 @@ val set_grant :
 val unpair :
   t -> client_id:string -> (unit, [ `Not_found | `Failed of string ]) result
 (** Forget the client and its grants, and close its connections. *)
+
+module For_test : sig
+  val withdrawal_probe : t -> (unit -> bool)
+  (** Capture unbegun requests before an owner action. Calling the probe on
+      return checks resolution of withdrawn tickets without yielding. *)
+end

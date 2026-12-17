@@ -689,7 +689,12 @@ module lx_input {
       .then(doSend("a", 1))
       .then(doBegin(1))
       .then(doLogoutAll)
-      .expect(safety and obs.begun == [1] and obs.typed == Set())
+      .expect(safety and obs.begun == [1] and obs.typed == Set() and obs.answers.get(0) == "revoked")
+      .then(doBegin(0))
+      .expect(BUG == "check_at_request_only" or (safety and obs.answers.get(0) == "revoked" and obs.begun == [1] and obs.typed == Set()))
+      .then(doAnswer(1, true))
+      .expect(BUG == "check_at_request_only" or (safety and obs.answers.get(0) == "revoked" and obs.answers.get(1) == "written"
+              and obs.begun == [1] and obs.typed == Set(1)))
 }
 
 module lx_input_ok { import lx_input(BUG = "none").* }
