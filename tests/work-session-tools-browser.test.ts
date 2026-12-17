@@ -128,9 +128,10 @@ test('current Work Projects attach canonical IDs, preserve receipts and detach a
     await artifacts.waitFor({state:'detached'});
     await page.locator('#btn-projects').click();
     await tools.getByRole('button',{name:'Detach session tools',exact:true}).waitFor();
-    let drop=true;
+    let drop=true, detachRequests=0;
     await page.route('**/api/session-project-tools/v1',async route=>{
       const body=route.request().postDataJSON();
+      if(body?.op==='work-tools' && body.action==='detach') detachRequests++;
       if(drop && body?.op==='work-tools' && body.action==='detach') {
         drop=false;await route.fetch();await route.abort();return;
       }
@@ -152,6 +153,7 @@ test('current Work Projects attach canonical IDs, preserve receipts and detach a
     assert.equal(await tools.getByRole('button',{name:'Check uncertain save',exact:true}).isDisabled(),false);
     await tools.getByRole('button',{name:'Check uncertain save',exact:true}).click();
     await tools.getByRole('button',{name:'Detach session tools',exact:true}).waitFor({state:'detached'});
+    assert.equal(detachRequests,1,'checking the receipt never resends detach');
     assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).bindings.length,0,'receipt-bound detach rereads without replay');
     assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).revision,2,'one attach and one detach');
     fs.renameSync(path.join(tracker,'.git'),path.join(tracker,'.git-old'));fs.mkdirSync(path.join(tracker,'.git'));
@@ -255,12 +257,15 @@ test('real pane Tools canonical selector fences delayed reads/saves and refreshe
       }
       await route.continue();
     });
+    await pane.getByRole('button',{name:'Refresh',exact:true}).evaluate(button => {
+      (window as unknown as {oldWorkRefresh: HTMLButtonElement}).oldWorkRefresh = button as HTMLButtonElement;
+    });
     await pane.getByRole('button',{name:'Detach session tools',exact:true}).click();
     await gateReady(contextSeen,'pre-send context');await choose.selectOption(gateway);
     await pane.getByRole('button',{name:'Attach session tools',exact:true}).click({trial:true});
     releaseContext();
+    await page.waitForFunction(() => !(window as unknown as {oldWorkRefresh: HTMLButtonElement}).oldWorkRefresh.disabled);
     await page.unroute('**/api/work/v1');
-    // A subsequent canonical read is an ordering barrier, not a timed sleep.
     await pane.getByRole('button',{name:'Refresh',exact:true}).click();
     await pane.getByRole('button',{name:'Attach session tools',exact:true}).click({trial:true});
     assert.equal(writes.length,1,'old pre-send intent never redirects to the selected homonym');
@@ -292,8 +297,14 @@ test('real pane Tools canonical selector fences delayed reads/saves and refreshe
     await project.getByRole('button',{name:'Detach session tools',exact:true}).waitFor({state:'detached',timeout:5000});
     const afterSent=JSON.parse(fs.readFileSync(file,'utf8'));
     assert.equal(afterSent.revision,2);assert.deepEqual(afterSent.bindings,[]);
-    assert.equal(afterSent.receipts[0].context.project_id,'P-5e6f');
-    assert.equal(afterSent.receipts[0].context.product_id,'relay');
+    const detach = writes.find(write => write.action === 'detach');
+    assert.ok(detach);
+    const detachReceipt = afterSent.receipts.find((row: {request_id: string}) => row.request_id === detach.request_id);
+    assert.ok(detachReceipt);
+    assert.equal(detachReceipt.action, 'detach');
+    assert.deepEqual(detachReceipt.session, detach.session);
+    assert.equal(detachReceipt.context.project_id,'P-5e6f');
+    assert.equal(detachReceipt.context.product_id,'relay');
     assert.equal(writes.length,2,'no mutation is redirected to the newly selected project');
 
     // Preserve uncertain intent while another mounted view confirms a change.

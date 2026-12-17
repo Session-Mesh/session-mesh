@@ -120,7 +120,7 @@ let inject install (kind : Ag.t) argv =
       | Some config -> Ok (kept @ [ "--mcp-config"; config ])
       | None -> Ok kept)
   | Codex ->
-      let* kept = unsupported (Launch_codex_config.strip_board argv) in
+      let* kept = unsupported (Launch_codex_config.strip_board ~notes_enabled:(Launch_install.notes_enabled install) argv) in
       let items = Launch_plan.codex_items (Launch_install.servers install Ag.Codex) in
       let hooks =
         List.map

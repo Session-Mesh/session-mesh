@@ -40,7 +40,7 @@ val without_free : string list -> string list
 
 (** {1 What [agentmcp.inject] does to a Codex command} *)
 
-val strip_board : string list -> (string list, [ `Unsupported ]) result
+val strip_board : ?notes_enabled:bool -> string list -> (string list, [ `Unsupported ]) result
 (** [agentmcp._strip_codex_board]: argv without the board servers it
     configures, whichever installation wrote them; on a Mesh server's name only
     the user's restrictive limits stay, an override rewritten to them when it

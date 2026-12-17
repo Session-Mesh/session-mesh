@@ -599,6 +599,19 @@ let test_plan () =
     | Ok t -> Launch_plan.command t
     | Error _ -> Alcotest.fail "build"
   in
+  let custom_notes =
+    [ "codex"; "-c"; {|mcp_servers.mesh-notes.command="/opt/custom/notes"|} ]
+  in
+  Alcotest.(check words)
+    "custom Notes entry survives when Mesh Notes is off" custom_notes
+    (Result.get_ok (Launch_codex_config.strip_board custom_notes));
+  let generated_notes =
+    [ "codex"; "-c"; {|mcp_servers.mesh-notes.command="/opt/mesh/mesh-board-mcp"|};
+      "-c"; {|mcp_servers.mesh-notes.args=["--notes"]|} ]
+  in
+  Alcotest.(check words)
+    "previously generated Mesh Notes entry is stripped" [ "codex" ]
+    (Result.get_ok (Launch_codex_config.strip_board generated_notes));
   let codex = command Codex_yolo in
   Alcotest.(check words)
     "yolo first, then the Mesh tail"

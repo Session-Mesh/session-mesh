@@ -50,6 +50,7 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
       const w = window as unknown as {
         MeshPaneActions: {createSessionArtifactsPanel: typeof createSessionArtifactsPanel};
         current: boolean;
+        revalidate: () => void;
       };
       w.current = true;
       let panel: ReturnType<typeof createSessionArtifactsPanel>;
@@ -59,6 +60,7 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
           session: {name: "fixture", created: 1}, current: () => w.current,
           translate: key => catalogue[key] ?? key, request: fetch,
         });
+        w.revalidate = panel.revalidate;
         void panel.reload();
       };
       document.querySelector<HTMLButtonElement>("#close")!.onclick = () => panel.dispose();
@@ -69,6 +71,7 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
     assert.equal(await panel.locator("img").count(),0);
     assert.match(await panel.innerText(),/<img src=x/);
     const link = page.getByRole("link");
+    assert.equal(await link.getAttribute("target"),"_blank");
     assert.equal(await link.getAttribute("rel"),"noopener noreferrer");
     assert.equal(await link.getAttribute("referrerpolicy"),"no-referrer");
     assert.ok((await panel.boundingBox())!.width <= 390);
@@ -101,6 +104,12 @@ test("Artifacts pane: internal scrolling, untrusted text, external link and stal
     release.resolve();
     await page.getByText("This session was replaced or closed.",{exact:false}).waitFor();
     assert.equal(await panel.getByRole("link").count(),0);
+    await page.evaluate(() => {
+      const fixture = window as unknown as { current: boolean; revalidate(): void };
+      fixture.current = true;
+      fixture.revalidate();
+    });
+    await panel.getByRole("link", {name: "Open externally"}).waitFor();
     await page.getByRole("button", {name: "Close", exact: true}).click();
   } finally { release.resolve(); await browser?.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });

@@ -5,7 +5,7 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type config = { token : string; port : int; timeout : float; discover_watch : bool }
+type config = { token : string; port : int; timeout : float; notes_timeout : float; discover_watch : bool }
 
 open Lwt.Infix
 
@@ -18,11 +18,11 @@ module Config = struct
     if token = "" then Error "MESH_SESSION_TOKEN is required"
     else if port < 1 || port > 65535 then Error "MESH_PORT must be a TCP port"
     else if not (timeout > 0.) then Error "the request timeout must be positive"
-    else Ok { token; port; timeout; discover_watch = false }
+    else Ok { token; port; timeout; notes_timeout = timeout; discover_watch = false }
 
   let from_env () =
     let make ~token ~port =
-      Result.map (fun config -> { config with discover_watch = true })
+      Result.map (fun config -> { config with discover_watch = true; notes_timeout = 50. })
         (make_for_test ~token ~port ())
     in
     match Sys.getenv_opt "MESH_SESSION_TOKEN" with
@@ -2264,6 +2264,7 @@ let make_server ?watch_enabled ~notes_only config =
           `Assoc [ ("tool", `String name); ("arguments", arguments) ]
           |> Yojson.Safe.to_string |> Cohttp_lwt.Body.of_string
         in
+        let client = { client with timeout = client.notes_timeout } in
         match Client.request_with_status client endpoint `POST body with
         | Ok (code, result) when code >= 200 && code < 300 ->
             let success =
@@ -2276,6 +2277,8 @@ let make_server ?watch_enabled ~notes_only config =
                 is_error = not success;
                 structured_content = Some result;
               }
+        | Ok (403, `Assoc [ ("status", `String "denied") ]) ->
+            Error "Notes operation refused: an operator grant is required."
         | _ ->
             Error
               "Notes operation unconfirmed. Do not automatically replay a \

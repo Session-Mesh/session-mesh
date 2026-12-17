@@ -17,20 +17,14 @@ let inspect default f =
       Eio_unix.run_in_systhread ~label:"session-artifacts" (fun () ->
           try f ()
           with
-          | Catalogue.Invalid | Unix.Unix_error _ | Sys_error _
+          | Catalogue.Invalid | Catalogue.Publication_uncertain | Unix.Unix_error _ | Sys_error _
           | Yojson.Json_error _
           ->
             default))
 
-let lock_exists root =
-  try
-    ignore (Unix.lstat (Filename.concat root "session-artifacts.json.lock"));
-    true
-  with Unix.Unix_error (Unix.ENOENT, _, _) -> false
-
 let required root name created =
   inspect true (fun () ->
-      if Catalogue.catalogue_missing root then lock_exists root
+      if Catalogue.catalogue_uninitialized root then false
       else
         let result = Catalogue.catalogue root (identity name created) in
         Catalogue.get "references" result <> `List [])

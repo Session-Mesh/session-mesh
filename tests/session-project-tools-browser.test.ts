@@ -98,8 +98,12 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
     assert.equal(await select.isDisabled(), true);
     assert.equal((await read(first)).length, 1, 'native save happened despite an uncertain response');
     assert.deepEqual(saves, [first], 'uncertain mutation was not replayed');
+    const statusRequest = page.waitForRequest(request => request.url().endsWith('/api/projects/v1') &&
+      request.postDataJSON()?.op === 'project_status');
     await dialog.getByRole('button', {name: 'Check uncertain save'}).click();
+    await statusRequest;
     await dialog.getByText('This exact session is attached to this project.', {exact: true}).waitFor();
+    assert.deepEqual(saves, [first], 'the receipt check did not resend the save');
     await dialog.getByRole('button', {name: 'Detach session tools', exact: true}).click();
     await dialog.getByText('This exact session is not attached to this project.', {exact: true}).waitFor();
     assert.deepEqual(await read(first), []);
@@ -107,7 +111,16 @@ test('actual session Tools attachment: native receipts, uncertain save, project 
     await dialog.getByText('This exact session is not attached to this project.', {exact: true}).waitFor();
     holdRead = true; await select.selectOption(first);
     await waitFor('first project read held', 5000, () => held);
-    await select.selectOption(second); release();
+    await select.selectOption(second);
+    await dialog.getByRole('button', {name: 'Attach session tools', exact: true}).click({trial: true});
+    const oldReply = page.waitForResponse(response => {
+      const body = response.request().postDataJSON();
+      return response.url().endsWith('/api/projects/v1') &&
+        body?.op === 'project_read' && body.project_id === first;
+    });
+    release();
+    await (await oldReply).finished();
+    assert.equal(await select.inputValue(), second);
     await dialog.getByRole('button', {name: 'Attach session tools', exact: true}).click();
     await dialog.getByText('This exact session is attached to this project.', {exact: true}).waitFor();
     assert.equal(saves.at(-1), second, 'late first-project read cannot redirect the write');
@@ -242,14 +255,13 @@ test('legacy project first attachment and receipt-bound project-view detach refr
         assert.equal(await tools.locator('details').count(), 1, 'an unconfirmed save cannot optimistically erase owner metadata');
         await dialog.getByRole('button', {name: 'Check uncertain save', exact: true}).click();
       }
-      await dialog.getByText('Save confirmed.', {exact: false}).waitFor();
+      await dialog.waitFor({state: 'detached'});
       const readError = await fresh; if (readError) throw readError;
       assert.ok(freshReply); assert.notEqual(freshReply.revision, before.revision);
       await tools.getByText('No session tools are attached to this local Mesh project.', {exact: true}).waitFor();
       assert.equal(await tools.locator('details, [data-tool="artifacts"]').count(), 0, 'confirmed detach removes the working row without navigation');
       if (uncertain) assert.equal(writes, 1);
       await page.unroute('**/api/projects/v1');
-      await dialog.getByRole('button', {name: 'Close', exact: true}).click();
     };
     await detachAndCheck(false);
     await page.locator('#projects-return').click(); await paneAttach();

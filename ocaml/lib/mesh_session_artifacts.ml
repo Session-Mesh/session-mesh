@@ -4,6 +4,7 @@
 (* Trusted callers supply an already authenticated incarnation. No public API
    accepts observations directly from an agent. *)
 exception Invalid
+exception Publication_uncertain
 
 let fail () = raise Invalid
 
@@ -114,22 +115,26 @@ let session entry = get "session" entry
 let entry_refs e rs =
   `Assoc (("references", `List rs) :: List.remove_assoc "references" (fields e))
 
-let state entries barriers generation =
+let state entries barriers generation floor =
   `Assoc
-    [
-      ("version", `Int 3);
-      ("sessions", `List entries);
-      ("revocations", `List barriers);
-      ("generation", `Int generation);
-    ]
+    ([
+       ("version", `Int (if floor = 0 then 3 else 4));
+       ("sessions", `List entries);
+       ("revocations", `List barriers);
+       ("generation", `Int generation);
+     ]
+    @ if floor = 0 then [] else [ ("observation_floor", `Int floor) ])
 
 let validate v =
-  let legacy = get "version" v = `Int 1 in
+  let version = get "version" v in
+  let legacy = version = `Int 1 in
   exact
-    (if legacy then [ "version"; "sessions" ]
-     else [ "version"; "sessions"; "revocations"; "generation" ])
+    (match version with
+    | `Int 1 -> [ "version"; "sessions" ]
+    | `Int (2 | 3) -> [ "version"; "sessions"; "revocations"; "generation" ]
+    | `Int 4 -> [ "version"; "sessions"; "revocations"; "generation"; "observation_floor" ]
+    | _ -> fail ())
     v;
-  if not (List.mem (get "version" v) [ `Int 1; `Int 2; `Int 3 ]) then fail ();
   let entries = list (get "sessions" v) in
   if List.length entries > 256 then fail ();
   List.iter
@@ -140,7 +145,7 @@ let validate v =
         e;
       ignore (identity (session e));
       if proof then (
-        if get "version" v <> `Int 3 then fail ();
+        if not (List.mem version [ `Int 3; `Int 4 ]) then fail ();
         ignore (identity (get "restored_from" e));
         if same (session e) (get "restored_from" e) then fail ());
       let rs = refs e in
@@ -183,18 +188,23 @@ let validate v =
         | `Int n when n >= 0 && n < max_int -> n
         | _ -> fail () )
   in
+  let floor =
+    if version <> `Int 4 then 0
+    else match get "observation_floor" v with
+    | `Int floor when floor > 0 && floor <= generation -> floor
+    | _ -> fail ()
+  in
   if List.length barriers > 4096 then fail ();
+  let fence_by_ref = Hashtbl.create (List.length barriers) in
   List.iter
     (fun r ->
       exact [ "connector"; "id"; "barrier" ] r;
-      ignore (string "connector" 80 r);
-      ignore (string "id" 256 r);
+      let key = (string "connector" 80 r, string "id" 256 r) in
+      if Hashtbl.mem fence_by_ref key then fail ();
       match get "barrier" r with
-      | `Int n when n >= 0 && n <= generation -> ()
+      | `Int n when n >= 0 && n <= generation -> Hashtbl.add fence_by_ref key n
       | _ -> fail ())
     barriers;
-  let keys = List.map (fun r -> (get "connector" r, get "id" r)) barriers in
-  if List.length keys <> List.length (List.sort_uniq compare keys) then fail ();
   let entries =
     List.map
       (fun e ->
@@ -206,16 +216,10 @@ let validate v =
               in
               if observed > generation then fail ();
               let revoked =
-                List.exists
-                  (fun b ->
-                    get "connector" b = get "connector" r
-                    && get "id" b = get "id" r
-                    && observed
-                       <=
-                       match get "barrier" b with
-                       | `Int n -> n
-                       | _ -> fail ())
-                  barriers
+                let key = (string "connector" 80 r, string "id" 256 r) in
+                match Hashtbl.find_opt fence_by_ref key with
+                | Some barrier -> observed <= barrier
+                | None -> false
               in
               if revoked then
                 `Assoc
@@ -231,7 +235,7 @@ let validate v =
         entry_refs e references)
       entries
   in
-  (entries, barriers, generation)
+  (entries, barriers, generation, floor)
 
 let private_stat kind st =
   if
@@ -277,6 +281,41 @@ let catalogue_missing root =
     false
   with Unix.Unix_error (Unix.ENOENT, _, _) -> true
 
+let retry_initialization = "initial-write-not-published\n"
+
+let initialization_retry lock =
+  let length = String.length retry_initialization in
+  if (Unix.fstat lock).Unix.st_size <> length then false
+  else (
+    let bytes = Bytes.create length in
+    ignore (Unix.lseek lock 0 Unix.SEEK_SET);
+    Unix.read lock bytes 0 length = length
+    && Bytes.equal bytes (Bytes.of_string retry_initialization))
+
+let save_initialization_retry lock =
+  let length = String.length retry_initialization in
+  ignore (Unix.lseek lock 0 Unix.SEEK_SET);
+  if Unix.write_substring lock retry_initialization 0 length <> length then fail ();
+  Unix.fsync lock
+
+let catalogue_uninitialized root =
+  private_stat Unix.S_DIR (Unix.lstat root);
+  if Unix.realpath root <> root then fail ();
+  if not (catalogue_missing root) then false
+  else
+    let path = Filename.concat root "session-artifacts.json.lock" in
+    match open_private path [ Unix.O_RDWR; Unix.O_CLOEXEC ] with
+    | lock ->
+        Fun.protect
+          ~finally:(fun () -> Unix.close lock)
+          (fun () ->
+            let deadline =
+              Mtime.add_span (Mtime_clock.now ()) (Mtime.Span.of_uint64_ns 2_500_000_000L)
+            in
+            lock_file ~deadline lock;
+            catalogue_missing root && initialization_retry lock)
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> catalogue_missing root
+
 let with_store ?(require_existing = false) root f =
   private_stat Unix.S_DIR (Unix.lstat root);
   if Unix.realpath root <> root then fail ();
@@ -298,54 +337,68 @@ let with_store ?(require_existing = false) root f =
         ~finally:(fun () -> Unix.close lock)
         (fun () ->
           lock_file ~deadline lock;
-          let stored =
-            try
-              let fd = open_private path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] in
-              let ch = Unix.in_channel_of_descr fd in
-              Fun.protect
-                ~finally:(fun () -> close_in_noerr ch)
-                (fun () ->
-                  let size = in_channel_length ch in
-                  if size > 4 * 1024 * 1024 then fail ();
-                  validate
-                    (Yojson.Safe.from_string (really_input_string ch size)))
-            with Unix.Unix_error (Unix.ENOENT, _, _) ->
-              (* A pre-existing lock witnesses prior use. Preserve a missing
-             catalogue for recovery instead of replacing it with an empty map. *)
-              if require_existing then fail ()
-              else if not first_access then raise Awaiting_initial_write
-              else ([], [], 0)
-          in
-          let result, changed = f stored in
-          (match changed with
-          | None -> ()
-          | Some (entries, barriers, generation) ->
-              let encoded =
-                Yojson.Safe.to_string (state entries barriers generation)
-              in
-              ignore (validate (state entries barriers generation));
-              if String.length encoded > 4 * 1024 * 1024 then fail ();
-              let tmp, ch =
-                Filename.open_temp_file ~temp_dir:root ~perms:0o600
-                  ".artifacts-" ".tmp"
-              in
-              Fun.protect
-                ~finally:(fun () ->
-                  close_out_noerr ch;
-                  if Sys.file_exists tmp then Sys.remove tmp)
-                (fun () ->
-                  output_string ch encoded;
-                  flush ch;
-                  Unix.fsync (Unix.descr_of_out_channel ch);
-                  close_out ch;
-                  Unix.rename tmp path;
-                  let dir =
-                    Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0
-                  in
-                  Fun.protect
-                    ~finally:(fun () -> Unix.close dir)
-                    (fun () -> Unix.fsync dir)));
-          result)
+          let retry = not first_access && initialization_retry lock in
+          let initializing = ref false and published = ref false in
+          try
+            let stored =
+              try
+                let fd = open_private path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] in
+                let ch = Unix.in_channel_of_descr fd in
+                Fun.protect
+                  ~finally:(fun () -> close_in_noerr ch)
+                  (fun () ->
+                    let size = in_channel_length ch in
+                    if size > 4 * 1024 * 1024 then fail ();
+                    validate
+                      (Yojson.Safe.from_string (really_input_string ch size)))
+              with Unix.Unix_error (Unix.ENOENT, _, _) ->
+                (* A pre-existing lock witnesses prior use. Preserve a missing
+               catalogue for recovery instead of replacing it with an empty map. *)
+                if require_existing then fail ()
+                else if not (first_access || retry) then raise Awaiting_initial_write
+                else (
+                  initializing := true;
+                  ([], [], 0, 0))
+            in
+            let result, changed = f stored in
+            (match changed with
+            | None -> ()
+            | Some (entries, barriers, generation, floor) ->
+                let encoded =
+                  Yojson.Safe.to_string (state entries barriers generation floor)
+                in
+                ignore (validate (state entries barriers generation floor));
+                if String.length encoded > 4 * 1024 * 1024 then fail ();
+                let tmp, ch =
+                  Filename.open_temp_file ~temp_dir:root ~perms:0o600
+                    ".artifacts-" ".tmp"
+                in
+                Fun.protect
+                  ~finally:(fun () ->
+                    close_out_noerr ch;
+                    if Sys.file_exists tmp then Sys.remove tmp)
+                  (fun () ->
+                    output_string ch encoded;
+                    flush ch;
+                    Unix.fsync (Unix.descr_of_out_channel ch);
+                    close_out ch;
+                    if retry then (
+                      Unix.ftruncate lock 0;
+                      Unix.fsync lock);
+                    Unix.rename tmp path;
+                    published := true;
+                    let dir =
+                      Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0
+                    in
+                    Fun.protect
+                      ~finally:(fun () -> Unix.close dir)
+                      (fun () -> Unix.fsync dir)));
+            result
+          with error ->
+            if !initializing && not !published then (
+              try save_initialization_retry lock
+              with Unix.Unix_error _ | Invalid -> ());
+            if !published then raise Publication_uncertain else raise error)
     with
     | result -> result
     | exception Awaiting_initial_write ->
@@ -357,7 +410,7 @@ let with_store ?(require_existing = false) root f =
 
 let catalogue root id =
   ignore (identity id);
-  with_store ~require_existing:true root (fun (entries, _, _) ->
+  with_store ~require_existing:true root (fun (entries, _, _, _) ->
       let source = List.find_opt (fun e -> same id (session e)) entries in
       let rs = match source with None -> [] | Some e -> refs e in
       ( `Assoc
@@ -369,10 +422,10 @@ let catalogue root id =
         None ))
 
 let begin_observation root =
-  with_store root (fun (entries, barriers, generation) ->
+  with_store root (fun (entries, barriers, generation, floor) ->
       if generation >= max_int - 1 then fail ();
       ( `Assoc [ ("generation", `Int (generation + 1)) ],
-        Some (entries, barriers, generation + 1) ))
+        Some (entries, barriers, generation + 1, floor) ))
 
 let tombstone r =
   `Assoc
@@ -387,13 +440,13 @@ let tombstone r =
 let observe ?generation root id r =
   ignore (identity id);
   ignore (reference r);
-  with_store root (fun (entries, barriers, counter) ->
+  with_store root (fun (entries, barriers, counter, floor) ->
       let counter, generation =
         match generation with
         | None ->
             if counter >= max_int - 1 then fail ();
             (counter + 1, counter + 1)
-        | Some n when n > 0 && n <= counter -> (counter, n)
+        | Some n when n > floor && n <= counter -> (counter, n)
         | _ -> fail ()
       in
       let rs =
@@ -442,13 +495,13 @@ let observe ?generation root id r =
         | None -> entry id rs
       in
       ( `Assoc [ ("ok", `Bool true) ],
-        Some (updated :: others, barriers, counter) ))
+        Some (updated :: others, barriers, counter, floor) ))
 
 let revoke root id connector upstream_id =
   ignore (identity id);
   ignore (text 80 (`String connector));
   ignore (text 256 (`String upstream_id));
-  with_store root (fun (entries, barriers, counter) ->
+  with_store root (fun (entries, barriers, counter, floor) ->
       let same_ref r =
         get "connector" r = `String connector
         && get "id" r = `String upstream_id
@@ -470,25 +523,29 @@ let revoke root id connector upstream_id =
                  (refs e)))
           entries
       in
-      ( `Assoc [ ("ok", `Bool true) ],
-        Some
-          ( entries,
-            barrier :: List.filter (fun b -> not (same_ref b)) barriers,
-            counter ) ))
+      let barriers = barrier :: List.filter (fun b -> not (same_ref b)) barriers in
+      (* Retiring old fences also retires every observation admitted before
+         this revoke. Stored tombstones survive, and unrelated links stay visible. *)
+      let barriers, floor =
+        if List.length barriers > 4096 then ([ barrier ], counter)
+        else (barriers, floor)
+      in
+      (`Assoc [ ("ok", `Bool true) ], Some (entries, barriers, counter, floor)))
 
 let remove root id =
   ignore (identity id);
-  with_store root (fun (entries, barriers, counter) ->
+  with_store root (fun (entries, barriers, counter, floor) ->
       ( `Assoc [ ("ok", `Bool true) ],
         Some
           ( List.filter (fun e -> not (same id (session e))) entries,
             barriers,
-            counter ) ))
+            counter,
+            floor ) ))
 
 let transfer root before after =
   ignore (identity before);
   ignore (identity after);
-  with_store ~require_existing:true root (fun (entries, barriers, counter) ->
+  with_store ~require_existing:true root (fun (entries, barriers, counter, floor) ->
       let outcome status moved =
         `Assoc
           [
@@ -521,7 +578,8 @@ let transfer root before after =
                   (("restored_from", before) :: fields (entry after (refs old)))
                 :: List.filter (fun e -> not (same before (session e))) entries,
                 barriers,
-                counter ) ))
+                counter,
+                floor ) ))
 
 let restore_probe root id =
   let empty =
