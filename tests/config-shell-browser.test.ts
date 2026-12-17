@@ -47,7 +47,8 @@ async function signedIn(locale: string, width: number, height = 900): Promise<{p
   const problems: string[] = [];
   page.on('pageerror', error => problems.push(String(error)));
   page.on('console', message => { if (/Content Security Policy|violat/i.test(message.text())) problems.push(message.text()); });
-  await page.goto(`${mesh.base}/login?token=${encodeURIComponent(mesh.token())}`);
+  const login = await context.request.post(`${mesh.base}/login`, {form: {token: mesh.token()}});
+  assert.ok(login.ok(), `config fixture login returned ${login.status()}`);
   await page.goto(`${mesh.base}/`);
   await page.waitForSelector('#btn-config', {state: 'attached'});
   return {page, problems};
