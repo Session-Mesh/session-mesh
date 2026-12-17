@@ -8,7 +8,7 @@ import {createHostedRunnerCertificateStore} from './hosted-browser-certificate.t
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {TrustedPublicPairing} from './public-account-paired-selection.ts';
 
-type Config = Readonly<{enabled: true}>;
+type Config = Readonly<{enabled: true; stun?: string}>;
 type HostWindow = Window & {
   MESH_PUBLIC_RUNNER_V1_CONFIG?: Config;
   MESH_PUBLIC_RUNNER_PAIRING_V1?: {
@@ -21,10 +21,21 @@ type HostWindow = Window & {
 };
 
 /** Local operator text only. Neither discovery nor the coordinator may supply this record. */
-export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
+export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' | 'MESH_PUBLIC_ACCOUNT_AUTH_CONFIG' | 'MESH_PUBLIC_RUNNER_V1_CONFIG'>,
   doc: Document = document, take: (runner: RemoteRegistration) => string = () => ''): (runner: RemoteRegistration, pairingAccount: string,
     signal: AbortSignal) => Promise<TrustedPublicPairing | null> {
   const t = (key: string) => host.MeshI18n?.t(key) ?? key;
+  // Only an explicit operator setting can enable discovery on the issuer host.
+  const issuer = host.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG;
+  const stun = host.MESH_PUBLIC_RUNNER_V1_CONFIG?.stun;
+  let approvedStun: string | undefined;
+  if (issuer?.enabled && typeof stun === 'string') {
+    try {
+      const url = new URL(issuer.issuer);
+      if (url.protocol === 'https:' && url.origin === issuer.issuer &&
+          stun === 'stun:' + url.hostname + ':3478') approvedStun = stun;
+    } catch { /* Invalid site configuration cannot enable STUN. */ }
+  }
   let active = false;
   return async (runner, pairingAccount, signal) => {
     if (active || signal.aborted) return null;
@@ -77,7 +88,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
           dialog.removeEventListener('cancel', onCancel);
           if (dialog.open) dialog.close(); dialog.remove(); active = false;
         }
-        resolve(value);
+        resolve(value && approvedStun ? {...value, rtcConfig: {iceServers: [{urls: approvedStun}]}} : value);
       };
       const abort = () => { if (!settled) finish(null); else {
         signal.removeEventListener('abort', abort);

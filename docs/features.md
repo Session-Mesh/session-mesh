@@ -1530,6 +1530,11 @@ shared signaling format before sending it.
 After a verified pairing, this browser remembers the runner key alongside the signed approval.
 Select the same runner and confirm to reconnect while the approval and certificate remain valid.
 A different account, runner or browser requires its own pairing. Control still needs local consent.
+For direct connections across networks, the site operator can set `stun` in
+`MESH_PUBLIC_RUNNER_V1_CONFIG` to `stun:login.example.test:3478`, replacing the example
+with the exact hostname of the configured HTTPS issuer. This lets that host see the browser’s
+network address during connection setup. The default omits STUN. A different host or port
+is ignored. No relay is enabled.
 An experimental `--managed-v1` runner can also provide one scoped session row and, after a
 second approval on the runner's local terminal, direct input and resize with native PTY
 acknowledgements. This mode is opt-in; the ordinary Account page does not enable it by default.
