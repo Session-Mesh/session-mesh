@@ -64,7 +64,7 @@ env:
 jobs:
   scope:
     name: Classify changed files
-    runs-on: ubuntu-24.04
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
     environment:
       name: ci-runner-capacity
       deployment: false
@@ -111,7 +111,7 @@ jobs:
     name: Select frontend runner capacity
     needs: native
     if: (needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))
-    runs-on: ubuntu-24.04
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
     environment:
       name: ci-runner-capacity
       deployment: false

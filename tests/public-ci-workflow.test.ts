@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, nativeQueueRunsOn, frontendQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, nativeQueueRunsOn, frontendQueueRunsOn, lightQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -205,7 +205,7 @@ describe('public CI workflow checker', () => {
 // MESH_QUEUE_RUNNERS set to 'true', and on `workflow_dispatch` of a branch (not a tag) other than main and release/**
 // with that variable or the input queue_runners. The jobs routed there are pinned: routing another one
 // is a deliberate change.
-export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'native', 'browser', 'frontend'];
+export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'native', 'browser', 'frontend', 'scope', 'frontend_capacity'];
 
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
@@ -230,15 +230,20 @@ function evaluateRunsOn(value: string, context: {event: string; ref?: string; va
 describe('the extra queue runners', () => {
   const head = 'on:\n  merge_group:\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n';
   const job = (name: string, runsOn: string) => `${head}  ${name}:\n    runs-on: ${runsOn}\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n`;
-  const summary = summaryQueueRunsOn();
+  const light = lightQueueRunsOn();
   const native = nativeQueueRunsOn();
   const frontend = frontendQueueRunsOn();
   const hosted = 'ubuntu-24.04';
 
   test('only the intended jobs may use their guarded queue expressions', () => {
-    for (const [name, expression] of [['native', native], ['frontend_parts', frontend], ['browser', summary], ['frontend', summary]]) {
+    const allowed = new Map([
+      ['native', native], ['frontend_parts', frontend], ['browser', light],
+      ['frontend', light], ['scope', light], ['frontend_capacity', light],
+    ]);
+    for (const [name, expression] of allowed) {
       assert.deepEqual(checkWorkflow(job(name, expression)), []);
-      for (const other of ['scope', 'browser_parts', 'leaks', 'cla', name === 'native' ? 'frontend_parts' : 'native']) {
+      for (const other of [...allowed.keys(), 'browser_parts', 'leaks', 'cla']) {
+        if (allowed.get(other) === expression) continue;
         assert.match(checkWorkflow(job(other, expression)).join('\n'), /self-hosted runner outside the guarded/);
       }
       for (const profile of ['site', 'macos', 'description', 'policy', 'nightly'] as Profile[]) {
@@ -266,12 +271,12 @@ describe('the extra queue runners', () => {
     for (const [event, variable, input, enabled] of cases) {
       const context = {event, variable, input, native: 'true', slots: '2'};
       assert.deepEqual(evaluateRunsOn(native, context), enabled ? ['self-hosted', 'mesh-queue'] : hosted, context.event);
-      assert.deepEqual(evaluateRunsOn(summary, context), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted, context.event);
+      assert.deepEqual(evaluateRunsOn(light, context), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(frontend, context), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
     }
     for (const ref of ['refs/heads/main', 'refs/heads/MAIN', 'refs/heads/release/latest', 'refs/tags/v1.0.0']) {
       const context = {event: 'workflow_dispatch', variable: 'true', input: true, ref, native: 'true', slots: '2'};
-      for (const expression of [native, frontend, summary]) assert.equal(evaluateRunsOn(expression, context), hosted, ref);
+      for (const expression of [native, frontend, light]) assert.equal(evaluateRunsOn(expression, context), hosted, ref);
     }
   });
 
@@ -325,6 +330,19 @@ describe('the extra queue runners', () => {
   const text = fs.readFileSync(path.join(WORKFLOWS, PUBLIC_WORKFLOW), 'utf8');
   const jobs = jobBlocks(parseLines(text));
 
+  test('capacity helpers reject unguarded routing and keep classification on the PR path', () => {
+    for (const name of ['scope', 'frontend_capacity']) {
+      const altered = light.replace("github.event_name == 'merge_group'", "github.event_name == 'pull_request'");
+      assert.match(checkWorkflow(job(name, altered)).join('\n'), /self-hosted runner outside the guarded/);
+    }
+    const scope = jobs.find(item => item.name === 'scope')!.block;
+    for (const key of ['Check out pull request merge commit', 'scope']) {
+      const index = scope.findIndex(line => line.value === key);
+      assert.ok(index >= 0);
+      assert.ok(stepOf(scope, index).some(line => line.key === 'if' && line.value === "github.event_name == 'pull_request'"));
+    }
+  });
+
   test('capacity readers accept fresh reports and ignore stale or invalid input', (t) => {
     if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-ci-capacity-'));
@@ -359,13 +377,13 @@ describe('the extra queue runners', () => {
     }
   });
 
-  test('the native job reads frontend capacity and the hosted helper only fills in a missing result', () => {
+  test('the native job reads frontend capacity and the fallback helper only fills in a missing result', () => {
     const nativeJob = jobs.find((job) => job.name === 'native')!.block;
-    const hostedJob = jobs.find((job) => job.name === 'frontend_capacity')!.block;
+    const fallbackJob = jobs.find((job) => job.name === 'frontend_capacity')!.block;
     const input = 'bash .github/scripts/read-frontend-runner-capacity.sh';
     assert.ok(nativeJob.some((line) => line.key === 'run' && line.value === input));
-    assert.ok(hostedJob.some((line) => line.key === 'run' && line.value === input));
-    assert.ok(hostedJob.some((line) => line.key === 'if' &&
+    assert.ok(fallbackJob.some((line) => line.key === 'run' && line.value === input));
+    assert.ok(fallbackJob.some((line) => line.key === 'if' &&
       line.value === `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_RUNNERS_GUARD}`));
   });
 
@@ -387,8 +405,7 @@ describe('the extra queue runners', () => {
     // The routed jobs whole; the browser shards stay on the hosted runner.
     const runsOn = (name: string) => jobs.find((item) => item.name === name)!.block.find((line) => line.key === 'runs-on')!.value;
     assert.equal(runsOn('browser_parts'), 'ubuntu-24.04');
-    for (const name of ['frontend', 'browser']) assert.equal(runsOn(name), summary);
-    assert.equal(runsOn('scope'), 'ubuntu-24.04');
+    for (const name of ['frontend', 'browser', 'scope', 'frontend_capacity']) assert.equal(runsOn(name), light);
     assert.equal(runsOn('native'), nativeQueueRunsOn());
     assert.equal(runsOn('frontend_parts'), frontendQueueRunsOn());
   });

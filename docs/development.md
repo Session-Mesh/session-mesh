@@ -787,11 +787,12 @@ state is restored from cache. The native job installs `gnupg` before that action
   there whatever the workflow's own save steps say;
 - never `pull_request`, `push` or any other event, whatever the variable says.
 
-The frontend and browser summaries use `mesh-queue-light` for eligible runs. They check shard
-results without checking out code. This pool is independent of the native and VM capacity report.
-The classification job and Chromium shards stay on GitHub-hosted runners.
+Eligible runs use `mesh-queue-light` for the two capacity readers and the frontend and browser
+summaries. The pool is independent of the native and VM capacity report. The initial reader
+uses only the report. The fallback reader checks out the capacity script if the native job
+did not supply a current result. PR classification and Chromium shards stay on GitHub-hosted runners.
 
-The checker pins the guarded expressions for the native job, frontend shards and both summaries. The
+The checker pins the guarded expressions for the native job, frontend shards, capacity readers and summaries. The
 workflow tests cover eligible refs, the off switch, missing capacity and how available VM slots
 split the frontend matrix.
 

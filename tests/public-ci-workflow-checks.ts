@@ -101,13 +101,13 @@ function checkDockerImages(lines: Line[]): string[] {
 // repository variable MESH_QUEUE_RUNNERS set to 'true', or a manual run (`workflow_dispatch`, writers
 // only) of a branch, not a tag, other than main and release/** with that variable or the input queue_runners. A
 // manual run of main, of a release branch or of a tag never runs there, so no routed job runs in the
-// cache scope that releases and hosted jobs restore from. Only the exact native and frontend expressions
-// are accepted. Each checks availability and falls back to the hosted runner.
+// cache scope that releases and hosted jobs restore from. Pin each expression. Capacity readers and shard summaries use the light pool
+// independently of the capacity report they read or summarize.
 export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || " +
   "(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && " +
   "!startsWith(github.ref, 'refs/heads/release/') && " +
   "(vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))";
-export function summaryQueueRunsOn(): string {
+export function lightQueueRunsOn(): string {
   return `\${{ ${QUEUE_RUNNERS_GUARD} && fromJSON('["self-hosted","mesh-queue-light"]') || '${RUNNER}' }}`;
 }
 
@@ -128,7 +128,7 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
   for (const job of jobBlocks(lines)) {
     const expression = job.name === 'native' ? nativeQueueRunsOn() :
       job.name === 'frontend_parts' ? frontendQueueRunsOn() :
-      job.name === 'browser' || job.name === 'frontend' ? summaryQueueRunsOn() : undefined;
+      ['browser', 'frontend', 'scope', 'frontend_capacity'].includes(job.name) ? lightQueueRunsOn() : undefined;
     if (expression !== undefined) {
       for (const line of job.block.filter((item) => item.key === 'runs-on')) queueExpressions.set(line, expression);
     }
