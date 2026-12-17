@@ -61,6 +61,9 @@ This change builds on the forge polling work in PR #720, which depends on #671.
 1. Introduce a typed account codec. Keep the existing binding for a legacy selection and encode a
    named selection internally as `@<alias>:<canonicalURL>`. Schema v7 fences off older readers,
    and the migration preserves every grant, request ID, activation, watch, event and notice row.
+   The store upgrades on open, including without named watches. A v6 reader disables Forge Watch
+   on the migrated store and the web process still starts.
+   See the [rollback instructions](../docs/operations.md#rolling-back).
    The existing recipient/binding keys and notice filters distinguish all selections.
    Preserve legacy watch IDs and event-limit notices. Match the approval and baseline by grant ID
    and activation.
