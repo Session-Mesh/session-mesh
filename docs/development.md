@@ -778,6 +778,10 @@ shards prefer idle runners with `mesh-queue-vm`, which provide guest Docker and 
 workflow sends at most one shard to the VM pool per idle runner reported. Remaining shards and
 jobs with no fresh capacity report use `ubuntu-24.04`.
 
+Chromium shard 2 can use the same VM pool when the native job reports at least three idle VMs
+for the current run attempt. The first two slots remain available to the frontend matrix. Chromium
+uses the native job's report so it can start without waiting for the frontend capacity helper.
+
 **Publishing capacity.** Run the following on a maintainer machine every 30 seconds. The
 `ci-runner-capacity` environment holds only the resulting non-sensitive variable. No credential is
 passed to the workflow, and the jobs reading it do not create deployments. The host credential
@@ -816,11 +820,11 @@ state is restored from cache. The native job installs `gnupg` before that action
 
 The frontend and browser summaries use `mesh-queue-light` for eligible runs. They check shard
 results without checking out code. This pool is independent of the native and VM capacity report.
-The classification job and Chromium shards stay on GitHub-hosted runners.
+The classification job uses GitHub-hosted runners.
 
-The checker pins the guarded expressions for the native job, frontend shards and both summaries. The
-workflow tests cover eligible refs, the off switch, missing capacity and how available VM slots
-split the frontend matrix.
+The checker pins the guarded expressions for jobs routed to the extra pools. The workflow tests cover
+eligible refs, the off switch, missing capacity, and VM allocation for the frontend matrix and
+Chromium shard 2.
 
 **Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` enables selection
 for the next queue run. `gh variable delete MESH_QUEUE_RUNNERS` makes new queue runs use GitHub-hosted
@@ -854,8 +858,8 @@ See [SECURITY.md](../SECURITY.md#what-is-trusted).
 
 **Qualifying another job.** Run the unchanged build and test steps in a branch dispatch on the
 target runner and compare the result and job duration with GitHub-hosted CI on the same commit.
-Keep OCaml and Chromium on GitHub in this workflow until there is capacity and evidence to route
-them as required checks. A green native binary cache hit alone does not qualify its cold build.
+Keep OCaml and the remaining Chromium shards on GitHub until there is capacity and evidence to
+route them as required checks. A green native binary cache hit alone does not qualify its cold build.
 
 **Caches.** A routed job restores the caches the hosted runners saved (they need `zstd` on the
 runner: without it every restore misses). Since no manual run of `main` is routed, the save steps

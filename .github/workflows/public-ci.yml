@@ -333,7 +333,7 @@ jobs:
     # A skipped required check counts as passing for the ruleset, and `native` is not itself required:
     # the job runs even when `native` failed or was skipped, and its first step turns that into a red check.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ubuntu-24.04
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && matrix.shard == 2 && needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.browser_available == 'true' && fromJSON('["self-hosted","mesh-queue-vm"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     # Spread the Node browser workload over four shards using deterministic file-size weights.
     strategy:
@@ -683,6 +683,7 @@ jobs:
       deployment: false
     outputs:
       frontend_slots: ${{ steps.capacity.outputs.frontend_slots }}
+      browser_available: ${{ steps.capacity.outputs.browser_available }}
       capacity_attempt: ${{ steps.capacity.outputs.attempt }}
     env:
       OCAML_COMPILER: ocaml-base-compiler.5.3.0
