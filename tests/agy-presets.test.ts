@@ -95,6 +95,10 @@ async function listing(): Promise<Listed> {
 }
 const agentOf = async (name: string) => (await listing()).mesh.find(item => item.id === name)?.agent;
 
+// A slow listing may arrive after silence has turned the displayed status
+// into "waiting". Only the hook records whether the turn actually ended.
+const hookState = async (name: string) => (await listing()).mesh.find(item => item.id === name)?.hook?.type;
+
 async function launch(name: string): Promise<void> {
   // A fake agy restored by an earlier test may still write its own line after this snapshot: wait for this
   // session's own line, not for any growth of the log.
@@ -152,12 +156,14 @@ describe('Antigravity preset', () => {
     assert.ok(!fs.readFileSync(log('argv.log'), 'utf8').includes(MARKER));
   });
 
-  test('the hooks report busy, then the end of the turn, with the conversation', async () => {
+  test('the hooks report ongoing work, then the end of the turn, with the conversation', async () => {
     hook('agy-main', 'PreInvocation', start(1));
-    await until('a working state', async () => (await agentOf('agy-main'))?.status === 'busy');
+    await until('a working state', async () => (await hookState('agy-main')) === 'working');
     hook('agy-main', 'Stop', stop(false));
     await new Promise(resolve => setTimeout(resolve, 400));
-    assert.equal((await agentOf('agy-main'))?.status, 'busy', 'a Stop with work still running is not the end');
+    const ongoing = (await listing()).mesh.find(item => item.id === 'agy-main');
+    assert.ok(ongoing?.agent?.status === 'busy' || ongoing?.agent?.status === 'waiting');
+    assert.equal(ongoing.hook?.type, 'working', 'a Stop with work still running is not the end');
     hook('agy-main', 'Stop', stop(true));
     const idle = await until('an idle state', async () => {
       const agent = await agentOf('agy-main');
@@ -170,7 +176,7 @@ describe('Antigravity preset', () => {
   test('a conversation id that could be an option is ignored', async () => {
     await launch('agy-odd');
     hook('agy-odd', 'PreInvocation', {...start(1), conversationId: '--dangerously-skip-permissions'});
-    await until('a working state', async () => (await agentOf('agy-odd'))?.status === 'busy');
+    await until('a working state', async () => (await hookState('agy-odd')) === 'working');
     assert.equal((await agentOf('agy-odd'))?.session_id, undefined);
   });
 
@@ -190,7 +196,7 @@ describe('Antigravity preset', () => {
       {sessions: {identity: {id: string; created: number}}[]}).sessions.find(item => item.identity.id === name)!.identity;
     const created = (await peerOf('agy-main')).created;
     hook('agy-main', 'PreInvocation', start(3));
-    await until('working', async () => (await agentOf('agy-main'))?.status === 'busy');
+    await until('working', async () => (await hookState('agy-main')) === 'working');
     const peerToken = lines('token.log')[lines('session.log').lastIndexOf('agy-peer')];
     const sent = await fetch(`${mesh.base}/api/agent-mail/@self/send`, {method: 'POST', body: JSON.stringify({
       target: 'agy-main', target_created: created, kind: 'message', text: 'hello'}),
@@ -214,8 +220,7 @@ describe('Antigravity preset', () => {
     assert.equal(response.status, 200, await response.clone().text());
     await until('the fake claude', () => lines('claude-session.log').includes('claude-main'));
     const token = claudeToken('claude-main');
-    const hookOf = async () => ((await listing()).mesh as unknown as {id: string; hook: {type: string} | null}[])
-      .find(item => item.id === 'claude-main')?.hook?.type;
+    const hookOf = () => hookState('claude-main');
     runHook(token, ['claude'], {hook_event_name: 'UserPromptSubmit', prompt_id: 'p1'});
     await until('the working state of Claude', async () => (await hookOf()) === 'working');
     // `agy -p` run by Claude: the plugin is global, so its hooks inherit MESH_SESSION_TOKEN.
@@ -238,7 +243,7 @@ describe('Antigravity preset', () => {
     const token = lines('token.log')[index];
     const other = '9f8e7d6c-5555-4666-8777-888899990000';
     hook('agy-nest', 'PreInvocation', start(1));
-    await until('working', async () => (await agentOf('agy-nest'))?.status === 'busy');
+    await until('working', async () => (await hookState('agy-nest')) === 'working');
     assert.equal((await agentOf('agy-nest'))?.session_id, CONVERSATION);
     // A nested agy: another conversation, or none at all once the session's own is known.
     runHook(token, ['agy', 'Stop'], {...stop(true), conversationId: other});
