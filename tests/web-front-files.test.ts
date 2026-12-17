@@ -115,7 +115,7 @@ function tree(root: string, scratch: string): string[] {
   return out;
 }
 
-const OPENER = (log: string): string => `#!/bin/sh\nprintf '%s\\n' "\${0##*/}" "$@" >> '${log}'\n`;
+const OPENER = (log: string): string => `#!/bin/sh\nprintf '%s\\n' "\${0##*/}" "$@" >> '${log}' && : > '${log}.done'\n`;
 
 function installOpener(where: Where, name: 'xdg-open' | 'gio', on = true): void {
   const file = path.join(where.bin, name);
@@ -284,6 +284,7 @@ type Observed = {response: unknown; uploads: string[]; outside: string[]; opened
 
 async function observe(where: Where, token: string, v: Vector): Promise<Observed> {
   v.setup?.(where);
+  fs.rmSync(`${where.opened}.done`, {force: true});
   fs.rmSync(where.opened, {force: true});
   const {data} = await exchange(where.scratch.port, requestOf(v, token), {quiet: 3000});
   let response: unknown;
@@ -298,9 +299,14 @@ async function observe(where: Where, token: string, v: Vector): Promise<Observed
   // up to 3 s after a 200 (the opener was started), 200 ms otherwise (it must not run)
   const started = (response as {status?: number}).status === 200;
   for (let i = 0; v.path.startsWith('/api/external-open') && i < (started ? 120 : 8); i += 1) {
-    try { opened = fs.readFileSync(where.opened, 'utf8'); if (opened.endsWith('\n')) break; } catch { /* not yet */ }
+    // A long argument may be written separately after the opener name and its newline.
+    if (fs.existsSync(`${where.opened}.done`)) {
+      opened = fs.readFileSync(where.opened, 'utf8');
+      break;
+    }
     await sleep(25);
   }
+  if (opened === null) assert.ok(!fs.existsSync(where.opened), "opener did not finish writing its arguments");
   return {response, uploads: tree(where.uploads, where.scratch.scratch), outside: tree(where.outside, where.scratch.scratch), opened};
 }
 
