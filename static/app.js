@@ -7448,7 +7448,8 @@ function renderForgeCredential(credential) {
 function showForgeCredentialResults() {
   for (const button of forgeCredentialsBody.querySelectorAll("[data-forge-credential-action]")) {
     const key = button.dataset.forgeCredentialAction;
-    button.disabled = forgeRenewalPending !== null || forgeCredentialsNeedingRecovery.has(key);
+    button.disabled = forgeRenewalPending !== null || forgeCredentialsNeedingRecovery.has(key)
+      || forgeCredentialResults.get(key) === "forgeRenew.changed";
   }
   for (const status of forgeCredentialsBody.querySelectorAll("[data-forge-credential-status]")) {
     const key = status.dataset.forgeCredentialStatus;
@@ -7488,7 +7489,10 @@ async function loadForgeCredentials(renewed = false) {
     forgeCredentialsStatus.textContent = renewed ? t("forgeRenew.saved") : seen.size ? "" : t("forgeRenew.empty");
     showForgeCredentialResults();
   } catch {
-    if (current()) forgeCredentialsStatus.textContent = t("forgeRenew.loadFailed");
+    if (current()) {
+      const failure = t("forgeRenew.loadFailed");
+      forgeCredentialsStatus.textContent = renewed ? `${t("forgeRenew.saved")} ${failure}` : failure;
+    }
   } finally {
     if (forgeCredentialsRead === read) forgeCredentialsRead = null;
   }
