@@ -7,7 +7,8 @@ import {startMesh} from './mesh-server-lib.ts';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
 
 const executable = process.env.MESH_CHROMIUM;
-declare const sessionRequestGate: {consider(requests: object[]): void};
+declare const inventoryLoaded: boolean;
+declare function refresh(): Promise<void>;
 declare const MeshI18n: {locale(): string; serverMessage(message: string): string};
 test('the owner sees the translated recovery warning on desktop and phone', {skip: !executable}, async () => {
   const mesh = await startMesh('carry-notice-');
@@ -36,13 +37,15 @@ test('the owner sees the translated recovery warning on desktop and phone', {ski
         });
         await page.goto(`${mesh.base}/login?token=${encodeURIComponent(mesh.token())}`);
         await page.goto(`${mesh.base}/`);
-        await page.waitForFunction(() => typeof sessionRequestGate !== 'undefined' && MeshI18n.locale().startsWith('fr'));
+        await page.waitForFunction(() => typeof refresh === 'function' && inventoryLoaded && MeshI18n.locale().startsWith('fr'));
         await page.waitForFunction(() => MeshI18n.serverMessage('An older target copy was retained for recovery. It may receive late writes; review it before cleanup.').startsWith('Une ancienne'));
         await page.bringToFront();
         await page.waitForFunction(() => document.visibilityState === 'visible' && document.hasFocus());
         await page.locator('#lang-select option[value="fr"]').waitFor({state: 'attached'});
         listed = true;
-        void page.evaluate(value => { void sessionRequestGate.consider([value]); }, request);
+        // Use the serialized inventory poller. Injecting the request directly can race
+        // an older empty listing, which permanently withdraws the open request.
+        await page.evaluate(() => refresh());
         await page.locator('#dlg-session-request[open]').waitFor();
         await page.locator('#dlg-session-request button[value="yes"]').click();
         const flash = page.locator('#flash');
