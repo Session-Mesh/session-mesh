@@ -247,6 +247,9 @@ export function createHostedRunnerCertificateStore(
     } catch { return null; }
   }
 
+  const openRunnerDatabase = async () => open(options.indexedDB ?? indexedDB,
+    await runnerDatabaseName(options.accountNamespace, options.runner));
+
   const approvalFor = async (source: unknown, runnerPublicKey: string,
     browserCertificate: RTCCertificate): Promise<string | null> => {
     try {
@@ -276,8 +279,7 @@ export function createHostedRunnerCertificateStore(
     try {
       const stored = await load();
       if (!stored) return null;
-      const database = await open(options.indexedDB ?? indexedDB,
-        await runnerDatabaseName(options.accountNamespace, options.runner));
+      const database = await openRunnerDatabase();
       try { return await approvalFor(await read(database, APPROVAL_KEY), runnerPublicKey,
         stored.browserCertificate); }
       finally { database.close(); }
@@ -289,8 +291,7 @@ export function createHostedRunnerCertificateStore(
     try {
       const stored = await load();
       if (!stored || !await approvalFor(envelope, runnerPublicKey, stored.browserCertificate)) return false;
-      const database = await open(options.indexedDB ?? indexedDB,
-        await runnerDatabaseName(options.accountNamespace, options.runner));
+      const database = await openRunnerDatabase();
       try { await writeApproval(database, runnerPublicKey, envelope); return true; }
       finally { database.close(); }
     } catch { return false; }
@@ -300,8 +301,7 @@ export function createHostedRunnerCertificateStore(
     const stored = await load();
     if (!stored) return null;
     try {
-      const database = await open(options.indexedDB ?? indexedDB,
-        await runnerDatabaseName(options.accountNamespace, options.runner));
+      const database = await openRunnerDatabase();
       try {
         const key = await read(database, PINNED_KEY);
         if (typeof key !== 'string' || !canonicalBase64url32(key)) return null;
