@@ -2928,6 +2928,21 @@ let write_lease_held () =
   check_code "no answer" "unavailable" f;
   Alcotest.(check string) "it says the outcome is unknown"
     "the PTY host did not answer in time; the request may have been applied" (message_of f);
+  let before = !(w.live) in
+  List.iter
+    (fun (req, answer, listing, code) ->
+      w.input_answer := answer;
+      w.during_write := (fun () -> w.live := listing);
+      input_send c ~req alpha "x";
+      let reply = frame c in
+      w.live := before;
+      check_code "liveness after lost acknowledgement" code reply;
+      if listing = None then
+        Alcotest.(check string) "unknown liveness preserves the warning"
+          (message_of f) (message_of reply))
+    [ (51, `Timeout, None, "unavailable"); (52, `Closed, None, "unavailable");
+      (53, `Closed, Some [], "not_found") ];
+  w.during_write := (fun () -> ());
   w.input_answer := `Done;
   w.writer_open := `Denied;
   input_send c ~req:6 alpha "x";
