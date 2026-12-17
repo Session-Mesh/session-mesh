@@ -62,6 +62,8 @@ function startFront(where: Scratch): Running {
 function executing(database: string): void {
   const db = new DatabaseSync(database);
   try {
+    // The live owner can briefly hold a write transaction. Match its bounded SQLite wait.
+    db.exec('PRAGMA busy_timeout = 5000');
     db.prepare("INSERT INTO session_requests (id, action, source_json, state, created_at) VALUES (?, 'restart', '{}', 'executing', 1e10)").run(ID);
   } finally {
     db.close();
