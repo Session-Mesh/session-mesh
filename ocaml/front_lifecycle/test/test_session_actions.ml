@@ -925,6 +925,10 @@ let tasks () =
     (`Assoc [ ("id", `String "named-2"); ("title", `String "Équipe réseau") ]) (result saved);
   let title_for name = Lifecycle_stores.Organize.arrangement conf_dir ~name ~created:(`Float 9.) in
   Alcotest.check json "saved display label" (`String "Équipe réseau") (Option.get (title_for "named-2")).a_label;
+  let registry = Filename.concat dir "conversation-names.json" in
+  let names = Yojson.Safe.from_file registry in
+  Alcotest.(check bool) "rename recorded in the conversation registry" true
+    (List.exists (fun row -> G7b_py.get_or_null row "label" = `String "Équipe réseau") (G7b_py.list_items names));
   Alcotest.check json "replay reads the same result" saved (run_title id);
   let id = request "unverified" in
   let warning = run_title id in

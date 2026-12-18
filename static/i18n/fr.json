@@ -2854,7 +2854,8 @@
   "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch": "Les options fournissent déjà un prompt ou demandent un lancement non interactif",
   "server.agentLaunchCommandIsUnavailable": "Commande de lancement de l’agent indisponible",
   "paneActions.sessionRequest.titleLabel": "Libellé d’affichage",
-  "paneActions.sessionRequest.titleSaveFailed": "La session a démarré, mais son libellé d’affichage n’a pas pu être enregistré.",
+  "paneActions.sessionRequest.titleSaveFailed": "La session a démarré, mais son libellé d’affichage n’a pas pu être confirmé.",
+  "server.conversationNameRegistryUnavailable": "Registre des noms de conversation indisponible",
   "server.newSessionIncarnationUnverified": "Impossible de vérifier l’incarnation de la nouvelle session",
   "server.reviewSessionTitle": "Examinez le titre de la session dans une page Mesh à jour avant de l’approuver"
 }

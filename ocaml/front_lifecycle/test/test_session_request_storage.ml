@@ -172,6 +172,31 @@ let configured_requests () =
     (member "initial_prompt" execution |> Yojson.Safe.to_string);
   Alcotest.(check bool) "same id cannot execute again" true (Db.begin_execution store first = None)
 
+let recover_titled_launch () =
+  with_file @@ fun path ->
+  let source = Yojson.Safe.from_string {|{"id":"s","created":1.0,"agent":"codex","cwd":"/work"}|} in
+  let outcome = `Assoc [ ("id", `String "launched"); ("title_error", `String "unconfirmed") ] in
+  let id =
+    with_store path @@ fun store ->
+    let request = Db.create store ~source
+        (`Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("title", `String "Work") ])
+        ~enabled_agent:(( = ) "codex") ~resumable:(( = ) "codex") () |> Result.get_ok in
+    let id = request_id request in
+    let claim = Db.claim store id ~tab_nonce:(String.make 32 'a') ~claim_nonce:None |> Result.get_ok |> Option.get in
+    ignore (Db.decide store id ~approve:true ~claim_nonce:claim.claim_nonce ~approved_options:(Some [])
+              ~options_revision:(`String "revision") |> Result.get_ok);
+    ignore (Db.begin_execution store id |> Option.get);
+    Alcotest.(check bool) "launch recorded" true (Db.record_titled_launch store id outcome);
+    id
+  in
+  with_store path @@ fun store ->
+  let recovered = Db.status store id |> Option.get in
+  Alcotest.(check string) "completed after interruption" "completed"
+    Yojson.Safe.Util.(recovered |> member "state" |> to_string);
+  Alcotest.(check string) "launch result preserved" (Yojson.Safe.to_string outcome)
+    (Yojson.Safe.Util.member "result" recovered |> Yojson.Safe.to_string);
+  Alcotest.(check bool) "no second launch" true (Db.begin_execution store id = None)
+
 let () =
   Alcotest.run "session request storage"
     [
@@ -181,5 +206,6 @@ let () =
           Alcotest.test_case "old writer cannot approve or execute a bound switch" `Quick legacy_writer;
           Alcotest.test_case "old schema migrates without a binding" `Quick legacy_schema;
           Alcotest.test_case "configured requests survive reopening and execute at most once" `Quick configured_requests;
+          Alcotest.test_case "interrupted title operation preserves the launch receipt" `Quick recover_titled_launch;
         ] );
     ]

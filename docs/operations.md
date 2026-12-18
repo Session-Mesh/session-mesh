@@ -293,11 +293,15 @@ Keep `forge-watch/watch.sqlite3` in the configuration directory intact and retur
 that supports its format to regain access to the saved approvals, watches, and notices.
 
 Before rolling back to a server that does not support session creation with a display title,
-let the approved titled session requests finish. The older server cannot resume these approvals
+let the approved titled session requests finish. Resolve pending or claimed titled requests on a
+compatible release before rollback: the older page cannot present their title for consent.
+The older server cannot resume these approvals
 or reconcile their in-flight executions, even when the web health check passes. Keep the session
 request store intact. Returning to a compatible server resumes still-valid approvals and
-reconciles interrupted executions as having an unknown result. Check the session list for any
-session already started before submitting another creation request.
+reconciles interrupted executions, retaining any recorded launch identifier even when the title
+outcome is unconfirmed. Wait for outstanding approvals to reach a terminal result before
+submitting another creation request, and check the session list for any session already started.
+An empty session list alone cannot resolve an `execution_unknown` result.
 
 ### Recovering a blocked legacy agent-mail migration
 

@@ -490,6 +490,10 @@ let connect t =
          state = 'approved'"
         [ P (encode (`Assoc [ ("error", `String "Settings approval invalidated during upgrade") ])); F (t.clock ()) ];
       exec db
+        "UPDATE session_requests SET state = 'completed', terminal_at = ? \
+         WHERE state = 'titled_executing' AND result_json IS NOT NULL"
+        [ F (t.clock ()) ];
+      exec db
         ("UPDATE session_requests SET state = 'execution_unknown', result_json = ?, terminal_at = ? WHERE state IN ("
         ^ slots executing_states ^ ")")
         ([ P (encode (`Assoc [ ("error", `String "Execution result unknown after restart") ])); F (t.clock ()) ]
@@ -942,6 +946,14 @@ let begin_execution t request_id =
             match row_json row with
             | `Assoc l when text row c_action = Some "create" -> Some (`Assoc (l @ [ ("_approved_options", decode row.(c_options)) ]))
             | item -> Some item))
+
+let record_titled_launch t request_id result =
+  sql_failed @@ fun () ->
+  transaction t (fun db ->
+      exec db
+        "UPDATE session_requests SET result_json = ? WHERE id = ? AND state = 'titled_executing'"
+        [ P (encode result); P request_id ];
+      Sqlite3.changes db = 1)
 
 let persist_terminal t request_id ~state ~value =
   let now = t.clock () in
