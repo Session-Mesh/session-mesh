@@ -151,12 +151,19 @@ let test_terminal_parent table pid marked =
   result
 
 let external_sessions t r =
+  let fixture_terminal pid =
+    match Round.find r.table pid with
+    | Some parent ->
+        t.fixture_parent = Some parent.ppid
+        && Mesh_agent_session.name_text parent.comm = "script"
+    | None -> false
+  in
   if t.test_instance && t.fixture_parent = None then [] else
   let excluded = Mutex.protect t.lock (fun () -> t.self_pid :: t.host_pids) in
   let marked = Hashtbl.create 8 in
   List.filter_map
     (fun (p : Round.process) ->
-      if t.test_instance && t.fixture_parent <> Some p.ppid then None
+      if t.test_instance && not (fixture_terminal p.ppid) then None
       else if p.sid <> p.pid || List.mem p.ppid excluded then None
       else
         match tty_of p.pid with
