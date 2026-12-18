@@ -20,9 +20,39 @@ permissions:
   contents: read
 
 jobs:
-  historical-migrations:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+  capacity:
+    name: Select historical migration runner capacity
+    if: ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: ci-runner-capacity
+      deployment: false
+    outputs:
+      available: ${{ steps.capacity.outputs.available }}
+      attempt: ${{ steps.capacity.outputs.attempt }}
+    steps:
+      - name: Read current historical migration runner capacity
+        id: capacity
+        env:
+          CAPACITY: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true') && vars.MESH_QUEUE_CAPACITY || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && vars.MESH_EXTERNAL_CAPACITY || '' }}
+        run: |
+          now="$(date +%s)"
+          if available="$(jq -ser --argjson now "$now" '
+            select(length == 1) | .[0] | objects
+            | select(.time | type == "number")
+            | select(.time <= $now and .time >= $now - 90)
+            | .historical_available == true
+          ' <<< "$CAPACITY" 2>/dev/null)"; then
+            printf 'available=%s\nattempt=%s\n' "$available" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          else
+            echo "No fresh historical migration runner capacity report."
+          fi
+
+  historical-migrations:
+    needs: capacity
+    if: cancelled() == false && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) && needs.capacity.outputs.attempt == github.run_attempt && needs.capacity.outputs.available == 'true' && fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && '["self-hosted","Linux","X64","mesh-external-historical"]' || '["self-hosted","Linux","X64","mesh-queue-historical"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4

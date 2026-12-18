@@ -804,7 +804,7 @@ bash scripts/ci-runner-capacity.sh Session-Mesh/session-mesh |
   gh variable set MESH_QUEUE_CAPACITY --env ci-runner-capacity --repo Session-Mesh/session-mesh
 ```
 
-The classification job reads capacity for `native`, `ocaml`, the leak check and the summaries. The OCaml job requires a fresh
+The classification job reads capacity for `native`, `ocaml` and the leak check. The OCaml job requires a fresh
 `ocaml_available` boolean and an idle `mesh-queue-ocaml` runner. Keep this pool separate from
 `mesh-queue`, `mesh-queue-vm` and `mesh-queue-light`. Any overlap disables OCaml routing.
 At the end of `native`, a report read
@@ -838,9 +838,9 @@ state is restored from cache. The native and OCaml jobs install `gnupg` before t
   is explicitly enabled and the corresponding capacity report is fresh; the default is hosted;
 - `push` and other events use GitHub-hosted runners.
 
-The frontend and browser summaries use `mesh-queue-light` on eligible queue, internal PR and manual runs
-when classification saw an idle light runner on this attempt. Deploy the publisher first. Missing, stale
-or malformed reports and older publishers without `light_available` select GitHub-hosted runners.
+The frontend summary and four browser summary checks use `mesh-queue-light` on eligible runs.
+A hosted capacity reader runs after both test matrices and selects up to five idle light runners,
+one slot per summary check. Missing, stale or malformed reports select GitHub-hosted runners.
 The snapshot cannot reserve capacity or move an assigned job. Capacity selection stays on GitHub.
 The classification job uses GitHub-hosted runners.
 
@@ -857,6 +857,7 @@ for those slots.
 | OCaml build and tests | `mesh-queue-ocaml` | `mesh-external-ocaml` |
 | Shard summaries | `mesh-queue-light` | `mesh-external-light` |
 | Leak and copyright checks | `mesh-queue-leaks` | `mesh-external-leaks` |
+| Historical migration tests (PR runs) | `mesh-queue-historical` | `mesh-external-historical` |
 | Informational macOS tests | `mesh-queue-macos` | `mesh-external-macos` |
 
 The external pools are disabled by default. Their publisher runs independently every 30 seconds:
@@ -876,7 +877,7 @@ Each external Linux pool requires Linux/X64 and the external macOS pool requires
 The reports are selected independently, including when one is missing. Without a fresh report or
 an available runner in the selected trust pool, a job uses the matching GitHub-hosted image.
 The classification and capacity-reader jobs start on GitHub so they can run even when all local
-machines are offline. The CLA and publication workflows retain their independent hosted execution.
+machines are offline. Scheduled historical checks, CLA and publication retain their independent hosted execution.
 
 The checker pins the guarded expressions for jobs routed to the extra pools. The workflow tests cover
 eligible refs, the off switch, missing capacity, and VM allocation across the frontend and
@@ -898,8 +899,9 @@ registration) and `MESH_QUEUE_MACOS_SHARED_RUNNER` (the qualified registration i
 The Mac must also publish a fresh `MESH_MACOS_HOST_CAPACITY` JSON variable in the
 `ci-runner-capacity` environment, with `runner`, `time` (Unix seconds), and a boolean
 `available` indicating that the shared host lock is available. The publisher excludes the
-shared slot if either inventory is unavailable, the peer is occupied, or the lock report
-is missing or older than 90 seconds. The host lock serialises the jobs if they race for the slot.
+entire eligible Mac pool if the shared registration still has its qualified label and either
+inventory is unavailable, the peer is occupied, or the lock report is missing or older than 90 seconds.
+The host lock serialises the jobs if they race for the slot.
 
 **Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` enables selection
 for the next queue run. `gh variable delete MESH_QUEUE_RUNNERS` makes new queue runs use GitHub-hosted

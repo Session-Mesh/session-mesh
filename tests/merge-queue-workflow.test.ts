@@ -104,6 +104,11 @@ describe('merge queue: every required check name is reported', () => {
           const target = jobs.find((item) => item.name === need);
           assert.ok(target, `${workflow}: ${job.name} needs unknown job ${need}`);
           if (need === 'scope' || requiredNames.has(nameOf(target.block.map((line) => line.raw).join('\n')))) continue;
+          if (need === 'light_capacity') {
+            // A missing capacity report deliberately falls back to hosted execution.
+            assert.ok(body.includes('    if: "!cancelled()"'), `${job.name}: a failed capacity read must still run the required summary`);
+            continue;
+          }
           checked++;
           assert.ok(body.includes('    if: "!cancelled()"') || body.includes("    if: \"!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')\""), `${job.name} needs the non-required job ${need}: it would be skipped when ${need} fails`);
           const guard = /^ {6}- name: .*\n {8}env:\n(?: {10}DOCS_ONLY: .*\n)? {10}(\w+): \$\{\{ needs\.([\w-]+)\.result \}\}\n {8}run: \|\n((?: {10}.*\n?)+)/m.exec(body.split('    steps:\n')[1] ?? '');
@@ -180,7 +185,7 @@ describe('merge queue: every required check name is reported', () => {
   test('a job that reports no required name is a known one: a new job is a decision about the ruleset', () => {
     const reportedNames = new Set(Object.values(REQUIRED).flat());
     // The test matrices have required result checks. Capacity selection can fall back to hosted.
-    const helpers = new Set(['Classify changed files', 'native PTY host (linux-x86_64)', 'Select frontend runner capacity',
+    const helpers = new Set(['Classify changed files', 'native PTY host (linux-x86_64)', 'Select frontend runner capacity', 'Select light runner capacity',
       'browser Node tests (Chromium, shard ${{ matrix.shard }} of 4)',
       'frontend and Node tests (shard ${{ matrix.shard }} of 2)']);
     for (const workflow of Object.keys(REQUIRED)) {
