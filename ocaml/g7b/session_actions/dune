@@ -1,4 +1,4 @@
 (library
  (name mesh_g7b_session_actions)
  (wrapped false)
- (libraries mesh_g7b_core mesh_g7b_relaunch mesh_agent_settings mesh_launch yojson digestif))
+ (libraries mesh_g7b_core mesh_g7b_relaunch mesh_agent_settings mesh_launch mesh_lifecycle yojson digestif))

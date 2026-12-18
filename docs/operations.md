@@ -273,6 +273,13 @@ downloads nothing and needs the previous release still on disk. Installed `mesh-
 `mesh-logout-all` links follow the release restored. This also covers older releases that
 keep the original Python scripts in `current/app/bin/`.
 
+Before reverting to a release that predates initial prompts for managed session requests,
+check for running sessions launched with an initial prompt. Preserve a private copy of the
+current session snapshot. The older writer cannot identify the one-shot prompt suffix in
+observed process arguments. It may include that text in a later snapshot or omit a session
+whose arguments exceed the snapshot limit. Prefer completing those sessions before rollback,
+or returning to a compatible release before recovering their conversations.
+
 The server that approves agent mail before waking recipients upgrades `agent-mail.json` to
 format 4. Back up that file privately before upgrading if you may return to an older server.
 An older server sets the newer file aside instead of using it; do not restore a backup over
