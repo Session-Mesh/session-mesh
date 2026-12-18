@@ -1273,6 +1273,7 @@
   "server.folderNotFound": "dossier introuvable : {path}",
   "server.folderNotFoundAgentKept": "dossier introuvable ({path}) : l'agent n'a pas été arrêté",
   "server.folderOutsideRoots": "dossier hors des racines de travail autorisées",
+  "server.forgeWatchNotTransferred": "surveillances de forge non transférées (conservées pour l'ancienne identité)",
   "server.geminiInHome": "Gemini CLI ne se lance pas dans le dossier personnel : il prendrait le vrai ~/.gemini pour un dossier de projet (réglages chargés deux fois, hooks exécutés deux fois, ~/.agents/skills introuvable). Choisissez un sous-dossier.",
   "server.geminiInHomeAgentKept": "Gemini CLI ne se lance pas dans le dossier personnel : il prendrait le vrai ~/.gemini pour un dossier de projet (réglages chargés deux fois, hooks exécutés deux fois, ~/.agents/skills introuvable). Choisissez un sous-dossier. L'agent n'a pas été arrêté.",
   "server.geminiSettingsRefused": "réglages de Gemini : {detail}",

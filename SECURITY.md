@@ -984,6 +984,14 @@ pause is not delivered.
 Pending requests are capped at 8 per session and 64 in total, and pending or approved
 requests, automatic approvals included, at 32 per session and 128 in total.
 
+During recovery, a watch and its approval are retained for the lifetime of a
+session's restore offer. An owner-authorized restoration transfers decisions to
+the new incarnation only after verifying the resumed agent, creation stamp and
+launch nonce. The transfer preserves the watch's history and fences operations
+from the previous incarnation. An unrelated session with the same name cannot
+inherit an approval. Polling, inbox access and wakes still require the exact
+live incarnation; a conflicting destination decision aborts the transfer.
+
 A host token reads every repository it can reach, and the approval does not narrow
 it. Use a token restricted to the repositories agents may watch: a fine-grained
 GitHub token, or a GitLab project or group token. The approval dialog names the

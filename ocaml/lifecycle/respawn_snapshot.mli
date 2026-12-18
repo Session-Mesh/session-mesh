@@ -166,6 +166,9 @@ val mail_offers : [ `Missing | `Unreadable | `Text of string ] -> now:float -> j
 (** The incarnations whose mail must not be pruned yet; [None] when the file
     cannot be read (the caller then keeps all). *)
 
+val watch_offers : [ `Missing | `Unreadable | `Text of string ] -> now:float -> json list option
+(** Forge watches are retained for the full lifetime of a recovery offer. *)
+
 val drop_lost : state -> string list -> required:bool -> (state, [ `No_such_offer ]) result
 val forget_live : state -> string -> json option -> state
 

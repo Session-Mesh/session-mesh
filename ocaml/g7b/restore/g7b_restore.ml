@@ -25,7 +25,7 @@ module State = struct
   let create ?recent () = { recent = Hashtbl.create 8; shared = recent; held = [] }
 end
 
-type mail = Moved of bool | Mail_error
+type mail = Moved of bool | Mail_error | Forge_watch_error
 
 module type ENV = sig
   include G7b_host.HOST
@@ -244,6 +244,9 @@ module Make (E : ENV) = struct
             (side (`String new_) (get s "created"))
         in
         match moved with
+        | Forge_watch_error ->
+            E.log "restore: forge watches not transferred";
+            Ok (Some "forge watches not transferred (kept for the old identity)")
         | Mail_error ->
             E.log "restore: agent mail not transferred";
             Ok (Some "agent mail not transferred (kept for the old identity)")

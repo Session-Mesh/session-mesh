@@ -20,12 +20,15 @@ type t = {
   files : Listing_files.t;
   sessions : unit -> Front_state.listing;
   mail : Mesh_agent_mail.t;
+  transfer_forge_watches :
+    old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t ->
+    (unit, Mesh_watch_store.error) result;
   view : View_accounts.t;
   resuming_conversations : unit -> string list;
   state : G7b_restore.State.t;
 }
 
-let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~view () =
+let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~transfer_forge_watches ~view () =
   {
     lifecycle;
     listing;
@@ -33,6 +36,7 @@ let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~view () =
     files;
     sessions;
     mail;
+    transfer_forge_watches;
     view;
     resuming_conversations =
       (match holds with Some h -> fun () -> Conversation_holds.resuming h | None -> fun () -> []);
@@ -255,15 +259,61 @@ end) : G7b_restore.ENV with type context = json = struct
   let resume_argv agent context =
     Launch_owner.resume_argv deps agent context
 
-  let new_session start = Launch_owner.new_session t.launch start
+  (* The guarded restore already supplies its durable intent nonce. The page
+     restore must carry a nonce too: a name returned by launch alone cannot
+     establish that an incarnation belongs to the restored conversation. This
+     table is local to one request, including a batch of page restores. *)
+  let launched_nonces = Hashtbl.create 8
+
+  let new_session (start : G7b_launch.start) =
+    let nonce = match start.nonce with Some nonce -> nonce | None -> new_nonce () in
+    let* name = Launch_owner.new_session t.launch { start with nonce = Some nonce } in
+    Hashtbl.replace launched_nonces name nonce;
+    Ok name
+
+  let verified_target entry (target : Mesh_mail_ids.Identity.t) =
+    let get item key = match item with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+    let field item key = Option.value ~default:`Null (get item key) in
+    let name = Mesh_mail_ids.Name.to_string target.name in
+    let nonce =
+      match Hashtbl.find_opt launched_nonces name with
+      | Some nonce -> Some nonce
+      | None -> (
+          (* Completion of a guarded restore after a process restart. *)
+          match field (field entry "restoring") "nonce" with
+          | `String nonce -> Some nonce
+          | _ -> None)
+    in
+    match nonce with
+    | None -> Ok false
+    | Some nonce ->
+        let* listed = list () in
+        match List.filter (fun item -> field item "name" = `String name) listed with
+        | [ item ] ->
+            let meta = field item "meta" in
+            Ok
+              (field meta "nonce" = `String nonce
+              && field meta "known_agent" = `String target.agent
+              && Option.fold ~none:false ~some:(Mesh_mail_ids.Stamp.equal target.created)
+                   (Mesh_mail_ids.Stamp.of_json (field item "created")))
+        | _ -> Ok false
 
   (* agentmail.transfer_incarnation: every MailError (an identity it refuses included) is the caught one *)
-  let transfer_mail _entry old_ new_ =
+  let transfer_mail entry old_ new_ =
     match (Mesh_mail_ids.Identity.of_json old_, Mesh_mail_ids.Identity.of_json new_) with
     | Some old_, Some new_ -> (
-        match in_thread (fun () -> Mesh_agent_mail.Maintenance.transfer_incarnation t.mail ~old_ ~new_) with
-        | Ok moved -> Ok (G7b_restore.Moved moved)
-        | Error _ -> Ok G7b_restore.Mail_error)
+        match verified_target entry new_ with
+        | Error error when error = Cancelled -> Error error
+        | Error _ | Ok false -> Ok G7b_restore.Forge_watch_error
+        | Ok true -> (
+            (* The offer is kept on either failure. The watch transfer is
+               idempotent and can be repeated if the mail transfer fails. *)
+            match t.transfer_forge_watches ~old_ ~new_ with
+            | Error _ -> Ok G7b_restore.Forge_watch_error
+            | Ok () -> (
+                match in_thread (fun () -> Mesh_agent_mail.Maintenance.transfer_incarnation t.mail ~old_ ~new_) with
+                | Ok moved -> Ok (G7b_restore.Moved moved)
+                | Error _ -> Ok G7b_restore.Mail_error)))
     | None, _ | _, None -> Ok G7b_restore.Mail_error
 
   let mail_retention_ended entry =

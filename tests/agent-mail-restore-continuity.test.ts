@@ -8,8 +8,10 @@
 // its retry. The store's own rules (pruning, the hold, the merge of permissions) are the vectors of
 // ocaml/agent_mail/test; the route's reactions to a stubbed transfer are the vectors of ocaml/g7b/test (restore.json).
 import assert from 'node:assert/strict';
+import {createHash, createHmac} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {describe, test} from 'node:test';
 import {ALPHA_CREATED, Lab, type LabOptions} from './restore-exact-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
@@ -152,4 +154,172 @@ describe('a transfer that fails keeps the mail for the old identity', () => {
       await waitFor('the fake agent started', 10000, () => lab.starts() >= 1);
       assert.equal(lab.starts(), 1, 'the retry created no second session');
     }));
+});
+
+const BINDING = 'https://github.com/example/project/pull/42';
+const GRANT = id32('a');
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const recipientKey = (recipient: Identity) => digest([recipient.id, recipient.created, recipient.agent]);
+const WATCH = digest([recipientKey(OLD), BINDING, GRANT]);
+const NOTICE = digest([WATCH, 'new-comment']);
+const watchDb = (lab: Lab) => path.join(lab.mesh.confDir, 'forge-watch', 'watch.sqlite3');
+
+function withWatchDb<T>(lab: Lab, f: (database: DatabaseSync) => T): T {
+  const db = new DatabaseSync(watchDb(lab));
+  try {
+    db.exec('PRAGMA busy_timeout=1000');
+    return f(db);
+  } finally { db.close(); }
+}
+
+// The web process has already created its private store. Seed the durable state
+// of the absent incarnation, without sending any request to a real forge.
+async function seedWatch(lab: Lab): Promise<void> {
+  assert.equal((await lab.sessionsJson()).status, 200);
+  withWatchDb(lab, db => {
+    db.exec('BEGIN IMMEDIATE');
+    db.prepare(`INSERT INTO grants(id,recipient,recipient_key,binding,state,created,decided,request_id,activation)
+      VALUES(?,?,?,?, 'granted',1,2,?,1)`).run(GRANT, JSON.stringify(OLD), recipientKey(OLD), BINDING, GRANT);
+    db.prepare(`INSERT INTO watches(id,active,recipient,recipient_key,binding,notice_consent,grant_id,activation,next_poll)
+      VALUES(?,1,?,?,?,1,?,1,?)`).run(WATCH, JSON.stringify(OLD), recipientKey(OLD), BINDING, GRANT, Date.now() / 1000 + 3600);
+    db.prepare('INSERT INTO events(watch,key,message,state) VALUES(?,?,?,?)').run(WATCH, 'baseline', 'Existing comment', 3);
+    db.prepare('INSERT INTO events(watch,key,message,state) VALUES(?,?,?,?)').run(WATCH, 'new-comment', 'New comment', 2);
+    db.prepare('INSERT INTO notices(id,watch,key) VALUES(?,?,?)').run(NOTICE, WATCH, 'new-comment');
+    db.exec('COMMIT');
+  });
+}
+
+function assertWatch(lab: Lab, recipient: Identity): void {
+  withWatchDb(lab, db => {
+    const grant = db.prepare('SELECT recipient,recipient_key,state FROM grants WHERE id=?').get(GRANT)!;
+    assert.deepEqual(JSON.parse(grant.recipient as string), recipient);
+    assert.equal(grant.state, 'granted');
+    const watch = db.prepare('SELECT recipient,recipient_key,active,notice_consent FROM watches WHERE id=?').get(WATCH)!;
+    assert.deepEqual(JSON.parse(watch.recipient as string), recipient);
+    assert.equal(watch.recipient_key, grant.recipient_key);
+    assert.equal(watch.active, 1);
+    assert.equal(watch.notice_consent, 1);
+    assert.deepEqual(db.prepare('SELECT key,state FROM events WHERE watch=? ORDER BY key').all(WATCH).map(r => [r.key, r.state]),
+      [['baseline', 3], ['new-comment', 2]]);
+    assert.deepEqual(db.prepare('SELECT id,acknowledged FROM notices WHERE watch=?').all(WATCH).map(r => [r.id, r.acknowledged]),
+      [[NOTICE, 0]]);
+  });
+}
+
+async function watchRows(lab: Lab, recipient: Identity): Promise<{url: string}[]> {
+  const cookie = createHmac('sha256', lab.mesh.token()).update('session-mesh').digest('hex');
+  const url = `${lab.mesh.base}/api/session-info?session=${encodeURIComponent(recipient.id)}&created=${recipient.created}`;
+  const response = await fetch(url, {headers: {Cookie: `mesh_auth=${cookie}`}});
+  assert.equal(response.status, 200, await response.clone().text());
+  return (await response.json()).rows;
+}
+
+describe('the restored session keeps its forge watches', () => {
+  for (const mode of ['page', 'exact'] as const) {
+    test(`${mode} restoration carries a previously approved watch and its notice history`, TIMEOUT, async () => {
+      const lab = await Lab.start();
+      try {
+        await seedWatch(lab);
+        const answer = mode === 'page' ? await lab.post({names: ['alpha']}) : await lab.exact(lab.offers.alpha);
+        assert.equal(answer.status, 200, answer.text);
+        const result = mode === 'page' ? answer.json.results.alpha : answer.json;
+        assert.equal(result.ok, true, answer.text);
+        assertWatch(lab, await liveIdentity(lab, 'alpha'));
+        const fresh = await liveIdentity(lab, 'alpha');
+        await waitFor('watch displayed on the restored incarnation', 5000,
+          async () => (await watchRows(lab, fresh)).some(row => row.url === BINDING));
+      } finally { await lab.stop(); }
+    });
+  }
+
+  test('page restoration transfers under the new name and leaves the homonymous shell without a watch', TIMEOUT, async () => {
+    const lab = await Lab.start();
+    try {
+      await seedWatch(lab);
+      await lab.newShell('alpha');
+      const shell = await liveIdentity(lab, 'alpha');
+      const answer = await lab.post({names: ['alpha']});
+      const result = answer.json.results.alpha;
+      assert.equal(result.ok, true, answer.text);
+      assert.notEqual(result.id, 'alpha');
+      const fresh = await liveIdentity(lab, result.id);
+      assertWatch(lab, fresh);
+      assert.equal((await watchRows(lab, shell)).some(row => row.url === BINDING), false);
+      await waitFor('watch displayed under the new session name', 5000,
+        async () => (await watchRows(lab, fresh)).some(row => row.url === BINDING));
+    } finally { await lab.stop(); }
+  });
+
+  test('page restoration refuses to transfer if the listed nonce is not the one issued for the launch', TIMEOUT, async () => {
+    let lab: Lab;
+    let launching = false;
+    lab = await Lab.start({intercept: request => {
+      if (request.op === 'new' && request.name === 'alpha') launching = true;
+      if (launching && request.op === 'list') {
+        return {replyAfter: lab.listed().then(rows => rows.map(row => row.name === 'alpha'
+          ? {...row, meta: {...(row as any).meta, nonce: id32('f')}} : row))};
+      }
+    }});
+    try {
+      await seedWatch(lab);
+      const answer = await lab.post({names: ['alpha']});
+      assert.equal(answer.status, 200, answer.text);
+      const result = answer.json.results.alpha;
+      assert.equal(result.ok, true, answer.text);
+      assert.ok(result.warnings.includes('forge watches not transferred (kept for the old identity)'), answer.text);
+      assertWatch(lab, OLD);
+      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha'));
+    } finally { await lab.stop(); }
+  });
+
+  test('exact restoration retries a failed forge watch transfer without another creation', TIMEOUT, async () => {
+    const lab = await Lab.start();
+    try {
+      await seedWatch(lab);
+      withWatchDb(lab, db => db.exec(`CREATE TRIGGER fail_transfer BEFORE UPDATE OF recipient ON grants
+        BEGIN SELECT RAISE(ABORT, 'fixture transfer failure'); END`));
+      const first = await lab.exact(lab.offers.alpha);
+      assert.deepEqual([first.json.ok, first.json.code, first.json.phase], [false, 'completion-failed', 'created'], first.text);
+      assertWatch(lab, OLD);
+      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha' && e.restoring?.nonce));
+      const fresh = await liveIdentity(lab, 'alpha');
+      withWatchDb(lab, db => db.exec('DROP TRIGGER fail_transfer'));
+      const second = await lab.exact(lab.offers.alpha);
+      assert.equal(second.json?.ok, true, second.text);
+      assert.deepEqual(await liveIdentity(lab, 'alpha'), fresh);
+      assertWatch(lab, fresh);
+      assert.ok(!lab.snapshotLost().some(e => e.name === 'alpha'));
+    } finally { await lab.stop(); }
+  });
+
+  for (const enabled of [true, false]) {
+    test(`restoring after web startup with forge watch ${enabled ? 'enabled' : 'disabled'} carries the durable watch`, TIMEOUT, async () => {
+      const before = await Lab.start();
+      try {
+        await seedWatch(before);
+        await before.mesh.halt();
+        // The next isolated web process sees the previously committed database
+        // before startup, with the original session still absent from the host.
+        const restored = await Lab.start({prepare: (_home, confDir) => {
+          const forge = path.join(confDir, 'forge-watch');
+          fs.mkdirSync(forge, {mode: 0o700});
+          if (enabled) fs.mkdirSync(path.join(forge, 'tokens'), {mode: 0o700});
+          const copy = path.join(forge, 'watch.sqlite3');
+          fs.copyFileSync(watchDb(before), copy);
+          fs.chmodSync(copy, 0o600);
+        }});
+        try {
+          assert.equal(fs.existsSync(path.join(restored.mesh.confDir, 'forge-watch', 'tokens')), enabled);
+          assert.equal((await restored.sessionsJson()).status, 200);
+          assertWatch(restored, OLD);
+          const answer = await restored.exact(restored.offers.alpha);
+          assert.equal(answer.json?.ok, true, answer.text);
+          const fresh = await liveIdentity(restored, 'alpha');
+          assertWatch(restored, fresh);
+          if (enabled) await waitFor('watch displayed after startup and restoration', 5000,
+            async () => (await watchRows(restored, fresh)).some(row => row.url === BINDING));
+        } finally { await restored.stop(); }
+      } finally { await before.stop(); }
+    });
+  }
 });

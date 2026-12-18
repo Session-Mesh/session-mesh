@@ -1264,6 +1264,7 @@
   "server.folderNotFound": "Folder not found: {path}",
   "server.folderNotFoundAgentKept": "Folder not found ({path}): the agent was not stopped",
   "server.folderOutsideRoots": "Folder outside the allowed workspace roots",
+  "server.forgeWatchNotTransferred": "forge watches not transferred (kept for the old identity)",
   "server.geminiInHome": "Gemini CLI is not started in the home directory: it would take the real ~/.gemini for a project folder (settings loaded twice, hooks run twice, ~/.agents/skills not found). Choose a subfolder.",
   "server.geminiInHomeAgentKept": "Gemini CLI is not started in the home directory: it would take the real ~/.gemini for a project folder (settings loaded twice, hooks run twice, ~/.agents/skills not found). Choose a subfolder. The agent was not stopped.",
   "server.geminiSettingsRefused": "Gemini settings: {detail}",
