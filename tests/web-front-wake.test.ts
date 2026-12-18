@@ -405,6 +405,9 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
       {name: 'pi-wake-ack: not json', auth: 'pi1', path: '/api/agent-mail/@self/pi-wake-ack', body: '[]'},
       {name: 'pi-wake-ack: not pending', auth: 'pi1', path: '/api/agent-mail/@self/pi-wake-ack', body: json({notification_id: 'a'.repeat(32)})},
     ];
+    // These exchanges check recorded responses. Allow a busy worker to start the
+    // first reply without extending the quiet period once bytes arrive.
+    const responseWait = {first: 10_000, quiet: 3000};
 
     // The bodies built from earlier answers: the last pending consent and message, the last policy.
     const state: Record<string, Known> = {server: {}};
@@ -419,7 +422,7 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
       }
       const before = side.host.notices.length;
       const raw = Buffer.from(body ?? '', 'utf8');
-      const {data} = await exchange(side.port, requestOf({...step, path: target}, token, body === undefined ? undefined : raw), {quiet: 3000});
+      const {data} = await exchange(side.port, requestOf({...step, path: target}, token, body === undefined ? undefined : raw), responseWait);
       const response = parseResponse(data);
       // sorted(ids): the order of the random identifiers is not compared
       const acknowledged = response.status === 200 && /^\{"acknowledged"/.test(response.body.toString('utf8'))
@@ -463,7 +466,7 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
       keepAlive({name: '', auth: 'cookie', method: 'GET', path: '/api/agent-mail/overview'}),
       keepAlive(send('agent2', 'agent1', {kind: 'nope'})),
       requestOf({name: '', auth: 'agent1', method: 'GET', path: '/api/agent-mail/@self/inbox'}, token, undefined)]);
-    const data = (await exchange(S.port, batch, {quiet: 3000})).data;
+    const data = (await exchange(S.port, batch, responseWait)).data;
     const out: unknown[] = [];
     let rest = data;
     while (rest.length > 0) { const r = parseResponse(rest); out.push(normalise(S, r)); rest = r.rest; }
@@ -497,7 +500,7 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
         {name: 'decision', auth: 'cookie', path: '', body: json({decision: 'always'})}]) {
         const body = step.name === 'read' ? json({message_id: s.message}) : step.body as string;
         const target = step.name === 'decision' ? `/api/agent-mail/consent/${s.pending}/decision` : step.path;
-        const {data: answer} = await exchange(S.port, requestOf({...step, path: target}, token, Buffer.from(body)), {quiet: 3000});
+        const {data: answer} = await exchange(S.port, requestOf({...step, path: target}, token, Buffer.from(body)), responseWait);
         const reply = JSON.parse(parseResponse(answer).body.toString('utf8'));
         if (reply.pending?.id) s.pending = reply.pending.id;
         if (reply.receipt?.id) s.message = reply.receipt.id;
@@ -511,7 +514,7 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
       const line = chunks(S, stream.data()).chunks.at(-1)!;
       const id = S.real(line.split('|')[1]!.match(/<id\d+>/)![0]);
       const {data: answer} = await exchange(S.port, requestOf({name: 'ack', auth: 'pi1', path: '/api/agent-mail/@self/pi-wake-ack'}, token,
-        Buffer.from(json({notification_id: id}))), {quiet: 3000});
+        Buffer.from(json({notification_id: id}))), responseWait);
       await quiet(S);
       keep('pi stream: acknowledged and delivered', {response: normalise(S, parseResponse(answer)), mailbox: S.file('agent-mail.json')});
     }
