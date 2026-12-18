@@ -3,7 +3,7 @@
 
 // POST /api/adopt answered by the front's adopt owner (ocaml/web/lifecycle/adopt_owner.ml), on its own home,
 // configuration directory and real native PTY host, with fake agent programs in ~/.local/bin. The agents to adopt
-// run in terminals outside the mesh (`script`, a pty of their own). The listing sees every terminal of the machine,
+// run in terminals outside the mesh (`script`, a pty of their own). The test listing sees only fixture terminals,
 // so only the pids the test started are ever sent. The statuses and the outcomes are pinned. A refusal leaves the
 // agent running; an adoption stops it and
 // resumes its conversation in a mesh session whose agent received sessiontoken.issue(name, nonce) of its incarnation.
@@ -169,6 +169,7 @@ esac
       await side.startHost();
     }
     front.writeToken();
+    front.where.env.MESH_TEST_TERMINAL_PARENT = String(process.pid);
     await front.startServer();
 
     // refusals of the body, the method and the credential: no terminal is looked at
@@ -420,6 +421,7 @@ test('native adoption rebuilds the MCP bridge and gives capable Claude a wake so
     fs.writeFileSync(settings, JSON.stringify({v: 1, workspace_roots: [where.home], enabled_agents: ['claude', 'codex']}));
     where.env.MESH_LAUNCH_SETTINGS = settings;
     await side.startHost();
+    side.where.env.MESH_TEST_TERMINAL_PARENT = String(process.pid);
     await side.startServer();
 
     const stale = '/old-install/mesh-board-mcp';

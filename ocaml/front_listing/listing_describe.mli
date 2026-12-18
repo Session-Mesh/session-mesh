@@ -44,5 +44,5 @@ val proc_start : int -> float
 val external_sessions : t -> round -> json list
 (** [discover.external_sessions(procs, exclude_parents={own pid, *HOST_PIDS})],
     without the [pending] field (the idle watcher's). In table order. Test
-    instances only list children of an explicitly designated fixture process.
+    instances only list terminals started via [script] by the designated test process.
     @raise Mesh_agent_discover.Describe_failed *)

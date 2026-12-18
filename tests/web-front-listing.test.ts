@@ -362,7 +362,7 @@ async function scenario(isolated: boolean): Promise<void> {
       // an external terminal: a shell on a pseudo-terminal whose parent is `script`
       const terminal = spawn('script', ['-qfc', 'sh -c "sleep 1000; exit"', '/dev/null'], {cwd: dirA, stdio: 'ignore', detached: true});
       children.push(terminal);
-      fixtureParent = String(terminal.pid);
+      fixtureParent = String(process.pid);
       pids.set(terminal.pid!, 'terminal');
       await sleep(300);
       for (const entry of fs.readdirSync('/proc')) {
