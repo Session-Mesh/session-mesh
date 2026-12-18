@@ -18,6 +18,7 @@ import {createLocalPairingProvider} from './local-pairing-provider.ts';
 import type {LocalPairingProvider, LocalPairingAuthorizationRequest, LocalPairingDecision} from './local-pairing-provider.ts';
 import {observeApprovedBrowserCertificate, type ObservedBrowserCertificate} from './managed-v1-peer.ts';
 import {completeManagedV1Pairing} from './managed-v1-pairing.ts';
+import {managedDiagnosticCode} from './managed-diagnostic.ts';
 import {selectManagedV1Session} from './managed-v1-selection.ts';
 import {openForegroundPairingConsole} from './managed-v1-console.ts';
 import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
@@ -83,14 +84,6 @@ type ManagedV1Context = Readonly<{
 }>;
 
 let managedPhase = 'config';
-const MANAGED_DIAGNOSTIC_CODES = new Set([
-  'managed_config_invalid', 'local_fingerprint_mismatch', 'remote_fingerprint_unavailable',
-  'remote_fingerprint_mismatch', 'candidate_address_refused', 'too_many_remote_candidates',
-  'candidate_before_answer', 'answer_invalid', 'answer_timeout', 'signal_sequence_invalid',
-  'data_channel_unavailable', 'pty_inventory_reply_invalid', 'session_incarnation_unavailable',
-  'pty_inventory_connect_failed', 'pty_inventory_send_failed', 'pty_inventory_read_failed',
-  'pty_inventory_timeout', 'session_inventory_channel_send_failed',
-]);
 
 function fail(code: string): never {
   throw new Error(code);
@@ -750,8 +743,7 @@ async function main(): Promise<void> {
 main().catch(error => {
   const managed = process.argv[2] === '--managed' || process.argv[2] === '--managed-v1';
   if (managed && process.env.MESH_RUNNER_DIAGNOSTIC === '1') {
-    const code = error instanceof Error && MANAGED_DIAGNOSTIC_CODES.has(error.message)
-      ? error.message : 'library_error';
+    const code = managedDiagnosticCode(error);
     process.stderr.write(`mesh-readonly-runner: managed_diagnostic phase=${managedPhase} code=${code}\n`);
   }
   const message = managed ? 'managed_runner_failed'
