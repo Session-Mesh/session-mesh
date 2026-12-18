@@ -86,14 +86,18 @@ install.
   the repository variable `MESH_QUEUE_RUNNERS` is `true`; and for manual runs (`workflow_dispatch`,
   which only people with write access can start) of a branch other than `main` and `release/**`,
   with that variable or, even when it is unset, with the run's input `queue_runners`.
-  The native build and the frontend and Chromium tests can also use those pools for ordinary
-  `pull_request` runs when the variable is enabled and the PR's source branch belongs to the
+  The native and OCaml builds, the frontend and Chromium tests and summaries, and the leak check
+  can also use their dedicated pools for ordinary `pull_request` runs when the variable is enabled and the PR's source branch belongs to the
   repository. This requires the same repository write access as a manual feature-branch run,
   and GitHub scopes the cache writes to the PR merge ref.
   The native build can use `mesh-queue`. The frontend and Chromium shards can use
   `mesh-queue-vm`. Selection
   requires a fresh idle-capacity report. A manual run of `main`, of a release branch or of a tag
-  always uses GitHub's runners. Fork PRs use GitHub's runners under `main`'s workflow.
+  always uses GitHub's runners. Fork PRs use GitHub's runners by default. The separate
+  `mesh-external-*` labels and `MESH_EXTERNAL_CAPACITY` report are reserved for externally sourced
+  PRs and require independent opt-in with `MESH_EXTERNAL_RUNNERS`. Before enabling that variable,
+  provision qualified disposable environments, with no shared persistent state with internal
+  pools. A missing report or an overlapping registration fails closed to GitHub-hosted selection.
   A pull request's own workflow can ask for the pool labels. A fork's run then waits for a
   maintainer to review its changes, including changes to `.github/`, and approve the run.
   Jobs on either pool have the workflow's read-only token. The native pool runs in persistent

@@ -19,6 +19,7 @@ jq -ec --argjson time "$(date +%s)" '
         else [$pool[] | select(.status == "online" and .busy == false)] | length end;
   [.[].runners[]] as $runners
   | slots($runners; "mesh-external-vm"; "linux"; "x64") as $vm_slots
+  | slots($runners; "mesh-external-light"; "linux"; "x64") as $light_slots
   | ([$vm_slots, 2] | min) as $frontend_slots
   | {
       time: $time,
@@ -27,7 +28,8 @@ jq -ec --argjson time "$(date +%s)" '
       frontend_slots: $frontend_slots,
       browser_available: ($vm_slots >= 3),
       browser_slots: ([$vm_slots - $frontend_slots, 4] | min),
-      light_slots: ([slots($runners; "mesh-external-light"; "linux"; "x64"), 2] | min),
+      light_available: ($light_slots > 0),
+      light_slots: ([$light_slots, 2] | min),
       leaks_available: (slots($runners; "mesh-external-leaks"; "linux"; "x64") > 0),
       macos_slots: ([slots($runners; "mesh-external-macos"; "macos"; "arm64"), 3] | min)
     }
