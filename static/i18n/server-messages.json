@@ -880,6 +880,10 @@
     "key": "server.restartConversationRequired"
   },
   {
+    "pattern": "^The resumed agent could not be verified\\. Check the terminal\\. If the agent has exited, close the empty terminal and recover the conversation from History\\.$",
+    "key": "server.restartUnconfirmed"
+  },
+  {
     "pattern": "^This session cannot restart its agent in place$",
     "key": "server.restartInPlaceUnavailable"
   },

@@ -527,8 +527,10 @@ Open the session menu with a right-click, a long press, or Shift+F10, then choos
 confirm. Mesh stops the foreground Claude Code or Codex process and sends the resume command in the
 same terminal, keeping the open pane, conversation, account and launch settings. Restart can
 interrupt work in progress. It requires an identified conversation and a PTY host that can stop
-the selected process safely. If Mesh cannot confirm the restart, check the terminal before trying
-again.
+the selected process safely. Mesh confirms completion after observing the resumed conversation in
+the foreground. If the restart cannot be confirmed, check whether the agent is running in the
+terminal. If it has exited, close the empty terminal, open the original conversation in History and resume it under the
+same account.
 
 ## Organising the sidebar
 

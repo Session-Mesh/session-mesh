@@ -65,6 +65,7 @@ module Unwired (H : G7b_host.HOST) : PENDING with type context = json and type l
     unwired "replace_session"
 
   let forget_live _ _ = unwired "respawn.forget_live"
+  let confirm_operator_restart ~source:_ ~previous:_ = unwired "confirm operator restart"
   let declared_accounts () = unwired "declared_accounts"
   let accounts_projection () = refuse "accounts_projection"
   let account_label _ _ = refuse "account_label"

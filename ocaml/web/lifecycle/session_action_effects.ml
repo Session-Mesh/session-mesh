@@ -16,6 +16,7 @@ type t = {
   launch : Launch_owner.t;
   view : View_accounts.t;
   describe : prune:bool -> json list -> json list;
+  clock : float Eio.Time.clock_ty Eio.Resource.t;
   platform : string option;
   conf_dir : string;
   settings_slots : Eio.Semaphore.t;
@@ -32,6 +33,7 @@ let create ~mgr ~clock ~launch ~view ~describe ~platform ~work_command ~install_
     deps = Launch_owner.deps launch;
     view;
     describe;
+    clock = (clock :> float Eio.Time.clock_ty Eio.Resource.t);
     platform;
     conf_dir;
     settings_slots = Eio.Semaphore.make 4;
@@ -411,6 +413,58 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
         ~agent ~known_agent ~account ~source () =
       Session_relaunch.replace_session relaunch (module H) ?phase ?switch ?settings_guard ?settings_binding ~old_name
         ~old_created ~base ~cwd ~command ~agent ~known_agent ~account ~source ()
+
+    let confirm_operator_restart ~source ~previous =
+      let failed = conflict "The resumed agent could not be verified. Check the terminal. If the agent has exited, close the empty terminal and recover the conversation from History." in
+      (* The host acknowledges command submission before the shell executes it. Use a fresh
+         process listing and require the resumed agent to survive the initial observation. *)
+      let same key row = G7b_py.eq (field key row) (field key previous) in
+      let same_meta key row = G7b_py.eq (field key (G7b_py.meta row)) (field key (G7b_py.meta previous)) in
+      let candidate rows =
+        List.find_opt (fun row -> same "name" row && same "pid" row && same_meta "nonce" row
+          && same_meta "account" row && same_meta "account_context_revision" row
+          && not (same "created" row)) rows
+      in
+      let monotonic () = Mtime.Span.to_float_ns (Mtime_clock.elapsed ()) /. 1e9 in
+      let deadline = monotonic () +. 20. in
+      let rec wait incarnation observed =
+        let* rows = H.list () in
+        match candidate rows with
+        | Some row when G7b_py.eq (field "created" row) incarnation ->
+            let agent = match t.describe ~prune:false [row] with
+              | [entry] when G7b_py.is_dict (field "agent" entry) -> field "agent" entry
+              | _ -> `Assoc []
+            in
+            let pid = field "pid" agent in
+            let identity_source = field "identity_source" agent in
+            let exact = G7b_py.eq (field "type" agent) (field "agent" source)
+              && G7b_py.eq (field "session_id" agent) (field "restart_conversation" source)
+              && G7b_py.is_true (field "foreground" agent)
+              && not (G7b_py.truthy (field "provisional" agent))
+              && not (G7b_switch.guessed_source identity_source)
+              (* The resume argument is visible even on Codex's pre-conversation update prompt. *)
+              && not (List.mem identity_source [ `String "argv_resume"; `String "argv" ])
+              && (match pid with `Int p -> p > 0 | _ -> false)
+              && not (G7b_py.eq pid (field "agent_pid" source))
+            in
+            let now = monotonic () in
+            (match observed with
+            | Some (previous_pid, since) when exact && G7b_py.eq pid previous_pid && now -. since >= 1. -> Ok ()
+            | _ when now >= deadline -> Error failed
+            | _ ->
+                let observed = if not exact then None else
+                  match observed with
+                  | Some (previous_pid, _) when G7b_py.eq pid previous_pid -> observed
+                  | _ -> Some (pid, now)
+                in
+                Eio.Time.sleep t.clock 0.25;
+                wait incarnation observed)
+        | _ -> Error failed
+      in
+      let* rows = H.list () in
+      match candidate rows with
+      | Some row -> wait (field "created" row) None
+      | None -> Error failed
 
     (* the account switch's execution *)
     let with_conversation context conversation = merge context [ ("conversation", conversation) ]

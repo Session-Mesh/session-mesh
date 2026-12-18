@@ -543,6 +543,10 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
       assert.equal(replacement.pid, row.pid, 'the same shell remains in the same PTY');
       assert.notEqual(replacement.created, row.created, 'a successful restart advances the incarnation');
       assert.ok(!alive(selection.pid), 'the old agent exited');
+      const resumed = JSON.parse((await f.side.send(http('GET', '/api/sessions', f.side.token, 'cookie-origin'))).body).mesh
+        .find((session: {id: string}) => session.id === 'cx1');
+      assert.equal(resumed.agent.session_id, selection.conversation, 'completion confirms the resumed conversation');
+      assert.equal(resumed.agent.foreground, true);
     }
     await settled('cx1', f => operatorBefore[fixtures.indexOf(f)]! + 1);
     for (const [i, f] of fixtures.entries()) {
@@ -706,6 +710,38 @@ test('the front decides and runs an agent\'s request as mesh-web does, on real P
       assert.equal(launches(f, 'cx5').length, cx5Before[fixtures.indexOf(f)], `${f.side.label}: cx5 not started again`);
       assert.ok(agentsOf(f.sids.get('cx5')!).length <= 1, `${f.side.label}: at most one agent on cx5's conversation`);
     }
+
+    // Codex can expose its resume arguments during startup, then exit without opening the rollout.
+    await Promise.all(fixtures.map(async f => {
+      const inventory = JSON.parse((await f.side.send(http('GET', '/api/sessions', f.side.token, 'cookie-origin'))).body).mesh;
+      const entry = inventory.find((session: {id: string}) => session.id === 'cx4');
+      const selection = {id: 'cx4', created: entry.created, conversation: entry.agent.session_id, pid: entry.agent.pid};
+      const before = launches(f, 'cx4').length;
+      fs.writeFileSync(`${f.log}.cx4.fail-resume`, '');
+      const result = await f.side.send(http('POST', operatorRestart, f.side.token, 'cookie-origin', JSON.stringify(selection)));
+      assert.equal(result.status, 200);
+      assert.equal(JSON.parse(result.body).state, 'failed');
+      assert.match(JSON.parse(result.body).result.error, /recover the conversation from History/);
+      assert.equal(launches(f, 'cx4').length, before + 1, 'no automatic duplicate launch');
+      assert.ok(fs.existsSync(path.join(f.side.where.home, '.agent-accounts/travel/.codex/sessions/2026/11/20', `rollout-2026-11-20T10-00-00-${selection.conversation}.jsonl`)));
+      fs.unlinkSync(`${f.log}.cx4.fail-resume`);
+      const empty = JSON.parse((await f.side.send(http('GET', '/api/sessions', f.side.token, 'cookie-origin'))).body).mesh
+        .find((session: {id: string}) => session.id === 'cx4');
+      assert.equal(empty.agent, null);
+      const closed = await hostRequest(f.side.socket, {op: 'kill_if', name: 'cx4', created: empty.created}) as {ok: boolean};
+      assert.equal(closed.ok, true);
+      await waitFor('the empty terminal closes', 20000, async () => !(await f.side.listed()).has('cx4'));
+      const recovered = await f.side.send(http('POST', '/api/history/resume', f.side.token, 'cookie-origin', JSON.stringify({
+        agent: 'codex', id: selection.conversation, account: 'travel',
+      })));
+      assert.equal(recovered.status, 200, recovered.body);
+      const id = JSON.parse(recovered.body).id;
+      await waitFor('the exact conversation recovered through History', 20000, async () => {
+        const inventory = JSON.parse((await f.side.send(http('GET', '/api/sessions', f.side.token, 'cookie-origin'))).body).mesh;
+        return inventory.some((session: {id: string; agent?: {session_id: string; foreground: boolean}}) =>
+          session.id === id && session.agent?.session_id === selection.conversation && session.agent.foreground);
+      });
+    }));
 
     for (const f of fixtures) {
       if (process.env.REQ_DEBUG) console.log(f.side.label, f.side.output());

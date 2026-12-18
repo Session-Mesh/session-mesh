@@ -6657,26 +6657,26 @@ async function restartFromMenu(session, selection) {
   }
   if (!confirm(t("restart.confirm", { name }))) return;
   restartingSessions.add(selection.id);
-  flash(t("restart.pending", { name }));
+  flash(t("restart.pending", { name }), 30000);
   try {
     const response = await requestLocal("/api/session-actions/operator/restart", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(selection),
     });
     if (response.status >= 500) {
-      flash(t("restart.unknown", { name }));
+      flashLong(t("restart.unknown", { name }));
       return;
     }
     if (!response.ok) {
-      flash(t("restart.failed", { name, reason: serverText(await response.text()) }));
+      flashLong(t("restart.failed", { name, reason: serverText(await response.text()) }));
       return;
     }
     const outcome = await response.json();
     if (outcome.state === "completed") flash(t("restart.done", { name }));
     else if (outcome.state === "failed" && typeof outcome.result?.error === "string")
-      flash(t("restart.failed", { name, reason: serverText(outcome.result.error) }));
-    else flash(t("restart.unknown", { name }));
+      flashLong(t("restart.failed", { name, reason: serverText(outcome.result.error) }));
+    else flashLong(t("restart.unknown", { name }));
   } catch {
-    flash(t("restart.unknown", { name }));
+    flashLong(t("restart.unknown", { name }));
   } finally {
     restartingSessions.delete(selection.id);
     void refresh();

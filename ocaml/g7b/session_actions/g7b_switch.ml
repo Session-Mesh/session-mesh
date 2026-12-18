@@ -67,6 +67,7 @@ module type ENV = sig
     string G7b_error.r
 
   val forget_live : string -> json -> unit G7b_error.r
+  val confirm_operator_restart : source:json -> previous:json -> unit G7b_error.r
   val declared_accounts : unit -> unit G7b_error.r
   val accounts_projection : unit -> json list
   val account_label : string -> string -> string
@@ -1124,5 +1125,8 @@ module Make (E : ENV) = struct
                     ~command:(G7b_py.shlex_join argv) ~agent:(Some kind) ~known_agent:kind ~account ~source:raw ()
                 in
                 let* () = E.forget_live name created in
+                let* () =
+                  if operator_restart then E.confirm_operator_restart ~source ~previous:raw else Ok ()
+                in
                 Ok (`Assoc [ ("id", `String id) ])))
 end
