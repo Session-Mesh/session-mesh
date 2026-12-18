@@ -2878,3 +2878,7 @@ machine identity closes that connection and waits for a new invitation. Reload
 the page on your phone and choose the runner again. Select the session and grant
 control. If the runner reports an invalid selection or a failure closing the
 connection, check the [runner diagnostics](managed-runner-launch.md) before restarting it.
+
+To stop the foreground runner while it waits for an invitation, type `quit`
+and press Enter. The runner exits successfully when it cancels its own wait.
+A separate connection or terminal error still produces a failure.
