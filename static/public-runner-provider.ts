@@ -61,7 +61,6 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
     dialog.append(title, help, input, error, pin, prepare, confirm, again, cancel);
     doc.body.append(dialog);
     let prepared: TrustedPublicPairing | null = null;
-    let freshInvitation = false;
     if (!input.value) {
       const saved = await certificateStore.loadRetained();
       if (signal.aborted) { dialog.remove(); active = false; return null; }
@@ -109,7 +108,6 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
         if (settled || again.hidden) return;
         // A revoked approval can still verify locally, even for the same runner key.
         // Leave storage intact until a replacement has been verified.
-        freshInvitation = true;
         prepared = null;
         help.textContent = t('account.runnerQrHelp');
         pin.hidden = true; pin.textContent = '';
@@ -132,10 +130,8 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
             throw new Error('runner_certificate_unavailable');
           const {browserCertificate} = storedCertificate;
           if (settled || signal.aborted) return;
-          const retainedApproval = freshInvitation ? null : await certificateStore.loadApproval(parsed.runnerPublicKey);
-          if (settled || signal.aborted) return;
+          // A scanned or typed invitation always uses its own challenge.
           prepared = {localQr: qr, browserCertificate, directScopedInventory: true,
-            ...(retainedApproval ? {retainedApproval} : {}),
             saveVerifiedApproval: envelope => certificateStore.saveVerifiedApproval(parsed.runnerPublicKey, envelope)};
           pin.textContent = `${t('account.runnerQrFingerprint')} ${browserCertificateSha256(browserCertificate)}`;
           pin.hidden = false; confirm.hidden = false; error.hidden = true;
