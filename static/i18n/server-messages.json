@@ -1404,6 +1404,10 @@
     "key": "server.agentLaunchCommandIsUnavailable"
   },
   {
+    "pattern": "^Conversation name registry unavailable$",
+    "key": "server.conversationNameRegistryUnavailable"
+  },
+  {
     "pattern": "^New session incarnation could not be verified$",
     "key": "server.newSessionIncarnationUnverified"
   },

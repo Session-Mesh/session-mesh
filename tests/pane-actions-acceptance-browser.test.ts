@@ -96,6 +96,10 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: claimNonce}}));
     await tab.route('**/api/session-actions/*/decision', route => {
       decisions.push(route.request().postDataJSON());
+      if (decisions.length === 1)
+        return route.fulfill({status: 202, json: {request: {state: 'executing'}}});
+      if (decisions.length === 2)
+        return route.fulfill({json: {request: {state: 'completed', result: {id: 'review-session', title_error: 'unconfirmed'}}}});
       return route.fulfill({json: {}});
     });
     await gotoOk(tab, `${mesh.base}/`);
@@ -122,9 +126,10 @@ describe('pane actions in the real app', {skip}, () => {
     assert.equal(await details.evaluate(list => list.scrollHeight > list.clientHeight), true);
     await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
     await createReview;
-    assert.equal(decisions.length, 1);
+    assert.equal(decisions.length, 2);
     assert.deepEqual(decisions[0], {approve: true, claim_nonce: claimNonce,
       reviewed_details: true, reviewed_title: create.title, options_revision: 'reviewed'});
+    assert.deepEqual(decisions[1], decisions[0]);
 
     const command = {...base, id: 'configure-shell', action: 'create', cwd: '/projects/destination',
       command: 'printf "%s" "hello"', options: '--no-alt-screen', options_revision: 'reviewed'};
@@ -136,27 +141,27 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.keyboard.press('Escape');
     await commandReview;
 
-    assert.equal(decisions.length, 1);
+    assert.equal(decisions.length, 2);
 
     const assignment = {...base, id: 'assign-folder', action: 'assign_folder', folder: 'Planning'};
     const folderReview = tab.evaluate(request => sessionRequestGate.consider([request]), assignment);
     await dialog.waitFor();
-    assert.equal(decisions.length, 1);
+    assert.equal(decisions.length, 2);
     assert.ok((await dialog.textContent())?.includes(
       ui('paneActions.sessionRequest.assignFolder', {agent: base.source.id})));
     assert.deepEqual(await dialog.locator('dt').allTextContents(), [ui('paneActions.sessionRequest.listFolder')]);
     assert.deepEqual(await dialog.locator('pre').allTextContents(), [assignment.folder]);
     await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
     await folderReview;
-    assert.deepEqual(decisions[1], {approve: true, claim_nonce: claimNonce, reviewed_details: true});
+    assert.deepEqual(decisions[2], {approve: true, claim_nonce: claimNonce, reviewed_details: true});
 
     const refusal = tab.evaluate(request => sessionRequestGate.consider([request]), {...command, id: 'refuse-shell'});
     await dialog.waitFor();
     assert.deepEqual(await dialog.locator('pre').allTextContents(), [command.cwd, command.command]);
     await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.refuse')}).click();
     await refusal;
-    assert.equal(decisions.length, 3);
-    assert.deepEqual(decisions[2], {approve: false, claim_nonce: claimNonce, options_revision: 'reviewed'});
+    assert.equal(decisions.length, 4);
+    assert.deepEqual(decisions[3], {approve: false, claim_nonce: claimNonce, options_revision: 'reviewed'});
   });
 
   for (const phone of [false, true]) {

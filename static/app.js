@@ -7084,7 +7084,7 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
   },
   decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle) => {
     try {
-      const response = await requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
+      const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         // The revision is the one the confirmation showed: a save since then makes the server refuse
         // and ask again, rather than launch options the owner never saw.
@@ -7093,6 +7093,12 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
           ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
+      let response = await decide();
+      while (response.status === 202 && approve && typeof reviewedTitle === "string") {
+        await response.json().catch(() => null);
+        await new Promise(resolve => setTimeout(resolve, 500));
+        response = await decide();
+      }
       if (response.ok) {
         const body = await response.json().catch(() => null);
         const notice = body?.request?.result?.notice;

@@ -234,7 +234,15 @@ let apply_creation_title t (module H : G7b_host.HOST) ~title ~nonce ~id =
             match Lifecycle_stores.Organize.apply t.conf body live with
             | Error (`Refused e) -> Error (conflict (Organize_core.error_message e))
             | Error (`Write_failed e) -> Error (Os_error e)
-            | Ok _ | Error (`View_failed _) -> Ok ())
+            | Ok (_, event) | Error (`View_failed (event, _)) ->
+                (match event with
+                | None -> Ok ()
+                | Some (ev : Organize_core.rename_event) ->
+                    match Lifecycle_stores.conversation t.conf ~op:"rename"
+                        [ ("name", `String ev.r_name); ("created", ev.r_created); ("old", ev.r_old); ("new", `String ev.r_new) ] with
+                    | Ok (Lifecycle_stores.Result _) -> Ok ()
+                    | Ok Lifecycle_stores.Registry_unreadable | Error _ ->
+                        Error (unavailable "Conversation name registry unavailable")))
         |> Result.join
 
 (* [_run_session_action_once] on the store, the host and the pending execution *)
@@ -271,10 +279,15 @@ let run_once t request_id =
         | `String title, Some nonce, `Assoc fields -> (
             match G7b_py.get_or_null result "id" with
             | `String id ->
+                let title_error = ("title_error", `String "Session started, but its display title could not be confirmed") in
+                let* recorded =
+                  in_thread (fun () -> Db.record_titled_launch t.store request_id (`Assoc (fields @ [ title_error ])))
+                in
+                let* () = if recorded then Ok () else Error (Crash "Titled launch result could not be recorded") in
                 let detail =
                   match apply_creation_title t (module H) ~title ~nonce ~id with
                   | Ok () -> ("title", `String title)
-                  | Error _ -> ("title_error", `String "Session started, but its display title could not be saved")
+                  | Error _ -> title_error
                 in
                 Ok (`Assoc (fields @ [ detail ]))
             | _ -> Ok result)
