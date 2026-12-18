@@ -25,11 +25,12 @@ test('publication takes the approval from an Actions secret, separate from the p
   assert.doesNotMatch(workflow, /vars\.MESH_SITE_APPROVED_ACCOUNT_ISSUER/);
 });
 
-function staged(issuer = ISSUER, approved = ISSUER, base = BASE, runnerV1 = false) {
+function staged(issuer = ISSUER, approved = ISSUER, base = BASE, runnerV1 = false, profile = '', approvedProfile = profile) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'site-public-account-'));
   const output = path.join(scratch, 'site');
   const env = {...process.env, SITE_URL: base, MESH_SITE_ACCOUNT_ISSUER: issuer,
     MESH_SITE_APPROVED_ACCOUNT_ISSUER: approved,
+    MESH_SITE_RUNNER_PROFILE: profile, MESH_SITE_APPROVED_RUNNER_PROFILE: approvedProfile,
     MESH_SITE_RUNNER_V1: runnerV1 ? '1' : '', MESH_SITE_APPROVED_RUNNER_V1: runnerV1 ? '1' : ''};
   const run = spawnSync('bash', ['.github/scripts/site-stage.sh', output],
     {cwd: ROOT, env, encoding: 'utf8'});
@@ -57,6 +58,26 @@ test('runner document and provider require separate explicit site approval', () 
     const denied = {...on.env, MESH_SITE_APPROVED_RUNNER_V1: ''};
     assert.notEqual(verify(on.output, denied).status, 0);
   } finally { on.remove(); }
+});
+
+test('managed runner stage requires an independent profile approval and uses only the issuer host', () => {
+  const on = staged(ISSUER + ':9443', ISSUER + ':9443', BASE, true, 'managed-v1');
+  try {
+    assert.equal(on.run.status, 0, on.run.stderr);
+    const config = fs.readFileSync(path.join(on.output, 'static/public-runner-config.js'), 'utf8');
+    assert.equal(config, 'window.MESH_PUBLIC_RUNNER_V1_CONFIG = Object.freeze(' + JSON.stringify({
+      enabled: true, browserRenewalV1: true, stun: 'stun:issuer.example.test:3478', runnerAttachmentV1: true,
+    }) + ');\n');
+    assert.notEqual(verify(on.output, {...on.env, MESH_SITE_APPROVED_RUNNER_PROFILE: ''}).status, 0);
+    assert.notEqual(verify(on.output, {...on.env, MESH_SITE_APPROVED_RUNNER_V1: ''}).status, 0);
+  } finally { on.remove(); }
+  for (const [runner, profile, approval] of [
+    [false, 'managed-v1', 'managed-v1'], [true, 'unknown', 'unknown'],
+    [true, '', 'managed-v1'], [true, 'managed-v1', ''], [true, '', 'unknown'],
+  ] as const) {
+    const denied = staged(ISSUER, ISSUER, BASE, runner, profile, approval);
+    try { assert.notEqual(denied.run.status, 0); } finally { denied.remove(); }
+  }
 });
 
 function verify(output: string, env: NodeJS.ProcessEnv) {

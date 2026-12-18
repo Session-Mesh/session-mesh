@@ -36,6 +36,10 @@ const TREES: string[] = ['static/icons', 'static/i18n'];
 const APP_INDEX_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
 const accountIssuer = process.env.MESH_SITE_ACCOUNT_ISSUER ?? '';
 const runnerV1 = process.env.MESH_SITE_RUNNER_V1 === '1';
+const runnerProfile = process.env.MESH_SITE_RUNNER_PROFILE ?? '';
+if (runnerProfile && (!runnerV1 || runnerProfile !== 'managed-v1')) {
+  throw new Error('site-app-stage: unknown or disabled runner profile');
+}
 const siteUrl = process.env.SITE_URL ?? '';
 // A URL origin can contain quotes or semicolons, which are not CSP host-source characters.
 const CSP_HTTPS_ORIGIN = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
@@ -146,7 +150,11 @@ if (accountIssuer) {
 }
 if (runnerV1) {
   const configPath = path.join(target, 'static', 'public-runner-config.js');
-  fs.writeFileSync(configPath, 'window.MESH_PUBLIC_RUNNER_V1_CONFIG = Object.freeze({enabled:true});\n');
+  const settings = runnerProfile === 'managed-v1' ? JSON.stringify({
+    enabled: true, browserRenewalV1: true, stun: 'stun:' + new URL(accountIssuer).hostname + ':3478',
+    runnerAttachmentV1: true,
+  }) : '{enabled:true}';
+  fs.writeFileSync(configPath, 'window.MESH_PUBLIC_RUNNER_V1_CONFIG = Object.freeze(' + settings + ');\n');
   copied.add('static/public-runner-config.js');
 }
 

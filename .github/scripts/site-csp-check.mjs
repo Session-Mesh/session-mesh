@@ -44,6 +44,10 @@ const APP_PAGES = new Set(['app/preview/index.html', 'app/index.html', 'app/call
 const CONNECTED_PAGES = new Set(['app/index.html', 'app/callback.html']);
 const approvedIssuer = process.env.MESH_SITE_APPROVED_ACCOUNT_ISSUER ?? '';
 const approvedRunnerV1 = process.env.MESH_SITE_APPROVED_RUNNER_V1 === '1';
+const approvedProfile = process.env.MESH_SITE_APPROVED_RUNNER_PROFILE ?? '';
+if (approvedProfile && (!approvedRunnerV1 || approvedProfile !== 'managed-v1')) {
+  throw new Error('site-csp-check: unknown or disabled runner profile approval');
+}
 const siteUrl = process.env.SITE_URL ?? '';
 // Keep this host-source check aligned with site-app-stage.ts.
 const CSP_HTTPS_ORIGIN = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
@@ -169,9 +173,15 @@ function appManifestProblem(target, listing) {
   const runnerConfig = 'static/public-runner-config.js';
   const runnerProvider = 'static/public-runner-provider.js';
   if (approvedRunnerV1) {
-    if (!approvedIssuer || !declared.has(runnerConfig) || !declared.has(runnerProvider) ||
+    if (!approvedIssuer) return 'runner v1 requires an approved Account issuer';
+    // Derive the entire expected file from approval inputs alone.
+    const expectedSettings = approvedProfile === 'managed-v1' ? JSON.stringify({
+      enabled: true, browserRenewalV1: true, stun: 'stun:' + new URL(approvedIssuer).hostname + ':3478',
+      runnerAttachmentV1: true,
+    }) : '{enabled:true}';
+    if (!declared.has(runnerConfig) || !declared.has(runnerProvider) ||
         fs.readFileSync(path.join(target, runnerConfig), 'utf8') !==
-          'window.MESH_PUBLIC_RUNNER_V1_CONFIG = Object.freeze({enabled:true});\n')
+          'window.MESH_PUBLIC_RUNNER_V1_CONFIG = Object.freeze(' + expectedSettings + ');\n')
       return 'runner v1 has no independently approved configuration';
   } else if (declared.has(runnerConfig) || declared.has(runnerProvider)) {
     return 'unapproved runner v1 configuration is staged';
