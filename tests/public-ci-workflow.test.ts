@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, QUEUE_TEST_RUNNERS_GUARD, nativeQueueRunsOn, ocamlQueueRunsOn, frontendQueueRunsOn, browserQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, TEST_RUNNERS_GUARD, TEST_RUNNERS_CAPACITY, nativeQueueRunsOn, ocamlQueueRunsOn, frontendQueueRunsOn, browserQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -210,13 +210,14 @@ export const QUEUE_ROUTED_JOBS = ['ocaml', 'frontend_parts', 'browser_parts', 'n
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
 // context's strings are lower-cased here; the expression's own literals are lower case already).
-function evaluateRunsOn(value: string, context: {event: string; ref?: string; headRepo?: string; variable?: string; input?: boolean; native?: string; ocaml?: string; light?: string; nativeSlots?: string; browserSlots?: string; slots?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
+function evaluateRunsOn(value: string, context: {event: string; ref?: string; headRepo?: string; variable?: string; external?: string; input?: boolean; native?: string; ocaml?: string; light?: string; nativeSlots?: string; browserSlots?: string; slots?: string; internalReport?: string; externalReport?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
   const body = /^\$\{\{ (.*) \}\}$/.exec(value)?.[1];
   assert.ok(body, `not an expression: ${value}`);
   assert.doesNotMatch(body, /[;`]|=>|\bfunction\b/, 'unexpected syntax in the expression');
   const evaluate = new Function('github', 'vars', 'inputs', 'needs', 'matrix', 'fromJSON', 'startsWith', `return (${body});`);
   const startsWith = (text: unknown, prefix: unknown) => String(text ?? '').toLowerCase().startsWith(String(prefix ?? '').toLowerCase());
-  const vars = context.variable === undefined ? {} : {MESH_QUEUE_RUNNERS: context.variable.toLowerCase()};
+  const vars = {MESH_QUEUE_RUNNERS: context.variable?.toLowerCase(), MESH_EXTERNAL_RUNNERS: context.external?.toLowerCase(),
+    MESH_QUEUE_CAPACITY: context.internalReport, MESH_EXTERNAL_CAPACITY: context.externalReport};
   const inputs = context.input === undefined ? {} : {queue_runners: context.input};
   const ref = (context.ref ?? 'refs/heads/feature').toLowerCase();
   const currentAttempt = '2';
@@ -269,6 +270,22 @@ describe('the extra queue runners', () => {
     }
     const withoutRepositoryCheck = native.replace('github.event.pull_request.head.repo.full_name == github.repository && ', '');
     assert.match(checkWorkflow(job('native', withoutRepositoryCheck)).join('\n'), /self-hosted runner outside the guarded/);
+  });
+
+  test('fork PRs use only independently enabled external pools with current capacity', () => {
+    const context = {event: 'pull_request', headRepo: 'fork/session-mesh', variable: 'true', native: 'true', slots: '2', browserSlots: '4', shard: 0};
+    for (const expression of [native, frontend, browser]) assert.equal(evaluateRunsOn(expression, context), hosted);
+    const external = {...context, external: 'true'};
+    assert.deepEqual(evaluateRunsOn(native, external), ['self-hosted', 'Linux', 'X64', 'mesh-external-native']);
+    for (const expression of [frontend, browser]) assert.deepEqual(evaluateRunsOn(expression, external), ['self-hosted', 'Linux', 'X64', 'mesh-external-vm']);
+    for (const expression of [native, frontend, browser]) {
+      assert.equal(evaluateRunsOn(expression, {...external, native: undefined, slots: undefined, browserSlots: undefined}), hosted);
+      assert.equal(evaluateRunsOn(expression, {...external, headRepo: undefined}), hosted);
+      assert.equal(evaluateRunsOn(expression, {...external, headRepo: 'session-mesh/session-mesh', variable: 'false'}), hosted);
+    }
+    assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, internalReport: 'internal'}), '');
+    assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, internalReport: 'internal', externalReport: 'external'}), 'external');
+    assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, headRepo: 'session-mesh/session-mesh', internalReport: 'internal', externalReport: 'external'}), 'internal');
   });
 
   test('only opted-in queue and feature-branch runs use available capacity', () => {
@@ -542,7 +559,7 @@ esac
     assert.ok(nativeJob.some((line) => line.key === 'run' && line.value === input));
     assert.ok(hostedJob.some((line) => line.key === 'run' && line.value === input));
     assert.ok(hostedJob.some((line) => line.key === 'if' &&
-      line.value === `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`));
+      line.value === `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${TEST_RUNNERS_GUARD}`));
   });
 
   for (const name of ['native', 'ocaml']) test(name + ' installs GPG before setup-ocaml verifies the opam download', () => {
