@@ -214,7 +214,7 @@ export async function harness(run: (page: Page, api: FakeDictationApi, sockets: 
       if (browserContext.hasTouch) await enableTouch(page);
       await setupMedia(page);
       await page.goto(`${base}/#A`);
-      await page.evaluate(() => (MeshI18n.ready));
+      await page.waitForFunction(() => typeof MeshI18n !== 'undefined' && MeshI18n.loaded === true);
       if (!pending) await page.waitForFunction(() => active?.conn?.terminal?.isOpen() && dictationInventoryReady
         && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining);
       await run(page, api, sockets, writes);
