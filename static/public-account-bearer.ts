@@ -53,7 +53,7 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
   fetcher: PublicAccountFetch = browserFetch()) {
   const prefix = '/runner-attachment/v1/';
   const post = fixedRoutes(issuer, read, fetcher, Date.now,
-    new Set(['create','status','offer','relay-proof','proof-status','confirm','submit'].map(op => prefix + op)));
+    new Set(['create','status','offer','relay-proof','proof-status','confirm','submit','finalize-pairing','binding-status'].map(op => prefix + op)));
   const attempt = crypto.randomUUID();
   let started = false;
   let busy = false;
@@ -62,14 +62,17 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
   let received = false;
   let confirmed = false;
   let submitted = false;
-  async function send(action: 'create' | 'status' | 'offer' | 'relay-proof' | 'proof-status' | 'confirm' | 'submit',
-    signal: AbortSignal, fields: Record<string, string> = {}) {
+  let attached = false;
+  let publishing = false;
+  let approvedKey = '';
+  async function send(action: 'create' | 'status' | 'offer' | 'relay-proof' | 'proof-status' | 'confirm' | 'submit' | 'finalize-pairing' | 'binding-status',
+    signal: AbortSignal, fields: Record<string, unknown> = {}) {
     const active = AbortSignal.any([signal, lifetime, AbortSignal.timeout(10000)]);
     active.throwIfAborted();
     const response = await post(prefix + action, {
       method: 'POST', signal: active, referrerPolicy: 'no-referrer',
       headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-      body: JSON.stringify(id ? {request_id: id, ...fields} : {attempt_key: attempt}),
+      body: JSON.stringify(action === 'finalize-pairing' || action === 'binding-status' ? fields : id ? {request_id: id, ...fields} : {attempt_key: attempt}),
     });
     if ((response.status !== 200 && !(action === 'create' && response.status === 201)) ||
         !response.headers.get('cache-control')?.replace(/"(?:[^"\\]|\\.)*(?:"|$)/g, '""')
@@ -78,6 +81,12 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
       throw Error('attachment_unavailable');
     const value = await response.json();
     active.throwIfAborted();
+    if (action === 'finalize-pairing' || action === 'binding-status') {
+      if (!value || Object.keys(value).sort().join(',') !== 'registration_id,runner_id,status' ||
+          value.status !== 'published' || value.registration_id !== id || value.runner_id !== fingerprint)
+        throw Error('binding_unconfirmed');
+      return value;
+    }
     if (action === 'proof-status') {
       if (value?.received !== true) throw Error('attachment_unverified');
       return value;
@@ -86,9 +95,45 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
       throw Error('attachment_mismatch');
     if (typeof value?.request_id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(value.request_id) ||
         (id && value.request_id !== id)) throw Error('attachment_mismatch');
+    if (value.status === 'attached' && submitted) attached = true;
     return value;
   }
   return {
+    prepareBinding(text: string) {
+      lifetime.throwIfAborted();
+      if (!attached || !id || publishing || !approvedKey || text.length > 1024) throw Error('binding_unavailable');
+      const binding = JSON.parse(text);
+      if (!binding || Object.keys(binding).sort().join(',') !==
+          'issuer,pairing_account_id,public_key,registration_id,runner_id,signature,subject,version' ||
+          binding.version !== 1 || binding.issuer !== issuer || binding.registration_id !== id ||
+          binding.runner_id !== fingerprint || binding.public_key !== approvedKey ||
+          typeof binding.subject !== 'string' || !/^[!-~]{1,128}$/.test(binding.subject) ||
+          typeof binding.signature !== 'string' || !/^[A-Za-z0-9_-]{85}[AQgw]$/.test(binding.signature) ||
+          typeof binding.pairing_account_id !== 'string') throw Error('binding_invalid');
+      decodeBase64url32(binding.pairing_account_id);
+      // The service verifies the signature and the authenticated subject before publication.
+      let state: 'fresh' | 'pending' | 'uncertain' | 'done' = 'fresh';
+      async function submit(action: 'finalize-pairing' | 'binding-status', signal: AbortSignal) {
+        state = 'pending';
+        try {
+          await send(action, signal, binding);
+          state = 'done';
+        } catch (error) {
+          state = 'uncertain';
+          throw error;
+        }
+      }
+      return {fingerprint, async publish(compared: string, signal: AbortSignal) {
+        lifetime.throwIfAborted();
+        signal.throwIfAborted();
+        if (publishing || compared !== fingerprint) throw Error('binding_unconfirmed');
+        publishing = true;
+        await submit('finalize-pairing', signal);
+      }, async check(signal: AbortSignal) {
+        if (state !== 'uncertain') throw Error('binding_unavailable');
+        await submit('binding-status', signal);
+      }};
+    },
     async begin(signal: AbortSignal): Promise<string> {
       if (busy) throw Error('attachment_busy');
       lifetime.throwIfAborted();
@@ -123,6 +168,7 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
           const digest = await sha256Bytes(decodeBase64url32(proof.public_key));
           lifetime.throwIfAborted(); signal.throwIfAborted();
           fingerprint = Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+          approvedKey = proof.public_key;
           await send('relay-proof', signal, {public_key: proof.public_key, signature: proof.signature});
         }
         await send('proof-status', signal, {key_fingerprint: fingerprint});
