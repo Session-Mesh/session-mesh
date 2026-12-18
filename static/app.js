@@ -8850,6 +8850,7 @@ function histItemHtml(d) {
   </button>`;
 }
 
+let lastHistoryMarkup = null;
 function renderHistList() {
   if (tab !== "hist") {   // hidden: only the tab's count, not ~10k rows
     $("#n-hist").textContent = hist.gen === null ? "" : hist.list.filter((d) => d.source !== "exec").length;
@@ -8902,9 +8903,14 @@ function renderHistList() {
   const state = hist.error ? t("history.unavailable", { error: hist.error })
     : hist.gen === null || hist.indexing ? `${t("history.indexing")}${hist.list.length ? ` (${hist.list.length})` : ""}` : "";
   const note = hist.degraded ? t("history.degraded") : hist.skipped ? t("history.skipped", { n: hist.skipped }) : "";
-  $("#hlist").innerHTML = (state ? `<div class="meta" style="margin:10px">${esc(state)}</div>` : "") +
+  const markup = (state ? `<div class="meta" style="margin:10px">${esc(state)}</div>` : "") +
     (note ? `<div class="meta hist-note" style="margin:10px;opacity:.7">${esc(note)}</div>` : "") +
     (html || (state ? "" : `<div class="meta" style="margin:10px">${esc(t("history.empty"))}</div>`));
+  // Replacing an unchanged button between pointerdown and pointerup loses the click.
+  if (markup !== lastHistoryMarkup) {
+    $("#hlist").innerHTML = markup;
+    lastHistoryMarkup = markup;
+  }
   const shown = hist.list.filter((d) => d.source !== "exec").length;
   $("#n-hist").textContent = hist.gen === null ? "" : shown;
   if (tab === "hist") {
