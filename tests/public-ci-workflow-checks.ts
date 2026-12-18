@@ -119,7 +119,7 @@ export function nativeQueueRunsOn(): string {
 }
 
 export function ocamlQueueRunsOn(): string {
-  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || '${RUNNER}' }}`;
+  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || '${RUNNER}' }}`;
 }
 
 export function frontendQueueRunsOn(): string {
@@ -127,7 +127,7 @@ export function frontendQueueRunsOn(): string {
 }
 
 export function browserQueueRunsOn(): string {
-  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.native.outputs.capacity_attempt == github.run_attempt && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON(needs.native.outputs.browser_slots || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
+  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.browser_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.browser_slots) || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
 }
 
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).
@@ -202,9 +202,9 @@ function checkInjection(lines: Line[], allowBodyEnv = false, allowQueueEnv = fal
     // The pinned runner selectors compare repository identities at scheduling time. The value
     // cannot enter a shell command, and checkRunners also pins the permitted jobs and profiles.
     if (!line.inBlock && line.key === 'runs-on' &&
-        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), summaryQueueRunsOn()].includes(line.value)) continue;
+        [nativeQueueRunsOn(), ocamlQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), summaryQueueRunsOn()].includes(line.value)) continue;
     if (!line.inBlock && line.key === 'if' &&
-        [QUEUE_TEST_RUNNERS_GUARD, `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
+        [QUEUE_TEST_RUNNERS_GUARD, `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.browser_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
     const properties = githubProperties(body);
     if (properties.includes(null)) problems.push(`line ${number}: github context read whole or by a computed index`);
     if (properties.some((name) => name === 'event' || name === 'head_ref')) {

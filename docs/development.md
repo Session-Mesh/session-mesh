@@ -790,8 +790,8 @@ jobs with no fresh capacity report use `ubuntu-24.04`.
 
 The four Chromium shards can also use the VM pool. Reserve the first two idle VM slots for the
 frontend matrix, then allocate up to four additional idle slots to Chromium in shard order
-2, 0, 3, 1, prioritising the longest shards from measured runs. Chromium uses the native job's
-current-attempt report so it can start without waiting for the frontend capacity helper.
+2, 0, 3, 1, prioritising the longest shards from measured runs. Both matrices share one hosted
+capacity lookup when the native report is incomplete or comes from an earlier attempt.
 
 **Publishing capacity.** Run the following on a maintainer machine every 30 seconds. The
 `ci-runner-capacity` environment holds only the resulting non-sensitive variable. No credential is
@@ -808,7 +808,7 @@ The classification job reads capacity for `native` and `ocaml`. The OCaml job re
 `ocaml_available` boolean and an idle `mesh-queue-ocaml` runner. Keep this pool separate from
 `mesh-queue`, `mesh-queue-vm` and `mesh-queue-light`. Any overlap disables OCaml routing.
 At the end of `native`, a report read
-for that job can also supply the frontend count, including zero. If its report is missing or has
+for that job can also supply both frontend and Chromium counts, including zero. If its report is missing or has
 become stale, a hosted helper reads a fresh report after `native`. The reader rejects reports
 older than 90 seconds. Selection ignores outputs inherited from a previous workflow attempt.
 GitHub uses the current-attempt output when it assigns the pool, so a report can expire in the
@@ -824,7 +824,7 @@ state is restored from cache. The native and OCaml jobs install `gnupg` before t
 - `merge_group` (the queue's commit) with the repository variable `MESH_QUEUE_RUNNERS` set to `true`
   (GitHub compares strings without case, so `TRUE` counts too);
 - `pull_request` from a source branch in this repository, with the same variable enabled, for
-  the native build, frontend and Chromium matrices and their summaries. OCaml stays hosted on PRs.
+  the native build, OCaml checks, frontend and Chromium matrices and their summaries.
   The PR’s cache ref is distinct
   from the published branches' refs;
 - `workflow_dispatch` (a manual run, which only people with write access can start) of a branch

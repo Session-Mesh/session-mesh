@@ -120,7 +120,7 @@ describe('merge queue: every required check name is reported', () => {
   test('both test matrices guard against an unsuccessful native PTY host job', () => {
     for (const [name, needs] of [
       ['frontend and Node tests (shard ${{ matrix.shard }} of 2)', '[scope, native, frontend_capacity]'],
-      ['browser Node tests (Chromium, shard ${{ matrix.shard }} of 4)', '[scope, native]'],
+      ['browser Node tests (Chromium, shard ${{ matrix.shard }} of 4)', '[scope, native, frontend_capacity]'],
     ]) {
       const body = jobOf('public-ci.yml', name);
       assert.ok(body.split('\n').includes('    needs: ' + needs), name);
