@@ -72,9 +72,9 @@ printf 200
 `;
 }
 
-const listing = async (): Promise<{update: Record<string, unknown> | null}> =>
+const listing = async (): Promise<{update: Record<string, unknown> | null; external: unknown[]}> =>
   await (await fetch(`${mesh.base}/api/sessions`, {headers: {Authorization: `Bearer ${mesh.token()}`, Origin: mesh.base}})).json() as
-    {update: Record<string, unknown> | null};
+    {update: Record<string, unknown> | null; external: unknown[]};
 
 before(async () => {
   if (skip) return;
@@ -86,6 +86,7 @@ before(async () => {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal((await listing()).update?.notes, true, 'the host announced the release and its notes');
+  assert.equal((await listing()).external.length, 0, "test listings must not include host terminals");
   browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox', '--mute-audio']));
 });
 after(async () => {
