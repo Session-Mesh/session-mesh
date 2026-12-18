@@ -166,6 +166,9 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
       const appRequests: string[] = [];
       const tokens: {url: string; body: string; cookie: string | undefined}[] = [];
       const addressesAtExchange: string[] = [];
+      await context.addInitScript(enabled => {
+        window.MESH_PUBLIC_RUNNER_V1_CONFIG = {enabled: true, runnerAttachmentV1: enabled};
+      }, width === 390);
       const cspFailures: string[] = [];
       page.on('console', message => { if (message.text().includes('Content Security Policy')) cspFailures.push(message.text()); });
       await page.route('https://app.example.test/**', async route => {
@@ -231,6 +234,69 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
         });
         assert.equal(await selectRegistration(), 'unpaired',
           'a callback cannot select without independent local pairing');
+        const attachmentCalls: string[] = [];
+        await page.route(issuer + '/runner-attachment/v1/**', async route => {
+          const headers = {'access-control-allow-origin': 'https://app.example.test',
+            'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization,content-type',
+            'cache-control': 'no-store'};
+          if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
+          const op = new URL(route.request().url()).pathname.split('/').pop()!;
+          attachmentCalls.push(op);
+          if (op === 'relay-proof') return route.abort();
+          if (op === 'status' && !attachmentCalls.includes('submit'))
+            return route.fulfill({headers,json:{request_id:'abc',status:'pending_local_confirmation',expires_at:4000000000}});
+          if (op === 'proof-status') return route.fulfill({headers, json:{received:true}});
+          if (op === 'confirm') return route.fulfill({headers, json:{request_id:'abc', status:'checking'}});
+          if (op === 'submit' || op === 'status') return route.fulfill({headers, json:{request_id:'abc',
+            runner_id:'66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925',
+            status:'attached', expires_at:4000000000}});
+          await route.fulfill({status: op === 'create' ? 201 : 200, headers,
+            json: op === 'offer' ? {request_id:'abc', issuer, challenge:'A'.repeat(43), version:1, expires_at:4000000000}
+              : {request_id:'abc', status:'pending_local_confirmation', expires_at:4000000000}});
+        });
+        await page.route('https://app.example.test/static/pane-actions.js', route =>
+          route.fulfill({contentType:'text/javascript', path:'static/pane-actions.js'}));
+        await page.addScriptTag({url:'/static/pane-actions.js'});
+        await page.evaluate(() => {
+          const host = document.body.appendChild(document.createElement('div'));
+          host.id = 'registrations';
+          const w = window as any;
+          const panel = w.MeshPaneActions.mountRemoteRunnerDiscovery(host, (key:string) => key,
+            async () => Response.json([]));
+          panel.signedIn(undefined, undefined, w.MESH_TEST_LOGIN_DETAIL.attachmentAttempt);
+          window.addEventListener('mesh-login-ended', () => panel.signedOut());
+        });
+        const add = page.getByRole('button', {name:'account.attachment.add'});
+        assert.equal(await page.locator('#registrations textarea').count(), 0);
+        if (width === 390) {
+          await add.tap();
+          const offer = page.locator('#registrations textarea[readonly]');
+          await offer.waitFor({state:'visible', timeout:3000});
+          const field = await offer.elementHandle();
+          assert.ok(field);
+          assert.equal(JSON.parse(await offer.inputValue()).request_id, 'abc');
+          assert.deepEqual(attachmentCalls, ['create','offer']);
+          await page.locator('#registrations textarea:not([readonly])').fill(
+            JSON.stringify({request_id:'abc',public_key:'A'.repeat(43),signature:'A'.repeat(86)}));
+          await page.getByRole('button', {name:'account.attachment.verify'}).tap();
+          await page.getByRole('button',{name:'account.attachment.receipt'}).tap();
+          assert.equal(await page.locator('#registrations textarea:not([readonly])').isHidden(), true);
+          const confirm = page.getByRole('button', {name:'account.attachment.confirm'});
+          await confirm.waitFor({timeout:3000});
+          assert.deepEqual(attachmentCalls, ['create','offer','relay-proof','proof-status']);
+          assert.equal(await page.locator('#registrations code').textContent(),
+            '66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925');
+          await page.getByRole('button',{name:'account.runnerRefresh'}).tap();
+          await page.waitForFunction(() => document.querySelector('#registrations')?.textContent?.includes('account.attachment.compare'));
+          await confirm.tap();
+          await page.getByText('account.attachment.inventory_pending').waitFor({timeout:3000});
+          assert.equal(await field.evaluate(node => (node as HTMLTextAreaElement).value), '');
+          assert.equal(await page.locator('#registrations textarea').count(), 0);
+          assert.deepEqual(attachmentCalls, ['create','offer','relay-proof','proof-status','status','confirm','submit','status']);
+        } else {
+          assert.equal(await add.count(), 0);
+          assert.deepEqual(attachmentCalls, []);
+        }
         let discoveryCalls = 0;
         await page.route(`${issuer}/discovery`, async route => {
           if (route.request().method() === 'OPTIONS') {
@@ -252,6 +318,7 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
         await page.waitForFunction(() => (document.querySelector('#account-public-auth-status') as HTMLElement | null)?.dataset.i18n === 'account.authExpired');
         assert.equal(await page.locator('#account-public-sign-in').isVisible(), true);
         assert.equal(await page.locator('#account-public-sign-out').isHidden(), true);
+        assert.equal(await page.locator('#registrations textarea').count(), 0);
         assert.equal(await selectRegistration(), 'unavailable',
           'a prior login event cannot select after sign-out');
       } else {

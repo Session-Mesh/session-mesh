@@ -639,7 +639,7 @@ test('refresh and timeout preserve an in-flight selection reservation on desktop
   } finally { await browser.close(); }
 });
 
-declare const MeshI18n: {loaded: boolean};
+declare const MeshI18n: {loaded: boolean; ready: Promise<unknown>};
 declare const meshTransportOpen: boolean;
 declare const MeshUI: {selectRunnerSession: (runner: {registrationId: string; runnerId: string},
   sessions: readonly {name: string; created: number}[], signal: AbortSignal) =>
@@ -923,4 +923,103 @@ test('remote registration discovery keeps honest states on desktop and phone', {
     await browser?.close();
     await mesh.stop();
   }
+});
+
+test('attachment notice shares inventory and forgets a former account without selecting', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}});
+    await page.setContent('<section></section>');
+    await page.addScriptTag({path: 'static/pane-actions.js'});
+    const result = await page.evaluate(async () => {
+      const host = document.querySelector('section')!;
+      const mount = (window as unknown as {MeshPaneActions: typeof import('../static/remote-runner-discovery.ts')})
+        .MeshPaneActions.mountRemoteRunnerDiscovery;
+      let inventories = 0, selections = 0;
+      const panel = mount(host, key => key, async () => {
+        inventories++;
+        return Response.json([{registration_id: 'r', runner_id: 'desk'}]);
+      });
+      const reply = {request_id: 'test', runner_id: 'desk', status: 'attached', expires_at: 1700000000};
+      const next = () => new Promise(resolve => setTimeout(resolve, 0));
+      panel.signedIn(async () => { selections++; throw Error(); }, {requestId: 'test', read: async () => reply});
+      await next();
+      for (let i = 0; i < 50 && host.innerText.includes('account.attachment.loading'); i++) await next();
+      const registered = host.innerText.includes('account.attachment.registered');
+      const first = inventories;
+      let release!: () => void;
+      let request!: AbortSignal;
+      panel.signedIn(undefined, {requestId: 'test', read: (_, signal) => {
+        request = signal;
+        return new Promise(resolve => { release = () => resolve(reply); });
+      }});
+      await next();
+      panel.signedIn();
+      release();
+      await next();
+      return {registered, first, selections, aborted: request.aborted, stale: host.innerText.includes('account.attachment.')};
+    });
+    assert.deepEqual(result, {registered: true, first: 1, selections: 0, aborted: true, stale: false});
+  } finally { await browser.close(); }
+});
+
+test('late registration status cannot replace the fingerprint comparison', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<section id="account-remote-discovery" style="width:204px"></section>');
+    await page.addStyleTag({path:'static/style.css'});
+    await page.addScriptTag({path:'static/pane-actions.js'});
+    await page.evaluate(() => {
+      const w = window as any;
+      const panel = w.MeshPaneActions.mountRemoteRunnerDiscovery(document.querySelector('section'),
+        (key:string) => key, async () => Response.json([]));
+      panel.signedIn(undefined, undefined, {
+        begin: async () => 'abc', offer: async () => 'request', awaitingReceipt: () => false,
+        relay: async () => 'a'.repeat(64),
+        read: () => new Promise(resolve => {
+          w.finishRead = () => resolve({request_id:'abc',status:'pending_local_confirmation',expires_at:4000000000});
+        }),
+      });
+    });
+    const button = (name:string) => page.getByRole('button',{name});
+    await button('account.attachment.add').click();
+    await button('account.runnerRefresh').click();
+    await button('account.attachment.verify').click();
+    await page.getByText('account.attachment.compare').waitFor({timeout:3000});
+    await page.evaluate(() => (window as any).finishRead());
+    assert.equal(await page.getByText('account.attachment.compare').isVisible(), true);
+    const confirm = button('account.attachment.confirm');
+    assert.equal(await confirm.isEnabled(), true);
+    await confirm.evaluate(element => { element.textContent = 'Les empreintes correspondent, inscrire le runner'; });
+    assert.equal(await page.locator('#account-remote-discovery').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  } finally { await browser.close(); }
+});
+
+test('hosted account signed in before the catalog translates without opening a terminal', {skip}, async () => {
+  const mesh = await startMesh('account-catalog-');
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let release!: () => void;
+  const catalog = new Promise<void>(resolve => { release = resolve; });
+  try {
+    browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+    const page = await browser.newPage({locale: 'en-US'});
+    // A hosted page has no local transport to run the terminal startup callbacks.
+    await page.route('**/static/local-entry.js*', route =>
+      route.fulfill({contentType: 'application/javascript', body: ''}));
+    await page.route('**/static/i18n/en.json*', async route => { await catalog; await route.continue(); });
+    await page.goto(mesh.base + '/login?token=' + encodeURIComponent(mesh.token()), {waitUntil:'domcontentloaded'});
+    await page.evaluate(() => {
+      if (MeshI18n.loaded || meshTransportOpen) throw Error('expected delayed catalog and no transport');
+      window.dispatchEvent(new CustomEvent('mesh-public-auth-status', {detail: {key: 'account.authSignedInRemote'}}));
+      window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
+        readDiscovery: async () => new Response('[]'), attachmentAttempt: {},
+      }}));
+    });
+    release();
+    await page.evaluate(async () => { await MeshI18n.ready; });
+    assert.equal(await page.evaluate(() => meshTransportOpen), false);
+    assert.ok((await page.locator('#account-remote-discovery button').allTextContents()).includes('Add a runner'));
+    assert.equal(await page.locator('#account-public-auth-status').textContent(), 'Signed in. Select a runner below to connect.');
+  } finally { release(); await browser?.close(); await mesh.stop(); }
 });

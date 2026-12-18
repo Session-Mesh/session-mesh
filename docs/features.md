@@ -1514,6 +1514,32 @@ second approval on the runner's local terminal, direct input and resize with nat
 acknowledgements. This mode is opt-in; the ordinary Account page does not enable it by default.
 See [the transport adapter contract](transport-adapter.md) for its limits.
 
+### Registering a runner from Account
+
+On a host that offers **Add a runner**, sign in and open **Account** on the
+device you want to connect from.
+
+1. Choose **Add a runner** and transfer the displayed request to the registration
+   tool on the computer that will run your sessions. Check the request identifier
+   and the service address on that computer before signing.
+2. Paste only the signed response into **Account** and choose **Verify response**.
+   Keep the private key on the computer.
+3. Compare the entire fingerprint with the one shown by the registration tool.
+   If they match, choose **Fingerprints match, register runner**. If they differ,
+   stop and check which computer signed the request.
+4. Once the runner appears, finish setup on the computer. Registration alone
+   grants no access to sessions. Pairing the browser and approving terminal
+   control are separate steps.
+
+If a response is lost, stay on the page. Use **Check existing request** or
+**Check receipt** when offered to check progress before starting another request.
+Signing out clears the local transfer.
+
+This option requires a registration service and a compatible signing tool.
+On a separately hosted client, the operator enables both `enabled` and
+`runnerAttachmentV1` in `MESH_PUBLIC_RUNNER_V1_CONFIG`. The local page and
+the default hosted configuration leave registration off.
+
 ## Phone
 
 On a narrow screen the page shows one column without the top toolbar. Swipe inward from the left
