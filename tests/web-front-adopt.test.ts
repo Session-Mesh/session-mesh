@@ -321,8 +321,10 @@ esac
       await waitFor(`${side.label}: I listed`, 30000, async () => (await rowOf(side, 'I'))?.agent?.session_id === SID_I);
     await adoptOf('when-idle, idle', 'I', 'when-idle');
     for (const side of sides)
-      await waitFor(`${side.label}: I moved by the watcher`, 40000, async () =>
-        (await sessionsOf(side)).moved[`t${of('I')(side)}`] === 'idle-claude');
+      await waitFor(`${side.label}: I moved and pending state saved`, 40000, async () =>
+        // The listing publishes the move before the watcher saves pending.json.
+        (await sessionsOf(side)).moved[`t${of('I')(side)}`] === 'idle-claude' &&
+        JSON.stringify(JSON.parse(fs.readFileSync(path.join(side.where.confDir, 'pending.json'), 'utf8'))) === '{}');
     for (const side of sides) {
       assert.ok(!alive(of('I')(side)), `${side.label}: I stopped`);
       assert.deepEqual(pending(side), {}, `${side.label}: pending.json after the watcher`);
