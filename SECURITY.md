@@ -954,6 +954,9 @@ launch nonce. The transfer preserves the watch's history and fences operations
 from the previous incarnation. An unrelated session with the same name cannot
 inherit an approval. Polling, inbox access and wakes still require the exact
 live incarnation; a conflicting destination decision aborts the transfer.
+When a page restoration has watch state to carry, Mesh records a durable
+launch nonce before creating the session. A retry completes the same verified
+target, including a target launched under another name.
 
 A host token reads every repository it can reach, and the approval does not narrow
 it. Use a token restricted to the repositories agents may watch: a fine-grained

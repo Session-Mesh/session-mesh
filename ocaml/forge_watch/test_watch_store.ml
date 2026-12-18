@@ -1631,6 +1631,8 @@ let restore_incarnation () =
         | `Approved approval -> approval
         | `Watching _ -> Alcotest.fail "expected baseline approval"
       in
+      Alcotest.(check bool) "only the old identity requires a durable restore intent" true
+        (ok (has_recipient store old_) && not (ok (has_recipient store new_)));
       close store;
       let store = ok (open_store path) in
       ok (transfer_incarnation store ~old_ ~new_);
@@ -1639,6 +1641,8 @@ let restore_incarnation () =
       close store;
       let store = ok (open_store path) in
       Fun.protect ~finally:(fun () -> close store) (fun () ->
+          Alcotest.(check bool) "the restored identity now carries the decisions" true
+            (not (ok (has_recipient store old_)) && ok (has_recipient store new_));
           let current_grant = Option.get (ok (granted store ~recipient:new_ ~binding)) in
           Alcotest.(check string) "same authorization" grant.grant_id current_grant.grant_id;
           Alcotest.(check bool) "exactly one new activation" true

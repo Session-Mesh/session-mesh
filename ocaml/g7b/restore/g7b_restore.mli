@@ -42,7 +42,7 @@ module State : sig
       and writes; without it, a table of its own, kept 120 s. *)
 end
 
-type mail = Moved of bool | Mail_error | Forge_watch_error
+type mail = Moved of bool | Mail_error | Forge_watch_error | Both_transfer_errors
 
 module type ENV = sig
   include G7b_host.HOST
@@ -70,6 +70,9 @@ module type ENV = sig
   val parse_expected : json -> (json, string) result
 
   val begin_restoring : string -> json -> string -> unit G7b_error.r
+  val begin_page_restoring : json -> string option G7b_error.r
+  (** Persist a page restore intent when the offered incarnation has forge
+      watches. Return its nonce before launching, or [None] when unneeded. *)
   val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
   val clear_restoring : string -> json -> unit G7b_error.r
   (** The three intent writes: an [Os_error] (an [OSError] or a

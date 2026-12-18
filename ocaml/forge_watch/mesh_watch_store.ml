@@ -681,6 +681,14 @@ let transfer_incarnation t ~(old_ : Mesh_mail_ids.Identity.t)
            WHERE recipient_key=?"
           [ recipient; new_key; old_key ])
 
+let has_recipient t recipient =
+  transaction t (fun db ->
+      let key = text (recipient_key recipient) in
+      count db "SELECT count(*) FROM grants WHERE recipient_key=?" [key] > 0L
+      || count db
+           "SELECT count(*) FROM watches WHERE recipient_key=? AND (active=1 OR notice_consent=1)"
+           [key] > 0L)
+
 (* ------------------------------------------------------------ watches *)
 
 (* A watch belongs to the grant that allowed it: a watch revoked with an

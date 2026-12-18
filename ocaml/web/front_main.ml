@@ -209,6 +209,7 @@ type owners = {
   provide_history_newest : Listing_routes.newest_for -> unit;
   mail : Mesh_agent_mail.t;
   transfer_forge_watches : old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t -> (unit, Mesh_watch_store.error) result;
+  has_forge_watches : Mesh_mail_ids.Identity.t -> bool;
   config_hub : Front_config.t;
   view_accounts : View_accounts.t;
   accounts : G5_accounts_front.t;
@@ -314,6 +315,15 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
       let files = ref None in
       let watch_pruning_held = ref true in
       let forge_store = ref None in
+      let has_forge_watches recipient =
+        Eio_unix.run_in_systhread ~label:"forge-watch-restore" (fun () ->
+            let result = match !forge_store with
+              | Some store -> Mesh_watch_store.has_recipient store recipient
+              | None -> Forge_watch_runtime.has_existing ~conf_dir:config.conf_dir recipient
+            in
+            (* If storage is unavailable, retain a durable restore intent. *)
+            Result.value ~default:true result)
+      in
       let transfer_forge_watches ~old_ ~new_ =
         Eio_unix.run_in_systhread ~label:"forge-watch-restore" (fun () ->
             match !forge_store with
@@ -560,6 +570,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 provide_history_newest = w.provide_history_newest;
                 mail;
                 transfer_forge_watches;
+                has_forge_watches;
                 config_hub;
                 view_accounts = G3_routes.accounts g3;
                 accounts;

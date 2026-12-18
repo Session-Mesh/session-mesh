@@ -14,7 +14,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {describe, test} from 'node:test';
 import {ALPHA_CREATED, Lab, type LabOptions} from './restore-exact-lib.ts';
-import {waitFor} from './ptyhost-wire-lib.ts';
+import {request, waitFor} from './ptyhost-wire-lib.ts';
 
 type Identity = {id: string; created: number; agent: string};
 const ident = (id: string, created: number, agent = 'claude'): Identity => ({id, created, agent});
@@ -189,6 +189,13 @@ async function seedWatch(lab: Lab): Promise<void> {
   });
 }
 
+function blockWatchTransfer(lab: Lab, on: boolean): void {
+  withWatchDb(lab, db => db.exec(on
+    ? `CREATE TRIGGER fail_transfer BEFORE UPDATE OF recipient ON grants
+       BEGIN SELECT RAISE(ABORT, 'fixture transfer failure'); END`
+    : 'DROP TRIGGER fail_transfer'));
+}
+
 function assertWatch(lab: Lab, recipient: Identity): void {
   withWatchDb(lab, db => {
     const grant = db.prepare('SELECT recipient,recipient_key,state FROM grants WHERE id=?').get(GRANT)!;
@@ -263,12 +270,9 @@ describe('the restored session keeps its forge watches', () => {
     try {
       await seedWatch(lab);
       const answer = await lab.post({names: ['alpha']});
-      assert.equal(answer.status, 200, answer.text);
-      const result = answer.json.results.alpha;
-      assert.equal(result.ok, true, answer.text);
-      assert.ok(result.warnings.includes('forge watches not transferred (kept for the old identity)'), answer.text);
+      assert.ok(!answer.json?.results?.alpha?.ok, answer.text);
       assertWatch(lab, OLD);
-      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha'));
+      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha' && e.restoring?.nonce));
     } finally { await lab.stop(); }
   });
 
@@ -276,20 +280,127 @@ describe('the restored session keeps its forge watches', () => {
     const lab = await Lab.start();
     try {
       await seedWatch(lab);
-      withWatchDb(lab, db => db.exec(`CREATE TRIGGER fail_transfer BEFORE UPDATE OF recipient ON grants
-        BEGIN SELECT RAISE(ABORT, 'fixture transfer failure'); END`));
+      blockWatchTransfer(lab, true);
       const first = await lab.exact(lab.offers.alpha);
       assert.deepEqual([first.json.ok, first.json.code, first.json.phase], [false, 'completion-failed', 'created'], first.text);
       assertWatch(lab, OLD);
       assert.ok(lab.snapshotLost().some(e => e.name === 'alpha' && e.restoring?.nonce));
       const fresh = await liveIdentity(lab, 'alpha');
-      withWatchDb(lab, db => db.exec('DROP TRIGGER fail_transfer'));
+      blockWatchTransfer(lab, false);
       const second = await lab.exact(lab.offers.alpha);
       assert.equal(second.json?.ok, true, second.text);
       assert.deepEqual(await liveIdentity(lab, 'alpha'), fresh);
       assertWatch(lab, fresh);
       assert.ok(!lab.snapshotLost().some(e => e.name === 'alpha'));
     } finally { await lab.stop(); }
+  });
+
+  for (const renamed of [false, true]) {
+    test(`page restoration${renamed ? ' under a new name' : ''} retries a failed forge transfer and carries mail independently`, TIMEOUT,
+      () => withMailLab(async lab => {
+        await seedWatch(lab);
+        if (renamed) await lab.newShell('alpha');
+        blockWatchTransfer(lab, true);
+        const first = await lab.post({names: ['alpha']});
+        const result = first.json.results.alpha;
+        assert.equal(result.ok, true, first.text);
+        assert.ok(result.warnings.includes('forge watches not transferred (kept for the old identity)'), first.text);
+        assert.equal(result.id !== 'alpha', renamed);
+        const fresh = await liveIdentity(lab, result.id);
+        const offer = lab.snapshotLost().find(e => e.name === 'alpha');
+        assert.match(offer?.restoring?.nonce ?? '', /^[0-9a-f]{32}$/);
+        assert.equal(offer?.restoring?.page, true);
+        assert.equal(offer?.restoring?.created, fresh.created);
+        assertWatch(lab, OLD);
+        assert.deepEqual(targetOf(lab, 1), fresh, 'mail transfer is independent of the watch store');
+        blockWatchTransfer(lab, false);
+        const second = await lab.post({names: ['alpha']});
+        assert.equal(second.json.results.alpha.ok, true, second.text);
+        assert.equal(second.json.results.alpha.id, result.id);
+        assert.deepEqual(await liveIdentity(lab, result.id), fresh);
+        assertWatch(lab, fresh);
+        assert.deepEqual(targetOf(lab, 1), fresh);
+        assert.ok(!lab.snapshotLost().some(e => e.name === 'alpha'));
+        await waitFor('the fake agent started', 10000, () => lab.starts() >= 1);
+        assert.equal(lab.starts(), 1, 'repeating the request created no second session');
+      }));
+  }
+
+  test('page restoration retains the intent when both transfers fail, and completes both on retry', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      blockWatchTransfer(lab, true);
+      blockMail(lab, true);
+      const first = await lab.post({names: ['alpha']});
+      const result = first.json.results.alpha;
+      assert.equal(result.ok, true, first.text);
+      assert.ok(result.warnings.includes('forge watches and agent mail not transferred (kept for the old identity)'), first.text);
+      assertWatch(lab, OLD);
+      assert.deepEqual(targetOf(lab, 1), OLD);
+      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha' && e.restoring?.page));
+      const fresh = await liveIdentity(lab, 'alpha');
+      blockWatchTransfer(lab, false);
+      blockMail(lab, false);
+      const second = await lab.post({names: ['alpha']});
+      assert.equal(second.json.results.alpha.ok, true, second.text);
+      assert.deepEqual(await liveIdentity(lab, 'alpha'), fresh);
+      assertWatch(lab, fresh);
+      assert.deepEqual(targetOf(lab, 1), fresh);
+      assert.ok(!lab.snapshotLost().some(e => e.name === 'alpha'));
+    }));
+
+  test('a page restore intent whose directory sync fails before launch is withdrawn', UNPRIVILEGED, async () => {
+    const lab = await Lab.start();
+    try {
+      await seedWatch(lab);
+      lab.denyDirectoryRead(true);
+      const first = await lab.post({names: ['alpha']}).finally(() => lab.denyDirectoryRead(false));
+      assert.ok(!first.json?.results?.alpha?.ok, first.text);
+      assert.deepEqual(await lab.listed(), [], 'nothing was launched before the intent was committed');
+      assert.match(lab.mesh.output(), /respawn: snapshot not written/, 'the required snapshot write failed');
+      const offer = lab.snapshotLost().find(e => e.name === 'alpha');
+      assert.ok(offer);
+      assert.equal(offer.restoring, undefined, 'the unlaunched intent was withdrawn');
+      assertWatch(lab, OLD);
+      const retried = await lab.post({names: ['alpha']});
+      assert.equal(retried.json.results.alpha.ok, true, retried.text);
+      assertWatch(lab, await liveIdentity(lab, 'alpha'));
+    } finally { await lab.stop(); }
+  });
+
+  test('a page restore intent from before web startup completes its renamed target without launching again', TIMEOUT, async () => {
+    const before = await Lab.start();
+    try {
+      await seedWatch(before);
+      await before.mesh.halt();
+      const nonce = id32('f');
+      // The registry can have supplied the conversation before the interrupted
+      // launch, even when the offer itself had no recorded conversation id.
+      const restored = await Lab.start({alphaExtra: {restoring: {nonce, page: true},
+        agent: {type: 'claude', session_id: null, argv: ['claude']}}, prepare: (_home, confDir) => {
+        const forge = path.join(confDir, 'forge-watch');
+        fs.mkdirSync(path.join(forge, 'tokens'), {recursive: true, mode: 0o700});
+        const copy = path.join(forge, 'watch.sqlite3');
+        fs.copyFileSync(watchDb(before), copy);
+        fs.chmodSync(copy, 0o600);
+      }});
+      try {
+        const socket = path.join(restored.mesh.home, 'run', 'session-mesh', 'ptyhost.sock');
+        const target = 'alpha-resumed';
+        const made = await request(socket, {op: 'new', name: target, cwd: restored.offers.alpha.cwd, command: null, env: {},
+          meta: {agent: 'claude', known_agent: 'claude', nonce}}) as {ok: boolean};
+        assert.equal(made.ok, true, JSON.stringify(made));
+        const fresh = await liveIdentity(restored, target);
+        assertWatch(restored, OLD);
+        const answer = await restored.post({names: ['alpha']});
+        assert.equal(answer.json.results.alpha.ok, true, answer.text);
+        assert.equal(answer.json.results.alpha.id, target);
+        assert.deepEqual(await liveIdentity(restored, target), fresh);
+        assertWatch(restored, fresh);
+        assert.ok(!restored.snapshotLost().some(e => e.name === 'alpha'));
+        assert.equal(restored.starts(), 0, 'the existing nonce was sufficient to complete the restore');
+      } finally { await restored.stop(); }
+    } finally { await before.stop(); }
   });
 
   for (const enabled of [true, false]) {

@@ -49,6 +49,9 @@ type owners = {
   mail : Mesh_agent_mail.t;  (** the process's mailbox *)
   transfer_forge_watches : old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t -> (unit, Mesh_watch_store.error) result;
       (** Transfer durable watch decisions after verified session restoration. *)
+  has_forge_watches : Mesh_mail_ids.Identity.t -> bool;
+      (** Durable restore intent is needed when this incarnation has watch state,
+          or that state cannot be checked. *)
   config_hub : Front_config.t;  (** launch settings, options, the write lock *)
   view_accounts : View_accounts.t;  (** the alias cache ([declared_accounts]) *)
   accounts : G5_accounts_front.t;  (** the profile helper's queue *)

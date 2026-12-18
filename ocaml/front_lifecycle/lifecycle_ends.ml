@@ -229,6 +229,7 @@ let discard_on (module H : G7b_host.HOST) conf listing ~body =
     let offer_mismatch _ _ = not_bound "respawn.offer_mismatch"
     let parse_expected _ = Error "not bound here: respawn.parse_expected"
     let begin_restoring _ _ _ = not_bound "respawn.begin_restoring"
+    let begin_page_restoring _ = Ok None
     let bind_restoring _ _ _ _ = not_bound "respawn.bind_restoring"
     let clear_restoring _ _ = not_bound "respawn.clear_restoring"
     let new_nonce () = ""
