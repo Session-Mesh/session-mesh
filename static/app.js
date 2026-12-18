@@ -10183,7 +10183,7 @@ lineDirectChip.addEventListener("click", () => { endDirectLine("line.directLeft"
 // nothing is sent, the text stays in the field and a message says why. Null when nothing is to be sent.
 const LINE_HOLD_MS = 5000;
 async function heldLineTarget(pane, pending) {
-  const id = pane.id, view = pane.actionView;
+  const id = pane.id, view = pane.actionView, activation = pane.activeAt;
   const connection = pane.conn, name = connection?.name, created = connection?.created;
   const knownName = typeof name === "string" && !!name;
   const knownCreated = typeof created === "number" && Number.isFinite(created);
@@ -10191,7 +10191,7 @@ async function heldLineTarget(pane, pending) {
   const hold = MeshPaneActions.holdLineForTarget({
     capture: () => { observePaneActions(pane); return bound() ? paneTargets.capture(pane) : null; },
     waiting: () => !inventoryObserved || !!pane.provisional || !bound(),
-    same: () => active === pane && pane.id === id && pane.actionView === view
+    same: () => active === pane && pane.activeAt === activation && pane.id === id && pane.actionView === view
       && (!knownName || pane.conn?.name === name) && (!knownCreated || pane.conn?.created === created),
     listed: () => refresh(),
     timers: window, limitMs: LINE_HOLD_MS, pauseMs: 250,

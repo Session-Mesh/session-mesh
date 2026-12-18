@@ -37,6 +37,7 @@ declare const inventoryLoaded: boolean;
 declare const inventoryObserved: boolean;
 declare let linePending: {hold: unknown} | null;
 declare const line: HTMLTextAreaElement;
+declare function setActive(pane: typeof active): void;
 declare function enterLine(): void;
 declare const Progress: typeof import('../static/known-sessions.ts');
 declare const store: {get(key: string, fallback: null): unknown};
@@ -95,7 +96,9 @@ async function sessionHas(page: Page, name: string, marker: string): Promise<boo
 
 const flashText = (page: Page) => page.evaluate(() => document.querySelector('#flash')?.textContent ?? '');
 
-test('a bound terminal waits for the first observed inventory after a pending listing', {skip}, async () => {
+for (const reselect of [false, true]) test(reselect
+  ? 'leaving and reselecting a bound pane cancels held Enter before inventory arrives'
+  : 'a bound terminal waits for the first observed inventory after a pending listing', {skip}, async () => {
   let pending = true;
   const page = await mesh.openPage('alpha', VIEW, undefined, undefined, {routes: async page => {
     await page.route('**/api/sessions*', async route => {
@@ -109,11 +112,24 @@ test('a bound terminal waits for the first observed inventory after a pending li
     await page.waitForFunction(() => inventoryLoaded && !inventoryObserved && !active?.provisional
       && (active?.conn?.terminal as {isBound(name: string, created: number): boolean})?.isBound(
         active!.conn!.name, active!.conn!.created));
-    const marker = 'HELD_BEFORE_OBSERVATION';
+    const marker = reselect ? 'HELD_RESELECT_795' : 'HELD_BEFORE_OBSERVATION';
     await page.evaluate(text => { line.value = text; enterLine(); }, 'echo ' + marker);
     const state = await held(page);
     assert.equal(state.pending, true);
     assert.ok(state.status.includes(en['line.waitingList']), state.status);
+    if (reselect) {
+      await page.evaluate(() => {
+        const original = active;
+        setActive(null);
+        setActive(original);
+      });
+      pending = false;
+      await page.waitForFunction(() => inventoryObserved && !linePending);
+      assert.equal(await page.evaluate(() => line.value), 'echo ' + marker);
+      assert.equal(await flashText(page), en['line.heldMoved']);
+      assert.equal(await sessionHas(page, 'alpha', marker), false);
+      return;
+    }
     pending = false;
     await page.waitForFunction(() => inventoryObserved && !linePending && line.value === '');
     assert.equal(await flashText(page), '');
