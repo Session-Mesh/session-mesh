@@ -210,7 +210,7 @@ export const QUEUE_ROUTED_JOBS = ['ocaml', 'frontend_parts', 'browser_parts', 'n
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
 // context's strings are lower-cased here; the expression's own literals are lower case already).
-function evaluateRunsOn(value: string, context: {event: string; ref?: string; headRepo?: string; variable?: string; external?: string; input?: boolean; native?: string; ocaml?: string; leaks?: string; light?: string; lightSlots?: string; nativeSlots?: string; browserSlots?: string; slots?: string; internalReport?: string; externalReport?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity' | 'light_capacity'}): unknown {
+function evaluateRunsOn(value: string, context: {event: string; ref?: string; headRepo?: string; variable?: string; external?: string; input?: boolean; native?: string; ocaml?: string; leaks?: string; light?: string; lightSlots?: string; nativeSlots?: string; browserSlots?: string; refreshed?: string; slots?: string; internalReport?: string; externalReport?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity' | 'light_capacity'}): unknown {
   const body = /^\$\{\{ (.*) \}\}$/.exec(value)?.[1];
   assert.ok(body, `not an expression: ${value}`);
   assert.doesNotMatch(body, /[;`]|=>|\bfunction\b/, 'unexpected syntax in the expression');
@@ -224,7 +224,7 @@ function evaluateRunsOn(value: string, context: {event: string; ref?: string; he
   const attempt = (job: string) => context.previous === job ? '1' : currentAttempt;
   const needs = {scope: {outputs: {native_available: context.native, ocaml_available: context.ocaml, leaks_available: context.leaks, capacity_attempt: attempt('scope')}},
     native: {outputs: {frontend_slots: context.nativeSlots, browser_slots: context.browserSlots, capacity_attempt: attempt('native')}},
-    frontend_capacity: {outputs: {slots: context.slots, capacity_attempt: attempt('frontend_capacity')}},
+    frontend_capacity: {outputs: {browser_slots: context.refreshed, slots: context.slots, capacity_attempt: attempt('frontend_capacity')}},
     light_capacity: {outputs: {slots: context.lightSlots ?? (context.light === 'true' ? '1' : '0'), attempt: attempt('light_capacity')}}};
   const github = {event_name: context.event, ref, run_attempt: currentAttempt, repository: 'session-mesh/session-mesh',
     event: {pull_request: {head: {repo: {full_name: context.headRepo?.toLowerCase()}}}}};
@@ -344,6 +344,13 @@ describe('the extra queue runners', () => {
     assert.equal(evaluateRunsOn(browser, context), hosted);
     assert.equal(evaluateRunsOn(browser, {...context, browserSlots: '0'}), hosted);
     assert.equal(evaluateRunsOn(browser, {...context, browserSlots: '4', previous: 'native'}), hosted);
+    const capacity = {...context, refreshed: '1'};
+    const vm = ['self-hosted', 'mesh-queue-vm'];
+    assert.deepEqual(evaluateRunsOn(browser, capacity), vm);
+    assert.deepEqual(evaluateRunsOn(browser, {...capacity, browserSlots: '0', previous: 'native'}), vm);
+    assert.equal(evaluateRunsOn(browser, {...capacity, browserSlots: '0'}), hosted);
+    assert.equal(evaluateRunsOn(browser, {...capacity, previous: 'frontend_capacity'}), hosted);
+    assert.equal(evaluateRunsOn(browser, {...capacity, event: 'pull_request', headRepo: 'fork/session-mesh'}), hosted);
     for (let slots = 0; slots <= 4; slots++) {
       const selected = [2, 0, 3, 1].slice(0, slots);
       for (const shard of [0, 1, 2, 3]) {
@@ -380,7 +387,7 @@ describe('the extra queue runners', () => {
       ['ocaml', ocaml, "needs.scope.outputs.ocaml_available == 'true' && "],
       ['native', native, "needs.scope.outputs.native_available == 'true' && "],
       ['frontend_parts', frontend, "matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && "],
-      ['browser_parts', browser, "needs.native.outputs.capacity_attempt == github.run_attempt && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON(needs.native.outputs.browser_slots || '0') && "],
+      ['browser_parts', browser, "fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.browser_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.browser_slots) || '0') && "],
     ]) {
       for (const altered of [
         "[self-hosted, mesh-queue]",
@@ -628,8 +635,9 @@ esac
     const input = 'bash .github/scripts/read-frontend-runner-capacity.sh';
     assert.ok(nativeJob.some((line) => line.key === 'run' && line.value === input));
     assert.ok(hostedJob.some((line) => line.key === 'run' && line.value === input));
+    assert.ok(hostedJob.some((line) => line.key === 'browser_slots' && line.value === '${{ steps.capacity.outputs.browser_slots }}'));
     assert.ok(hostedJob.some((line) => line.key === 'if' &&
-      line.value === `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${TEST_RUNNERS_GUARD}`));
+      line.value === `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.browser_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${TEST_RUNNERS_GUARD}`));
   });
 
   for (const name of ['native', 'ocaml']) test(name + ' installs GPG before setup-ocaml verifies the opam download', () => {
@@ -840,7 +848,7 @@ describe('the public CI as committed', () => {
         });
         assert.equal(result.status, expected, `${event}, docs=${docsOnly}: ${parts}`);
       }
-      assert.match(parts, /needs: \[scope, native\]/);
+      assert.match(parts, /needs: \[scope, native, frontend_capacity\]/);
       assert.match(parts, /needs\.native\.result/);
       assert.match(parts, /\"\$NATIVE_RESULT\" != success/);
       const files = fs.readdirSync(path.join(ROOT, 'tests')).filter(file => file.endsWith('.test.ts'));
