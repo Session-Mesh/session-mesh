@@ -283,7 +283,7 @@ describe('the informational macOS job', () => {
       .map((line) => line.replace(/#.*/, '').replace(/\s+/g, '')).filter((line) => line !== '');
 
     test('the three Node lists cover the allow-list exactly once', (t) => {
-      const step = text.split('      - name: Read the macOS test list\n')[1]!.split('\n      #')[0]!;
+      const step = text.split('      - name: Read the macOS test list\n')[1]!.split(/\n {6}- /)[0]!;
       assert.ok(step.includes('NODE_TEST_SHARD: ${{ matrix.shard }}'));
       const script = step.split('        run: |\n')[1]!;
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'macos-node-list-'));

@@ -28,7 +28,7 @@ test('macOS selects its dedicated ARM64 pool only for an explicitly requested wo
 
 test('the self-hosted macOS input is opt-in and never replaces the test job', () => {
   assert.match(workflow, /workflow_dispatch:\n    inputs:\n      self_hosted:\n        description: .+\n        type: boolean\n        default: false/);
-  assert.match(workflow, /name: Native tests \(dune runtest\)/);
+  assert.match(workflow, /name: Native tests \(Dune aliases\)/);
   assert.match(workflow, /name: Node tests \(macOS list\)/);
 });
 

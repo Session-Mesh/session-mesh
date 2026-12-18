@@ -317,7 +317,7 @@ through `tests/helpers/golden.ts` are not recorded again.
 
 ## The macOS job
 
-Maintainers can run the same job on a dedicated macOS ARM64 runner by dispatching a work branch:
+Maintainers can run the same shards on dedicated macOS ARM64 runners by dispatching a work branch:
 
 ```sh
 gh workflow run public-ci-macos.yml --ref <work-branch> -f self_hosted=true
@@ -327,8 +327,9 @@ The runner needs the labels `self-hosted`, `macOS`, `ARM64` and `mesh-macos`. Th
 defaults to false. Only an explicit `workflow_dispatch` of a branch other than `main` or
 `release/**` selects this pool; pull requests, pushes, tags and maintenance branches use
 GitHub's hosted runner. A selected offline pool leaves the job queued. The dedicated runner
-executes the entire existing job, including native tests and the macOS Node list, with the
-same step budgets and read-only token. A temporary home keeps opam's automatic shell setup
+executes all three shards, including native tests and the macOS Node list, with the
+same step budgets and read-only token. A single available runner runs them sequentially;
+multiple matching runners can run them in parallel. A temporary home keeps opam's automatic shell setup
 away from the host user's profiles. Its opam root is under the runner's temporary directory,
 and both setup and bootstrap select the workspace switch. Its versioned cache never restores
 the previous home-directory opam cache over a user's environment. It needs GnuPG, the Xcode
