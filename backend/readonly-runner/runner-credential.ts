@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {isUnfinishedChoice} from './managed-v1-selection.ts';
-import type {RunnerCoordination} from '../../static/runner-coordination-client.ts';
+import {CoordinationError, type RunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {request} from 'node:https';
@@ -118,6 +118,8 @@ export async function serveConnections(persistent: boolean, signal: AbortSignal 
   while (!signal?.aborted) {
     try { await attach(); }
     catch (error) {
+      if (persistent && signal?.aborted && error instanceof CoordinationError &&
+          error.operation === 'invite' && error.cause === signal.reason) return;
       if (!persistent || !isUnfinishedChoice(error)) throw error;
       onAbandoned?.(error);
     }
