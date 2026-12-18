@@ -92,3 +92,19 @@ remain off until the pairing-context endpoint, runner control and full product a
 qualified on the production issuer.
 The current publishing workflow does not forward either runner switch, so its public artifact
 remains off. A later deployment change must supply both values after the production gate.
+
+## Finish setup for a registered runner
+
+On a host that supports signed binding publication, keep the Account page open after
+registering the runner. Confirm the registration on the runner terminal. Paste only the
+`signed_binding` object into Account. Keep the rest of the runner configuration on the
+computer. Compare the displayed fingerprint with the terminal before confirming.
+
+The browser sends the signed object to `/runner-attachment/v1/finalize-pairing` on the
+configured issuer. If the response is lost, **Check setup status** sends the same object
+to the read-only `/runner-attachment/v1/binding-status` endpoint. Only an exact published
+receipt confirms setup. If the service cannot confirm the binding, check with the operator
+before starting another registration. Signing out clears the pending comparison.
+
+The runner still needs its own machine credential. Connecting a browser and controlling
+a terminal require separate decisions on the runner.

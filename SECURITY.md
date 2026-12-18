@@ -58,6 +58,11 @@ install.
   The browser checks the receipt against that request and the account inventory. Registration
   alone grants neither terminal access nor permission to list sessions. Pairing and local
   session permissions remain separate.
+  To finish setup, the browser checks the signed binding against the same issuer, registration
+  and public key. The account holder compares the fingerprint again before publication.
+  The service must verify the signature, authenticated subject and exact completed registration.
+  It must reject conflicting bindings. A status check verifies the same signed binding without
+  publishing it. Neither operation grants local session permissions or browser control.
   The current Account integration reads registered runners and exposes a fail-closed selection
   entry. A trusted local pairing adapter must validate pairing v1 for the exact registration
   and consume its local QR record or retained approval before a pending selection can be sent.
