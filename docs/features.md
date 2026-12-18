@@ -1482,6 +1482,9 @@ project editing. Existing catalogs remain readable. See [Projects](projects.md).
 
 ## Account
 
+The public runner app opens **Account** on arrival and when you return from sign-in. On a
+phone, you can choose a registered runner before any terminal is connected.
+
 **Account** opens a workspace view from the sidebar and the Sessions drawer on a phone. Local
 sessions and projects remain available without account sign-in. If the Mesh reports local account
 settings, the view links to the existing agent profiles and confirmation settings. Mesh account
