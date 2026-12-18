@@ -342,8 +342,10 @@ describe('slow rounds, with the default wait', () => {
   after(async () => { await stop(mesh); processes?.kill(); });
 
   test('a session created, or ended, while a round runs is in the next answer, and now is the answer\'s time', async t => {
+    // Record a quiet baseline before acquiring the lock so a host read during
+    // acquisition also counts toward the held round.
+    const before = await quiet(mesh);
     const release = await holdListing(mesh, t);
-    const before = lists(mesh);
     await get(mesh, '?since=0', AbortSignal.timeout(30_000));   // starts a round, which stops at the lock
     // The round has read the host's list before it changes (no request without since reads it meanwhile).
     await until(mesh, 'the round\'s read of the host', 30_000, () => lists(mesh, 'list answered') > before, '?since=0');
