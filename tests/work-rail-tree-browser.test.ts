@@ -175,7 +175,7 @@ async function entryTree(page: Page, width: number): Promise<void> {
 }
 
 /** A product, then a project chosen in the rail: their views in the main area, their items selected. */
-async function railChoices(page: Page, phone: boolean, width: number): Promise<void> {
+async function railChoices(page: Page, phone: boolean, width: number): Promise<{ rows: number; retained: number; removed: number; added: number }> {
   await page.evaluate(() => {
     const tree = document.querySelector<HTMLElement>('#work-rail [role=tree]')!;
     const rows = new Map([...tree.querySelectorAll<HTMLElement>('[role=treeitem]')].map(row => [row.dataset.key!, row]));
@@ -214,6 +214,7 @@ async function railChoices(page: Page, phone: boolean, width: number): Promise<v
   assert.equal(await item(page, 'product:supplies').getAttribute('aria-selected'), 'false');
   await noOverflow(page);
   await shot(page, `rail-project-${width}`);
+  return { rows: redraw.rows, retained: redraw.retained, removed: redraw.removed, added: redraw.added };
 }
 
 /** The browser's Back, a hostile title, and the unfolded items kept across the Sessions and a reload. */
@@ -344,7 +345,7 @@ async function heldRailRead(page: Page): Promise<{ seen: Promise<void>; release:
 
 describe('the tree of products and projects in the left rail', { skip }, () => {
   for (const width of [1440, 390] as const) {
-    test(`at ${width} px: tree, counters, selection, drawer, way back and overflow`, { timeout: 600_000 }, async () => {
+    test(`at ${width} px: tree, counters, selection, drawer, way back and overflow`, { timeout: 600_000 }, async t => {
       const phone = width < 600;
       const page = await signIn(width);
       await page.evaluate(key => sessionStorage.removeItem(key), KEY);
@@ -354,7 +355,8 @@ describe('the tree of products and projects in the left rail', { skip }, () => {
       await page.locator('.work-entry-questions h2 .work-count').waitFor();
       await showRail(page, phone);
       await entryTree(page, width);
-      await railChoices(page, phone, width);
+      const redraw = await railChoices(page, phone, width);
+      t.diagnostic(`selection redraw at ${width}px: ${redraw.retained}/${redraw.rows} rows retained; ${redraw.removed} removed, ${redraw.added} added`);
       await backAndKept(page, phone, width);
       await page.context().close();
     });
