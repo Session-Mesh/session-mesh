@@ -302,6 +302,7 @@ tests/pi-native-switch-real.test.ts
 tests/pi-parallel-profiles-real.test.ts
 tests/runner-bundle-messages.test.ts
 tests/runner-candidate-policy.test.ts
+tests/runner-credential.test.ts
 tests/runner-interactive-handoff.test.ts
 tests/runner-interactive-v3.test.ts
 tests/runner-interactive-transport.test.ts

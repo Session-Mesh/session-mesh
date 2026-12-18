@@ -90,3 +90,26 @@ over navigation. Resizing the terminal redraws the current view.
 For an unattended, output-only run use `--managed-v1 --headless` with an already approved
 browser. Omit `interactiveV1` and `scopedLocalV1`. There is no prompt or invitation in
 this mode and a new pairing request is rejected. The process ends on disconnect.
+
+## Short-lived runner credentials
+
+A managed v1 operator can replace the inline bearer with a single
+`machineIdentityV1` object. Set `origin` to an HTTPS origin on the coordinator
+hostname at a dedicated port. Set `certificatePath` and `privateKeyPath` to
+absolute paths to the enrolled client certificate and a separate, owner-only
+private key. Do not reuse the WebRTC identity. Only enable this option with a
+service that binds the client certificate to the specific runner registration.
+
+The runner sends an empty JSON object to `POST /runner-auth/v1/credential`
+over mutual TLS. A successful response must set `Cache-Control: no-store` and return JSON containing
+only `access_token`, `token_type` (Bearer) and `expires_in` (300 seconds).
+The runner keeps the result in memory and renews after four minutes during idle
+polling. A selected connection does not repeat signaling on expiry. A lost
+issuance response stops the run and requires operator reconciliation. Pairing,
+session visibility and interactive consent remain separate.
+
+An invitation poll that returns a selection fixes the credential for the
+exchange in this version. A long wait for acceptance can cross the five-minute
+expiry. If the coordinator rejects an expired request, the runner stops rather
+than repeating the selection or sending the request again. Check the outcome
+before starting a new connection.

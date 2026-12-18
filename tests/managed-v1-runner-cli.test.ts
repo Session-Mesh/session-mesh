@@ -59,3 +59,14 @@ test('explicit headless mode rejects interactive and scoped configurations befor
     assert.match(result.stderr, /phase=config code=managed_config_invalid/);
   }
 });
+
+test('machine identity and static bearer are mutually exclusive before opening the console', async () => {
+  const identity = {origin: 'https://example.invalid:9443', certificatePath: '/machine.crt', privateKeyPath: '/machine.key'};
+  for (const value of [{...config, machineIdentityV1: identity}, {...config, bearer: undefined}]) {
+    const result = await runCli('--managed-v1', value);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /phase=config code=managed_config_invalid/);
+  }
+  const valid = await runCli('--managed-v1', {...config, bearer: undefined, machineIdentityV1: identity});
+  assert.match(valid.stderr, /phase=config code=library_error/);
+});
