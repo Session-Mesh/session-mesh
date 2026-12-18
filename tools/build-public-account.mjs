@@ -34,6 +34,7 @@ const providerResult = await build({absWorkingDir: root,
   entryPoints: ['static/public-runner-provider.ts'], bundle: true, format: 'iife',
   legalComments: 'none', minify: true, target: ['es2022'],
   banner: {js: '// SPDX-License-Identifier: AGPL-3.0-or-later\n// Copyright (c) 2026 Atacama <contact@atacama.tech>'},
+  footer: {js: "/*! Bundled jsQR 1.4.0 (Apache-2.0)\n" + (await readFile(join(root, "node_modules/jsqr/LICENSE"), "utf8")).trim() + "\n*/"},
   outfile: providerOutput, write: !check});
 if (check) {
   const emitted = providerResult.outputFiles.find(file => file.path === providerOutput);

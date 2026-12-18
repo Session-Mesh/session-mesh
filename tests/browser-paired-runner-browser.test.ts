@@ -224,25 +224,26 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 const dialog = document.querySelectorAll<HTMLDialogElement>('dialog.public-runner-pairing');
                 const current = dialog[dialog.length - 1]!;
                 const input = current.querySelector('textarea')!;
+                const buttonFor = (key: string) => [...current.querySelectorAll('button')].find(button =>
+                  button.textContent === key)!;
+                const confirm = buttonFor('account.runnerQrContinue');
                 if (mode === 'public_scoped_reconnect') {
                   if (!input.hidden || input.value) throw new Error('unexpected_invitation');
                 } else {
                   if (scanned) {
                     if (input.hidden || input.value !== qr) throw new Error('scan_not_prefilled');
                   } else if (revoked) {
-                    const again = [...current.querySelectorAll('button')].find(button =>
-                      button.textContent === 'account.runnerPairAgain');
+                    const again = buttonFor('account.runnerPairAgain');
                     if (!input.hidden || !again?.checkVisibility()) throw new Error('pair_again_missing');
                     again.click();
                     if (input.hidden || document.activeElement !== input ||
                         current.querySelector('.public-runner-pin:not([hidden])') ||
-                        current.querySelectorAll('button')[1]!.checkVisibility())
+                        confirm.checkVisibility() || !buttonFor('account.runnerScan')?.checkVisibility())
                       throw new Error('retained_state_not_reset');
                   }
                   if (!scanned) input.value = qr;
-                  current.querySelector<HTMLButtonElement>('button')!.click();
+                  buttonFor('account.runnerQrPrepare').click();
                 }
-                const confirm = [...current.querySelectorAll<HTMLButtonElement>('button')][1]!;
                 for (let i = 0; i < 100 && confirm.hidden; i++)
                   await new Promise(resolve => setTimeout(resolve, 10));
                 if (confirm.hidden) throw new Error('qr_provider_prepare_timeout');
