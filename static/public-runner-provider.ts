@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {attachCamera} from './runner-camera.ts';
 import {takeScan, prefill, type ScannedInvitation} from './runner-invitation-link.ts';
 import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
 import {browserCertificateSha256} from './browser-runner-follow.ts';
@@ -78,11 +79,13 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
         pin.hidden = false;
       }
     }
+    let disposeCamera = prepared ? () => {} : attachCamera(input, prepare, error, runner, t);
     let settled = false;
     return new Promise<TrustedPublicPairing | null>(resolve => {
       const finish = (value: TrustedPublicPairing | null) => {
         if (settled) return;
         settled = true;
+        disposeCamera();
         if (value) {
           // Keep the fingerprint available while the operator checks the runner's
           // consent prompt. The login lifetime closes it when the attempt ends.
@@ -117,6 +120,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
         pin.hidden = true; pin.textContent = '';
         again.hidden = true; confirm.hidden = true;
         input.hidden = false; prepare.hidden = false;
+        disposeCamera = attachCamera(input, prepare, error, runner, t);
         input.focus();
       });
       prepare.addEventListener('click', async () => {
@@ -135,6 +139,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
           const {browserCertificate} = storedCertificate;
           if (settled || signal.aborted) return;
           expiryNotice?.remove();
+          disposeCamera();
           // A scanned or typed invitation always uses its own challenge.
           prepared = {localQr: qr, browserCertificate, directScopedInventory: true,
             saveVerifiedApproval: envelope => certificateStore.saveVerifiedApproval(parsed.runnerPublicKey, envelope)};
