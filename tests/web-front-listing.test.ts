@@ -465,7 +465,9 @@ async function scenario(isolated: boolean): Promise<void> {
     assert.equal(row('acct1').account_context_revision, DIGEST);
     assert.equal(row('shell1').default_context_revision, undefined);
     assert.equal(row('notice1').default_context_revision, undefined);
-    if (isolated && own.size > 0) assert.ok(first!.external.length >= 1, 'an external terminal');
+    if (own.size > 0) assert.ok(first!.external.length >= 1, 'an external terminal');
+    assert.ok(first!.external.every((row: {pid: number}) => own.has(row.pid)),
+      'the raw listing must exclude terminals from other fixtures');
     await one('cookie', get('/api/sessions', {kind: 'cookie'}));
     await one('second listing', get());
     // a delta with nothing changed, an unknown generation, a malformed since

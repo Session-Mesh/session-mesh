@@ -86,7 +86,8 @@ function seededSnapshot(home: string, outside: string): string {
 
 test('the front restores lost sessions (POST /api/restore), on a real PTY host', {timeout: 900_000}, async () => {
   assert.ok(fs.existsSync(HISTORY), `mesh-history is required: ${HISTORY}`);
-  const front = new Side('front', await scratchHome('front-restore-oc-', {MESH_MESH_HISTORY_CMD: HISTORY}), 'MESH_WEB_CMD');
+  const front = new Side('front', await scratchHome('front-restore-oc-', {MESH_MESH_HISTORY_CMD: HISTORY,
+    MESH_TEST_TERMINAL_PARENT: String(process.pid)}), 'MESH_WEB_CMD');
   const sides = [front];
   const outcomes: [string, number, unknown][] = [];
   /** One request to the front, built for it; its status and outcome are recorded for the pinned tables below. */
