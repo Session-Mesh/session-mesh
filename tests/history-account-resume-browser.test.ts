@@ -17,6 +17,7 @@ before(async () => {
 after(async () => { await browser?.close(); await mesh?.stop(); });
 
 const sid = '0a1b2c3d-1111-2222-3333-444455556666';
+declare function renderHistList(): void;
 declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): Promise<void> | void;
 const summary = (agent: string, id: string) => ({agent, id, cwd: '/tmp', branch: '', version: '', title: 'Fixture',
   name: '', recap: '', first: 'hello', last_user: 'hello', last_assistant: 'hi', started: 1000, updated: 2000,
@@ -47,6 +48,10 @@ for (const [locale, label] of [['en-US', 'Default account'], ['fr-FR', 'Compte p
       const open = async () => {
         await page.locator('#panes .pane').first().waitFor();
         await page.locator('#tab-hist').click();
+        // A listing can refresh after pointerdown but before the matching pointerup.
+        await page.locator('#hlist').evaluate(row => {
+          row.addEventListener('pointerdown', () => renderHistList(), {once: true, capture: true});
+        });
         await page.locator('#hlist .hitem').first().click();
       };
       await open();
