@@ -788,9 +788,10 @@ shards prefer idle runners with `mesh-queue-vm`, which provide guest Docker and 
 workflow sends at most one shard to the VM pool per idle runner reported. Remaining shards and
 jobs with no fresh capacity report use `ubuntu-24.04`.
 
-Chromium shard 2 can use the same VM pool when the native job reports at least three idle VMs
-for the current run attempt. The first two slots remain available to the frontend matrix. Chromium
-uses the native job's report so it can start without waiting for the frontend capacity helper.
+The four Chromium shards can also use the VM pool. Reserve the first two idle VM slots for the
+frontend matrix, then allocate up to four additional idle slots to Chromium in shard order
+2, 0, 3, 1, prioritising the longest shards from measured runs. Chromium uses the native job's
+current-attempt report so it can start without waiting for the frontend capacity helper.
 
 **Publishing capacity.** Run the following on a maintainer machine every 30 seconds. The
 `ci-runner-capacity` environment holds only the resulting non-sensitive variable. No credential is
@@ -819,6 +820,9 @@ state is restored from cache. The native job installs `gnupg` before that action
 
 - `merge_group` (the queue's commit) with the repository variable `MESH_QUEUE_RUNNERS` set to `true`
   (GitHub compares strings without case, so `TRUE` counts too);
+- `pull_request` from a source branch in this repository, with the same variable enabled, for
+  the native build and the frontend and Chromium test matrices. The PR's cache ref is distinct
+  from the published branches' refs;
 - `workflow_dispatch` (a manual run, which only people with write access can start) of a branch
   other than `main` and `release/**`, with that variable, or with the run's boolean input
   `queue_runners` even when the variable is unset. The input measures the runners without switching
@@ -826,15 +830,15 @@ state is restored from cache. The native job installs `gnupg` before that action
 - never a manual run of `main`, of a `release/**` branch or of a tag: their cache scopes are the
   ones releases and hosted jobs restore from, and a job on a persistent runner could write entries
   there whatever the workflow's own save steps say;
-- never `pull_request`, `push` or any other event, whatever the variable says.
+- never a pull request from a fork, `push` or any other event, whatever the variable says.
 
-The frontend and browser summaries use `mesh-queue-light` for eligible runs. They check shard
+The frontend and browser summaries use `mesh-queue-light` for eligible queue and manual runs. They check shard
 results without checking out code. This pool is independent of the native and VM capacity report.
 The classification job uses GitHub-hosted runners.
 
 The checker pins the guarded expressions for jobs routed to the extra pools. The workflow tests cover
-eligible refs, the off switch, missing capacity, and VM allocation for the frontend matrix and
-Chromium shard 2.
+eligible refs, the off switch, missing capacity, and VM allocation across the frontend and
+Chromium matrices.
 
 **Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` enables selection
 for the next queue run. `gh variable delete MESH_QUEUE_RUNNERS` makes new queue runs use GitHub-hosted
@@ -843,8 +847,9 @@ stop the runner. A job already queued for that label keeps waiting for a matchin
 
 **What runs there, and why fork code needs a maintainer first.** The queue's commit holds pull
 requests a maintainer has queued, rebased on `main`; a manual run holds a branch of the repository,
-started by someone with write access. A pull request's own runs (`pull_request`) are never routed by
-`main`'s workflow, and a fork's runs wait for a maintainer's approval in any case. The guard and its
+started by someone with write access. Pull requests from branches of the repository share that
+write-access boundary. Fork runs wait for a maintainer's approval, and the guarded routing uses
+GitHub runners for their PR events. The guard and its
 test prevent a mistaken routing in `main`'s workflow; they do not stop a pull request that edits a
 workflow from naming the runners in its own copy: GitHub runs a pull request's own copy of the
 workflow on its `pull_request` event, and the runners accept any job of this repository that asks
@@ -868,8 +873,8 @@ See [SECURITY.md](../SECURITY.md#what-is-trusted).
 
 **Qualifying another job.** Run the unchanged build and test steps in a branch dispatch on the
 target runner and compare the result and job duration with GitHub-hosted CI on the same commit.
-Keep OCaml and the remaining Chromium shards on GitHub until there is capacity and evidence to
-route them as required checks. A green native binary cache hit alone does not qualify its cold build.
+Keep OCaml on GitHub until there is capacity and evidence to route it as a required check.
+A green native binary cache hit alone does not qualify its cold build.
 
 **Caches.** A routed job restores the caches the hosted runners saved (they need `zstd` on the
 runner: without it every restore misses). Since no manual run of `main` is routed, the save steps

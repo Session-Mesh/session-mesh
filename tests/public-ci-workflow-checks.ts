@@ -107,20 +107,23 @@ export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars
   "(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && " +
   "!startsWith(github.ref, 'refs/heads/release/') && " +
   "(vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true)))";
+// A source branch in the repository already requires write access. Such pull requests have the
+// same trust boundary as an explicitly dispatched feature branch and a separate PR cache ref.
+export const QUEUE_TEST_RUNNERS_GUARD = `(${QUEUE_RUNNERS_GUARD} || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true'))`;
 export function summaryQueueRunsOn(): string {
   return `\${{ ${QUEUE_RUNNERS_GUARD} && fromJSON('["self-hosted","mesh-queue-light"]') || '${RUNNER}' }}`;
 }
 
 export function nativeQueueRunsOn(): string {
-  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
+  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
 }
 
 export function frontendQueueRunsOn(): string {
-  return `\${{ ${QUEUE_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
+  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
 }
 
 export function browserQueueRunsOn(): string {
-  return `\${{ ${QUEUE_RUNNERS_GUARD} && matrix.shard == 2 && needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.browser_available == 'true' && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
+  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.native.outputs.capacity_attempt == github.run_attempt && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON(needs.native.outputs.browser_slots || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
 }
 
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).
@@ -190,6 +193,13 @@ function checkInjection(lines: Line[], allowBodyEnv = false, allowQueueEnv = fal
     if (unparsable) problems.push(`line ${number}: expression never closed (a quoted }} is not its end)`);
     if (allowBodyEnv && body.trim() === 'github.event.pull_request.body' && BODY_ENV_LINE.test(lines[number - 1].raw)) continue;
     if (allowQueueEnv && /^github\.event\.merge_group\.(base|head)_sha$/.test(body.trim()) && QUEUE_ENV_LINE.test(lines[number - 1].raw)) continue;
+    const line = lines[number - 1];
+    // The pinned runner selectors compare repository identities at scheduling time. The value
+    // cannot enter a shell command, and checkRunners also pins the permitted jobs and profiles.
+    if (!line.inBlock && line.key === 'runs-on' &&
+        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn()].includes(line.value)) continue;
+    if (!line.inBlock && line.key === 'if' &&
+        [QUEUE_TEST_RUNNERS_GUARD, `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
     const properties = githubProperties(body);
     if (properties.includes(null)) problems.push(`line ${number}: github context read whole or by a computed index`);
     if (properties.some((name) => name === 'event' || name === 'head_ref')) {
