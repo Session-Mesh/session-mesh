@@ -160,7 +160,20 @@ function startHost(lab: Pick<Lab, 'home' | 'runtime' | 'env'>): ChildProcess {
 }
 
 async function pair(lab: Omit<Lab, 'credential'>): Promise<Credential> {
-  const client = await Client.connect(lab.socket);
+  // bind creates the path before listen can accept a connection. Only wait
+  // for the initial connection, before sending any protocol message.
+  let connected: Client | undefined;
+  await waitFor('the extension listener', 30_000, async () => {
+    try {
+      connected = await Client.connect(lab.socket);
+      return true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ECONNREFUSED') return false;
+      throw error;
+    }
+  });
+  const client = connected!;
   client.send({v: 1, req: 1, op: 'hello', versions: [1], client: 'stream test'});
   await client.next();
   client.send({v: 1, req: 2, op: 'pair.request', label: 'stream test'});
@@ -189,7 +202,6 @@ async function withLab(fn: (lab: Lab) => Promise<void>): Promise<void> {
   try {
     await waitHost(partial.hostSocket);
     front = await startFront(env, where.port);
-    await waitFor('the extension socket', 30_000, () => fs.existsSync(partial.socket));
     const credential = await pair({...partial, host, front});
     await fn({...partial, host, front, credential});
   } catch (error) {
