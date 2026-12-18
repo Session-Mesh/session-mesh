@@ -307,7 +307,7 @@ test('approved runner artifact boots its real provider before Account on desktop
             return result;
           });
           assert.deepEqual(manual, {aborted: false,
-            status: 'Selection submitted. Waiting for local runner approval.'});
+            status: 'Waiting for the runner. Reconnecting after a disconnect can take a moment. Check the runner for an approval prompt.'});
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       } finally { await page.close(); }
