@@ -45,6 +45,7 @@ jq -ec --argjson time "$now" --arg blocked_mac "$blocked_mac" --argjson macos_qu
   | {
       time: $time,
       light_available: any(.[]; has_label("mesh-queue-light")),
+      light_slots: ([([.[] | select(has_label("mesh-queue-light"))] | length), 5] | min),
       ocaml_available: (all($ocaml[]; (queue_labels | length) == 1) and any(.[]; has_label("mesh-queue-ocaml"))),
       native_available: any(.[]; has_label("mesh-queue")),
       frontend_slots: $frontend_slots,
@@ -52,8 +53,11 @@ jq -ec --argjson time "$now" --arg blocked_mac "$blocked_mac" --argjson macos_qu
       browser_slots: ([$vm_slots - $frontend_slots, 4] | min),
       leaks_available: (all($runners[] | select(has_label("mesh-queue-leaks")); (queue_labels | length) == 1) and
         any(.[]; has_label("mesh-queue-leaks") and has_label("Linux") and has_label("X64"))),
-      macos_slots: (if $macos_qualified then
-        [.[] | select(.name != $blocked_mac) | select(has_label("mesh-queue-macos") and has_label("macOS") and has_label("ARM64"))] | length | if . > 3 then 3 else . end
+      historical_available: (all($runners[] | select(has_label("mesh-queue-historical")); (queue_labels | length) == 1) and
+        any(.[]; has_label("mesh-queue-historical") and has_label("Linux") and has_label("X64"))),
+      macos_slots: (if $macos_qualified and
+        ($blocked_mac == "" or (any($runners[]; .name == $blocked_mac and has_label("mesh-queue-macos") and has_label("macOS") and has_label("ARM64")) | not)) then
+        [.[] | select(has_label("mesh-queue-macos") and has_label("macOS") and has_label("ARM64"))] | length | if . > 3 then 3 else . end
         else 0 end)
     }
 ' <<< "$pages"

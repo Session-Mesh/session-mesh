@@ -73,7 +73,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
-      light_available: ${{ steps.capacity.outputs.light_available }}
       ocaml_available: ${{ steps.capacity.outputs.ocaml_available }}
       native_available: ${{ steps.capacity.outputs.native_available }}
       leaks_available: ${{ steps.capacity.outputs.leaks_available }}
@@ -91,8 +90,7 @@ jobs:
             | select(.time | type == "number")
             | select(.time <= $now and .time >= $now - 90)
             | select(.native_available | type == "boolean")
-            | "light_available=\(.light_available == true)",
-              "ocaml_available=\(.ocaml_available == true)", "native_available=\(.native_available)",
+            | "ocaml_available=\(.ocaml_available == true)", "native_available=\(.native_available)",
               "leaks_available=\(.leaks_available == true)"
           ' <<< "$CAPACITY" 2>/dev/null)"; then
             printf '%s\nattempt=%s\n' "$report" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -313,11 +311,43 @@ jobs:
           ((${#selected[@]} > 0)) || { echo "empty Node test shard" >&2; exit 1; }
           node --experimental-strip-types --test --test-concurrency=4 "${selected[@]}"
 
+  light_capacity:
+    name: Select light runner capacity
+    needs: [frontend_parts, browser_parts]
+    if: ${{ cancelled() == false && ((((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: ci-runner-capacity
+      deployment: false
+    outputs:
+      slots: ${{ steps.capacity.outputs.slots }}
+      attempt: ${{ steps.capacity.outputs.attempt }}
+    steps:
+      - name: Read current light runner capacity
+        id: capacity
+        env:
+          CAPACITY: ${{ (((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) && vars.MESH_QUEUE_CAPACITY || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && vars.MESH_EXTERNAL_CAPACITY || '' }}
+        run: |
+          now="$(date +%s)"
+          if slots="$(jq -ser --argjson now "$now" '
+            select(length == 1) | .[0] | objects
+            | select(.time | type == "number")
+            | select(.time <= $now and .time >= $now - 90)
+            | if .light_slots == null and .light_available == true then 1
+              elif .light_slots == 0 or .light_slots == 1 or .light_slots == 2 or .light_slots == 3 or .light_slots == 4 or .light_slots == 5 then .light_slots
+              else 0 end
+          ' <<< "$CAPACITY" 2>/dev/null)"; then
+            printf 'slots=%s\nattempt=%s\n' "$slots" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          else
+            echo "No fresh light runner capacity report."
+          fi
+
   frontend:
     name: frontend and Node tests
-    needs: [scope, frontend_parts]
+    needs: [scope, frontend_parts, light_capacity]
     if: "!cancelled()"
-    runs-on: ${{ ((((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && '["self-hosted","Linux","X64","mesh-external-light"]' || '["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ ((((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) && needs.light_capacity.outputs.attempt == github.run_attempt && 0 < fromJSON(needs.light_capacity.outputs.slots || '0') && fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && '["self-hosted","Linux","X64","mesh-external-light"]' || '["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - name: Require both frontend shards
@@ -513,9 +543,9 @@ jobs:
   # skipped, cancelled and failed parts cannot pass the guard.
   browser:
     name: browser tests (Chromium, shard ${{ matrix.shard }} of 4)
-    needs: [scope, browser_parts]
+    needs: [scope, browser_parts, light_capacity]
     if: "!cancelled()"
-    runs-on: ${{ ((((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && '["self-hosted","Linux","X64","mesh-external-light"]' || '["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ ((((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) && needs.light_capacity.outputs.attempt == github.run_attempt && fromJSON('[1,2,3,4]')[matrix.shard] < fromJSON(needs.light_capacity.outputs.slots || '0') && fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && '["self-hosted","Linux","X64","mesh-external-light"]' || '["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     strategy:
       fail-fast: false

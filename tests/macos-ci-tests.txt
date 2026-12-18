@@ -85,6 +85,7 @@ tests/dictation-service-review.test.ts
 tests/dictation-service-second-review.test.ts
 tests/dictation-startup.test.ts
 tests/dictation-state.test.ts
+tests/external-runner-capacity.test.ts
 tests/login-path-fixture.test.ts
 tests/flow-build.test.ts
 tests/flow-events.test.ts

@@ -116,6 +116,8 @@ install.
   feature branches. It uses qualified, isolated macOS test capacity with a separate CI home and
   opam root. A temporary home is a separation of build configuration; account-level isolation is
   required before assigning the qualified macOS runner label.
+  The historical migration workflow can use its dedicated test pool on pull requests, with separate
+  labels and reports for internal and external PRs. Scheduled and main-branch migration runs use GitHub.
 
 ### What session-mesh defends against
 
