@@ -485,12 +485,24 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
     const streamRequest = requestOf({name: 'pi', auth: 'pi1', method: 'GET', path: '/api/agent-mail/@self/pi-wakes'}, token, undefined, true);
     const stream = openStream(S.port, streamRequest);
     await sleep(1000);
-    const view = (): unknown => { const c = chunks(S, stream.data()); return {head: c.head, chunks: c.chunks}; };
+    // A slow decision can span a heartbeat. Ignore only correctly framed ticks
+    // observed before the acknowledgement. The next tick must still arrive.
+    const tick = '13|{"heartbeat":true}\n|"\\r\\n"';
+    let beforeAck = 0;
+    const snapshot = () => {
+      const c = chunks(S, stream.data());
+      c.chunks = c.chunks.filter((line, i) => i >= beforeAck || i === 0 || line !== tick);
+      return c;
+    };
+    const view = () => {
+      const {head, chunks} = snapshot();
+      return {head, chunks};
+    };
     let v = view();
     keep('pi stream: ready', v);
     assert.match(JSON.stringify(v), /ready/);
     const second = await exchange(S.port, requestOf({name: 'pi2', auth: 'pi1', method: 'GET',
-      path: '/api/agent-mail/@self/pi-wakes'}, token, undefined));
+      path: '/api/agent-mail/@self/pi-wakes'}, token, undefined), responseWait);
     keep('pi stream: a second one', normalise(S, parseResponse(second.data)));
     assert.equal(parseResponse(second.data).status, 409);
     // agent1 -> pi1, trusted always
@@ -507,18 +519,20 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
       }
       await quiet(S);
     }
+    beforeAck = chunks(S, stream.data()).chunks.length;
     v = view();
     keep('pi stream: a notice', v);
     assert.match(JSON.stringify(v), /notification_id/);
     {
-      const line = chunks(S, stream.data()).chunks.at(-1)!;
+      const line = v.chunks.at(-1)!;
       const id = S.real(line.split('|')[1]!.match(/<id\d+>/)![0]);
       const {data: answer} = await exchange(S.port, requestOf({name: 'ack', auth: 'pi1', path: '/api/agent-mail/@self/pi-wake-ack'}, token,
         Buffer.from(json({notification_id: id}))), responseWait);
       await quiet(S);
       keep('pi stream: acknowledged and delivered', {response: normalise(S, parseResponse(answer)), mailbox: S.file('agent-mail.json')});
     }
-    await sleep(16_000);
+    beforeAck = chunks(S, stream.data()).chunks.length;
+    await waitFor('a heartbeat after acknowledgement', 16_000, () => snapshot().chunks.includes(tick));
     v = view();
     keep('pi stream: heartbeat', v);
     assert.match(JSON.stringify(v), /heartbeat/);
@@ -527,7 +541,7 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
     await stopServer(server);
     server = undefined;
     await sleep(300);
-    keep('pi stream: the end at shutdown', {...chunks(S, stream.data()), closed: stream.closed()});
+    keep('pi stream: the end at shutdown', {...snapshot(), closed: stream.closed()});
     stream.socket.destroy();
 
     if (WRITE) {
