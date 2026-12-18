@@ -60,11 +60,15 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
     const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.textContent = t('common.cancel');
     dialog.append(title, help, input, error, pin, prepare, confirm, again, cancel);
     doc.body.append(dialog);
+    let expiryNotice: HTMLParagraphElement | undefined;
     let prepared: TrustedPublicPairing | null = null;
     if (!input.value) {
-      const saved = await certificateStore.loadRetained();
+      const saved = await certificateStore.pairingStatus();
       if (signal.aborted) { dialog.remove(); active = false; return null; }
-      if (saved) {
+      if (saved === 'expired') {
+        expiryNotice = doc.createElement('p'); expiryNotice.textContent = t('account.runnerExpired');
+        help.before(expiryNotice);
+      } else if (saved) {
         prepared = {pinnedKey: saved.key, retainedApproval: saved.envelope,
           browserCertificate: saved.browserCertificate, directScopedInventory: true};
         again.hidden = false;
@@ -130,6 +134,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
             throw new Error('runner_certificate_unavailable');
           const {browserCertificate} = storedCertificate;
           if (settled || signal.aborted) return;
+          expiryNotice?.remove();
           // A scanned or typed invitation always uses its own challenge.
           prepared = {localQr: qr, browserCertificate, directScopedInventory: true,
             saveVerifiedApproval: envelope => certificateStore.saveVerifiedApproval(parsed.runnerPublicKey, envelope)};

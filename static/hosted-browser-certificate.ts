@@ -42,13 +42,18 @@ export type HostedRunnerCertificate = Readonly<{
   browserSha256: string;
 }>;
 
+type ActivePairing = {key: string; envelope: string; browserCertificate: RTCCertificate};
+const expiredApproval = Symbol('expired');
+
 export type HostedRunnerCertificateStore = Readonly<{
   /** Explicitly create or reuse this account/runner's certificate; returns only its pin. */
   prepare(): Promise<Readonly<{browserSha256: string}> | null>;
   /** Load an existing certificate and its pin without generating or authorizing anything. */
   load(): Promise<HostedRunnerCertificate | null>;
+  /** An expired association exposes no key, certificate or approval. */
+  pairingStatus(): Promise<'expired' | ActivePairing | null>;
   /** Read only an active signed approval for this exact account, runner and stored certificate. */
-  loadRetained(): Promise<{key: string; envelope: string; browserCertificate: RTCCertificate} | null>;
+  loadRetained(): Promise<ActivePairing | null>;
   loadApproval(runnerPublicKey: string): Promise<string | null>;
   /** Persist an approval only after the browser verified proof, ready and exact session selection. */
   saveVerifiedApproval(runnerPublicKey: string, envelope: string): Promise<boolean>;
@@ -250,8 +255,8 @@ export function createHostedRunnerCertificateStore(
   const openRunnerDatabase = async () => open(options.indexedDB ?? indexedDB,
     await runnerDatabaseName(options.accountNamespace, options.runner));
 
-  const approvalFor = async (source: unknown, runnerPublicKey: string,
-    browserCertificate: RTCCertificate): Promise<string | null> => {
+  const inspectApproval = async (source: unknown, runnerPublicKey: string,
+    browserCertificate: RTCCertificate): Promise<string | null | typeof expiredApproval> => {
     try {
       // Check UTF-16 length before parseSignedEnvelope allocates UTF-8 bytes.
       if (typeof source !== 'string' || source.length > 2048 ||
@@ -268,11 +273,19 @@ export function createHostedRunnerCertificateStore(
           approval.account !== options.accountNamespace ||
           approval.registration !== options.runner.registrationId ||
           approval.runner !== options.runner.runnerId || approvedPin !== fingerprint ||
-          !approvalActive(approval, Math.floor(now() / 1000), browserCertificate.expires) ||
           !await verifySignedEnvelope(envelope, key)) return null;
-      return source;
+      const time = now();
+      if (!Number.isFinite(time) || time >= browserCertificate.expires) return null;
+      if (approvalActive(approval, Math.floor(time / 1000), browserCertificate.expires)) return source;
+      return time >= approval.expiry * 1000 && approvalActive(approval, approval.issued, browserCertificate.expires)
+        ? expiredApproval : null;
     } catch { return null; }
   };
+
+  async function approvalFor(source: unknown, key: string, cert: RTCCertificate) {
+    const result = await inspectApproval(source, key, cert);
+    return typeof result === 'string' ? result : null;
+  }
 
   async function loadApproval(runnerPublicKey: string): Promise<string | null> {
     if (options.enabled !== true) return null;
@@ -297,7 +310,7 @@ export function createHostedRunnerCertificateStore(
     } catch { return false; }
   }
 
-  async function loadRetained() {
+  async function pairingStatus() {
     const stored = await load();
     if (!stored) return null;
     try {
@@ -305,11 +318,17 @@ export function createHostedRunnerCertificateStore(
       try {
         const key = await read(database, PINNED_KEY);
         if (typeof key !== 'string' || !canonicalBase64url32(key)) return null;
-        const envelope = await approvalFor(await read(database, APPROVAL_KEY), key, stored.browserCertificate);
+        const envelope = await inspectApproval(await read(database, APPROVAL_KEY), key, stored.browserCertificate);
+        if (envelope === expiredApproval) return 'expired' as const;
         return envelope ? {key, envelope, browserCertificate: stored.browserCertificate} : null;
       } finally { database.close(); }
     } catch { return null; }
   }
 
-  return Object.freeze({prepare, load, loadApproval, loadRetained, saveVerifiedApproval});
+  async function loadRetained() {
+    const status = await pairingStatus();
+    return status === 'expired' ? null : status;
+  }
+
+  return Object.freeze({prepare, load, loadApproval, loadRetained, pairingStatus, saveVerifiedApproval});
 }
