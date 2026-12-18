@@ -10190,7 +10190,7 @@ async function heldLineTarget(pane, pending) {
   const bound = () => !!pane.conn?.terminal?.isBound(pane.conn.name, pane.conn.created);
   const hold = MeshPaneActions.holdLineForTarget({
     capture: () => { observePaneActions(pane); return bound() ? paneTargets.capture(pane) : null; },
-    waiting: () => !inventoryLoaded || !!pane.provisional || !bound(),
+    waiting: () => !inventoryObserved || !!pane.provisional || !bound(),
     same: () => active === pane && pane.id === id && pane.actionView === view
       && (!knownName || pane.conn?.name === name) && (!knownCreated || pane.conn?.created === created),
     listed: () => refresh(),

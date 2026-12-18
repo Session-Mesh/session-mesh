@@ -1521,6 +1521,10 @@ an agent's menus and lists with the whole screen visible; with it open, it stays
 arming Ctrl with the keyboard closed, tap the input line to type the letter. "Panes" lists the
 open panes and "Actions" contains the existing commands. A long press on a session opens its menu.
 
+If you tap Send while the session list is loading, Mesh briefly holds the line until it can
+confirm the terminal belongs to the selected session. If you switch sessions while waiting,
+Mesh keeps the text and sends it to neither session.
+
 When an older terminal host is in **limited mode**, buffered Send and composer insertion are
 unavailable on that connection. **Use live keyboard** in the terminal's banner opens its direct
 keyboard once replay has finished. Keys go immediately to that live terminal; any text already
