@@ -1482,6 +1482,13 @@ reconciliation with the original request. Returning to Sessions keeps the termin
 mounted. The isolated-agent profile keeps Sessions available without native
 project editing. Existing catalogs remain readable. See [Projects](projects.md).
 
+## Pair a phone from the runner terminal
+
+Release bundles include the [managed runner console](managed-runner-launch.md). With a trusted
+application URL configured, type `invite` in the console to display a QR code. Scan it with
+your phone’s camera and check the destination before signing in. If the code does not fit,
+type `code` to display the same invitation for manual entry. Keep the invitation private.
+
 ## Account
 
 The public runner app opens **Account** on arrival and when you return from sign-in. On a
