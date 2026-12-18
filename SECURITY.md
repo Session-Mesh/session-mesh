@@ -65,11 +65,13 @@ install.
   publishing it. Neither operation grants local session permissions or browser control.
   The current Account integration reads registered runners and exposes a fail-closed selection
   entry. A trusted local pairing adapter must validate pairing v1 for the exact registration
-  and consume its local QR record or retained approval before a pending selection can be sent.
-  Cancellation and uncertain delivery never restore that record; a retry requires fresh local
-  approval. No such adapter is wired into the public page yet, so
-  it sends no selection request. This path does not start signaling, a terminal connection or
-  session access. The issuer and coordinator remain trusted to
+  before sending a selection. The browser claims a fresh QR invitation once before the POST.
+  Cancellation, an uncertain response or a failed follow never restores that invitation.
+  A verified retained approval survives these outcomes until expiry or replacement. The
+  runner can still refuse it. Each interactive attempt permits one selection POST. After
+  uncertain delivery the user must reopen the app and confirm a new attempt. There is no
+  automatic retry. Each connection requires fresh signed peer proof before session access.
+  The issuer and coordinator remain trusted to
   authenticate the account, scope its bearer, enforce single-use codes and PKCE, and apply their
   CORS policy. This is separate from the local Mesh login and does not forward the local Mesh token
   or cookie.

@@ -260,8 +260,33 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
               },
                 chooseSession: async (_runner: any, sessions: any[]) => sessions[0],
                 attachTransport: (value: any) => {attachments++; attached(value);}, followState: () => {}};
-              const state = await api.createPublicPairedRunnerSelection(fetcher, bridge,
-                controller.signal)({registrationId: 'reg', runnerId: 'run'}, controller.signal);
+              const registration = {registrationId: 'reg', runnerId: 'run'};
+              if (mode === 'public_scoped_reconnect') {
+                const attempt = new AbortController();
+                let posts = 0, confirmations = 0;
+                const uncertain = api.createPublicPairedRunnerSelection(async (path: string, init: RequestInit) => {
+                  if (path !== '/coordination/v1/select') return fetcher(path, init);
+                  posts++;
+                  throw new Error('lost_selection_response');
+                }, {...bridge, interactiveMesh: true, resolve: async (...args: Parameters<typeof bridge.resolve>) => {
+                  const value = await bridge.resolve(...args);
+                  if (value?.retainedApproval !== previous!.approvalEnvelope) throw new Error('approval_changed');
+                  confirmations++;
+                  return value;
+                }}, attempt.signal);
+                if (await uncertain(registration, attempt.signal) !== 'unavailable' ||
+                    !uncertain.wasClaimed(attempt.signal) ||
+                    await uncertain(registration, new AbortController().signal) !== 'unavailable' ||
+                    posts !== 1 || confirmations !== 1 || attachments !== 0)
+                  throw new Error('uncertain_selection_replayed');
+                attempt.abort();
+                const saved = await api.createHostedRunnerCertificateStore({accountNamespace: account,
+                  runner: registration, enabled: true}).loadRetained();
+                if (saved?.envelope !== previous!.approvalEnvelope) throw new Error('approval_lost_after_uncertainty');
+              }
+              // A new interactive page still has to resolve and confirm the pairing.
+              const state = await api.createPublicPairedRunnerSelection(fetcher, {...bridge, interactiveMesh: true},
+                controller.signal)(registration, controller.signal);
               if (state !== 'pending') throw new Error('public_selection_not_pending');
               if (mode === 'public_save_abort') {
                 await Promise.race([saving, new Promise((_, reject) =>
