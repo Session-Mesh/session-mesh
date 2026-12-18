@@ -497,6 +497,44 @@ describe('the extra queue runners', () => {
     }
   });
 
+  test('the shared macOS host is available only when both services and the lock report are free', (t) => {
+    if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-macos-peer-capacity-'));
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh
+case "$*" in
+  *variables/MESH_MACOS_HOST_CAPACITY*) printf '%s\\n' "$LOCK_REPORT" ;;
+  *repos/peer/repo/actions/runners*) printf '%s\\n' "$PEER_PAGES" ;;
+  *) printf '%s\\n' "$RUNNER_PAGES" ;;
+esac
+`, {mode: 0o755});
+    const mac = {name: 'local-mac', status: 'online', busy: false, labels:
+      [{name: 'self-hosted'}, {name: 'mesh-queue-macos'}, {name: 'macOS'}, {name: 'ARM64'}]};
+    const peer = {name: 'peer-mac', status: 'online', busy: false};
+    const now = Math.floor(Date.now() / 1000);
+    const lock = {runner: mac.name, time: now, available: true};
+    for (const [peers, report, expected] of [
+      [[peer], lock, 1],
+      [[{...peer, busy: true}], lock, 0],
+      [[{...peer, status: 'offline'}], lock, 0],
+      [[], lock, 0],
+      [[peer], {...lock, available: false}, 0],
+      [[peer], {...lock, time: now - 95}, 0],
+      [[peer], null, 0],
+    ] as const) {
+      const result = spawnSync('bash', ['scripts/ci-runner-capacity.sh', 'org/repo'], {
+        cwd: ROOT,
+        env: {...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_PAGES: JSON.stringify([{runners: [mac]}]),
+          PEER_PAGES: JSON.stringify([{runners: peers}]), LOCK_REPORT: JSON.stringify(report),
+          MESH_QUEUE_MACOS_PEER_REPOSITORY: 'peer/repo', MESH_QUEUE_MACOS_PEER_RUNNER: peer.name,
+          MESH_QUEUE_MACOS_SHARED_RUNNER: mac.name},
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).macos_slots, expected);
+    }
+  });
+
   test('the native job reads frontend capacity and the hosted helper only fills in a missing result', () => {
     const nativeJob = jobs.find((job) => job.name === 'native')!.block;
     const hostedJob = jobs.find((job) => job.name === 'frontend_capacity')!.block;

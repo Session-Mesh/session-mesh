@@ -855,6 +855,15 @@ Before checkout and cache restoration, self-hosted jobs create a dedicated tempo
 opam root. The macOS self-hosted label requires a dedicated CI account or isolated environment and
 qualification of the three shards.
 
+For a physical Mac shared with another repository, configure the publisher with
+`MESH_QUEUE_MACOS_PEER_REPOSITORY` (owner/repo), `MESH_QUEUE_MACOS_PEER_RUNNER` (the other
+registration) and `MESH_QUEUE_MACOS_SHARED_RUNNER` (the qualified registration in this repository).
+The Mac must also publish a fresh `MESH_MACOS_HOST_CAPACITY` JSON variable in the
+`ci-runner-capacity` environment, with `runner`, `time` (Unix seconds), and a boolean
+`available` indicating that the shared host lock is available. The publisher excludes the
+shared slot if either inventory is unavailable, the peer is occupied, or the lock report
+is missing or older than 90 seconds. The host lock serialises the jobs if they race for the slot.
+
 **Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` enables selection
 for the next queue run. `gh variable delete MESH_QUEUE_RUNNERS` makes new queue runs use GitHub-hosted
 runners. To take a runner out of service, let its active job finish and remove its pool label or
