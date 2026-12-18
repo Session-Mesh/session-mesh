@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, QUEUE_TEST_RUNNERS_GUARD, nativeQueueRunsOn, frontendQueueRunsOn, browserQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, QUEUE_TEST_RUNNERS_GUARD, nativeQueueRunsOn, ocamlQueueRunsOn, frontendQueueRunsOn, browserQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -205,12 +205,12 @@ describe('public CI workflow checker', () => {
 // MESH_QUEUE_RUNNERS set to 'true', and on `workflow_dispatch` of a branch (not a tag) other than main and release/**
 // with that variable or the input queue_runners. The jobs routed there are pinned: routing another one
 // is a deliberate change.
-export const QUEUE_ROUTED_JOBS = ['frontend_parts', 'browser_parts', 'native', 'browser', 'frontend'];
+export const QUEUE_ROUTED_JOBS = ['ocaml', 'frontend_parts', 'browser_parts', 'native', 'browser', 'frontend'];
 
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
 // context's strings are lower-cased here; the expression's own literals are lower case already).
-function evaluateRunsOn(value: string, context: {event: string; ref?: string; headRepo?: string; variable?: string; input?: boolean; native?: string; nativeSlots?: string; browserSlots?: string; slots?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
+function evaluateRunsOn(value: string, context: {event: string; ref?: string; headRepo?: string; variable?: string; input?: boolean; native?: string; ocaml?: string; light?: string; nativeSlots?: string; browserSlots?: string; slots?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
   const body = /^\$\{\{ (.*) \}\}$/.exec(value)?.[1];
   assert.ok(body, `not an expression: ${value}`);
   assert.doesNotMatch(body, /[;`]|=>|\bfunction\b/, 'unexpected syntax in the expression');
@@ -221,7 +221,7 @@ function evaluateRunsOn(value: string, context: {event: string; ref?: string; he
   const ref = (context.ref ?? 'refs/heads/feature').toLowerCase();
   const currentAttempt = '2';
   const attempt = (job: string) => context.previous === job ? '1' : currentAttempt;
-  const needs = {scope: {outputs: {native_available: context.native, capacity_attempt: attempt('scope')}},
+  const needs = {scope: {outputs: {native_available: context.native, ocaml_available: context.ocaml, light_available: context.light, capacity_attempt: attempt('scope')}},
     native: {outputs: {frontend_slots: context.nativeSlots, browser_slots: context.browserSlots, capacity_attempt: attempt('native')}},
     frontend_capacity: {outputs: {slots: context.slots, capacity_attempt: attempt('frontend_capacity')}}};
   const github = {event_name: context.event, ref, run_attempt: currentAttempt, repository: 'session-mesh/session-mesh',
@@ -234,12 +234,13 @@ describe('the extra queue runners', () => {
   const job = (name: string, runsOn: string) => `${head}  ${name}:\n    runs-on: ${runsOn}\n    timeout-minutes: 5\n    steps:\n      - run: echo hi\n`;
   const summary = summaryQueueRunsOn();
   const native = nativeQueueRunsOn();
+  const ocaml = ocamlQueueRunsOn();
   const frontend = frontendQueueRunsOn();
   const browser = browserQueueRunsOn();
   const hosted = 'ubuntu-24.04';
 
   test('only the intended jobs may use their guarded queue expressions', () => {
-    for (const [name, expression] of [['native', native], ['frontend_parts', frontend], ['browser_parts', browser], ['browser', summary], ['frontend', summary]]) {
+    for (const [name, expression] of [['ocaml', ocaml], ['native', native], ['frontend_parts', frontend], ['browser_parts', browser], ['browser', summary], ['frontend', summary]]) {
       assert.deepEqual(checkWorkflow(job(name, expression)), []);
       for (const other of ['scope', 'leaks', 'cla', name === 'browser_parts' ? 'frontend_parts' : 'browser_parts',
         name === 'native' ? 'frontend_parts' : 'native']) {
@@ -252,7 +253,7 @@ describe('the extra queue runners', () => {
   });
 
   test('ordinary pull requests from a repository branch can use available test runners', () => {
-    const context = {event: 'pull_request', native: 'true', slots: '2', shard: 2, browserSlots: '4'};
+    const context = {event: 'pull_request', ocaml: "true", light: "true", native: 'true', slots: '2', shard: 2, browserSlots: '4'};
     for (const [headRepo, variable, enabled] of [
       ['Session-Mesh/session-mesh', 'true', true],
       ['Session-Mesh/session-mesh', 'false', false],
@@ -263,7 +264,8 @@ describe('the extra queue runners', () => {
       assert.deepEqual(evaluateRunsOn(native, pr), enabled ? ['self-hosted', 'mesh-queue'] : hosted);
       assert.deepEqual(evaluateRunsOn(frontend, {...pr, shard: 0}), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted);
       assert.deepEqual(evaluateRunsOn(browser, pr), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted);
-      assert.equal(evaluateRunsOn(summary, pr), hosted);
+      assert.deepEqual(evaluateRunsOn(summary, pr), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted);
+      assert.equal(evaluateRunsOn(ocaml, pr), hosted);
     }
     const withoutRepositoryCheck = native.replace('github.event.pull_request.head.repo.full_name == github.repository && ', '');
     assert.match(checkWorkflow(job('native', withoutRepositoryCheck)).join('\n'), /self-hosted runner outside the guarded/);
@@ -286,7 +288,8 @@ describe('the extra queue runners', () => {
       ['schedule', 'true', true, false],
     ];
     for (const [event, variable, input, enabled] of cases) {
-      const context = {event, variable, input, native: 'true', slots: '2'};
+      const context = {event, variable, input, native: 'true', ocaml: 'true', light: 'true', slots: '2'};
+      assert.deepEqual(evaluateRunsOn(ocaml, context), enabled ? ['self-hosted', 'mesh-queue-ocaml'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(native, context), enabled ? ['self-hosted', 'mesh-queue'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(summary, context), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(frontend, context), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
@@ -294,8 +297,8 @@ describe('the extra queue runners', () => {
         enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
     }
     for (const ref of ['refs/heads/main', 'refs/heads/MAIN', 'refs/heads/release/latest', 'refs/tags/v1.0.0']) {
-      const context = {event: 'workflow_dispatch', variable: 'true', input: true, ref, native: 'true', slots: '2'};
-      for (const expression of [native, frontend, summary]) assert.equal(evaluateRunsOn(expression, context), hosted, ref);
+      const context = {event: 'workflow_dispatch', variable: 'true', input: true, ref, light: "true", ocaml: "true", native: 'true', slots: '2'};
+      for (const expression of [native, ocaml, frontend, summary]) assert.equal(evaluateRunsOn(expression, context), hosted, ref);
       assert.equal(evaluateRunsOn(browser, {...context, shard: 2, browserSlots: '4'}), hosted, ref);
     }
   });
@@ -338,6 +341,7 @@ describe('the extra queue runners', () => {
 
   test('rejects weaker event and availability guards and different labels', () => {
     for (const [name, expression, availability] of [
+      ['ocaml', ocaml, "needs.scope.outputs.ocaml_available == 'true' && "],
       ['native', native, "needs.scope.outputs.native_available == 'true' && "],
       ['frontend_parts', frontend, "matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && "],
       ['browser_parts', browser, "needs.native.outputs.capacity_attempt == github.run_attempt && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON(needs.native.outputs.browser_slots || '0') && "],
@@ -365,6 +369,59 @@ describe('the extra queue runners', () => {
   const text = fs.readFileSync(path.join(WORKFLOWS, PUBLIC_WORKFLOW), 'utf8');
   const jobs = jobBlocks(parseLines(text));
 
+  test('capacity helpers reject unguarded routing and keep classification on the PR path', () => {
+    for (const name of ['scope', 'frontend_capacity']) {
+      const altered = summary.replace("github.event_name == 'merge_group'", "github.event_name == 'pull_request'");
+      assert.match(checkWorkflow(job(name, altered)).join('\n'), /self-hosted runner outside the guarded/);
+    }
+    const scope = jobs.find(item => item.name === 'scope')!.block;
+    for (const key of ['Check out pull request merge commit', 'scope']) {
+      const index = scope.findIndex(line => line.value === key);
+      assert.ok(index >= 0);
+      assert.ok(stepOf(scope, index).some(line => line.key === 'if' && line.value === "github.event_name == 'pull_request'"));
+    }
+  });
+
+  test('light jobs fall back to hosted workers without a current idle runner', (t) => {
+    const context = {event: 'merge_group', variable: 'true'};
+    assert.equal(evaluateRunsOn(summary, context), hosted);
+    assert.equal(evaluateRunsOn(summary, {...context, light: 'false'}), hosted);
+    assert.equal(evaluateRunsOn(summary, {...context, light: 'true', previous: 'scope'}), hosted);
+    if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
+    for (const [status, busy, expected] of [['online', false, true], ['online', true, false], ['offline', false, false]]) {
+      const labels = ['self-hosted', 'mesh-queue-light'].map(name => ({name}));
+      const result = spawnSync('bash', ['-c', 'gh() { cat; }; source scripts/ci-runner-capacity.sh owner/repo'], {
+        cwd: ROOT, encoding: 'utf8', input: JSON.stringify([{runners: [{status, busy, labels}]}]),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).light_available, expected);
+    }
+  });
+
+  test('OCaml requires its own current capacity and a disjoint pool', (t) => {
+    const context = {event: 'merge_group', variable: 'true', native: 'true'};
+    assert.equal(evaluateRunsOn(ocaml, context), hosted);
+    assert.equal(evaluateRunsOn(ocaml, {...context, ocaml: 'true', previous: 'scope'}), hosted);
+    if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
+    const runner = (pool: string[], busy = false, status = 'online') =>
+      ({status, busy, labels: ['self-hosted', ...pool].map(name => ({name}))});
+    const label = 'mesh-queue-ocaml';
+    const available = (...runners: ReturnType<typeof runner>[]) => {
+      const result = spawnSync('bash', ['-c', 'gh() { cat; }; source scripts/ci-runner-capacity.sh owner/repo'], {
+        cwd: ROOT, encoding: 'utf8', input: JSON.stringify(runners.map(r => ({runners: [r]}))),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout).ocaml_available;
+    };
+    assert.equal(available(runner(['mesh-queue']), runner([label])), true);
+    assert.equal(available(runner([label], true)), false);
+    assert.equal(available(runner([label], false, 'offline')), false);
+    assert.equal(available(runner(['mesh-queue'])), false);
+    for (const other of ['mesh-queue', 'mesh-queue-vm', 'mesh-queue-light']) {
+      assert.equal(available(runner([label]), runner([label, other], true)), false);
+    }
+  });
+
   test('capacity readers accept fresh reports and ignore stale or invalid input', (t) => {
     if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-ci-capacity-'));
@@ -372,7 +429,7 @@ describe('the extra queue runners', () => {
     const output = path.join(dir, 'output');
     const now = Math.floor(Date.now() / 1000);
     const fresh = {time: now - 5, native_available: true, frontend_slots: 1};
-    for (const [name, expected] of [['scope', 'native_available=true'], ['frontend_capacity', 'frontend_slots=1\nbrowser_available=false\nbrowser_slots=0']]) {
+    for (const [name, expected] of [['scope', 'light_available=false\nocaml_available=false\nnative_available=true'], ['frontend_capacity', 'frontend_slots=1\nbrowser_available=false\nbrowser_slots=0']]) {
       const job = jobs.find((item) => item.name === name)!;
       const step = stepOf(job.block, job.block.findIndex((line) => line.key === 'id' && line.value === 'capacity'));
       const runIndex = step.findIndex((line) => line.key === 'run');
@@ -389,6 +446,11 @@ describe('the extra queue runners', () => {
         [JSON.stringify({...fresh, frontend_slots: 2, browser_slots: 5}),
           (name === 'scope' ? expected : 'frontend_slots=2\nbrowser_available=false\nbrowser_slots=0') + '\nattempt=2'],
         [JSON.stringify({...fresh, time: now - 95}), ''],
+        [JSON.stringify({...fresh, light_available: true}), expected.replace('light_available=false', 'light_available=true') + '\nattempt=2'],
+        [JSON.stringify({...fresh, light_available: 'true'}), expected + '\nattempt=2'],
+        [JSON.stringify({...fresh, ocaml_available: true}), expected.replace('ocaml_available=false', 'ocaml_available=true') + '\nattempt=2'],
+        [JSON.stringify({...fresh, ocaml_available: 'true'}), expected + '\nattempt=2'],
+        [JSON.stringify({...fresh, time: now - 95, ocaml_available: true}), ''],
         [JSON.stringify({...fresh, time: now + 60}), ''],
         [JSON.stringify({...fresh, native_available: 'true', frontend_slots: 9}), ''],
         [JSON.stringify(fresh) + '\n' + JSON.stringify(fresh), ''],
@@ -414,8 +476,9 @@ describe('the extra queue runners', () => {
     fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$RUNNER_PAGES"\n', {mode: 0o755});
     const vm = {status: 'online', busy: false, labels: [{name: 'self-hosted'}, {name: 'mesh-queue-vm'}]};
     const native = {...vm, labels: [{name: 'self-hosted'}, {name: 'mesh-queue'}]};
+    const dedicated = {...vm, labels: [{name: "self-hosted"}, {name: "mesh-queue-ocaml"}]};
     for (const idleVms of [0, 1, 2, 3, 4, 5, 6, 7]) {
-      const runners = [native, ...Array(idleVms).fill(vm), {...vm, busy: true}, {...vm, status: 'offline'}];
+      const runners = [native, dedicated, ...Array(idleVms).fill(vm), {...vm, busy: true}, {...vm, status: 'offline'}];
       const result = spawnSync('bash', ['scripts/ci-runner-capacity.sh', 'org/repo'], {
         cwd: ROOT,
         env: {...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_PAGES: JSON.stringify([{runners}])},
@@ -427,6 +490,7 @@ describe('the extra queue runners', () => {
       assert.equal(report.frontend_slots, Math.min(idleVms, 2));
       assert.equal(report.browser_available, idleVms >= 3);
       assert.equal(report.browser_slots, Math.min(4, Math.max(0, idleVms - 2)));
+      assert.equal(report.ocaml_available, true);
     }
   });
 
@@ -440,8 +504,8 @@ describe('the extra queue runners', () => {
       line.value === `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`));
   });
 
-  test('the native cold build installs GPG before setup-ocaml verifies the opam download', () => {
-    const native = jobs.find((job) => job.name === 'native')!.block;
+  for (const name of ['native', 'ocaml']) test(name + ' installs GPG before setup-ocaml verifies the opam download', () => {
+    const native = jobs.find((job) => job.name === name)!.block;
     const setup = native.findIndex((line) => /uses: ocaml\/setup-ocaml@/.test(line.raw));
     assert.ok(setup > 0);
     assert.ok(native.slice(0, setup).some((line) => /bash \.github\/scripts\/apt-install\.sh\b.*\bgnupg\b/.test(line.raw)),
@@ -459,6 +523,7 @@ describe('the extra queue runners', () => {
     assert.equal(runsOn('browser_parts'), browser);
     for (const name of ['frontend', 'browser']) assert.equal(runsOn(name), summary);
     assert.equal(runsOn('scope'), 'ubuntu-24.04');
+    assert.equal(runsOn('ocaml'), ocamlQueueRunsOn());
     assert.equal(runsOn('native'), nativeQueueRunsOn());
     assert.equal(runsOn('frontend_parts'), frontendQueueRunsOn());
   });

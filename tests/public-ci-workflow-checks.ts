@@ -111,11 +111,15 @@ export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars
 // same trust boundary as an explicitly dispatched feature branch and a separate PR cache ref.
 export const QUEUE_TEST_RUNNERS_GUARD = `(${QUEUE_RUNNERS_GUARD} || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true'))`;
 export function summaryQueueRunsOn(): string {
-  return `\${{ ${QUEUE_RUNNERS_GUARD} && fromJSON('["self-hosted","mesh-queue-light"]') || '${RUNNER}' }}`;
+  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && fromJSON('["self-hosted","mesh-queue-light"]') || '${RUNNER}' }}`;
 }
 
 export function nativeQueueRunsOn(): string {
   return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
+}
+
+export function ocamlQueueRunsOn(): string {
+  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || '${RUNNER}' }}`;
 }
 
 export function frontendQueueRunsOn(): string {
@@ -134,6 +138,7 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
   const queueExpressions = new Map<Line, string>();
   for (const job of jobBlocks(lines)) {
     const expression = job.name === 'native' ? nativeQueueRunsOn() :
+      job.name === 'ocaml' ? ocamlQueueRunsOn() :
       job.name === 'frontend_parts' ? frontendQueueRunsOn() :
       job.name === 'browser_parts' ? browserQueueRunsOn() :
       job.name === 'browser' || job.name === 'frontend' ? summaryQueueRunsOn() : undefined;
@@ -197,7 +202,7 @@ function checkInjection(lines: Line[], allowBodyEnv = false, allowQueueEnv = fal
     // The pinned runner selectors compare repository identities at scheduling time. The value
     // cannot enter a shell command, and checkRunners also pins the permitted jobs and profiles.
     if (!line.inBlock && line.key === 'runs-on' &&
-        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn()].includes(line.value)) continue;
+        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), summaryQueueRunsOn()].includes(line.value)) continue;
     if (!line.inBlock && line.key === 'if' &&
         [QUEUE_TEST_RUNNERS_GUARD, `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
     const properties = githubProperties(body);
