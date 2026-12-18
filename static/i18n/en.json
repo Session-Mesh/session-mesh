@@ -295,7 +295,7 @@
   "account.runnerSelect": "Connect runner",
   "account.runnerSelecting": "Requesting a connection…",
   "account.runnerRequestSent": "Connection requested. Waiting for the runner.",
-  "account.runnerSelectionPending": "Selection submitted. Waiting for local runner approval.",
+  "account.runnerSelectionPending": "Waiting for the runner. Reconnecting after a disconnect can take a moment. Check the runner for an approval prompt.",
   "account.runnerSelectionUncertain": "Selection outcome unknown. Sign out before deliberately trying again.",
   "account.runnerSelectionRetryable": "Selection did not start. You can try this runner again.",
   "account.runnerConnected": "Connected to this runner. Choose another runner to switch.",
