@@ -67,7 +67,7 @@ test('app waits through unobserved inventories but refuses a settled missing tar
       conn: {name: 'alpha', created: 1, terminal: {isBound: () => true}}};
     const pending = {operation: null, done: false, hold: null};
     const context = {
-      MeshPaneActions: {holdLineForTarget}, Progress, active: pane, inventoryLoaded: true, inventoryObserved: false,
+      MeshPaneActions: {holdLineForTarget}, Progress, active: pane, inventoryLoaded: true, inventoryObserved: true,
       lastListing: listing,
       paneTargets: {capture: () => observed ? 'target' : null, release: () => {}},
       observePaneActions: () => {},

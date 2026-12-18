@@ -968,6 +968,3 @@ let describe_frame round (frame : Session.frame) ~sid ~info =
 let describe ?claude_profile t v ~sid =
   describe_frame v.round (Session.frame v.round ~sid) ~sid
     ~info:(agent_info ?claude_profile t v)
-
-let describe t v ~sid =
-  describe_frame v.round (Session.frame v.round ~sid) ~sid ~info:(agent_info t v)
