@@ -10,7 +10,7 @@ test('PTY frame reader caps its aggregate receive buffer', async () => {
   const socket = new PassThrough() as unknown as Socket;
   const reader = new PtyFrameReader(socket, {controlFrameBytes: 16, dataFrameBytes: 16,
     bufferedBytes: 32, pauseAtBytes: 24});
-  socket.write(Buffer.alloc(33));
+  for (let index = 0; index < 33; index++) socket.emit('data', Buffer.from([0]));
   await assert.rejects(reader.next(), /pty_receive_buffer_too_large/);
   socket.destroy();
 });
@@ -35,6 +35,68 @@ test('PTY frame reader parses fragmented frames and resumes after consuming buff
   assert.equal(socket.isPaused(), true, 'backpressure keeps the socket paused while a frame remains buffered');
   assert.deepEqual(await reader.next(), {kind: 'D', payload: Buffer.from('out')});
   assert.equal(socket.isPaused(), false, 'consuming buffered data resumes the socket');
+  socket.destroy();
+});
+
+test('PTY frame reader handles a frame arriving in tiny fragments', async () => {
+  const socket = new PassThrough() as unknown as Socket;
+  const payloadBytes = 8192;
+  const reader = new PtyFrameReader(socket, {controlFrameBytes: 16, dataFrameBytes: payloadBytes,
+    bufferedBytes: payloadBytes + 5, pauseAtBytes: payloadBytes + 5});
+  const frame = Buffer.alloc(payloadBytes + 5);
+  frame[0] = 68;
+  frame.writeUInt32BE(payloadBytes, 1);
+  const pending = reader.next();
+  for (let offset = 0; offset < frame.length; offset++) socket.write(frame.subarray(offset, offset + 1));
+  assert.deepEqual(await pending, {kind: 'D', payload: Buffer.alloc(payloadBytes)});
+  socket.destroy();
+});
+
+test('a returned PTY payload survives compaction and refill', async () => {
+  const socket = new PassThrough() as unknown as Socket;
+  const reader = new PtyFrameReader(socket, {controlFrameBytes: 16, dataFrameBytes: 8,
+    bufferedBytes: 16, pauseAtBytes: 8});
+  const first = Buffer.alloc(8);
+  first[0] = 68;
+  first.writeUInt32BE(3, 1);
+  first.write('old', 5);
+  const partialNext = Buffer.alloc(8);
+  partialNext[0] = 68;
+  partialNext.writeUInt32BE(8, 1);
+  partialNext.write('abc', 5);
+  const buffered = Buffer.alloc(16);
+  first.copy(buffered);
+  partialNext.copy(buffered, first.length);
+
+  const firstRead = reader.next();
+  socket.write(buffered.subarray(0, 2));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  socket.write(buffered.subarray(2));
+  const firstPayload = (await firstRead).payload;
+  assert.equal(firstPayload.toString(), 'old');
+
+  const secondRead = reader.next();
+  socket.write(Buffer.from('defgh'));
+  assert.deepEqual(await secondRead, {kind: 'D', payload: Buffer.from('abcdefgh')});
+  assert.equal(firstPayload.toString(), 'old', 'refill must not overwrite an earlier payload');
+  socket.destroy();
+});
+
+test('PTY frame reader returns a common whole frame without a second backing allocation', async () => {
+  const socket = new PassThrough() as unknown as Socket;
+  const payloadBytes = 64 * 1024;
+  const reader = new PtyFrameReader(socket, {controlFrameBytes: 16, dataFrameBytes: payloadBytes,
+    bufferedBytes: payloadBytes + 5, pauseAtBytes: payloadBytes + 5});
+  const frame = Buffer.alloc(payloadBytes + 5);
+  frame[0] = 68;
+  frame.writeUInt32BE(payloadBytes, 1);
+  frame.fill(0x61, 5);
+  const pending = reader.next();
+  socket.write(frame);
+  const payload = (await pending).payload;
+  assert.equal(payload.length, payloadBytes);
+  assert.equal(payload.buffer, frame.buffer, 'the payload view should retain only its received frame buffer');
+  assert.ok(payload.every(byte => byte === 0x61));
   socket.destroy();
 });
 
