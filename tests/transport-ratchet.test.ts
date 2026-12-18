@@ -200,6 +200,10 @@ const SOCKET_BUNDLE = /\.\s*(?:ws|socket|readyState|localTerminalSockets)(?![\w$
 
 interface SocketAllowed {file: string; fn: string | null; line?: string; count: number; reason: string}
 const SOCKET_ALLOWED: SocketAllowed[] = [
+  {file: 'static/runner-camera.ts', fn: null, line: 'if (w && h && video.readyState >= 2) {', count: 1,
+    reason: 'camera decoding requires a current HTMLVideoElement frame before drawing to the canvas'},
+  {file: 'static/public-runner-provider.js', fn: null, count: 1,
+    reason: 'the built QR scanner checks the same media element readiness before frame capture'},
   {file: 'static/app.js', fn: 'localTerminalSocketReady', count: 4, reason: 'the local adapter: a socket is open'},
   {file: 'static/app.js', fn: 'localTerminalSocket', count: 4, reason: 'the local adapter: it opens the socket ("ws" scheme)'},
   {file: 'static/app.js', fn: 'localOpenTerminal', count: 15,
