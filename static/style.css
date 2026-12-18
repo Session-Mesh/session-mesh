@@ -869,14 +869,14 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 #account-remote-discovery li span { min-width: 0; }
 #account-remote-discovery .account-runner-registration { display: block; color: var(--mute); font-size: 11px; margin-top: 3px; }
 #account-remote-discovery li button { flex: none; }
-#account-remote-discovery dialog.account-runner-session-dialog { width: min(560px, calc(100vw - 32px)); max-height: min(80vh, 640px); overflow: auto; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-#account-remote-discovery dialog.account-runner-session-dialog::backdrop { background: rgb(0 0 0 / 55%); }
-#account-remote-discovery .account-runner-session-dialog h2 { margin: 0 0 8px; font-size: 18px; }
-#account-remote-discovery .account-runner-session-dialog p { color: var(--mute); margin: 0 0 14px; }
-#account-remote-discovery .account-runner-session-dialog ul { max-height: 48vh; overflow: auto; }
-#account-remote-discovery .account-runner-session-dialog li { display: block; }
-#account-remote-discovery .account-runner-session-dialog li button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-#account-remote-discovery .account-runner-session-dialog > button { margin-top: 12px; }
+dialog.account-runner-session-dialog { width: min(560px, calc(100vw - 32px)); max-height: min(80vh, 640px); overflow: auto; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+dialog.account-runner-session-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.account-runner-session-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.account-runner-session-dialog p { color: var(--mute); margin: 0 0 14px; }
+.account-runner-session-dialog ul { max-height: 48vh; overflow: auto; list-style: none; padding: 0; }
+.account-runner-session-dialog li { display: block; }
+.account-runner-session-dialog li button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.account-runner-session-dialog > button { margin-top: 12px; }
 @media (max-width: 600px) { #account-remote-discovery li { flex-wrap: wrap; } }
 #account-remote-discovery li::before { content: '◇'; margin-right: 10px; color: var(--accent); }
 .remote-runner-pane { min-width: 0; margin-top: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }

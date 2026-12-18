@@ -103,6 +103,7 @@ export function mountRemoteRunnerDiscovery(
   let followStatus: 'account.runnerConnected' | 'account.runnerFollowFailed' | null = null;
   let reloadRequired = false;
   let cancelSessionChoice: (() => void) | null = null;
+  let dialogHeading: HTMLHeadingElement | null = null;
   const syncSelectionButtons = () => {
     list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => {
       button.disabled = reloadRequired || !!selectionAbort || pendingSelections.has(runnerRegistrationKey({registrationId: button.dataset.runnerSelect!,
@@ -304,7 +305,9 @@ export function mountRemoteRunnerDiscovery(
       }
       dialog.append(heading, source, list, cancel);
     }
-    host.append(dialog);
+    // Account can be hidden while the runner prepares its inventory. A modal
+    // under a hidden ancestor would block the page without showing any choices.
+    doc.body.append(dialog);
     return new Promise<ExactRunnerSession | null>(resolve => {
       let settled = false;
       finish = (value: ExactRunnerSession | null) => {
@@ -313,13 +316,14 @@ export function mountRemoteRunnerDiscovery(
         dialog.removeEventListener('close', onClose);
         if (dialog.open) dialog.close();
         dialog.remove();
-        if (cancelSessionChoice === cancelChoice) cancelSessionChoice = null;
+        if (cancelSessionChoice === cancelChoice) { cancelSessionChoice = null; dialogHeading = null; }
         resolve(value);
       };
       const onClose = () => finish(null);
       const onAbort = () => finish(null);
       const cancelChoice = () => finish(null);
       cancelSessionChoice = cancelChoice;
+      dialogHeading = heading;
       cancel.addEventListener('click', cancelChoice);
       dialog.addEventListener('close', onClose);
       signal.addEventListener('abort', onAbort, {once: true});
@@ -404,7 +408,6 @@ export function mountRemoteRunnerDiscovery(
         button.setAttribute('aria-label', `${t('account.runnerSelect')} ${button.dataset.runnerId}` +
           ((counts.get(button.dataset.runnerId!) ?? 0) > 1 ? ` ${button.dataset.runnerSelect}` : ''));
       }
-      const dialogHeading = host.querySelector<HTMLHeadingElement>('.account-runner-session-dialog h2');
       if (dialogHeading) dialogHeading.textContent = t('account.runnerSessionTitle');
     },
     selectRunnerSession,

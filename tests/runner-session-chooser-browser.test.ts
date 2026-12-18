@@ -22,9 +22,10 @@ test('session chooser exposes a lossless label for same-second incarnations', {s
     const choices = await page.evaluate(async () => {
       const api = (window as typeof window & {SessionChooserTest: any}).SessionChooserTest;
       const host = document.createElement('div'); document.body.append(host);
+      let title = 'Choose a session';
       const panel = api.mountRemoteRunnerDiscovery(host, (key: string, params?: Record<string, string>) => {
         const english: Record<string, string> = {
-          'account.runnerSessionTitle': 'Choose a session',
+          'account.runnerSessionTitle': title,
           'account.runnerSessionSource': `Sessions reported by ${params?.runner}, registration ${params?.registration}`,
           'account.runnerSessionCancel': 'Cancel',
           'account.runnerSessionEmpty': 'No sessions available',
@@ -38,14 +39,17 @@ test('session chooser exposes a lossless label for same-second incarnations', {s
       const result = panel.selectRunnerSession({runnerId: 'runner', registrationId: 'registration'},
         sessions, new AbortController().signal);
       await new Promise(resolve => setTimeout(resolve, 0));
-      const buttons = [...host.querySelectorAll<HTMLButtonElement>('.account-runner-session-dialog button')]
+      title = 'Choisir une session'; panel.retranslate();
+      const heading = document.querySelector('.account-runner-session-dialog h2')?.textContent;
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>('.account-runner-session-dialog button')]
         .filter(button => button.getAttribute('aria-label')?.startsWith('Select session agent'));
       const labels = buttons.map(button => button.getAttribute('aria-label'));
       buttons[1]!.click();
       const selected = await result;
       panel.signedOut(); host.remove();
-      return {labels, selected};
+      return {labels, selected, heading};
     });
+    assert.equal(choices.heading, 'Choisir une session');
     assert.equal(choices.labels.length, 2);
     assert.equal(new Set(choices.labels).size, 2);
     assert.deepEqual(choices.selected, {name: 'agent', created: 1734000000.9});
