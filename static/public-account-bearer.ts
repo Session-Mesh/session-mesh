@@ -72,7 +72,8 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
       body: JSON.stringify(id ? {request_id: id, ...fields} : {attempt_key: attempt}),
     });
     if ((response.status !== 200 && !(action === 'create' && response.status === 201)) ||
-        response.headers.get('cache-control')?.toLowerCase() !== 'no-store' ||
+        !response.headers.get('cache-control')?.replace(/"(?:[^"\\]|\\.)*(?:"|$)/g, '""')
+          .split(',').some(part => part.trim().toLowerCase() === 'no-store') ||
         response.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json')
       throw Error('attachment_unavailable');
     const value = await response.json();
@@ -137,7 +138,15 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
         // A lost confirmation receipt requires observation, never a repeated choice.
         if (confirmed) throw Error('attachment_uncertain');
         confirmed = true;
-        const choice = await send('confirm', signal, {key_fingerprint: fingerprint});
+        const choice = await send('confirm', signal, {key_fingerprint: fingerprint}).catch(async error => {
+          // Checking means the service matched the choice with the relayed proof.
+          // Read the same request once before its first submission.
+          const receipt = await send('status', signal);
+          if (Object.keys(receipt).sort().join(',') !== 'expires_at,request_id,status' ||
+              receipt.status !== 'checking' || !Number.isSafeInteger(receipt.expires_at) ||
+              receipt.expires_at <= Date.now() / 1000) throw error;
+          return receipt;
+        });
         if (choice.status !== 'checking') throw Error('attachment_unavailable');
         submitted = true;
         await send('submit', signal);

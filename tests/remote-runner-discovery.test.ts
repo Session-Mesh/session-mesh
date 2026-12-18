@@ -77,7 +77,9 @@ describe('runner attachment and discovery', () => {
     assert.equal((await observeAttachment('a', signal, read, async () =>
       ({kind: 'ready', registrations: []}))).kind, 'inventory_pending');
     assert.equal((await observeAttachment('a', signal, read, async () =>
-      ({kind: 'ready', registrations: [registration, {...registration, registrationId: 'other'}]}))).kind, 'unavailable');
+      ({kind: 'ready', registrations: [registration, {...registration, registrationId: 'other'}]}))).kind, 'registered');
+    assert.equal((await observeAttachment('a', signal, read, async () =>
+      ({kind: 'ready', registrations: [registration, registration]}))).kind, 'unavailable');
     assert.equal((await observeAttachment('a', signal, read, async () => ({kind: 'unauthorized'}))).kind, 'unauthorized');
   });
 

@@ -173,7 +173,7 @@ export function mountRemoteRunnerDiscovery(
       if (!signal.aborted) {
         refresh.disabled = false;
         if (!compared) verify.disabled = false;
-        else { clearProof(); void load(); }
+        else { clearProof(); void load(true); }
       }
     }
   });
@@ -321,9 +321,38 @@ export function mountRemoteRunnerDiscovery(
       }
     }
   }
-  async function load() {
+  function observeRegistration(controller: AbortController, current: number,
+    inventory: Promise<RemoteDiscoveryResult>) {
+  if (attachment) {
+    const readVersion = ++observation;
+    if (!pin.textContent) showAttachment('account.attachment.loading');
+    const {requestId, read: check} = attachment;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
+    const timedOut = () => {
+      if (current === generation && readVersion === observation && !pin.textContent) showAttachment('account.attachment.unavailable');
+    };
+    signal.addEventListener('abort', timedOut, {once: true});
+    void observeAttachment(requestId, signal, check, () => inventory).then(result => {
+      signal.removeEventListener('abort', timedOut);
+      if (current === generation && readVersion === observation && !signal.aborted && result.kind !== 'stale') {
+        if (['registered', 'expired', 'refused', 'checking', 'inventory_pending'].includes(result.kind)) {
+          add.hidden = true; clearProof();
+        }
+        showAttachment(pin.textContent ? 'account.attachment.compare' : attachmentLabels[result.kind]);
+      }
+    });
+  }
+  }
+  async function load(automatic = false) {
     if (!signedIn) return;
     active?.abort();
+    if (automatic && selectionAbort && !selectionResolved) {
+      // Observe the attachment without invalidating an unrelated one-shot selection.
+      const controller = active = new AbortController();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
+      observeRegistration(controller, generation, discoverRemoteRegistrations(signal, read));
+      return;
+    }
     // Refreshing registrations must not discard an already handed-off follow.
     // An unsettled POST remains uncertain and is aborted without replay.
     if (!selectionResolved) {
@@ -340,25 +369,7 @@ export function mountRemoteRunnerDiscovery(
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const inventory = discoverRemoteRegistrations(controller.signal, read);
-      if (attachment) {
-        const readVersion = ++observation;
-        if (!pin.textContent) showAttachment('account.attachment.loading');
-        const {requestId, read: check} = attachment;
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
-        const timedOut = () => {
-          if (current === generation && readVersion === observation && !pin.textContent) showAttachment('account.attachment.unavailable');
-        };
-        signal.addEventListener('abort', timedOut, {once: true});
-        void observeAttachment(requestId, signal, check, () => inventory).then(result => {
-          signal.removeEventListener('abort', timedOut);
-          if (current === generation && readVersion === observation && !signal.aborted && result.kind !== 'stale') {
-            if (['registered', 'expired', 'refused', 'checking', 'inventory_pending'].includes(result.kind)) {
-              add.hidden = true; clearProof();
-            }
-            showAttachment(pin.textContent ? 'account.attachment.compare' : attachmentLabels[result.kind]);
-          }
-        });
-      }
+      observeRegistration(controller, current, inventory);
       const result = await inventory;
       if (current !== generation) return;
       if (controller.signal.aborted) { show('account.runnerUnavailable'); return; }
