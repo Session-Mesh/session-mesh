@@ -191,9 +191,11 @@ let rec gone_within seconds pid =
 let slow_run ?blocked what =
   let pids = Filename.concat (temp_dir "slow-git-pids") "pids" in
   let path = fake_git (Printf.sprintf "echo $$ >> '%s'\nexec sleep 5" pids) in
+  (* Fixture I/O is outside the deadline enforced by work-read. *)
+  let repo = linked () in
   let started = Unix.gettimeofday () in
   let r =
-    run ?blocked ~env:(("PATH", path) :: session) (linked ()) [ "context"; "--format"; "claude" ]
+    run ?blocked ~env:(("PATH", path) :: session) repo [ "context"; "--format"; "claude" ]
   in
   let took = Unix.gettimeofday () -. started in
   silent what r;
