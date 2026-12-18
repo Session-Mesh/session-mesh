@@ -946,6 +946,207 @@ module Make (E : ENV) = struct
               ]
             else []))
 
+  (* ---- approved creation ---- *)
+
+  type create_mode =
+    | Command of string
+    | Preset of { agent : string; account : string option; effort : string option; prompt : string list }
+
+  let create_field item key =
+    match G7b_py.get_or_null item key with `String s -> Some s | _ -> None
+
+  let create_folder cwd =
+    if Filename.is_relative cwd then Error (bad_request "Working directory must be an absolute path")
+    else if not (E.is_dir cwd) then Error (conflict "Working directory is missing or inaccessible")
+    else if not (E.allows_cwd cwd) then Error (forbidden G7b_launch.outside_workspace_roots)
+    else Ok ()
+
+  let create_account agent = function
+    | None | Some "default" -> Ok None
+    | Some account ->
+        let* () = E.declared_accounts () in
+        if
+          List.exists
+            (fun row ->
+              G7b_py.get_or_null row "id" = `String account
+              && G7b_py.get_or_null row agent = `Bool true)
+            (E.accounts_projection ())
+        then Ok (Some account)
+        else Error (bad_request (Printf.sprintf "Account %s is unavailable for %s" account agent))
+
+  let create_effort agent = function
+    | None -> Ok None
+    | Some effort ->
+        if not (List.mem agent [ "claude"; "codex"; "copilot"; "pi" ]) then
+          Error (bad_request (Printf.sprintf "Reasoning effort is unsupported for %s" agent))
+        else if List.mem effort Mesh_agent_settings.efforts then Ok (Some effort)
+        else Error (bad_request "Unsupported reasoning effort")
+
+  let create_prompt agent = function
+    | None -> Ok []
+    | Some prompt ->
+        let positional words =
+          if List.mem prompt words then Error (bad_request "Initial prompt is ambiguous with a CLI command")
+          else Ok [ "--"; prompt ]
+        in
+        match agent with
+        | "claude" ->
+            positional
+              [
+                "accept-program"; "agents"; "attach"; "auth"; "auto-mode"; "daemon"; "doctor"; "gateway";
+                "help"; "import"; "install"; "kill"; "logs"; "mcp"; "plugin"; "plugins"; "purge"; "respawn"; "rm";
+                "setup-token"; "stop"; "ultrareview"; "update"; "upgrade";
+              ]
+        | "codex" -> positional [ "-" ]
+        | "vibe" -> positional [ "mcp"; "config"; "help" ]
+        | "gemini" -> Ok [ "--prompt-interactive=" ^ prompt ]
+        | "copilot" -> Ok [ "--interactive=" ^ prompt ]
+        | "opencode" -> Ok [ "--prompt=" ^ prompt ]
+        | _ -> Error (bad_request (Printf.sprintf "Initial prompts are unsupported for %s" agent))
+
+  let create_mode item preset =
+    let account = create_field item "account" in
+    let effort = create_field item "effort" in
+    let prompt = create_field item "initial_prompt" in
+    match create_field item "command" with
+    | Some command ->
+        if
+          (account <> None && account <> Some "default")
+          || effort <> None || prompt <> None || create_field item "model" <> None
+        then Error (bad_request "A custom command cannot select a backend account, model, effort or initial prompt")
+        else if String.length command > (if E.platform = "linux" then 4000 else 1000) then
+          (* The host types commands into the configured shell. Allow room for
+             the line terminator under the Linux and macOS canonical TTY limits. *)
+          Error (bad_request "The custom command is too long for the terminal")
+        else Ok (Command command)
+    | None ->
+        let* agent = E.agent_type preset in
+        let* account = create_account agent account in
+        let* effort = create_effort agent effort in
+        let* prompt = create_prompt agent prompt in
+        Ok (Preset { agent; account; effort; prompt })
+
+  let validate_create item =
+    if
+      not
+        (List.exists
+           (fun name -> G7b_py.get_or_null item name <> `Null)
+           [ "cwd"; "command"; "account"; "effort"; "initial_prompt" ])
+    then Ok ()
+    else
+      let* () = match create_field item "cwd" with Some cwd -> create_folder cwd | None -> Ok () in
+      match G7b_py.get_or_null item "preset" with
+      | `String preset when preset <> "codex-yolo" && E.agent_enabled preset ->
+          Result.map ignore (create_mode item preset)
+      | _ -> Error (bad_request "Unknown or disabled agent preset")
+
+  let launch_option_groups agent args =
+    match Launch_agent.Resumable.of_string agent with
+    | None -> Error (bad_request "Agent launch options are unavailable")
+    | Some kind -> (
+        match Launch_grammar.settings_option_groups kind ~saved:false args with
+        | groups, [] -> Ok groups
+        | _ -> Error (bad_request "Unread launch options prevent applying the selected settings"))
+
+  let validate_prompt_options agent args =
+    let* groups = launch_option_groups agent args in
+    let forbidden =
+      [
+        "--prompt"; "--prompt-file"; "--prompt-interactive"; "--interactive"; "--print"; "-p"; "-i";
+        "--help"; "-h"; "--version"; "-v"; "--background"; "--bg"; "--desktop"; "--acp";
+        "--experimental-acp"; "--list-extensions"; "--list-models"; "--list-sessions"; "--delete-session";
+      ]
+      |> List.filter (fun flag -> agent <> "codex" || not (List.mem flag [ "-p"; "-i" ]))
+    in
+    if
+      List.exists
+        (function
+          | [] -> false
+          | flag :: _ ->
+              not (String.starts_with ~prefix:"-" flag) || flag = "-"
+              || List.mem (Launch_text.before_equals flag) forbidden
+              || (agent = "vibe" && Launch_grammar.vibe_one_shot flag))
+        groups
+    then Error (bad_request "Launch options already supply a prompt or select a non-interactive launch")
+    else Ok ()
+
+  let launch_argv agent ~explicit_cwd ~effort ~prompt ~model = function
+    | [] -> Error (conflict "Agent launch command is unavailable")
+    | program :: args ->
+        let* args =
+          if agent <> "codex" || not explicit_cwd then Ok args
+          else
+            let* groups = launch_option_groups agent args in
+            Ok
+              (List.concat
+                 (List.filter
+                    (function
+                      | flag :: _ ->
+                          Launch_text.before_equals flag <> "--cd" && not (String.starts_with ~prefix:"-C" flag)
+                      | [] -> false)
+                    groups))
+        in
+        let argv = program :: args in
+        let* () = if prompt = [] then Ok () else validate_prompt_options agent args in
+        match (effort, Mesh_agent_settings.backend agent) with
+        | None, _ -> Ok (G7b_session_actions.model_argv argv model)
+        | Some effort, Some backend ->
+            let* groups = launch_option_groups agent args in
+            Result.map
+              (fun args -> program :: args)
+              (Result.map_error bad_request (Mesh_agent_settings.apply backend ~model ~effort:(Some effort) groups))
+        | Some effort, None when agent = "copilot" ->
+            let* groups = launch_option_groups agent args in
+            let groups =
+              List.filter
+                (function flag :: _ -> Launch_text.before_equals flag <> "--reasoning-effort" | [] -> false)
+                groups
+            in
+            let argv = G7b_session_actions.model_argv (program :: List.concat groups) model in
+            Ok (argv @ [ "--reasoning-effort"; effort ])
+        | Some effort, None ->
+            (* Pi's interactive parser takes the last --thinking value. *)
+            let argv = G7b_session_actions.model_argv argv model in
+            Ok (argv @ [ "--thinking"; effort ])
+
+  let execute_create item ~cwd ~explicit_cwd ~create_nonce =
+    let preset = str_of (G7b_py.item item "preset") in
+    if not (E.agent_enabled preset) then
+      Error (conflict (Printf.sprintf "Agent %s is disabled in the configuration" preset))
+    else
+      let* _ = E.stored_options preset in
+      let* mode = create_mode item preset in
+      let base =
+        match G7b_py.item item "name" with
+        | n when G7b_py.truthy n -> str_of n
+        | _ -> Printf.sprintf "%s-%s" (path_name cwd) (match mode with Command _ -> "cmd" | Preset _ -> preset)
+      in
+      let start = { (G7b_launch.start ~base ~cwd) with nonce = create_nonce } in
+      match G7b_py.get_or_null item "_approved_options" with
+      | `List options when List.for_all (function `String _ -> true | _ -> false) options ->
+          let* start =
+            match mode with
+            | Command command -> Ok { start with command = Some command }
+            | Preset { agent; account; effort; prompt } ->
+                let* argv = E.effective_launch preset (List.map str_of options) in
+                let* argv = launch_argv agent ~explicit_cwd ~effort ~prompt ~model:(create_field item "model") argv in
+                let argv, conversation = E.choose_session ~known_agent:agent ~new_uuid:E.new_uuid argv in
+                Ok
+                  {
+                    start with
+                    command = Some (G7b_py.shlex_join argv);
+                    agent = (if E.resumable agent then Some agent else None);
+                    known_agent = Some agent;
+                    conversation;
+                    account;
+                    fresh = (E.client_policy ~known_agent:agent).fresh_on_new_session;
+                    startup_arguments = prompt;
+                  }
+          in
+          let* name = E.new_session start in
+          Ok (`Assoc [ ("id", `String name) ])
+      | _ -> Error (conflict "Approved launch options unavailable; request approval again")
+
   (* ---- the action ---- *)
 
   let execute item ~create_nonce =
@@ -961,49 +1162,25 @@ module Make (E : ENV) = struct
         let operator_restart =
           G7b_py.eq action (`String "restart") && G7b_py.get_or_null source "restart_conversation" <> `Null
         in
-        let raw_cwd () = str_of (G7b_py.item raw "cwd") in
+        let described = lazy (E.describe listed) in
+        let source_cwd () = str_of (G7b_py.item raw "cwd") in
+        let is_create = action = `String "create" in
+        let explicit_cwd = if is_create then create_field item "cwd" else None in
+        let cwd = lazy (match explicit_cwd with Some cwd -> cwd | None -> source_cwd ()) in
         let* () =
           if settings_requested then Ok ()
-          else if not (E.is_dir (raw_cwd ())) then Error (conflict "Session folder not found")
-          else if not (E.allows_cwd (raw_cwd ())) then Error (forbidden G7b_launch.outside_workspace_roots)
-          else Ok ()
-        in
-        if G7b_py.eq action (`String "create") then
-          let preset = str_of (G7b_py.item item "preset") in
-          if not (E.agent_enabled preset) then
-            Error (conflict (Printf.sprintf "Agent %s is disabled in the configuration" preset))
           else
-            let* _ = E.stored_options preset in
-            let* agent = E.agent_type preset in
-            match G7b_py.get_or_null item "_approved_options" with
-            | `List l when List.for_all (function `String _ -> true | _ -> false) l ->
-                let options = List.map (function `String s -> s | _ -> "") l in
-                let* argv = E.effective_launch preset options in
-                let model = match G7b_py.item item "model" with `Null -> None | m -> Some (str_of m) in
-                let argv = G7b_session_actions.model_argv argv model in
-                let argv, conversation = E.choose_session ~known_agent:agent ~new_uuid:E.new_uuid argv in
-                let base =
-                  match G7b_py.item item "name" with
-                  | n when G7b_py.truthy n -> str_of n
-                  | _ -> Printf.sprintf "%s-%s" (path_name (raw_cwd ())) preset
-                in
-                let start = G7b_launch.start ~base ~cwd:(raw_cwd ()) in
-                let* name =
-                  E.new_session
-                    {
-                      start with
-                      command = Some (G7b_py.shlex_join argv);
-                      agent = (if E.resumable agent then Some agent else None);
-                      known_agent = Some agent;
-                      conversation;
-                      nonce = create_nonce;
-                      fresh = (E.client_policy ~known_agent:agent).fresh_on_new_session;
-                    }
-                in
-                Ok (`Assoc [ ("id", `String name) ])
-            | _ -> Error (conflict "Approved launch options unavailable; request approval again")
+            match explicit_cwd with
+            | Some cwd -> create_folder cwd
+            | None ->
+                let cwd = Lazy.force cwd in
+                if not (E.is_dir cwd) then Error (conflict "Session folder not found")
+                else if not (E.allows_cwd cwd) then Error (forbidden G7b_launch.outside_workspace_roots)
+                else Ok ()
+        in
+        if is_create then execute_create item ~cwd:(Lazy.force cwd) ~explicit_cwd:(Option.is_some explicit_cwd) ~create_nonce
         else
-          let described = E.describe listed in
+          let described = Lazy.force described in
           match session_action_entry described source with
           | None -> Error (conflict "Agent to resume unavailable")
           | Some entry -> (
@@ -1105,7 +1282,7 @@ module Make (E : ENV) = struct
                       | _ -> Error (unavailable "Invalid session settings helper response")
                 else
                   let model = match G7b_py.item item "model" with `Null -> None | m -> Some (str_of m) in
-                  Ok (raw_cwd (), G7b_session_actions.model_argv argv model, None, None)
+                  Ok (Lazy.force cwd, G7b_session_actions.model_argv argv model, None, None)
               in
               if G7b_py.eq action (`String "switch_account") then
                 match switch_conversation described source with

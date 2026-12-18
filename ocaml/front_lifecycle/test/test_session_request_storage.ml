@@ -114,6 +114,52 @@ let legacy_schema () =
       Alcotest.(check bool) "no binding invented" false (List.mem_assoc "switch_binding" fields)
   | Some _ | None -> Alcotest.fail "migrated request missing"
 
+let configured_requests () =
+  with_file @@ fun path ->
+  let source = Yojson.Safe.from_string {|{"id":"s","created":1.0,"agent":"codex","cwd":"/work"}|} in
+  let opts = [ ("cwd", `String "/some project"); ("account", `String "travel"); ("effort", `String "high");
+               ("initial_prompt", `String "first\nsecond") ] in
+  let create store body ?conversation () =
+    Db.create store ~source (`Assoc body) ~enabled_agent:(( = ) "codex") ~resumable:(( = ) "codex") ?conversation ()
+  in
+  let ok = function Ok v -> v | Error m -> Alcotest.fail m in
+  let some = function Some v -> v | None -> Alcotest.fail "expected request" in
+  let first =
+    with_store path @@ fun store ->
+    let fields = [ ("action", `String "create"); ("preset", `String "codex") ] in
+    let req = create store (fields @ opts) () |> ok in
+    let refusal = create store (fields @ [ ("cwd", `String "relative") ]) () in
+    Alcotest.(check bool) "relative cwd refused" true
+      (refusal = Error "Working directory must be an absolute path");
+    let refusal = create store [ ("action", `String "restart"); ("command", `String "pwd") ] () in
+    Alcotest.(check bool) "restart cannot carry a command" true (refusal = Error "Invalid request fields");
+    request_id req
+  in
+  with_store path @@ fun store ->
+  let member = Yojson.Safe.Util.member in
+  let claim id =
+    Db.claim store id ~tab_nonce:(String.make 32 'a') ~claim_nonce:None |> ok |> some
+  in
+  let first_claim = claim first in
+  List.iter
+    (fun (key, v) ->
+      Alcotest.(check string) key (Yojson.Safe.to_string v)
+        (member key first_claim.request |> Yojson.Safe.to_string))
+    opts;
+  let downgrade = Sql.db_open path in
+  Fun.protect ~finally:(fun () -> ignore (Sql.db_close downgrade)) @@ fun () ->
+  Alcotest.(check string) "legacy approval refused" "CONSTRAINT"
+    (Sql.exec downgrade "UPDATE session_requests SET state = 'approved_options_v1' WHERE action = 'create'"
+     |> Sql.Rc.to_string);
+  ignore
+    (Db.decide store first ~approve:true ~claim_nonce:first_claim.claim_nonce ~approved_options:(Some [])
+       ~options_revision:(`String "revision")
+    |> Result.get_ok);
+  let execution = Db.begin_execution store first |> some in
+  Alcotest.(check string) "prompt retained for execution" "\"first\\nsecond\""
+    (member "initial_prompt" execution |> Yojson.Safe.to_string);
+  Alcotest.(check bool) "same id cannot execute again" true (Db.begin_execution store first = None)
+
 let () =
   Alcotest.run "session request storage"
     [
@@ -122,5 +168,6 @@ let () =
           Alcotest.test_case "private WAL files under umask 022" `Quick private_sidecars;
           Alcotest.test_case "old writer cannot approve or execute a bound switch" `Quick legacy_writer;
           Alcotest.test_case "old schema migrates without a binding" `Quick legacy_schema;
+          Alcotest.test_case "configured requests survive reopening and execute at most once" `Quick configured_requests;
         ] );
     ]

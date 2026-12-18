@@ -1338,5 +1338,69 @@
   {
     "pattern": "^Source stop unconfirmed; inspect before another action$",
     "key": "server.switchSourceStopUnconfirmed"
+  },
+  {
+    "pattern": "^Invalid session list folder$",
+    "key": "server.invalidSessionListFolder"
+  },
+  {
+    "pattern": "^Invalid native startup arguments$",
+    "key": "server.invalidNativeStartupArguments"
+  },
+  {
+    "pattern": "^Native startup command is too long$",
+    "key": "server.nativeStartupCommandIsTooLong"
+  },
+  {
+    "pattern": "^Invalid request fields$",
+    "key": "server.invalidRequestFields"
+  },
+  {
+    "pattern": "^Review the session request details in an updated Mesh page before approving$",
+    "key": "server.reviewTheSessionRequestDetailsInAnUpdatedMeshPageBeforeApproving"
+  },
+  {
+    "pattern": "^Working directory must be an absolute path$",
+    "key": "server.workingDirectoryMustBeAnAbsolutePath"
+  },
+  {
+    "pattern": "^Working directory is missing or inaccessible$",
+    "key": "server.workingDirectoryIsMissingOrInaccessible"
+  },
+  {
+    "pattern": "^Unsupported reasoning effort$",
+    "key": "server.unsupportedReasoningEffort"
+  },
+  {
+    "pattern": "^Initial prompt is ambiguous with a CLI command$",
+    "key": "server.initialPromptIsAmbiguousWithACliCommand"
+  },
+  {
+    "pattern": "^A custom command cannot select a backend account, model, effort or initial prompt$",
+    "key": "server.aCustomCommandCannotSelectABackendAccountModelEffortOrInitialPrompt"
+  },
+  {
+    "pattern": "^The custom command is too long for the terminal$",
+    "key": "server.theCustomCommandIsTooLongForTheTerminal"
+  },
+  {
+    "pattern": "^Unknown or disabled agent preset$",
+    "key": "server.unknownOrDisabledAgentPreset"
+  },
+  {
+    "pattern": "^Agent launch options are unavailable$",
+    "key": "server.agentLaunchOptionsAreUnavailable"
+  },
+  {
+    "pattern": "^Unread launch options prevent applying the selected settings$",
+    "key": "server.unreadLaunchOptionsPreventApplyingTheSelectedSettings"
+  },
+  {
+    "pattern": "^Launch options already supply a prompt or select a non-interactive launch$",
+    "key": "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch"
+  },
+  {
+    "pattern": "^Agent launch command is unavailable$",
+    "key": "server.agentLaunchCommandIsUnavailable"
   }
 ]

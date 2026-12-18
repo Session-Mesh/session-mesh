@@ -1752,41 +1752,60 @@ let agent_ack_tool client =
             (Client.agent_ack client ids)
             (agent_output "Incoming agent messages acknowledged.")))
 
+let create_optional_fields =
+  [ "name"; "model"; "cwd"; "command"; "account"; "initial_prompt"; "effort" ]
+
 let session_create_input_schema =
   Mcp_kit.Schema.object_
     ~properties:
-      [
-        ("preset", Mcp_kit.Schema.string ());
-        ("name", Mcp_kit.Schema.string ());
-        ("model", Mcp_kit.Schema.string ());
-      ]
+      (List.map (fun field -> (field, Mcp_kit.Schema.string ()))
+         ("preset" :: create_optional_fields))
     ~required:[ "preset" ] ~additional_properties:false ()
+
+let rec optional_session_fields args = function
+  | [] -> Ok []
+  | field :: rest ->
+      Result.bind (optional_string_arg field args) (fun value ->
+          Result.map
+            (fun fields ->
+              match value with
+              | None -> fields
+              | Some value -> (field, `String value) :: fields)
+            (optional_session_fields args rest))
 
 let session_create_request_tool client =
   Mcp_kit.Tool.make
     ~description:
-      "Request creation of a known Mesh agent session in the folder where \
-       this session started. This never accepts a command or path and does \
-       nothing until the human owner explicitly approves it in Mesh. The \
-       preset codex-yolo (no approvals, no sandbox) is always refused."
+      "Request creation of a known Mesh agent session. Optional fields are cwd, \
+       command, account alias (default when omitted), initial prompt, reasoning \
+       effort, name and model. The directory defaults to this session's folder. \
+       Mesh must obtain explicit owner approval before creating the session. \
+       The codex-yolo preset is owner-only."
     ~input_schema:session_create_input_schema ~output_schema:agent_output_schema
     "create_request" (fun args ->
       Result.bind (string_arg "preset" args) (fun preset ->
-          Result.bind (optional_string_arg "name" args) (fun name ->
-              Result.bind (optional_string_arg "model" args) (fun model ->
-                  let optional key = function
-                    | None -> []
-                    | Some value -> [ (key, `String value) ]
-                  in
-                  Result.bind
-                    (Client.session_action_request client
-                       ([
-                          ("action", `String "create");
-                          ("preset", `String preset);
-                        ]
-                       @ optional "name" name @ optional "model" model))
-                    (agent_output
-                       "Session creation requested; waiting for owner approval.")))))
+          Result.bind (optional_session_fields args create_optional_fields)
+            (fun fields ->
+              Result.bind
+                (Client.session_action_request client
+                   (("action", `String "create") :: ("preset", `String preset)
+                  :: fields))
+                (agent_output
+                   "Session creation requested; waiting for owner approval."))))
+
+let session_assign_folder_request_tool client =
+  let input_schema =
+    Mcp_kit.Schema.object_ ~properties:[ ("folder", Mcp_kit.Schema.string ()) ]
+      ~required:[ "folder" ] ~additional_properties:false ()
+  in
+  Mcp_kit.Tool.make
+    ~description:
+      "Ask the owner to assign this calling session to an existing Mesh session-list folder by its exact name. The running session and working directory stay in place."
+    ~input_schema ~output_schema:agent_output_schema "assign_folder_request" (fun args ->
+      Result.bind (string_arg "folder" args) (fun folder ->
+          Result.bind
+            (Client.session_action_request client [ ("action", `String "assign_folder"); ("folder", `String folder) ])
+            (agent_output "Folder assignment requested; waiting for owner approval.")))
 
 let session_restart_input_schema =
   Mcp_kit.Schema.object_
@@ -2025,6 +2044,7 @@ let session_group client =
     "session"
     [
       session_create_request_tool client;
+      session_assign_folder_request_tool client;
       session_restart_request_tool client;
       session_action_status_tool client;
       session_accounts_tool client;

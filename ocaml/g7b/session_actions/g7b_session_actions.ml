@@ -9,7 +9,7 @@ open G7b_error
 
 type json = Yojson.Safe.t
 
-type finish = Failed of { error : string; detail : json option } | Done of json
+type finish = Failed of { error : string; detail : json option } | Execution_unknown of string | Done of json
 
 module type ENV = sig
   include G7b_host.HOST
@@ -165,6 +165,8 @@ module Make (E : ENV) = struct
                      ("operator_action", `Bool (target_copy_remains || List.mem code carry_needs_operator));
                    ];
              })
+    | Http { cls = Creation_uncertain; _ } when G7b_py.get_or_null item "action" = `String "create" ->
+        E.finish request_id (Execution_unknown "Session creation result unknown after contacting the terminal host")
     | Http h ->
         let text = text_of h in
         E.finish request_id (Failed { error = (if text = "" then "Action failed" else text); detail = None })
@@ -191,7 +193,11 @@ module Make (E : ENV) = struct
         | None -> Ok ()
         | Some raw ->
             let source = G7b_py.item item "source" in
-            let preset = G7b_py.to_str (G7b_py.item item "preset") in
+            let agent =
+              match G7b_py.get_or_null item "command" with
+              | `String _ -> `String "shell"
+              | _ -> G7b_py.item item "preset"
+            in
             E.flow_record
               (`Assoc
                 [
@@ -202,7 +208,7 @@ module Make (E : ENV) = struct
                     `Assoc
                       [
                         ("id", G7b_py.item raw "name"); ("created", G7b_py.item raw "created");
-                        ("agent", `String preset);
+                        ("agent", agent);
                       ] );
                 ])
     in

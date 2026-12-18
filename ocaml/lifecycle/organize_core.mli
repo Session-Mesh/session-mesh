@@ -69,7 +69,7 @@ val carry :
 
 type op =
   | Rename of { id : string; label : string; expected_created : json option }
-  | Move of { id : string; folder : string option; shown : string list option; before : string option }
+  | Move of { id : string; folder : string option; shown : string list option; before : string option; expected_created : json option }
   | Folder_add of string
   | Folder_rename of { old_name : string; new_name : string }
   | Folder_remove of string

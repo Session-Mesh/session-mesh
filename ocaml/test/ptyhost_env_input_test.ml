@@ -560,6 +560,42 @@ let new_with_a_command_types_it () =
       with_stream (attach fixture "typed") (fun stream ->
           read_until ~timeout:12. stream "typed-2"))
 
+let long_startup_arguments_survive_a_canonical_shell () =
+  with_host "#!/bin/sh\nstty icanon\nexec /bin/sh -i\n" (fun fixture _ session_pids ->
+      let output = Filename.concat fixture.home "prompt" in
+      let prompt = String.concat "" (List.init 330 (fun _ -> "déjà vu ' $(exit 27)\t\n")) in
+      expect "prompt crosses a canonical line boundary" (String.length prompt > 4096);
+      expect "prompt fits the request limit" (String.length prompt <= 8192);
+      let program =
+        G7b_py.shlex_join
+          [ "/bin/sh"; "-c";
+            {|test -z "${MESH_STARTUP_CHUNK_0+x}" && printf '%s' "$2" > "$1.tmp" && mv "$1.tmp" "$1"|};
+            "capture-prompt"; output ]
+      in
+      let line, env =
+        match G7b_launch.startup_command ~env_slots:4 program [ prompt ] with
+        | Ok launch -> launch
+        | Error cause -> Alcotest.fail (G7b_error.message cause)
+      in
+      expect "only a short printable line reaches the PTY"
+        (String.length line < 1024 && String.for_all (fun c -> c >= ' ' && c <= '~') line);
+      expect "every spawn value meets the host's UTF-8 limit"
+        (List.length env > 1
+        && List.for_all (fun (_, value) -> String.is_valid_utf_8 value && String.length value <= 4096) env);
+      let reply =
+        request fixture.socket_path
+          (Yojson.Basic.to_string
+             (`Assoc
+                [ ("op", `String "new"); ("name", `String "startup"); ("cwd", `String fixture.home);
+                  ("command", `String line);
+                  ("env", `Assoc (List.map (fun (key, value) -> (key, `String value)) env)) ]))
+      in
+      expect "created" (member "ok" reply = `Bool true);
+      session_pids := pid_of fixture "startup" :: !session_pids;
+      ignore (wait_until "the CLI wrote the full argument" 12. (fun () -> Sys.file_exists output));
+      Alcotest.(check string) "the CLI receives one byte-exact argument"
+        prompt (In_channel.with_open_bin output In_channel.input_all))
+
 (* --------------------------------------------------------------- exits *)
 
 let at_prompt fixture session_pids name =
@@ -687,6 +723,8 @@ let () =
             input_to_an_exited_program_is_harmless;
           Alcotest.test_case "new with a command types it" `Quick
             new_with_a_command_types_it;
+          Alcotest.test_case "a long startup argument survives canonical input" `Quick
+            long_startup_arguments_survive_a_canonical_shell;
         ] );
       ( "exit",
         [

@@ -15,7 +15,7 @@
 
 type json = Yojson.Safe.t
 
-type finish = Failed of { error : string; detail : json option } | Done of json
+type finish = Failed of { error : string; detail : json option } | Execution_unknown of string | Done of json
 
 module type ENV = sig
   include G7b_host.HOST

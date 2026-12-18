@@ -249,7 +249,7 @@ let carry d ~source:(sname, screated) ~target:(tname, tcreated) ~saved ~now =
 
 type op =
   | Rename of { id : string; label : string; expected_created : json option }
-  | Move of { id : string; folder : string option; shown : string list option; before : string option }
+  | Move of { id : string; folder : string option; shown : string list option; before : string option; expected_created : json option }
   | Folder_add of string
   | Folder_rename of { old_name : string; new_name : string }
   | Folder_remove of string
@@ -315,7 +315,7 @@ let parse (raw : json) =
                   | _ -> None
                 in
                 let folder = match clean (text "folder") with "" -> None | f -> Some f in
-                Ok (Move { id; folder; shown; before = opt "before" })
+                Result.map (fun expected_created -> Move { id; folder; shown; before = opt "before"; expected_created }) expected_created
             | `String "folder-add" -> Ok (Folder_add (clean (text "name")))
             | `String "folder-rename" ->
                 Ok (Folder_rename { old_name = clean (text "old"); new_name = clean (text "new") })
@@ -339,8 +339,15 @@ type rename_event = { r_name : string; r_created : json; r_old : json; r_new : s
 
 let apply_op d live { op } =
   let folders = d.folders in
-  let session id =
-    match List.assoc_opt id live with Some created -> Ok (ensure_entry d id created) | None -> Error Session_not_found
+  let session ?expected_created id =
+    let matches created = Option.fold ~none:true ~some:(Py.equal created) expected_created in
+    match List.assoc_opt id live with
+    | None -> Error Session_not_found
+    | Some created when not (matches created) -> Error Session_changed
+    | Some created ->
+        let d, entry = ensure_entry d id created in
+        (* A carry can bind a newer entry after the host list was read. *)
+        if matches (Py.get entry "created") then Ok (d, entry) else Error Session_changed
   in
   match op with
   | Error e -> Error e
@@ -356,8 +363,8 @@ let apply_op d live { op } =
           let e = if label <> "" then set_field e "label" (`String label) else remove_field e "label" in
           let d = { d with sessions = set_assoc d.sessions id e } in
           Ok (d, Some { r_name = id; r_created = Py.get e "created"; r_old = previous; r_new = label }))
-  | Ok (Move { id; folder; shown; before }) -> (
-      match session id with
+  | Ok (Move { id; folder; shown; before; expected_created }) -> (
+      match session ?expected_created id with
       | Error e -> Error e
       | Ok (d, e) -> (
           match folder with

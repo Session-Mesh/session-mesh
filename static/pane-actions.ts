@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {setDictationTranslator} from './dictation-view.ts';
+import {inertText} from "./mailbox-panel.ts";
 import type {ConsentChoice} from './agent-mail-consent.ts';
 export {createDictationController, createRetainedLifetime, browserDictationMedia} from './dictation.ts';
 export {createInlineDictationController} from './dictation-inline.ts';
@@ -1300,18 +1301,23 @@ export function createChooserGate(): ChooserGate {
 
 type SessionActionRequest = Readonly<{
   id: string;
-  action: "create" | "restart" | "switch_account" | "settings";
+  action: "create" | "restart" | "switch_account" | "settings" | "assign_folder";
   state: "pending" | "claimed";
   preset: string | null;
+  name?: string | null;
   model: string | null;
   effort?: string | null;
+  cwd?: string | null;
+  command?: string | null;
+  initial_prompt?: string | null;
+  folder?: string | null;
   // The option tokens the server will add to this launch, already joined for display ('' when none),
   // and the revision of the file they were read from: the approval names the version it saw.
   options?: string | null;
   options_revision?: string | null;
   lease_expires_at?: number | null;
   source: Readonly<{ id: string }>;
-  // switch_account: the account ids, and their labels as the server knows them
+  // Create and switch use the account ID and its label as the server knows them.
   account?: string | null;
   account_label?: string | null;
   from_account?: string | null;
@@ -1360,6 +1366,46 @@ function describeSessionRequest(request: SessionActionRequest): string {
     : translate("paneActions.sessionRequest.create", params));
 }
 
+export const sessionFieldText = inertText;
+
+type SessionRequestDetails = Readonly<{
+  description: string;
+  fields: readonly (readonly [string, string])[];
+}>;
+
+const launchDetailKeys = ["cwd", "command", "account", "initial_prompt", "effort"] as const;
+
+function sessionRequestDetails(request: SessionActionRequest): SessionRequestDetails | null {
+  const agent = inertText(request.source.id);
+  if (request.action === "assign_folder" && typeof request.folder === "string") {
+    return {
+      description: translate("paneActions.sessionRequest.assignFolder", { agent }),
+      fields: [["paneActions.sessionRequest.listFolder", request.folder]],
+    };
+  }
+  if (request.action !== "create" || !launchDetailKeys.some(key => typeof request[key] === "string")) return null;
+  const customCommand = typeof request.command === "string";
+  const fields: SessionRequestDetails["fields"] = [
+    ["paneActions.sessionRequest.name", request.name],
+    ["paneActions.sessionRequest.folder", request.cwd],
+    ["paneActions.sessionRequest.account", typeof request.account === "string"
+      ? accountName(request.account, request.account_label) : undefined],
+    ["paneActions.sessionRequest.model", request.model],
+    ["paneActions.sessionRequest.effort", request.effort],
+    ["paneActions.sessionRequest.command", request.command],
+    ["paneActions.sessionRequest.options", customCommand ? undefined : request.options || undefined],
+    ["paneActions.sessionRequest.initialPrompt", request.initial_prompt],
+  ].filter((field): field is [string, string] => typeof field[1] === "string");
+  return {
+    description: customCommand
+      ? translate(typeof request.cwd === "string" ? "paneActions.sessionRequest.createCommandAtDestination"
+        : "paneActions.sessionRequest.createCommand", { agent })
+      : translate(typeof request.cwd === "string" ? "paneActions.sessionRequest.createAtDestination"
+        : "paneActions.sessionRequest.create", { agent, preset: inertText(presetLabel(request.preset)) }),
+    fields,
+  };
+}
+
 /** Preserve the answer across a lost lease. Older servers returned an unnamed 409,
  * so only that ambiguous case shares the bounded reclaim path. */
 export function sessionDecisionFailure(status: number, error: unknown): "stale" | "retry" | "lost" {
@@ -1369,7 +1415,7 @@ export function sessionDecisionFailure(status: number, error: unknown): "stale" 
   return error === "lease-lost" || error == null ? "lost" : "retry";
 }
 
-export type SessionRequestAsk = Readonly<{ id: string; description: string }>;
+export type SessionRequestAsk = Readonly<{ id: string; description: string; fields?: SessionRequestDetails["fields"] }>;
 type SessionRequestClaim = Readonly<{kind: "claimed"; claimNonce: string}>;
 type SessionRequestBusy = Readonly<{kind: "busy"; leaseExpiresAt: number | null}>;
 
@@ -1384,7 +1430,7 @@ export function createSessionRequestGate(ports: Readonly<{
   choose: (ask: SessionRequestAsk) => Promise<ConsentChoice<"no" | "yes">>;
   /** Close the open dialog of this request: it was decided elsewhere or withdrawn. */
   withdraw?: (id: string) => void | Promise<void>;
-  decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string) => Promise<"settled" | "stale" | "lost" | "retry">;
+  decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string, reviewedDetails?: boolean) => Promise<"settled" | "stale" | "lost" | "retry">;
   notify: (message: string) => void;
   now?: () => number;
   jitterMs?: (id: string) => number;
@@ -1432,10 +1478,13 @@ export function createSessionRequestGate(ports: Readonly<{
       || ((request.model === null || typeof request.model === "string")
         && (request.effort === null || typeof request.effort === "string")
         && Boolean(request.model || request.effort));
+    const create = request.action !== "create"
+      || launchDetailKeys.every(key => request[key] == null || typeof request[key] === "string");
+    const folder = request.action !== "assign_folder" || (typeof request.folder === "string" && request.folder.length > 0);
     return typeof request.id === "string" && request.id.length > 0
       && (request.action === "create" || request.action === "restart"
-        || request.action === "switch_account" || request.action === "settings")
-      && switchNames && settings
+        || request.action === "switch_account" || request.action === "settings" || request.action === "assign_folder")
+      && switchNames && settings && create && folder
       && (request.state === "pending" || request.state === "claimed") && !!request.source
       && typeof request.source.id === "string";
   };
@@ -1463,6 +1512,7 @@ export function createSessionRequestGate(ports: Readonly<{
         if (!value || handled.has(value.id) || inFlight.has(value.id)) continue;
         if (!ports.canAsk()) return;
         if ((deferredUntil.get(value.id) ?? 0) > now()) continue;
+        const details = sessionRequestDetails(value);
         const leaseHint = typeof value.lease_expires_at === "number" && Number.isFinite(value.lease_expires_at)
           ? value.lease_expires_at * 1000 : null;
         const waitUntil = retryAfter.get(value.id) ?? (value.state === "claimed" && leaseHint !== null
@@ -1477,7 +1527,7 @@ export function createSessionRequestGate(ports: Readonly<{
         }
         retryAfter.delete(value.id);
         inFlight.add(value.id);
-        const description = describeSessionRequest(value);
+        const description = details ? JSON.stringify(details) : describeSessionRequest(value);
         const revision = typeof value.options_revision === "string" ? value.options_revision : undefined;
         // The owner is asked from the pending row, before any claim: a claim lasts 45 s and cannot be
         // renewed, and the dialog may stay open far longer. Only an explicit Yes or No is an answer.
@@ -1486,7 +1536,7 @@ export function createSessionRequestGate(ports: Readonly<{
           decisions.delete(value.id);
           shown = value.id;
           let choice: ConsentChoice<"no" | "yes">;
-          try { choice = await ports.choose({ id: value.id, description }); } finally { if (shown === value.id) shown = null; }
+          try { choice = await ports.choose({ id: value.id, description: details?.description ?? description, ...(details ? { fields: details.fields } : {}) }); } finally { if (shown === value.id) shown = null; }
           if (choice === "withdrawn" || choice === "overtaken") {
             // Decided elsewhere or withdrawn while shown: nothing to answer.
             handled.add(value.id);
@@ -1499,7 +1549,8 @@ export function createSessionRequestGate(ports: Readonly<{
             inFlight.delete(value.id); continue;
           }
           const row = current.get(value.id);
-          if (!row || describeSessionRequest(row) !== description ||
+          const updated = row && sessionRequestDetails(row);
+          if (!row || (updated ? JSON.stringify(updated) : describeSessionRequest(row)) !== description ||
               (typeof row.options_revision === "string" ? row.options_revision : undefined) !== revision) {
             inFlight.delete(value.id);
             ports.notify(translate(row ? "paneActions.sessionRequest.changed" : "paneActions.sessionRequest.stale"));
@@ -1535,7 +1586,8 @@ export function createSessionRequestGate(ports: Readonly<{
         if (claim === "retry") { inFlight.delete(value.id); continue; }
         retryAfter.delete(value.id); notifiedLease.delete(value.id);
         claims.set(value.id, claim.claimNonce);
-        const outcome = await ports.decide(value.id, answer.approve, claim.claimNonce, revision);
+        const outcome = await ports.decide(value.id, answer.approve, claim.claimNonce, revision,
+          answer.approve && details !== null);
         if (outcome === "settled") handled.add(value.id);
         if (outcome === "stale") {
           handled.add(value.id);

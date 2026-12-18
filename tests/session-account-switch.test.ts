@@ -81,7 +81,7 @@ describe('account switch requests', {skip: SKIP}, () => {
     assert.equal((await requested(source, 'Reserve')).account, 'spare', 'its label alone still names it');
   });
 
-  test('the agent kind is the session\'s: a body naming another agent or session is refused, and no other action names an account', async () => {
+  test('the agent kind is the session\'s: a body naming another agent or session is refused, and restart does not accept an account', async () => {
     const before = launches().length;
     // refused for their shape, before any account is looked at (Client serves Claude only: never this Codex session)
     for (const body of [{action: 'switch_account', account: 'client', agent: 'claude'},
@@ -92,11 +92,12 @@ describe('account switch requests', {skip: SKIP}, () => {
       assert.equal(response.status, 400, JSON.stringify(body));
       assert.equal(await response.text(), 'Invalid request fields', JSON.stringify(body));
     }
-    for (const body of [{action: 'restart', account: 'travel'}, {action: 'create', preset: 'codex', account: 'travel'}]) {
-      const response = await ask(source, body);
-      assert.equal(response.status, 400, JSON.stringify(body));
-      assert.equal(await response.text(), 'Only an account switch names an account', JSON.stringify(body));
-    }
+    const restart = await ask(source, {action: 'restart', account: 'travel'});
+    assert.equal(restart.status, 400);
+    assert.equal(await restart.text(), 'Only an account switch names an account');
+    const create = await ask(source, {action: 'create', preset: 'codex', account: 'travel'});
+    assert.equal(create.status, 202);
+    assert.equal((await create.json()).request.account, 'travel');
     await sleep(300);
     assert.equal(launches().length, before, 'nothing started');
   });

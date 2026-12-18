@@ -234,13 +234,24 @@ a terminal.
 
 ## Ask for sessions
 
-Use `session.create_request` to ask the owner to start a new agent session in the folder where
-your session started, or `session.restart_request` to restart your own conversation. Read the
-request outcome with `session.action_status`. The owner approves the request in the page, and an
-undecided request expires. A restart stops your agent and starts it
+Use `session.create_request` to ask the owner to start a new agent session. With no `cwd`, it
+uses the current session's working directory. Specify an absolute path on this host to use a
+different directory. The request can select the preset, name, model, backend account alias,
+reasoning effort and initial prompt. The account defaults to `default`. The backend must
+support the requested effort and initial prompt. A custom `command` is a shell command shown
+in the approval dialog. Mesh refuses to combine a shell command with options that require a
+managed agent launch.
+
+Use `session.restart_request` to restart your own conversation.
+Read the request outcome with `session.action_status`. The owner approves the request in the
+page, and an undecided request expires. A restart stops your agent and starts it
 again in the same session and terminal (in a new session when the agent is the session's own
 program; when it cannot be stopped alone otherwise, nothing is stopped and the request fails with
 what the owner can do); the session is then a new incarnation.
+
+Use `session.assign_folder_request` with the exact name of an existing Mesh session-list folder
+to ask the owner to place your calling session in that folder. Mesh shows the destination before
+approval. The running process, backend account, conversation and working directory stay in place.
 
 Use `control.status` to read your execution state and the model or reasoning effort declared at
 launch, when visible. The separate observed values stay empty until Mesh can see an inference.

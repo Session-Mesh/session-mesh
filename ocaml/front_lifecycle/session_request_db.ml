@@ -27,8 +27,8 @@ let claim_ttl = 45.
 
 (* Older servers must never pick up an operator restart as a plain approved
    agent request. They would skip its conversation and process bindings. *)
-let approved_states = [ "approved"; "approved_options_v1"; "settings_approved"; "native_approved"; "operator_restart_approved" ]
-let executing_states = [ "executing"; "settings_executing"; "native_executing"; "operator_restart_executing" ]
+let approved_states = [ "approved"; "approved_options_v1"; "settings_approved"; "native_approved"; "configured_approved"; "folder_approved"; "operator_restart_approved" ]
+let executing_states = [ "executing"; "settings_executing"; "native_executing"; "configured_executing"; "folder_executing"; "operator_restart_executing" ]
 let active_states = [ "pending"; "claimed" ] @ approved_states @ executing_states
 
 let terminal_states = [ "rejected"; "completed"; "failed"; "execution_unknown" ]
@@ -267,7 +267,7 @@ let set_aside path message =
 let columns =
   "id, action, source_json, preset, requested_name, model, state, created_at, result_json, claim_tab_nonce, \
    claim_nonce, claim_expires_at, decision, decided_claim_nonce, terminal_at, account, from_account, effort, \
-   conversation, approved_options_json, approved_options_revision, switch_binding_json"
+   conversation, approved_options_json, approved_options_revision, switch_binding_json, cwd, command, initial_prompt, folder"
 
 let c_id = 0
 let c_action = 1
@@ -289,6 +289,10 @@ let c_effort = 17
 let c_conversation = 18
 let c_options = 19
 let c_binding = 21
+let c_cwd = 22
+let c_command = 23
+let c_initial_prompt = 24
+let c_folder = 25
 
 let value : Sqlite3.Data.t -> json = function
   | TEXT s -> `String s
@@ -305,16 +309,30 @@ let public_state = function
   | state when List.mem state executing_states -> "executing"
   | s -> s
 
+let configured_row row =
+  (text row c_action = Some "create"
+     && List.exists (fun i -> text row i <> None)
+          [ c_cwd; c_command; c_initial_prompt; c_effort; c_account ])
+
 (* [Requests._row] *)
 let row_json (row : Sqlite3.Data.t array) =
   let action = value row.(c_action) in
   let settings = action = `String "settings" in
+  let details =
+    if not (configured_row row) then []
+    else
+      List.filter_map
+        (fun (key, i) -> Option.map (fun v -> (key, `String v)) (text row i))
+        [ ("cwd", c_cwd); ("command", c_command); ("initial_prompt", c_initial_prompt); ("effort", c_effort) ]
+  in
   `Assoc
     ([
        ("id", value row.(c_id)); ("action", action); ("source", decode row.(c_source)); ("preset", value row.(c_preset));
        ("name", value row.(c_name)); ("model", value row.(c_model));
      ]
     @ (if settings then [ ("effort", value row.(c_effort)); ("conversation", value row.(c_conversation)) ] else [])
+    @ (if action = `String "assign_folder" then [ ("folder", value row.(c_folder)) ] else [])
+    @ details
     @ [
         ("account", value row.(c_account)); ("from_account", value row.(c_from));
         ("state", match text row c_state with Some s -> `String (public_state s) | None -> value row.(c_state));
@@ -403,7 +421,7 @@ let connect t =
          if not (List.mem column present) then exec db ("ALTER TABLE session_requests ADD COLUMN " ^ column ^ " TEXT") [])
        [
          "account"; "from_account"; "effort"; "conversation"; "approved_options_json"; "approved_options_revision";
-         "switch_binding_json";
+         "switch_binding_json"; "cwd"; "command"; "initial_prompt"; "folder";
        ];
      exec db
        "\n\
@@ -441,6 +459,22 @@ let connect t =
               server'); END")
             [])
         [ "INSERT"; "UPDATE OF state, action, switch_binding_json" ];
+      List.iter
+        (fun operation ->
+          let trigger = if operation = "INSERT" then "configured_legacy_insert" else "configured_legacy_update" in
+          exec db
+            ("CREATE TRIGGER IF NOT EXISTS " ^ trigger ^ " BEFORE " ^ operation
+           ^ " ON session_requests WHEN (NEW.action = 'create' AND \
+              (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR \
+               NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND \
+              NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN \
+              SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END")
+            [])
+        [ "INSERT"; "UPDATE OF state, action, cwd, command, initial_prompt, effort, account" ];
+      exec db
+        "CREATE TRIGGER IF NOT EXISTS folder_legacy_approval BEFORE UPDATE OF state ON session_requests \
+         WHEN NEW.action = 'assign_folder' AND NEW.state IN ('approved', 'executing') BEGIN \
+         SELECT RAISE(ABORT, 'folder assignment requires a compatible server'); END" [];
       exec db
         "UPDATE session_requests SET state = 'native_approved' WHERE action = 'switch_account' AND \
          switch_binding_json IS NOT NULL AND state = 'approved'"
@@ -565,17 +599,43 @@ let optional_model = function
   | `String m when model_re m -> Some m
   | _ -> invalid "Invalid model"
 
+let optional_text body key ~limit ~valid ~message =
+  match get_null body key with
+  | `Null -> `Null
+  | `String s as v
+    when len_between s 1 limit && String.trim s <> "" && String.is_valid_utf_8 s && valid s ->
+      v
+  | _ -> invalid message
+
+let absolute_cwd s = not (Filename.is_relative s) && G7b_pystr.is_printable s
+
+let prompt_text s =
+  String.map (function '\n' | '\t' -> ' ' | c -> c) s |> G7b_pystr.is_printable
+
 let validate source body ~enabled_agent ~resumable ~current_account ~conversation ~switch_binding =
   (match body with
   | `Assoc l
-    when List.for_all (fun (k, _) -> List.mem k [ "action"; "preset"; "name"; "model"; "account"; "effort" ]) l ->
+    when List.length l = List.length (keys body)
+         && List.for_all
+              (fun (k, _) ->
+                List.mem k [ "action"; "preset"; "name"; "model"; "account"; "effort"; "cwd"; "command"; "initial_prompt"; "folder" ])
+              l ->
       ()
   | _ -> invalid "Invalid request fields");
   let action = get_null body "action" in
   let action =
     match action with
-    | `String (("create" | "restart" | "switch_account" | "settings") as a) -> a
+    | `String (("create" | "restart" | "switch_account" | "settings" | "assign_folder") as a) -> a
     | _ -> invalid "Invalid session action"
+  in
+  let folder =
+    if action = "assign_folder" then begin
+      if keys body <> [ "action"; "folder" ] then invalid "Invalid request fields";
+      match get_null body "folder" with
+      | `String name when name <> "" && Lifecycle_text.clean name = name -> `String name
+      | _ -> invalid "Invalid session list folder"
+    end else if mem body "folder" then invalid "Invalid request fields"
+    else `Null
   in
   let agent = get_null source "agent" in
   let account, from_account, switch_binding =
@@ -595,8 +655,15 @@ let validate source body ~enabled_agent ~resumable ~current_account ~conversatio
       in
       (account, `String current, binding)
     end
-    else if mem body "account" then invalid "Only an account switch names an account"
     else if switch_binding <> None then invalid "Only an account switch has a binding"
+    else if action = "create" then
+      let account = get_null body "account" in
+      (match account with
+      | `Null -> ()
+      | `String a when account_re a -> ()
+      | _ -> invalid "Invalid account");
+      (account, `Null, None)
+    else if mem body "account" then invalid "Only an account switch names an account"
     else (`Null, `Null, None)
   in
   let model = optional_model (get_null body "model") in
@@ -610,10 +677,23 @@ let validate source body ~enabled_agent ~resumable ~current_account ~conversatio
     if (mem body "model" && model = None) || (model = None && effort = `Null) then
       invalid "Specify a model or reasoning effort"
   end
+  else if action = "create" then begin
+    if effort <> `Null && not (str_in settings_efforts effort) then invalid "Unsupported reasoning effort"
+  end
   else if mem body "effort" then invalid "Only a settings request selects a reasoning effort";
+  let cwd, command, initial_prompt =
+    match action with
+    | "create" ->
+        ( optional_text body "cwd" ~limit:4096 ~valid:absolute_cwd ~message:"Working directory must be an absolute path",
+          optional_text body "command" ~limit:4096 ~valid:G7b_pystr.is_printable ~message:"Invalid session command",
+          optional_text body "initial_prompt" ~limit:8192 ~valid:prompt_text ~message:"Invalid initial prompt" )
+    | _ ->
+        if List.exists (mem body) [ "cwd"; "command"; "initial_prompt" ] then invalid "Invalid request fields";
+        (`Null, `Null, `Null)
+  in
   let preset, name =
     match action with
-    | "switch_account" -> (agent, `Null)
+    | "switch_account" | "assign_folder" -> (agent, `Null)
     | "create" ->
         let preset = match get_null body "preset" with `String p -> p | _ -> invalid "Unknown or disabled agent preset" in
         if List.mem preset owner_only_presets then
@@ -632,7 +712,7 @@ let validate source body ~enabled_agent ~resumable ~current_account ~conversatio
         if not (match agent with `String a -> resumable a | _ -> false) then invalid "This agent does not support resume";
         (agent, `Null)
   in
-  (action, preset, name, model, effort, account, from_account, switch_binding)
+  (action, preset, name, model, effort, account, from_account, switch_binding, cwd, command, initial_prompt, folder)
 
 let opt_param = function `String s -> P s | `Null -> N | j -> P (Yojson.Safe.to_string j)
 let state_params = strings active_states
@@ -641,7 +721,7 @@ let create_request ~operator_restart t ~source body ~enabled_agent ~resumable ?c
     ?switch_binding ?(unique_active_switch = false) () =
   match validate source body ~enabled_agent ~resumable ~current_account ~conversation ~switch_binding with
   | exception Value_error m -> Error m
-  | action, preset, name, model, effort, account, from_account, binding -> (
+  | action, preset, name, model, effort, account, from_account, binding, cwd, command, initial_prompt, folder -> (
       let now = t.clock () and request_id = t.token 18 in
       let source_json = encode source in
       sql_failed @@ fun () ->
@@ -679,13 +759,14 @@ let create_request ~operator_restart t ~source body ~enabled_agent ~resumable ?c
             if for_source >= max_active_per_source then invalid "Too many active requests for this session";
             exec db
               "INSERT INTO session_requests (id, action, source_json, preset, requested_name, model, account, \
-               from_account, effort, conversation, switch_binding_json, state, created_at) VALUES (?, ?, ?, ?, ?, ?, \
-               ?, ?, ?, ?, ?, ?, ?)"
+               from_account, effort, conversation, switch_binding_json, cwd, command, initial_prompt, folder, state, created_at) VALUES (?, ?, ?, ?, ?, ?, \
+               ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
               [
                 P request_id; P action; P source_json; opt_param preset; opt_param name;
                 (match model with Some m -> P m | None -> N); opt_param account; opt_param from_account;
                 opt_param effort; (match conversation with Some c -> P c | None -> N);
                 (match binding with Some b -> P (encode b) | None -> N);
+                opt_param cwd; opt_param command; opt_param initial_prompt; opt_param folder;
                 P (if operator_restart then "operator_restart_approved" else "pending"); F now;
               ];
             select db request_id)
@@ -800,6 +881,8 @@ let decide t request_id ~approve ~claim_nonce ~approved_options ~options_revisio
             | _ ->
                 let state =
                   if not approve then "rejected"
+                  else if action = Some "assign_folder" then "folder_approved"
+                  else if configured_row row then "configured_approved"
                   else if create then "approved_options_v1"
                   else if action = Some "settings" then "settings_approved"
                   else if action = Some "switch_account" && row.(c_binding) <> NULL then "native_approved"
@@ -827,7 +910,7 @@ let begin_execution t request_id =
   transaction t (fun db ->
       prune db (t.clock ());
       exec db
-        ("UPDATE session_requests SET state = CASE WHEN action = 'settings' THEN 'settings_executing' WHEN state = \
+        ("UPDATE session_requests SET state = CASE WHEN state = 'configured_approved' THEN 'configured_executing' WHEN state = 'folder_approved' THEN 'folder_executing' WHEN action = 'settings' THEN 'settings_executing' WHEN state = \
           'native_approved' THEN 'native_executing' WHEN state = 'operator_restart_approved' THEN \
           'operator_restart_executing' ELSE 'executing' END WHERE id = ? AND state IN (" ^ slots approved_states ^ ")")
         (P request_id :: strings approved_states);
@@ -840,8 +923,21 @@ let begin_execution t request_id =
             | `Assoc l when text row c_action = Some "create" -> Some (`Assoc (l @ [ ("_approved_options", decode row.(c_options)) ]))
             | item -> Some item))
 
-let finish t request_id ~result ~error ~detail =
+let persist_terminal t request_id ~state ~value =
   let now = t.clock () in
+  sql_failed @@ fun () ->
+  transaction t (fun db ->
+      exec db
+        ("UPDATE session_requests SET state = ?, result_json = ?, terminal_at = ? WHERE id = ? AND state IN ("
+        ^ slots executing_states ^ ")")
+        ([ P state; P (encode value); F now; P request_id ] @ strings executing_states);
+      if Sqlite3.changes db <> 1 then None
+      else begin
+        prune db now;
+        Option.map row_json (select db request_id)
+      end)
+
+let finish t request_id ~result ~error ~detail =
   let state, value =
     match error with
     | None -> ("completed", Option.value result ~default:`Null)
@@ -854,14 +950,7 @@ let finish t request_id ~result ~error ~detail =
         in
         ("failed", `Assoc merged)
   in
-  sql_failed @@ fun () ->
-  transaction t (fun db ->
-      exec db
-        ("UPDATE session_requests SET state = ?, result_json = ?, terminal_at = ? WHERE id = ? AND state IN ("
-        ^ slots executing_states ^ ")")
-        ([ P state; P (encode value); F now; P request_id ] @ strings executing_states);
-      if Sqlite3.changes db <> 1 then None
-      else begin
-        prune db now;
-        Option.map row_json (select db request_id)
-      end)
+  persist_terminal t request_id ~state ~value
+
+let finish_unknown t request_id ~error =
+  persist_terminal t request_id ~state:"execution_unknown" ~value:(`Assoc [ ("error", `String error) ])

@@ -310,8 +310,20 @@ let record_listing config ~recorded mesh ~order ~read_at
             | Some _ | None -> None)
           raw
       in
+      let snapshot_rows =
+        List.map
+          (fun row ->
+            match List.find_opt (fun s -> same_incarnation (member "name" s, member "created" s)
+                                      (member "name" row, member "created" row)) raw with
+            | Some s -> (
+                match List.assoc_opt "startup_arguments_digest" (Rows.meta s) with
+                | Some (`String _ as digest) -> set "startup_arguments_digest" digest row
+                | Some _ | None -> row)
+            | None -> row)
+          mesh
+      in
       let restorable, durable =
-        Listing_files.record config.files ~mesh ~host:r.identity ~seen ~nonces
+        Listing_files.record config.files ~mesh:snapshot_rows ~host:r.identity ~seen ~nonces
           ~order
       in
       (mesh, Some folders, restorable, durable)

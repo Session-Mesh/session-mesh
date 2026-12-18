@@ -276,6 +276,13 @@ let identity_source_of_listing (agent : json) : json =
   | `String s when String.starts_with ~prefix:"argv" s -> str "argv"
   | _ -> `Null
 
+let saved_argv session agent =
+  let argv = Py.get agent "argv" in
+  match (Py.get session "startup_arguments_digest", argv) with
+  | `String proof, `List args when List.for_all (function `String _ -> true | _ -> false) args ->
+      `List (List.filter_map string_opt args |> Startup_arguments.strip proof |> List.map str)
+  | _ -> if Py.truthy argv then argv else `List []
+
 let entry_of (session : json) =
   let agent = Py.get session "agent" in
   let kept : json =
@@ -285,7 +292,7 @@ let entry_of (session : json) =
         [
           ("type", Py.get agent "type");
           ("session_id", if Py.get agent "identity_source" = `String "history_cwd" then `Null else Py.get agent "session_id");
-          ("argv", if Py.truthy (Py.get agent "argv") then Py.get agent "argv" else `List []);
+          ("argv", saved_argv session agent);
           ("identity_source", identity_source_of_listing agent);
           ("started", Py.get agent "started");
         ]

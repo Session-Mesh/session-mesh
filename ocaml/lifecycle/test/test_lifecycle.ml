@@ -117,6 +117,33 @@ let update_registry file ~migrated change =
         file := Some (Yojson.Safe.to_string (I.to_json after));
         after)
 
+let test_initial_prompt_snapshot () =
+  let prompt = String.make 8191 'x' ^ "\n" in
+  let check kind startup =
+    let options = [ kind; "--model"; "chosen" ] in
+    let row proof =
+      `Assoc
+        [
+          ("name", `String "prompt-session"); ("cwd", `String "/workspace"); ("created", `Float 42.);
+          ("startup_arguments_digest", `String proof);
+          ( "agent",
+            `Assoc
+              [
+                ("type", `String kind); ("session_id", `String "conversation-id");
+                ("argv", `List (List.map (fun argument -> `String argument) (options @ startup)));
+              ] );
+        ]
+    in
+    let entry = Option.get (R.entry_of (row (Startup_arguments.digest startup))) in
+    let agent = Option.get entry.agent in
+    Alcotest.(check (list string)) "saved argv keeps launch options only" options agent.argv;
+    Alcotest.(check (option string)) "conversation preserved" (Some "conversation-id") (Option.map (fun (id : R.Sid.t) -> (id :> string)) agent.session_id);
+    Alcotest.(check bool) "unverified arguments cannot bypass the bound" true
+      (R.entry_of (row (Startup_arguments.digest [ "different" ])) = None)
+  in
+  check "codex" [ "--"; prompt ];
+  check "opencode" [ "--prompt=" ^ prompt ]
+
 let source_of file = match file with None -> `Missing | Some t -> `Text t
 
 module Mem_snapshot = struct
@@ -920,6 +947,7 @@ let () =
           Alcotest.test_case "organize.clean" `Quick test_clean;
           Alcotest.test_case "respawn entries" `Quick test_entries;
           Alcotest.test_case "respawn record" `Quick test_record;
+          Alcotest.test_case "initial prompt snapshot" `Quick test_initial_prompt_snapshot;
           Alcotest.test_case "respawn restore" `Quick test_restore;
           Alcotest.test_case "respawn claims" `Quick test_claims;
           Alcotest.test_case "respawn holder window" `Quick test_holder_window;

@@ -323,11 +323,15 @@ module Make (E : ENV) = struct
           Result.map Option.some (E.activate_launch ~known_agent:known ~command ~nonce ~cwd:s.cwd ~account_env)
       | Some _ | None -> Ok command
     in
-    let command =
+    let reach_env = E.mesh_reach_env () in
+    let* command, startup_env =
       match command with
       | Some c when c <> "" -> (
-          Some (match context with Some ctx -> E.profile_command c ctx known | None -> E.with_account c account_env))
-      | Some _ | None -> command
+          let command = match context with Some ctx -> E.profile_command c ctx known | None -> E.with_account c account_env in
+          Result.map
+            (fun (line, env) -> (Some line, List.map (fun (key, value) -> (key, `String value)) env))
+            (G7b_launch.startup_command ~env_slots:(32 - 2 - List.length reach_env) command s.startup_arguments))
+      | Some _ | None -> Ok (command, [])
     in
     let* () =
       match s.account_revision with
@@ -351,11 +355,14 @@ module Make (E : ENV) = struct
     let env =
       `Assoc
         ([ ("MESH_SESSION", `String name); ("MESH_SESSION_TOKEN", `String (E.issue_token name nonce)) ]
-        @ E.mesh_reach_env ())
+        @ reach_env @ startup_env)
     in
     let opt = function Some v -> `String v | None -> `Null in
     let meta =
       [ ("agent", opt s.agent); ("known_agent", opt known); ("nonce", `String nonce) ]
+      @ (match s.startup_arguments with
+        | [] -> []
+        | args -> [ ("startup_arguments_digest", `String (Startup_arguments.digest args)) ])
       @ (match !notice with Some n when n <> "" -> [ ("notice", `String n) ] | Some _ | None -> [])
       @ (if G7b_py.truthy account_env then [ ("account", opt account) ] else [])
       @ (match (context, s.default_context_revision) with

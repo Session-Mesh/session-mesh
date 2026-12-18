@@ -175,6 +175,36 @@ let switch_env t =
     let conf_dir = Lifecycle_stores.conf_dir_path t.conf
   end : PENDING)
 
+let assign_folder t (module H : G7b_host.HOST) item =
+  let source = G7b_py.item item "source" in
+  match (G7b_py.get_or_null item "folder", G7b_py.get_or_null source "id") with
+  | `String folder, `String name when folder <> "" && Lifecycle_text.clean folder = folder ->
+      Eio.Mutex.use_rw ~protect:false App_locks.organisation @@ fun () ->
+      let* listed = H.host (G7b_host.op "list" []) in
+      if not (G7b_session_actions.valid_listing listed) then Error (unavailable "Invalid session list")
+      else
+        let* live = Front_lifecycle.live_of listed in
+        let created = G7b_py.get_or_null source "created" in
+        (match List.assoc_opt name live with
+        | Some current when G7b_py.eq current created ->
+            let body =
+              `Assoc [ ("op", `String "move"); ("id", `String name); ("folder", `String folder); ("expected_created", created) ]
+            in
+            let* _ =
+              in_thread (fun () ->
+                  match Lifecycle_stores.Organize.apply t.conf body live with
+                  | Error (`Refused e) -> Error (conflict (Organize_core.error_message e))
+                  | Error (`Write_failed e) -> Error (Os_error e)
+                  | Error (`View_failed _) ->
+                      prerr_endline "session actions: folder assignment saved but its final view failed";
+                      Ok ()
+                  | Ok _ -> Ok ())
+              |> Result.join
+            in
+            Ok (`Assoc [ ("id", `String name); ("folder", `String folder) ])
+        | Some _ | None -> Error (conflict "Requesting session replaced"))
+  | _ -> Error (bad_request "Invalid session list folder")
+
 (* [_run_session_action_once] on the store, the host and the pending execution *)
 let run_once t request_id =
   let module H = (val t.host) in
@@ -190,15 +220,20 @@ let run_once t request_id =
     let status id = Result.map (Option.value ~default:`Null) (in_thread (fun () -> Db.status t.store id))
 
     let finish id (f : G7b_session_actions.finish) =
-      let result, error, detail =
+      let persist () =
         match f with
-        | Done r -> (Some r, None, [])
-        | Failed { error; detail } -> (None, Some error, match detail with Some (`Assoc l) -> l | Some _ | None -> [])
+        | Done result -> Db.finish t.store id ~result:(Some result) ~error:None ~detail:[]
+        | Failed { error; detail } ->
+            let detail = match detail with Some (`Assoc l) -> l | Some _ | None -> [] in
+            Db.finish t.store id ~result:None ~error:(Some error) ~detail
+        | Execution_unknown error -> Db.finish_unknown t.store id ~error
       in
-      Result.map (Option.value ~default:`Null) (in_thread (fun () -> Db.finish t.store id ~result ~error ~detail))
+      Result.map (Option.value ~default:`Null) (in_thread persist)
 
     let new_nonce () = token_hex 16
-    let execute item ~create_nonce = W.execute item ~create_nonce
+    let execute item ~create_nonce =
+      if G7b_py.get_or_null item "action" = `String "assign_folder" then assign_folder t (module H) item
+      else W.execute item ~create_nonce
     let flow_record = S.flow_record
     let log line = print_endline line
   end in
@@ -407,7 +442,16 @@ end)
     in
     let enabled = List.filter S.agent_enabled asked and resumable = List.filter S.resumable asked in
     in_thread (fun () ->
-        Db.create t.store ~source body ~enabled_agent:(fun p -> List.mem p enabled)
+        let folder_exists =
+          match (G7b_py.get_or_null body "action", G7b_py.get_or_null body "folder") with
+          | `String "assign_folder", `String folder when folder <> "" && Lifecycle_text.clean folder = folder ->
+              (match Lifecycle_stores.Organize.view t.conf ~prune:false [] with
+              | Ok view -> List.mem folder view.view_folders
+              | Error message -> raise (Db.Store_failed message))
+          | _ -> true
+        in
+        if not folder_exists then Error "Unknown session list folder"
+        else Db.create t.store ~source body ~enabled_agent:(fun p -> List.mem p enabled)
           ~resumable:(fun a -> List.mem a resumable) ?current_account
           ?conversation:(match conversation with Some (`String c) -> Some c | Some _ | None -> None)
           ?switch_binding ~unique_active_switch ())
