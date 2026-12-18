@@ -310,7 +310,24 @@ jobs:
             if (( i % 2 == shard )); then selected+=("${files[i]}"); fi
           done
           ((${#selected[@]} > 0)) || { echo "empty Node test shard" >&2; exit 1; }
-          node --experimental-strip-types --test --test-concurrency=4 "${selected[@]}"
+          # The live OpenCode checkpoint recovery case has real PTY processes and time-bounded
+          # helper calls. Give it the runner to itself within its existing shard.
+          parallel=()
+          isolated=()
+          for file in "${selected[@]}"; do
+            case "$file" in
+              tests/web-front-session-opencode.test.ts) isolated+=("$file") ;;
+              *) parallel+=("$file") ;;
+            esac
+          done
+          status=0
+          if ((${#parallel[@]} > 0)); then
+            node --experimental-strip-types --test --test-concurrency=4 "${parallel[@]}" || status=$?
+          fi
+          if ((${#isolated[@]} > 0)); then
+            node --experimental-strip-types --test "${isolated[@]}" || status=$?
+          fi
+          exit "$status"
 
   light_capacity:
     name: Select light runner capacity
