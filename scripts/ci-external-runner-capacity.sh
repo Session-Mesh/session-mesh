@@ -29,8 +29,9 @@ jq -ec --argjson time "$(date +%s)" '
       browser_available: ($vm_slots >= 3),
       browser_slots: ([$vm_slots - $frontend_slots, 4] | min),
       light_available: ($light_slots > 0),
-      light_slots: ([$light_slots, 2] | min),
+      light_slots: ([$light_slots, 5] | min),
       leaks_available: (slots($runners; "mesh-external-leaks"; "linux"; "x64") > 0),
+      historical_available: (slots($runners; "mesh-external-historical"; "linux"; "x64") > 0),
       macos_slots: ([slots($runners; "mesh-external-macos"; "macos"; "arm64"), 3] | min)
     }
 ' <<< "$pages"

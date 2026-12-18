@@ -16,7 +16,7 @@
 import {blockOf, commandAt, expressions, githubProperties, jobBlocks, type Line, MAX_TIMEOUT_MINUTES, parseLines, permissionValues, stepOf, timeoutProblems,
   usesOf} from './public-ci-workflow-lib.ts';
 import {allowedContinueOnError, checkMacosWorkflow, checkNoMacosJob, MACOS_TEST_RUNNERS_CAPACITY, MACOS_TEST_RUNNERS_GUARD, MACOS_RUNNER, macosQueueRunsOn, runnerFor, timeoutCap} from './public-ci-macos-checks.ts';
-import {EXTERNAL_TEST_RUNNERS_GUARD} from './ci-runner-pools.ts';
+import {EXTERNAL_TEST_RUNNERS_GUARD, HISTORICAL_CAPACITY, HISTORICAL_RUNNERS_GUARD, historicalQueueRunsOn} from './ci-runner-pools.ts';
 import {BACKPORT_CHECKS, checkBackportEvent, checkBackportPermissions, checkBackportSecrets, checkBackportTriggers} from './backport-workflow-checks.ts';
 import {checkRegisterEvent, checkRegisterPermissions, checkRegisterSecrets, checkRegisterTriggers, REGISTER_CHECKS} from './backport-register-workflow-checks.ts';
 import {checkCleanupTriggers, checkPreviewActions, checkPreviewEvent, checkPreviewSecrets, checkPreviewTriggers, CLEANUP_CHECKS, PREVIEW_CHECKS} from './site-preview-workflow-checks.ts';
@@ -117,8 +117,9 @@ export const TEST_RUNNERS_CAPACITY = `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && vars.M
 function testPool(internal: string, external: string): string {
   return `fromJSON(${EXTERNAL_TEST_RUNNERS_GUARD} && '["self-hosted","Linux","X64","${external}"]' || '["self-hosted","${internal}"]')`;
 }
-export function summaryQueueRunsOn(): string {
-  return `\${{ ${TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && ${testPool('mesh-queue-light', 'mesh-external-light')} || '${RUNNER}' }}`;
+export function summaryQueueRunsOn(job: 'frontend' | 'browser' = 'frontend'): string {
+  const rank = job === 'frontend' ? '0' : "fromJSON('[1,2,3,4]')[matrix.shard]";
+  return `\${{ ${TEST_RUNNERS_GUARD} && needs.light_capacity.outputs.attempt == github.run_attempt && ${rank} < fromJSON(needs.light_capacity.outputs.slots || '0') && ${testPool('mesh-queue-light', 'mesh-external-light')} || '${RUNNER}' }}`;
 }
 
 export function nativeQueueRunsOn(): string {
@@ -143,17 +144,18 @@ export function browserQueueRunsOn(): string {
 
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).
 // `queueRunners`: the guarded expression of the extra queue runners is accepted too (public profile only).
-function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RUNNER, queueRunners = false): string[] {
+function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RUNNER, queueRunners = false, historical = false): string[] {
   const problems: string[] = [];
   const guarded = new Set<Line>();
   const queueExpressions = new Map<Line, string>();
   for (const job of jobBlocks(lines)) {
-    const expression = job.name === 'native' ? nativeQueueRunsOn() :
+    const expression = historical ? (job.name === 'historical-migrations' ? historicalQueueRunsOn() : undefined) :
+      job.name === 'native' ? nativeQueueRunsOn() :
       job.name === 'ocaml' ? ocamlQueueRunsOn() :
       job.name === 'leaks' ? leaksQueueRunsOn() :
       job.name === 'frontend_parts' ? frontendQueueRunsOn() :
       job.name === 'browser_parts' ? browserQueueRunsOn() :
-      job.name === 'browser' || job.name === 'frontend' ? summaryQueueRunsOn() : undefined;
+      job.name === 'browser' || job.name === 'frontend' ? summaryQueueRunsOn(job.name) : undefined;
     if (expression !== undefined) {
       for (const line of job.block.filter((item) => item.key === 'runs-on')) queueExpressions.set(line, expression);
     }
@@ -162,7 +164,7 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
     if (line.key !== 'runs-on') return;
     const value = line.value || blockOf(lines, index).map((item) => item.text.trim()).join(' ');
     const expected = runnerOf(line);
-    if (queueRunners && expected === RUNNER && value === queueExpressions.get(line)) guarded.add(line);
+    if ((queueRunners || historical) && expected === RUNNER && value === queueExpressions.get(line)) guarded.add(line);
     else if (expected === MACOS_RUNNER && value === macosQueueRunsOn()) guarded.add(line);
     else if (/self-hosted|mesh-queue/i.test(value)) problems.push(`line ${line.number}: self-hosted runner outside the guarded queue runner expression`);
     else if (value !== expected) problems.push(`line ${line.number}: runner ${value || '(empty)'} is not ${expected}`);
@@ -215,11 +217,11 @@ function checkInjection(lines: Line[], allowBodyEnv = false, allowQueueEnv = fal
     // The pinned runner selectors compare repository identities at scheduling time. The value
     // cannot enter a shell command, and checkRunners also pins the permitted jobs and profiles.
     if (!line.inBlock && line.key === 'runs-on' &&
-        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), ocamlQueueRunsOn(), summaryQueueRunsOn(), leaksQueueRunsOn(), macosQueueRunsOn()].includes(line.value)) continue;
+        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), ocamlQueueRunsOn(), summaryQueueRunsOn(), summaryQueueRunsOn('browser'), leaksQueueRunsOn(), macosQueueRunsOn(), historicalQueueRunsOn()].includes(line.value)) continue;
     if (!line.inBlock && line.key === 'if' &&
-        [TEST_RUNNERS_GUARD, MACOS_TEST_RUNNERS_GUARD, "runner.environment == 'github-hosted'",
+        [TEST_RUNNERS_GUARD, MACOS_TEST_RUNNERS_GUARD, HISTORICAL_RUNNERS_GUARD, `\${{ cancelled() == false && ${TEST_RUNNERS_GUARD} }}`, "runner.environment == 'github-hosted'",
           "runner.environment != 'github-hosted'", `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
-    if (!line.inBlock && line.key === 'CAPACITY' && [TEST_RUNNERS_CAPACITY, MACOS_TEST_RUNNERS_CAPACITY].includes(line.value)) continue;
+    if (!line.inBlock && line.key === 'CAPACITY' && [TEST_RUNNERS_CAPACITY, MACOS_TEST_RUNNERS_CAPACITY, HISTORICAL_CAPACITY].includes(line.value)) continue;
     const properties = githubProperties(body);
     if (properties.includes(null)) problems.push(`line ${number}: github context read whole or by a computed index`);
     if (properties.some((name) => name === 'event' || name === 'head_ref')) {
@@ -368,7 +370,7 @@ function profileChecks(profile: Profile): {runners: Check; secrets: Check; injec
         triggers: checkRegisterTriggers, permissions: checkRegisterPermissions};
     case 'historical':
       // The historical asset fetcher uses only public endpoints; the shared checker rejects every token.
-      return shared;
+      return {...shared, runners: (items) => checkRunners(items, () => RUNNER, false, true)};
     case 'public':
       return {...shared, runners: (items) => checkRunners(items, () => RUNNER, true), injection: (items) => checkInjection(items, false, true)};
     case 'macos':
