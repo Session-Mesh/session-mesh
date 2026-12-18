@@ -573,7 +573,15 @@ let type_when_ready ?(clear_line = false) env s command =
   in
   wait ()
 
-(* A session whose fiber fails ends alone: its programs are killed, it leaves
+let kill_failed_group ~kill pid =
+  try kill (-pid) Sys.sigkill with
+  | Unix.Unix_error (Unix.ESRCH, _, _) -> ()
+  | Unix.Unix_error (Unix.EPERM, _, _) ->
+      (* The leader has already been reaped. Never retry against a reused
+         identifier or let a denied group signal cancel other sessions. *)
+      log "permission denied signalling failed session group during cleanup"
+
+(* A session whose fiber fails ends alone: we signal its group, it leaves
    the listing and its attachments are closed; the host and the other
    sessions go on. The leader was already killed and reaped when the
    session's switch was cancelled. *)
@@ -583,9 +591,7 @@ let end_failed_session sessions owned s finish failure =
   s.finishing <- true;
   (* Not once the host itself has reaped the leader: its group may be gone
      and its number reused. *)
-  (if s.alive then
-     try Unix.kill (-s.pid) Sys.sigkill
-     with Unix.Unix_error (Unix.ESRCH, _, _) -> ());
+  if s.alive then kill_failed_group ~kill:Unix.kill s.pid;
   s.alive <- false;
   Mesh_pty_input.close s.input;
   sessions := List.filter (fun other -> other != s) !sessions;
