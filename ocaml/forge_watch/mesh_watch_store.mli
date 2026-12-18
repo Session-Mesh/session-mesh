@@ -136,6 +136,10 @@ val transfer_incarnation :
     of agent or a conflicting destination grant ([Error Invalid]) and any
     destination beyond the grant limits ([Error Limit]). *)
 
+val has_recipient : t -> Mesh_mail_ids.Identity.t -> (bool, error) result
+(** Whether an incarnation has retained watch decisions or notices that a
+    verified restore needs to carry. *)
+
 val find :
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
