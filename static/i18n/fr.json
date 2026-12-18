@@ -294,6 +294,7 @@
   "account.attachment.confirm": "Les empreintes correspondent, inscrire le runner",
   "account.attachment.loading": "Vérification de l’inscription…",
   "account.attachment.pending_local_confirmation": "Confirmez sur le runner pour continuer.",
+  "account.attachment.unacknowledged": "La confirmation n’a pas été reçue. Cette tentative ne peut pas continuer. Reconnectez-vous pour recommencer.",
   "account.attachment.checking": "Inscription en cours de vérification…",
   "account.attachment.expired": "La demande d’inscription a expiré.",
   "account.attachment.refused": "Inscription refusée.",

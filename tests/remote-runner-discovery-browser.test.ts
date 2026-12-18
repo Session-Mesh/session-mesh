@@ -1024,6 +1024,40 @@ test('hosted account signed in before the catalog translates without opening a t
   } finally { release(); await browser?.close(); await mesh.stop(); }
 });
 
+test('unacknowledged confirmation stays read-only until a definitive status arrives', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<section></section>');
+    await page.addScriptTag({path:'static/pane-actions.js'});
+    await page.evaluate(() => {
+      const w = window as any;
+      w.reads = w.confirmations = 0;
+      const panel = w.MeshPaneActions.mountRemoteRunnerDiscovery(document.querySelector('section'),
+        (key:string) => key, async () => Response.json([]));
+      panel.signedIn(undefined, undefined, {
+        begin: async () => 'abc', offer: async () => 'request', awaitingReceipt: () => false,
+        relay: async () => 'a'.repeat(64),
+        confirm: async () => { w.confirmations++; throw Error('lost'); },
+        read: async () => ({request_id:'abc',expires_at:4000000000,
+          status: ++w.reads < 3 ? 'pending_local_confirmation' : 'expired'}),
+      });
+    });
+    const button = (name:string) => page.getByRole('button',{name});
+    await button('account.attachment.add').click();
+    await button('account.attachment.verify').click();
+    await button('account.attachment.confirm').click();
+    const notice = page.getByText('account.attachment.unacknowledged');
+    await notice.waitFor({timeout:3000});
+    await button('account.runnerRefresh').click();
+    await notice.waitFor({timeout:3000});
+    assert.equal(await page.locator('textarea').count(), 0);
+    await button('account.runnerRefresh').click();
+    await page.getByText('account.attachment.expired').waitFor({timeout:3000});
+    assert.equal(await page.evaluate(() => (window as any).confirmations), 1);
+  } finally { await browser.close(); }
+});
+
 test('automatic registration refresh preserves a pending runner selection', {skip}, async () => {
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
   try {
@@ -1034,15 +1068,17 @@ test('automatic registration refresh preserves a pending runner selection', {ski
       await page.evaluate(lost => {
         const w = window as any;
         const panel = w.MeshPaneActions.mountRemoteRunnerDiscovery(document.querySelector('section'),
-          (key:string) => key, async () => Response.json([{registration_id:'old',runner_id:'desk'}]));
+          (key:string) => key, async () => Response.json(w.confirmed
+            ? [{registration_id:'old',runner_id:'desk'}, {registration_id:'abc',runner_id:'new'}]
+            : [{registration_id:'old',runner_id:'desk'}]));
         panel.signedIn((_:unknown, signal:AbortSignal) => new Promise(resolve => {
           w.selectionSignal = signal;
           w.accept = () => resolve('accepted');
         }), undefined, {
           begin: async () => 'abc', offer: async () => 'request', awaitingReceipt: () => false,
           relay: async () => 'a'.repeat(64),
-          confirm: async () => { if (lost) throw Error('lost'); },
-          read: async () => ({request_id:'abc',status:'checking',expires_at:4000000000}),
+          confirm: async () => { w.confirmed = true; if (lost) throw Error('lost'); },
+          read: async () => ({request_id:'abc',status:'attached',runner_id:'new',expires_at:4000000000}),
         });
       }, lost);
       const button = (name:string) => page.getByRole('button',{name});
@@ -1050,10 +1086,15 @@ test('automatic registration refresh preserves a pending runner selection', {ski
       await button('account.attachment.verify').click();
       await page.locator('[data-runner-select]').click();
       await button('account.attachment.confirm').click();
-      await page.getByText('account.attachment.checking').waitFor({timeout:3000});
+      await page.getByText('account.attachment.registered').waitFor({timeout:3000});
+      const added = page.locator('[data-runner-select="abc"]');
+      assert.equal(await added.isVisible(), true);
+      assert.equal(await added.isDisabled(), true);
+      assert.equal(await page.getByText('account.runnerSelecting').isVisible(), true);
       assert.equal(await page.evaluate(() => (window as any).selectionSignal.aborted), false);
       await page.evaluate(() => (window as any).accept());
       await page.getByText('account.runnerRequestSent').waitFor({timeout:3000});
+      assert.equal(await added.isVisible(), true);
       await page.close();
     }
   } finally { await browser.close(); }

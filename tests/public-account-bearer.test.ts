@@ -66,6 +66,17 @@ test('unknown paths, foreign origins, queries and non-POST requests are refused'
   assert.throws(() => createPublicAccountBearerFetch('http://identity.example.test', () => token));
   assert.throws(() => createPublicAccountBearerFetch(`${issuer}/tenant`, () => token));
 });
+test('attachment receipts accept mixed-case JSON but reject other media types', async () => {
+  const {signal} = new AbortController();
+  let type = 'Application/JSON; charset=utf-8';
+  const api = createAttachmentAttempt(issuer, () => ({...token,expiresAt:Date.now()+10000}), signal,
+    async () => Response.json({request_id:'req'}, {headers:{'Cache-Control':'no-store', 'Content-Type':type}}));
+  assert.equal(await api.begin(signal), 'req');
+  assert.deepEqual(await api.read('req',signal), {request_id:'req'});
+  type = 'text/plain';
+  await assert.rejects(api.read('req',signal), /attachment_unavailable/);
+});
+
 test('lost creation receipt recovers by attempt lookup only, then reads the bound offer', async () => {
   const calls: {path:string; body:string}[] = [];
   const auth = new AbortController();

@@ -134,6 +134,7 @@ export function mountRemoteRunnerDiscovery(
   const verify = doc.createElement('button');
   verify.type = 'button'; verify.className = 'btn';
   proofPanel.append(proofLabel, pin, verify);
+  let confirmationAttempted = false;
   let observation = 0;
   let proofKey = 'account.attachment.verify';
   function clearProof() {
@@ -159,6 +160,7 @@ export function mountRemoteRunnerDiscovery(
         verify.textContent = t(proofKey);
         showAttachment('account.attachment.compare');
       } else {
+        confirmationAttempted = true;
         await attempt.confirm(compared, signal);
       }
     } catch {
@@ -335,6 +337,10 @@ export function mountRemoteRunnerDiscovery(
     void observeAttachment(requestId, signal, check, () => inventory).then(result => {
       signal.removeEventListener('abort', timedOut);
       if (current === generation && readVersion === observation && !signal.aborted && result.kind !== 'stale') {
+        if (confirmationAttempted && result.kind === 'pending_local_confirmation') {
+          showAttachment('account.attachment.unacknowledged');
+          return;
+        }
         if (['registered', 'expired', 'refused', 'checking', 'inventory_pending'].includes(result.kind)) {
           add.hidden = true; clearProof();
         }
@@ -346,34 +352,33 @@ export function mountRemoteRunnerDiscovery(
   async function load(automatic = false) {
     if (!signedIn) return;
     active?.abort();
-    if (automatic && selectionAbort && !selectionResolved) {
-      // Observe the attachment without invalidating an unrelated one-shot selection.
-      const controller = active = new AbortController();
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
-      observeRegistration(controller, generation, discoverRemoteRegistrations(signal, read));
-      return;
-    }
+    // An automatic inventory update shares the selection's generation and status.
+    const preserveSelection = automatic && !!selectionAbort;
     // Refreshing registrations must not discard an already handed-off follow.
     // An unsettled POST remains uncertain and is aborted without replay.
-    if (!selectionResolved) {
+    if (!preserveSelection && !selectionResolved) {
       selectionAbort?.abort(); selectionAbort = null;
       earlyFollowState = null;
       pendingRunner = null; cancelFollow.hidden = true;
     }
     const controller = new AbortController(); active = controller;
-    const current = ++generation;
+    const current = preserveSelection ? generation : ++generation;
     refresh.disabled = true; add.disabled = true;
-    const previousFilter = filter.value;
-    filterLabel.hidden = true;
-    list.replaceChildren(); show('account.runnerLoading');
+    if (!preserveSelection) {
+      filterLabel.hidden = true;
+      list.replaceChildren(); show('account.runnerLoading');
+    }
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const inventory = discoverRemoteRegistrations(controller.signal, read);
       observeRegistration(controller, current, inventory);
       const result = await inventory;
       if (current !== generation) return;
+      if (preserveSelection && (controller.signal.aborted || result.kind !== 'ready')) return;
       if (controller.signal.aborted) { show('account.runnerUnavailable'); return; }
       if (result.kind === 'ready') {
+        const previousFilter = filter.value;
+        list.replaceChildren();
         const runnerIds = [...new Set(result.registrations.map(runner => runner.runnerId))].sort();
         const registrationsPerRunner = new Map<string, number>();
         for (const runner of result.registrations)
@@ -414,7 +419,7 @@ export function mountRemoteRunnerDiscovery(
           list.append(item);
         }
         filterRows();
-        show(followStatus ?? (pendingSelections.size ? ([...pendingSelections.values()].includes('uncertain')
+        if (!preserveSelection) show(followStatus ?? (pendingSelections.size ? ([...pendingSelections.values()].includes('uncertain')
           ? 'account.runnerSelectionUncertain' : 'account.runnerSelectionPending') :
           result.registrations.length ? 'account.runnerRegistered' : 'account.runnerEmpty'));
       } else show(result.kind === 'unauthorized' ? 'account.runnerExpired' : 'account.runnerUnavailable');
@@ -546,6 +551,7 @@ export function mountRemoteRunnerDiscovery(
       attemptController?.abort(); attemptController = null;
       clearProof();
       attempt = undefined; add.hidden = true; addKey = 'account.attachment.add';
+      confirmationAttempted = false;
       attachment = null; showAttachment('');
       signedIn = false; selection = null;
       cancelFollow.hidden = true;
