@@ -780,7 +780,7 @@ describe('the public CI as committed', () => {
     // The demo compiler test (bubblewrap) finds what it needs in the job that runs it, set up before
     // it runs; no job sets up a Python for the Node tests.
     test(`${name} gives the Node tests a working bubblewrap and no Python`, () => {
-      const runner = 'node --experimental-strip-types --test --test-concurrency=4 "${selected[@]}"';
+      const runner = 'node --experimental-strip-types --test --test-concurrency=4 "${parallel[@]}"';
       const job = jobBlocks(parseLines(text)).find((item) => item.block.some((line) => line.raw.includes(runner)));
       assert.ok(job, 'no job runs the Node test files');
       const body = job.block.map((line) => line.raw).join('\n');
@@ -890,6 +890,12 @@ describe('the public CI as committed', () => {
       assert.match(parts, /fail-fast: false/);
       assert.match(parts, /i % 2 == shard/);
       assert.match(parts, /\$\{#selected\[@\]\} > 0/);
+      assert.match(parts, /for file in "\$\{selected\[@\]\}"; do/);
+      assert.match(parts, /tests\/web-front-session-opencode\.test\.ts\) isolated\+=\("\$file"\)/);
+      assert.match(parts, /\*\) parallel\+=\("\$file"\)/);
+      assert.match(parts, /node --experimental-strip-types --test --test-concurrency=4 "\$\{parallel\[@\]\}" \|\| status=\$\?/);
+      assert.match(parts, /node --experimental-strip-types --test "\$\{isolated\[@\]\}" \|\| status=\$\?/);
+      assert.match(parts, /exit "\$status"/);
       assert.match(gate, /name: frontend and Node tests/);
       assert.match(gate, /needs: \[scope, frontend_parts, light_capacity\]/);
       assert.match(gate, /if: "!cancelled\(\)"/);
