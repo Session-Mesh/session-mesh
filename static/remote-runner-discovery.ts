@@ -179,6 +179,61 @@ export function mountRemoteRunnerDiscovery(
       }
     }
   });
+  const bindingPanel = doc.createElement('div');
+  const bindingLabel = doc.createElement('label');
+  const bindingText = doc.createElement('span');
+  const descriptor = doc.createElement('textarea');
+  descriptor.maxLength = 1024; descriptor.rows = 3;
+  descriptor.autocomplete = 'off'; descriptor.spellcheck = false;
+  const bindingPin = doc.createElement('code');
+  const bindingButton = doc.createElement('button');
+  bindingButton.type = 'button'; bindingButton.className = 'btn';
+  const bindingStatus = doc.createElement('p');
+  bindingStatus.setAttribute('role', 'status');
+  bindingLabel.append(bindingText, descriptor);
+  bindingPanel.append(bindingLabel, bindingPin, bindingButton, bindingStatus);
+  let choice: ReturnType<NonNullable<typeof attempt>['prepareBinding']> | undefined;
+  let checkingBinding = false;
+  let bindingKey = '';
+  function renderBinding(key: string) {
+    bindingKey = key;
+    bindingStatus.textContent = key ? t(key) : '';
+    bindingText.textContent = t('account.binding.prompt');
+    bindingButton.textContent = t(checkingBinding ? 'account.binding.receipt' : choice ? 'account.binding.publish' : 'account.binding.check');
+  }
+  function resetBinding() {
+    bindingPanel.remove(); descriptor.value = ''; bindingPin.textContent = '';
+    bindingLabel.hidden = false; bindingButton.hidden = false; bindingButton.disabled = false;
+    choice = undefined; checkingBinding = false; bindingKey = ''; bindingStatus.textContent = '';
+  }
+  bindingButton.addEventListener('click', async () => {
+    if (!attempt || !attemptController || bindingButton.disabled || !bindingPanel.isConnected) return;
+    const signal = attemptController.signal;
+    if (!choice) {
+      try {
+        choice = attempt.prepareBinding(descriptor.value);
+        bindingPin.textContent = choice.fingerprint;
+        descriptor.value = ''; bindingLabel.hidden = true;
+        renderBinding('account.attachment.compare');
+      } catch { renderBinding('account.binding.invalid'); }
+      return;
+    }
+    bindingButton.disabled = true;
+    const selected = choice;
+    renderBinding('account.attachment.loading');
+    try {
+      if (checkingBinding) await selected.check(signal);
+      else await selected.publish(bindingPin.textContent, signal);
+      if (signal.aborted) return;
+      bindingButton.hidden = true; choice = undefined;
+      bindingPin.textContent = '';
+      renderBinding('account.binding.done');
+    } catch {
+      if (signal.aborted) return;
+      checkingBinding = true; bindingButton.disabled = false;
+      renderBinding('account.binding.uncertain');
+    }
+  });
   let addKey = 'account.attachment.add';
   add.addEventListener('click', async () => {
     if (!signedIn || !attempt || add.disabled || refresh.disabled || reloadRequired) return;
@@ -344,6 +399,8 @@ export function mountRemoteRunnerDiscovery(
         if (['registered', 'expired', 'refused', 'checking', 'inventory_pending'].includes(result.kind)) {
           add.hidden = true; clearProof();
         }
+        if (result.kind === 'registered' && attempt?.prepareBinding && !bindingPanel.isConnected)
+          host.append(bindingPanel);
         showAttachment(pin.textContent ? 'account.attachment.compare' : attachmentLabels[result.kind]);
       }
     });
@@ -550,6 +607,7 @@ export function mountRemoteRunnerDiscovery(
       pendingRunner = null;
       attemptController?.abort(); attemptController = null;
       clearProof();
+      resetBinding();
       attempt = undefined; add.hidden = true; addKey = 'account.attachment.add';
       confirmationAttempted = false;
       attachment = null; showAttachment('');
@@ -561,6 +619,7 @@ export function mountRemoteRunnerDiscovery(
     retranslate() {
       if (!signedIn) return;
       showAttachment(noticeKey);
+      renderBinding(bindingKey);
       add.textContent = t(addKey);
       prompt.textContent = t('account.attachment.proof');
       verify.textContent = t(proofKey);

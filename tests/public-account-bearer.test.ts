@@ -227,3 +227,61 @@ for (const expires_at of [undefined, 1, '4000000000', 4000000000]) {
     assert.deepEqual(calls.slice(3), expires_at === 4000000000 ? ['confirm','submit'] : ['confirm']);
   });
 }
+
+for (const outcome of ['published', 'lost', 'wrong receipt', 'logout']) {
+  test('signed binding follows explicit comparison exactly once: ' + outcome, async () => {
+    const auth = new AbortController();
+    const {signal} = auth;
+    const writes: unknown[] = [];
+    let runner = '';
+    let checks = 0;
+    const api = createAttachmentAttempt(issuer, () => ({...token,expiresAt:Date.now()+10000}), signal,
+      async (url, init) => {
+        const op = String(url).split('/').pop();
+        const json = (body: object) => Response.json(body, {headers:{'Cache-Control':'no-store'}});
+        if (op === 'binding-status') {
+          checks++;
+          assert.deepEqual(JSON.parse(String(init?.body)),writes[0]);
+          return json({registration_id:'req', runner_id:runner,status:'published'});
+        }
+        if (op === 'finalize-pairing') {
+          writes.push(JSON.parse(String(init?.body)));
+          if (outcome === 'lost') throw Error('lost');
+          return json({registration_id: outcome === 'wrong receipt' ? 'other' : 'req', runner_id:runner,status:'published'});
+        }
+        if (op === 'proof-status') return json({received:true});
+        return json({request_id:'req',expires_at:4000000000,...(op === 'submit'
+          ? {status:'attached',runner_id:runner} : {status:'checking'})});
+      });
+    await api.begin(signal);
+    const proof = {public_key:'A'.repeat(43), signature:'A'.repeat(86)};
+    runner = await api.relay(JSON.stringify({...proof,request_id:'req'}),signal);
+    const binding = {...proof,version:1,issuer,registration_id:'req',runner_id:runner,
+      subject:'owner',pairing_account_id:'A'.repeat(43)};
+    const text = JSON.stringify(binding);
+    assert.throws(() => api.prepareBinding(text));
+    await api.confirm(runner,signal);
+    for (const change of [{issuer:'https://other.invalid'},{registration_id:'other'},{runner_id:'x'},
+      {public_key:'B'.repeat(43)},{signature:'short'},{extra:true},{pairing_account_id:'bad'},{subject:'space here'}]) {
+      assert.throws(() => api.prepareBinding(JSON.stringify({...binding,...change})));
+    }
+    const choice = api.prepareBinding(text);
+    assert.equal(choice.fingerprint,runner);
+    await assert.rejects(choice.check(signal));
+    await assert.rejects(choice.publish('wrong',signal));
+    assert.deepEqual(writes,[]);
+    if (outcome === 'logout') auth.abort();
+    const request = choice.publish(runner,signal);
+    if (outcome === 'published') await request;
+    else await assert.rejects(request);
+    await assert.rejects(choice.publish(runner,signal));
+    if (outcome === 'lost' || outcome === 'wrong receipt') {
+      const reading = choice.check(signal);
+      await assert.rejects(choice.check(signal));
+      await reading;
+      assert.equal(checks,1);
+    }
+    await assert.rejects(choice.check(signal));
+    assert.deepEqual(writes,outcome === 'logout' ? [] : [binding]);
+  });
+}

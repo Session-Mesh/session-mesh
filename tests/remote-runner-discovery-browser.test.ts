@@ -1099,3 +1099,46 @@ test('automatic registration refresh preserves a pending runner selection', {ski
     }
   } finally { await browser.close(); }
 });
+
+test('binding publication needs a second explicit comparison and clears on logout', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({viewport:{width:390,height:720}});
+    await page.setContent('<section id="account-remote-discovery" style="width:204px"></section>');
+    await page.addStyleTag({path:'static/style.css'});
+    await page.addScriptTag({path:'static/pane-actions.js'});
+    await page.evaluate(() => {
+      const w = window as any;
+      w.writes = 0;
+      const panel = w.panel = w.MeshPaneActions.mountRemoteRunnerDiscovery(document.querySelector('section'),
+        (key:string) => key, async () => Response.json([{registration_id:'req',runner_id:'desk'}]));
+      panel.signedIn(undefined, undefined, {
+        begin:async ()=>'req', offer:async ()=>'offer', awaitingReceipt:()=>false,
+        relay:async ()=>'desk', confirm:async ()=>{},
+        read:async ()=>({request_id:'req',runner_id:'desk',status:'attached',expires_at:4000000000}),
+        prepareBinding(text:string) {
+          if (text !== 'signed') throw Error();
+          return {fingerprint:'b'.repeat(64), publish:async (fp:string) => {
+            if (fp !== 'b'.repeat(64)) throw Error();
+            w.writes++; throw Error('lost');
+          }, check:async () => { w.checked = true; }};
+        },
+      });
+    });
+    const button = (name:string) => page.getByRole('button',{name,exact:true});
+    for (const step of ['add','verify','confirm']) await button('account.attachment.'+step).click({timeout:3000});
+    await button('account.binding.check').click({timeout:3000});
+    await page.getByText('account.binding.invalid').waitFor({timeout:3000});
+    await page.getByLabel('account.binding.prompt').fill('signed');
+    await button('account.binding.check').click();
+    assert.equal(await page.evaluate(() => (window as any).writes),0);
+    await button('account.binding.publish').click({timeout:3000});
+    await button('account.binding.receipt').click({timeout:3000});
+    assert.equal(await page.evaluate(() => (window as any).checked),true);
+    await page.getByText('account.binding.done').waitFor({timeout:3000});
+    await button('account.runnerRefresh').click();
+    assert.equal(await page.evaluate(() => (window as any).writes),1);
+    await page.evaluate(() => (window as any).panel.signedOut());
+    assert.equal(await page.locator('section').textContent().then(s=>s?.includes('b'.repeat(64))),false);
+  } finally {await browser.close();}
+});
