@@ -580,7 +580,9 @@ describe('progressive session list', {skip}, () => {
         await route.fulfill({response, json: listing});
       });
     }});
-    await page.locator('#list .item[data-id="synthetic-0"]').waitFor({timeout: 30_000});
+    // Only authoritative Mesh rows are draggable. A provisional row changes markup
+    // on confirmation, which is not an unchanged refresh of the keyed list.
+    await page.locator('#list .item[data-id="synthetic-0"][draggable="true"]').waitFor({timeout: 30_000});
     await page.waitForTimeout(1000);
     const initial = await page.evaluate(() => (globalThis as unknown as {longTasks: number[]}).longTasks.splice(0));
     const firstRows = await page.locator('#list .item').count();
