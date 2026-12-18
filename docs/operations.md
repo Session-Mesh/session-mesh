@@ -285,10 +285,10 @@ format 4. Back up that file privately before upgrading if you may return to an o
 An older server sets the newer file aside instead of using it; do not restore a backup over
 the current file without first preserving any mail received since the upgrade.
 
-Opening a configured Forge Watch store in a release with named accounts upgrades it to format 7,
-even before anyone registers a named watch. A rollback to a release that supports only format 6
-can report a running web server while Forge Watch is disabled. Mesh shows a generic Forge Watch
-startup failure. The `mesh-web` log reports `Unable to open the forge watch store`.
+Opening a configured Forge Watch store in a release that restores watches to new incarnations
+upgrades it to format 9, even before anyone restores a watch. A rollback to a release that supports
+only an older format can report a running web server while Forge Watch is disabled. Mesh shows a
+generic Forge Watch startup failure. The `mesh-web` log reports `Unable to open the forge watch store`.
 Keep `forge-watch/watch.sqlite3` in the configuration directory intact and return to a release
 that supports its format to regain access to the saved approvals, watches, and notices.
 

@@ -47,6 +47,8 @@ type owners = {
           [_apply_history_identity] (the owner of the History index calls it
           once; until then the listing guesses no conversation) *)
   mail : Mesh_agent_mail.t;  (** the process's mailbox *)
+  transfer_forge_watches : old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t -> (unit, Mesh_watch_store.error) result;
+      (** Transfer durable watch decisions after verified session restoration. *)
   config_hub : Front_config.t;  (** launch settings, options, the write lock *)
   view_accounts : View_accounts.t;  (** the alias cache ([declared_accounts]) *)
   accounts : G5_accounts_front.t;  (** the profile helper's queue *)
