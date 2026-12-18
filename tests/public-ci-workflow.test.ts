@@ -257,7 +257,7 @@ describe('the extra queue runners', () => {
   });
 
   test('ordinary pull requests from a repository branch can use available test runners', () => {
-    const context = {event: 'pull_request', ocaml: "true", light: "true", native: 'true', slots: '2', shard: 2, browserSlots: '4'};
+    const context = {event: 'pull_request', ocaml: "true", light: "true", native: 'true', nativeSlots: '2', shard: 2, browserSlots: '4'};
     for (const [headRepo, variable, enabled] of [
       ['Session-Mesh/session-mesh', 'true', true],
       ['Session-Mesh/session-mesh', 'false', false],
@@ -276,13 +276,13 @@ describe('the extra queue runners', () => {
   });
 
   test('fork PRs use only independently enabled external pools with current capacity', () => {
-    const context = {event: 'pull_request', headRepo: 'fork/session-mesh', variable: 'true', native: 'true', slots: '2', browserSlots: '4', shard: 0};
+    const context = {event: 'pull_request', headRepo: 'fork/session-mesh', variable: 'true', native: 'true', nativeSlots: '2', browserSlots: '4', shard: 0};
     for (const expression of [native, frontend, browser]) assert.equal(evaluateRunsOn(expression, context), hosted);
     const external = {...context, external: 'true'};
     assert.deepEqual(evaluateRunsOn(native, external), ['self-hosted', 'Linux', 'X64', 'mesh-external-native']);
     for (const expression of [frontend, browser]) assert.deepEqual(evaluateRunsOn(expression, external), ['self-hosted', 'Linux', 'X64', 'mesh-external-vm']);
     for (const expression of [native, frontend, browser]) {
-      assert.equal(evaluateRunsOn(expression, {...external, native: undefined, slots: undefined, browserSlots: undefined}), hosted);
+      assert.equal(evaluateRunsOn(expression, {...external, native: undefined, nativeSlots: undefined, browserSlots: undefined}), hosted);
       assert.equal(evaluateRunsOn(expression, {...external, headRepo: undefined}), hosted);
       assert.equal(evaluateRunsOn(expression, {...external, headRepo: 'session-mesh/session-mesh', variable: 'false'}), hosted);
     }
@@ -324,12 +324,12 @@ describe('the extra queue runners', () => {
       ['schedule', 'true', true, false],
     ];
     for (const [event, variable, input, enabled] of cases) {
-      const context = {event, variable, input, native: 'true', ocaml: 'true', light: 'true', slots: '2'};
+      const context = {event, variable, input, native: 'true', ocaml: 'true', light: 'true', slots: '2', refreshed: '0'};
       assert.deepEqual(evaluateRunsOn(ocaml, context), enabled ? ['self-hosted', 'mesh-queue-ocaml'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(native, context), enabled ? ['self-hosted', 'mesh-queue'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(summary, context), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(frontend, context), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
-      assert.deepEqual(evaluateRunsOn(browser, {...context, shard: 2, browserSlots: '1'}),
+      assert.deepEqual(evaluateRunsOn(browser, {...context, shard: 2, nativeSlots: '2', browserSlots: '1'}),
         enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
     }
     for (const ref of ['refs/heads/main', 'refs/heads/MAIN', 'refs/heads/release/latest', 'refs/tags/v1.0.0']) {
@@ -340,11 +340,11 @@ describe('the extra queue runners', () => {
   });
 
   test('uses available Chromium slots in order of expected shard duration', () => {
-    const context = {event: 'merge_group', variable: 'true', shard: 2};
+    const context = {event: 'merge_group', variable: 'true', shard: 2, nativeSlots: '2'};
     assert.equal(evaluateRunsOn(browser, context), hosted);
     assert.equal(evaluateRunsOn(browser, {...context, browserSlots: '0'}), hosted);
     assert.equal(evaluateRunsOn(browser, {...context, browserSlots: '4', previous: 'native'}), hosted);
-    const capacity = {...context, refreshed: '1'};
+    const capacity = {...context, slots: '2', refreshed: '1'};
     const vm = ['self-hosted', 'mesh-queue-vm'];
     assert.deepEqual(evaluateRunsOn(browser, capacity), vm);
     assert.deepEqual(evaluateRunsOn(browser, {...capacity, browserSlots: '0', previous: 'native'}), vm);
@@ -366,14 +366,14 @@ describe('the extra queue runners', () => {
     assert.equal(evaluateRunsOn(native, {...context, native: 'false'}), hosted);
     for (const slots of [undefined, '0', '1', '2']) {
       for (const shard of [0, 1]) {
-        assert.deepEqual(evaluateRunsOn(frontend, {...context, slots, shard}),
+        assert.deepEqual(evaluateRunsOn(frontend, {...context, slots, refreshed: '0', shard}),
           shard < Number(slots ?? 0) ? ['self-hosted', 'mesh-queue-vm'] : hosted, `slots=${slots} shard=${shard}`);
       }
     }
   });
 
   test('reuses a fresh native report, including zero, before consulting the hosted capacity job', () => {
-    const context = {event: 'merge_group', variable: 'true', slots: '2'};
+    const context = {event: 'merge_group', variable: 'true', slots: '2', refreshed: '0', browserSlots: '0'};
     assert.equal(evaluateRunsOn(frontend, {...context, nativeSlots: '0'}), hosted);
     assert.deepEqual(evaluateRunsOn(frontend, {...context, nativeSlots: '1'}), ['self-hosted', 'mesh-queue-vm']);
     assert.equal(evaluateRunsOn(frontend, {...context, nativeSlots: '1', shard: 1}), hosted);
@@ -382,12 +382,20 @@ describe('the extra queue runners', () => {
     assert.equal(evaluateRunsOn(native, {...context, native: 'true', previous: 'scope'}), hosted);
   });
 
+  test('both VM matrices use the same complete capacity snapshot', () => {
+    const context = {event: 'merge_group', variable: 'true', nativeSlots: '1', slots: '2', refreshed: '4'};
+    assert.deepEqual(evaluateRunsOn(frontend, {...context, shard: 1}), ['self-hosted', 'mesh-queue-vm']);
+    assert.deepEqual(evaluateRunsOn(browser, {...context, shard: 1}), ['self-hosted', 'mesh-queue-vm']);
+    assert.equal(evaluateRunsOn(frontend, {...context, shard: 0, previous: 'frontend_capacity'}), hosted);
+    assert.equal(evaluateRunsOn(browser, {...context, shard: 2, previous: 'frontend_capacity'}), hosted);
+  });
+
   test('rejects weaker event and availability guards and different labels', () => {
     for (const [name, expression, availability] of [
       ['ocaml', ocaml, "needs.scope.outputs.ocaml_available == 'true' && "],
       ['native', native, "needs.scope.outputs.native_available == 'true' && "],
-      ['frontend_parts', frontend, "matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && "],
-      ['browser_parts', browser, "fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.browser_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.browser_slots) || '0') && "],
+      ['frontend_parts', frontend, "matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots && needs.native.outputs.browser_slots && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots && needs.frontend_capacity.outputs.browser_slots && needs.frontend_capacity.outputs.slots) || '0') && "],
+      ['browser_parts', browser, "fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots && needs.native.outputs.browser_slots && needs.native.outputs.browser_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots && needs.frontend_capacity.outputs.browser_slots && needs.frontend_capacity.outputs.browser_slots) || '0') && "],
     ]) {
       for (const altered of [
         "[self-hosted, mesh-queue]",

@@ -135,11 +135,11 @@ export function leaksQueueRunsOn(): string {
 }
 
 export function frontendQueueRunsOn(): string {
-  return `\${{ ${TEST_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots && needs.native.outputs.browser_slots && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots && needs.frontend_capacity.outputs.browser_slots && needs.frontend_capacity.outputs.slots) || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
 }
 
 export function browserQueueRunsOn(): string {
-  return `\${{ ${TEST_RUNNERS_GUARD} && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.browser_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.browser_slots) || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots && needs.native.outputs.browser_slots && needs.native.outputs.browser_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots && needs.frontend_capacity.outputs.browser_slots && needs.frontend_capacity.outputs.browser_slots) || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
 }
 
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).
