@@ -53,6 +53,18 @@ jobs:
       # mesh-web carries the pinned GMP (scripts/build-gmp.sh) the same way, as in release.yml.
       MESH_GMP_PREFIX: ${{ github.workspace }}/_opam/mesh-gmp
     steps:
+      - name: Prepare the CI home
+        run: |
+          set -eu
+          ci_home="$(mktemp -d "$RUNNER_TEMP/mesh-ci-home.XXXXXX")"
+          chmod 700 "$ci_home"
+          # setup-ocaml derives its root from HOME. Keep the runner account's opam and
+          # shell configuration outside this job's working state.
+          printf 'HOME=%s\nOPAMROOT=%s/.opam\nXDG_CACHE_HOME=%s/.cache\n' \
+            "$ci_home" "$ci_home" "$ci_home" >> "$GITHUB_ENV"
+          printf 'npm_config_cache=%s/.npm\n' "$ci_home" >> "$GITHUB_ENV"
+          test -z "${OPAMSWITCH:-}"
+          test -z "${MESH_OPAM_SWITCH:-}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: 0f9eaaab3e9557df1548cda41de2d56fa659c856
@@ -102,6 +114,7 @@ jobs:
       # The opam state of this job only (the Linux states hold other binaries). The key covers
       # the deployment target and the files that decide the SQLite build, as in release.yml.
       - name: Restore the opam state
+        if: runner.environment != 'self-hosted'
         id: opam-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -117,6 +130,12 @@ jobs:
           ocaml-compiler: ${{ env.OCAML_COMPILER }}
           opam-pin: false
           cache: false
+      - name: Select the dedicated local switch
+        run: |
+          test "$(opam var root)" = "$HOME/.opam"
+          test "$(opam switch show)" = "$GITHUB_WORKSPACE"
+          test -d "$GITHUB_WORKSPACE/_opam"
+          printf 'OPAMSWITCH=%s\nMESH_OPAM_SWITCH=%s\n' "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
       # The same fixed opam repository commit as every other build.
       - name: Fix the opam repository commit
         timeout-minutes: 10
