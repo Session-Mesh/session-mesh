@@ -21,6 +21,8 @@ const skip = !process.env.MESH_CHROMIUM && !process.env.MESH_REQUIRE_BROWSER ? '
 declare const localTerminalSockets: WeakMap<object, any>;
 declare const active: any;
 declare const data: any;
+declare const inventoryPoller: {stop(): void} | null;
+declare function refresh(): Promise<void>;
 declare const Pane: any;
 declare const find: (id: string) => unknown;
 declare const rowAuthoritative: (session: unknown) => boolean;
@@ -227,6 +229,8 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
     assert.ok(!await rawAvailable());
 
     await page.evaluate(name => {
+      // The live shell inventory would overwrite the simulated Codex state during the menu click.
+      inventoryPoller?.stop();
       const session = data.mesh.find((s: {id: string}) => s.id === name);
       // Launch provenance survives after Codex exits, when this is again a shell. It must not authorize an
       // agent-only command.
@@ -252,6 +256,8 @@ describe('the terminal size policy in real Chromium', {skip}, () => {
       data.mesh.find((s: {id: string}) => s.id === name).agent.foreground = true;
       active.header();
     }, name);
+    assert.ok(await rawAvailable());
+    await page.evaluate(() => refresh());
     assert.ok(await rawAvailable());
     await page.locator('.pane.active [data-act="more"]').click();
     await page.getByRole('menuitem', {name: ui('paneActions.action.raw')}).click();
