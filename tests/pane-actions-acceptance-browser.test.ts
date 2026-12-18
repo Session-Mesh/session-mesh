@@ -324,9 +324,16 @@ describe('pane actions in the real app', {skip}, () => {
     assert.deepEqual(host.wire(), [], 'an unconfirmed ACK incarnation cannot affect input or leases');
     assert.equal(host.attachments.length, 1);
     for (const capabilities of [[], 'acknowledged_input_v1']) {
-      await tab.evaluate(value => { data.mesh.find((session: any) => session.id === 'no-ack').pty_capabilities = value; }, capabilities);
-      await tab.evaluate(() => active.reconnectHaltedInput());
-      assert.ok((await tab.evaluate(() => localTerminalSockets.get(active.conn.terminal).url as string)).includes('input_ack=1'));
+      // A listing refresh can replace the override between Playwright calls.
+      // Exercise the refusal against exactly this listing in one browser turn.
+      const refused = await tab.evaluate(value => {
+        const terminal = active.conn.terminal;
+        data.mesh.find((session: any) => session.id === 'no-ack').pty_capabilities = value;
+        const opened = active.reconnectHaltedInput();
+        return {opened, unchanged: active.conn.terminal === terminal,
+          ack: localTerminalSockets.get(terminal).url.includes('input_ack=1')};
+      }, capabilities);
+      assert.deepEqual(refused, {opened: false, unchanged: true, ack: true});
       assert.equal(host.attachments.length, 1);
     }
     assert.deepEqual(host.violations, []);
