@@ -326,6 +326,22 @@ describe('the restored session keeps its forge watches', () => {
       }));
   }
 
+  test('page restoration reports pending mail when the second target lookup fails', TIMEOUT, async () => {
+    let launched = false;
+    let lists = 0;
+    await withMailLab(async lab => {
+      const first = await lab.post({names: ['alpha']});
+      const result = first.json.results.alpha;
+      assert.equal(result.ok, true, first.text);
+      assert.ok(lists >= 2);
+      assert.deepEqual(targetOf(lab, 1), OLD);
+      assert.ok(result.warnings.some((warning: string) => warning.includes('agent mail not transferred')), first.text);
+    }, {intercept: request => {
+      if (request.op === 'new' && request.name === 'alpha') launched = true;
+      if (launched && request.op === 'list' && ++lists === 2) return {reply: {error: 'temporary listing failure'}};
+    }});
+  });
+
   test('page restoration retains the intent when both transfers fail, and completes both on retry', UNPRIVILEGED,
     () => withMailLab(async lab => {
       await seedWatch(lab);
