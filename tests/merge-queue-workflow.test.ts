@@ -14,6 +14,7 @@ import {spawn, spawnSync} from 'node:child_process';
 import http from 'node:http';
 import {after, before, describe, test} from 'node:test';
 import {jobBlocks, parseLines} from './public-ci-workflow-lib.ts';
+import {QUEUE_TEST_RUNNERS_GUARD} from './public-ci-workflow-checks.ts';
 import {ADA, CHECKER, GIT_ENV, MAINTAINER, MAINTAINERS_FILE, REGISTER_FILE, HEADER, Repo, git, removeTempDirs, row, tempDir} from './cla-check-lib.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -215,9 +216,12 @@ describe('merge queue: jobs without a pull request to read', () => {
       for (const job of jobBlocks(parseLines(read(workflow)))) {
         const steps = job.block.map((line) => line.raw).join('\n').split(/^ {6}- /m).slice(1);
         for (const step of steps) {
+          // The scheduler checks the source repository only in the pull_request arm.
+          // Its exact, short-circuiting guard is pinned by the public CI policy checker.
+          const guarded = step.split('\n').filter(line => line !== `        if: ${QUEUE_TEST_RUNNERS_GUARD}`).join('\n');
           const conditional = /^ {8}if: github\.event_name (==|!=) '(pull_request|merge_group)'/m.test(step)
             && !/event_name == 'merge_group'/.test(step.split('\n').find((line) => /^ {8}if:/.test(line)) ?? '');
-          if (/github\.event\.pull_request/.test(step)) assert.ok(conditional, `${workflow}/${job.name}: ${step.split('\n')[0]}`);
+          if (/github\.event\.pull_request/.test(guarded)) assert.ok(conditional, `${workflow}/${job.name}: ${step.split('\n')[0]}`);
         }
       }
     }
