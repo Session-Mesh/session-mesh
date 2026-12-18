@@ -17,6 +17,7 @@ import type { Translate } from './work-dom.ts';
 import { triageQuestions } from './work-questions-triage.ts';
 import { ENTRY_KEY, buildTree, liveKeys, locate, moveFocus, questionCounts, seedOpen, visibleKeys } from './work-tree.ts';
 import type { MoveKey, TreeNode } from './work-tree.ts';
+import { morphChildren } from './keyed-render.ts';
 import type { ProductsDoc, ProjectsDoc, Question } from './work-types.ts';
 
 export type RailChoice = Readonly<{ kind: 'entry' } | { kind: 'product' | 'project'; id: string }>;
@@ -34,6 +35,7 @@ export type RailHost = Readonly<{
 }>;
 
 const MOVES: ReadonlySet<string> = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
+const TREE_MORPH = { keyAttributes: ['data-key'], isLeaf: (_element: Element): boolean => false } as const;
 
 type Docs = Readonly<{ products: ProductsDoc; projects: ProjectsDoc; categories: readonly EntryCategory[] }>;
 
@@ -127,7 +129,10 @@ export class WorkRail {
     const visible = visibleKeys(this.tree, this.open ?? new Set());
     if (!visible.includes(this.current)) this.current = this.selected !== null && visible.includes(this.selected) ? this.selected : ENTRY_KEY;
     const entry = this.item(ENTRY_KEY, 1, this.host.t('work.tree.overview'), null);
-    this.list.replaceChildren(entry, ...this.tree.map(node => this.nodeItem(node, 1)));
+    const next = el('ul', 'work-tree', entry, ...this.tree.map(node => this.nodeItem(node, 1)));
+    // Keep unchanged rows mounted when selection, focus or document counts change. Besides
+    // avoiding a full sidebar detach/attach, this preserves row identity for focus and hover.
+    morphChildren(this.list, next, TREE_MORPH);
     if (focused) this.itemOf(this.current)?.focus();
   }
 
