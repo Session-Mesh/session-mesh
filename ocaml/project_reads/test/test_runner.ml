@@ -83,15 +83,26 @@ let group =
         let mgr = Eio.Stdenv.process_mgr env and clock = Eio.Stdenv.clock env in
         with_root (fun root ->
             let pidfile = Filename.concat root "pid" and script = Filename.concat root "wait.sh" in
-            write_file script (Printf.sprintf "#!/bin/sh\necho $$ > %s\nexec sleep 60\n" pidfile);
+            write_file script
+              "#!/bin/sh\necho $$ > \"$1.tmp\" && mv \"$1.tmp\" \"$1\" || exit 1\nexec sleep 60\n";
             Unix.chmod script 0o755;
-            (match
-               Eio.Time.with_timeout clock 0.3 (fun () ->
-                   Ok ((Cli_runner.process ~mgr).run ~allow_list:false ~executable:(Some script) []))
-             with
-            | Error `Timeout -> ()
-            | Ok _ -> Alcotest.fail "the program should still run");
-            let pid = int_of_string (String.trim (In_channel.with_open_bin pidfile In_channel.input_all)) in
+            (* Start the cancellation interval only once the child has published
+               its full PID. Process startup can take longer on a busy host. *)
+            let rec wait_started () =
+              if Sys.file_exists pidfile then
+                int_of_string (String.trim (In_channel.with_open_bin pidfile In_channel.input_all))
+              else (Eio.Time.sleep clock 0.01; wait_started ())
+            in
+            let pid =
+              Eio.Fiber.first
+                (fun () ->
+                  ignore ((Cli_runner.process ~mgr).run ~allow_list:false ~executable:(Some script) [ pidfile ]);
+                  Alcotest.fail "the program should still run")
+                (fun () ->
+                  let pid = Eio.Time.with_timeout_exn clock 5. wait_started in
+                  Eio.Time.sleep clock 0.3;
+                  pid)
+            in
             Alcotest.(check bool) "program gone" false (alive pid)));
   ]
 
