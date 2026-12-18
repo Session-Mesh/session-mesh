@@ -75,6 +75,13 @@ Only then does staging add the dedicated document marker and the first-party run
 to `/app/index.html` and `/app/callback.html`. The preview and local Mesh document stay off.
 The verifier checks the marker, generated configuration, script order and manifest before publication.
 
+For a managed deployment set `MESH_SITE_RUNNER_PROFILE=managed-v1` at staging and supply
+`MESH_SITE_APPROVED_RUNNER_PROFILE=managed-v1` independently to the verifier. Both existing
+runner switches and issuer approval remain required. This profile requests browser renewal
+and runner registration from compatible builds. It configures STUN on the approved issuer
+hostname at port 3478, regardless of the HTTPS port. Enable it only when these services are
+available. Omitting both profile settings preserves the original runner document byte for byte.
+
 When enabled, the provider asks the user to paste a fresh one-time invitation displayed locally
 by the runner. It validates that record before creating or reusing an origin-bound browser WebRTC
 certificate in IndexedDB and displays its fingerprint for comparison with the runner's separate
