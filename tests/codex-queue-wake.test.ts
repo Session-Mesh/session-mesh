@@ -6,6 +6,7 @@
 // The rig (a real server, the native PTY host, a fake codex) is in codex-queue-wake-lib.ts.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import {after, describe, test} from 'node:test';
 import {REPO} from './mesh-server-lib.ts';
@@ -14,6 +15,29 @@ import {waitFor} from './ptyhost-wire-lib.ts';
 
 const rigs: Rig[] = [];
 after(async () => { for (const rig of rigs) await rig.stop(); });
+
+test('a busy scratch port moves only the initial Codex wake fixture listener', async () => {
+  const busy = net.createServer(socket => socket.destroy());
+  await new Promise<void>((resolve, reject) => {
+    busy.once('error', reject);
+    busy.listen(0, '127.0.0.1', resolve);
+  });
+  const rig = new Rig();
+  rigs.push(rig);
+  try {
+    const {port} = busy.address() as net.AddressInfo;
+    await rig.start('cqw-bind-', {prepare(where) {
+      where.port = port;
+      where.env.MESH_PORT = String(port);
+    }});
+    const base = rig.base;
+    assert.notEqual(new URL(base).port, String(port));
+    await rig.restart();
+    assert.equal(rig.base, base);
+  } finally {
+    busy.close();
+  }
+});
 
 async function pair(rig: Rig, names: [string, string]): Promise<{sender: Agent; target: Agent}> {
   const sender = await rig.launch(names[0]);

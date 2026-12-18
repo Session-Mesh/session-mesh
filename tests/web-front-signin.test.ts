@@ -321,13 +321,16 @@ test('mesh-web answers the sign-in group as recorded', {timeout: 300_000}, async
 
     await t.test('a right token with an unreadable generation file is a 500', async () => {
       const file = path.join(mesh.confDir, 'cookie-generation');
-      fs.rmSync(file);
-      fs.mkdirSync(file);
+      // The generation watcher recreates a missing file. Replace it atomically
+      // with a link to the containing directory so reading still fails with EISDIR.
+      const replacement = file + '.replacement';
+      fs.symlinkSync('.', replacement, 'dir');
+      fs.renameSync(replacement, file);
       for (const [label, request] of [['unreadable generation: POST /login', post('/login', `token=${token}`)],
         ['unreadable generation: GET /login', get(`/login?token=${token}`)]] as const)
         assert.equal((await check(label, request)).status, 500);
-      fs.rmdirSync(file);
-      fs.writeFileSync(file, '3\n', {mode: 0o600});
+      fs.writeFileSync(replacement, '3\n', {mode: 0o600, flag: 'wx'});
+      fs.renameSync(replacement, file);
     });
 
     await t.test('logout-all forgets the settings elevations and their failed attempts', async () => {

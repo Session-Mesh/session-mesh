@@ -16,7 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {hostArgv} from './claude-wake-lib.ts';
 import {approveMail} from './helpers/agent-mail-mesh.ts';
-import {REPO, type Scratch, runServer, scratchHome, stopServer, removeScratch} from './mesh-server-lib.ts';
+import {REPO, type Scratch, freePort, runServer, scratchHome, stopServer, removeScratch} from './mesh-server-lib.ts';
+import {isBindCollision} from './helpers/bind-retry.ts';
 import {request, waitFor} from './ptyhost-wire-lib.ts';
 
 export const NOTICE_TEXT = 'Mesh: new message(s) in your inbox; the user approved reading mail. '
@@ -125,7 +126,7 @@ export class Rig {
     this.where = await scratchHome(prefix, {PATH: this.path, MESH_BIN_DIR: bin, MESH_CODEX_QUEUE_TIMEOUT_SECONDS: '2',
       MESH_RUNTIME_DIR: this.runtime, MESH_CODEX_QUEUE_WAKE: options.wake === false ? '0' : '1', ...(options.wake === 'unset' ? {MESH_CODEX_QUEUE_WAKE: undefined} : {}), ...CANARIES, ...options.env});
     options.prepare?.(this.where);
-    await this.listen();
+    await this.listen(4);
     const hostSocket = path.join(this.runtime, 'session-mesh', 'ptyhost.sock');
     this.hosts.push(spawn(hostArgv()[0], hostArgv().slice(1), {cwd: REPO, stdio: 'ignore',
       env: {PATH: this.path, HOME: this.where.home, XDG_RUNTIME_DIR: path.join(this.where.home, 'run'),
@@ -133,8 +134,15 @@ export class Rig {
     await waitFor('ptyhost answering', 10000, () => request(hostSocket, {op: 'list'}).then(() => true, () => false));
   }
 
-  private async listen(): Promise<void> {
+  private async listen(retries = 0): Promise<void> {
     const {child, result, output} = await runServer(this.where);
+    // Only the initial bind can change ports. A restart must use the original port.
+    if (!result.listened && retries > 0 && result.code !== null && result.code !== 0
+        && !result.output.includes('mesh-web on') && isBindCollision(result.output)) {
+      this.where.port = await freePort();
+      this.where.env.MESH_PORT = String(this.where.port);
+      return this.listen(retries - 1);
+    }
     if (!result.listened) throw new Error(`the web server did not listen:\n${result.output}`);
     this.server = child;
     this.outputs.push(output);
