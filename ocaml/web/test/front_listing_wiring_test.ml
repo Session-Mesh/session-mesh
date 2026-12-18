@@ -132,7 +132,8 @@ let test_listing () =
       ~wake_trigger:ignore ~mail ~sw ~env ~config ~static_dir:dir
       ~install_dir:dir ~getenv
   in
-  let describe = Listing_describe.create ~home:dir ~cache_dir:None ~getenv ~self_pid:(Unix.getpid ()) in
+  let describe = Listing_describe.create ~claude_root:(fun _ -> None) ~home:dir ~cache_dir:None
+    ~getenv ~self_pid:(Unix.getpid ()) in
   let producer_config : Listing_producer.config = {
     hub = w.hub;
     host = Listing_host.create ~socket:config.pty_socket ~list:(fun () -> Front_state.Reply (`List []))

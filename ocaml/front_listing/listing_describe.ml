@@ -11,7 +11,6 @@ module Discover = Mesh_agent_discover
 type json = Yojson.Safe.t
 
 type t = {
-  discover : Discover.t;
   claude_root : string -> string option;
   registry : Client_registry.t;
   clients : (string * Client_registry.instance) list;
@@ -27,8 +26,8 @@ let make ~registry ~claude_root ~home ~cache_dir ~getenv ~self_pid =
   let clients = Client_registry.declarations registry |> List.map (fun declaration ->
     let instance = Client_registry.instantiate declaration environment in
     Client_registry.name instance, instance) in
-  { discover = Discover.create ~home ~cache_dir ~getenv; claude_root; registry; clients;
-    self_pid; test_instance = getenv "MESH_TEST_INSTANCE" = Some "1";
+  { claude_root; registry; clients; self_pid;
+    test_instance = getenv "MESH_TEST_INSTANCE" = Some "1";
     fixture_parent = Option.bind (getenv "MESH_TEST_TERMINAL_PARENT") int_of_string_opt;
     host_pids = []; lock = Mutex.create () }
 
@@ -75,6 +74,9 @@ let note_host_parents t r raw =
       | _ -> ())
     raw
 
+let frame t r ~sid =
+  Mesh_agent_session.frame ~classify:(Client_registry.classify t.registry) r.table ~sid
+
 let describe t r ~account ~pid =
   let claude_profile =
     match (Mesh_platform.platform, account) with
@@ -84,8 +86,7 @@ let describe t r ~account ~pid =
         Some (fun pid -> Option.bind (t.claude_root id) (fun root -> Listing_routes.claude_profile ~root pid))
     | Mesh_platform.Linux, _ -> Some (fun _ -> None)
   in
-  let frame = Mesh_agent_session.frame ~classify:(Client_registry.classify t.registry) r.table ~sid:pid in
-  Discover.describe_frame r.table frame ~sid:pid
+  Discover.describe_frame r.table (frame t r ~sid:pid) ~sid:pid
     ~info:(fun ~pid ~kind -> Client_registry.describe ?claude_profile (List.assoc kind r.views) ~pid)
 
 let read_file path =

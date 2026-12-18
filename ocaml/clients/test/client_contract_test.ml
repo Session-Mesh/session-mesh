@@ -193,7 +193,7 @@ let process_discovery () =
     ~cache_dir:None ~getenv:(fun _ -> None) ~self_pid:999 in
   let first = Listing_describe.round_of_table listing round in
   let field key view =
-    Listing_describe.describe listing view ~pid:100 |> Yojson.Safe.Util.member "agent"
+    Listing_describe.describe listing view ~account:`Null ~pid:100 |> Yojson.Safe.Util.member "agent"
     |> Yojson.Safe.Util.member key in
   Alcotest.(check bool) "listing invokes custom private observation" true
     (field "fixture_home" first = `String "/fixture" && field "pid" first = `Int 120

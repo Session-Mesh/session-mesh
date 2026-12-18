@@ -191,12 +191,12 @@ while kill -0 "$reader" 2>/dev/null; do wait "$reader"; done
       await tab.evaluate(() => { active.stopGlide(); active.releaseOutput(); });
       // Reload starts with a provisional listing. The menu needs the same observed Pi identity
       // and foreground session, independently of the already replayed screen.
-      await tab.waitForFunction(expected => {
+      await tab.waitForFunction(({expected, label}) => {
         const session = find(active.id);
         return session?.created === expected && session.agent?.type === 'pi'
           && session.agent.foreground === true
-           && menuEntries(session.id).some((entry: any) => entry.label === ui('menu.restorePiScroll'));
-      }, created, {timeout: 10000});
+          && menuEntries(session.id).some((entry: any) => entry.label === label);
+      }, {expected: created, label: ui('menu.restorePiScroll')}, {timeout: 10000});
       await tab.evaluate(label => {
         const s = find(active.id), c = active.conn, created = s.created;
         const entries = menuEntries(s.id);
