@@ -86,20 +86,40 @@ let bytes_of = function
   | Control f -> Ws_frame.Out.bytes f
   | Close (f, _) -> Ws_frame.Out.bytes f
 
+(* A writer batch is an opportunistic drain of frames already queued. Keep its
+   copied bytes small; one frame may cross the target because frames are whole. *)
+let max_batch_bytes = 64 * 1024
+
 (* The only fiber that touches [output]. [Buf_write.string] copies the whole
-   frame into the buffer without yielding, so frames never interleave; the
-   flush makes a peer that does not read hold this fiber, hence the queue,
-   hence the senders. *)
+   frame into the buffer without yielding, so frames never interleave. Draining
+   queued frames reduces small writes, but stops when the queue is empty or the
+   byte target is reached so idle frames and control frames are not held behind
+   a timer or an unbounded batch. The flush makes a peer that does not read hold
+   this fiber, hence the queue, hence the senders. *)
 let writer t output =
-  let rec loop () =
-    let q = Eio.Stream.take t.outgoing in
-    Eio.Buf_write.string output (bytes_of q);
-    Eio.Buf_write.flush output;
+  let rec batch total q =
+    let bytes = bytes_of q in
+    let size = String.length bytes in
+    Eio.Buf_write.string output bytes;
     match q with
     | Close (_, flushed) ->
         (* nothing is written after a close frame *)
-        Eio.Promise.resolve flushed ()
-    | Data _ | Control _ -> loop ()
+        Eio.Buf_write.flush output;
+        Eio.Promise.resolve flushed ();
+        false
+    | Data _ | Control _ when size >= max_batch_bytes - total ->
+        Eio.Buf_write.flush output;
+        true
+    | Data _ | Control _ -> (
+        match Eio.Stream.take_nonblocking t.outgoing with
+        | Some next -> batch (total + size) next
+        | None ->
+            Eio.Buf_write.flush output;
+            true)
+  in
+  let rec loop () =
+    let q = Eio.Stream.take t.outgoing in
+    if batch 0 q then loop ()
   in
   try loop ()
   with Eio.Io _ | Eio.Buf_write.Flush_aborted | End_of_file | Failure _ ->
