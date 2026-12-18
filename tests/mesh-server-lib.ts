@@ -96,8 +96,9 @@ export async function scratchHome(prefix: string, extraEnv: NodeJS.ProcessEnv = 
   fs.mkdirSync(runtime, {recursive: true, mode: 0o700});
   const port = await freePort();
   const inherited = {...process.env};
+  delete inherited.MESH_TEST_TERMINAL_PARENT;  // only the listing fixture may designate a parent
   for (const name of AGENT_DATA_ENV) delete inherited[name];   // every location then falls back under the scratch HOME
-  const env: NodeJS.ProcessEnv = {...inherited, HOME: home, XDG_RUNTIME_DIR: runtime, MESH_RUNTIME_DIR: undefined,
+  const env: NodeJS.ProcessEnv = {...inherited, MESH_TEST_INSTANCE: '1', HOME: home, XDG_RUNTIME_DIR: runtime, MESH_RUNTIME_DIR: undefined,
     XDG_CONFIG_HOME: path.join(home, '.config'), XDG_CACHE_HOME: path.join(home, '.cache'),
     MESH_CONF_DIR: confDir, MESH_CACHE_DIR: path.join(home, '.cache', 'session-mesh'),
     MESH_PORT: String(port),

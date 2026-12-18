@@ -357,10 +357,12 @@ async function scenario(isolated: boolean): Promise<void> {
     const noticePid = leader('notice', 'sleep', ['1001'], dirB);
     const accountPid = leader('account', 'sleep', ['1002'], dirA);
     const own = new Set<number>();
+    let fixtureParent: string | undefined;
     if (spawnSync('sh', ['-c', 'command -v script'], {stdio: 'ignore'}).status === 0) {
       // an external terminal: a shell on a pseudo-terminal whose parent is `script`
       const terminal = spawn('script', ['-qfc', 'sh -c "sleep 1000; exit"', '/dev/null'], {cwd: dirA, stdio: 'ignore', detached: true});
       children.push(terminal);
+      fixtureParent = String(terminal.pid);
       pids.set(terminal.pid!, 'terminal');
       await sleep(300);
       for (const entry of fs.readdirSync('/proc')) {
@@ -392,7 +394,9 @@ async function scenario(isolated: boolean): Promise<void> {
     };
     setHost('normal', sessions);
 
-    const where = await scratchHome('listing-', {MESH_MESH_HISTORY_CMD: MESH_HISTORY});
+    // In either mode, admit only terminals created by this fixture.
+    const where = await scratchHome('listing-', {MESH_MESH_HISTORY_CMD: MESH_HISTORY,
+      MESH_TEST_TERMINAL_PARENT: fixtureParent});
     seedHome(where.home, claudePid, dirB);
     fs.mkdirSync(where.confDir, {recursive: true, mode: 0o700});
     const token = crypto.randomBytes(32).toString('hex');

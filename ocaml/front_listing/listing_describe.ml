@@ -14,12 +14,17 @@ type t = {
   discover : Discover.t;
   claude_root : string -> string option;
   self_pid : int;
+  test_instance : bool;
+  fixture_parent : int option;
   mutable host_pids : int list;
   lock : Mutex.t;
 }
 
 let create ~claude_root ~home ~cache_dir ~getenv ~self_pid =
-  { claude_root; discover = Discover.create ~home ~cache_dir ~getenv; self_pid; host_pids = []; lock = Mutex.create () }
+  { claude_root; discover = Discover.create ~home ~cache_dir ~getenv; self_pid;
+    test_instance = getenv "MESH_TEST_INSTANCE" = Some "1";
+    fixture_parent = Option.bind (getenv "MESH_TEST_TERMINAL_PARENT") int_of_string_opt;
+    host_pids = []; lock = Mutex.create () }
 
 type round = { table : Round.t; view : Discover.view }
 
@@ -146,11 +151,13 @@ let test_terminal_parent table pid marked =
   result
 
 let external_sessions t r =
+  if t.test_instance && t.fixture_parent = None then [] else
   let excluded = Mutex.protect t.lock (fun () -> t.self_pid :: t.host_pids) in
   let marked = Hashtbl.create 8 in
   List.filter_map
     (fun (p : Round.process) ->
-      if p.sid <> p.pid || List.mem p.ppid excluded then None
+      if t.test_instance && t.fixture_parent <> Some p.ppid then None
+      else if p.sid <> p.pid || List.mem p.ppid excluded then None
       else
         match tty_of p.pid with
         | None -> None
