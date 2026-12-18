@@ -2837,7 +2837,7 @@ builds of one commit may differ.
 
 ## Pair a phone with a managed runner
 
-With the optional [Miaou console](managed-runner-launch.md#interactive-v1-console-in-a-local-build),
+In the [Miaou console](managed-runner-launch.md#interactive-v1-console) included in release archives,
 type `invite` to show a one-use QR code. Scan it on the phone or type `code` to
 display the current invitation for manual entry. Compare the full browser fingerprint before
 approving the pairing. Check the selected session before granting control.
