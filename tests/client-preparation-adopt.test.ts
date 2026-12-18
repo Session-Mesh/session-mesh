@@ -71,7 +71,7 @@ test('adoption consumes one Pi preparation ticket and carries Vibe hook metadata
   timeout: 180_000, skip: process.platform !== 'linux' && 'script -qfec external-process discovery is Linux-only',
 }, async () => {
   const piId = crypto.randomUUID(), vibeId = crypto.randomUUID(), refuseId = crypto.randomUUID();
-  const scratch = await scratchHome('adopt-client-prep-');
+  const scratch = await scratchHome('adopt-client-prep-', {MESH_TEST_TERMINAL_PARENT: String(process.pid)});
   const side = new Side('front', scratch);
   const terminals: Outside[] = [];
   const ownedExternalPids: number[] = [];
