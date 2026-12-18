@@ -39,7 +39,7 @@ test('authorization failure and invalid response do not show an empty healthy li
 describe('runner attachment and discovery', () => {
   const row = {request_id: 'a', expires_at: 1700000000};
   const attached = {...row, status: 'attached', runner_id: 'desk'};
-  const registration = {runnerId: 'desk', registrationId: 'reg'};
+  const registration = {runnerId: 'desk', registrationId: 'a'};
   const inventory = {kind: 'ready', registrations: [registration]} as const;
   const {signal} = new AbortController();
 
@@ -61,6 +61,13 @@ describe('runner attachment and discovery', () => {
         async () => { reads++; return inventory; })).kind, 'unavailable');
     }
     assert.equal(reads, 0);
+  });
+
+  test('an earlier registration of the same runner cannot confirm a new request', async () => {
+    const earlier = {...registration, registrationId: 'previous'};
+    const result = await observeAttachment('a', signal, async () => attached, async () =>
+      ({kind: 'ready', registrations: [earlier]}));
+    assert.equal(result.kind, 'inventory_pending');
   });
 
   test('registration requires one matching inventory entry and conveys no control', async () => {

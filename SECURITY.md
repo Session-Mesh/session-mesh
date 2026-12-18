@@ -52,6 +52,12 @@ install.
   The published callback page must explicitly allow the configured issuer origin in its CSP
   `connect-src` before this integration is enabled; the same-origin preview policy blocks that
   token exchange. A staged-page browser test and the issuer's CORS checks are activation gates.
+  When the host enables `runnerAttachmentV1`, a signed-in user can also register a runner.
+  The user compares the signing key fingerprint on the runner and in the browser before
+  confirming. The issuer must verify the signed proof and bind the request to its account.
+  The browser checks the receipt against that request and the account inventory. Registration
+  alone grants neither terminal access nor permission to list sessions. Pairing and local
+  session permissions remain separate.
   The current Account integration reads registered runners and exposes a fail-closed selection
   entry. A trusted local pairing adapter must validate pairing v1 for the exact registration
   and consume its local QR record or retained approval before a pending selection can be sent.
