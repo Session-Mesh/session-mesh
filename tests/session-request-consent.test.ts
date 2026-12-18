@@ -4,6 +4,7 @@
 // The owner's consent to an agent's session request (create, restart, switch_account, settings).
 // A page the owner cannot see must not claim the request, and a dialog that ends without an answer
 // must never be recorded as a refusal: only an explicit "No" rejects. (Session-Mesh#615)
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {describe, test} from 'node:test';
 import {createConsentPrompt, createSessionRequestGate, sessionDecisionFailure, setTranslator} from '../static/pane-actions.ts';
@@ -47,6 +48,38 @@ function world(options: {canAsk?: () => boolean; now?: () => number} = {}) {
 }
 
 describe('session request consent', () => {
+  test('the shared session request dialog has one title per catalog', () => {
+    for (const locale of ['en', 'fr']) {
+      const raw = readFileSync(new URL('../static/i18n/' + locale + '.json', import.meta.url), 'utf8');
+      assert.equal(raw.match(/"paneActions\.sessionRequest\.title"\s*:/g)?.length, 1, locale);
+    }
+  });
+
+  test('Escape defers the first request and a changed launch title invalidates the second answer', async () => {
+    let now = 0;
+    const {dialog, gate, claims, decided, notices} = world({now: () => now});
+    const a = pending('a');
+    const b = {...pending('b'), title: 'original', options_revision: 'same'};
+    const first = gate.consider([a, b]);
+    await settle();
+    assert.equal(dialog.shows, 'a');
+    dialog.escape();
+    await settle();
+    assert.deepEqual([dialog.open, dialog.shows], [true, 'b']);
+    await gate.consider([a, {...b, title: 'revised'}]);
+    dialog.click('yes');
+    await first;
+    assert.deepEqual([claims, decided], [[], []]);
+    assert.deepEqual(notices, ['paneActions.sessionRequest.changed']);
+    now = 1001;
+    const retry = gate.consider([a]);
+    await settle();
+    assert.deepEqual([dialog.open, dialog.shows], [true, 'a']);
+    dialog.click('no');
+    await retry;
+    assert.deepEqual(decided, ['a:reject']);
+  });
+
   test('an answer to an outdated open dialog does not claim the revised request', async () => {
     const {dialog, gate, claims, decided, notices} = world();
     const first = gate.consider([{...pending('a'), options_revision: 'old'}]);

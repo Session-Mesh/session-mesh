@@ -127,8 +127,18 @@ let configured_requests () =
   let first =
     with_store path @@ fun store ->
     let fields = [ ("action", `String "create"); ("preset", `String "codex") ] in
-    let req = create store (fields @ opts) () |> ok in
+    let req =
+      create store (fields @ opts @ [ ("identifier", `String "work-id"); ("name", `String "work-id");
+                                         ("title", `String "  Équipe\t réseau  ") ]) () |> ok
+    in
+    Alcotest.(check bool) "conflicting identifier refused" true
+      (create store (fields @ [ ("identifier", `String "one"); ("name", `String "two") ]) ()
+       = Error "Session identifier conflicts with name");
     let refusal = create store (fields @ [ ("cwd", `String "relative") ]) () in
+    let prefix = String.make 59 'a' in
+    let clipped = create store (fields @ [ ("title", `String (prefix ^ " b")) ]) () |> ok in
+    Alcotest.(check string) "truncated title has no trailing space" prefix
+      Yojson.Safe.Util.(clipped |> member "title" |> to_string);
     Alcotest.(check bool) "relative cwd refused" true
       (refusal = Error "Working directory must be an absolute path");
     let refusal = create store [ ("action", `String "restart"); ("command", `String "pwd") ] () in
@@ -141,6 +151,8 @@ let configured_requests () =
     Db.claim store id ~tab_nonce:(String.make 32 'a') ~claim_nonce:None |> ok |> some
   in
   let first_claim = claim first in
+  Alcotest.(check bool) "title normalised" true (member "title" first_claim.request = `String "Équipe réseau");
+  Alcotest.(check bool) "identifier retained in legacy field" true (member "name" first_claim.request = `String "work-id");
   List.iter
     (fun (key, v) ->
       Alcotest.(check string) key (Yojson.Safe.to_string v)
@@ -149,7 +161,7 @@ let configured_requests () =
   let downgrade = Sql.db_open path in
   Fun.protect ~finally:(fun () -> ignore (Sql.db_close downgrade)) @@ fun () ->
   Alcotest.(check string) "legacy approval refused" "CONSTRAINT"
-    (Sql.exec downgrade "UPDATE session_requests SET state = 'approved_options_v1' WHERE action = 'create'"
+    (Sql.exec downgrade "UPDATE session_requests SET state = 'configured_approved' WHERE action = 'create'"
      |> Sql.Rc.to_string);
   ignore
     (Db.decide store first ~approve:true ~claim_nonce:first_claim.claim_nonce ~approved_options:(Some [])

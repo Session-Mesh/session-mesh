@@ -352,11 +352,7 @@ let apply_op d live { op } =
   match op with
   | Error e -> Error e
   | Ok (Rename { id; label; expected_created }) -> (
-      match listed_of live id with
-      | None -> Error Session_not_found
-      | Some created when Option.fold ~none:false ~some:(fun expected -> not (Py.equal expected created)) expected_created ->
-          Error Session_changed
-      | Some _ -> match session id with
+      match session ?expected_created id with
       | Error e -> Error e
       | Ok (d, e) ->
           let previous = Py.get e "label" in

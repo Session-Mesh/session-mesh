@@ -1402,5 +1402,13 @@
   {
     "pattern": "^Agent launch command is unavailable$",
     "key": "server.agentLaunchCommandIsUnavailable"
+  },
+  {
+    "pattern": "^New session incarnation could not be verified$",
+    "key": "server.newSessionIncarnationUnverified"
+  },
+  {
+    "pattern": "^Review the session title in an updated Mesh page before approving$",
+    "key": "server.reviewSessionTitle"
   }
 ]

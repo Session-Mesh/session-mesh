@@ -116,7 +116,7 @@ module type ENV = sig
   val sleep : float -> unit G7b_error.r
 end
 
-let added_create_fields = [ "cwd"; "command"; "initial_prompt"; "effort" ]
+let added_create_fields = [ "cwd"; "command"; "initial_prompt"; "effort"; "title" ]
 
 let needs_reviewed_details item =
   match G7b_py.get_or_null item "action" with
@@ -277,10 +277,11 @@ module Make (E : ENV) = struct
     let keys = keys_of body in
     if
       has_duplicates body
-      || List.exists (fun k -> not (List.mem k [ "approve"; "claim_nonce"; "options_revision"; "reviewed_details" ])) keys
+      || List.exists (fun k -> not (List.mem k [ "approve"; "claim_nonce"; "options_revision"; "reviewed_details"; "reviewed_title" ])) keys
       || not (is_bool (G7b_py.get_or_null body "approve"))
       || not (is_str (G7b_py.get_or_null body "claim_nonce"))
       || (List.mem "options_revision" keys && not (is_str (G7b_py.get_or_null body "options_revision")))
+      || (List.mem "reviewed_title" keys && not (is_str (G7b_py.get_or_null body "reviewed_title")))
       || (List.mem "reviewed_details" keys && G7b_py.get_or_null body "reviewed_details" <> `Bool true)
     then Error (bad_request "Invalid decision")
     else
@@ -296,7 +297,10 @@ module Make (E : ENV) = struct
             let is_create =
               match current with Some c -> G7b_py.eq (G7b_py.item c "action") (`String "create") | None -> false
             in
-            if approve && Option.fold ~none:false ~some:needs_reviewed_details current && not (List.mem "reviewed_details" keys) then
+            let title = Option.fold ~none:`Null ~some:(fun row -> G7b_py.get_or_null row "title") current in
+            if approve && title <> `Null && G7b_py.get_or_null body "reviewed_title" <> title then
+              Error (bad_request "Review the session title in an updated Mesh page before approving")
+            else if approve && Option.fold ~none:false ~some:needs_reviewed_details current && not (List.mem "reviewed_details" keys) then
               Error (bad_request "Review the session request details in an updated Mesh page before approving")
             else if approve && is_create && not (List.mem "options_revision" keys) then
               Error (bad_request "Launch options revision required")

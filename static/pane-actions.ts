@@ -1305,6 +1305,7 @@ type SessionActionRequest = Readonly<{
   state: "pending" | "claimed";
   preset: string | null;
   name?: string | null;
+  title?: string | null;
   model: string | null;
   effort?: string | null;
   cwd?: string | null;
@@ -1373,7 +1374,7 @@ type SessionRequestDetails = Readonly<{
   fields: readonly (readonly [string, string])[];
 }>;
 
-const launchDetailKeys = ["cwd", "command", "account", "initial_prompt", "effort"] as const;
+const launchDetailKeys = ["cwd", "command", "account", "initial_prompt", "effort", "title"] as const;
 
 function sessionRequestDetails(request: SessionActionRequest): SessionRequestDetails | null {
   const agent = inertText(request.source.id);
@@ -1387,6 +1388,7 @@ function sessionRequestDetails(request: SessionActionRequest): SessionRequestDet
   const customCommand = typeof request.command === "string";
   const fields: SessionRequestDetails["fields"] = [
     ["paneActions.sessionRequest.name", request.name],
+    ["paneActions.sessionRequest.titleLabel", request.title],
     ["paneActions.sessionRequest.folder", request.cwd],
     ["paneActions.sessionRequest.account", typeof request.account === "string"
       ? accountName(request.account, request.account_label) : undefined],
@@ -1430,7 +1432,7 @@ export function createSessionRequestGate(ports: Readonly<{
   choose: (ask: SessionRequestAsk) => Promise<ConsentChoice<"no" | "yes">>;
   /** Close the open dialog of this request: it was decided elsewhere or withdrawn. */
   withdraw?: (id: string) => void | Promise<void>;
-  decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string, reviewedDetails?: boolean) => Promise<"settled" | "stale" | "lost" | "retry">;
+  decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string, reviewedDetails?: boolean, reviewedTitle?: string) => Promise<"settled" | "stale" | "lost" | "retry">;
   notify: (message: string) => void;
   now?: () => number;
   jitterMs?: (id: string) => number;
@@ -1587,7 +1589,7 @@ export function createSessionRequestGate(ports: Readonly<{
         retryAfter.delete(value.id); notifiedLease.delete(value.id);
         claims.set(value.id, claim.claimNonce);
         const outcome = await ports.decide(value.id, answer.approve, claim.claimNonce, revision,
-          answer.approve && details !== null);
+          answer.approve && details !== null, answer.approve && typeof value.title === "string" ? value.title : undefined);
         if (outcome === "settled") handled.add(value.id);
         if (outcome === "stale") {
           handled.add(value.id);

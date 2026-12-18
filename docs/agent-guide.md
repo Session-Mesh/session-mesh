@@ -242,6 +242,11 @@ support the requested effort and initial prompt. A custom `command` is a shell c
 in the approval dialog. Mesh refuses to combine a shell command with options that require a
 managed agent launch.
 
+Use `identifier` to request the technical session identifier and `title` for the display label.
+The older `name` argument is an alias for `identifier`. Supplying both requires matching values.
+The status result returns the identifier actually assigned. If the session starts but Mesh cannot
+save the title, the completed result includes `title_error`.
+
 Use `session.restart_request` to restart your own conversation.
 Read the request outcome with `session.action_status`. The owner approves the request in the
 page, and an undecided request expires. A restart stops your agent and starts it

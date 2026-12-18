@@ -212,6 +212,31 @@ let assign_folder t (module H : G7b_host.HOST) item =
         | Some _ | None -> Error (conflict "Requesting session replaced"))
   | _ -> Error (bad_request "Invalid session list folder")
 
+let apply_creation_title t (module H : G7b_host.HOST) ~title ~nonce ~id =
+  Eio.Mutex.use_rw ~protect:false App_locks.organisation @@ fun () ->
+  let* listed = H.host (G7b_host.op "list" []) in
+  if not (G7b_session_actions.valid_listing listed) then Error (unavailable "Invalid session list")
+  else
+    let matches row =
+      G7b_py.item row "name" = `String id
+      && G7b_py.get_or_null (G7b_py.item row "meta") "nonce" = `String nonce
+    in
+    match List.find_opt matches (G7b_py.list_items listed) with
+    | None -> Error (conflict "New session incarnation could not be verified")
+    | Some row ->
+        let created = G7b_py.item row "created" in
+        let body =
+          `Assoc
+            [ ("op", `String "rename"); ("id", `String id); ("label", `String title); ("expected_created", created) ]
+        in
+        let* live = Front_lifecycle.live_of listed in
+        in_thread (fun () ->
+            match Lifecycle_stores.Organize.apply t.conf body live with
+            | Error (`Refused e) -> Error (conflict (Organize_core.error_message e))
+            | Error (`Write_failed e) -> Error (Os_error e)
+            | Ok _ | Error (`View_failed _) -> Ok ())
+        |> Result.join
+
 (* [_run_session_action_once] on the store, the host and the pending execution *)
 let run_once t request_id =
   let module H = (val t.host) in
@@ -240,7 +265,20 @@ let run_once t request_id =
     let new_nonce () = token_hex 16
     let execute item ~create_nonce =
       if G7b_py.get_or_null item "action" = `String "assign_folder" then assign_folder t (module H) item
-      else W.execute item ~create_nonce
+      else
+        let* result = W.execute item ~create_nonce in
+        match (G7b_py.get_or_null item "title", create_nonce, result) with
+        | `String title, Some nonce, `Assoc fields -> (
+            match G7b_py.get_or_null result "id" with
+            | `String id ->
+                let detail =
+                  match apply_creation_title t (module H) ~title ~nonce ~id with
+                  | Ok () -> ("title", `String title)
+                  | Error _ -> ("title_error", `String "Session started, but its display title could not be saved")
+                in
+                Ok (`Assoc (fields @ [ detail ]))
+            | _ -> Ok result)
+        | _ -> Ok result
     let flow_record = S.flow_record
     let log line = print_endline line
   end in
