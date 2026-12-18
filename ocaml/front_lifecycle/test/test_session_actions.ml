@@ -936,7 +936,21 @@ let tasks () =
   Alcotest.(check bool) "title error persisted" true (G7b_py.get_or_null (result warning) "title_error" <> `Null);
   Alcotest.(check bool) "unverified incarnation was not relabeled" true (title_for "unverified-2" = None);
   Alcotest.check json "failed title does not relaunch" warning (run_title id);
-  Alcotest.(check int) "one launch per approval" 2 !launches;
+  (* Fail only the intermediate receipt write. The terminal transaction still works. *)
+  let id = request "receipt" in
+  let db = Sqlite3.db_open (Db.file conf_dir) in
+  let rc = Sqlite3.exec db
+      "CREATE TRIGGER reject_receipt BEFORE UPDATE OF result_json ON session_requests \
+       WHEN NEW.state = 'titled_executing' BEGIN SELECT RAISE(ABORT, 'receipt unavailable'); END"
+  in
+  ignore (Sqlite3.db_close db);
+  Alcotest.(check bool) "receipt failure installed" true (Sqlite3.Rc.is_success rc);
+  let receipt = run_title id in
+  Alcotest.check json "launch survives receipt failure" (`String "completed") (state receipt);
+  Alcotest.check json "known identifier retained" (`String "receipt-2") (G7b_py.get_or_null (result receipt) "id");
+  Alcotest.(check bool) "unconfirmed title" true (G7b_py.get_or_null (result receipt) "title_error" <> `Null);
+  Alcotest.check json "receipt failure does not relaunch" receipt (run_title id);
+  Alcotest.(check int) "one launch per approval" 3 !launches;
   Db.close store;
   let reopened = Result.get_ok (Db.open_store ~retain_terminal:(Front_session_actions.retain_terminal conf_dir) (Db.file conf_dir)) in
   Fun.protect ~finally:(fun () -> Db.close reopened) @@ fun () ->

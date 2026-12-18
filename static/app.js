@@ -7094,8 +7094,15 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
       let response = await decide();
+      let polls = 0;
       while (response.status === 202 && approve && typeof reviewedTitle === "string") {
         await response.json().catch(() => null);
+        // The decision was accepted. Stop observing it without offering another launch.
+        if (polls >= 20) {
+          flash(t("paneActions.sessionRequest.launchPending"), 8000);
+          return "settled";
+        }
+        polls++;
         await new Promise(resolve => setTimeout(resolve, 500));
         response = await decide();
       }

@@ -96,7 +96,7 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: claimNonce}}));
     await tab.route('**/api/session-actions/*/decision', route => {
       decisions.push(route.request().postDataJSON());
-      if (decisions.length === 1)
+      if (decisions.length === 1 || route.request().url().includes("/pending-title/"))
         return route.fulfill({status: 202, json: {request: {state: 'executing'}}});
       if (decisions.length === 2)
         return route.fulfill({json: {request: {state: 'completed', result: {id: 'review-session', title_error: 'unconfirmed'}}}});
@@ -162,6 +162,18 @@ describe('pane actions in the real app', {skip}, () => {
     await refusal;
     assert.equal(decisions.length, 4);
     assert.deepEqual(decisions[3], {approve: false, claim_nonce: claimNonce, options_revision: 'reviewed'});
+
+    const pending = {...create, id: 'pending-title'};
+    const observing = tab.evaluate(request => sessionRequestGate.consider([request]), pending);
+    await dialog.waitFor();
+    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
+    await observing;
+    await tab.getByText(ui('paneActions.sessionRequest.launchPending'), {exact: true}).waitFor();
+    assert.equal(decisions.length, 4 + 21);
+    for (const decision of decisions.slice(4)) assert.deepEqual(decision, decisions[0]);
+    await tab.evaluate(request => sessionRequestGate.consider([request]), pending);
+    assert.equal(decisions.length, 4 + 21);
+    assert.equal(await dialog.isVisible(), false);
   });
 
   for (const phone of [false, true]) {
