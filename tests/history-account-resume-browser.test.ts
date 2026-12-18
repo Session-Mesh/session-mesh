@@ -17,6 +17,7 @@ before(async () => {
 after(async () => { await browser?.close(); await mesh?.stop(); });
 
 const sid = '0a1b2c3d-1111-2222-3333-444455556666';
+declare const hist: {list: {n_user: number}[]};
 declare function renderHistList(): void;
 declare function addPin(agent: string, id: string, label: string, guessed?: boolean, scope?: string): Promise<void> | void;
 const summary = (agent: string, id: string) => ({agent, id, cwd: '/tmp', branch: '', version: '', title: 'Fixture',
@@ -48,14 +49,28 @@ for (const [locale, label] of [['en-US', 'Default account'], ['fr-FR', 'Compte p
       const open = async () => {
         await page.locator('#tab-hist').click();
         // A listing can refresh after pointerdown but before the matching pointerup.
-        await page.locator('#hlist').evaluate(row => {
-          row.addEventListener('pointerdown', () => renderHistList(), {once: true, capture: true});
-        });
+        await page.locator('#hlist').evaluate((row, change) => {
+          row.addEventListener('pointerdown', () => {
+            if (change) hist.list[0]!.n_user++;
+            renderHistList();
+          }, {once: true, capture: true});
+        }, locale === 'fr-FR');
         await page.locator('#hlist .hitem').first().click();
       };
       await open();
       const select = page.locator('.card.hist select[data-hist-account]');
       await select.waitFor();
+      if (locale === 'fr-FR') await page.waitForFunction(() =>
+        document.querySelector('#hlist .hitem .meta')?.textContent?.includes('3'));
+      if (locale === 'en-US') {
+        // A release outside the browser can leave no pointerup or blur event.
+        await page.locator('#hlist .hitem').first().evaluate(button => {
+          button.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, isPrimary: true, pointerId: 99}));
+          hist.list[0]!.n_user++;
+          renderHistList();
+        });
+        await page.waitForFunction(() => document.querySelector('#hlist .hitem .meta')?.textContent?.includes('3'));
+      }
       assert.deepEqual(await select.locator('option').allTextContents(), [label, 'Work']);
       await page.locator('.card.hist [data-hact="resume"]').click();
       await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.card.hist [data-hact="resume"]')?.disabled);
