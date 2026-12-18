@@ -88,6 +88,9 @@ module type ENV = sig
 
   val forget_live : string -> json -> unit G7b_error.r
 
+  val confirm_operator_restart : source:json -> previous:json -> unit G7b_error.r
+  (** Confirm the resumed foreground conversation after the host accepts the launch. *)
+
   (* an account switch *)
   val declared_accounts : unit -> unit G7b_error.r
   val accounts_projection : unit -> json list

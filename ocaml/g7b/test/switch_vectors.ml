@@ -151,6 +151,8 @@ module Env = struct
     record [ `String "forget_killed"; `String name; created ];
     unit_of (stub "forget_killed")
 
+  let confirm_operator_restart ~source:_ ~previous:_ = unit_of (stub "confirm_operator_restart")
+
   let declared_accounts () =
     record [ `String "declared_accounts" ];
     unit_of (stub "declared_accounts")

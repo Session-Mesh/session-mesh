@@ -210,6 +210,17 @@ describe('the sidebar', {skip}, () => {
     await restart.click();
     await tab.locator('#flash').filter({hasText: 'The session changed. Nothing was stopped.'}).waitFor();
     assert.deepEqual(submissions, [{id: name, created: row.created, conversation, pid}]);
+
+    await tab.unroute('**/api/session-actions/operator/restart');
+    await tab.route('**/api/session-actions/operator/restart', route => route.fulfill({json: {
+      state: 'failed', result: {error: 'The resumed agent could not be verified. Check the terminal. If the agent has exited, close the empty terminal and recover the conversation from History.'},
+    }}));
+    await rightClick(tab, name);
+    await restart.click();
+    const recovery = tab.locator('#flash').filter({hasText: ui('server.restartUnconfirmed')});
+    await recovery.waitFor();
+    await tab.waitForTimeout(2000);
+    assert.ok(await recovery.isVisible(), 'the recovery instructions stay visible long enough to read');
   });
 
   for (const key of ['Enter', 'Escape']) {

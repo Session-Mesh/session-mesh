@@ -33,6 +33,7 @@ export const fakeCodex = (logFile: string, real: string, keepArguments = false) 
   `pids='${logFile}.'"$MESH_SESSION"; overlap=no`,
   'if [ -f "$pids" ] && kill -0 "$(cat "$pids")" 2>/dev/null; then overlap=yes; fi; echo $$ > "$pids"',
   `printf '%s|%s|%s|%s|%s|%s\\n' codex "\${CODEX_HOME-unset}" "$MESH_SESSION" "$*" "$MESH_SESSION_TOKEN" "$overlap" >> '${logFile}'`,
+  `if [ "$1" = resume ] && [ -f '${logFile}.'"$MESH_SESSION.fail-resume" ]; then MESH_TEST_RESTART_EXIT_EARLY=1 exec '${real}/codex' "$@"; fi`,
   'if [ "$1" = resume ]; then id=$2; else id=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen | tr A-F a-f); fi',
   'folder="${CODEX_HOME:-$HOME/.codex}/sessions/2026/11/20"; mkdir -p "$folder"',
   'rollout="$folder/rollout-2026-11-20T10-00-00-$id.jsonl"',
