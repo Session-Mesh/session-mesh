@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {test} from 'node:test';
 import {build} from 'esbuild';
@@ -293,14 +294,14 @@ test('a retained signed approval survives reload only for the same account, runn
       return resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
         'subject-retained', new AbortController().signal);
     });
-    await page.getByText('account.runnerExpired', {exact: true}).waitFor({timeout: 5000});
+    await page.getByText('account.runnerApprovalExpired', {exact: true}).waitFor({timeout: 5000});
     assert.equal(await page.getByRole('button', {name: 'account.runnerQrContinue'}).count(), 0);
     assert.equal(await page.getByRole('textbox', {name: 'account.runnerQrInput'}).isVisible(), true);
     await page.getByRole('textbox', {name: 'account.runnerQrInput'}).fill(JSON.stringify({version: 1,
       runner_public_key: first.publicText, pairing_challenge: Buffer.alloc(32, 9).toString('base64url')}));
     await page.getByRole('button', {name: 'account.runnerQrPrepare'}).click();
     await page.getByRole('button', {name: 'account.runnerQrContinue'}).waitFor({timeout: 5000});
-    assert.equal(await page.getByText('account.runnerExpired', {exact: true}).count(), 0);
+    assert.equal(await page.getByText('account.runnerApprovalExpired', {exact: true}).count(), 0);
     assert.equal(await page.getByText('account.runnerQrHelp', {exact: true}).isVisible(), true);
     assert.equal(await page.getByText('account.runnerQrFingerprint').isVisible(), true);
     await page.getByRole('button', {name: 'common.cancel'}).click();
@@ -332,4 +333,13 @@ test('a retained signed approval survives reload only for the same account, runn
     }, first.publicText);
     assert.equal(oversized, null);
   });
+});
+
+test('browser approval expiry and account sign-in expiry have distinct translations', async () => {
+  for (const language of ['en', 'fr']) {
+    const messages = JSON.parse(await readFile(new URL('../static/i18n/' + language + '.json', import.meta.url), 'utf8'));
+    assert.match(messages['account.runnerApprovalExpired'], /invitation/i);
+    assert.ok(messages['account.runnerExpired']);
+    assert.notEqual(messages['account.runnerApprovalExpired'], messages['account.runnerExpired']);
+  }
 });
