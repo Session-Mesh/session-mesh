@@ -15,6 +15,7 @@ jq -ec --argjson time "$(date +%s)" '
       native_available: any(.[]; has_label("mesh-queue")),
       frontend_slots: $frontend_slots,
       browser_available: ($vm_slots >= 3),
-      browser_slots: ([$vm_slots - $frontend_slots, 4] | min)
+      browser_slots: ([$vm_slots - $frontend_slots, 4] | min),
+      macos_slots: ([.[] | select(has_label("mesh-queue-macos") and has_label("macOS") and has_label("ARM64"))] | length | if . > 3 then 3 else . end)
     }
 ' <<< "$pages"

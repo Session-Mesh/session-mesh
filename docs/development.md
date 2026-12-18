@@ -840,6 +840,15 @@ The checker pins the guarded expressions for jobs routed to the extra pools. The
 eligible refs, the off switch, missing capacity, and VM allocation across the frontend and
 Chromium matrices.
 
+The informational macOS workflow selects qualified `mesh-queue-macos` capacity for internal
+pull requests and manual feature-branch runs. An independent hosted job reads the current report;
+the macOS test matrix uses GitHub's `macos-15` image whenever the report is missing, old, or the
+qualified pool has no available slot. The priority order is integration, core, work. Count one
+eligible runner registration per physical Mac unless independent isolated capacity is available.
+Before checkout and cache restoration, self-hosted jobs create a dedicated temporary CI home and
+opam root. The macOS self-hosted label requires a dedicated CI account or isolated environment and
+qualification of the three shards.
+
 **Switching them on and off.** `gh variable set MESH_QUEUE_RUNNERS --body true` enables selection
 for the next queue run. `gh variable delete MESH_QUEUE_RUNNERS` makes new queue runs use GitHub-hosted
 runners. To take a runner out of service, let its active job finish and remove its pool label or

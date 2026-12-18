@@ -1,7 +1,7 @@
 # Public CI of session-mesh on macOS: the informational macOS job, in a workflow of its own so
 # that the public-ci run ends when its own jobs end (a failed public-ci job can be re-run at once,
-# without waiting for the macOS runner). Same rules as public-ci.yml: no secret, no self-hosted
-# runner (not even the extra queue runners of public-ci.yml), read-only token, every third-party
+# without waiting for the macOS runner). Same rules as public-ci.yml: no secret, a guarded
+# selection of qualified macOS runner capacity, read-only token, every third-party
 # action pinned by full commit SHA (tag in the trailing comment), `pull_request` and never
 # `pull_request_target`. The same triggers as public-ci.yml, except `merge_group`: an
 # informational job holds no queue entry. tests/public-ci-workflow.test.ts and
@@ -35,11 +35,43 @@ env:
   NODE_VERSION: "24"
 
 jobs:
+  capacity:
+    name: Select macOS runner capacity
+    if: ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment:
+      name: ci-runner-capacity
+      deployment: false
+    outputs:
+      slots: ${{ steps.capacity.outputs.slots }}
+      attempt: ${{ steps.capacity.outputs.attempt }}
+    steps:
+      - name: Read current macOS runner capacity
+        id: capacity
+        env:
+          CAPACITY: ${{ vars.MESH_QUEUE_CAPACITY }}
+        run: |
+          now="$(date +%s)"
+          if slots="$(jq -ser --argjson now "$now" '
+            select(length == 1) | .[0] | objects
+            | select(.time | type == "number")
+            | select(.time <= $now and .time >= $now - 90)
+            | select(.macos_slots == 0 or .macos_slots == 1 or .macos_slots == 2 or .macos_slots == 3)
+            | .macos_slots
+          ' <<< "$CAPACITY" 2>/dev/null)"; then
+            printf 'slots=%s\nattempt=%s\n' "$slots" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          else
+            echo "No fresh macOS runner capacity report."
+          fi
+
   # Each shard has its own runner and timeout. Keep failures visible and
   # informational, and let the other shards finish if one fails.
   macos:
     name: macos (arm64, informational) / ${{ matrix.shard }}
-    runs-on: macos-15
+    needs: capacity
+    if: "!cancelled()"
+    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true' && needs.capacity.outputs.attempt == github.run_attempt && fromJSON('{"core":1,"integration":0,"work":2}')[matrix.shard] < fromJSON(needs.capacity.outputs.slots || '0') && fromJSON('["self-hosted","macOS","ARM64","mesh-queue-macos"]') || 'macos-15' }}
     continue-on-error: true
     timeout-minutes: 45
     strategy:
@@ -60,6 +92,19 @@ jobs:
       # mesh-web carries the pinned GMP (scripts/build-gmp.sh) the same way, as in release.yml.
       MESH_GMP_PREFIX: ${{ github.workspace }}/_opam/mesh-gmp
     steps:
+      - name: Prepare the CI home
+        if: runner.environment != 'github-hosted'
+        run: |
+          set -eu
+          ci_home="$(mktemp -d "$RUNNER_TEMP/mesh-ci-home.XXXXXX")"
+          chmod 700 "$ci_home"
+          # setup-ocaml derives its root from HOME. Keep the runner account's opam and
+          # shell configuration outside this job's working state.
+          printf 'HOME=%s\nOPAMROOT=%s/.opam\nXDG_CACHE_HOME=%s/.cache\n' \
+            "$ci_home" "$ci_home" "$ci_home" >> "$GITHUB_ENV"
+          printf 'npm_config_cache=%s/.npm\n' "$ci_home" >> "$GITHUB_ENV"
+          test -z "${OPAMSWITCH:-}"
+          test -z "${MESH_OPAM_SWITCH:-}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -108,6 +153,7 @@ jobs:
       # The opam state of this job only (the Linux states hold other binaries). The key covers
       # the deployment target and the files that decide the SQLite build, as in release.yml.
       - name: Restore the opam state
+        if: runner.environment == 'github-hosted'
         id: opam-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -123,6 +169,13 @@ jobs:
           ocaml-compiler: ${{ env.OCAML_COMPILER }}
           opam-pin: false
           cache: false
+      - name: Select the dedicated local switch
+        if: runner.environment != 'github-hosted'
+        run: |
+          test "$(opam var root)" = "$HOME/.opam"
+          test "$(opam switch show)" = "$GITHUB_WORKSPACE"
+          test -d "$GITHUB_WORKSPACE/_opam"
+          printf 'OPAMSWITCH=%s\nMESH_OPAM_SWITCH=%s\n' "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
       # The same fixed opam repository commit as every other build.
       - name: Fix the opam repository commit
         timeout-minutes: 10

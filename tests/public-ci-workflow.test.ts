@@ -414,8 +414,10 @@ describe('the extra queue runners', () => {
     fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$RUNNER_PAGES"\n', {mode: 0o755});
     const vm = {status: 'online', busy: false, labels: [{name: 'self-hosted'}, {name: 'mesh-queue-vm'}]};
     const native = {...vm, labels: [{name: 'self-hosted'}, {name: 'mesh-queue'}]};
+    const mac = {...vm, labels: [{name: 'self-hosted'}, {name: 'mesh-queue-macos'}, {name: 'macOS'}, {name: 'ARM64'}]};
     for (const idleVms of [0, 1, 2, 3, 4, 5, 6, 7]) {
-      const runners = [native, ...Array(idleVms).fill(vm), {...vm, busy: true}, {...vm, status: 'offline'}];
+      const runners = [native, ...Array(idleVms).fill(vm), {...vm, busy: true}, {...vm, status: 'offline'},
+        mac, {...mac, busy: true}, {...mac, labels: mac.labels.filter(label => label.name !== 'ARM64')}];
       const result = spawnSync('bash', ['scripts/ci-runner-capacity.sh', 'org/repo'], {
         cwd: ROOT,
         env: {...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_PAGES: JSON.stringify([{runners}])},
@@ -427,6 +429,7 @@ describe('the extra queue runners', () => {
       assert.equal(report.frontend_slots, Math.min(idleVms, 2));
       assert.equal(report.browser_available, idleVms >= 3);
       assert.equal(report.browser_slots, Math.min(4, Math.max(0, idleVms - 2)));
+      assert.equal(report.macos_slots, 1);
     }
   });
 
@@ -465,8 +468,8 @@ describe('the extra queue runners', () => {
 
   // The extra queue runners appear in public-ci.yml alone: the checker's public profile also covers
   // other workflow files, which must not name them.
-  test('no other workflow names the extra queue runners', () => {
-    for (const name of workflowFiles().filter((file) => file !== PUBLIC_WORKFLOW)) {
+  test('only the two test workflows name the extra queue runners', () => {
+    for (const name of workflowFiles().filter((file) => file !== PUBLIC_WORKFLOW && file !== 'public-ci-macos.yml')) {
       const other = fs.readFileSync(path.join(WORKFLOWS, name), 'utf8');
       assert.doesNotMatch(other, /mesh-queue|MESH_QUEUE_RUNNERS|queue_runners/i, name);
     }
