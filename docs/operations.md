@@ -2835,6 +2835,14 @@ are not pinned (`scripts/release-build-static.sh`); the bundle holds no Python, 
 version is fixed by `scripts/build-bundle.sh`. The runner images and their system packages are not pinned, so two
 builds of one commit may differ.
 
+## Diagnose a managed runner session selection
+
+If the session list disappears before you can choose a terminal, enable
+`MESH_RUNNER_DIAGNOSTIC=1` for one run. During selection, `session_selection_timeout`
+means the deadline elapsed. A `data_channel_closed` result alone cannot tell you
+which peer closed the connection. See the [managed runner guide](managed-runner-launch.md)
+for the other codes and the checks to make before another launch.
+
 ## Pair a phone with a managed runner
 
 With the optional [Miaou console](managed-runner-launch.md#interactive-v1-console-in-a-local-build),
