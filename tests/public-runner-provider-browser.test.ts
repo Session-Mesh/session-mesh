@@ -251,6 +251,15 @@ test('camera fills a matching invitation only after a click and stops before rev
     await scan.tap();
     await page.locator('[role=alert]').waitFor();
     assert.equal(await page.locator('textarea').isEditable(), true);
+    // Permission denial must leave the entire manual verification flow usable.
+    await page.locator('textarea').fill(qr);
+    await page.getByRole('button', {name: 'account.runnerQrPrepare'}).tap();
+    await page.locator('.public-runner-pin').waitFor();
+    assert.equal(await page.getByRole('button', {name: 'account.runnerQrContinue'}).isVisible(), true);
+    assert.equal(await page.evaluate(() => (window as any).calls), 1);
+    await page.getByRole('button', {name: 'common.cancel'}).tap();
+    assert.equal(await page.evaluate(() => (window as any).pending), null);
+    await open('runner');
     await scan.tap();
     await page.waitForFunction(() => !!document.querySelector('textarea')?.value);
     assert.equal(await page.locator('textarea').inputValue(), qr);
