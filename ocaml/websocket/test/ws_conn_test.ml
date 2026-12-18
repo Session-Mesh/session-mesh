@@ -217,17 +217,123 @@ let expect_ending env path expected =
   | Ok e -> check Alcotest.bool ("ending of " ^ path) true (expected e)
   | Error `Timeout -> Alcotest.failf "%s never ended" path
 
+(* Synthetic Eio flows let this test count the sink writes performed by
+   Ws_conn.serve without a socket, process, or external service. *)
+type idle_input = {
+  finished : unit Eio.Promise.t;
+  finish : unit Eio.Promise.u;
+  mutable closed : bool;
+}
+
+module Idle_input = struct
+  type t = idle_input
+
+  let read_methods = []
+  let single_read t _ =
+    Eio.Promise.await t.finished;
+    raise End_of_file
+
+  let single_write _ _ = failwith "Idle_input is not a sink"
+  let copy t ~src = Eio.Flow.Pi.simple_copy ~single_write t ~src
+
+  let shutdown t _ =
+    if not t.closed then (
+      t.closed <- true;
+      Eio.Promise.resolve t.finish ())
+end
+
+type counted_output = {
+  bytes : Buffer.t;
+  mutable writes : int;
+  mutable largest_write : int;
+}
+
+module Counted_output = struct
+  type t = counted_output
+
+  let single_write t buffers =
+    let len = Cstruct.lenv buffers in
+    t.writes <- t.writes + 1;
+    t.largest_write <- max t.largest_write len;
+    List.iter
+      (fun buffer -> Buffer.add_string t.bytes (Cstruct.to_string buffer))
+      buffers;
+    len
+
+  let copy t ~src = Eio.Flow.Pi.simple_copy ~single_write t ~src
+end
+
+let run_synthetic_burst ~clock ~payload_size ~frame_count () =
+  let finished, finish = Eio.Promise.create () in
+  let input_state = { finished; finish; closed = false } in
+  let input_ops = Eio.Flow.Pi.two_way (module Idle_input) in
+  let input = Eio.Resource.T (input_state, input_ops) in
+  let output_state =
+    { bytes = Buffer.create 4096; writes = 0; largest_write = 0 }
+  in
+  let output_ops = Eio.Flow.Pi.sink (module Counted_output) in
+  let output_flow = Eio.Resource.T (output_state, output_ops) in
+  let frame_payload = String.make payload_size 'x' in
+  let frame = Ws_frame.Out.binary frame_payload in
+  let frame_bytes = Ws_frame.Out.bytes frame in
+  let config =
+    { quick with queue = 4; close_timeout = 0.05; max_message = 1024 }
+  in
+  let ending =
+    Eio.Buf_write.with_flow output_flow @@ fun output ->
+    Ws_conn.serve ~clock config
+      ~input:(Eio.Buf_read.of_flow ~max_size:1024 input)
+      ~output
+      ~shutdown:(fun command ->
+        Eio.Flow.shutdown input
+          (command :> Eio.Flow.shutdown_command))
+      (fun ws ->
+        for _ = 1 to frame_count do
+          match Ws_conn.send ws frame with
+          | Ok () -> ()
+          | Error _ -> Alcotest.fail "synthetic sender ended"
+        done;
+        Ws_close.Policy_logout)
+  in
+  check Alcotest.bool "server closed after burst" true
+    (match ending with Server_closed Policy_logout -> true | _ -> false);
+  let close_bytes =
+    Ws_frame.Out.bytes (Ws_frame.Out.close Ws_close.Policy_logout)
+  in
+  let expected =
+    String.concat "" (List.init frame_count (fun _ -> frame_bytes))
+    ^ close_bytes
+  in
+  check Alcotest.string "all queued frames stay ordered before close" expected
+    (Buffer.contents output_state.bytes);
+  (output_state, String.length frame_bytes)
+
+let synthetic_queue_writes clock () =
+  let small, _ =
+    run_synthetic_burst ~clock ~payload_size:24 ~frame_count:1000 ()
+  in
+  check Alcotest.bool "queued small frames reduce Eio sink writes by at least 40%"
+    true (small.writes <= 600);
+  let large, frame_bytes =
+    run_synthetic_burst ~clock ~payload_size:(50 * 1024) ~frame_count:8 ()
+  in
+  check Alcotest.bool "Eio sink write stays within target plus one frame" true
+    (large.largest_write <= (64 * 1024) + frame_bytes)
+
 (* ---------------------------------------------------------------- tests *)
 
 let test_echo_and_peer_close env () =
   Eio.Switch.run @@ fun sw ->
   let flow, r = connect ~sw env "/echo" in
   send flow ~opcode:1 "héllo";
-  check
-    Alcotest.(option (pair int string))
-    "text echoed"
-    (Some (0x81, "héllo"))
-    (read_frame r);
+  (match Eio.Time.with_timeout env.clock 2.0 (fun () -> Ok (read_frame r)) with
+  | Ok frame ->
+      check
+        Alcotest.(option (pair int string))
+        "text echoed"
+        (Some (0x81, "héllo"))
+        frame
+  | Error `Timeout -> Alcotest.fail "a lone queued frame was not flushed promptly");
   send flow ~opcode:9 "p";
   check
     Alcotest.(option (pair int string))
@@ -392,6 +498,8 @@ let run () =
           Alcotest.test_case "frames stay whole" `Quick (test_atomic_frames env);
           Alcotest.test_case "stalled connection ends on the server" `Quick
             (test_stalled_connection_ends env single_port);
+          Alcotest.test_case "synthetic burst batching and byte bound" `Quick
+            (synthetic_queue_writes env.clock);
           Alcotest.test_case "no request after the socket" `Quick
             (test_no_request_after env);
         ] );

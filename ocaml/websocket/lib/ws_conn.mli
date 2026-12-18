@@ -8,19 +8,20 @@
 (** One server-side WebSocket connection after the 101, under Eio.
 
     {b Writes are atomic.} One writer fiber owns the output: it takes whole
-    frames ({!Ws_frame.Out.t}) from a bounded queue, appends each to the output
-    in one call (no yield inside) and waits for it to be flushed before taking
-    the next. A sender that is cancelled while it waits for room in the queue
-    leaves nothing on the wire. The bytes on the wire are therefore always a
-    sequence of complete frames, possibly followed by the start of one frame
-    when the connection is dropped ({!serve}, step 4), after which nothing more
-    is written.
+    frames ({!Ws_frame.Out.t}) from a bounded queue and appends each to the
+    output in one call (no yield inside). It drains frames already queued up to
+    64 KiB of copied bytes (one frame may cross that target), then flushes; it
+    also flushes immediately when the queue is empty. A sender that is cancelled
+    while it waits for room in the queue leaves nothing on the wire. The bytes
+    on the wire are therefore always a sequence of complete frames, possibly
+    followed by the start of one frame when the connection is dropped
+    ({!serve}, step 4), after which nothing more is written.
 
     {b Memory is bounded}: the decoder holds at most one message
     ([max_message]), one received message waits for the application, and at most
-    [queue] frames wait for the writer plus the one being flushed. A peer that
-    does not read blocks {!send}; a peer whose messages are not taken is not
-    read from.
+    [queue] frames wait for the writer. The writer copies at most 64 KiB plus
+    one frame into its current batch before flushing. A peer that does not read
+    blocks {!send}; a peer whose messages are not taken is not read from.
 
     {b Heartbeat} (aiohttp's [heartbeat=]): when nothing has been received for
     [interval] seconds, a ping is sent; when nothing is received in the
