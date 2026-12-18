@@ -110,12 +110,19 @@ export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars
 // A source branch in the repository already requires write access. Such pull requests have the
 // same trust boundary as an explicitly dispatched feature branch and a separate PR cache ref.
 export const QUEUE_TEST_RUNNERS_GUARD = `(${QUEUE_RUNNERS_GUARD} || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true'))`;
+export const EXTERNAL_TEST_RUNNERS_GUARD = "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')";
+export const TEST_RUNNERS_GUARD = `(${QUEUE_TEST_RUNNERS_GUARD} || ${EXTERNAL_TEST_RUNNERS_GUARD})`;
+export const TEST_RUNNERS_CAPACITY = `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && vars.MESH_QUEUE_CAPACITY || ${EXTERNAL_TEST_RUNNERS_GUARD} && vars.MESH_EXTERNAL_CAPACITY || '' }}`;
+
+function testPool(internal: string, external: string): string {
+  return `fromJSON(${EXTERNAL_TEST_RUNNERS_GUARD} && '["self-hosted","Linux","X64","${external}"]' || '["self-hosted","${internal}"]')`;
+}
 export function summaryQueueRunsOn(): string {
   return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && fromJSON('["self-hosted","mesh-queue-light"]') || '${RUNNER}' }}`;
 }
 
 export function nativeQueueRunsOn(): string {
-  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && fromJSON('["self-hosted","mesh-queue"]') || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.native_available == 'true' && ${testPool('mesh-queue', 'mesh-external-native')} || '${RUNNER}' }}`;
 }
 
 export function ocamlQueueRunsOn(): string {
@@ -123,11 +130,11 @@ export function ocamlQueueRunsOn(): string {
 }
 
 export function frontendQueueRunsOn(): string {
-  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots) || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
 }
 
 export function browserQueueRunsOn(): string {
-  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.native.outputs.capacity_attempt == github.run_attempt && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON(needs.native.outputs.browser_slots || '0') && fromJSON('["self-hosted","mesh-queue-vm"]') || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && needs.native.outputs.capacity_attempt == github.run_attempt && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON(needs.native.outputs.browser_slots || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
 }
 
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).
@@ -205,8 +212,9 @@ function checkInjection(lines: Line[], allowBodyEnv = false, allowQueueEnv = fal
     if (!line.inBlock && line.key === 'runs-on' &&
         [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), summaryQueueRunsOn(), macosQueueRunsOn()].includes(line.value)) continue;
     if (!line.inBlock && line.key === 'if' &&
-        [QUEUE_TEST_RUNNERS_GUARD, MACOS_QUEUE_GUARD, "runner.environment == 'github-hosted'",
-          "runner.environment != 'github-hosted'", `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
+        [TEST_RUNNERS_GUARD, MACOS_QUEUE_GUARD, "runner.environment == 'github-hosted'",
+          "runner.environment != 'github-hosted'", `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
+    if (!line.inBlock && line.key === 'CAPACITY' && line.value === TEST_RUNNERS_CAPACITY) continue;
     const properties = githubProperties(body);
     if (properties.includes(null)) problems.push(`line ${number}: github context read whole or by a computed index`);
     if (properties.some((name) => name === 'event' || name === 'head_ref')) {
