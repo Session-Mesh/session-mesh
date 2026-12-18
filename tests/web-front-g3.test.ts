@@ -569,7 +569,7 @@ function stableEnv(env: string): string {
 }
 
 test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, async () => {
-  const where = await scratchHome('front-g3-');
+  const where = await scratchHome('front-g3-', {WL_HOME: undefined});
   const docs = documents();
   let started: Awaited<ReturnType<typeof runServer>> | undefined;
   try {
