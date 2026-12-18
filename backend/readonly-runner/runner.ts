@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {X509Certificate} from 'node:crypto';
-import {idleLease, issueCredential, machineIdentity} from './runner-credential.ts';
+import {serveConnections, leasedCoordination, issueCredential, machineIdentity} from './runner-credential.ts';
 import {readFile} from 'node:fs/promises';
 import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
 import {createInventoryEnvelope, MAX_INVENTORY_ITEMS, parseAllowedSessions,
   parseLocalInventory, parseSelection, type SessionIdentity} from './managed-inventory.ts';
-import {closeDataChannelGracefully, completedManagedObservation} from './channel-lifecycle.ts';
+import {closeDataChannelGracefully, completedManagedObservation, completedObservationAbort, watchPeerLoss} from './channel-lifecycle.ts';
 import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
@@ -77,6 +77,8 @@ type ManagedV1Context = Readonly<{
   progress: (phase: import('./runner-display.ts').Phase, value?: string) => void;
   provider: LocalPairingProvider;
   signal: AbortSignal;
+  foreground: boolean;
+  resetConnection: () => void;
   setObserved: (value: ObservedBrowserCertificate) => void;
   preConsent: (attempt: PreConsentAttempt) => Promise<void>;
   authorize: (request: LocalPairingAuthorizationRequest, selection: string,
@@ -216,7 +218,7 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
       else fail('pty_output_frame_invalid');
     }
   } catch (error) {
-    if (signal?.aborted && error instanceof Error && error.message === 'managed_console_closed') return;
+    if (completedObservationAbort(signal, error, historySent)) return;
     if (managed && completedManagedObservation(error, channelClosed, historySent)) return;
     throw error;
   } finally {
@@ -479,13 +481,18 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
   managedPhase = 'invitation';
   const identity = config.bearer;
   const client = typeof identity === 'string'
-    ? async () => createRunnerCoordination(config.url, identity)
-    : idleLease(async () => createRunnerCoordination(config.url,
+    ? createRunnerCoordination(config.url, identity)
+    : leasedCoordination(async () => createRunnerCoordination(config.url,
         await issueCredential(identity, new X509Certificate(certificatePem), v1?.signal)));
-  let coordination: ReturnType<typeof createRunnerCoordination>;
+  await serveConnections(typeof identity !== 'string' && v1?.foreground === true, v1?.signal,
+    () => runSelection(config, certificate, client, v1), () => v1?.resetConnection());
+}
+
+async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
+  coordination: ReturnType<typeof createRunnerCoordination>, v1?: ManagedV1Context): Promise<void> {
+  managedPhase = 'invitation';
   let selection: string | null = null;
   do {
-    coordination = await client();
     selection = await coordination.invite(config.runnerId, config.registrationId, v1?.signal);
     v1?.progress(selection === null ? 'waiting' : 'negotiating');
     if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
@@ -504,9 +511,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
   const peer = new RTCPeerConnection({iceServers: config.iceServers ?? [], certificates: [certificate]});
   const channel = peer.createDataChannel('terminal-output');
   channel.onmessage = () => channel.close();
-  peer.onconnectionstatechange = () => {
-    if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') channel.close();
-  };
+  const lostPeer = watchPeerLoss(peer, channel, v1?.foreground === true && typeof config.bearer !== 'string');
   try {
     managedPhase = 'offer';
     await peer.setLocalDescription(await peer.createOffer());
@@ -617,15 +622,16 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
       v1.progress('paired', Buffer.from(interactiveFingerprint).toString('hex').toUpperCase());
     }
     managedPhase = 'inventory';
+    const observation = lostPeer && v1 ? AbortSignal.any([v1.signal, lostPeer]) : v1?.signal;
     await observeManaged(config, channel, ready,
-      v1 && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint ? {signal: v1.signal,
+      v1 && observation && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint ? {signal: observation,
         browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined,
-      v1?.signal, v1?.progress);
+      observation, v1?.progress);
     managedPhase = 'close';
-    await closeDataChannelGracefully(channel);
+    if (!lostPeer?.aborted) await closeDataChannelGracefully(channel);
   } finally {
     channel.close();
-    peer.close();
+    await peer.close();
   }
 }
 
@@ -659,6 +665,12 @@ async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<v
     const consoleRun = console?.run().catch(() => {}).finally(() => controller.abort());
     try { await runManaged(config, {provider, signal: controller.signal,
       progress: (phase, value) => console?.progress(phase, value),
+      foreground: !headless,
+      resetConnection: () => {
+        observed = null;
+        consent?.clear();
+        console?.progress('connecting');
+      },
       setObserved: value => { observed = value; },
       preConsent: attempt => consent ? consent.approveBeforeTransport(attempt) : Promise.reject(new Error('pairing_denied')),
       confirmInteractive: (request, signal) => console?.confirmInteractive(request, signal) ?? Promise.resolve(false),

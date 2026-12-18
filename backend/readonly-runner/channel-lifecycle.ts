@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
-import type {RTCDataChannel} from 'werift';
+import type {RTCDataChannel, RTCPeerConnection} from 'werift';
 
 /** A peer close is a completed managed observation only after history was sent. */
 export function completedManagedObservation(error: unknown, channelClosed: boolean, historySent: boolean): boolean {
@@ -36,4 +36,27 @@ export async function closeDataChannelGracefully(channel: RTCDataChannel, timeou
       rejectClose(error);
     }
   });
+}
+
+const peerLost = Symbol('peerLost');
+
+// A local quit may stop at any point. Peer loss is only a completed observation
+// once the browser was sent the complete history.
+export function completedObservationAbort(signal: AbortSignal | undefined, error: unknown, historySent: boolean): boolean {
+  return signal?.aborted === true && error instanceof Error && error.message === 'managed_console_closed' &&
+    (signal.reason !== peerLost || historySent);
+}
+
+export function watchPeerLoss(peer: Pick<RTCPeerConnection, 'connectionState' | 'onconnectionstatechange'>,
+  channel: Pick<RTCDataChannel, 'close'>, persistent: boolean): AbortSignal | undefined {
+  const lostPeer = persistent ? new AbortController() : null;
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
+      // A vanished peer cannot acknowledge SCTP shutdown. Release the local observation
+      // even if the data channel remains in "closing" indefinitely.
+      lostPeer?.abort(peerLost);
+      channel.close();
+    }
+  };
+  return lostPeer?.signal;
 }

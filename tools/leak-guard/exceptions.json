@@ -34,7 +34,7 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:30fde9c6ea680a9119e61a2fa0328018d133d3a3dabf665d48d217d0b70d6a2b",
+      "substring": "generic-api-key:sha256:808ff2d3617748c0b0eb469ceaf00261a9bbd99818f2e01daa302b17581b8f53",
       "reason": "Not a secret: gitleaks matches a minified ASN.1 export assignment in the generated runner bundle, not a credential. Recompute the digest when rebuilding the bundle."
     },
     {

@@ -66,6 +66,11 @@ export class ManagedV1Console {
     if (this.stopped || phase === this.phase) return;
     this.recent = [this.phase, ...this.recent].slice(0, 3);
     this.phase = phase;
+    if (phase === 'connecting') {
+      this.peer = '';
+      this.session = '';
+      this.settlePending(false);
+    }
     if (phase === 'paired') this.peer = value;
     if (phase === 'viewing') this.session = value.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '�');
     if (phase !== 'waiting') this.manual = null;
