@@ -8,7 +8,7 @@ import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
 import {createInventoryEnvelope, MAX_INVENTORY_ITEMS, parseAllowedSessions,
   parseLocalInventory, parseSelection, type SessionIdentity} from './managed-inventory.ts';
-import {closeDataChannelGracefully, completedManagedObservation, completedObservationAbort, watchPeerLoss} from './channel-lifecycle.ts';
+import {sendBounded, closeDataChannelGracefully, completedManagedObservation, completedObservationAbort, watchPeerLoss} from './channel-lifecycle.ts';
 import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
@@ -43,9 +43,6 @@ const MAX_CONTROL_FRAME_BYTES = 256 * 1024;
 const MAX_DATA_FRAME_BYTES = 8 * 1024 * 1024;
 const MAX_BUFFERED_PTY_BYTES = MAX_DATA_FRAME_BYTES + MAX_CONTROL_FRAME_BYTES + 64 * 1024;
 const PAUSE_PTY_AT_BYTES = MAX_DATA_FRAME_BYTES + MAX_CONTROL_FRAME_BYTES;
-const DATA_CHANNEL_CHUNK_BYTES = 16 * 1024;
-const DATA_CHANNEL_HIGH_WATER_BYTES = 256 * 1024;
-const DATA_CHANNEL_DRAIN_TIMEOUT_MS = 30_000;
 const HISTORY_END_FRAME = '{"t":"history_end"}';
 
 type RunnerConfig = {
@@ -155,20 +152,6 @@ async function waitDataChannelOpen(channel: RTCDataChannel): Promise<void> {
   });
 }
 
-async function sendBounded(channel: RTCDataChannel, data: Buffer): Promise<void> {
-  for (let offset = 0; offset < data.length; offset += DATA_CHANNEL_CHUNK_BYTES) {
-    const chunk = data.subarray(offset, Math.min(offset + DATA_CHANNEL_CHUNK_BYTES, data.length));
-    if (channel.readyState !== 'open') fail('data_channel_unavailable');
-    channel.send(chunk);
-    const deadline = Date.now() + DATA_CHANNEL_DRAIN_TIMEOUT_MS;
-    while (channel.bufferedAmount > DATA_CHANNEL_HIGH_WATER_BYTES) {
-      if (channel.readyState !== 'open') fail('data_channel_unavailable');
-      if (Date.now() >= deadline) fail('data_channel_backpressure_timeout');
-      await new Promise(resolveDelay => setTimeout(resolveDelay, 10));
-    }
-  }
-}
-
 async function sendHistoryEnd(channel: RTCDataChannel, marker = HISTORY_END_FRAME): Promise<void> {
   if (channel.readyState !== 'open') fail('data_channel_unavailable');
   channel.send(marker);
@@ -207,13 +190,13 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
     if ((replayBytes as number) > 0) {
       const replay = await next();
       if (replay.kind !== 'D' || replay.payload.length !== replayBytes) fail('pty_replay_invalid');
-      await sendBounded(channel, replay.payload);
+      await sendBounded(channel, replay.payload, reader);
     }
     await sendHistoryEnd(channel, historyMarker);
     historySent = true;
     for (;;) {
       const frame = await next();
-      if (frame.kind === 'D') await sendBounded(channel, frame.payload);
+      if (frame.kind === 'D') await sendBounded(channel, frame.payload, reader);
       else if (frame.kind === 'X') return;
       else fail('pty_output_frame_invalid');
     }
@@ -628,7 +611,7 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
         browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined,
       observation, v1?.progress);
     managedPhase = 'close';
-    if (!lostPeer?.aborted) await closeDataChannelGracefully(channel);
+    await closeDataChannelGracefully(channel, undefined, lostPeer);
   } finally {
     channel.close();
     await peer.close();
