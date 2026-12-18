@@ -341,7 +341,7 @@ end) : G7b_restore.ENV with type context = json = struct
     | Some old_, Some new_ -> (
         match verified_target entry new_ with
         | Error error when error = Cancelled -> Error error
-        | Error _ | Ok false -> Ok G7b_restore.Forge_watch_error
+        | Error _ | Ok false -> Ok G7b_restore.Both_transfer_errors
         | Ok true -> (
             (* The offer is kept on either failure. The watch transfer is
                idempotent. Transfer both stores independently. *)
