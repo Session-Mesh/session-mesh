@@ -42,4 +42,5 @@
 
 (alias
  (name runtest)
- (deps mesh_board_mcp_main.exe mesh_read_main.exe mesh_history_main.exe mesh_ptyhost_main.exe mesh_logout_all_main.exe mesh_open_main.exe mesh_profile_main.exe mesh_claude_wake_main.exe mesh_rename_main.exe mesh_attach_main.exe mesh_demo_maintain_main.exe))
+ (deps mesh_board_mcp_main.exe mesh_read_main.exe mesh_history_main.exe mesh_ptyhost_main.exe mesh_logout_all_main.exe mesh_open_main.exe mesh_profile_main.exe mesh_claude_wake_main.exe mesh_rename_main.exe mesh_attach_main.exe mesh_demo_maintain_main.exe mesh_event_main.exe
+   ../work_read/bin/work_read_main.exe ../work_write/bin/work_write_main.exe ../work_mcp/bin/work_mcp_main.exe))
