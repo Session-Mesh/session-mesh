@@ -178,9 +178,13 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     // The resumed attachment confirms the actor; the copy whose receipt was lost is then
     // dropped by itself and input continues on a fresh actor, with nothing replayed.
     await page.waitForFunction(id => {
+      // A fresh actor can be ready before its terminal has received the capability.
       const pane = active as InputPane & {inputAcks: Map<string, {id: string}>};
-      return localTerminalSockets.get(active.conn?.terminal)?.readyState === 1 && active.inputAck?.state === 'ready' &&
-        active.inputAck.pendingBytes === 0 && pane.inputAcks.get(`ack-uncertain\0${pane.conn!.created}`)?.id !== id;
+      const conn = pane.conn as {created: number; terminal: {isBound(name: string, created: number): boolean}} | undefined;
+      return localTerminalSockets.get(conn?.terminal)?.readyState === 1 &&
+        conn?.terminal?.isBound('ack-uncertain', conn.created) && !pane.conn?.v2AwaitingCapability &&
+        active.inputAck?.state === 'ready' &&
+        active.inputAck.pendingBytes === 0 && pane.inputAcks.get(`ack-uncertain\0${conn.created}`)?.id !== id;
     }, previous);
     assert.equal(await page.evaluate(() => {
       const old = (window as typeof window & {__oldInput?: {state: string; pendingBytes: number}}).__oldInput!;
