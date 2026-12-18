@@ -10,6 +10,7 @@ import {randomBytes} from 'node:crypto';
 import {isAbsolute, join} from 'node:path';
 import {test} from 'node:test';
 import {nativeProbe} from './native-probe.ts';
+import {qualifiedPi} from './helpers/qualified-pi.ts';
 
 // The launch line is the launch helpers probe's (op "pi_line", tests/launch-lines-native.test.ts): the Pi runtime of
 // the profile, then the line mesh-web builds for it.
@@ -17,13 +18,11 @@ const REPO = join(import.meta.dirname, '..');
 const quote = (word: string) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'"'"'`)}'`;
 
 test('real Pi keeps parallel profiles isolated across exact resumes', {timeout: 75000}, async t => {
-  const pi = process.env.MESH_PI_CMD || 'pi';
-  const version = spawnSync(pi, ['--version'], {encoding: 'utf8', timeout: 5000});
-  if (version.error?.code === 'ENOENT' && !process.env.MESH_PI_CMD) {
-    t.skip('Pi is not installed');
+  const pi = qualifiedPi();
+  if (!pi) {
+    t.skip('Pi 1.3.0 or later is not installed');
     return;
   }
-  assert.equal(version.status, 0, String(version.error ?? version.stderr));
 
   const root = await mkdtemp(join(tmpdir(), 'mesh-pi-parallel-'));
   // Found as Mesh finds Pi: a program named pi in ~/.local/bin, then on PATH. MESH_PI_CMD may name another file

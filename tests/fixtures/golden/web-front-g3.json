@@ -916,7 +916,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-30\""
+    "\"<fixed-mtime>-30\""
    ],
    [
     "last-modified",
@@ -1132,7 +1132,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-12\""
+    "\"<fixed-mtime>-12\""
    ],
    [
     "last-modified",
@@ -1178,7 +1178,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-12\""
+    "\"<fixed-mtime>-12\""
    ],
    [
     "last-modified",
@@ -1224,7 +1224,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-b\""
+    "\"<fixed-mtime>-b\""
    ],
    [
     "last-modified",
@@ -1338,7 +1338,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-28\""
+    "\"<fixed-mtime>-28\""
    ],
    [
     "last-modified",
@@ -1384,7 +1384,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-b\""
+    "\"<fixed-mtime>-b\""
    ],
    [
     "last-modified",
@@ -1430,7 +1430,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-8\""
+    "\"<fixed-mtime>-8\""
    ],
    [
     "last-modified",
@@ -1476,7 +1476,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-4b\""
+    "\"<fixed-mtime>-4b\""
    ],
    [
     "last-modified",
@@ -1560,7 +1560,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-4b\""
+    "\"<fixed-mtime>-4b\""
    ],
    [
     "last-modified",
@@ -1674,7 +1674,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-4b\""
+    "\"<fixed-mtime>-4b\""
    ],
    [
     "last-modified",
@@ -1754,7 +1754,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-41\""
+    "\"<fixed-mtime>-41\""
    ],
    [
     "last-modified",
@@ -1800,7 +1800,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-41\""
+    "\"<fixed-mtime>-41\""
    ],
    [
     "last-modified",
@@ -1842,7 +1842,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -1956,7 +1956,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2002,7 +2002,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2052,7 +2052,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-b\""
+    "\"<fixed-mtime>-b\""
    ],
    [
     "last-modified",
@@ -2102,7 +2102,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-24\""
+    "\"<fixed-mtime>-24\""
    ],
    [
     "last-modified",
@@ -2170,7 +2170,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2212,7 +2212,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2254,7 +2254,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2348,7 +2348,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2390,7 +2390,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2432,7 +2432,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2482,7 +2482,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-30\""
+    "\"<fixed-mtime>-30\""
    ],
    [
     "last-modified",
@@ -2644,7 +2644,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-4b\""
+    "\"<fixed-mtime>-4b\""
    ],
    [
     "last-modified",
@@ -2724,7 +2724,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -2784,7 +2784,7 @@
    ],
    [
     "etag",
-    "\"1886caf244ffa765-c\""
+    "\"<fixed-mtime>-c\""
    ],
    [
     "last-modified",
@@ -3847,7 +3847,7 @@
     ],
     [
      "etag",
-     "\"1886caf244ffa765-c\""
+     "\"<fixed-mtime>-c\""
     ],
     [
      "last-modified",
@@ -3915,7 +3915,7 @@
     ],
     [
      "etag",
-     "\"1886caf244ffa765-c\""
+     "\"<fixed-mtime>-c\""
     ],
     [
      "last-modified",
@@ -4125,7 +4125,7 @@
     ],
     [
      "etag",
-     "\"1886caf244ffa765-c\""
+     "\"<fixed-mtime>-c\""
     ],
     [
      "last-modified",
@@ -4193,7 +4193,7 @@
     ],
     [
      "etag",
-     "\"1886caf244ffa765-c\""
+     "\"<fixed-mtime>-c\""
     ],
     [
      "last-modified",
@@ -4421,7 +4421,7 @@
  },
  "alias: the accounts program's arguments and environment": [
   "accounts\nlist\n<home>/.config/session-mesh/accounts.json\n",
-  "HOME=<home>\nPATH=<run>\nPWD=<run>\n"
+  "HOME=<home>\nPATH=<run>\nPWD=<run>\nWL_HOME=<run>\n"
  ],
  "native: a document": {
   "status": 200,
@@ -4501,7 +4501,7 @@
  },
  "native: the accounts program's arguments and environment": [
   "accounts\nlist\n<home>/.config/session-mesh/accounts.json\n",
-  "HOME=<home>\nPATH=<run>\nPWD=<run>\n"
+  "HOME=<home>\nPATH=<run>\nPWD=<run>\nWL_HOME=<run>\n"
  ],
  "native mode refused: view page": {
   "status": 503,
@@ -4575,7 +4575,7 @@
  },
  "refuse: the accounts program's arguments and environment": [
   "accounts\nlist\n<home>/.config/session-mesh/accounts.json\n",
-  "HOME=<home>\nPATH=<run>\nPWD=<run>\n"
+  "HOME=<home>\nPATH=<run>\nPWD=<run>\nWL_HOME=<run>\n"
  ],
  "opened: describe before": {
   "status": 200,
