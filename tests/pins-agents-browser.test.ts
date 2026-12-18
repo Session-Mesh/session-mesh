@@ -46,6 +46,12 @@ declare function menuEntries(id: string): {label: string}[];
 declare const restoringWorkspace: boolean;
 declare const MeshI18n: {loaded: boolean};
 
+// Translation can finish before the workspace script has been evaluated.
+function pinBoardReady(): boolean {
+  return typeof MeshI18n !== 'undefined' && MeshI18n.loaded &&
+    typeof restoringWorkspace !== 'undefined' && !restoringWorkspace;
+}
+
 const UUID = '5d3a1c52-0c3e-4f7e-9b61-3a7d8c0f1e22';
 const OPENCODE_ID = 'ses_2f8a9c1d4e7bAbCdEfGh';
 const CODEX_ID = '01a162e0-89bf-75d2-93db-abc74e04973f';
@@ -119,7 +125,7 @@ async function board(specs: Spec[], locale = 'en'): Promise<{page: Page; errors:
   const login = await context.request.post(`${lab.base}/login`, {form: {token: lab.token}});
   assert.ok(login.ok(), `pin fixture login returned ${login.status()}`);
   await page.goto(`${lab.base}/`);
-  await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
+  await page.waitForFunction(pinBoardReady, undefined, {timeout: READY_TIMEOUT_MS});
   await waitForPinCatalogue(page);
   if (specs.length) await page.locator(`#list .item[data-id="${specs[0]!.id}"]`).waitFor({timeout: READY_TIMEOUT_MS});
   return {page, errors};
@@ -261,7 +267,7 @@ describe('pins of every History agent', {skip}, () => {
       assert.match(card, /data-hact="resume"/, 'resuming stays an explicit click on the card');
       assert.deepEqual(historyRequests, [`GET ${detailPath}`], 'opening a guessed pin fetches its card without resuming it');
       await page.reload();
-      await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+      await page.waitForFunction(pinBoardReady);
       assert.equal(await page.locator('.pinned-sessions .name').innerText(), 's', 'survives a reload');
       await page.getByRole('button', {name: 'Unpin s'}).click();
       await row.waitFor({state: 'detached'});
@@ -384,7 +390,7 @@ describe('pins of every History agent', {skip}, () => {
     const other = await page.context().newPage();
     await other.goto(lab.base);
     await waitForPinCatalogue(other);
-    await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await other.waitForFunction(pinBoardReady);
     await other.evaluate(() => syncPins());
     const pin = {agent: 'pi', id: 'd52aab9e-0863-47bb-b659-106fe5f74db2', label: 'cross-tab stale read'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
@@ -441,7 +447,7 @@ describe('pins of every History agent', {skip}, () => {
       const other = await page.context().newPage();
       await other.goto(lab.base);
       await waitForPinCatalogue(other);
-      await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+      await other.waitForFunction(pinBoardReady);
       await other.evaluate(() => syncPins());
       const pin = {agent: 'pi', id: transition === 'demotion'
         ? 'e12aab9e-0863-47bb-b659-106fe5f74db2' : 'e22aab9e-0863-47bb-b659-106fe5f74db2', label: transition};
@@ -551,7 +557,7 @@ describe('pins of every History agent', {skip}, () => {
     const other = await page.context().newPage();
     await other.goto(lab.base);
     await waitForPinCatalogue(other);
-    await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await other.waitForFunction(pinBoardReady);
     // This case starts from confirmed writes. An unrelated periodic GET can make
     // requestPins return stale before it publishes a confirmed cross-tab revision.
     await Promise.all([page, other].map(current => current.evaluate(async () => {
@@ -585,7 +591,7 @@ describe('pins of every History agent', {skip}, () => {
       [{...pin, scope: 'device'}], 'the confirmed removal tombstone suppresses the failed refresh fallback');
 
     await other.reload();
-    await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await other.waitForFunction(pinBoardReady);
     const beforeReloadRead = failedReads;
     await other.evaluate(async () => {
       clearInterval(pinsSyncTimer);
@@ -614,7 +620,7 @@ describe('pins of every History agent', {skip}, () => {
     const other = await page.context().newPage();
     await other.goto(lab.base);
     await waitForPinCatalogue(other);
-    await other.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await other.waitForFunction(pinBoardReady);
     await other.evaluate(() => syncPins());
     const pin = {agent: 'pi', id: 'e42aab9e-0863-47bb-b659-106fe5f74db2', label: 'refused cross-tab unpin'};
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin}});
@@ -739,7 +745,7 @@ describe('pins of every History agent', {skip}, () => {
     await page.evaluate(row => localStorage.setItem('mesh.pinnedSessions', JSON.stringify([row])), local);
     await page.request.post(`${lab.base}/api/pins`, {data: {op: 'pin', pin: remote}});
     await page.reload();
-    await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await page.waitForFunction(pinBoardReady);
     await page.evaluate(() => syncPins());
     const row = page.locator('.pinned-sessions .pin-row');
     assert.equal(await row.locator('.name').innerText(), local.label);
@@ -893,7 +899,7 @@ describe('pins of every History agent', {skip}, () => {
     await page.evaluate(() => pinQueue);
     assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, []);
     await page.reload();
-    await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await page.waitForFunction(pinBoardReady);
     await page.evaluate(() => syncPins());
     assert.equal(await page.locator('.pinned-sessions .pin-scope').getAttribute('aria-pressed'), 'false');
     assert.deepEqual(await page.evaluate(() => pinnedSessions()), [{...pin, scope: 'device'}]);
@@ -939,7 +945,7 @@ describe('pins of every History agent', {skip}, () => {
     const tab = await page.context().newPage();
     await tab.goto(lab.base);
     await waitForPinCatalogue(tab);
-    await tab.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+    await tab.waitForFunction(pinBoardReady);
     await tab.evaluate(() => { clearInterval(pinsSyncTimer); return pendingPinsRefresh ?? pinQueue; });
     const pin = {agent: 'pi', id: 'cccccccc-dddd-eeee-ffff-aaaaaaaaaaaa', label: 'same incarnation data', guessed: true};
     await page.evaluate(row => addPin(row.agent, row.id, row.label, row.guessed, 'device'), pin);
@@ -1045,7 +1051,7 @@ describe('pins of every History agent', {skip}, () => {
       await page.waitForFunction(() => document.querySelector('#flash')?.textContent === 'Could not save the pin change');
       assert.equal(await row.locator('.pin-scope').getAttribute('aria-pressed'), 'true');
       await page.reload();
-      await page.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace);
+      await page.waitForFunction(pinBoardReady);
       await page.evaluate(() => syncPins());
       assert.equal(await row.locator('.pin-scope').getAttribute('aria-pressed'), 'true');
       assert.deepEqual((await (await page.request.get(`${lab.base}/api/pins`)).json()).pins, [shared]);
@@ -1139,7 +1145,7 @@ describe('pins of every History agent', {skip}, () => {
     await waitForDevicePin(first, 'codex', CODEX_ID);
     await first.reload();
     // Device storage is readable before the workspace and shared pin queue settle.
-    await first.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
+    await first.waitForFunction(pinBoardReady, undefined, {timeout: READY_TIMEOUT_MS});
     await first.evaluate(() => syncPins());
     await waitForDevicePin(first, 'codex', CODEX_ID);
     await second.evaluate(() => syncPins());
@@ -1190,7 +1196,7 @@ describe('pins of every History agent', {skip}, () => {
       phone.goto(`${lab.base}/login?token=${encodeURIComponent(lab.token)}`),
     ]);
     assert.equal(response.status(), 200);
-    await phone.waitForFunction(() => MeshI18n.loaded && !restoringWorkspace, undefined, {timeout: READY_TIMEOUT_MS});
+    await phone.waitForFunction(pinBoardReady, undefined, {timeout: READY_TIMEOUT_MS});
     assert.equal(await phone.evaluate(() => typeof AbortSignal.timeout), 'undefined');
     await phone.getByRole('navigation', {name: 'Mobile navigation'}).getByRole('button', {name: 'Sessions'}).tap();
     const pins = phone.locator('#list .pinned-sessions');
