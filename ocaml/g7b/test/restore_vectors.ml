@@ -96,6 +96,8 @@ module Env = struct
     record [ `String "begin_restoring"; `String name; created; `String nonce ];
     unit_of (stub "begin_restoring")
 
+  let begin_page_restoring _ = Ok None
+
   let bind_restoring name created nonce live =
     record [ `String "bind_restoring"; `String name; created; `String nonce; live ];
     unit_of (stub "bind_restoring")

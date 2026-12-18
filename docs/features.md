@@ -1129,8 +1129,10 @@ changes, changes to the head commit or target branch, approvals, and available C
 appear in that session's watch inbox. An agent can choose a configured account
 by alias when several accounts use the same forge. The session's **Info** lists its watches;
 the owner can stop one there, and resume it later. Watches resume after a Mesh restart or
-restoration of the session, keeping their approval and notification history. Checks slow from
-once a minute to once an hour while a request is quiet. Closed and merged requests are checked hourly. See
+restoration of the session, keeping their approval and notification history. If a restoration
+reports that watches could not be transferred, repeat the restore for that offer to complete the
+transfer to the session already created. Checks slow from once a minute to once an hour while a
+request is quiet. Closed and merged requests are checked hourly. See
 [Forge watch configuration](configuration.md#forge-watch-pilot).
 
 In **Configuration**, the owner can replace a GitHub.com credential for the same account

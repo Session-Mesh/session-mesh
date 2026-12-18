@@ -145,15 +145,21 @@ let store_path conf_dir =
 
 (* Restore also runs when the connector is disabled. Preserve an existing
    store without creating a watch database on installations that never used it. *)
-let transfer_existing ~conf_dir ~old_ ~new_ =
+let with_existing_store ~conf_dir ~missing f =
   let path = store_path conf_dir in
   match Unix.lstat path with
-  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok missing
   | exception Unix.Unix_error _ -> Error Store.Storage
   | _ ->
       Result.bind (Store.open_store path) (fun store ->
-          Fun.protect ~finally:(fun () -> Store.close store) (fun () ->
-              Store.transfer_incarnation store ~old_ ~new_))
+          Fun.protect ~finally:(fun () -> Store.close store) (fun () -> f store))
+
+let transfer_existing ~conf_dir ~old_ ~new_ =
+  with_existing_store ~conf_dir ~missing:() (fun store ->
+      Store.transfer_incarnation store ~old_ ~new_)
+
+let has_existing ~conf_dir recipient =
+  with_existing_store ~conf_dir ~missing:false (fun store -> Store.has_recipient store recipient)
 
 (* Forge watch is on when tokens/ is a directory of this user that no other
    user can write. *)
