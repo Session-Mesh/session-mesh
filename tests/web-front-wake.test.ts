@@ -503,6 +503,9 @@ test('the wake owner answers the agent mail routes as recorded', {timeout: 600_0
         if (reply.receipt?.id) s.message = reply.receipt.id;
       }
       await quiet(S);
+      // A settled mailbox does not imply the complete notice reached the socket.
+      await waitFor('a complete Pi notice', 10_000, () =>
+        chunks(S, stream.data()).chunks.some(line => line.includes('"notification_id"')));
     }
     v = view();
     keep('pi stream: a notice', v);
