@@ -804,7 +804,7 @@ bash scripts/ci-runner-capacity.sh Session-Mesh/session-mesh |
   gh variable set MESH_QUEUE_CAPACITY --env ci-runner-capacity --repo Session-Mesh/session-mesh
 ```
 
-The classification job reads capacity for `native` and `ocaml`. The OCaml job requires a fresh
+The classification job reads capacity for `native`, `ocaml`, the leak check and the summaries. The OCaml job requires a fresh
 `ocaml_available` boolean and an idle `mesh-queue-ocaml` runner. Keep this pool separate from
 `mesh-queue`, `mesh-queue-vm` and `mesh-queue-light`. Any overlap disables OCaml routing.
 At the end of `native`, a report read
@@ -824,7 +824,7 @@ state is restored from cache. The native and OCaml jobs install `gnupg` before t
 - `merge_group` (the queue's commit) with the repository variable `MESH_QUEUE_RUNNERS` set to `true`
   (GitHub compares strings without case, so `TRUE` counts too);
 - `pull_request` from a source branch in this repository, with the same variable enabled, for
-  the native build, frontend and Chromium matrices and their summaries. OCaml stays hosted on PRs.
+  the native and OCaml builds, frontend and Chromium matrices and their summaries, and the leak check.
   The PR’s cache ref is distinct
   from the published branches' refs;
 - `workflow_dispatch` (a manual run, which only people with write access can start) of a branch
@@ -834,7 +834,9 @@ state is restored from cache. The native and OCaml jobs install `gnupg` before t
 - never a manual run of `main`, of a `release/**` branch or of a tag: their cache scopes are the
   ones releases and hosted jobs restore from, and a job on a persistent runner could write entries
   there whatever the workflow's own save steps say;
-- never a pull request from a fork, `push` or any other event, whatever the variable says.
+- a pull request from a fork may use the separate external pools only when `MESH_EXTERNAL_RUNNERS`
+  is explicitly enabled and the corresponding capacity report is fresh; the default is hosted;
+- `push` and other events use GitHub-hosted runners.
 
 The frontend and browser summaries use `mesh-queue-light` on eligible queue, internal PR and manual runs
 when classification saw an idle light runner on this attempt. Deploy the publisher first. Missing, stale
@@ -842,12 +844,47 @@ or malformed reports and older publishers without `light_available` select GitHu
 The snapshot cannot reserve capacity or move an assigned job. Capacity selection stays on GitHub.
 The classification job uses GitHub-hosted runners.
 
+**Runner pool labels.** A runner joins a pool by acquiring its corresponding repository runner
+label. The same label can be assigned to additional qualified runners without changing the workflow.
+Remove it from a runner to stop selecting that runner for new jobs. The frontend and Chromium
+matrices share a VM pool and its slot budget. The leak check has its own pool and does not compete
+for those slots.
+
+| Workload | Internal and queue label | External PR label |
+| --- | --- | --- |
+| Native PTY build | `mesh-queue` | `mesh-external-native` |
+| Frontend and Chromium | `mesh-queue-vm` | `mesh-external-vm` |
+| OCaml build and tests | `mesh-queue-ocaml` | `mesh-external-ocaml` |
+| Shard summaries | `mesh-queue-light` | `mesh-external-light` |
+| Leak and copyright checks | `mesh-queue-leaks` | `mesh-external-leaks` |
+| Informational macOS tests | `mesh-queue-macos` | `mesh-external-macos` |
+
+The external pools are disabled by default. Their publisher runs independently every 30 seconds:
+
+```sh
+set -o pipefail
+bash scripts/ci-external-runner-capacity.sh Session-Mesh/session-mesh |
+  gh variable set MESH_EXTERNAL_CAPACITY --env ci-runner-capacity --repo Session-Mesh/session-mesh
+```
+
+With no qualified external registrations, every external slot is zero. To enable external routing
+in the future, provision isolated, disposable runners, assign the appropriate external label, and
+set the repository variable `MESH_EXTERNAL_RUNNERS` to `true`. The publisher rejects an external
+pool if any matching registration carries an internal pool label or another external workload
+label. An overlap between internal and external registrations also disables internal capacity.
+Each external Linux pool requires Linux/X64 and the external macOS pool requires macOS/ARM64.
+The reports are selected independently, including when one is missing. Without a fresh report or
+an available runner in the selected trust pool, a job uses the matching GitHub-hosted image.
+The classification and capacity-reader jobs start on GitHub so they can run even when all local
+machines are offline. The CLA and publication workflows retain their independent hosted execution.
+
 The checker pins the guarded expressions for jobs routed to the extra pools. The workflow tests cover
 eligible refs, the off switch, missing capacity, and VM allocation across the frontend and
 Chromium matrices.
 
 The informational macOS workflow selects qualified `mesh-queue-macos` capacity for internal
-pull requests and manual feature-branch runs. An independent hosted job reads the current report;
+pull requests and manual feature-branch runs, or `mesh-external-macos` for enabled external runs.
+An independent hosted job reads the current report;
 the macOS test matrix uses GitHub's `macos-15` image whenever the report is missing, old, or the
 qualified pool has no available slot. The priority order is integration, core, work. Count one
 eligible runner registration per physical Mac unless independent isolated capacity is available.
@@ -873,7 +910,8 @@ stop the runner. A job already queued for that label keeps waiting for a matchin
 requests a maintainer has queued, rebased on `main`; a manual run holds a branch of the repository,
 started by someone with write access. Pull requests from branches of the repository share that
 write-access boundary. Fork runs wait for a maintainer's approval, and the guarded routing uses
-GitHub runners for their PR events. The guard and its
+GitHub runners for their PR events by default. The separate external pools require explicit opt-in
+and isolated disposable execution. The guard and its
 test prevent a mistaken routing in `main`'s workflow; they do not stop a pull request that edits a
 workflow from naming the runners in its own copy: GitHub runs a pull request's own copy of the
 workflow on its `pull_request` event, and the runners accept any job of this repository that asks

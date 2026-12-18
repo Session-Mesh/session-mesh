@@ -267,7 +267,7 @@ describe('the extra queue runners', () => {
       assert.deepEqual(evaluateRunsOn(frontend, {...pr, shard: 0}), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted);
       assert.deepEqual(evaluateRunsOn(browser, pr), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted);
       assert.deepEqual(evaluateRunsOn(summary, pr), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted);
-      assert.equal(evaluateRunsOn(ocaml, pr), hosted);
+      assert.deepEqual(evaluateRunsOn(ocaml, pr), enabled ? ['self-hosted', 'mesh-queue-ocaml'] : hosted);
     }
     const withoutRepositoryCheck = native.replace('github.event.pull_request.head.repo.full_name == github.repository && ', '');
     assert.match(checkWorkflow(job('native', withoutRepositoryCheck)).join('\n'), /self-hosted runner outside the guarded/);
@@ -287,6 +287,12 @@ describe('the extra queue runners', () => {
     assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, internalReport: 'internal'}), '');
     assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, internalReport: 'internal', externalReport: 'external'}), 'external');
     assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, headRepo: 'session-mesh/session-mesh', internalReport: 'internal', externalReport: 'external'}), 'internal');
+    assert.deepEqual(evaluateRunsOn(ocaml, {...external, ocaml: 'true'}), ['self-hosted', 'Linux', 'X64', 'mesh-external-ocaml']);
+    assert.deepEqual(evaluateRunsOn(summary, {...external, light: 'true'}), ['self-hosted', 'Linux', 'X64', 'mesh-external-light']);
+    for (const expression of [ocaml, summary]) {
+      assert.equal(evaluateRunsOn(expression, {...external, ocaml: 'false', light: 'false'}), hosted);
+      assert.equal(evaluateRunsOn(expression, {...external, external: 'false', ocaml: 'true', light: 'true'}), hosted);
+    }
   });
 
   test('leak checks need dedicated capacity from the corresponding trust pool', () => {
