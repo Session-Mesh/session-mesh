@@ -66,7 +66,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
       const saved = await certificateStore.pairingStatus();
       if (signal.aborted) { dialog.remove(); active = false; return null; }
       if (saved === 'expired') {
-        expiryNotice = doc.createElement('p'); expiryNotice.textContent = t('account.runnerExpired');
+        expiryNotice = doc.createElement('p'); expiryNotice.textContent = t('account.runnerApprovalExpired');
         help.before(expiryNotice);
       } else if (saved) {
         prepared = {pinnedKey: saved.key, retainedApproval: saved.envelope,
