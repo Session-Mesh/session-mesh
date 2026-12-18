@@ -294,6 +294,7 @@
   "account.attachment.confirm": "Fingerprints match, register runner",
   "account.attachment.loading": "Checking registration…",
   "account.attachment.pending_local_confirmation": "Confirm on the runner to continue.",
+  "account.attachment.unacknowledged": "Confirmation was not acknowledged. This attempt cannot continue. Sign in again to start over.",
   "account.attachment.checking": "Verifying registration…",
   "account.attachment.expired": "Registration request expired.",
   "account.attachment.refused": "Registration declined.",

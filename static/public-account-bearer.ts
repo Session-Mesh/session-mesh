@@ -74,7 +74,7 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
     if ((response.status !== 200 && !(action === 'create' && response.status === 201)) ||
         !response.headers.get('cache-control')?.replace(/"(?:[^"\\]|\\.)*(?:"|$)/g, '""')
           .split(',').some(part => part.trim().toLowerCase() === 'no-store') ||
-        response.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json')
+        response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json')
       throw Error('attachment_unavailable');
     const value = await response.json();
     active.throwIfAborted();
