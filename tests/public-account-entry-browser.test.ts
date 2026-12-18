@@ -246,7 +246,7 @@ test('staged callback CSP permits only the exact issuer after fragment cleanup o
           if (op === 'status' && !attachmentCalls.includes('submit'))
             return route.fulfill({headers,json:{request_id:'abc',status:'pending_local_confirmation',expires_at:4000000000}});
           if (op === 'proof-status') return route.fulfill({headers, json:{received:true}});
-          if (op === 'confirm') return route.fulfill({headers, json:{request_id:'abc', status:'checking'}});
+          if (op === 'confirm') return route.fulfill({headers, json:{request_id:'abc', status:'checking', expires_at:4000000000}});
           if (op === 'submit' || op === 'status') return route.fulfill({headers, json:{request_id:'abc',
             runner_id:'66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925',
             status:'attached', expires_at:4000000000}});
