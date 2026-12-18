@@ -32,12 +32,15 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         await page.goto('http://localhost:3000/');
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         for (const mode of ['valid', 'reconnect', 'reconnect_wrong_key', 'reconnect_wrong_cert',
-          'scoped', 'scoped_interactive', 'public_scoped', 'public_scoped_reconnect', 'public_save_abort',
+          'scoped', 'scoped_interactive', 'public_scoped', 'public_scoped_reconnect',
+          'public_scoped_revoked', 'public_save_abort',
           'mutated_answer', 'foreign_runner', 'aborted']) {
         const result = await page.evaluate(async (mode: string) => {
           const api = (window as typeof window & {PairedTest: any}).PairedTest;
           const own = (bytes: Uint8Array) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-          const previous = (window as any)[mode === 'public_scoped_reconnect' ?
+          // The runner revoked the previous challenge but kept its signing key.
+          const revoked = mode === 'public_scoped_revoked';
+          const previous = (window as any)[revoked || mode === 'public_scoped_reconnect' ?
             '__pairedRunnerPublicFirst' : '__pairedRunnerFirst'] as undefined | {
             key: CryptoKeyPair; runnerCert: RTCCertificate; browserCert: RTCCertificate;
             challenge: Uint8Array; approvalInput: Uint8Array; approvalEnvelope: string;
@@ -46,7 +49,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           const publicMode = mode.startsWith('public_scoped') || mode === 'public_save_abort';
           const account = publicMode ? 'A'.repeat(43) : 'équipe';
           if (reconnect && !previous) throw new Error('first_pairing_missing');
-          const key = reconnect ? previous!.key :
+          const key = reconnect || revoked ? previous!.key :
             await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
           const runnerKey = new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey));
           const otherKey = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
@@ -223,6 +226,16 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 if (mode === 'public_scoped_reconnect') {
                   if (!input.hidden || input.value) throw new Error('unexpected_invitation');
                 } else {
+                  if (revoked) {
+                    const again = [...current.querySelectorAll('button')].find(button =>
+                      button.textContent === 'account.runnerPairAgain');
+                    if (!input.hidden || !again?.checkVisibility()) throw new Error('pair_again_missing');
+                    again.click();
+                    if (input.hidden || document.activeElement !== input ||
+                        current.querySelector('.public-runner-pin:not([hidden])') ||
+                        current.querySelectorAll('button')[1]!.checkVisibility())
+                      throw new Error('retained_state_not_reset');
+                  }
                   input.value = qr;
                   current.querySelector<HTMLButtonElement>('button')!.click();
                 }
@@ -230,6 +243,11 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 for (let i = 0; i < 100 && confirm.hidden; i++)
                   await new Promise(resolve => setTimeout(resolve, 10));
                 if (confirm.hidden) throw new Error('qr_provider_prepare_timeout');
+                if (revoked) {
+                  const saved = await api.createHostedRunnerCertificateStore({accountNamespace: account,
+                    runner: selectedRunner, enabled: true}).loadRetained();
+                  if (saved?.envelope !== previous!.approvalEnvelope) throw new Error('approval_removed_early');
+                }
                 confirm.click();
                 const trusted = await resolved;
                 return mode === 'public_save_abort' && trusted ? {...trusted,
@@ -312,7 +330,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         }
         if (mode !== 'valid' && mode !== 'reconnect' && mode !== 'scoped' &&
             mode !== 'scoped_interactive' && mode !== 'public_scoped' &&
-            mode !== 'public_scoped_reconnect') {
+            mode !== 'public_scoped_reconnect' && mode !== 'public_scoped_revoked') {
           assert.equal(result.rejected, true, `${mode}: ${JSON.stringify(result)}`);
           assert.match(result.reason, mode === 'aborted' ? /cancelled/ :
             mode === 'reconnect_wrong_key' ? /runner_pairing_approval_invalid/ : /browser_pairing_proof_invalid/,
