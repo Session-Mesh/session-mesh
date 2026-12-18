@@ -21,6 +21,8 @@ declare const active: any;
 declare const panes: any[];
 declare const paneMenuHolds: Set<unknown>;
 declare const paneInput: any;
+declare const inventoryLoaded: boolean;
+declare const sessionRequestGate: {consider(requests: object[]): Promise<void>};
 declare const adlg: HTMLDialogElement;
 declare const capActive: any;
 declare let lineRecovery: any;
@@ -86,6 +88,76 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.keyboard.type(text);
     await tab.keyboard.press('Enter');
   }
+
+  test('configured session requests show full details before sending an owner decision', async () => {
+    const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
+    const decisions: unknown[] = [];
+    const claimNonce = 'review-claim-nonce-example';
+    await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: claimNonce}}));
+    await tab.route('**/api/session-actions/*/decision', route => {
+      decisions.push(route.request().postDataJSON());
+      return route.fulfill({json: {}});
+    });
+    await gotoOk(tab, `${mesh.base}/`);
+    await tab.waitForFunction(() => inventoryLoaded);
+
+    const base = {state: 'pending', preset: 'codex', source: {id: 'requesting-agent'}};
+    const prompt = '<img src=x onerror=alert(1)>\n' + 'Long prompt line\n'.repeat(250) + 'End\u202e.';
+    const create = {...base, id: 'configure-session', action: 'create', cwd: '/projects/destination',
+      name: 'review-session', account: 'work', account_label: 'Work account',
+      initial_prompt: prompt, effort: 'high', model: 'gpt-test', options: '--no-alt-screen', options_revision: 'reviewed'};
+    const createReview = tab.evaluate(request => sessionRequestGate.consider([request]), create);
+    const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
+    await dialog.waitFor();
+    assert.deepEqual(decisions, []);
+    const details = dialog.locator('dl');
+    assert.deepEqual(await details.locator('dt').allTextContents(), [
+      'name', 'folder', 'account', 'model', 'effort', 'options', 'initialPrompt',
+    ].map(key => ui(`paneActions.sessionRequest.${key}`)));
+    assert.deepEqual(await details.locator('pre').allTextContents(), [
+      create.name, create.cwd, 'Work account (work)', create.model, create.effort, create.options,
+      prompt.replace('\u202e', '<U+202E>'),
+    ]);
+    assert.equal(await dialog.locator('img').count(), 0);
+    assert.equal(await details.evaluate(list => list.scrollHeight > list.clientHeight), true);
+    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
+    await createReview;
+    assert.equal(decisions.length, 1);
+    assert.deepEqual(decisions[0], {approve: true, claim_nonce: claimNonce,
+      reviewed_details: true, options_revision: 'reviewed'});
+
+    const command = {...base, id: 'configure-shell', action: 'create', cwd: '/projects/destination',
+      command: 'printf "%s" "hello"', options: '--no-alt-screen', options_revision: 'reviewed'};
+    const commandReview = tab.evaluate(request => sessionRequestGate.consider([request]), command);
+    await dialog.waitFor();
+    assert.ok((await dialog.textContent())?.includes(
+      ui('paneActions.sessionRequest.createCommandAtDestination', {agent: base.source.id})));
+    assert.deepEqual(await dialog.locator('pre').allTextContents(), [command.cwd, command.command]);
+    await tab.keyboard.press('Escape');
+    await commandReview;
+
+    assert.equal(decisions.length, 1);
+
+    const assignment = {...base, id: 'assign-folder', action: 'assign_folder', folder: 'Planning'};
+    const folderReview = tab.evaluate(request => sessionRequestGate.consider([request]), assignment);
+    await dialog.waitFor();
+    assert.equal(decisions.length, 1);
+    assert.ok((await dialog.textContent())?.includes(
+      ui('paneActions.sessionRequest.assignFolder', {agent: base.source.id})));
+    assert.deepEqual(await dialog.locator('dt').allTextContents(), [ui('paneActions.sessionRequest.listFolder')]);
+    assert.deepEqual(await dialog.locator('pre').allTextContents(), [assignment.folder]);
+    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allow')}).click();
+    await folderReview;
+    assert.deepEqual(decisions[1], {approve: true, claim_nonce: claimNonce, reviewed_details: true});
+
+    const refusal = tab.evaluate(request => sessionRequestGate.consider([request]), {...command, id: 'refuse-shell'});
+    await dialog.waitFor();
+    assert.deepEqual(await dialog.locator('pre').allTextContents(), [command.cwd, command.command]);
+    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.refuse')}).click();
+    await refusal;
+    assert.equal(decisions.length, 3);
+    assert.deepEqual(decisions[2], {approve: false, claim_nonce: claimNonce, options_revision: 'reviewed'});
+  });
 
   for (const phone of [false, true]) {
     test(`an attach without a human lease keeps input across reconnect and reload (${phone ? 'phone-line-text' : 'desktop-xterm'})`, async () => {

@@ -7035,7 +7035,22 @@ const sessionRequestDialog = $("#dlg-session-request");
 const sessionRequestDescription = $("#session-request-description");
 const sessionRequestPrompt = MeshPaneActions.createConsentPrompt(["no", "yes"], sessionRequestDialog, {
   blocked: () => document.querySelector("dialog:modal") !== null,
-  describe: (ask) => { sessionRequestDescription.textContent = ask.description; },
+  describe: (ask) => {
+    sessionRequestDescription.textContent = ask.description;
+    const list = $("#session-request-fields");
+    list.replaceChildren();
+    list.hidden = !ask.fields;
+    for (const [label, raw] of ask.fields || []) {
+      const term = document.createElement("dt");
+      term.textContent = t(label);
+      const item = document.createElement("dd");
+      const value = document.createElement("pre");
+      value.dir = "auto";
+      value.textContent = MeshPaneActions.sessionFieldText(raw);
+      item.append(value);
+      list.append(term, item);
+    }
+  },
 });
 const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
   // Only a page the owner can see claims a request; the others leave it pending for that page.
@@ -7067,13 +7082,14 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails) => {
     try {
       const response = await requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         // The revision is the one the confirmation showed: a save since then makes the server refuse
         // and ask again, rather than launch options the owner never saw.
         body: JSON.stringify({ approve, claim_nonce: claimNonce,
+          ...(reviewedDetails ? { reviewed_details: true } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
       if (response.ok) {

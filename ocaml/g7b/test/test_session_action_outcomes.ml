@@ -98,6 +98,7 @@ let run ~create ~execute check =
       let transition =
         match outcome with
         | Runner.Done result -> R.finish !store ~now ~id ~result ()
+        | Runner.Execution_unknown _ -> Alcotest.fail "unexpected uncertain creation"
         | Runner.Failed { error; detail } ->
             let detail = Option.fold ~none:[] ~some:Json.to_assoc detail in
             R.finish !store ~now ~id ~error ~detail ()

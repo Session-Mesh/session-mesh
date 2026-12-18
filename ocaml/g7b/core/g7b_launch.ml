@@ -64,6 +64,7 @@ type start = {
   default_context_revision : string option;
   fresh : bool;
   standby_phase : Phase.t option;
+  startup_arguments : string list;
 }
 
 let start ~base ~cwd =
@@ -85,7 +86,40 @@ let start ~base ~cwd =
     default_context_revision = None;
     fresh = false;
     standby_phase = None;
+    startup_arguments = [];
   }
+
+let startup_command ~env_slots command = function
+  | [] -> Ok (command, [])
+  | arguments ->
+      let shell = command ^ " " ^ G7b_py.shlex_join arguments in
+      let length = String.length shell in
+      if not (String.is_valid_utf_8 shell) || String.contains shell '\000' then
+        Error (G7b_error.bad_request "Invalid native startup arguments")
+      else
+        (* The PTY types a single short line into the login shell. Keep the
+           command and prompt out of the terminal input and within the host's
+           per-value limit, without splitting any UTF-8 code point. *)
+        let env_slots = min env_slots 16 in
+        let rec boundary index =
+          if index < length && Char.code shell.[index] land 0xc0 = 0x80 then boundary (index - 1)
+          else index
+        in
+        let rec chunks offset index acc =
+          if offset = length then Ok (List.rev acc)
+          else if index >= env_slots then Error (G7b_error.bad_request "Native startup command is too long")
+          else
+            let stop = boundary (min length (offset + 4096)) in
+            let key = Printf.sprintf "MESH_STARTUP_CHUNK_%d" index in
+            chunks stop (index + 1) ((key, String.sub shell offset (stop - offset)) :: acc)
+        in
+        Result.map
+          (fun env ->
+            let keys = List.map fst env in
+            let payload = String.concat "" (List.map (Printf.sprintf "${%s?}") keys) in
+            let script = Printf.sprintf {|set -- "%s"; unset %s; eval "exec $1"|} payload (String.concat " " keys) in
+            (G7b_py.shlex_join [ "/bin/sh"; "-c"; script ], env))
+          (chunks 0 0 [])
 
 let opt f = function Some v -> f v | None -> `Null
 let str s = `String s

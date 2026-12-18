@@ -143,3 +143,6 @@ val begin_execution : t -> string -> json option
 (** The row moved to executing; a create carries [_approved_options]. *)
 
 val finish : t -> string -> result:json option -> error:string option -> detail:(string * json) list -> json option
+
+val finish_unknown : t -> string -> error:string -> json option
+(** Record a terminal outcome when the action may already have taken effect. *)

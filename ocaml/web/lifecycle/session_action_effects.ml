@@ -327,7 +327,9 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
       | exception G7b_py.Crash m -> crash m
       | exception e -> crash ("describe: " ^ Printexc.to_string e)
 
-    let is_dir p = try Sys.is_directory p with Sys_error _ -> false
+    let is_dir p =
+      try Sys.is_directory p && (Unix.access p [ Unix.X_OK ]; true)
+      with Sys_error _ | Unix.Unix_error _ -> false
     let allows_cwd cwd = Launch_settings.allows_cwd (launch_settings ()) cwd = Ok true
 
     let agent_enabled preset = List.mem preset (Client_catalogue.presets (catalogue ()))

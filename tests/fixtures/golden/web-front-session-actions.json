@@ -2,6 +2,24 @@
  "the schema of a new store": [
   {
    "type": "trigger",
+   "name": "configured_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER configured_legacy_insert BEFORE INSERT ON session_requests WHEN (NEW.action = 'create' AND (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "configured_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER configured_legacy_update BEFORE UPDATE OF state, action, cwd, command, initial_prompt, effort, account ON session_requests WHEN (NEW.action = 'create' AND (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "folder_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER folder_legacy_approval BEFORE UPDATE OF state ON session_requests WHEN NEW.action = 'assign_folder' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'folder assignment requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
    "name": "native_switch_legacy_insert",
    "tbl_name": "session_requests",
    "sql": "CREATE TRIGGER native_switch_legacy_insert BEFORE INSERT ON session_requests WHEN NEW.action = 'switch_account' AND NEW.switch_binding_json IS NOT NULL AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'native switch requires a compatible server'); END"
@@ -16,7 +34,7 @@
    "type": "table",
    "name": "session_requests",
    "tbl_name": "session_requests",
-   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT)"
+   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT, cwd TEXT, command TEXT, initial_prompt TEXT, folder TEXT)"
   },
   {
    "type": "trigger",
@@ -222,7 +240,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r2>",
@@ -246,7 +268,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r3>",
@@ -270,7 +296,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r4>",
@@ -294,7 +324,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r5>",
@@ -318,7 +352,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r6>",
@@ -342,7 +380,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r7>",
@@ -366,7 +408,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r8>",
@@ -390,7 +436,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "agSwitch0000000000000005",
@@ -414,7 +464,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "expired00000000000000007",
@@ -438,7 +492,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "legacySw0000000000000006",
@@ -462,7 +520,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opDone000000000000000002",
@@ -486,7 +548,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opFailed0000000000000003",
@@ -510,7 +576,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opPending0000000000000001",
@@ -534,7 +604,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opRunning000000000000004",
@@ -558,7 +632,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "running00000000000000008",
@@ -582,10 +660,32 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   }
  ],
  "the schema after the server opened the store": [
+  {
+   "type": "trigger",
+   "name": "configured_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER configured_legacy_insert BEFORE INSERT ON session_requests WHEN (NEW.action = 'create' AND (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "configured_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER configured_legacy_update BEFORE UPDATE OF state, action, cwd, command, initial_prompt, effort, account ON session_requests WHEN (NEW.action = 'create' AND (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "folder_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER folder_legacy_approval BEFORE UPDATE OF state ON session_requests WHEN NEW.action = 'assign_folder' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'folder assignment requires a compatible server'); END"
+  },
   {
    "type": "trigger",
    "name": "native_switch_legacy_insert",
@@ -602,7 +702,7 @@
    "type": "table",
    "name": "session_requests",
    "tbl_name": "session_requests",
-   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT)"
+   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT, cwd TEXT, command TEXT, initial_prompt TEXT, folder TEXT)"
   },
   {
    "type": "trigger",
@@ -2463,7 +2563,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r2>",
@@ -2487,7 +2591,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r3>",
@@ -2511,7 +2619,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r4>",
@@ -2535,7 +2647,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r5>",
@@ -2559,7 +2675,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r6>",
@@ -2583,7 +2703,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r7>",
@@ -2607,7 +2731,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r8>",
@@ -2631,7 +2759,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "agSwitch0000000000000005",
@@ -2655,7 +2787,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "expired00000000000000007",
@@ -2679,7 +2815,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "legacySw0000000000000006",
@@ -2703,7 +2843,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opDone000000000000000002",
@@ -2727,7 +2871,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opFailed0000000000000003",
@@ -2751,7 +2899,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opPending0000000000000001",
@@ -2775,7 +2927,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opRunning000000000000004",
@@ -2799,7 +2955,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "running00000000000000008",
@@ -2823,10 +2983,32 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   }
  ],
  "the schema after the requests": [
+  {
+   "type": "trigger",
+   "name": "configured_legacy_insert",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER configured_legacy_insert BEFORE INSERT ON session_requests WHEN (NEW.action = 'create' AND (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "configured_legacy_update",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER configured_legacy_update BEFORE UPDATE OF state, action, cwd, command, initial_prompt, effort, account ON session_requests WHEN (NEW.action = 'create' AND (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "folder_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER folder_legacy_approval BEFORE UPDATE OF state ON session_requests WHEN NEW.action = 'assign_folder' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'folder assignment requires a compatible server'); END"
+  },
   {
    "type": "trigger",
    "name": "native_switch_legacy_insert",
@@ -2843,7 +3025,7 @@
    "type": "table",
    "name": "session_requests",
    "tbl_name": "session_requests",
-   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT)"
+   "sql": "CREATE TABLE session_requests (\n                        id TEXT PRIMARY KEY,\n                        action TEXT NOT NULL,\n                        source_json TEXT NOT NULL,\n                        preset TEXT,\n                        requested_name TEXT,\n                        model TEXT,\n                        state TEXT NOT NULL,\n                        created_at REAL NOT NULL,\n                        result_json TEXT,\n                        claim_tab_nonce TEXT,\n                        claim_nonce TEXT,\n                        claim_expires_at REAL,\n                        decision INTEGER,\n                        decided_claim_nonce TEXT,\n                        terminal_at REAL\n                    , account TEXT, from_account TEXT, effort TEXT, conversation TEXT, approved_options_json TEXT, approved_options_revision TEXT, switch_binding_json TEXT, cwd TEXT, command TEXT, initial_prompt TEXT, folder TEXT)"
   },
   {
    "type": "trigger",
@@ -2937,7 +3119,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r2>",
@@ -2961,7 +3147,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r3>",
@@ -2985,7 +3175,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r4>",
@@ -3009,7 +3203,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r5>",
@@ -3033,7 +3231,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r6>",
@@ -3057,7 +3259,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r7>",
@@ -3081,7 +3287,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "<r8>",
@@ -3105,7 +3315,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "agSwitch0000000000000005",
@@ -3129,7 +3343,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "expired00000000000000007",
@@ -3153,7 +3371,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "legacySw0000000000000006",
@@ -3177,7 +3399,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opDone000000000000000002",
@@ -3201,7 +3427,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opFailed0000000000000003",
@@ -3225,7 +3455,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opPending0000000000000001",
@@ -3249,7 +3483,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "opRunning000000000000004",
@@ -3273,7 +3511,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}"
+   "switch_binding_json": "{\"agent_pid\":4242,\"agent_start\":\"123456\",\"backend\":\"claude\",\"conversation\":\"11111111-2222-4333-8444-555555555555\",\"initiator\":\"operator\",\"source\":{\"context_revision\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"id\":\"default\"},\"target\":{\"context_revision\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"id\":\"work\"}}",
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   },
   {
    "id": "running00000000000000008",
@@ -3297,7 +3539,11 @@
    "conversation": null,
    "approved_options_json": null,
    "approved_options_revision": null,
-   "switch_binding_json": null
+   "switch_binding_json": null,
+   "cwd": null,
+   "command": null,
+   "initial_prompt": null,
+   "folder": null
   }
  ]
 }

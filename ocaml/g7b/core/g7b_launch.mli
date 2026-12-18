@@ -73,10 +73,18 @@ type start = {
   default_context_revision : string option;
   fresh : bool;
   standby_phase : Phase.t option;
+  startup_arguments : string list;
+      (** Native CLI arguments added after all backend launch preparation. *)
 }
 
 val start : base:string -> cwd:string -> start
 (** The defaults of [new_session]: keep 32, nothing else. *)
+
+val startup_command : env_slots:int -> string -> string list -> (string * (string * string) list) G7b_error.r
+(** Add quoted native CLI arguments to a launch command. With arguments, the PTY
+    receives a short single-line launcher and the command travels in [env_slots]
+    available spawn environment entries. The launcher unsets them before exec.
+    With no arguments the command is passed through unchanged. *)
 
 val start_to_json : start -> Yojson.Safe.t
 (** What the differential vectors compare (the phase as a flag). *)

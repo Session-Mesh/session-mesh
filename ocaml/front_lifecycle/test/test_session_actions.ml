@@ -644,13 +644,105 @@ module Double (H : G7b_host.HOST) : Front_session_actions.PENDING = struct
           `Assoc
             [
               ("name", `String start.base); ("pid", `Int 7); ("cwd", `String "/w"); ("created", `Float 5.);
-              ("activity", `Float 5.); ("attached", `Int 0); ("meta", `Assoc [ ("nonce", `String "n") ]);
+              ("activity", `Float 5.); ("attached", `Int 0); ("meta", `Assoc [ ("nonce", Option.fold ~none:`Null ~some:(fun n -> `String n) start.nonce) ]);
             ];
         ];
     Ok start.base
 
   let flow_record _ = Ok ()
 end
+
+let configured_launch () =
+  let started = ref None in
+  let described = ref [] in
+  let module P = struct
+    include Double (Host)
+
+    let describe _ = `Assoc [ ("mesh", `List !described) ]
+    let is_dir path = path <> "/missing"
+    let allows_cwd path = path <> "/outside"
+    let agent_enabled preset = List.mem preset [ "codex"; "claude"; "pi"; "copilot"; "opencode" ]
+    let effective_launch preset options = Ok (preset :: options)
+    let declared_accounts () = Ok ()
+    let accounts_projection () =
+      [ `Assoc [ ("id", `String "work"); ("codex", `Bool true); ("claude", `Bool false) ] ]
+    let new_uuid () = "22222222-3333-4444-8555-666666666666"
+    let new_session (start : G7b_launch.start) =
+      started := Some start;
+      Ok start.base
+  end in
+  let module Action = G7b_switch.Make (P) in
+  let item ?(source_agent = "codex") preset options extras =
+    let source = `Assoc [ ("id", `String "source"); ("created", `Float 1.); ("agent", `String source_agent) ] in
+    `Assoc
+      ([ ("action", `String "create"); ("source", source); ("preset", `String preset);
+         ("name", `Null); ("_approved_options", `List (List.map (fun x -> `String x) options)) ]
+      @ extras)
+  in
+  let execute item =
+    listed := `List [ `Assoc [ ("name", `String "source"); ("created", `Float 1.); ("cwd", `String "/source") ] ];
+    Action.execute item ~create_nonce:(Some "nonce")
+  in
+  let approved item =
+    Alcotest.check json "requested" `Null
+      (match Action.validate_create item with Ok () -> `Null | Error e -> `String (G7b_error.message e));
+    (match execute item with Ok _ -> () | Error e -> Alcotest.fail (G7b_error.message e));
+    let launch = Option.get !started in
+    started := None;
+    launch
+  in
+  let refuse item expected =
+    let message = function Ok _ -> Alcotest.fail "request was not refused" | Error e -> G7b_error.message e in
+    Alcotest.(check string) "refusal while requesting" expected (message (Action.validate_create item));
+    Alcotest.(check string) "refusal while executing" expected (message (execute item));
+    Alcotest.(check bool) "no launch" true (!started = None)
+  in
+  let prompt = "--new\nquote ' and a tab\t$(exit 27)\n" in
+  let codex =
+    approved
+      (item "codex" [ "--cd"; "/a"; "--cd=/b"; "-C"; "/c"; "-C=/d"; "-C/e"; "--add-dir"; "/extra";
+                       "-c"; "model_reasoning_effort=low" ]
+         [ ("cwd", `String "/destination"); ("account", `String "work"); ("model", `String "model-new");
+           ("effort", `String "high"); ("initial_prompt", `String prompt) ])
+  in
+  Alcotest.(check string) "request selects the launch directory" "/destination" codex.cwd;
+  Alcotest.(check (option string)) "selected account" (Some "work") codex.account;
+  Alcotest.(check (option string)) "same nonce" (Some "nonce") codex.nonce;
+  Alcotest.(check (option string)) "effective launch options"
+    (Some {|codex --add-dir /extra --model model-new -c 'model_reasoning_effort="high"'|}) codex.command;
+  Alcotest.(check (list string)) "one startup prompt argument" [ "--"; prompt ] codex.startup_arguments;
+  let inherited = approved (item "codex" [ "--cd=/saved" ] []) in
+  Alcotest.(check (option string)) "saved directory with omitted cwd" (Some "codex --cd=/saved") inherited.command;
+  let claude = approved (item "claude" [] [ ("account", `String "default") ]) in
+  Alcotest.(check string) "fallback directory" "/source" claude.cwd;
+  Alcotest.(check (option string)) "explicit default account uses default launch" None claude.account;
+  let copilot = approved (item "copilot" [ "--reasoning-effort=low" ] [ ("effort", `String "medium") ]) in
+  Alcotest.(check (option string)) "Copilot launch effort"
+    (Some "copilot --reasoning-effort medium") copilot.command;
+  let pi = approved (item "pi" [ "--thinking"; "low" ] [ ("effort", `String "high") ]) in
+  Alcotest.(check (option string)) "Pi launch effort"
+    (Some "pi --thinking low --thinking high") pi.command;
+  let command = approved (item "codex" [] [ ("command", `String "printf hello") ]) in
+  Alcotest.(check (option string)) "custom shell command" (Some "printf hello") command.command;
+  Alcotest.(check (option string)) "no agent identity for a custom command" None command.known_agent;
+  refuse (item "claude" [] [ ("account", `String "work") ]) "Account work is unavailable for claude";
+  refuse (item "codex" [] [ ("cwd", `String "/missing") ]) "Working directory is missing or inaccessible";
+  refuse (item "codex" [] [ ("cwd", `String "/outside") ]) G7b_launch.outside_workspace_roots;
+  refuse (item "codex" [] [ ("effort", `String "bogus") ]) "Unsupported reasoning effort";
+  refuse (item "opencode" [] [ ("effort", `String "high") ]) "Reasoning effort is unsupported for opencode";
+  refuse (item "pi" [] [ ("initial_prompt", `String "@example.md") ]) "Initial prompts are unsupported for pi";
+  refuse (item "claude" [] [ ("initial_prompt", `String "purge") ])
+    "Initial prompt is ambiguous with a CLI command";
+  refuse (item "codex" [] [ ("command", `String "echo hi"); ("initial_prompt", `String prompt) ])
+    "A custom command cannot select a backend account, model, effort or initial prompt";
+  refuse (item "codex" [] [ ("command", `String (String.make 4001 'x')) ])
+    "The custom command is too long for the terminal";
+  (match execute (item "opencode" [ "--prompt=previous" ] [ ("initial_prompt", `String prompt) ]) with
+  | Ok _ -> Alcotest.fail "launch options can send a different initial prompt"
+  | Error e ->
+      Alcotest.(check string) "refuse competing prompt"
+        "Launch options already supply a prompt or select a non-interactive launch" (G7b_error.message e));
+  Alcotest.(check bool) "no competing prompt got through" true (!started = None)
 
 let tasks () =
   let dir = scratch () in
@@ -663,8 +755,8 @@ let tasks () =
     | Ok s -> s
     | Error _ -> Alcotest.fail "open"
   in
-  let make pending =
-    Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env)) ~host:(module Host) ~conf_dir ~store
+  let make ?(host = (module Host : G7b_host.HOST)) pending =
+    Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env)) ~host ~conf_dir ~store
       ~pending
   in
   let double = make (fun h -> let module H = (val h : G7b_host.HOST) in (module Double (H) : Front_session_actions.PENDING)) in
@@ -681,7 +773,7 @@ let tasks () =
       ]
   in
   listed := initial;
-  let approved body ?options () =
+  let approved body ?options ?(approve = true) () =
     let id =
       match
         Db.create store ~source body ~enabled_agent:(fun p -> p = "codex") ~resumable:(fun a -> a = "codex") ()
@@ -690,10 +782,26 @@ let tasks () =
       | Error m -> Alcotest.fail m
     in
     let c = Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None)) in
-    ignore (Db.decide store id ~approve:true ~claim_nonce:c.claim_nonce ~approved_options:options ~options_revision:(`String ""));
+    ignore (Db.decide store id ~approve ~claim_nonce:c.claim_nonce ~approved_options:options ~options_revision:(`String ""));
     id
   in
   let state r = G7b_py.item r "state" and result r = G7b_py.item r "result" in
+  let attempts = ref [] in
+  let module Lost = struct
+    include Double (Host)
+    let new_session (start : G7b_launch.start) =
+      attempts := start.startup_arguments :: !attempts;
+      Error (G7b_error.http ~cls:Creation_uncertain G7b_error.Service_unavailable)
+  end in
+  let uncertain = make (fun _ -> (module Lost : Front_session_actions.PENDING)) in
+  let lost = approved (`Assoc [ ("action", `String "create"); ("preset", `String "codex");
+                                ("initial_prompt", `String "work") ]) ~options:[] () in
+  let invoke () = Result.get_ok (Front_session_actions.run_scheduled uncertain lost) in
+  let before = invoke () in
+  let after = invoke () in
+  Alcotest.check json "same result on retry" before after;
+  Alcotest.(check (list (list string))) "one prompt submitted" [ ["--"; "work"] ] !attempts;
+  Alcotest.check json "lost host reply" (`String "execution_unknown") (state before);
   (* a restart whose agent the listing does not show: server.py's refusal, recorded *)
   let restart = approved (`Assoc [ ("action", `String "restart") ]) () in
   (match Front_session_actions.run_scheduled double restart with
@@ -714,6 +822,37 @@ let tasks () =
   (* once finished, asking again does not run it again *)
   ignore (Front_session_actions.run_scheduled double create);
   Alcotest.(check (list string)) "still one launch" [ "helper" ] !launched;
+  let organize op fields =
+    let body = `Assoc (("op", `String op) :: fields) in
+    match Lifecycle_stores.Organize.apply conf_dir body [ ("a1", `Float 1.) ] with
+    | Ok _ -> ()
+    | Error _ -> Alcotest.fail "organize"
+  in
+  let destination name = `Assoc [ ("action", `String "assign_folder"); ("folder", `String name) ] in
+  let arrangement () = Lifecycle_stores.Organize.arrangement conf_dir ~name:"a1" ~created:(`Float 1.) in
+  let run id =
+    match Front_session_actions.run_scheduled unwired id with Ok row -> row | Error e -> Alcotest.fail (G7b_error.message e)
+  in
+  listed := initial;
+  organize "folder-add" [ ("name", `String "Planning") ];
+  let declined = approved (destination "Planning") ~approve:false () in
+  Alcotest.check json "declined" (`String "rejected") (state (run declined));
+  Alcotest.(check bool) "decline leaves organization unchanged" true (arrangement () = None);
+  let move = approved (destination "Planning") () in
+  Alcotest.check json "public request shows destination" (`String "Planning")
+    (Option.get (Db.status store move) |> public |> Fun.flip G7b_py.item "folder");
+  Alcotest.check json "folder assignment completed" (`String "completed") (state (run move));
+  Alcotest.check json "organization updated" (`String "Planning") (Option.get (arrangement ())).a_folder;
+  organize "folder-add" [ ("name", `String "Temporary") ];
+  let stale = approved (destination "Temporary") () in
+  organize "folder-remove" [ ("name", `String "Temporary") ];
+  Alcotest.check json "stale folder refused" (`String "failed") (state (run stale));
+  Alcotest.check json "stale folder leaves current assignment" (`String "Planning") (Option.get (arrangement ())).a_folder;
+  let replaced = approved (destination "Planning") () in
+  listed := `List [ `Assoc [ ("name", `String "a1"); ("pid", `Int 5); ("cwd", `String "/w");
+                              ("created", `Float 2.); ("activity", `Float 2.); ("attached", `Int 0); ("meta", `Assoc []) ] ];
+  Alcotest.check json "replacement session refused" (`String "failed") (state (run replaced));
+  Alcotest.check json "replacement leaves current assignment" (`String "Planning") (Option.get (arrangement ())).a_folder;
   (* on Unwired, an approval fails closed: nothing launched *)
   listed := initial;
   let other = approved (`Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("name", `String "other") ]) ~options:[] () in
@@ -723,7 +862,44 @@ let tasks () =
       Alcotest.check json "Action failed" (`Assoc [ ("error", `String "Action failed") ]) (result r)
   | Error e -> Alcotest.fail (G7b_error.message e));
   Alcotest.(check (list string)) "nothing launched" [ "helper" ] !launched;
-  Db.close store
+  let events = ref [] in
+  let module Record = struct
+    include Double (Host)
+    let flow_record event =
+      events := event :: !events;
+      Ok ()
+  end in
+  let shell = approved (`Assoc [ ("action", `String "create"); ("preset", `String "codex");
+                                ("command", `String "printf hello") ]) ~options:[] () in
+  let record = make (fun _ -> (module Record : Front_session_actions.PENDING)) in
+  Alcotest.check json "shell launch completed" (`String "completed")
+    (state (Result.get_ok (Front_session_actions.run_scheduled record shell)));
+  Alcotest.check json "shell target in flow" (`List [ `String "shell" ])
+    (`List (List.map (fun event -> G7b_py.item (G7b_py.item event "target") "agent") !events));
+  organize "folder-add" [ ("name", `String "Next") ];
+  let racing = approved (destination "Next") () in
+  let module Carrying_host = G7b_host.Make (struct
+    let request ?timeout:_ _ =
+      let carried =
+        Lifecycle_stores.Organize.carry conf_dir ~source:("a1", `Float 1.)
+          ~target:("a1", `Float 2.) ~saved:`Null
+      in
+      (match carried with Ok () -> () | Error message -> Alcotest.fail message);
+      Ok initial
+  end) in
+  let racing_front = make ~host:(module Carrying_host) (fun h ->
+    let module H = (val h : G7b_host.HOST) in
+    (module Front_session_actions.Unwired (H) : Front_session_actions.PENDING))
+  in
+  Alcotest.check json "carry outruns the listing" (`String "failed")
+    (state (Result.get_ok (Front_session_actions.run_scheduled racing_front racing)));
+  let carried = Lifecycle_stores.Organize.arrangement conf_dir ~name:"a1" ~created:(`Float 2.) in
+  Alcotest.check json "replacement keeps its carried folder" (`String "Planning") (Option.get carried).a_folder;
+  Db.close store;
+  let reopened = Result.get_ok (Db.open_store ~retain_terminal:(Front_session_actions.retain_terminal conf_dir) (Db.file conf_dir)) in
+  Fun.protect ~finally:(fun () -> Db.close reopened) @@ fun () ->
+  Alcotest.check json "lost reply result survives reopening" before (Option.get (Db.status reopened lost));
+  Alcotest.(check (option json)) "reopening cannot re-execute" None (Db.begin_execution reopened lost)
 
 (* the launch of [Blocking] never returns: the execution is in flight until it is cancelled *)
 module Blocking (H : G7b_host.HOST) : Front_session_actions.PENDING = struct
@@ -1225,11 +1401,11 @@ let one_options_reading () =
         (module Saving_options (H) : Front_session_actions.PENDING))
   in
   let source = `Assoc [ ("agent", `String "codex"); ("created", `Float 1.); ("cwd", `String "/w"); ("id", `String "a1") ] in
-  let claimed name =
+  let claimed ?(details = []) name =
     let id =
       match
         Db.create store ~source
-          (`Assoc [ ("action", `String "create"); ("preset", `String "codex"); ("name", `String name) ])
+          (`Assoc ([ ("action", `String "create"); ("preset", `String "codex"); ("name", `String name) ] @ details))
           ~enabled_agent:(fun p -> p = "codex") ~resumable:(fun a -> a = "codex") ()
       with
       | Ok row -> (match G7b_py.item row "id" with `String i -> i | _ -> "")
@@ -1237,11 +1413,13 @@ let one_options_reading () =
     in
     (id, (Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None))).claim_nonce)
   in
-  let decide id nonce revision =
+  let decide ?(reviewed = false) id nonce revision =
     let target = "/api/session-actions/" ^ id ^ "/decision" in
     let body =
       Yojson.Safe.to_string
-        (`Assoc [ ("approve", `Bool true); ("claim_nonce", `String nonce); ("options_revision", `String revision) ])
+        (`Assoc
+           ([ ("approve", `Bool true); ("claim_nonce", `String nonce); ("options_revision", `String revision) ]
+            @ if reviewed then [ ("reviewed_details", `Bool true) ] else []))
     in
     let r = { G7b_action_routes.meth = "POST"; query = []; headers = [ ("Host", "h") ]; body; match_info = [ ("request_id", id) ] } in
     G7b_body.reply_json (Front_session_actions.decision t (owner_proof target) r)
@@ -1276,6 +1454,14 @@ let one_options_reading () =
       ])
     (decide id nonce (revision_of_save 0));
   Alcotest.(check (pair string string)) "nothing stored" ("<none>", "<none>") (stored id);
+  let id, nonce = claimed ~details:[ ("cwd", `String "/w") ] "configured" in
+  let revision = revision_of_save !saved in
+  Alcotest.(check bool) "a legacy browser cannot approve unseen details" true
+    (status (decide id nonce revision) = Some (`Int 400));
+  Alcotest.check json "request remains claimed" (`String "claimed")
+    (G7b_py.item (Option.get (Db.status store id)) "state");
+  Alcotest.(check bool) "detailed confirmation can decide the same claim" true
+    (List.mem (status (decide ~reviewed:true id nonce revision)) [ Some (`Int 200); Some (`Int 202) ]);
   (* once the server stops, no approval is written (its execution would wait for the next start): 503, the request
      still claimed *)
   Front_session_actions.stop t;
@@ -1369,6 +1555,7 @@ let () =
         ] );
       ( "tasks",
         [
+          Alcotest.test_case "configure an approved launch" `Quick configured_launch;
           Alcotest.test_case "run once, on doubles" `Quick tasks;
           Alcotest.test_case "stop cancels the execution in flight" `Quick stop_cancels;
           Alcotest.test_case "a start on an unreadable store fails" `Quick start_unreadable;

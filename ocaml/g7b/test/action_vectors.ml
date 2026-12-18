@@ -29,6 +29,7 @@ module Env = struct
         `String "finish"; `String id;
         (match f with
         | Done r -> `Assoc [ ("result", r) ]
+        | Execution_unknown error -> `Assoc [ ("state", `String "execution_unknown"); ("error", `String error) ]
         | Failed { error; detail } ->
             `Assoc [ ("error", `String error); ("detail", match detail with Some d -> d | None -> `Null) ]);
       ];

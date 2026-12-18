@@ -116,15 +116,34 @@ module type ENV = sig
   val sleep : float -> unit G7b_error.r
 end
 
+let added_create_fields = [ "cwd"; "command"; "initial_prompt"; "effort" ]
+
+let needs_reviewed_details item =
+  match G7b_py.get_or_null item "action" with
+  | `String "create" ->
+      List.exists (fun key -> G7b_py.get_or_null item key <> `Null) ("account" :: added_create_fields)
+  | `String "assign_folder" -> true
+  | _ -> false
+
 let public item =
   let keys =
     [ "id"; "action"; "source"; "preset"; "name"; "model"; "account"; "from_account"; "state"; "created_at"; "result";
       "lease_expires_at" ]
   in
   let base = List.map (fun k -> (k, G7b_py.item item k)) keys in
-  `Assoc
-    (if G7b_py.eq (G7b_py.item item "action") (`String "settings") then base @ [ ("effort", G7b_py.item item "effort") ]
-     else base)
+  let optional fields =
+    List.filter_map
+      (fun key -> match G7b_py.get_or_null item key with `Null -> None | v -> Some (key, v))
+      fields
+  in
+  let extra =
+    match G7b_py.item item "action" with
+    | `String "create" -> optional added_create_fields
+    | `String "settings" -> [ ("effort", G7b_py.item item "effort") ]
+    | `String "assign_folder" -> optional [ "folder" ]
+    | _ -> []
+  in
+  `Assoc (base @ extra)
 
 let reply_of = function Some item -> public item | None -> `Null
 let json_reply ?status ?(no_store = false) body = Ok (G7b_body.json ?status ~no_store body)
@@ -209,6 +228,7 @@ module Make (E : ENV) = struct
         | Some item -> json_reply ~no_store:true (`Assoc [ ("request", public item) ])
     else
       let* body = G7b_body.json_object r.body in
+      let* () = if has_duplicates body then Error (bad_request "Invalid request fields") else Ok () in
       let* body, current, binding =
         if G7b_py.eq (G7b_py.get_or_null body "action") (`String "switch_account") && keys_of body = [ "account"; "action" ]
         then
@@ -217,8 +237,12 @@ module Make (E : ENV) = struct
         else Ok (body, None, None)
       in
       guard @@ fun () ->
+      let action = G7b_py.get_or_null body "action" in
+      let* () =
+        if action = `String "create" && needs_reviewed_details body then W.validate_create body else Ok ()
+      in
       let* conversation =
-        if G7b_py.eq (G7b_py.get_or_null body "action") (`String "settings") then
+        if action = `String "settings" then
           let* entry = W.session_control_entry source in
           guard @@ fun () ->
           match W.session_control_conversation source entry with
@@ -252,10 +276,12 @@ module Make (E : ENV) = struct
     guard @@ fun () ->
     let keys = keys_of body in
     if
-      (keys <> [ "approve"; "claim_nonce" ] && keys <> [ "approve"; "claim_nonce"; "options_revision" ])
-      || (not (is_bool (G7b_py.item body "approve")))
-      || (not (is_str (G7b_py.item body "claim_nonce")))
-      || (List.mem "options_revision" keys && not (is_str (G7b_py.item body "options_revision")))
+      has_duplicates body
+      || List.exists (fun k -> not (List.mem k [ "approve"; "claim_nonce"; "options_revision"; "reviewed_details" ])) keys
+      || not (is_bool (G7b_py.get_or_null body "approve"))
+      || not (is_str (G7b_py.get_or_null body "claim_nonce"))
+      || (List.mem "options_revision" keys && not (is_str (G7b_py.get_or_null body "options_revision")))
+      || (List.mem "reviewed_details" keys && G7b_py.get_or_null body "reviewed_details" <> `Bool true)
     then Error (bad_request "Invalid decision")
     else
       let approve = G7b_py.is_true (G7b_py.item body "approve") in
@@ -270,7 +296,9 @@ module Make (E : ENV) = struct
             let is_create =
               match current with Some c -> G7b_py.eq (G7b_py.item c "action") (`String "create") | None -> false
             in
-            if approve && is_create && not (List.mem "options_revision" keys) then
+            if approve && Option.fold ~none:false ~some:needs_reviewed_details current && not (List.mem "reviewed_details" keys) then
+              Error (bad_request "Review the session request details in an updated Mesh page before approving")
+            else if approve && is_create && not (List.mem "options_revision" keys) then
               Error (bad_request "Launch options revision required")
             else
               let revision, stored_options = E.launch_options () in
@@ -399,7 +427,10 @@ module Make (E : ENV) = struct
         guard @@ fun () ->
         if
           match item with
-          | Some i -> not (G7b_py.eq (G7b_py.get_or_null i "action") (`String "switch_account"))
+          | Some i -> (
+              match G7b_py.get_or_null i "action" with
+              | `String "switch_account" -> false
+              | _ -> true)
           | None -> false
         then Error (http Not_found)
         else

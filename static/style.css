@@ -1686,3 +1686,5 @@ body.accounting #btn-new { display: none !important; }
 .forge-credential p:empty, #forge-watch-credentials-status:empty { margin: 0; }
 #forge-watch-github-form:not([hidden]) { display: grid; justify-items: start; gap: 8px; }
 #forge-watch-github-token { width: min(100%, 320px); box-sizing: border-box; }
+#session-request-fields { max-height: 45dvh; overflow: auto; }
+#session-request-fields pre { white-space: pre-wrap; overflow-wrap: anywhere; }

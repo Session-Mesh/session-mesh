@@ -217,6 +217,30 @@ let test_a_plain_text_refusal_reaches_the_agent () =
     (contains text "Agent to resume unavailable");
   Alcotest.(check bool) "and the status" true (contains text "HTTP 409")
 
+let test_create_forwards_details () =
+  let check tool fields expected =
+    let (_, _), request =
+      with_server "202 Accepted" {|{"request":{"id":"fixture"}}|} (fun port ->
+          call port tool (`Assoc fields))
+    in
+    Alcotest.(check string) "the request is posted"
+      "POST /api/session-actions/@self/request HTTP/1.1" (request_line request);
+    let posted = Yojson.Safe.from_string (request_body request) in
+    List.iter
+      (fun (key, value) ->
+        Alcotest.(check string) key (Yojson.Safe.to_string value)
+          (Yojson.Safe.Util.member key posted |> Yojson.Safe.to_string))
+      expected
+  in
+  let string field value = (field, `String value) in
+  let create =
+    [ string "preset" "codex"; string "cwd" "/work dir"; string "command" "printf test";
+      string "account" "travel"; string "initial_prompt" "hello\nworld"; string "effort" "low" ]
+  in
+  check "create_request" create (string "action" "create" :: create);
+  let destination = [ string "folder" "Planning" ] in
+  check "assign_folder_request" destination (string "action" "assign_folder" :: destination)
+
 (* The cause is shown to the agent and repeated to the owner: no control
    character (a terminal escape, a line feed that would fake a second line)
    and a bounded length. *)
@@ -495,6 +519,7 @@ let () =
             test_a_coded_refusal_reaches_the_agent;
           Alcotest.test_case "a plain text refusal reaches the agent" `Quick
             test_a_plain_text_refusal_reaches_the_agent;
+          Alcotest.test_case "create forwards its details" `Quick test_create_forwards_details;
           Alcotest.test_case "the cause is cleaned and bounded" `Quick
             test_the_cause_is_cleaned_and_bounded;
           Alcotest.test_case "an unknown request is explained" `Quick

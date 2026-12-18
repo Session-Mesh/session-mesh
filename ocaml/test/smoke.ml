@@ -478,7 +478,7 @@ let group_catalogs =
     ("mail", [ "peers"; "inbox"; "read"; "send"; "reply"; "ack" ]);
     ( "session",
       [
-        "create_request"; "restart_request"; "action_status"; "accounts";
+        "create_request"; "assign_folder_request"; "restart_request"; "action_status"; "accounts";
         "account_switch_request";
       ] );
     ("control", [ "status"; "settings_request" ]);

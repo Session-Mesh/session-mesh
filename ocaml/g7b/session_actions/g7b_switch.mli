@@ -192,6 +192,10 @@ module Make (E : ENV) : sig
   val switch_session : json -> json -> json -> string list -> json option -> json G7b_error.r
   (** [_switch_session(item, raw, conversation, argv, observed_agent)]. *)
 
+  val validate_create : json -> unit G7b_error.r
+  (** Check requested working directory and backend-specific create options
+      before publishing the pending request for approval. *)
+
   val execute : json -> create_nonce:string option -> json G7b_error.r
   (** [_execute_session_action]. *)
 end
