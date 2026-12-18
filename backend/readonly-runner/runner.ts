@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {X509Certificate} from 'node:crypto';
-import {serveConnections, leasedCoordination, issueCredential, machineIdentity} from './runner-credential.ts';
+import {distinctInvites, serveConnections, leasedCoordination, issueCredential, machineIdentity} from './runner-credential.ts';
 import {readFile} from 'node:fs/promises';
 import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
@@ -467,8 +467,9 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
     ? createRunnerCoordination(config.url, identity)
     : leasedCoordination(async () => createRunnerCoordination(config.url,
         await issueCredential(identity, new X509Certificate(certificatePem), v1?.signal)));
+  const invitations = distinctInvites(client);
   await serveConnections(typeof identity !== 'string' && v1?.foreground === true, v1?.signal,
-    () => runSelection(config, certificate, client, v1), () => v1?.resetConnection());
+    () => runSelection(config, certificate, invitations, v1), () => v1?.resetConnection(), reportDiagnostic);
 }
 
 async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
@@ -749,12 +750,16 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(error => {
-  const managed = process.argv[2] === '--managed' || process.argv[2] === '--managed-v1';
-  if (managed && process.env.MESH_RUNNER_DIAGNOSTIC === '1') {
+function reportDiagnostic(error: unknown) {
+  if (process.env.MESH_RUNNER_DIAGNOSTIC === '1') {
     const code = managedDiagnosticCode(error);
     process.stderr.write(`mesh-readonly-runner: managed_diagnostic phase=${managedPhase} code=${code}\n`);
   }
+}
+
+main().catch(error => {
+  const managed = process.argv[2] === '--managed' || process.argv[2] === '--managed-v1';
+  if (managed) reportDiagnostic(error);
   const message = managed ? 'managed_runner_failed'
     : error instanceof Error ? error.message : 'runner_failed';
   process.stderr.write(`mesh-readonly-runner: ${message}\n`);

@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {serveConnections} from '../backend/readonly-runner/runner-credential.ts';
 import {managedDiagnosticCode} from '../backend/readonly-runner/managed-diagnostic.ts';
 import {selectManagedV1Session} from '../backend/readonly-runner/managed-v1-selection.ts';
 import type {PairingReadyHandoff} from '../backend/readonly-runner/managed-v1-proof.ts';
@@ -75,4 +76,32 @@ test('a channel closed before selection reports the precondition failure without
   await assert.rejects(selectManagedV1Session(f.channel, f.ready, [session]),
     (error: unknown) => managedDiagnosticCode(error) === 'pairing_selection_invalid');
   assert.equal(f.channel.sent.length, 0);
+});
+
+test('only a foreground listener can move past an abandoned choice after peer teardown', async () => {
+  for (const mode of ['closed', 'timeout']) {
+    const expected = mode === 'closed' ? 'data_channel_closed' : 'session_selection_timeout';
+    const choose = async () => {
+      const f = fixture();
+      const p = selectManagedV1Session(f.channel, f.ready, [session], mode === 'closed' ? 10000 : 2);
+      if (mode === 'closed') f.channel.close();
+      await p;
+    };
+    const calls: string[] = [];
+    const reset = () => { calls.push('reset'); };
+    await assert.rejects(serveConnections(false, undefined, choose, reset),
+      (e: unknown) => managedDiagnosticCode(e) === expected);
+    await assert.rejects(serveConnections(true, undefined, async () => {
+      try { await choose(); } finally { throw new Error('teardown'); }
+    }, reset), /teardown/);
+    await assert.rejects(serveConnections(true, undefined, async () => { throw new Error(expected); }, reset),
+      (e: unknown) => managedDiagnosticCode(e) === expected);
+    assert.deepEqual(calls, []);
+    const controller = new AbortController();
+    await serveConnections(true, controller.signal, async () => {
+      if (calls.length) { calls.push('fresh'); controller.abort(); return; }
+      try { await choose(); } finally { calls.push('closed'); }
+    }, reset, e => calls.push(managedDiagnosticCode(e)));
+    assert.deepEqual(calls, ['closed', expected, 'reset', 'fresh']);
+  }
 });

@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {isUnfinishedChoice, selectManagedV1Session} from '../backend/readonly-runner/managed-v1-selection.ts';
 import {sendProofAndAwaitReady} from '../backend/readonly-runner/managed-v1-proof.ts';
 import {encodeApprovalInput, encodeAttestationInput, encodePairingReadyFrame,
   encodeSignedEnvelope} from '../static/local-pairing-v1.ts';
@@ -196,4 +197,23 @@ test('a later frame rejected by the next protocol closes the channel', async () 
   handoff.handoff(event => JSON.parse(event.data as string));
   channel.receive('{invalid');
   assert.equal(channel.readyState, 'closed');
+});
+
+test('the proof guard cannot turn a protocol failure into an abandoned choice', async () => {
+  for (const bad of [encodePairingReadyFrame(nonce), new Uint8Array(1), 'a'.repeat(65_537)]) {
+    const channel = Object.assign(new Channel(), {
+      addEventListener(_type: 'close', listener: () => void) { this.onclose = listener; },
+      removeEventListener(_type: 'close', listener: () => void) {
+        if (this.onclose === listener) this.onclose = null;
+      },
+    });
+    const pending = sendProofAndAwaitReady({decision: decision('new'), attemptNonce: nonce,
+      runnerFingerprint: runner, offerSdp: 'offer', answerSdp: 'answer', channel});
+    await waitForSent(channel, 2);
+    channel.receive(encodePairingReadyFrame(nonce));
+    const choice = selectManagedV1Session(channel, await pending, [{name: 'one', created: 12}]);
+    channel.receive(bad);
+    await assert.rejects(choice, e => e instanceof Error && !isUnfinishedChoice(e));
+    assert.equal(channel.readyState, 'closed');
+  }
 });

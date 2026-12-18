@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {isUnfinishedChoice} from './managed-v1-selection.ts';
 import type {RunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
@@ -100,11 +101,26 @@ export function idleLease<T>(issue: () => Promise<T>, now = () => performance.no
   };
 }
 
-// A completed attachment may yield to a fresh selection. Never retry a failed operation.
+// The outer attempt includes peer teardown. Its failure must still stop listening.
+export function distinctInvites(coordination: RunnerCoordination): RunnerCoordination {
+  let last: string | null = null;
+  return {...coordination, async invite(...args) {
+    const id = await coordination.invite(...args);
+    if (id !== null && id === last) throw new Error('coordination_invite_response_invalid');
+    if (id !== null) last = id;
+    return id;
+  }};
+}
+
+// A fresh invitation after a completed or abandoned choice never repeats accept or submit.
 export async function serveConnections(persistent: boolean, signal: AbortSignal | undefined,
-  attach: () => Promise<void>, reset: () => void): Promise<void> {
+  attach: () => Promise<void>, reset: () => void, onAbandoned?: (error: Error) => void): Promise<void> {
   while (!signal?.aborted) {
-    await attach();
+    try { await attach(); }
+    catch (error) {
+      if (!persistent || !isUnfinishedChoice(error)) throw error;
+      onAbandoned?.(error);
+    }
     if (!persistent || signal?.aborted) return;
     reset();
   }

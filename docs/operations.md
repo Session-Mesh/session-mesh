@@ -2872,3 +2872,9 @@ In the [Miaou console](managed-runner-launch.md#interactive-v1-console) included
 type `invite` to show a one-use QR code. Scan it on the phone or type `code` to
 display the current invitation for manual entry. Compare the full browser fingerprint before
 approving the pairing. Check the selected session before granting control.
+
+If you close the session chooser or let it expire, a foreground runner using a
+machine identity closes that connection and waits for a new invitation. Choose
+the runner again on your phone. You still need to select the session and grant
+control. If the runner reports an invalid selection or a failure closing the
+connection, check the [runner diagnostics](managed-runner-launch.md) before restarting it.
