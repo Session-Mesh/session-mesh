@@ -118,10 +118,15 @@ describe('merge queue: every required check name is reported', () => {
   });
 
   test('both test matrices guard against an unsuccessful native PTY host job', () => {
-    const body = read('public-ci.yml');
-    assert.equal((body.match(/^ {4}needs: \[scope, native(?:, frontend_capacity)?\]$/gm) ?? []).length, 2);
-    assert.equal((body.match(/^ {10}NATIVE_RESULT: \$\{\{ needs\.native\.result \}\}$/gm) ?? []).length, 2);
-    assert.equal((body.match(/^ {10}if \[\[ "\$NATIVE_RESULT" != success \]\]; then$/gm) ?? []).length, 2);
+    for (const [name, needs] of [
+      ['frontend and Node tests (shard ${{ matrix.shard }} of 2)', '[scope, native, frontend_capacity]'],
+      ['browser Node tests (Chromium, shard ${{ matrix.shard }} of 4)', '[scope, native]'],
+    ]) {
+      const body = jobOf('public-ci.yml', name);
+      assert.ok(body.split('\n').includes('    needs: ' + needs), name);
+      assert.equal((body.match(/^ {10}NATIVE_RESULT: \$\{\{ needs\.native\.result \}\}$/gm) ?? []).length, 1);
+      assert.equal((body.match(/^ {10}if \[\[ "\$NATIVE_RESULT" != success \]\]; then$/gm) ?? []).length, 1);
+    }
   });
 
   test('the guard is the first step of each of those jobs and has no condition of its own', () => {

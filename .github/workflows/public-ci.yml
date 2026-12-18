@@ -10,7 +10,7 @@
 # or the input queue_runners. Native, frontend and Chromium jobs can also use those pools on
 # pull requests from branches of the repository with MESH_QUEUE_RUNNERS enabled. These jobs
 # prefer fresh idle capacity. GitHub-hosted runners handle any jobs beyond that capacity.
-# The two shard summaries use mesh-queue-light on eligible merge queue and manual runs,
+# The two shard summaries use mesh-queue-light when fresh light capacity is available,
 # independently of native and VM capacity.
 # (docs/development.md, "Extra queue runners").
 # Fork pull requests run with the same unprivileged token as everyone else
@@ -74,6 +74,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      light_available: ${{ steps.capacity.outputs.light_available }}
+      ocaml_available: ${{ steps.capacity.outputs.ocaml_available }}
       native_available: ${{ steps.capacity.outputs.native_available }}
       capacity_attempt: ${{ steps.capacity.outputs.attempt }}
     steps:
@@ -89,7 +91,8 @@ jobs:
             | select(.time | type == "number")
             | select(.time <= $now and .time >= $now - 90)
             | select(.native_available | type == "boolean")
-            | "native_available=\(.native_available)"
+            | "light_available=\(.light_available == true)",
+              "ocaml_available=\(.ocaml_available == true)", "native_available=\(.native_available)"
           ' <<< "$CAPACITY" 2>/dev/null)"; then
             printf '%s\nattempt=%s\n' "$report" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           else
@@ -313,7 +316,7 @@ jobs:
     name: frontend and Node tests
     needs: [scope, frontend_parts]
     if: "!cancelled()"
-    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && fromJSON('["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     steps:
       - name: Require both frontend shards
@@ -511,7 +514,7 @@ jobs:
     name: browser tests (Chromium, shard ${{ matrix.shard }} of 4)
     needs: [scope, browser_parts]
     if: "!cancelled()"
-    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && fromJSON('["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
+    runs-on: ${{ (((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && fromJSON('["self-hosted","mesh-queue-light"]') || 'ubuntu-24.04' }}
     timeout-minutes: 5
     strategy:
       fail-fast: false
@@ -535,7 +538,7 @@ jobs:
     name: OCaml build, tests and native ptyhost gate
     needs: scope
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true')"
-    runs-on: ubuntu-24.04
+    runs-on: ${{ ((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || 'ubuntu-24.04' }}
     # Measured on a 2-vCPU runner: warm opam state (restore from the cache), about 7 minutes.
     # Cold (no cache entry yet, or a changed key): the compiler and every dependency are built
     # from source first, about 15 minutes before the project build and tests start, so such a run
@@ -558,7 +561,7 @@ jobs:
       # Install setup-ocaml's packages (src/system-packages.ts at the pinned commit) with retries
       # before its plain apt-get call, plus libzstd-dev for a restored compiler's linker.
       - name: Install setup-ocaml's system packages
-        run: bash .github/scripts/apt-install.sh bubblewrap libzstd-dev musl-tools rsync --if-available darcs g++-multilib gcc-multilib mercurial
+        run: bash .github/scripts/apt-install.sh gnupg bubblewrap libzstd-dev musl-tools rsync --if-available darcs g++-multilib gcc-multilib mercurial
       # Full opam state once the dependencies are installed: the opam root
       # (~/.opam, where the pins live) and the local switch _opam that
       # setup-ocaml creates in the workspace and bootstrap.sh installs into.
