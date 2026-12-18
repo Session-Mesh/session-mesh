@@ -2852,6 +2852,11 @@ for the other codes and the checks to make before another launch.
 
 ## Pair a phone with a managed runner
 
+On a managed site, open the app from the home page and use your browser's install
+command if available. The installed shortcut opens the app directory. Sign in
+with the same account and browser profile to reuse a saved pairing. The shortcut
+contains no invitation and requires a network connection.
+
 In the [Miaou console](managed-runner-launch.md#interactive-v1-console) included in release archives,
 type `invite` to show a one-use QR code. Scan it on the phone or type `code` to
 display the current invitation for manual entry. Compare the full browser fingerprint before

@@ -60,6 +60,35 @@ test('runner document and provider require separate explicit site approval', () 
   } finally { on.remove(); }
 });
 
+test('only the managed app advertises a standalone launch into its own app directory', () => {
+  for (const profile of ['', 'managed-v1']) {
+    const site = staged(ISSUER, ISSUER, BASE, true, profile);
+    try {
+      assert.equal(site.run.status, 0, site.run.stderr);
+      const read = (file: string) => fs.readFileSync(path.join(site.output, file), 'utf8');
+      const file = 'static/managed.webmanifest';
+      for (const page of ['app/index.html', 'app/callback.html', 'app/preview/index.html']) {
+        assert.equal(read(page).includes('rel="manifest"'), !!profile && page === 'app/index.html');
+      }
+      assert.equal(fs.existsSync(path.join(site.output, file)), !!profile);
+      if (!profile) continue;
+      assert.match(read('app/index.html'), /href="\.\.\/static\/managed\.webmanifest"/);
+      const manifest = JSON.parse(read(file));
+      const url = new URL(file, BASE);
+      assert.equal(manifest.display, 'standalone');
+      for (const field of ['scope', 'start_url']) {
+        assert.equal(new URL(manifest[field], url).href, new URL('app/', BASE).href);
+      }
+      assert.equal(manifest.icons.length, 3);
+      for (const icon of manifest.icons) {
+        const src = new URL(icon.src, url);
+        assert.ok(src.href.startsWith(new URL('static/icons/', BASE).href));
+        assert.ok(fs.existsSync(path.join(site.output, src.pathname.slice(new URL(BASE).pathname.length))));
+      }
+    } finally { site.remove(); }
+  }
+});
+
 test('managed runner stage requires an independent profile approval and uses only the issuer host', () => {
   const on = staged(ISSUER + ':9443', ISSUER + ':9443', BASE, true, 'managed-v1');
   try {

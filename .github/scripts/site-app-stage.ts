@@ -119,7 +119,9 @@ for (const [page, parent] of [
     : APP_INDEX_CSP;
   const policyTag = Buffer.from(`<meta http-equiv="Content-Security-Policy" content="${csp}">`, 'utf8');
   const rewritten = sourceText
-    .replace(manifestLink, '<!-- PWA manifest omitted on the static site. -->')
+    .replace(manifestLink, runnerProfile === 'managed-v1' && page === 'app/index.html'
+      ? '<link rel="manifest" href="../static/managed.webmanifest">'
+      : '<!-- PWA manifest omitted on the static site. -->')
     .replace(faviconLink, `<link rel="icon" href="${parent}assets/favicon.svg">`)
     .replaceAll(rootStaticReference, `"${parent}static/`);
   const rendered = Buffer.concat([
@@ -191,6 +193,18 @@ for (const relative of FILES) {
   }
 }
 for (const relative of TREES) addTree(relative);
+if (runnerProfile === 'managed-v1') {
+  // Resolve from the manifest, including when a host serves the site under a prefix.
+  // Omitting the local app's root id makes the launch URL the installed identity.
+  addFile('static/manifest.webmanifest', 'static/managed.webmanifest', bytes => {
+    const {name, short_name, display, background_color, theme_color, icons} = JSON.parse(bytes.toString('utf8'));
+    return Buffer.from(JSON.stringify({
+      name, short_name, display, background_color, theme_color,
+      start_url: '../app/', scope: '../app/',
+      icons: icons.map((icon: {src: string}) => ({...icon, src: icon.src.replace(/^\/static\//, './')})),
+    }) + '\n');
+  });
+}
 // Reuse the site's existing, separately published icon and include it in the app provenance hashes.
 addFile('site/assets/favicon.svg', 'assets/favicon.svg');
 const previewPaths = path.join(target, 'static', 'preview-paths.js');
