@@ -77,6 +77,7 @@ jobs:
       light_available: ${{ steps.capacity.outputs.light_available }}
       ocaml_available: ${{ steps.capacity.outputs.ocaml_available }}
       native_available: ${{ steps.capacity.outputs.native_available }}
+      leaks_available: ${{ steps.capacity.outputs.leaks_available }}
       capacity_attempt: ${{ steps.capacity.outputs.attempt }}
     steps:
       - name: Select available queue runners
@@ -92,7 +93,8 @@ jobs:
             | select(.time <= $now and .time >= $now - 90)
             | select(.native_available | type == "boolean")
             | "light_available=\(.light_available == true)",
-              "ocaml_available=\(.ocaml_available == true)", "native_available=\(.native_available)"
+              "ocaml_available=\(.ocaml_available == true)", "native_available=\(.native_available)",
+              "leaks_available=\(.leaks_available == true)"
           ' <<< "$CAPACITY" 2>/dev/null)"; then
             printf '%s\nattempt=%s\n' "$report" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           else
@@ -830,7 +832,9 @@ jobs:
 
   leaks:
     name: leak check (public rules)
-    runs-on: ubuntu-24.04
+    needs: scope
+    if: "!cancelled()"
+    runs-on: ${{ ((((github.event_name == 'merge_group' && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && (vars.MESH_QUEUE_RUNNERS == 'true' || inputs.queue_runners == true))) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.leaks_available == 'true' && fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && '["self-hosted","Linux","X64","mesh-external-leaks"]' || '["self-hosted","Linux","X64","mesh-queue-leaks"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

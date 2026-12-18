@@ -9,6 +9,7 @@
 // no merge queue trigger, and a concurrency group of its own. public-ci.yml (the public
 // profile) holds no macOS job and no job that needs one, so its run never waits for the macOS runner.
 import {blockOf, jobBlocks, type Line} from './public-ci-workflow-lib.ts';
+import {EXTERNAL_TEST_RUNNERS_GUARD} from './ci-runner-pools.ts';
 
 export const MACOS_WORKFLOW = 'public-ci-macos.yml';
 export const MACOS_WORKFLOW_NAME = 'public-ci-macos';
@@ -23,8 +24,10 @@ export const MACOS_CONCURRENCY = 'concurrency:\n  group: public-ci-macos-${{ git
 export const MACOS_RUNNER = 'macos-15';
 export const MACOS_QUEUE_GUARD = "((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || " +
   "(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true'";
+export const MACOS_TEST_RUNNERS_GUARD = `((${MACOS_QUEUE_GUARD}) || ${EXTERNAL_TEST_RUNNERS_GUARD})`;
+export const MACOS_TEST_RUNNERS_CAPACITY = `\${{ (${MACOS_QUEUE_GUARD}) && vars.MESH_QUEUE_CAPACITY || ${EXTERNAL_TEST_RUNNERS_GUARD} && vars.MESH_EXTERNAL_CAPACITY || '' }}`;
 export function macosQueueRunsOn(): string {
-  return `\${{ ${MACOS_QUEUE_GUARD} && needs.capacity.outputs.attempt == github.run_attempt && fromJSON('{"core":1,"integration":0,"work":2}')[matrix.shard] < fromJSON(needs.capacity.outputs.slots || '0') && fromJSON('["self-hosted","macOS","ARM64","mesh-queue-macos"]') || '${MACOS_RUNNER}' }}`;
+  return `\${{ ${MACOS_TEST_RUNNERS_GUARD} && needs.capacity.outputs.attempt == github.run_attempt && fromJSON('{"core":1,"integration":0,"work":2}')[matrix.shard] < fromJSON(needs.capacity.outputs.slots || '0') && fromJSON(${EXTERNAL_TEST_RUNNERS_GUARD} && '["self-hosted","macOS","ARM64","mesh-external-macos"]' || '["self-hosted","macOS","ARM64","mesh-queue-macos"]') || '${MACOS_RUNNER}' }}`;
 }
 export const MACOS_TIMEOUT_MINUTES = 45;
 // The allow-list of the tests the job runs (one path per line, `#` comments; docs/development.md, "The macOS job").
@@ -76,7 +79,7 @@ export function checkMacosWorkflow(lines: Line[]): string[] {
   const names = jobs.map((job) => job.name);
   if (names.join(',') !== `capacity,${MACOS_JOB}`) problems.push(`jobs ${names.join(', ') || '(none)'}: the workflow holds the capacity and ${MACOS_JOB} jobs alone`);
   const capacity = jobs.find((job) => job.name === 'capacity')?.block;
-  if (capacity && (directChild(capacity, 'if')?.value !== MACOS_QUEUE_GUARD ||
+  if (capacity && (directChild(capacity, 'if')?.value !== MACOS_TEST_RUNNERS_GUARD ||
     directChild(capacity, 'timeout-minutes')?.value !== '5' || directChild(capacity, 'needs'))) {
     problems.push('capacity: expected the independent, guarded five-minute macOS capacity reader');
   }

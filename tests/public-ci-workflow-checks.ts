@@ -15,7 +15,8 @@
 // `release` (release.yml: the shared rules plus the checks of tests/release-workflow-checks.ts).
 import {blockOf, commandAt, expressions, githubProperties, jobBlocks, type Line, MAX_TIMEOUT_MINUTES, parseLines, permissionValues, stepOf, timeoutProblems,
   usesOf} from './public-ci-workflow-lib.ts';
-import {allowedContinueOnError, checkMacosWorkflow, checkNoMacosJob, MACOS_QUEUE_GUARD, MACOS_RUNNER, macosQueueRunsOn, runnerFor, timeoutCap} from './public-ci-macos-checks.ts';
+import {allowedContinueOnError, checkMacosWorkflow, checkNoMacosJob, MACOS_TEST_RUNNERS_CAPACITY, MACOS_TEST_RUNNERS_GUARD, MACOS_RUNNER, macosQueueRunsOn, runnerFor, timeoutCap} from './public-ci-macos-checks.ts';
+import {EXTERNAL_TEST_RUNNERS_GUARD} from './ci-runner-pools.ts';
 import {BACKPORT_CHECKS, checkBackportEvent, checkBackportPermissions, checkBackportSecrets, checkBackportTriggers} from './backport-workflow-checks.ts';
 import {checkRegisterEvent, checkRegisterPermissions, checkRegisterSecrets, checkRegisterTriggers, REGISTER_CHECKS} from './backport-register-workflow-checks.ts';
 import {checkCleanupTriggers, checkPreviewActions, checkPreviewEvent, checkPreviewSecrets, checkPreviewTriggers, CLEANUP_CHECKS, PREVIEW_CHECKS} from './site-preview-workflow-checks.ts';
@@ -110,7 +111,6 @@ export const QUEUE_RUNNERS_GUARD = "((github.event_name == 'merge_group' && vars
 // A source branch in the repository already requires write access. Such pull requests have the
 // same trust boundary as an explicitly dispatched feature branch and a separate PR cache ref.
 export const QUEUE_TEST_RUNNERS_GUARD = `(${QUEUE_RUNNERS_GUARD} || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.MESH_QUEUE_RUNNERS == 'true'))`;
-export const EXTERNAL_TEST_RUNNERS_GUARD = "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')";
 export const TEST_RUNNERS_GUARD = `(${QUEUE_TEST_RUNNERS_GUARD} || ${EXTERNAL_TEST_RUNNERS_GUARD})`;
 export const TEST_RUNNERS_CAPACITY = `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && vars.MESH_QUEUE_CAPACITY || ${EXTERNAL_TEST_RUNNERS_GUARD} && vars.MESH_EXTERNAL_CAPACITY || '' }}`;
 
@@ -127,6 +127,10 @@ export function nativeQueueRunsOn(): string {
 
 export function ocamlQueueRunsOn(): string {
   return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || '${RUNNER}' }}`;
+}
+
+export function leaksQueueRunsOn(): string {
+  return `\${{ ${TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.leaks_available == 'true' && fromJSON(${EXTERNAL_TEST_RUNNERS_GUARD} && '["self-hosted","Linux","X64","mesh-external-leaks"]' || '["self-hosted","Linux","X64","mesh-queue-leaks"]') || '${RUNNER}' }}`;
 }
 
 export function frontendQueueRunsOn(): string {
@@ -146,6 +150,7 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
   for (const job of jobBlocks(lines)) {
     const expression = job.name === 'native' ? nativeQueueRunsOn() :
       job.name === 'ocaml' ? ocamlQueueRunsOn() :
+      job.name === 'leaks' ? leaksQueueRunsOn() :
       job.name === 'frontend_parts' ? frontendQueueRunsOn() :
       job.name === 'browser_parts' ? browserQueueRunsOn() :
       job.name === 'browser' || job.name === 'frontend' ? summaryQueueRunsOn() : undefined;
@@ -210,11 +215,11 @@ function checkInjection(lines: Line[], allowBodyEnv = false, allowQueueEnv = fal
     // The pinned runner selectors compare repository identities at scheduling time. The value
     // cannot enter a shell command, and checkRunners also pins the permitted jobs and profiles.
     if (!line.inBlock && line.key === 'runs-on' &&
-        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), summaryQueueRunsOn(), macosQueueRunsOn()].includes(line.value)) continue;
+        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), ocamlQueueRunsOn(), summaryQueueRunsOn(), leaksQueueRunsOn(), macosQueueRunsOn()].includes(line.value)) continue;
     if (!line.inBlock && line.key === 'if' &&
-        [TEST_RUNNERS_GUARD, MACOS_QUEUE_GUARD, "runner.environment == 'github-hosted'",
+        [TEST_RUNNERS_GUARD, MACOS_TEST_RUNNERS_GUARD, "runner.environment == 'github-hosted'",
           "runner.environment != 'github-hosted'", `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
-    if (!line.inBlock && line.key === 'CAPACITY' && line.value === TEST_RUNNERS_CAPACITY) continue;
+    if (!line.inBlock && line.key === 'CAPACITY' && [TEST_RUNNERS_CAPACITY, MACOS_TEST_RUNNERS_CAPACITY].includes(line.value)) continue;
     const properties = githubProperties(body);
     if (properties.includes(null)) problems.push(`line ${number}: github context read whole or by a computed index`);
     if (properties.some((name) => name === 'event' || name === 'head_ref')) {
