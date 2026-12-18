@@ -1494,6 +1494,8 @@ page explains the operator invitation, passkey enrollment, sign-in and registere
 An account-hosted page can list registered runners. With an independently provisioned browser
 certificate and runner pairing, it can request a direct,
 read-only connection, choose one exact session on that runner and show the result in Account.
+On phones, long session names wrap so you can read the creation time and distinguish sessions
+with the same name.
 Cancelling or losing the connection leaves the runner available for an explicit new request.
 Firefox can use the same pairing flow. The browser converts its local WebRTC answer to the
 shared signaling format before sending it.
