@@ -118,7 +118,7 @@ function testPool(internal: string, external: string): string {
   return `fromJSON(${EXTERNAL_TEST_RUNNERS_GUARD} && '["self-hosted","Linux","X64","${external}"]' || '["self-hosted","${internal}"]')`;
 }
 export function summaryQueueRunsOn(): string {
-  return `\${{ ${QUEUE_TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && fromJSON('["self-hosted","mesh-queue-light"]') || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.light_available == 'true' && ${testPool('mesh-queue-light', 'mesh-external-light')} || '${RUNNER}' }}`;
 }
 
 export function nativeQueueRunsOn(): string {
@@ -126,7 +126,7 @@ export function nativeQueueRunsOn(): string {
 }
 
 export function ocamlQueueRunsOn(): string {
-  return `\${{ ${QUEUE_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && fromJSON('["self-hosted","mesh-queue-ocaml"]') || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && needs.scope.outputs.capacity_attempt == github.run_attempt && needs.scope.outputs.ocaml_available == 'true' && ${testPool('mesh-queue-ocaml', 'mesh-external-ocaml')} || '${RUNNER}' }}`;
 }
 
 export function leaksQueueRunsOn(): string {

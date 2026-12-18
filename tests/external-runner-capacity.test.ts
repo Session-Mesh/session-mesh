@@ -35,7 +35,7 @@ test('external runner capacity uses separate, non-overlapping qualified pools', 
 
   const internal = [runner('mesh-queue'), runner('mesh-queue-vm'), runner('mesh-queue-light'), runner('mesh-queue-ocaml'), runner('mesh-queue-macos', 'macOS', 'ARM64')];
   const empty = {native_available: false, ocaml_available: false, frontend_slots: 0,
-    browser_available: false, browser_slots: 0, light_slots: 0, leaks_available: false, macos_slots: 0};
+    browser_available: false, browser_slots: 0, light_available: false, light_slots: 0, leaks_available: false, macos_slots: 0};
   assert.deepEqual(report(internal), empty);
 
   const vm = runner('mesh-external-vm');
@@ -48,12 +48,12 @@ test('external runner capacity uses separate, non-overlapping qualified pools', 
 
   const ready = [runner('mesh-external-native'), runner('mesh-external-ocaml'),
     runner('mesh-external-light'), runner('mesh-external-leaks'), runner('mesh-external-macos', 'macOS', 'ARM64')];
-  const readyCapacity = {...empty, native_available: true, ocaml_available: true, light_slots: 1,
+  const readyCapacity = {...empty, native_available: true, ocaml_available: true, light_available: true, light_slots: 1,
     leaks_available: true, macos_slots: 1};
   assert.deepEqual(report([...internal, ...ready]), readyCapacity);
   assert.deepEqual(report([...ready, {...runner('MESH-EXTERNAL-NATIVE', 'Linux', 'X64', ['mesh-queue']), busy: true}]),
     {...readyCapacity, native_available: false});
   assert.deepEqual(report([...ready, runner('mesh-external-light', 'Linux', 'X64', ['mesh-external-ocaml'])]),
-    {...readyCapacity, light_slots: 0, ocaml_available: false});
+    {...readyCapacity, light_available: false, light_slots: 0, ocaml_available: false});
   assert.deepEqual(report([runner('mesh-external-macos', 'Linux', 'ARM64'), runner('mesh-external-vm', 'macOS', 'ARM64')]), empty);
 });
