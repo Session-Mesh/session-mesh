@@ -217,20 +217,24 @@ test('camera fills a matching invitation only after a click and stops before rev
       w.MESH_PUBLIC_RUNNER_V1_CONFIG = {enabled: true};
       w.calls = 0;
       const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = (rows.length + 8) * 8;
+      // Portrait input exercises the 720-pixel downscale before decoding.
+      canvas.width = 1080; canvas.height = 1920;
+      const cell = 12;
+      const left = (canvas.width - rows.length * cell) / 2;
+      const top = (canvas.height - rows.length * cell) / 2;
       const ctx = canvas.getContext('2d')!;
       ctx.fillStyle = 'white';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = 'black';
       rows.forEach((row, y) => [...row].forEach((pixel, x) => {
-        if (pixel === '#') ctx.fillRect(32 + x * 8, 32 + y * 8, 8, 8);
+        if (pixel === '#') ctx.fillRect(left + x * cell, top + y * cell, cell, cell);
       }));
       Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {value: async () => {
         w.calls++;
         if (w.calls === 1) throw new DOMException('Denied', 'NotAllowedError');
         w.stream = canvas.captureStream(10);
         if (w.calls === 3) await new Promise(resolve => { w.release = resolve; });
-        else w.tick = setInterval(() => ctx.fillRect(32, 32, 8, 8), 100);
+        else w.tick = setInterval(() => ctx.fillRect(left, top, cell, cell), 100);
         return w.stream;
       }});
     }, pixels);
