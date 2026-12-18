@@ -804,7 +804,10 @@ bash scripts/ci-runner-capacity.sh Session-Mesh/session-mesh |
   gh variable set MESH_QUEUE_CAPACITY --env ci-runner-capacity --repo Session-Mesh/session-mesh
 ```
 
-The hosted classification job reads capacity for `native`. At the end of `native`, a report read
+The classification job reads capacity for `native` and `ocaml`. The OCaml job requires a fresh
+`ocaml_available` boolean and an idle `mesh-queue-ocaml` runner. Keep this pool separate from
+`mesh-queue`, `mesh-queue-vm` and `mesh-queue-light`. Any overlap disables OCaml routing.
+At the end of `native`, a report read
 for that job can also supply the frontend count, including zero. If its report is missing or has
 become stale, a hosted helper reads a fresh report after `native`. The reader rejects reports
 older than 90 seconds. Selection ignores outputs inherited from a previous workflow attempt.
@@ -814,14 +817,15 @@ matching runner becomes busy or goes offline after selection, GitHub waits for t
 removing the runner from the report, rerun the workflow to select again.
 
 A cold native build also needs `gpg`: `setup-ocaml` verifies its opam download even when the opam
-state is restored from cache. The native job installs `gnupg` before that action.
+state is restored from cache. The native and OCaml jobs install `gnupg` before that action.
 
 **When a job runs there.** The capacity check applies in these cases:
 
 - `merge_group` (the queue's commit) with the repository variable `MESH_QUEUE_RUNNERS` set to `true`
   (GitHub compares strings without case, so `TRUE` counts too);
 - `pull_request` from a source branch in this repository, with the same variable enabled, for
-  the native build and the frontend and Chromium test matrices. The PR's cache ref is distinct
+  the native build, frontend and Chromium matrices and their summaries. OCaml stays hosted on PRs.
+  The PR’s cache ref is distinct
   from the published branches' refs;
 - `workflow_dispatch` (a manual run, which only people with write access can start) of a branch
   other than `main` and `release/**`, with that variable, or with the run's boolean input
@@ -832,8 +836,10 @@ state is restored from cache. The native job installs `gnupg` before that action
   there whatever the workflow's own save steps say;
 - never a pull request from a fork, `push` or any other event, whatever the variable says.
 
-The frontend and browser summaries use `mesh-queue-light` for eligible queue and manual runs. They check shard
-results without checking out code. This pool is independent of the native and VM capacity report.
+The frontend and browser summaries use `mesh-queue-light` on eligible queue, internal PR and manual runs
+when classification saw an idle light runner on this attempt. Deploy the publisher first. Missing, stale
+or malformed reports and older publishers without `light_available` select GitHub-hosted runners.
+The snapshot cannot reserve capacity or move an assigned job. Capacity selection stays on GitHub.
 The classification job uses GitHub-hosted runners.
 
 The checker pins the guarded expressions for jobs routed to the extra pools. The workflow tests cover
