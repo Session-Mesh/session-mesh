@@ -35,8 +35,11 @@ or uncertain accept or submit still requires operator inspection before another 
 During selection, `session_selection_timeout` means the selection deadline elapsed,
 `data_channel_closed` means the channel closed, and `session_selection_invalid` means the
 selection could not be accepted. A closed channel alone does not identify which side closed it.
-The code `pairing_selection_invalid` indicates a channel that was not open at selection
-start or a timeout setting outside the accepted range.
+
+In a one-shot `--managed` run without a v1 handoff, a channel that is not open at
+selection start reports `data_channel_unavailable`. The selection timeout is fixed at
+60 seconds. With a v1 handoff, `pairing_selection_invalid` means the channel was not
+open at selection start or the timeout was not an integer from 1 to 60,000 milliseconds.
 
 Install `systemd/session-mesh-managed-runner.service.in` as a user unit after substituting its
 `@NODE@`, `@LAUNCHER@`, `@RUNNER@` and `@PROVIDER@` executable paths. The provider receives only
