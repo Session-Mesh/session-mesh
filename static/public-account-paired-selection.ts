@@ -96,7 +96,8 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     try {
       if (trusted.localQr !== undefined) {
         invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr);
-        if (!await claimLocalQr(trusted.localQr, linked)) return 'unavailable';
+        try { if (!await claimLocalQr(trusted.localQr, linked)) return 'unavailable'; }
+        catch { return 'unavailable'; }
       } else {
         if (!trusted.pinnedKey || !trusted.retainedApproval) return 'unpaired';
         invitation = retainedSelection(account, runner.registrationId, runner.runnerId,
