@@ -161,3 +161,36 @@ for (const lost of ['relay-proof', 'confirm', 'submit']) {
     assert.equal(calls.filter(op => op === 'submit').length,lost === 'confirm' ? 0 : 1);
   });
 }
+
+for (const state of ['checking', 'expired', 'pending_local_confirmation', 'wrong-id', 'stale']) {
+  test('lost confirmation checks the original receipt before submission: ' + state, async () => {
+    const {signal} = new AbortController();
+    const calls: string[] = [];
+    const api = createAttachmentAttempt(issuer, () => ({...token,expiresAt:Date.now()+10000}), signal,
+      async url => {
+        const op = String(url).split('/').pop()!;
+        calls.push(op);
+        if (op === 'confirm') throw new TypeError('network');
+        return Response.json(op === 'proof-status' ? {received:true} : {
+          request_id: op === 'status' && state === 'wrong-id' ? 'other' : 'req',
+          expires_at: state === 'stale' ? 1 : 4000000000,
+          status: state === 'wrong-id' || state === 'stale' ? 'checking' : state,
+        }, {headers:{'Cache-Control':'private, No-Store , max-age=0'}});
+      });
+    await api.begin(signal);
+    const fp = await api.relay(JSON.stringify({request_id:'req', public_key:'A'.repeat(43),
+      signature:'A'.repeat(86)}), signal);
+    const result = api.confirm(fp,signal);
+    if (state === 'checking') await result;
+    else await assert.rejects(result);
+    await assert.rejects(api.confirm(fp,signal));
+    assert.deepEqual(calls.slice(3), state === 'checking' ? ['confirm','status','submit'] : ['confirm','status']);
+  });
+}
+
+test('cache directives inside a quoted value do not authorize a receipt', async () => {
+  const {signal} = new AbortController();
+  const api = createAttachmentAttempt(issuer, () => ({...token,expiresAt:Date.now()+10000}), signal,
+    async () => Response.json({request_id:'req'}, {headers:{'Cache-Control':'private, foo="bar,no-store,baz"'}}));
+  await assert.rejects(api.begin(signal));
+});

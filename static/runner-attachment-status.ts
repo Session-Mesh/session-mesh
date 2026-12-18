@@ -41,10 +41,10 @@ export async function observeAttachment(
         const inventory = await discover(signal);
         if (signal.aborted) return {kind: 'stale'};
         if (inventory.kind !== 'ready') return {kind: inventory.kind};
-        const matches = inventory.registrations.filter(entry => entry.runnerId === runnerId);
+        const matches = inventory.registrations.filter(entry =>
+          entry.runnerId === runnerId && entry.registrationId === requestId);
         if (!matches.length) return {kind: 'inventory_pending'};
         if (matches.length !== 1) return {kind: 'unavailable'};
-        if (matches[0]!.registrationId !== requestId) return {kind: 'inventory_pending'};
         return {kind: 'registered', registration: matches[0]!};
       }
       default: return {kind: 'unavailable'};

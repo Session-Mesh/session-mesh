@@ -1023,3 +1023,38 @@ test('hosted account signed in before the catalog translates without opening a t
     assert.equal(await page.locator('#account-public-auth-status').textContent(), 'Signed in. Select a runner below to connect.');
   } finally { release(); await browser?.close(); await mesh.stop(); }
 });
+
+test('automatic registration refresh preserves a pending runner selection', {skip}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const lost of [false, true]) {
+      const page = await browser.newPage();
+      await page.setContent('<section></section>');
+      await page.addScriptTag({path:'static/pane-actions.js'});
+      await page.evaluate(lost => {
+        const w = window as any;
+        const panel = w.MeshPaneActions.mountRemoteRunnerDiscovery(document.querySelector('section'),
+          (key:string) => key, async () => Response.json([{registration_id:'old',runner_id:'desk'}]));
+        panel.signedIn((_:unknown, signal:AbortSignal) => new Promise(resolve => {
+          w.selectionSignal = signal;
+          w.accept = () => resolve('accepted');
+        }), undefined, {
+          begin: async () => 'abc', offer: async () => 'request', awaitingReceipt: () => false,
+          relay: async () => 'a'.repeat(64),
+          confirm: async () => { if (lost) throw Error('lost'); },
+          read: async () => ({request_id:'abc',status:'checking',expires_at:4000000000}),
+        });
+      }, lost);
+      const button = (name:string) => page.getByRole('button',{name});
+      await button('account.attachment.add').click();
+      await button('account.attachment.verify').click();
+      await page.locator('[data-runner-select]').click();
+      await button('account.attachment.confirm').click();
+      await page.getByText('account.attachment.checking').waitFor({timeout:3000});
+      assert.equal(await page.evaluate(() => (window as any).selectionSignal.aborted), false);
+      await page.evaluate(() => (window as any).accept());
+      await page.getByText('account.runnerRequestSent').waitFor({timeout:3000});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

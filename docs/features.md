@@ -1527,7 +1527,9 @@ device you want to connect from.
 3. Compare the entire fingerprint with the one shown by the registration tool.
    If they match, choose **Fingerprints match, register runner**. If they differ,
    stop and check which computer signed the request.
-4. Once the runner appears, finish setup on the computer. Registration alone
+4. Wait for **Runner registered**. Use **Refresh registrations** if necessary.
+   An older entry for the same key does not confirm this request. Finish setup
+   on the computer. Registration alone
    grants no access to sessions. Pairing the browser and approving terminal
    control are separate steps.
 
