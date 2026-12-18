@@ -611,11 +611,12 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
                 (fun k -> match settings with `Assoc l -> Option.map (fun v -> (k, v)) (List.assoc_opt k l) | _ -> None)
                 [ "launch_model"; "launch_effort" ]
             in
+            let searchable_directory = is_dir in
             let module W = G7b_switch.Make (struct
               include Front_session_actions.Unwired (H)
 
               let settings_available = Client_registry.settings_available Mesh_clients.registry
-              let is_dir = is_dir
+              let is_dir = searchable_directory
               let allows_cwd cwd = Launch_settings.allows_cwd (launch_settings ()) cwd = Ok true
             end) in
             let conversation = W.session_control_conversation source entry in
