@@ -685,6 +685,7 @@ test('remote registration discovery keeps honest states on desktop and phone', {
           Reflect.set(window, '__selectionSignal', signal);
           const chosen = await MeshUI.selectRunnerSession(runner,
             [{name: 'alpha-session', created: 101}, {name: 'beta-session', created: 202},
+              {name: 'x'.repeat(128), created: 222},
               {name: 'duplicate-session', created: 303}, {name: 'duplicate-session', created: 404},
               {name: 'same-second', created: 1734000000.1}, {name: 'same-second', created: 1734000000.9}], signal);
           Reflect.set(window, '__selectedSession', chosen);
@@ -701,6 +702,10 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       await card.getByRole('button', {name: 'Connect runner runner-alpha'}).click();
       const sessionDialog = page.locator('.account-runner-session-dialog');
       await sessionDialog.getByText('Sessions reported by runner-alpha, registration registration-1').waitFor();
+      const longChoice = sessionDialog.getByRole('button', {name: /Select session x{128}, created/});
+      assert.equal(await longChoice.evaluate(el => el.scrollWidth <= el.clientWidth), true,
+        'a maximum-length session name wraps within the button');
+      assert.equal(await sessionDialog.locator('ul').evaluate(el => el.scrollWidth <= el.clientWidth), true);
       const duplicateChoices = sessionDialog.getByRole('button', {name: /Select session duplicate-session, created .* on runner runner-alpha/});
       assert.equal(await duplicateChoices.count(), 2, 'same-name incarnations are both visible');
       assert.notEqual(await duplicateChoices.nth(0).getAttribute('aria-label'), await duplicateChoices.nth(1).getAttribute('aria-label'));

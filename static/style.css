@@ -875,7 +875,7 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 #account-remote-discovery .account-runner-session-dialog p { color: var(--mute); margin: 0 0 14px; }
 #account-remote-discovery .account-runner-session-dialog ul { max-height: 48vh; overflow: auto; }
 #account-remote-discovery .account-runner-session-dialog li { display: block; }
-#account-remote-discovery .account-runner-session-dialog li button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+#account-remote-discovery .account-runner-session-dialog li button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 #account-remote-discovery .account-runner-session-dialog > button { margin-top: 12px; }
 @media (max-width: 600px) { #account-remote-discovery li { flex-wrap: wrap; } }
 #account-remote-discovery li::before { content: '◇'; margin-right: 10px; color: var(--accent); }
