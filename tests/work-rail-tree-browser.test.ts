@@ -177,22 +177,42 @@ async function entryTree(page: Page, width: number): Promise<void> {
 /** A product, then a project chosen in the rail: their views in the main area, their items selected. */
 async function railChoices(page: Page, phone: boolean, width: number): Promise<{ rows: number; retained: number; removed: number; added: number }> {
   await page.evaluate(() => {
-    const tree = document.querySelector<HTMLElement>('#work-rail [role=tree]')!;
+    const root = document.documentElement;
+    const tree = root.querySelector<HTMLElement>('#work-rail [role=tree]')!;
     const rows = new Map([...tree.querySelectorAll<HTMLElement>('[role=treeitem]')].map(row => [row.dataset.key!, row]));
-    const observer = new MutationObserver(() => {});
-    observer.observe(tree, { childList: true, subtree: true });
-    Object.assign(window, { __railRowsBefore: rows, __railMutationObserver: observer });
+    const tally = { removed: 0, added: 0 };
+    const countRows = (nodes: NodeList): number => [...nodes].reduce((count, node) => {
+      if (!(node instanceof Element)) return count;
+      return count + Number(node.matches('[role=treeitem]')) + node.querySelectorAll('[role=treeitem]').length;
+    }, 0);
+    const accumulate = (records: MutationRecord[]): void => {
+      for (const record of records) {
+        tally.removed += countRows(record.removedNodes);
+        tally.added += countRows(record.addedNodes);
+      }
+    };
+    const observer = new MutationObserver(accumulate);
+    observer.observe(root, { childList: true, subtree: true });
+    Object.assign(window, { __railRowsBefore: rows, __railMutationObserver: observer, __railMutationTally: tally });
   });
   await row(page, 'product:supplies').click();
   const redraw = await page.evaluate(() => {
-    const state = window as unknown as { __railRowsBefore: Map<string, HTMLElement>; __railMutationObserver: MutationObserver };
+    const state = window as unknown as { __railRowsBefore: Map<string, HTMLElement>; __railMutationObserver: MutationObserver;
+      __railMutationTally: { removed: number; added: number } };
     const tree = document.querySelector<HTMLElement>('#work-rail [role=tree]')!;
-    const records = state.__railMutationObserver.takeRecords();
-    const removed = records.reduce((total, record) => total + record.removedNodes.length, 0);
-    const added = records.reduce((total, record) => total + record.addedNodes.length, 0);
+    // Include both callbacks already delivered and mutations still queued when this evaluate runs.
+    for (const record of state.__railMutationObserver.takeRecords()) {
+      const countRows = (nodes: NodeList): number => [...nodes].reduce((count, node) => {
+        if (!(node instanceof Element)) return count;
+        return count + Number(node.matches('[role=treeitem]')) + node.querySelectorAll('[role=treeitem]').length;
+      }, 0);
+      state.__railMutationTally.removed += countRows(record.removedNodes);
+      state.__railMutationTally.added += countRows(record.addedNodes);
+    }
     const retained = [...state.__railRowsBefore].filter(([key, before]) => tree.querySelector(`[data-key="${CSS.escape(key)}"]`) === before).length;
     state.__railMutationObserver.disconnect();
-    return { removed, added, retained, rows: state.__railRowsBefore.size };
+    return { removed: state.__railMutationTally.removed, added: state.__railMutationTally.added,
+      retained, rows: state.__railRowsBefore.size };
   });
   assert.deepEqual(redraw, { removed: 0, added: 0, retained: redraw.rows, rows: redraw.rows },
     'changing the selected place keeps every unchanged tree row mounted');
