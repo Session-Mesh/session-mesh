@@ -10,8 +10,9 @@ const executable = process.env.MESH_CHROMIUM;
 declare const inventoryLoaded: boolean;
 declare function refresh(): Promise<void>;
 declare const MeshI18n: {locale(): string; serverMessage(message: string): string};
-test('the owner sees the translated recovery warning on desktop and phone', {skip: !executable}, async () => {
+test('the owner sees the translated recovery warning on desktop and phone', {skip: !executable}, async t => {
   const mesh = await startMesh('carry-notice-');
+  t.after(() => mesh.stop());
   const browser = await chromium.launch(chromiumLaunchOptions(executable!, ['--no-sandbox', '--mute-audio']));
   try {
     for (const width of [1440, 390]) {
@@ -53,5 +54,5 @@ test('the owner sees the translated recovery warning on desktop and phone', {ski
         assert.match(await flash.innerText(), /ancienne copie.*conservée/i);
       } finally { await context.close(); }
     }
-  } finally { await browser.close(); await mesh.stop(); }
+  } finally { await browser.close(); }
 });
