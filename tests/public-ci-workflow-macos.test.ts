@@ -138,6 +138,21 @@ describe('the informational macOS job', () => {
     }
   });
 
+  test('fork macOS runs require the separate external switch and current external capacity', () => {
+    const body = macosQueueRunsOn().slice(4, -2).trim();
+    const evaluate = new Function('github', 'vars', 'needs', 'matrix', 'fromJSON', 'startsWith', `return (${body});`);
+    const startsWith = (value: string, prefix: string) => value.startsWith(prefix);
+    const github = {event_name: 'pull_request', ref: 'refs/heads/feature', repository: 'Session-Mesh/session-mesh',
+      run_attempt: '2', event: {pull_request: {head: {repo: {full_name: 'fork/session-mesh'}}}}};
+    const vars = {MESH_QUEUE_RUNNERS: 'true', MESH_EXTERNAL_RUNNERS: 'true'};
+    const needs = {capacity: {outputs: {slots: '1', attempt: '2'}}};
+    const matrix = {shard: 'integration'};
+    assert.deepEqual(evaluate(github, vars, needs, matrix, JSON.parse, startsWith), ['self-hosted', 'macOS', 'ARM64', 'mesh-external-macos']);
+    assert.equal(evaluate(github, {...vars, MESH_EXTERNAL_RUNNERS: 'false'}, needs, matrix, JSON.parse, startsWith), MACOS_RUNNER);
+    assert.equal(evaluate(github, vars, {capacity: {outputs: {slots: '0', attempt: '2'}}}, matrix, JSON.parse, startsWith), MACOS_RUNNER);
+    assert.equal(evaluate(github, vars, {capacity: {outputs: {slots: '1', attempt: '1'}}}, matrix, JSON.parse, startsWith), MACOS_RUNNER);
+  });
+
   test('the capacity reader rejects stale or malformed macOS reports', (t) => {
     if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-macos-capacity-'));
