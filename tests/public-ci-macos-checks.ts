@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The `macos` profile (tests/public-ci-workflow-checks.ts): public-ci-macos.yml, the workflow of the
-// informational macOS job alone. It is the public profile with one exception: this job may run on the
-// pinned macOS arm64 runner and carry a job-level `continue-on-error: true`, under conditions that
+// informational macOS job and its capacity reader. The macOS job has a guarded runner selection
+// and a job-level `continue-on-error: true`, under conditions that
 // keep it informational and cheap: a named check that no ruleset lists, an explicit read-only token,
-// the 45-minute safety net of the workflow header, no dependency on another job, no other job in the
-// workflow, no merge queue trigger, and a concurrency group of its own. public-ci.yml (the public
+// the 45-minute safety net of the workflow header, only the capacity reader as a dependency,
+// no merge queue trigger, and a concurrency group of its own. public-ci.yml (the public
 // profile) holds no macOS job and no job that needs one, so its run never waits for the macOS runner.
 import {blockOf, jobBlocks, type Line} from './public-ci-workflow-lib.ts';
 
@@ -21,6 +21,11 @@ export const MACOS_CONCURRENCY = 'concurrency:\n  group: public-ci-macos-${{ git
   "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
 // macos-15 is an arm64 image (the Intel one is macos-15-intel); release.yml builds on the same label.
 export const MACOS_RUNNER = 'macos-15';
+export const MACOS_QUEUE_GUARD = "((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || " +
+  "(github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true'";
+export function macosQueueRunsOn(): string {
+  return `\${{ ${MACOS_QUEUE_GUARD} && needs.capacity.outputs.attempt == github.run_attempt && fromJSON('{"core":1,"integration":0,"work":2}')[matrix.shard] < fromJSON(needs.capacity.outputs.slots || '0') && fromJSON('["self-hosted","macOS","ARM64","mesh-queue-macos"]') || '${MACOS_RUNNER}' }}`;
+}
 export const MACOS_TIMEOUT_MINUTES = 45;
 // The allow-list of the tests the job runs (one path per line, `#` comments; docs/development.md, "The macOS job").
 export const MACOS_LIST_PATH = 'tests/macos-ci-tests.txt';
@@ -63,12 +68,18 @@ export function checkNoMacosJob(lines: Line[]): string[] {
   return problems;
 }
 
-// The `macos` profile: the workflow holds the macOS job alone, under its own name and concurrency
+// The `macos` profile: the workflow holds the macOS job and capacity reader, under its own name and concurrency
 // group, and never runs on the merge queue.
 export function checkMacosWorkflow(lines: Line[]): string[] {
   const problems: string[] = [];
-  const names = jobBlocks(lines).map((job) => job.name);
-  if (names.length !== 1 || names[0] !== MACOS_JOB) problems.push(`jobs ${names.join(', ') || '(none)'}: the workflow holds the ${MACOS_JOB} job alone`);
+  const jobs = jobBlocks(lines);
+  const names = jobs.map((job) => job.name);
+  if (names.join(',') !== `capacity,${MACOS_JOB}`) problems.push(`jobs ${names.join(', ') || '(none)'}: the workflow holds the capacity and ${MACOS_JOB} jobs alone`);
+  const capacity = jobs.find((job) => job.name === 'capacity')?.block;
+  if (capacity && (directChild(capacity, 'if')?.value !== MACOS_QUEUE_GUARD ||
+    directChild(capacity, 'timeout-minutes')?.value !== '5' || directChild(capacity, 'needs'))) {
+    problems.push('capacity: expected the independent, guarded five-minute macOS capacity reader');
+  }
   if (!lines.some((line) => line.indent === 0 && line.key === 'name' && line.value === MACOS_WORKFLOW_NAME)) {
     problems.push(`workflow name is not ${MACOS_WORKFLOW_NAME}`);
   }
@@ -95,9 +106,9 @@ function checkMacosJob(lines: Line[], block: Line[]): string[] {
     problems.push(`job ${MACOS_JOB}: expected independent native shards ${MACOS_SHARDS.join(', ')}`);
   }
   if (directChild(block, 'continue-on-error')?.value !== 'true') problems.push(`job ${MACOS_JOB}: no job-level continue-on-error: true`);
-  if (directChild(block, 'needs')) problems.push(`job ${MACOS_JOB}: needs another job (it must run alone, in parallel)`);
-  // The workflow's triggers decide where the job runs; a condition would only turn the check into a skip.
-  if (directChild(block, 'if')) problems.push(`job ${MACOS_JOB}: job-level condition (a skipped job would look like a pass)`);
+  if (directChild(block, 'needs')?.value !== 'capacity') problems.push(`job ${MACOS_JOB}: needs another job (only the capacity reader is permitted)`);
+  // A failed or skipped capacity reader must still let the hosted tests run.
+  if (directChild(block, 'if')?.value !== '!cancelled()') problems.push(`job ${MACOS_JOB}: job-level condition (capacity failure must permit the hosted tests)`);
   const permissions = directChild(block, 'permissions');
   const scopes = permissions ? blockOf(lines, lines.indexOf(permissions)).map((line) => `${line.key}: ${line.value}`) : [];
   if (scopes.length !== 1 || scopes[0] !== 'contents: read') problems.push(`job ${MACOS_JOB}: permissions must be exactly contents: read`);

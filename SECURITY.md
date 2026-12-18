@@ -108,6 +108,10 @@ install.
   any VMs that executed its artifacts out of service. Rebuild affected runners from a known-good
   image before restoring their pool labels.
   Releases never run there (the tests of `release.yml` refuse any self-hosted runner).
+  The informational macOS workflow also has an opt-in route for internal PRs and manually dispatched
+  feature branches. It uses qualified, isolated macOS test capacity with a separate CI home and
+  opam root. A temporary home is a separation of build configuration; account-level isolation is
+  required before assigning the qualified macOS runner label.
 
 ### What session-mesh defends against
 

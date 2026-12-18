@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The informational macOS job, alone in public-ci-macos.yml: its structure, and the mutations that the
+// The informational macOS job and its capacity reader in public-ci-macos.yml: their structure and mutations that the
 // `macos` profile of tests/public-ci-workflow-checks.ts must reject (a paid runner, a blocking job, a
-// write token, an unpinned action, a longer timeout, a dependency on another job, a merge queue
+// write token, an unpinned action, a longer timeout, a dependency other than the capacity reader, a merge queue
 // trigger, a shared concurrency group). The one exception to the public rules' single runner and
 // their no-`continue-on-error` rule is in tests/public-ci-macos-checks.ts; public-ci.yml (the public
 // profile) must not hold the job.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +16,7 @@ import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, type Line, parseLines, usesOf} from './public-ci-workflow-lib.ts';
 import {checkWorkflow} from './public-ci-workflow-checks.ts';
 import {MACOS_CONCURRENCY, MACOS_JOB, MACOS_JOB_NAME, MACOS_MATRIX_JOB_NAME, MACOS_SHARDS, MACOS_LIST_PATH, MACOS_RUNNER, MACOS_STEP_BUDGETS, MACOS_TIMEOUT_MINUTES,
-  MACOS_WORKFLOW} from './public-ci-macos-checks.ts';
+  MACOS_WORKFLOW, macosQueueRunsOn} from './public-ci-macos-checks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
@@ -99,12 +99,81 @@ describe('the informational macOS job', () => {
   test('has the pinned name, an arm64 runner, continue-on-error, a 45-minute timeout and a read-only token', () => {
     const body = macosBody();
     assert.ok(body.split('\n').includes(`    name: ${MACOS_MATRIX_JOB_NAME}`));
-    assert.match(body, new RegExp(`^ {4}runs-on: ${MACOS_RUNNER}$`, 'm'));
+    assert.ok(body.split('\n').includes(`    runs-on: ${macosQueueRunsOn()}`));
     assert.match(body, /^ {4}continue-on-error: true$/m);
     assert.match(body, new RegExp(`^ {4}timeout-minutes: ${MACOS_TIMEOUT_MINUTES}$`, 'm'));
     assert.match(body, /^ {4}permissions:\n {6}contents: read\n/m);
-    assert.doesNotMatch(body, /^ {4}needs:/m, 'the job runs alone');
-    assert.doesNotMatch(body, /^ {4}if:/m, 'the workflow triggers decide where it runs');
+    assert.match(body, /^ {4}needs: capacity$/m);
+    assert.match(body, /^ {4}if: "!cancelled\(\)"$/m);
+  });
+
+  test('routes internal PRs and manual feature-branch runs within the available macOS slots', () => {
+    const body = macosQueueRunsOn().slice(4, -2).trim();
+    const evaluate = new Function('github', 'vars', 'needs', 'matrix', 'fromJSON', 'startsWith', `return (${body});`);
+    const startsWith = (value: string, prefix: string) => value.startsWith(prefix);
+    for (const event of ['pull_request', 'workflow_dispatch', 'push', 'pull_request_target']) {
+      for (const headRepo of ['Session-Mesh/session-mesh', 'fork/session-mesh']) {
+        for (const variable of ['true', 'false']) {
+          for (const slots of [0, 1, 2, 3]) {
+            for (const shard of MACOS_SHARDS) {
+              const github = {event_name: event, ref: 'refs/heads/feature', repository: 'Session-Mesh/session-mesh',
+                run_attempt: '2', event: {pull_request: {head: {repo: {full_name: headRepo}}}}};
+              const enabled = variable === 'true' && (event === 'workflow_dispatch' || (event === 'pull_request' && headRepo === github.repository));
+              const selected = ['integration', 'core', 'work'].slice(0, slots).includes(shard);
+              const vars = {MESH_QUEUE_RUNNERS: variable};
+              const needs = {capacity: {outputs: {slots: String(slots), attempt: '2'}}};
+              assert.deepEqual(evaluate(github, vars, needs, {shard}, JSON.parse, startsWith),
+                enabled && selected ? ['self-hosted', 'macOS', 'ARM64', 'mesh-queue-macos'] : MACOS_RUNNER);
+              needs.capacity.outputs.attempt = '1';
+              assert.equal(evaluate(github, vars, needs, {shard}, JSON.parse, startsWith), MACOS_RUNNER);
+            }
+          }
+        }
+      }
+    }
+    const manual = {event_name: 'workflow_dispatch', run_attempt: '2'};
+    for (const ref of ['refs/heads/main', 'refs/heads/release/latest', 'refs/tags/v1.0.0']) {
+      assert.equal(evaluate({...manual, ref}, {MESH_QUEUE_RUNNERS: 'true'}, {capacity: {outputs: {slots: '3', attempt: '2'}}},
+        {shard: 'integration'}, JSON.parse, startsWith), MACOS_RUNNER);
+    }
+  });
+
+  test('the capacity reader rejects stale or malformed macOS reports', (t) => {
+    if (spawnSync('jq', ['--version']).status !== 0) return t.skip('jq is unavailable');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-macos-capacity-'));
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    const output = path.join(dir, 'output');
+    const capacity = jobBlocks(parseLines(text)).find((job) => job.name === 'capacity')!.block;
+    const run = blockOf(capacity, capacity.findIndex((line) => line.key === 'run')).map((line) => line.raw).join('\n');
+    const now = Math.floor(Date.now() / 1000);
+    for (const [report, expected] of [
+      [{time: now, macos_slots: 1}, 'slots=1\nattempt=2'],
+      [{time: now, macos_slots: 0}, 'slots=0\nattempt=2'],
+      [{time: now - 95, macos_slots: 3}, ''],
+      [{time: now + 60, macos_slots: 3}, ''],
+      [{time: now, macos_slots: 4}, ''],
+      [{time: now, macos_slots: '3'}, ''],
+      [{time: now}, ''],
+    ] as const) {
+      fs.writeFileSync(output, '');
+      const result = spawnSync('bash', ['-e', '-c', run], {
+        env: {...process.env, CAPACITY: JSON.stringify(report), GITHUB_OUTPUT: output, GITHUB_RUN_ATTEMPT: '2'},
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.readFileSync(output, 'utf8').trim(), expected);
+    }
+  });
+
+  test('self-hosted macOS uses the dedicated CI home before checkout and restores no shared opam root', () => {
+    const body = macosBody();
+    assert.ok(body.indexOf('name: Prepare the CI home') < body.indexOf('uses: actions/checkout'));
+    assert.match(body, /name: Prepare the CI home\n {8}if: runner.environment != 'github-hosted'/);
+    assert.match(body, /mktemp -d "\$RUNNER_TEMP\/mesh-ci-home\.XXXXXX"/);
+    assert.ok(body.includes("HOME=%s\\nOPAMROOT=%s/.opam\\n"));
+    assert.match(body, /name: Restore the opam state\n {8}if: runner.environment == 'github-hosted'/);
+    assert.match(body, /test "\$\(opam var root\)" = "\$HOME\/\.opam"/);
+    assert.match(body, /test "\$\(opam switch show\)" = "\$GITHUB_WORKSPACE"/);
   });
 
   test('native shards select disjoint aliases and new directories join the core shard', () => {
@@ -219,10 +288,10 @@ describe('the informational macOS job', () => {
   describe('is rejected when', () => {
     const wf = (from: string, to: string): string[] => checkWorkflow(mutated(from, to), 'macos');
     const mutations: [string, string, string, RegExp][] = [
-      ['it runs on a Linux runner', 'runs-on: macos-15', 'runs-on: ubuntu-24.04', /is not macos-15/],
-      ['it runs on a larger paid runner', 'runs-on: macos-15', 'runs-on: macos-15-xlarge', /is not macos-15/],
-      ['it runs on an Intel runner', 'runs-on: macos-15', 'runs-on: macos-13', /is not macos-15/],
-      ['it runs on a self-hosted runner', 'runs-on: macos-15', 'runs-on: [self-hosted, macOS]', /self-hosted runner/],
+      ['it runs on a Linux runner', `runs-on: ${macosQueueRunsOn()}`, 'runs-on: ubuntu-24.04', /is not macos-15/],
+      ['it runs on a larger paid runner', `runs-on: ${macosQueueRunsOn()}`, 'runs-on: macos-15-xlarge', /is not macos-15/],
+      ['it runs on an Intel runner', `runs-on: ${macosQueueRunsOn()}`, 'runs-on: macos-13', /is not macos-15/],
+      ['it runs on a self-hosted runner without the guard', `runs-on: ${macosQueueRunsOn()}`, 'runs-on: [self-hosted, macOS]', /self-hosted runner/],
       ['it blocks (continue-on-error removed)', '    continue-on-error: true\n', '', /no job-level continue-on-error: true/],
       ['it blocks (continue-on-error: false)', 'continue-on-error: true', 'continue-on-error: false', /no job-level continue-on-error: true/],
       ['a step ignores its failure', '      - name: Node tests (macOS list)\n', '      - name: Node tests (macOS list)\n        continue-on-error: true\n',
@@ -240,8 +309,8 @@ describe('the informational macOS job', () => {
       ['the job takes another scope', '      contents: read\n', '      contents: read\n      id-token: read\n', /permissions must be exactly/],
       ['an action is pinned by tag', 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', 'actions/setup-node@v4',
         /actions\/setup-node@v4 not pinned/],
-      ['the job waits for another job', '    timeout-minutes: 45\n', '    timeout-minutes: 45\n    needs: native\n', /needs another job/],
-      ['the job is conditional on an event', '    runs-on: macos-15\n', '    if: github.event_name == \'push\'\n    runs-on: macos-15\n', /job-level condition/],
+      ['the job waits for another job', '    needs: capacity\n', '    needs: native\n', /needs another job/],
+      ['the job is conditional on an event', '    if: "!cancelled()"\n', '    if: github.event_name == \'push\'\n', /job-level condition/],
       ['one shard cancels the others on failure', 'fail-fast: false', 'fail-fast: true', /expected independent native shards/],
       ['a shard is dropped', 'shard: [core, integration, work]', 'shard: [core, integration]', /expected independent native shards/],
       ['the job is renamed', 'name: macos (arm64, informational)', 'name: macos (arm64)', /name is not/],
@@ -274,7 +343,7 @@ describe('the informational macOS job', () => {
       ['a push run is cancelled too', "cancel-in-progress: ${{ github.event_name == 'pull_request' }}", 'cancel-in-progress: true', /concurrency is not/],
       ['the workflow is renamed', 'name: public-ci-macos\n', 'name: public-ci\n', /workflow name is not public-ci-macos/],
       ['another job joins it', 'jobs:\n', `jobs:\n  lint:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: 'true'\n`,
-        /holds the macos job alone/],
+        /holds the capacity and macos jobs alone/],
     ];
     for (const [label, from, to, pattern] of around) {
       test(label, () => {
@@ -287,7 +356,7 @@ describe('the informational macOS job', () => {
     test('it moves back into public-ci.yml', () => {
       const problems = checkWorkflow(`${publicText}${text.slice(text.indexOf('\n  macos:\n') + 1)}`, 'public');
       assert.ok(problems.some((problem) => /belongs in public-ci-macos\.yml/.test(problem)), problems.join('\n'));
-      assert.ok(problems.some((problem) => /runner macos-15 is not ubuntu-24\.04/.test(problem)), problems.join('\n'));
+      assert.ok(problems.some((problem) => /self-hosted runner outside the guarded/.test(problem)), problems.join('\n'));
       assert.ok(problems.some((problem) => /continue-on-error other than false/.test(problem)), problems.join('\n'));
     });
 
@@ -312,7 +381,7 @@ describe('the informational macOS job', () => {
   test('the exception is the macos profile only: other profiles refuse a macOS runner and continue-on-error', () => {
     for (const profile of ['public', 'description', 'site', 'policy'] as const) {
       const problems = checkWorkflow(text, profile);
-      assert.ok(problems.some((problem) => /runner macos-15 is not ubuntu-24\.04/.test(problem)), `${profile}: ${problems.join('\n')}`);
+      assert.ok(problems.some((problem) => /self-hosted runner outside the guarded/.test(problem)), `${profile}: ${problems.join('\n')}`);
       assert.ok(problems.some((problem) => /continue-on-error other than false/.test(problem)), profile);
     }
   });

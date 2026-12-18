@@ -15,7 +15,7 @@
 // `release` (release.yml: the shared rules plus the checks of tests/release-workflow-checks.ts).
 import {blockOf, commandAt, expressions, githubProperties, jobBlocks, type Line, MAX_TIMEOUT_MINUTES, parseLines, permissionValues, stepOf, timeoutProblems,
   usesOf} from './public-ci-workflow-lib.ts';
-import {allowedContinueOnError, checkMacosWorkflow, checkNoMacosJob, runnerFor, timeoutCap} from './public-ci-macos-checks.ts';
+import {allowedContinueOnError, checkMacosWorkflow, checkNoMacosJob, MACOS_QUEUE_GUARD, MACOS_RUNNER, macosQueueRunsOn, runnerFor, timeoutCap} from './public-ci-macos-checks.ts';
 import {BACKPORT_CHECKS, checkBackportEvent, checkBackportPermissions, checkBackportSecrets, checkBackportTriggers} from './backport-workflow-checks.ts';
 import {checkRegisterEvent, checkRegisterPermissions, checkRegisterSecrets, checkRegisterTriggers, REGISTER_CHECKS} from './backport-register-workflow-checks.ts';
 import {checkCleanupTriggers, checkPreviewActions, checkPreviewEvent, checkPreviewSecrets, checkPreviewTriggers, CLEANUP_CHECKS, PREVIEW_CHECKS} from './site-preview-workflow-checks.ts';
@@ -151,6 +151,7 @@ function checkRunners(lines: Line[], runnerOf: (line: Line) => string = () => RU
     const value = line.value || blockOf(lines, index).map((item) => item.text.trim()).join(' ');
     const expected = runnerOf(line);
     if (queueRunners && expected === RUNNER && value === queueExpressions.get(line)) guarded.add(line);
+    else if (expected === MACOS_RUNNER && value === macosQueueRunsOn()) guarded.add(line);
     else if (/self-hosted|mesh-queue/i.test(value)) problems.push(`line ${line.number}: self-hosted runner outside the guarded queue runner expression`);
     else if (value !== expected) problems.push(`line ${line.number}: runner ${value || '(empty)'} is not ${expected}`);
   });
@@ -202,9 +203,10 @@ function checkInjection(lines: Line[], allowBodyEnv = false, allowQueueEnv = fal
     // The pinned runner selectors compare repository identities at scheduling time. The value
     // cannot enter a shell command, and checkRunners also pins the permitted jobs and profiles.
     if (!line.inBlock && line.key === 'runs-on' &&
-        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), summaryQueueRunsOn()].includes(line.value)) continue;
+        [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), summaryQueueRunsOn(), macosQueueRunsOn()].includes(line.value)) continue;
     if (!line.inBlock && line.key === 'if' &&
-        [QUEUE_TEST_RUNNERS_GUARD, `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
+        [QUEUE_TEST_RUNNERS_GUARD, MACOS_QUEUE_GUARD, "runner.environment == 'github-hosted'",
+          "runner.environment != 'github-hosted'", `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${QUEUE_TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
     const properties = githubProperties(body);
     if (properties.includes(null)) problems.push(`line ${number}: github context read whole or by a computed index`);
     if (properties.some((name) => name === 'event' || name === 'head_ref')) {
