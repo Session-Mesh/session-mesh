@@ -23,6 +23,9 @@ if (!hostModuleMarker && !publicRunnerMarker) {
 } else if (publicRunnerMarker) {
   // Both entry and callback start without a terminal. Show sign-in or the runner list.
   setAccount(true);
+  window.addEventListener("mesh-runner-follow-state", event => {
+    if (event.detail?.state === "connected") setAccount(false);
+  });
   // The public account module starts the verified transport after pairing and
   // separate control consent. Never start the local transport on this document.
   document.querySelector('[popovertarget="logout-pop"]').hidden = true;

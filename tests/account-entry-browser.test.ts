@@ -280,6 +280,12 @@ test('public runner document defers local Mesh startup on desktop and phone', {s
       assert.equal(await page.evaluate(() => meshContext), null);
       assert.equal(await page.locator('#account').isVisible(), true, 'open the account view before a remote terminal exists');
       assert.equal(await page.locator('#btn-account').getAttribute('aria-pressed'), 'true');
+      for (const state of ["failed", "connected"]) {
+        await page.evaluate(state => {
+          window.dispatchEvent(new CustomEvent("mesh-runner-follow-state", {detail: {state}}));
+        }, state);
+        assert.equal(await page.locator("#account").isVisible(), state === "failed");
+      }
       assert.deepEqual(requests, [], 'the account document cannot start a local listing or socket');
       assert.equal(await page.locator('[popovertarget="logout-pop"]').isHidden(), true);
       await page.close();
