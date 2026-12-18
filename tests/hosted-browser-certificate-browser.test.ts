@@ -237,9 +237,11 @@ test('a retained signed approval survives reload only for the same account, runn
       const wrongRunner = await api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained',
         runner: {registrationId: 'reg-retained', runnerId: 'runner-other'}, enabled: true}).loadApproval(publicText);
       const tampered = await store.saveVerifiedApproval(publicText, envelope.replace('pairing_approval_v1', 'pairing_attestation_v1'));
-      const expired = await api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
-        enabled: true, now: () => (issued + 3600) * 1000 + 1}).loadApproval(publicText);
-      return {saved, wrongCertificate, wrongKey, wrongAccount, wrongRunner, tampered, expired,
+      const expiredStore = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
+        enabled: true, now: () => (issued + 3600) * 1000 + 1});
+      const expired = await expiredStore.loadApproval(publicText);
+      return {expiredStatus: await expiredStore.pairingStatus(), expiredAccess: await expiredStore.loadRetained(),
+        saved, wrongCertificate, wrongKey, wrongAccount, wrongRunner, tampered, expired,
         publicText, envelope};
     });
     assert.equal(first.saved, true);
@@ -249,6 +251,8 @@ test('a retained signed approval survives reload only for the same account, runn
     assert.equal(first.wrongRunner, null);
     assert.equal(first.tampered, false);
     assert.equal(first.expired, null);
+    assert.equal(first.expiredStatus, 'expired');
+    assert.equal(first.expiredAccess, null);
     await page.reload();
     const persisted = await page.evaluate(async publicText => {
       const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
@@ -278,6 +282,30 @@ test('a retained signed approval survives reload only for the same account, runn
     });
     await page.getByRole('button', {name: 'account.runnerQrContinue'}).click();
     assert.deepEqual(await reconnected, {approval: first.envelope, ice: [{urls: 'stun:login.example.test:3478'}]});
+    await page.clock.setFixedTime(new Date(Date.now() + 2 * 3600_000));
+    const expiredPrompt = page.evaluate(async () => {
+      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
+        .HostedBrowserCertificateTest;
+      const resolve = api.createPublicRunnerQrResolver({
+        MESH_PUBLIC_ACCOUNT_AUTH_CONFIG: {enabled: true, issuer: 'https://login.example.test'},
+        MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true},
+      });
+      return resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
+        'subject-retained', new AbortController().signal);
+    });
+    await page.getByText('account.runnerExpired', {exact: true}).waitFor({timeout: 5000});
+    assert.equal(await page.getByRole('button', {name: 'account.runnerQrContinue'}).count(), 0);
+    assert.equal(await page.getByRole('textbox', {name: 'account.runnerQrInput'}).isVisible(), true);
+    await page.getByRole('textbox', {name: 'account.runnerQrInput'}).fill(JSON.stringify({version: 1,
+      runner_public_key: first.publicText, pairing_challenge: Buffer.alloc(32, 9).toString('base64url')}));
+    await page.getByRole('button', {name: 'account.runnerQrPrepare'}).click();
+    await page.getByRole('button', {name: 'account.runnerQrContinue'}).waitFor({timeout: 5000});
+    assert.equal(await page.getByText('account.runnerExpired', {exact: true}).count(), 0);
+    assert.equal(await page.getByText('account.runnerQrHelp', {exact: true}).isVisible(), true);
+    assert.equal(await page.getByText('account.runnerQrFingerprint').isVisible(), true);
+    await page.getByRole('button', {name: 'common.cancel'}).click();
+    assert.equal(await expiredPrompt, null);
+    await page.clock.setFixedTime(new Date());
     const oversized = await page.evaluate(async publicText => {
       const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
         .HostedBrowserCertificateTest;
