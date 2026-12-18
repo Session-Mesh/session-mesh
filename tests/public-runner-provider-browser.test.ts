@@ -160,3 +160,112 @@ test('phone scan survives explicit PKCE login, fills one matching invitation and
       assert.equal(requests.some(r => r.includes(key) || r.includes('selection')), false);
     } finally { await browser.close(); }
   });
+
+test('camera fills a matching invitation only after a click and stops before review', {skip, timeout: 25000}, async () => {
+  // Synthetic QR for the reg/runner tuple, with the two zero-valued test fields above.
+  const pixels = [
+    '#######..####.#....#####.#...####.#######',
+    '#.....#.##.#...##.#........#.##...#.....#',
+    '#.###.#..#.##.#.#.##..#.#..#....#.#.###.#',
+    '#.###.#.#..##..#..#..#.######.###.#.###.#',
+    '#.###.#...##..###.#..##..###..#.#.#.###.#',
+    '#.....#.###.#..........####.#..##.#.....#',
+    '#######.#.#.#.#.#.#.#.#.#.#.#.#.#.#######',
+    '.........##.##..#..###....#..............',
+    '#####.######.##..#..#..###.#####.#.#.#.#.',
+    '#..#.#..##.###.#.####..#....#####.####.##',
+    '#....###.##.###.##...#...#.#.#....#.#...#',
+    '.#####.#.#.#.#.#.#####..#.##..#..#..##.#.',
+    '#.#.#####.#...#.#..#..#....#.#..##..####.',
+    '#.#.#....##.#..#.####.#.#..####...##.#..#',
+    '###.#######..#####.#.##.##...#.###.##.#..',
+    '....#..#....#..#..#..###..###.##.#..#..#.',
+    '...#####.#..#..###....#.###.##..##.#.#...',
+    '##..##..#.#...#...##.###.#..#..######...#',
+    '..#..##...##...#..#.#...#####.#.#####..#.',
+    '...##....#..#.###..####.#..#.#..#...##..#',
+    '.....####...#.....#.##..#####..#.##..##..',
+    '..#....###...#####.#.#.#.#.#..#.##.####.#',
+    '##.#.###.#.##.#..#..#.###.##...#..#......',
+    '##...#..#..#.#..#.####..#.#.#.#.####.###.',
+    '..##.###...##.#..#.......###.#.#.......##',
+    '.#.#...##..#.#..#####.##....#########..#.',
+    '#..##.#..#..######..#.#....##...#..#.####',
+    '##.###...###.#..###.##...##.#.#...##.....',
+    '#..#####...#..###.....##..#..##.##..#####',
+    '#...#...#.#.#..#..#..#.##...#.....#.#..##',
+    '#.##.#####...#.##..###....#........#.##..',
+    '#...##.#....####.....###..##...##...#.#..',
+    '#.######.#..#..#.#.#....####.#..######...',
+    '........###.#.###..########..#..#...#.#.#',
+    '#######.##........#..#..#.##..###.#.#.##.',
+    '#.....#..#.##.#....#..#.#..###.##...#..#.',
+    '#.###.#.#...#..#..#.######.##.#.#####.#.#',
+    '#.###.#.#....####..#....#.#...#.......#.#',
+    '#.###.#.##.##....##..###.#.####.#.#.#..#.',
+    '#.....#.#.##....#.#.###.#.#.#...##.#.#.#.',
+    '#######.#.##.##..####.########.###.#.##..',
+  ];
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}, hasTouch: true});
+    await page.route('https://app.example.test/**', route => route.fulfill({contentType: 'text/html',
+      body: '<meta name="mesh-public-runner-app" content="v1"><body></body>'}));
+    await page.goto('https://app.example.test/app/');
+    await page.evaluate(rows => {
+      const w = window as any;
+      w.MESH_PUBLIC_RUNNER_V1_CONFIG = {enabled: true};
+      w.calls = 0;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = (rows.length + 8) * 8;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'black';
+      rows.forEach((row, y) => [...row].forEach((pixel, x) => {
+        if (pixel === '#') ctx.fillRect(32 + x * 8, 32 + y * 8, 8, 8);
+      }));
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {value: async () => {
+        w.calls++;
+        if (w.calls === 1) throw new DOMException('Denied', 'NotAllowedError');
+        w.stream = canvas.captureStream(10);
+        if (w.calls === 3) await new Promise(resolve => { w.release = resolve; });
+        else w.tick = setInterval(() => ctx.fillRect(32, 32, 8, 8), 100);
+        return w.stream;
+      }});
+    }, pixels);
+    await page.addScriptTag({path: 'static/public-runner-provider.js'});
+    const open = (runnerId: string) => page.evaluate(id => {
+      const w = window as any;
+      w.pending = w.MESH_PUBLIC_RUNNER_PAIRING_V1.resolve({registrationId: 'reg', runnerId: id},
+        'A'.repeat(43), new AbortController().signal);
+    }, runnerId);
+    await open('runner');
+    const scan = page.getByRole('button', {name: 'account.runnerScan', exact: true});
+    await scan.waitFor();
+    assert.equal(await page.evaluate(() => (window as any).calls), 0);
+    await scan.tap();
+    await page.locator('[role=alert]').waitFor();
+    assert.equal(await page.locator('textarea').isEditable(), true);
+    await scan.tap();
+    await page.waitForFunction(() => !!document.querySelector('textarea')?.value);
+    assert.equal(await page.locator('textarea').inputValue(), qr);
+    assert.equal(await page.locator('.public-runner-pin').isVisible(), false);
+    const stopped = () => page.waitForFunction(() => (window as any).stream.getTracks()[0].readyState === 'ended');
+    await stopped();
+    const cancel = page.getByRole('button', {name: 'common.cancel'});
+    await cancel.tap();
+    await page.evaluate(() => clearInterval((window as any).tick));
+    await open('runner');
+    await scan.tap();
+    await cancel.tap();
+    await page.evaluate(() => (window as any).release());
+    await stopped();
+    await open('different');
+    await scan.tap();
+    await page.locator('[role=alert]').waitFor();
+    await stopped();
+    assert.equal(await page.locator('textarea').inputValue(), '');
+    assert.equal(await page.locator('textarea').isEditable(), true);
+  } finally { await browser.close(); }
+});
