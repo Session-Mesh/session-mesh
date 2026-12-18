@@ -309,6 +309,26 @@ describe('a silent host', () => {
   });
 });
 
+// The child holds the lock until we close its input. A fixed sleep can expire
+// while a loaded worker is still waiting for the first host listing.
+async function holdListing(mesh: Mesh, t: import('node:test').TestContext) {
+  const lock = path.join(mesh.where.confDir, 'conversation-names.lock');
+  const holder = spawn('flock', ['-w', '30', lock, 'sh', '-c', 'echo held; exec cat >/dev/null'],
+    {stdio: ['pipe', 'pipe', 'ignore']});
+  const closed = new Promise<void>(resolve => holder.once('close', () => resolve()));
+  const release = async () => {
+    if (!holder.stdin.writableEnded) holder.stdin.end();
+    await closed;
+  };
+  t.after(release);
+  await new Promise<void>((resolve, reject) => {
+    holder.once('error', reject);
+    holder.once('close', () => reject(new Error('listing lock unavailable')));
+    holder.stdout.once('data', () => resolve());
+  });
+  return release;
+}
+
 describe('slow rounds, with the default wait', () => {
   let mesh: Mesh;
   let processes: ReturnType<typeof sleepers>;
@@ -321,18 +341,15 @@ describe('slow rounds, with the default wait', () => {
   });
   after(async () => { await stop(mesh); processes?.kill(); });
 
-  test('a session created, or ended, while a round runs is in the next answer, and now is the answer\'s time', async () => {
-    // A round's listing records the conversations it saw under this file lock: held, every round lasts 8 s.
-    const lock = path.join(mesh.where.confDir, 'conversation-names.lock');
-    const holder = spawn('flock', [lock, 'sh', '-c', 'echo held; exec sleep 8'], {stdio: ['ignore', 'pipe', 'ignore']});
-    await new Promise(resolve => holder.stdout!.once('data', resolve));   // the lock is held
+  test('a session created, or ended, while a round runs is in the next answer, and now is the answer\'s time', async t => {
+    const release = await holdListing(mesh, t);
     const before = lists(mesh);
-    await get(mesh, '?since=0');   // starts a round, which stops at the lock
+    await get(mesh, '?since=0', AbortSignal.timeout(30_000));   // starts a round, which stops at the lock
     // The round has read the host's list before it changes (no request without since reads it meanwhile).
     await until(mesh, 'the round\'s read of the host', 30_000, () => lists(mesh, 'list answered') > before, '?since=0');
     await new Promise(resolve => setTimeout(resolve, 1500));   // then describes that list, up to the lock
     mesh.host.control({sessions: [...sessions.slice(1), {...sessions[0]!, name: 'fresh', created: 1_800_000_000}]});
-    const {ms, body} = await get(mesh);   // what the page does right after POST /api/new, before it opens the pane
+    const {ms, body} = await get(mesh, '', AbortSignal.timeout(30_000));   // what the page does right after POST /api/new, before it opens the pane
     const fresh = body.mesh.find(row => row.name === 'fresh');
     assert.ok(fresh, `the new session is listed (answer in ${Math.round(ms)} ms)`);
     assert.equal(fresh.ready, false);
@@ -341,7 +358,7 @@ describe('slow rounds, with the default wait', () => {
     assert.ok(ms < 1500, `answer in ${Math.round(ms)} ms`);
     console.log(`a request without since while a round is held: ${Math.round(ms)} ms`);
     assert.ok(Math.abs(body.now * 1000 - Date.now()) < 1000, 'now is the time of the answer, not of the last round');
-    holder.kill('SIGKILL');
+    await release();
     await until(mesh, 'the new session described', 30_000, answer => answer.mesh.some(row => row.name === 'fresh' && row.ready));
     // The held round listed the ended session: when it published, it was dropped again (it is in no later change).
     const after = (await get(mesh, `?since=${body.generation}`)).body;
@@ -394,23 +411,21 @@ describe('slow rounds, with the default wait', () => {
     await until(mesh, 'the new session described', 30_000, answer => answer.mesh.some(row => row.name === 'back' && row.ready));
   });
 
-  test('8 tabs polling with since ask the host for no list of their own', async () => {
+  test('8 tabs polling with since ask the host for no list of their own', async t => {
     await quiet(mesh);
-    const lock = path.join(mesh.where.confDir, 'conversation-names.lock');
-    const holder = spawn('flock', ['-o', lock, 'sleep', '8'], {stdio: 'ignore'});   // -o: killing flock frees the lock
-    await new Promise(resolve => setTimeout(resolve, 300));
-    const {generation} = (await get(mesh, '?since=0')).body;   // starts a round, which reads, then stops at the lock
+    const release = await holdListing(mesh, t);
+    const {generation} = (await get(mesh, '?since=0', AbortSignal.timeout(30_000))).body;   // starts a round, which reads, then stops at the lock
     await new Promise(resolve => setTimeout(resolve, 1000));
     const before = lists(mesh);
     const end = performance.now() + 3000;
     await Promise.all(Array.from({length: 8}, async () => {
       while (performance.now() < end) {
-        await get(mesh, `?since=${generation}`);
+        await get(mesh, `?since=${generation}`, AbortSignal.timeout(30_000));
         await new Promise(resolve => setTimeout(resolve, 250));
       }
     }));
     const made = lists(mesh) - before;
-    holder.kill('SIGKILL');
+    await release();
     assert.equal(made, 0, `${made} host lists for the polls of 8 tabs while a round is held`);
   });
 });
