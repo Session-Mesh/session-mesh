@@ -115,6 +115,10 @@ In foreground mode with a machine identity, the runner returns to waiting
 after a completed terminal connection. It finishes closing the previous peer
 before accepting another selection. Each connection checks the session
 identity again and requires fresh consent for control. Use `quit` to stop.
+If the channel closes or the selection deadline passes while the session chooser is open,
+the foreground machine runner finishes closing that peer and waits for a new invitation.
+It does not select a session automatically. An immediate repeat of the last selection ID
+is refused before acceptance. An invalid selection still stops the runner.
 An error during signaling or teardown stops the runner. Static bearer and
 headless runs still handle one connection.
 

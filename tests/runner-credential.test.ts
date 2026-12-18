@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
-import {serveConnections, leasedCoordination, idleLease, machineIdentity, parseLease} from '../backend/readonly-runner/runner-credential.ts';
+import {distinctInvites, serveConnections, leasedCoordination, idleLease, machineIdentity, parseLease} from '../backend/readonly-runner/runner-credential.ts';
 
 test('machine credentials use authenticated loopback TLS and stop after failed issuance', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'runner-mtls-'));
@@ -152,4 +152,22 @@ test('uncertain submit ends the selection without replay or renewal', async () =
   }, () => assert.fail('must not reset after failure')), /lost receipt/);
   assert.equal(submissions, 1);
   assert.equal(calls, 1);
+});
+
+test('an immediate repeat of the last selection fails before accept even after idle polls', async () => {
+  const ids = ['one', null, 'one'];
+  const accepted: string[] = [];
+  const client = distinctInvites({
+    async invite() { return ids.shift() ?? null; },
+    async accept(id) { accepted.push(id); return null; },
+    async submit() {}, async receive() { return []; },
+  });
+  const pick = async () => {
+    const id = await client.invite('runner', 'registration');
+    if (id) await client.accept(id);
+  };
+  await pick();
+  await pick();
+  await assert.rejects(pick(), /coordination_invite_response_invalid/);
+  assert.deepEqual(accepted, ['one']);
 });
