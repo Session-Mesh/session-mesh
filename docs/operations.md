@@ -292,6 +292,13 @@ startup failure. The `mesh-web` log reports `Unable to open the forge watch stor
 Keep `forge-watch/watch.sqlite3` in the configuration directory intact and return to a release
 that supports its format to regain access to the saved approvals, watches, and notices.
 
+Before rolling back to a server that does not support session creation with a display title,
+let the approved titled session requests finish. The older server cannot resume these approvals
+or reconcile their in-flight executions, even when the web health check passes. Keep the session
+request store intact. Returning to a compatible server resumes still-valid approvals and
+reconciles interrupted executions as having an unknown result. Check the session list for any
+session already started before submitting another creation request.
+
 ### Recovering a blocked legacy agent-mail migration
 
 A legacy mailbox migration can stop if a claimed wake covers more than 32 messages,

@@ -104,7 +104,7 @@ describe('pane actions in the real app', {skip}, () => {
     const base = {state: 'pending', preset: 'codex', source: {id: 'requesting-agent'}};
     const prompt = '<img src=x onerror=alert(1)>\n' + 'Long prompt line\n'.repeat(250) + 'End\u202e.';
     const create = {...base, id: 'configure-session', action: 'create', cwd: '/projects/destination',
-      name: 'review-session', account: 'work', account_label: 'Work account',
+      name: 'review-session', title: 'Revue réseau', account: 'work', account_label: 'Work account',
       initial_prompt: prompt, effort: 'high', model: 'gpt-test', options: '--no-alt-screen', options_revision: 'reviewed'};
     const createReview = tab.evaluate(request => sessionRequestGate.consider([request]), create);
     const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
@@ -112,10 +112,10 @@ describe('pane actions in the real app', {skip}, () => {
     assert.deepEqual(decisions, []);
     const details = dialog.locator('dl');
     assert.deepEqual(await details.locator('dt').allTextContents(), [
-      'name', 'folder', 'account', 'model', 'effort', 'options', 'initialPrompt',
+      'name', 'titleLabel', 'folder', 'account', 'model', 'effort', 'options', 'initialPrompt',
     ].map(key => ui(`paneActions.sessionRequest.${key}`)));
     assert.deepEqual(await details.locator('pre').allTextContents(), [
-      create.name, create.cwd, 'Work account (work)', create.model, create.effort, create.options,
+      create.name, create.title, create.cwd, 'Work account (work)', create.model, create.effort, create.options,
       prompt.replace('\u202e', '<U+202E>'),
     ]);
     assert.equal(await dialog.locator('img').count(), 0);
@@ -124,7 +124,7 @@ describe('pane actions in the real app', {skip}, () => {
     await createReview;
     assert.equal(decisions.length, 1);
     assert.deepEqual(decisions[0], {approve: true, claim_nonce: claimNonce,
-      reviewed_details: true, options_revision: 'reviewed'});
+      reviewed_details: true, reviewed_title: create.title, options_revision: 'reviewed'});
 
     const command = {...base, id: 'configure-shell', action: 'create', cwd: '/projects/destination',
       command: 'printf "%s" "hello"', options: '--no-alt-screen', options_revision: 'reviewed'};

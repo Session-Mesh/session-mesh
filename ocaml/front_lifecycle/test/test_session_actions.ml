@@ -895,6 +895,44 @@ let tasks () =
     (state (Result.get_ok (Front_session_actions.run_scheduled racing_front racing)));
   let carried = Lifecycle_stores.Organize.arrangement conf_dir ~name:"a1" ~created:(`Float 2.) in
   Alcotest.check json "replacement keeps its carried folder" (`String "Planning") (Option.get carried).a_folder;
+  listed := initial;
+  let launches = ref 0 in
+  let module Titled = struct
+    include Double (Host)
+    let new_session (start : G7b_launch.start) =
+      incr launches;
+      let id = start.base ^ "-2" in
+      let nonce = if start.base = "named" then Option.get start.nonce else "replacement" in
+      listed :=
+        `List
+          (`Assoc
+             [ ("name", `String id); ("pid", `Int 8); ("cwd", `String "/w"); ("created", `Float 9.);
+               ("activity", `Float 9.); ("attached", `Int 0); ("meta", `Assoc [ ("nonce", `String nonce) ]) ]
+           :: G7b_py.list_items initial);
+      Ok id
+  end in
+  let titled = make (fun _ -> (module Titled : Front_session_actions.PENDING)) in
+  let request identifier =
+    approved
+      (`Assoc [ ("action", `String "create"); ("preset", `String "codex");
+                ("identifier", `String identifier); ("title", `String " Équipe  réseau ") ])
+      ~options:[] ()
+  in
+  let run_title id = Result.get_ok (Front_session_actions.run_scheduled titled id) in
+  let id = request "named" in
+  let saved = run_title id in
+  Alcotest.check json "actual created identifier and normalized title"
+    (`Assoc [ ("id", `String "named-2"); ("title", `String "Équipe réseau") ]) (result saved);
+  let title_for name = Lifecycle_stores.Organize.arrangement conf_dir ~name ~created:(`Float 9.) in
+  Alcotest.check json "saved display label" (`String "Équipe réseau") (Option.get (title_for "named-2")).a_label;
+  Alcotest.check json "replay reads the same result" saved (run_title id);
+  let id = request "unverified" in
+  let warning = run_title id in
+  Alcotest.check json "title failure keeps creation completed" (`String "completed") (state warning);
+  Alcotest.(check bool) "title error persisted" true (G7b_py.get_or_null (result warning) "title_error" <> `Null);
+  Alcotest.(check bool) "unverified incarnation was not relabeled" true (title_for "unverified-2" = None);
+  Alcotest.check json "failed title does not relaunch" warning (run_title id);
+  Alcotest.(check int) "one launch per approval" 2 !launches;
   Db.close store;
   let reopened = Result.get_ok (Db.open_store ~retain_terminal:(Front_session_actions.retain_terminal conf_dir) (Db.file conf_dir)) in
   Fun.protect ~finally:(fun () -> Db.close reopened) @@ fun () ->
@@ -1413,13 +1451,14 @@ let one_options_reading () =
     in
     (id, (Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None))).claim_nonce)
   in
-  let decide ?(reviewed = false) id nonce revision =
+  let decide ?(reviewed = false) ?title id nonce revision =
     let target = "/api/session-actions/" ^ id ^ "/decision" in
     let body =
       Yojson.Safe.to_string
         (`Assoc
            ([ ("approve", `Bool true); ("claim_nonce", `String nonce); ("options_revision", `String revision) ]
-            @ if reviewed then [ ("reviewed_details", `Bool true) ] else []))
+            @ (if reviewed then [ ("reviewed_details", `Bool true) ] else [])
+            @ (match title with None -> [] | Some title -> [ ("reviewed_title", `String title) ])))
     in
     let r = { G7b_action_routes.meth = "POST"; query = []; headers = [ ("Host", "h") ]; body; match_info = [ ("request_id", id) ] } in
     G7b_body.reply_json (Front_session_actions.decision t (owner_proof target) r)
@@ -1462,6 +1501,14 @@ let one_options_reading () =
     (G7b_py.item (Option.get (Db.status store id)) "state");
   Alcotest.(check bool) "detailed confirmation can decide the same claim" true
     (List.mem (status (decide ~reviewed:true id nonce revision)) [ Some (`Int 200); Some (`Int 202) ]);
+  let id, nonce = claimed ~details:[ ("cwd", `String "/w"); ("title", `String "Équipe réseau") ] "titled" in
+  let revision = revision_of_save !saved in
+  Alcotest.(check bool) "old detailed approval omits title" true
+    (status (decide ~reviewed:true id nonce revision) = Some (`Int 400));
+  Alcotest.(check bool) "wrong title refused" true
+    (status (decide ~reviewed:true ~title:"Other" id nonce revision) = Some (`Int 400));
+  Alcotest.(check bool) "matching title accepted" true
+    (List.mem (status (decide ~reviewed:true ~title:"Équipe réseau" id nonce revision)) [ Some (`Int 200); Some (`Int 202) ]);
   (* once the server stops, no approval is written (its execution would wait for the next start): 503, the request
      still claimed *)
   Front_session_actions.stop t;

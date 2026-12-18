@@ -1753,7 +1753,7 @@ let agent_ack_tool client =
             (agent_output "Incoming agent messages acknowledged.")))
 
 let create_optional_fields =
-  [ "name"; "model"; "cwd"; "command"; "account"; "initial_prompt"; "effort" ]
+  [ "identifier"; "name"; "title"; "model"; "cwd"; "command"; "account"; "initial_prompt"; "effort" ]
 
 let session_create_input_schema =
   Mcp_kit.Schema.object_
@@ -1778,7 +1778,7 @@ let session_create_request_tool client =
     ~description:
       "Request creation of a known Mesh agent session. Optional fields are cwd, \
        command, account alias (default when omitted), initial prompt, reasoning \
-       effort, name and model. The directory defaults to this session's folder. \
+       effort, identifier, display title and model. The deprecated name field is an alias for identifier. The directory defaults to this session's folder. \
        Mesh must obtain explicit owner approval before creating the session. \
        The codex-yolo preset is owner-only."
     ~input_schema:session_create_input_schema ~output_schema:agent_output_schema

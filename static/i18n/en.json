@@ -2837,5 +2837,9 @@
   "server.agentLaunchOptionsAreUnavailable": "Agent launch options are unavailable",
   "server.unreadLaunchOptionsPreventApplyingTheSelectedSettings": "Unread launch options prevent applying the selected settings",
   "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch": "Launch options already supply a prompt or select a non-interactive launch",
-  "server.agentLaunchCommandIsUnavailable": "Agent launch command is unavailable"
+  "server.agentLaunchCommandIsUnavailable": "Agent launch command is unavailable",
+  "paneActions.sessionRequest.titleLabel": "Display title",
+  "paneActions.sessionRequest.titleSaveFailed": "The session started, but its display title could not be saved.",
+  "server.newSessionIncarnationUnverified": "New session incarnation could not be verified",
+  "server.reviewSessionTitle": "Review the session title in an updated Mesh page before approving"
 }
