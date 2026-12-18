@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
+import {CoordinationError} from '../static/runner-coordination-client.ts';
 import {distinctInvites, serveConnections, leasedCoordination, idleLease, machineIdentity, parseLease} from '../backend/readonly-runner/runner-credential.ts';
 
 test('machine credentials use authenticated loopback TLS and stop after failed issuance', () => {
@@ -170,4 +171,38 @@ test('an immediate repeat of the last selection fails before accept even after i
   await pick();
   await assert.rejects(pick(), /coordination_invite_response_invalid/);
   assert.deepEqual(accepted, ['one']);
+});
+
+test('quitting a listening machine runner cancels only its own invitation wait', async () => {
+  const quit = new AbortController();
+  let attempts = 0;
+  const reset = () => assert.fail('shutdown must not begin a new selection');
+  await serveConnections(true, quit.signal, async () => {
+    attempts++;
+    quit.abort();
+    throw new CoordinationError('invite', true, quit.signal.reason);
+  }, reset);
+  assert.equal(attempts, 1);
+  for (const error of [
+    new CoordinationError('invite', true, AbortSignal.abort().reason),
+    new CoordinationError('invite', true),
+    new CoordinationError('accept', true, quit.signal.reason),
+    new Error('writer failed'),
+  ]) {
+    const stop = new AbortController();
+    await assert.rejects(serveConnections(true, stop.signal, async () => {
+      stop.abort(quit.signal.reason);
+      throw error;
+    }, reset), (caught: unknown) => caught === error);
+  }
+});
+
+test('one-shot invitation cancellation still propagates', async () => {
+  const controller = new AbortController();
+  const reason = new Error('one-shot cancellation');
+  const error = new CoordinationError('invite', true, reason);
+  await assert.rejects(serveConnections(false, controller.signal, async () => {
+    controller.abort(reason);
+    throw error;
+  }, () => assert.fail('unexpected reset')), (caught: unknown) => caught === error);
 });
