@@ -139,7 +139,7 @@ export function frontendQueueRunsOn(): string {
 }
 
 export function browserQueueRunsOn(): string {
-  return `\${{ ${TEST_RUNNERS_GUARD} && needs.native.outputs.capacity_attempt == github.run_attempt && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON(needs.native.outputs.browser_slots || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && fromJSON('[1,3,0,2]')[matrix.shard] < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.browser_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.browser_slots) || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
 }
 
 // `runnerOf`: the one runner a `runs-on:` line may name (the public profile gives the macOS job its own).
@@ -220,7 +220,7 @@ function checkInjection(lines: Line[], allowBodyEnv = false, allowQueueEnv = fal
         [nativeQueueRunsOn(), frontendQueueRunsOn(), browserQueueRunsOn(), ocamlQueueRunsOn(), summaryQueueRunsOn(), summaryQueueRunsOn('browser'), leaksQueueRunsOn(), macosQueueRunsOn(), historicalQueueRunsOn()].includes(line.value)) continue;
     if (!line.inBlock && line.key === 'if' &&
         [TEST_RUNNERS_GUARD, MACOS_TEST_RUNNERS_GUARD, HISTORICAL_RUNNERS_GUARD, `\${{ cancelled() == false && ${TEST_RUNNERS_GUARD} }}`, "runner.environment == 'github-hosted'",
-          "runner.environment != 'github-hosted'", `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
+          "runner.environment != 'github-hosted'", `(needs.native.outputs.frontend_slots == '' || needs.native.outputs.browser_slots == '' || needs.native.outputs.capacity_attempt != github.run_attempt) && ${TEST_RUNNERS_GUARD}`].includes(line.value)) continue;
     if (!line.inBlock && line.key === 'CAPACITY' && [TEST_RUNNERS_CAPACITY, MACOS_TEST_RUNNERS_CAPACITY, HISTORICAL_CAPACITY].includes(line.value)) continue;
     const properties = githubProperties(body);
     if (properties.includes(null)) problems.push(`line ${number}: github context read whole or by a computed index`);
