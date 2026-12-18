@@ -2854,6 +2854,7 @@
   "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch": "Les options fournissent déjà un prompt ou demandent un lancement non interactif",
   "server.agentLaunchCommandIsUnavailable": "Commande de lancement de l’agent indisponible",
   "paneActions.sessionRequest.titleLabel": "Libellé d’affichage",
+  "paneActions.sessionRequest.launchPending": "Démarrage en attente de confirmation. Vérifiez les sessions avant toute nouvelle demande.",
   "paneActions.sessionRequest.titleSaveFailed": "La session a démarré, mais son libellé d’affichage n’a pas pu être confirmé.",
   "server.conversationNameRegistryUnavailable": "Registre des noms de conversation indisponible",
   "server.newSessionIncarnationUnverified": "Impossible de vérifier l’incarnation de la nouvelle session",

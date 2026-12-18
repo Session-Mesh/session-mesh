@@ -2839,6 +2839,7 @@
   "server.launchOptionsAlreadySupplyAPromptOrSelectANonInteractiveLaunch": "Launch options already supply a prompt or select a non-interactive launch",
   "server.agentLaunchCommandIsUnavailable": "Agent launch command is unavailable",
   "paneActions.sessionRequest.titleLabel": "Display title",
+  "paneActions.sessionRequest.launchPending": "Launch not yet confirmed. Check Sessions before making another request.",
   "paneActions.sessionRequest.titleSaveFailed": "The session started, but its display title could not be confirmed.",
   "server.conversationNameRegistryUnavailable": "Conversation name registry unavailable",
   "server.newSessionIncarnationUnverified": "New session incarnation could not be verified",
