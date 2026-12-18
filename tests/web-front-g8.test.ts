@@ -152,10 +152,11 @@ type Answer = {status: number; headers: [string, string][]; body: string; rest: 
 type Context = {validators: Map<string, {etag: string; lastModified: string}>; version?: string; pageLength?: number};
 
 const FILES: Record<string, string> = {'/sw.js': 'sw.js', '/manifest.webmanifest': 'manifest.webmanifest', '/favicon.svg': 'favicon.svg'};
+const INDEX = fs.readFileSync(path.join(STATIC, 'index.html'), 'utf8');
 
 /** The page as static/index.html makes it: the version in place, each stamped name with its modification time. */
 function pageOf(version: string, stamped: string[]): string {
-  let html = fs.readFileSync(path.join(STATIC, 'index.html'), 'utf8').replaceAll('__CLIENT_VERSION__', version);
+  let html = INDEX.replaceAll('__CLIENT_VERSION__', version);
   for (const name of stamped)
     html = html.replaceAll(`/static/${name}`, `/static/${name}?v=${Math.floor(fs.statSync(path.join(STATIC, name)).mtimeMs / 1000)}`);
   return html;
@@ -169,7 +170,9 @@ function stable(answer: Answer, route: string, ctx: Context): Answer {
   let size: number | undefined = route === '/' ? ctx.pageLength : bytes?.length;
   if (route === '/' && body.length > 0) {
     const version = /<meta name="client-version" content="([0-9a-f]{12})">/.exec(body)?.[1];
-    const stamped = [...body.matchAll(/\/static\/([A-Za-z0-9./-]+)\?v=\d+"/g)].map(m => m[1]!);
+    // A client hash can be all digits. Only unversioned template URLs receive an mtime.
+    const stamped = [...body.matchAll(/\/static\/([A-Za-z0-9./-]+)\?v=\d+"/g)]
+      .map(m => m[1]!).filter(name => INDEX.includes(`/static/${name}"`));
     const page = version === undefined ? undefined : Buffer.from(pageOf(version, stamped), 'utf8').toString('latin1');
     if (page !== undefined && body === page && version === ctx.version)
       body = `<static/index.html, the client version, stamped: ${[...new Set(stamped)].sort().join(' ')}>`;
@@ -195,6 +198,17 @@ function stable(answer: Answer, route: string, ctx: Context): Answer {
 
 /** A position in a file: from its start near the start, from its end near the end (the file's size is the checkout's). */
 const at = (position: number, size: number): string => (position < size / 2 ? String(position) : `<end-${size - position}>`);
+
+test('numeric client hashes are not modification timestamps', () => {
+  const version = '103978842613';
+  const body = Buffer.from(pageOf(version, ['app.js']), 'utf8').toString('latin1');
+  const check = (html: string) => stable({status: 200, headers: [], body: html, rest: ''}, '/',
+    {validators: new Map(), version}).body;
+  assert.equal(check(body), '<static/index.html, the client version, stamped: app.js>');
+  const changed = body.replace(`/static/i18n.js?v=${version}`, '/static/i18n.js?v=000000000000');
+  assert.notEqual(changed, body);
+  assert.equal(check(changed), changed);
+});
 
 const routeOf = (target: string): string => target.split('?', 1)[0]!;
 
