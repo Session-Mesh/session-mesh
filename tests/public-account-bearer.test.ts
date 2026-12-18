@@ -140,7 +140,7 @@ for (const lost of ['relay-proof', 'confirm', 'submit']) {
         calls.push(op);
         if (op === lost) throw Error('lost');
         return Response.json(op === 'proof-status' ? {received:true} :
-          {request_id:'req',status:'checking'}, {headers:{'Cache-Control':'no-store'}});
+          {request_id:'req',status:'checking',...(lost === 'confirm' ? {} : {expires_at:4000000000})}, {headers:{'Cache-Control':'no-store'}});
       });
     await api.begin(signal);
     const proof = JSON.stringify({request_id:'req', public_key:'A'.repeat(43), signature:'A'.repeat(86)});
@@ -154,7 +154,7 @@ for (const lost of ['relay-proof', 'confirm', 'submit']) {
     assert.equal(api.awaitingReceipt(), false);
     await assert.rejects(api.confirm('wrong',signal));
     if (lost === 'relay-proof') await api.confirm(fp,signal);
-    else await assert.rejects(api.confirm(fp,signal), /lost/);
+    else await assert.rejects(api.confirm(fp,signal), lost === 'confirm' ? /attachment_unavailable/ : /lost/);
     await assert.rejects(api.confirm(fp,signal));
     assert.equal(calls.filter(op => op === 'relay-proof').length,1);
     assert.equal(calls.filter(op => op === 'confirm').length,1);
@@ -194,3 +194,25 @@ test('cache directives inside a quoted value do not authorize a receipt', async 
     async () => Response.json({request_id:'req'}, {headers:{'Cache-Control':'private, foo="bar,no-store,baz"'}}));
   await assert.rejects(api.begin(signal));
 });
+
+for (const expires_at of [undefined, 1, '4000000000', 4000000000]) {
+  test('direct confirmation requires a live integer expiry: ' + JSON.stringify(expires_at), async () => {
+    const {signal} = new AbortController();
+    const calls: string[] = [];
+    const api = createAttachmentAttempt(issuer, () => ({...token,expiresAt:Date.now()+10000}), signal,
+      async url => {
+        const op = String(url).split('/').pop()!;
+        calls.push(op);
+        return Response.json(op === 'proof-status' ? {received:true} :
+          {request_id:'req',status:'checking',expires_at}, {headers:{'Cache-Control':'no-store'}});
+      });
+    await api.begin(signal);
+    const fp = await api.relay(JSON.stringify({request_id:'req', public_key:'A'.repeat(43),
+      signature:'A'.repeat(86)}), signal);
+    const result = api.confirm(fp,signal);
+    if (expires_at === 4000000000) await result;
+    else await assert.rejects(result);
+    await assert.rejects(api.confirm(fp,signal));
+    assert.deepEqual(calls.slice(3), expires_at === 4000000000 ? ['confirm','submit'] : ['confirm']);
+  });
+}

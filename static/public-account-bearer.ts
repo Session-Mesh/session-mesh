@@ -138,16 +138,12 @@ export function createAttachmentAttempt(issuer: string, read: TokenReader, lifet
         // A lost confirmation receipt requires observation, never a repeated choice.
         if (confirmed) throw Error('attachment_uncertain');
         confirmed = true;
-        const choice = await send('confirm', signal, {key_fingerprint: fingerprint}).catch(async error => {
-          // Checking means the service matched the choice with the relayed proof.
-          // Read the same request once before its first submission.
-          const receipt = await send('status', signal);
-          if (Object.keys(receipt).sort().join(',') !== 'expires_at,request_id,status' ||
-              receipt.status !== 'checking' || !Number.isSafeInteger(receipt.expires_at) ||
-              receipt.expires_at <= Date.now() / 1000) throw error;
-          return receipt;
-        });
-        if (choice.status !== 'checking') throw Error('attachment_unavailable');
+        const choice = await send('confirm', signal, {key_fingerprint: fingerprint}).catch(() =>
+          // Read the same request once after a lost reply. Never repeat the choice.
+          send('status', signal));
+        if (Object.keys(choice).sort().join(',') !== 'expires_at,request_id,status' ||
+            choice.status !== 'checking' || !Number.isSafeInteger(choice.expires_at) ||
+            choice.expires_at <= Date.now() / 1000) throw Error('attachment_unavailable');
         submitted = true;
         await send('submit', signal);
       } finally { busy = false; }
