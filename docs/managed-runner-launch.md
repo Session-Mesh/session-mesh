@@ -32,6 +32,11 @@ For a failed one-shot diagnostic, set `MESH_RUNNER_DIAGNOSTIC=1` on the runner p
 only a fixed phase and an allowlisted error code (or `library_error`), without the bearer, peer
 address, session name or signaling payload. Leave the setting off in normal operation. A failed
 or uncertain accept or submit still requires operator inspection before another launch.
+During selection, `session_selection_timeout` means the selection deadline elapsed,
+`data_channel_closed` means the channel closed, and `session_selection_invalid` means the
+selection could not be accepted. A closed channel alone does not identify which side closed it.
+The code `pairing_selection_invalid` indicates a channel that was not open at selection
+start or a timeout setting outside the accepted range.
 
 Install `systemd/session-mesh-managed-runner.service.in` as a user unit after substituting its
 `@NODE@`, `@LAUNCHER@`, `@RUNNER@` and `@PROVIDER@` executable paths. The provider receives only
