@@ -21,6 +21,8 @@ if (!hostModuleMarker && !publicRunnerMarker) {
       location.href = "/login";
     });
 } else if (publicRunnerMarker) {
+  // Both entry and callback start without a terminal. Show sign-in or the runner list.
+  setAccount(true);
   // The public account module starts the verified transport after pairing and
   // separate control consent. Never start the local transport on this document.
   document.querySelector('[popovertarget="logout-pop"]').hidden = true;
