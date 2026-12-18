@@ -7,9 +7,11 @@
 # extra queue runners (self-hosted, labels `mesh-queue` and `mesh-queue-vm`) through guarded `runs-on`
 # expression: on `merge_group` while the repository variable MESH_QUEUE_RUNNERS is 'true', and
 # on `workflow_dispatch` of a branch (not a tag) other than main and release/** with that variable
-# or the input queue_runners. Native and frontend jobs prefer fresh idle capacity. GitHub-hosted
-# runners handle any jobs beyond that capacity. The two shard summaries use mesh-queue-light
-# under the same event guard, independently of native and VM capacity.
+# or the input queue_runners. Native, frontend and Chromium jobs can also use those pools on
+# pull requests from branches of the repository with MESH_QUEUE_RUNNERS enabled. These jobs
+# prefer fresh idle capacity. GitHub-hosted runners handle any jobs beyond that capacity.
+# The two shard summaries use mesh-queue-light on eligible merge queue and manual runs,
+# independently of native and VM capacity.
 # (docs/development.md, "Extra queue runners").
 # Fork pull requests run with the same unprivileged token as everyone else
 # (`pull_request`, never `pull_request_target`). tests/public-ci-workflow.test.ts
