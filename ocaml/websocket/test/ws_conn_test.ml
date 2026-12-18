@@ -273,9 +273,13 @@ let run_synthetic_burst ~clock ~payload_size ~frame_count () =
   in
   let output_ops = Eio.Flow.Pi.sink (module Counted_output) in
   let output_flow = Eio.Resource.T (output_state, output_ops) in
-  let frame_payload = String.make payload_size 'x' in
-  let frame = Ws_frame.Out.binary frame_payload in
-  let frame_bytes = Ws_frame.Out.bytes frame in
+  let frame_payload index =
+    Printf.sprintf "%08d%s" index (String.make (payload_size - 8) 'x')
+  in
+  let frames =
+    List.init frame_count (fun index -> Ws_frame.Out.binary (frame_payload index))
+  in
+  let frame_bytes = List.map Ws_frame.Out.bytes frames in
   let config =
     { quick with queue = 4; close_timeout = 0.05; max_message = 1024 }
   in
@@ -288,11 +292,12 @@ let run_synthetic_burst ~clock ~payload_size ~frame_count () =
         Eio.Flow.shutdown input
           (command :> Eio.Flow.shutdown_command))
       (fun ws ->
-        for _ = 1 to frame_count do
+        List.iter
+          (fun frame ->
           match Ws_conn.send ws frame with
           | Ok () -> ()
-          | Error _ -> Alcotest.fail "synthetic sender ended"
-        done;
+          | Error _ -> Alcotest.fail "synthetic sender ended")
+          frames;
         Ws_close.Policy_logout)
   in
   check Alcotest.bool "server closed after burst" true
@@ -301,12 +306,12 @@ let run_synthetic_burst ~clock ~payload_size ~frame_count () =
     Ws_frame.Out.bytes (Ws_frame.Out.close Ws_close.Policy_logout)
   in
   let expected =
-    String.concat "" (List.init frame_count (fun _ -> frame_bytes))
+    String.concat "" frame_bytes
     ^ close_bytes
   in
   check Alcotest.string "all queued frames stay ordered before close" expected
     (Buffer.contents output_state.bytes);
-  (output_state, String.length frame_bytes)
+  (output_state, String.length (List.hd frame_bytes))
 
 let synthetic_queue_writes clock () =
   let small, _ =
