@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 const MANAGED_DIAGNOSTIC_CODES = new Set([
+  'runner_credential_unavailable',
   'data_channel_closed', 'session_selection_timeout', 'session_selection_invalid', 'pairing_selection_invalid',
   'managed_config_invalid', 'local_fingerprint_mismatch', 'remote_fingerprint_unavailable',
   'remote_fingerprint_mismatch', 'candidate_address_refused', 'too_many_remote_candidates',

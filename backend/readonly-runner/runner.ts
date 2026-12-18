@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {X509Certificate} from 'node:crypto';
+import {idleLease, issueCredential, machineIdentity} from './runner-credential.ts';
 import {readFile} from 'node:fs/promises';
 import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
@@ -61,7 +63,7 @@ type RunnerConfig = {
 type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'> & {
   remoteFingerprint?: string;
   url: string;
-  bearer: string;
+  bearer: string | ReturnType<typeof machineIdentity>;
   runnerId: string;
   registrationId: string;
   allowedPrivateCidrs: readonly string[];
@@ -366,13 +368,16 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   const allowed = new Set(['version', 'url', 'bearer', 'runnerId', 'registrationId',
     'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers',
     'allowedPrivateCidrs', 'allowedSessions']);
+  if (v1) allowed.add('machineIdentityV1');
   if (v1) allowed.add('pairingV1');
   if (v1) allowed.add('interactiveV1');
   if (v1) allowed.add('scopedLocalV1');
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-  if (typeof row.url !== 'string' || typeof row.bearer !== 'string' || row.bearer.length < 1 ||
-      row.bearer.length > 4096 || /[\r\n]/.test(row.bearer) || !id(row.runnerId) || !id(row.registrationId) ||
+  const machine = v1 && Object.hasOwn(row, 'machineIdentityV1');
+  if (typeof row.url !== 'string' || (machine ? Object.hasOwn(row, 'bearer') :
+      typeof row.bearer !== 'string' || row.bearer.length < 1 ||
+      row.bearer.length > 4096 || /[\r\n]/.test(row.bearer)) || !id(row.runnerId) || !id(row.registrationId) ||
       typeof row.socketPath !== 'string' || !isAbsolute(row.socketPath) ||
       typeof row.certificatePath !== 'string' || !isAbsolute(row.certificatePath) ||
       typeof row.privateKeyPath !== 'string' || !isAbsolute(row.privateKeyPath) ||
@@ -408,6 +413,9 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   try { url = new URL(row.url); } catch { return fail('managed_config_invalid'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
       url.pathname !== '/') fail('managed_config_invalid');
+  let credential: ManagedConfig['bearer'];
+  try { credential = machine ? machineIdentity(row.machineIdentityV1, url) : row.bearer as string; }
+  catch { return fail('managed_config_invalid'); }
   let allowedPrivateCidrs: readonly string[];
   try { allowedPrivateCidrs = validatePrivateCandidateCidrs(row.allowedPrivateCidrs); }
   catch { return fail('managed_config_invalid'); }
@@ -418,7 +426,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     catch { fail('managed_config_invalid'); }
   }
   return {
-    version: 1, url: url.origin, bearer: row.bearer, runnerId: row.runnerId as string,
+    version: 1, url: url.origin, bearer: credential, runnerId: row.runnerId as string,
     registrationId: row.registrationId as string,
     socketPath: row.socketPath, localFingerprint: pin(row.localFingerprint),
     ...(row.remoteFingerprint === undefined ? {} : {remoteFingerprint: pin(row.remoteFingerprint)}),
@@ -460,7 +468,6 @@ function managedCandidate(line: string, foundations: Map<string, number>) {
 
 async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise<void> {
   managedPhase = 'certificate';
-  const coordination = createRunnerCoordination(config.url, config.bearer);
   const [certificatePem, privateKeyPem] = await Promise.all([
     readFile(config.certificatePath, 'utf8'), readFile(config.privateKeyPath, 'utf8'),
   ]);
@@ -470,12 +477,19 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
   const fingerprints = certificate.getFingerprints().filter(item => item.algorithm.toLowerCase() === 'sha-256');
   if (fingerprints.length !== 1 || pin(fingerprints[0]!.value) !== config.localFingerprint) fail('local_fingerprint_mismatch');
   managedPhase = 'invitation';
+  const identity = config.bearer;
+  const client = typeof identity === 'string'
+    ? async () => createRunnerCoordination(config.url, identity)
+    : idleLease(async () => createRunnerCoordination(config.url,
+        await issueCredential(identity, new X509Certificate(certificatePem), v1?.signal)));
+  let coordination: ReturnType<typeof createRunnerCoordination>;
   let selection: string | null = null;
-  while (selection === null) {
+  do {
+    coordination = await client();
     selection = await coordination.invite(config.runnerId, config.registrationId, v1?.signal);
     v1?.progress(selection === null ? 'waiting' : 'negotiating');
     if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
-  }
+  } while (selection === null);
   // Neither accept nor submit is replayed if its response is lost.
   managedPhase = 'accept';
   const acceptedBrowserPin = await coordination.accept(selection, v1?.signal);
