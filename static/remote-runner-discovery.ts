@@ -1,8 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import type {createAttachmentAttempt} from './public-account-bearer.ts';
+import {observeAttachment} from './runner-attachment-status.ts';
 import {runnerRegistrationKey} from './multi-runner-listing.ts';
 import type {ExactRunnerSession} from './runner-output-source.ts';
+
+type VisibleAttachment = Exclude<Awaited<ReturnType<typeof observeAttachment>>['kind'], 'stale'>;
+const attachmentLabels: {[K in VisibleAttachment]: `account.attachment.${K}`} = {
+  pending_local_confirmation: 'account.attachment.pending_local_confirmation',
+  checking: 'account.attachment.checking',
+  expired: 'account.attachment.expired',
+  refused: 'account.attachment.refused',
+  unavailable: 'account.attachment.unavailable',
+  unauthorized: 'account.attachment.unauthorized',
+  inventory_pending: 'account.attachment.inventory_pending',
+  registered: 'account.attachment.registered',
+};
 
 export type RemoteRegistration = Readonly<{registrationId: string; runnerId: string}>;
 export type RemoteDiscoveryResult =
@@ -86,7 +100,114 @@ export function mountRemoteRunnerDiscovery(
   const cancelFollow = doc.createElement('button');
   cancelFollow.type = 'button'; cancelFollow.className = 'btn'; cancelFollow.hidden = true;
   cancelFollow.setAttribute('data-runner-cancel-follow', '');
-  host.replaceChildren(status, filterLabel, list, cancelFollow, refresh);
+  const notice = doc.createElement('p');
+  notice.setAttribute('role', 'status');
+  notice.hidden = true;
+  let attachment: {requestId: string; read: Parameters<typeof observeAttachment>[2]} | null = null;
+  let noticeKey = '';
+  function showAttachment(key: string) {
+    noticeKey = key;
+    notice.hidden = !key;
+    notice.textContent = key ? t(key) : '';
+  }
+  const add = doc.createElement('button');
+  add.type = 'button'; add.className = 'btn'; add.hidden = true;
+  const transfer = doc.createElement('label');
+  transfer.hidden = true;
+  const instructions = doc.createElement('span');
+  const offer = doc.createElement('textarea');
+  offer.readOnly = true; offer.rows = 4; offer.spellcheck = false;
+  offer.addEventListener('focus', () => offer.select());
+  transfer.append(instructions, offer);
+  let attempt: ReturnType<typeof createAttachmentAttempt> | undefined;
+  let attemptController: AbortController | null = null;
+  const proofPanel = doc.createElement('div');
+  proofPanel.hidden = true;
+  const proofLabel = doc.createElement('label');
+  const prompt = doc.createElement('span');
+  const proof = doc.createElement('textarea');
+  proof.rows = 3; proof.maxLength = 1024; proof.spellcheck = false;
+  proof.autocomplete = 'off';
+  proofLabel.append(prompt, proof);
+  const pin = doc.createElement('code');
+  pin.style.overflowWrap = 'anywhere';
+  const verify = doc.createElement('button');
+  verify.type = 'button'; verify.className = 'btn';
+  proofPanel.append(proofLabel, pin, verify);
+  let observation = 0;
+  let proofKey = 'account.attachment.verify';
+  function clearProof() {
+    transfer.hidden = true; offer.value = '';
+    transfer.remove(); proofPanel.remove();
+    proofPanel.hidden = true; proof.value = ''; pin.textContent = '';
+    proofLabel.hidden = false; verify.disabled = false;
+    proofKey = 'account.attachment.verify';
+  }
+  verify.addEventListener('click', async () => {
+    if (!attempt || !attemptController || verify.disabled || refresh.disabled || proofPanel.hidden) return;
+    ++observation;
+    const signal = attemptController.signal;
+    const compared = pin.textContent;
+    verify.disabled = true; refresh.disabled = true;
+    try {
+      if (!compared) {
+        const fingerprint = await attempt.relay(attempt.awaitingReceipt() ? null : proof.value, signal);
+        if (signal.aborted) return;
+        proof.value = ''; proofLabel.hidden = true;
+        pin.textContent = fingerprint;
+        proofKey = 'account.attachment.confirm';
+        verify.textContent = t(proofKey);
+        showAttachment('account.attachment.compare');
+      } else {
+        await attempt.confirm(compared, signal);
+      }
+    } catch {
+      if (signal.aborted) return;
+      if (attempt.awaitingReceipt()) {
+        proof.value = ''; proofLabel.hidden = true;
+        proofKey = 'account.attachment.receipt';
+        verify.textContent = t(proofKey);
+      }
+      showAttachment('account.attachment.unavailable');
+    } finally {
+      if (!signal.aborted) {
+        refresh.disabled = false;
+        if (!compared) verify.disabled = false;
+        else { clearProof(); void load(); }
+      }
+    }
+  });
+  let addKey = 'account.attachment.add';
+  add.addEventListener('click', async () => {
+    if (!signedIn || !attempt || add.disabled || refresh.disabled || reloadRequired) return;
+    const source = attempt;
+    const controller = new AbortController();
+    attemptController = controller;
+    add.disabled = true; refresh.disabled = true;
+    showAttachment('account.attachment.loading');
+    try {
+      const requestId = await source.begin(controller.signal);
+      if (controller.signal.aborted) return;
+      attachment = {requestId, read: source.read};
+      const value = await source.offer(controller.signal);
+      if (controller.signal.aborted) return;
+      host.append(transfer, proofPanel);
+      offer.value = value;
+      transfer.hidden = false; proofPanel.hidden = false;
+      add.hidden = true;
+      showAttachment('account.attachment.pending_local_confirmation');
+      offer.focus();
+    } catch {
+      if (controller.signal.aborted) return;
+      addKey = 'account.attachment.resume';
+      add.textContent = t(addKey);
+      add.disabled = false;
+      showAttachment('account.attachment.unavailable');
+    } finally {
+      if (!controller.signal.aborted) refresh.disabled = false;
+    }
+  });
+  host.replaceChildren(status, notice, filterLabel, list, cancelFollow, refresh, add);
   host.hidden = true;
   let signedIn = false;
   let selection: RemoteRunnerSelection | null = null;
@@ -212,13 +333,33 @@ export function mountRemoteRunnerDiscovery(
     }
     const controller = new AbortController(); active = controller;
     const current = ++generation;
-    refresh.disabled = true;
+    refresh.disabled = true; add.disabled = true;
     const previousFilter = filter.value;
     filterLabel.hidden = true;
     list.replaceChildren(); show('account.runnerLoading');
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const result = await discoverRemoteRegistrations(controller.signal, read);
+      const inventory = discoverRemoteRegistrations(controller.signal, read);
+      if (attachment) {
+        const readVersion = ++observation;
+        if (!pin.textContent) showAttachment('account.attachment.loading');
+        const {requestId, read: check} = attachment;
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]);
+        const timedOut = () => {
+          if (current === generation && readVersion === observation && !pin.textContent) showAttachment('account.attachment.unavailable');
+        };
+        signal.addEventListener('abort', timedOut, {once: true});
+        void observeAttachment(requestId, signal, check, () => inventory).then(result => {
+          signal.removeEventListener('abort', timedOut);
+          if (current === generation && readVersion === observation && !signal.aborted && result.kind !== 'stale') {
+            if (['registered', 'expired', 'refused', 'checking', 'inventory_pending'].includes(result.kind)) {
+              add.hidden = true; clearProof();
+            }
+            showAttachment(pin.textContent ? 'account.attachment.compare' : attachmentLabels[result.kind]);
+          }
+        });
+      }
+      const result = await inventory;
       if (current !== generation) return;
       if (controller.signal.aborted) { show('account.runnerUnavailable'); return; }
       if (result.kind === 'ready') {
@@ -268,7 +409,7 @@ export function mountRemoteRunnerDiscovery(
       } else show(result.kind === 'unauthorized' ? 'account.runnerExpired' : 'account.runnerUnavailable');
     } finally {
       clearTimeout(timeout);
-      if (current === generation) { active = null; refresh.disabled = false; }
+      if (current === generation) { if (!attachment) active = null; refresh.disabled = false; add.disabled = reloadRequired; }
     }
   }
   function selectRunnerSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[], signal: AbortSignal) {
@@ -365,12 +506,16 @@ export function mountRemoteRunnerDiscovery(
     followState: reportFollowState,
     requireReload() {
       if (!signedIn) return;
-      reloadRequired = true;
+      reloadRequired = true; add.disabled = true;
       show('account.remoteRetryRequired');
       syncSelectionButtons();
     },
-    signedIn(select?: RemoteRunnerSelection) {
+    signedIn(select?: RemoteRunnerSelection, pending?: NonNullable<typeof attachment>, source?: typeof attempt) {
       this.signedOut();
+      attachment = pending ?? null;
+      attempt = source;
+      add.hidden = !source || !!pending;
+      add.disabled = false;
       signedIn = true; selection = select ?? null;
       // The panel may have mounted before the language catalog finished loading.
       this.retranslate();
@@ -387,6 +532,10 @@ export function mountRemoteRunnerDiscovery(
       selectionResolved = false;
       earlyFollowState = null;
       pendingRunner = null;
+      attemptController?.abort(); attemptController = null;
+      clearProof();
+      attempt = undefined; add.hidden = true; addKey = 'account.attachment.add';
+      attachment = null; showAttachment('');
       signedIn = false; selection = null;
       cancelFollow.hidden = true;
       list.replaceChildren(); filter.value = ''; filterLabel.hidden = true;
@@ -394,6 +543,11 @@ export function mountRemoteRunnerDiscovery(
     },
     retranslate() {
       if (!signedIn) return;
+      showAttachment(noticeKey);
+      add.textContent = t(addKey);
+      prompt.textContent = t('account.attachment.proof');
+      verify.textContent = t(proofKey);
+      instructions.textContent = t('account.attachment.transfer');
       refresh.textContent = t('account.runnerRefresh');
       cancelFollow.textContent = t('account.runnerCancelFollow');
       filterText.textContent = t('account.runnerFilter');

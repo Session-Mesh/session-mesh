@@ -861,6 +861,10 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 .account-invitation-guide li { display: flex; align-items: flex-start; gap: 9px; min-width: 0; color: var(--fg); font-size: 13px; line-height: 1.45; counter-increment: account-step; }
 .account-invitation-guide li::before { content: counter(account-step); display: grid; place-items: center; flex: none; width: 21px; height: 21px; border: 1px solid var(--line); border-radius: 50%; color: var(--accent); font-size: 11px; }
 @media (max-width: 600px) { .account-invitation-guide ol { grid-template-columns: minmax(0, 1fr); } }
+#account-remote-discovery { overflow-wrap: anywhere; }
+#account-remote-discovery .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#account-remote-discovery textarea { display: block; box-sizing: border-box; width: 100%; margin: 8px 0; }
+#account-remote-discovery code { display: block; margin: 8px 0; }
 #account-remote-discovery ul { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
 #account-remote-discovery .account-runner-filter { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; }
 #account-remote-discovery .account-runner-filter[hidden], #account-remote-discovery li[hidden] { display: none; }

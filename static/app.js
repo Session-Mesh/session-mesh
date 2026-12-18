@@ -7783,7 +7783,6 @@ const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
   signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')),
   10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000);
-whenTranslated(() => remoteRunnerDiscovery.retranslate());
 let publicAccountAuthStatusKey = 'account.authSignedOut';
 window.addEventListener('mesh-public-auth-status', event => {
   const key = event.detail?.key;
@@ -7792,10 +7791,12 @@ window.addEventListener('mesh-public-auth-status', event => {
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(key);
 });
-whenTranslated(() => {
+// Hosted Account can finish sign-in before the catalog and before any terminal transport opens.
+void MeshI18n.ready.then(() => {
+  remoteRunnerDiscovery.retranslate();
   const status = document.querySelector('#account-public-auth-status');
   if (status) status.textContent = t(publicAccountAuthStatusKey);
-});
+}, () => {});
 function showRemoteAccountSession(connected) {
   document.querySelector('.account-remote')?.classList.toggle('account-remote-connected', connected);
   if (!document.body.classList.contains('public-account-auth-enabled'))
@@ -7807,7 +7808,9 @@ window.addEventListener('mesh-login-ready', event => {
   }
   remoteDiscoveryRead = event.detail.readDiscovery;
   remoteRunnerDiscovery.signedIn(typeof event.detail.selectRegistration === 'function'
-    ? event.detail.selectRegistration : undefined);
+    ? event.detail.selectRegistration : undefined,
+    typeof event.detail.attachment?.read === 'function' && typeof event.detail.attachment.requestId === 'string'
+      ? event.detail.attachment : undefined, event.detail.attachmentAttempt);
   showRemoteAccountSession(true);
 });
 window.addEventListener('mesh-login-ended', () => {

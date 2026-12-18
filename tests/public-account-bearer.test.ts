@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createPublicAccountBearerFetch} from '../static/public-account-bearer.ts';
+import {createAttachmentAttempt, createPublicAccountBearerFetch} from '../static/public-account-bearer.ts';
 
 const issuer = 'https://identity.example.test';
 const token = {accessToken: 'memory-only-token', expiresAt: 20_000};
@@ -66,3 +66,98 @@ test('unknown paths, foreign origins, queries and non-POST requests are refused'
   assert.throws(() => createPublicAccountBearerFetch('http://identity.example.test', () => token));
   assert.throws(() => createPublicAccountBearerFetch(`${issuer}/tenant`, () => token));
 });
+test('lost creation receipt recovers by attempt lookup only, then reads the bound offer', async () => {
+  const calls: {path:string; body:string}[] = [];
+  const auth = new AbortController();
+  const {signal} = new AbortController();
+  const offer = {request_id: 'one', issuer, version: 1, challenge: 'A'.repeat(43), expires_at: 4_000_000_000};
+  const api = createAttachmentAttempt(issuer, () => ({...token, expiresAt: Date.now()+10000}), auth.signal,
+    async (url, init) => {
+      calls.push({path:String(url), body:String(init?.body)});
+      assert.equal(init?.credentials, 'omit');
+      assert.equal(init?.referrerPolicy, 'no-referrer');
+      assert.equal(init?.redirect, 'error');
+      if (calls.length === 1) throw Error('lost');
+      return Response.json(calls.length === 2 ? {request_id:'one'} : offer, {headers:{'Cache-Control':'no-store'}});
+    });
+  await assert.rejects(api.begin(signal), /lost/);
+  assert.equal(await api.begin(signal), 'one');
+  assert.equal(await api.begin(signal), 'one');
+  assert.equal(calls[0]?.body, calls[1]?.body);
+  assert.match(calls[0]!.body, /attempt_key/);
+  await assert.rejects(api.read('other',signal));
+  assert.deepEqual(JSON.parse(await api.offer(signal)), offer);
+  assert.deepEqual(calls.map(c=>c.path), ['create','status','offer'].map(op=>issuer+'/runner-attachment/v1/'+op));
+  assert.deepEqual(JSON.parse(calls[2]!.body), {request_id:'one'});
+  auth.abort();
+  await assert.rejects(api.read('one', signal));
+  assert.equal(calls.length, 3);
+});
+
+test('attachment routes are absent from ordinary account fetch and invalid offers stay local', async () => {
+  const read = () => ({...token, expiresAt: Date.now()+10000});
+  const ordinary = createPublicAccountBearerFetch(issuer,read,async () => { throw Error('unexpected'); });
+  for (const op of ['create','status','offer']) await assert.rejects(
+    ordinary('/runner-attachment/v1/'+op,{method:'POST'}), /route_refused/);
+  const {signal} = new AbortController();
+  for (const bad of [{issuer:'https://other.invalid'}, {request_id:'two'}, {expires_at:1},
+    {challenge:'A'.repeat(42)+'B'}, {extra:true}]) {
+    const api = createAttachmentAttempt(issuer,read,signal,async url => Response.json(
+      String(url).endsWith('/create') ? {request_id:'one'} :
+        {request_id:'one', issuer, version:1, challenge:'A'.repeat(43), expires_at:4_000_000_000, ...bad},
+      {headers:{'Cache-Control':'no-store'}}));
+    await api.begin(signal);
+    await assert.rejects(api.offer(signal));
+  }
+});
+
+test('two clicks send one creation and logout invalidates its late response', async () => {
+  const account = new AbortController();
+  const {signal} = new AbortController();
+  let resolve!: (response: Response) => void;
+  let writes = 0;
+  const api = createAttachmentAttempt(issuer, () => ({...token, expiresAt: Date.now()+10000}),
+    account.signal, async () => {
+      writes++;
+      return new Promise<Response>(done => { resolve = done; });
+    });
+  const first = api.begin(signal);
+  await assert.rejects(api.begin(signal), /busy/);
+  account.abort();
+  resolve(Response.json({request_id:'late'}, {status:201, headers:{'Cache-Control':'no-store'}}));
+  await assert.rejects(first, {name:'AbortError'});
+  await assert.rejects(api.begin(signal), {name:'AbortError'});
+  assert.equal(writes, 1);
+});
+
+for (const lost of ['relay-proof', 'confirm', 'submit']) {
+  test('lost ' + lost + ' is never replayed', async () => {
+    const {signal} = new AbortController();
+    const calls: string[] = [];
+    const api = createAttachmentAttempt(issuer, () => ({...token,expiresAt:Date.now()+10000}), signal,
+      async url => {
+        const op = String(url).split('/').pop()!;
+        calls.push(op);
+        if (op === lost) throw Error('lost');
+        return Response.json(op === 'proof-status' ? {received:true} :
+          {request_id:'req',status:'checking'}, {headers:{'Cache-Control':'no-store'}});
+      });
+    await api.begin(signal);
+    const proof = JSON.stringify({request_id:'req', public_key:'A'.repeat(43), signature:'A'.repeat(86)});
+    await assert.rejects(api.relay(proof.replace('req"', 'wrong"'),signal));
+    if (lost === 'relay-proof') await assert.rejects(api.relay(proof,signal), /lost/);
+    if (lost === 'relay-proof') {
+      assert.equal(api.awaitingReceipt(), true);
+      await assert.rejects(api.relay(proof.replace('AAAA', 'BBBB'),signal));
+    }
+    const fp = await api.relay(lost === 'relay-proof' ? null : proof,signal);
+    assert.equal(api.awaitingReceipt(), false);
+    await assert.rejects(api.confirm('wrong',signal));
+    if (lost === 'relay-proof') await api.confirm(fp,signal);
+    else await assert.rejects(api.confirm(fp,signal), /lost/);
+    await assert.rejects(api.confirm(fp,signal));
+    assert.equal(calls.filter(op => op === 'relay-proof').length,1);
+    assert.equal(calls.filter(op => op === 'confirm').length,1);
+    assert.equal(calls.filter(op => op === 'submit').length,lost === 'confirm' ? 0 : 1);
+  });
+}
