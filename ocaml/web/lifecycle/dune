@@ -22,6 +22,7 @@
   mesh_launch_effects
   mesh_agent_mail
   mesh_artifact_lifecycle
+  mesh_watch_store
   mesh_lifecycle
   mtime
   mtime.clock.os

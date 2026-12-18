@@ -140,6 +140,21 @@ let token ~tokens_dir ~account host =
 let tokens_dir conf_dir =
   Filename.concat (Filename.concat conf_dir "forge-watch") "tokens"
 
+let store_path conf_dir =
+  Filename.concat (Filename.concat conf_dir "forge-watch") "watch.sqlite3"
+
+(* Restore also runs when the connector is disabled. Preserve an existing
+   store without creating a watch database on installations that never used it. *)
+let transfer_existing ~conf_dir ~old_ ~new_ =
+  let path = store_path conf_dir in
+  match Unix.lstat path with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
+  | exception Unix.Unix_error _ -> Error Store.Storage
+  | _ ->
+      Result.bind (Store.open_store path) (fun store ->
+          Fun.protect ~finally:(fun () -> Store.close store) (fun () ->
+              Store.transfer_incarnation store ~old_ ~new_))
+
 (* Forge watch is on when tokens/ is a directory of this user that no other
    user can write. *)
 let enablement path =
@@ -611,6 +626,7 @@ let present (identity : G4_routes.backends) =
       None
 
 let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
+    ?(offers = fun () -> Some [])
     ?(renew = fun _ ~token:_ -> Error ())
     ?(with_read = fun _ read -> read ())
     ?(is_serialized = fun _ -> false)
@@ -621,11 +637,8 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     connector ()
     |> Result.map_error (fun () -> "Unable to activate the forge watch connector")
   in
-  let store_path =
-    Filename.concat (Filename.concat conf_dir "forge-watch") "watch.sqlite3"
-  in
   let* store =
-    identity.blocking (fun () -> Store.open_store store_path)
+    identity.blocking (fun () -> Store.open_store (store_path conf_dir))
     |> Result.map_error (fun _ -> "Unable to open the forge watch store")
   in
   Eio.Switch.on_release sw (fun () -> Store.close store);
@@ -812,16 +825,21 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
                 in
                 List.filter_map row prepared
   in
-  (* A successful session list first: the rows of incarnations it no longer
-     names, and that are older than the list, are deleted and their watches
-     revoked; a failed list deletes nothing. *)
+  (* A lost incarnation may still be restored. Only prune after both an
+     authoritative live list and a durable recovery snapshot are available. *)
   let purge () =
     match present identity with
     | None -> ()
-    | Some present -> (
-        match identity.blocking (fun () -> Store.purge_absent store ~present) with
-        | Ok removed -> List.iter disconnect removed
-        | Error _ -> ())
+    | Some present ->
+        match offers () with
+        | None -> ()
+        | Some restorable ->
+            let present recipient =
+              present recipient || List.exists (Identity.equal recipient) restorable
+            in
+            match identity.blocking (fun () -> Store.purge_absent store ~present) with
+            | Ok removed -> List.iter disconnect removed
+            | Error _ -> ()
   in
   let poll_once () =
     purge ();
@@ -892,11 +910,11 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
       },
       poll_once )
 
-let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve =
+let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers =
   let ( let* ) = Result.bind in
   let* (execute, with_read, is_serialized), renew = https ~net ~clock in
   let* backend, poll_once =
-    prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute ~renew ~with_read
+    prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute ~renew ~with_read ~offers
       ~is_serialized ~auto_approve ()
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->
@@ -910,7 +928,7 @@ let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve =
    private directory of this user, read once. The former configuration file
    is never opened. Each outcome is logged and sets the owner's listing
    [forgeWatch] value. Only a running watch provides pending requests. *)
-let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~getenv ?(log = prerr_endline)
+let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~offers ~getenv ?(log = prerr_endline)
     ~provide () =
   if getenv "MESH_FORGE_WATCH_CONFIG" <> None then
     log
@@ -931,7 +949,7 @@ let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~getenv ?(log = prerr_endli
         auto_approve_setting (getenv "MESH_FORGE_WATCH_AUTO_APPROVE")
       in
       Option.iter log warning;
-      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve with
+      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers with
       | Error message -> disabled ("startup-failed", message)
       | Ok (backend : Forge_watch_route.backend) ->
           log

@@ -340,7 +340,7 @@ let trigger_storm deferral () =
     "no claimed wake remains after acceptance" true
     (mail_ok (Mail.Dispatch.claim_wake mail ~target:beta ~live) = None)
 
-let connector_wake ~refusals ~lost_reply () =
+let connector_wake ?(restored = false) ~refusals ~lost_reply () =
   let module Store = Mesh_watch_store in
   let store_ok = function
     | Ok x -> x
@@ -357,15 +357,16 @@ let connector_wake ~refusals ~lost_reply () =
   let nonce = "0123456789abcdef0123456789abcdef" in
   let wake_now = ref 100. in
   let recipient = session ~name:"beta" ~created:2. ~agent:"claude" in
+  let original = if restored then session ~name:"beta" ~created:1. ~agent:"claude" else recipient in
   finished_turn hub ~name:"beta" ~nonce;
   let store =
     Store.open_store (Filename.concat directory "watch.sqlite3") |> store_ok
   in
   Fun.protect ~finally:(fun () -> Store.close store) @@ fun () ->
   (* the owner's approval comes first: a grant per incarnation and request *)
-  ignore (Store.request store ~recipient ~binding:"scope" ~auto:true ~now:0. |> store_ok);
+  ignore (Store.request store ~recipient:original ~binding:"scope" ~auto:true ~now:0. |> store_ok);
   let watch =
-    Store.register store ~recipient ~binding:"scope" ~baseline:[] |> store_ok
+    Store.register store ~recipient:original ~binding:"scope" ~baseline:[] |> store_ok
   in
   store_ok
     (Store.observe store watch
@@ -379,6 +380,14 @@ let connector_wake ~refusals ~lost_reply () =
         "notice stored" true
         (store_ok (Store.accept_notice store watch delivery))
   | _ -> Alcotest.fail "expected one pending notice");
+  let watch =
+    if not restored then watch
+    else (
+      store_ok (Store.transfer_incarnation store ~old_:original ~new_:recipient);
+      match store_ok (Store.find store ~recipient ~binding:"scope") with
+      | `Watching transferred -> transferred
+      | `Approved _ -> Alcotest.fail "restored watch is no longer active")
+  in
   let mail =
     Mail.create
       {
@@ -448,6 +457,7 @@ let connector_wake ~refusals ~lost_reply () =
       ~defer:(fun ids token ->
         Store.defer_notice_wake store watch ~token ids |> store_ok)
   in
+  if restored then notify original;
   notify recipient;
   Alcotest.(check int)
     "unapproved notice does not send" 0 (List.length !attempts);
@@ -755,6 +765,8 @@ let () =
           Alcotest.test_case "connector wake respects consent and incarnation"
             `Quick
             (connector_wake ~refusals:[] ~lost_reply:false);
+          Alcotest.test_case "connector wake reaches only the restored incarnation"
+            `Quick (connector_wake ~restored:true ~refusals:[] ~lost_reply:false);
           Alcotest.test_case "connector wake retries definite PTY refusals"
             `Quick
             (connector_wake

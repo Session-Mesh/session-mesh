@@ -208,6 +208,7 @@ type owners = {
   provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
   provide_history_newest : Listing_routes.newest_for -> unit;
   mail : Mesh_agent_mail.t;
+  transfer_forge_watches : old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t -> (unit, Mesh_watch_store.error) result;
   config_hub : Front_config.t;
   view_accounts : View_accounts.t;
   accounts : G5_accounts_front.t;
@@ -311,6 +312,22 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
       let hub = ref None in
       let describe = ref None in
       let files = ref None in
+      let watch_pruning_held = ref true in
+      let forge_store = ref None in
+      let transfer_forge_watches ~old_ ~new_ =
+        Eio_unix.run_in_systhread ~label:"forge-watch-restore" (fun () ->
+            match !forge_store with
+            | Some store -> Mesh_watch_store.transfer_incarnation store ~old_ ~new_
+            | None -> Forge_watch_runtime.transfer_existing ~conf_dir:config.conf_dir ~old_ ~new_)
+      in
+      let watch_offers () =
+        match !files with
+        | Some f when not !watch_pruning_held ->
+            Eio_unix.run_in_systhread ~label:"forge-watch-offers" (fun () ->
+                Option.map (List.filter_map Mesh_mail_ids.Identity.of_json)
+                  (Listing_files.watch_offers f ~now:(Wall_clock.now ())))
+        | _ -> None
+      in
       (* the restore offers are the producer's snapshot file: nothing is pruned while there is no producer *)
       let mail =
         mailbox config ~offers:(fun () ->
@@ -359,7 +376,8 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                  (a durable listing round releases it) *)
               Mesh_agent_mail.Maintenance.hold_pruning mail;
               w.provide_release_pruning (fun () ->
-                  Mesh_agent_mail.Maintenance.release_pruning mail);
+                  Mesh_agent_mail.Maintenance.release_pruning mail;
+                  watch_pruning_held := false);
               sessions := Some w;
               (w.hub, w.routes)
             end
@@ -541,6 +559,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 provide_session_requests = w.provide_session_requests;
                 provide_history_newest = w.provide_history_newest;
                 mail;
+                transfer_forge_watches;
                 config_hub;
                 view_accounts = G3_routes.accounts g3;
                 accounts;
@@ -667,7 +686,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 mail;
                 blocking = (fun f -> Eio_unix.run_in_systhread ~label:"forge-watch" f);
               }
-            ~wake:!wake ~getenv:Sys.getenv_opt
+            ~wake:!wake ~offers:watch_offers ~getenv:Sys.getenv_opt
             ~provide:(fun ~requests ~settings ->
               Option.iter
                 (fun (w : Front_listing_wiring.wired) ->
@@ -677,6 +696,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
         with
         | None -> ([], session_info_providers)
         | Some backend ->
+            forge_store := Some backend.store;
             ( Forge_watch_route.routes backend,
               Forge_watch_runtime.session_info backend :: session_info_providers )
       in

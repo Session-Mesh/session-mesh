@@ -996,6 +996,10 @@
     "key": "server.mailNotTransferred"
   },
   {
+    "pattern": "^forge watches not transferred \\(kept for the old identity\\)$",
+    "key": "server.forgeWatchNotTransferred"
+  },
+  {
     "pattern": "^mail expired: agent mail is kept 24 hours after the loss; none was found for this session$",
     "key": "server.mailExpired"
   },

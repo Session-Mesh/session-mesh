@@ -163,6 +163,10 @@ let provisional t = R.provisional (snapshot_state t)
 let mail_offers t ~now =
   Mutex.protect t.snapshot_lock (fun () ->
       R.mail_offers (read_text (snapshot_file t)) ~now)
+
+let watch_offers t ~now =
+  Mutex.protect t.snapshot_lock (fun () ->
+      R.watch_offers (read_text (snapshot_file t)) ~now)
 let usable cwd = try Sys.is_directory cwd with Sys_error _ -> false
 let usable_entry (e : R.entry) = usable e.cwd
 

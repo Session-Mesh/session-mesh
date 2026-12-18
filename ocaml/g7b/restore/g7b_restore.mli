@@ -42,7 +42,7 @@ module State : sig
       and writes; without it, a table of its own, kept 120 s. *)
 end
 
-type mail = Moved of bool | Mail_error
+type mail = Moved of bool | Mail_error | Forge_watch_error
 
 module type ENV = sig
   include G7b_host.HOST
@@ -92,7 +92,8 @@ module type ENV = sig
   val new_session : G7b_launch.start -> string G7b_error.r
 
   val transfer_mail : json -> json -> json -> mail G7b_error.r
-  (** [agentmail.transfer_incarnation(old, new)]. *)
+  (** Transfer forge watches and [agentmail.transfer_incarnation(old, new)].
+      Either failure keeps the restoration offer. *)
 
   val mail_retention_ended : json -> bool
   val board_transfer : string -> json -> string -> json -> unit G7b_error.r

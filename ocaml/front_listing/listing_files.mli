@@ -56,6 +56,9 @@ val mail_offers : t -> now:float -> json list option
     ones of the last 24 hours), whose mail must not be pruned; [None] when the
     file cannot be read. Read from the file, nothing written. *)
 
+val watch_offers : t -> now:float -> json list option
+(** The live and lost snapshot identities within the recovery retention window. *)
+
 val identities : t -> Mesh_identity.registry
 (** [respawn.identities()]: the registry on disk, or what a first run migrates
     from the snapshot when there is no file. Nothing written. *)

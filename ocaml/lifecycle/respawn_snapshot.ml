@@ -525,7 +525,7 @@ let by_rank s names =
       match Bool.compare na nb with 0 -> Py.compare_num ra rb | c -> c)
     names
 
-let mail_offers source ~now =
+let retained_offers source ~now ~retention =
   match source with
   | `Missing -> Some []
   | `Unreadable -> None
@@ -542,11 +542,14 @@ let mail_offers source ~now =
                      | Some a
                        when match e.lost_at with
                             | None -> true
-                            | Some l -> now -. Py.to_float l <= mail_retention_seconds ->
+                            | Some l -> now -. Py.to_float l <= retention ->
                          Some
                            (`Assoc [ ("id", str e.name); ("created", e.created); ("agent", str (agent_kind_name a.kind)) ])
                      | _ -> None))
       | _ -> None)
+
+let mail_offers source ~now = retained_offers source ~now ~retention:mail_retention_seconds
+let watch_offers source ~now = retained_offers source ~now ~retention:keep_seconds
 
 let drop_lost s names ~required =
   if required && not (List.for_all (fun n -> List.exists (fun e -> e.name = n) s.lost) names) then Error `No_such_offer
