@@ -938,7 +938,7 @@ test('attachment notice shares inventory and forgets a former account without se
       let inventories = 0, selections = 0;
       const panel = mount(host, key => key, async () => {
         inventories++;
-        return Response.json([{registration_id: 'r', runner_id: 'desk'}]);
+        return Response.json([{registration_id: 'test', runner_id: 'desk'}]);
       });
       const reply = {request_id: 'test', runner_id: 'desk', status: 'attached', expires_at: 1700000000};
       const next = () => new Promise(resolve => setTimeout(resolve, 0));

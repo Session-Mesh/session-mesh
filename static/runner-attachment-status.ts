@@ -44,6 +44,7 @@ export async function observeAttachment(
         const matches = inventory.registrations.filter(entry => entry.runnerId === runnerId);
         if (!matches.length) return {kind: 'inventory_pending'};
         if (matches.length !== 1) return {kind: 'unavailable'};
+        if (matches[0]!.registrationId !== requestId) return {kind: 'inventory_pending'};
         return {kind: 'registered', registration: matches[0]!};
       }
       default: return {kind: 'unavailable'};
