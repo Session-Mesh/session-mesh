@@ -259,6 +259,38 @@ test('dashboard follows actual transitions, preserves prompts and drops invitati
   } finally { f.console.close(); await f.running; }
 });
 
+for (const redirected of [false, true]) {
+  test(`one resize redraws the current invitation with ${redirected ? 'redirected' : 'TTY'} stdout`, {
+    skip: process.platform !== 'linux',
+  }, async () => {
+    const {spawnSync} = await import('node:child_process');
+    // cat echoes the renderer input, so this checks geometry without a particular QR encoder.
+    const program = `
+      import {openForegroundPairingConsole} from "./backend/readonly-runner/managed-v1-console.ts";
+      import {execFileSync} from "node:child_process";
+      const ui = openForegroundPairingConsole({runner:"test",registration:"demo",account:"demo"},
+        {inviteHint:"ready", invitation:"fixture"});
+      let count = 0;
+      ui.setProvider({createInvitation: async () => {
+        count++;
+        setImmediate(() => {
+          process.once("SIGWINCH", () => setImmediate(() => ui.close()));
+          execFileSync("stty", ["cols","120","rows","50"], {stdio:"inherit"});
+        });
+        return "synthetic";
+      }});
+      await ui.run();
+      if (count !== 1) process.exitCode = 1;
+    `;
+    const result = spawnSync('script', ['-qec',
+      `stty cols 80 rows 24; exec node --experimental-strip-types --input-type=module -e '${program}'${redirected ? ' >/dev/null' : ''}`, '/dev/null'],
+    {input: 'invite\n', encoding: 'utf8', timeout: 8000, env: {...process.env, TERM: 'xterm', MESH_RUNNER_CONSOLE: '/bin/cat'}});
+    assert.equal(result.status, 0, result.stdout);
+    assert.match(result.stdout, /fixture[^\r\n]*"cols":80,"rows":24/);
+    assert.match(result.stdout, /fixture[^\r\n]*"cols":120,"rows":50/);
+  });
+}
+
 test('SIGTERM restores the foreground screen and retains signal termination', {
   skip: process.platform !== 'linux',
 }, async () => {
