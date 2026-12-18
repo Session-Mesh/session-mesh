@@ -273,3 +273,13 @@ test('SIGTERM restores the foreground screen and retains signal termination', {
   assert.equal(result.status, 143, result.stdout);
   assert.match(result.stdout, /\x1b\[\?1049h[\s\S]*\x1b\[\?1049l/);
 });
+
+test('listening again clears the previous browser and session from the dashboard', async () => {
+  const f = fixture(true, () => 1, true);
+  try {
+    f.console.progress('paired', 'old-peer');
+    f.console.progress('viewing', 'old-session');
+    f.console.progress('connecting');
+    assert.doesNotMatch(JSON.stringify(f.frames.at(-1)), /old-peer|old-session/);
+  } finally { f.console.close(); await f.running; }
+});
