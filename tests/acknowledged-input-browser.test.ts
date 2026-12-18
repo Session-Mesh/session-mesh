@@ -488,7 +488,11 @@ describe('acknowledged browser input against a real PTY host', {skip}, () => {
     try {
       if (phone) await page.locator('#btn-menu').click();
       await page.locator(`#list .loose .item[data-id="${old}"]`).click();
-      await page.waitForFunction(() => active?.inputAck?.state === 'ready' && active.inputAck.binding && !active.conn?.v2AwaitingCapability);
+      await page.waitForFunction(name => {
+        const conn = active?.conn as {created: number; terminal: {isBound(name: string, created: number): boolean}} | undefined;
+        return conn?.terminal?.isBound(name, conn.created) && active.inputAck?.state === 'ready' &&
+          active.inputAck.binding && !active.conn?.v2AwaitingCapability;
+      }, old);
       await page.evaluate(() => active.send('unfinished command'));
       await page.waitForFunction(() => active.inputAck?.pendingBytes === 0 && active.inputLease?.dirty);
       const entry = (await request(mesh.socketPath, {op: 'list_bound'}) as {name:string;created:number}[]).find(row => row.name === old)!;
