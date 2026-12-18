@@ -13,6 +13,8 @@ depends: [
   "mcp-kit" {> "0.2.0"}
   "ocaml-github" {>= "0.1.0"}
   "ocaml-gitlab" {>= "0.1.0"}
+  "miaou-core" {= "0.6.1"}
+  "qrc" {= "0.2.0"}
   "cohttp"
   "cohttp-eio" {>= "6.0"}
   "tls-eio" {>= "2.0.0"}

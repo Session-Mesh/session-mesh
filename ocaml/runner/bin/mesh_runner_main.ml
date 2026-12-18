@@ -5,10 +5,11 @@
 (*                                                                            *)
 (******************************************************************************)
 
-type mode = Read | Write | Mcp | Logout | Transcripts | Rename | Attach | History | Open | Profile | Wake | Platform | Board_mcp | Ptyhost | Sessions | Web | Demo_maintain
+type mode = Console | Read | Write | Mcp | Logout | Transcripts | Rename | Attach | History | Open | Profile | Wake | Platform | Board_mcp | Ptyhost | Sessions | Web | Demo_maintain
 
 let commands =
-  [ ("work-read", Read);
+  [ ("mesh-runner-console", Console);
+    ("work-read", Read);
     ("work-write", Write);
     ("work-mcp", Mcp);
     ("mesh-logout-all", Logout);
@@ -106,6 +107,7 @@ let main name args =
         | [] -> None)
   in
   match selected with
+  | Some (Console, _) -> Runner_console.run (); 0
   | Some (Read, args) -> Work_read.Wr_cmd.main args
   | Some (Write, args) -> Work_write.Ww_cmd.main args
   | Some (Mcp, _) -> run_mcp ()

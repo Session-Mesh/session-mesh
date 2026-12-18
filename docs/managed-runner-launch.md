@@ -52,11 +52,15 @@ This launcher is a narrow operator tool, not a durable supervisor or installatio
 Node runtime that handles the capability cannot guarantee erasure of immutable strings from memory;
 the bearer is kept only for constructing and writing the single managed config line.
 
-## Interactive v1 console in a local build
+## Interactive v1 console
 
 The interactive launcher reads one managed v1 configuration line from standard input.
-It opens the controlling terminal for operator commands. Run the following in a checkout
-with OCaml, ocamlfind, yojson, miaou-core.widgets.display and Node installed.
+It opens the controlling terminal for operator commands. Release bundles include the QR
+console as a command of the Runner image. Set `MESH_RUNNER_APP_URL` to the trusted HTTPS
+application root and launch `bin/mesh-readonly-runner --managed-v1` from the bundle.
+
+To build the console separately, run the following in a checkout
+with OCaml, ocamlfind, yojson, miaou-core.helpers, qrc and Node installed.
 
 ```sh
 ocaml/runner_console/build.sh
@@ -65,8 +69,8 @@ ocaml/runner_console/run.sh
 ```
 
 Replace the example with the trusted HTTPS application root. Supply the managed configuration
-on a private pipe. Keep the terminal private. The bundled launcher also detects an optional
-`libexec/mesh-runner-console` installed beside the other native programs. The console receives
+on a private pipe. Keep the terminal private. The bundled launcher detects
+`libexec/mesh-runner-console`. The console receives
 display frames including the one-use invitation on stdin. Only use a trusted installation.
 With the renderer missing, a narrow terminal or an unsupported URL, copy the manual invitation.
 For a QR, allow roughly 90 columns and 45 lines. Type `invite` to generate it. Type `code` to show the same invitation for manual entry.

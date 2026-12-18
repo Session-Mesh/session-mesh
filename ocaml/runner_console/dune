@@ -1,0 +1,4 @@
+(library
+ (name runner_console)
+ (modules runner_console)
+ (libraries miaou-core.helpers qrc yojson))

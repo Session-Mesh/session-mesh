@@ -2,7 +2,6 @@
 (* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
 
 (* One frame per update. Only the foreground runner reads operator commands. *)
-module Qr = Miaou_widgets_display.Qr_code_widget
 module Width = Miaou_helpers.Helpers
 open Yojson.Safe.Util
 
@@ -20,10 +19,10 @@ let header runner =
   print_newline ()
 
 let show_qr ~cols ~rows ~labels ~runner data =
-  match Qr.create ~data () with
-  | Error _ -> false
-  | Ok qr ->
-      let n, _ = Qr.get_dimensions qr in
+  match Qrc.encode data with
+  | None -> false
+  | Some qr ->
+      let n = Qrc.Matrix.w qr in
       let width = n + 8 in
       let height = (width + 1) / 2 in
       let caption =
@@ -45,7 +44,7 @@ let show_qr ~cols ~rows ~labels ~runner data =
       else
         (* Preserve four light modules around the matrix on both terminal themes. *)
         let dark x y =
-          x >= 0 && x < n && y >= 0 && y < n && Qr.get_module qr ~x ~y
+          x >= 0 && x < n && y >= 0 && y < n && Qrc.Matrix.get qr ~x ~y
         in
         for row = 0 to height - 1 do
           let cells = Buffer.create (width * 3) in
@@ -124,7 +123,7 @@ let dashboard ~cols ~rows ~labels ~runner d =
     ((if waiting then key "i" ^ " " ^ get "pair" ^ "    " else "")
     ^ key "quit" ^ " " ^ labels "stop")
 
-let () =
+let run () =
   let frame = Yojson.Safe.from_string (read_line ()) in
   let cols = frame |> member "cols" |> to_int in
   let rows = frame |> member "rows" |> to_int in
