@@ -138,6 +138,8 @@ while kill -0 "$reader" 2>/dev/null; do wait "$reader"; done
         () => active.term.buffer.active.type === 'alternate');
       await tab.waitForFunction(() => data.mesh.some((s: any) => s.id === active.id && s.agent?.type === 'pi' && s.agent?.foreground === true),
         undefined, {timeout: 10000});
+      const created = await tab.evaluate(() => find(active.id).created);
+      assert.ok(Number.isFinite(created));
       for (let i = 0; i < 300 && !fs.existsSync(flooded); i++) await tab.waitForTimeout(100);
       assert.ok(fs.existsSync(flooded), 'the stand-in never finished writing its output');
       if (gesture === 'wheel') {
@@ -181,6 +183,12 @@ while kill -0 "$reader" 2>/dev/null; do wait "$reader"; done
       // Without the modes the wheel scrolls the local history: the program received nothing.
       assert.equal(read(received).length, 0);
       await tab.evaluate(() => { active.stopGlide(); active.releaseOutput(); });
+      // After reload the replay can finish before the first live foreground observation.
+      // The cached agent type alone does not make the recovery action available.
+      await tab.waitForFunction(expected => {
+        const session = find(active.id);
+        return session?.created === expected && session.agent?.type === 'pi' && session.agent.foreground === true;
+      }, created, {timeout: 10000});
       await tab.evaluate(label => {
         const s = find(active.id), c = active.conn, created = s.created;
         const entries = menuEntries(s.id);

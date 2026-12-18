@@ -32,8 +32,9 @@ after(async () => { await mesh?.stop(); });
 
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
 declare const localTerminalSockets: WeakMap<object, any>;
-declare const active: {id: string; provisional?: boolean; conn: {terminal: object | null} | null} | null;
+declare const active: {id: string; provisional?: boolean; conn: {name: string; created: number; terminal: object | null} | null} | null;
 declare const inventoryLoaded: boolean;
+declare const inventoryObserved: boolean;
 declare let linePending: {hold: unknown} | null;
 declare const line: HTMLTextAreaElement;
 declare function enterLine(): void;
@@ -93,6 +94,31 @@ async function sessionHas(page: Page, name: string, marker: string): Promise<boo
 }
 
 const flashText = (page: Page) => page.evaluate(() => document.querySelector('#flash')?.textContent ?? '');
+
+test('a bound terminal waits for the first observed inventory after a pending listing', {skip}, async () => {
+  let pending = true;
+  const page = await mesh.openPage('alpha', VIEW, undefined, undefined, {routes: async page => {
+    await page.route('**/api/sessions*', async route => {
+      if (!pending) return route.continue();
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({response, json: {...body, management: {...body.management, state: 'pending'}}});
+    });
+  }});
+  try {
+    await page.waitForFunction(() => inventoryLoaded && !inventoryObserved && !active?.provisional
+      && (active?.conn?.terminal as {isBound(name: string, created: number): boolean})?.isBound(
+        active!.conn!.name, active!.conn!.created));
+    const marker = 'HELD_BEFORE_OBSERVATION';
+    await page.evaluate(text => { line.value = text; enterLine(); }, 'echo ' + marker);
+    const state = await held(page);
+    assert.equal(state.pending, true);
+    assert.ok(state.status.includes(en['line.waitingList']), state.status);
+    pending = false;
+    await page.waitForFunction(() => inventoryObserved && !linePending && line.value === '');
+    assert.equal(await flashText(page), '');
+  } finally { pending = false; await page.context().close(); }
+});
 
 test('an open socket does not send a line before terminal binding is confirmed', {skip}, async () => {
   const page = await mesh.openPage('alpha', VIEW);
