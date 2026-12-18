@@ -81,14 +81,19 @@ install.
   is therefore write access to the repository, as for stable releases.
 - **The extra queue runners of the CI**, if they are switched on. Test jobs of `public-ci.yml` may
   run on self-hosted runners that add capacity to the merge queue
-  ([details](docs/development.md#extra-queue-runners)). `main`'s workflow routes a job there only
-  for the merge queue's commit (`merge_group`), which holds pull requests a maintainer queued, while
+  ([details](docs/development.md#extra-queue-runners)). `main`'s workflow routes a job there for
+  the merge queue's commit (`merge_group`), which holds pull requests a maintainer queued, while
   the repository variable `MESH_QUEUE_RUNNERS` is `true`; and for manual runs (`workflow_dispatch`,
   which only people with write access can start) of a branch other than `main` and `release/**`,
   with that variable or, even when it is unset, with the run's input `queue_runners`.
-  The native build can use `mesh-queue`. The frontend shards can use `mesh-queue-vm`. Selection
+  The native build and the frontend and Chromium tests can also use those pools for ordinary
+  `pull_request` runs when the variable is enabled and the PR's source branch belongs to the
+  repository. This requires the same repository write access as a manual feature-branch run,
+  and GitHub scopes the cache writes to the PR merge ref.
+  The native build can use `mesh-queue`. The frontend and Chromium shards can use
+  `mesh-queue-vm`. Selection
   requires a fresh idle-capacity report. A manual run of `main`, of a release branch or of a tag
-  always uses GitHub's runners. Pull requests also use GitHub's runners under `main`'s workflow.
+  always uses GitHub's runners. Fork PRs use GitHub's runners under `main`'s workflow.
   A pull request's own workflow can ask for the pool labels. A fork's run then waits for a
   maintainer to review its changes, including changes to `.github/`, and approve the run.
   Jobs on either pool have the workflow's read-only token. The native pool runs in persistent
@@ -97,7 +102,7 @@ install.
   privileges inside their container or guest and leave changes for later jobs. Frontend shards
   execute artifacts built by the native job, so a compromised native runner can also leave state
   in a persistent frontend VM. The fast path trusts the native job's current-attempt capacity
-  output. A compromised native runner can influence placement within the allowed frontend pool
+  output. A compromised native runner can influence placement within the allowed VM pool
   without changing the publisher's report. A runner altered by an earlier job could report a
   false success for a required check. If a native runner may have been compromised, take it and
   any VMs that executed its artifacts out of service. Rebuild affected runners from a known-good
