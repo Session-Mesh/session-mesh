@@ -258,6 +258,18 @@ describe('account aliases', {skip: SKIP}, () => {
     const {control} = await status.json() as {control: Record<string, unknown>};
     assert.equal(control.agent, 'codex');
     assert.equal(control.transition, 'restart');
+    fs.chmodSync(workingDirectory, 0o600);
+    try {
+      const inaccessible = await fetch(`${endpoint}?view=control`, {headers: auth});
+      assert.equal(inaccessible.status, 200, await inaccessible.clone().text());
+      const {control: denied} = await inaccessible.json() as {control: Record<string, unknown>};
+      assert.equal(denied.transition, 'unavailable');
+    } finally {
+      fs.chmodSync(workingDirectory, 0o700);
+    }
+    const restored = await fetch(`${endpoint}?view=control`, {headers: auth});
+    assert.equal(restored.status, 200, await restored.clone().text());
+    assert.equal((await restored.json() as {control: Record<string, unknown>}).control.transition, 'restart');
     assert.deepEqual(control.effort_choices, ['low', 'medium', 'high']);
     assert.equal(control.observed_model, null);
     assert.equal(control.observed_effort, null);
