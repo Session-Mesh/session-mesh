@@ -27,7 +27,7 @@ async function targetAfterReplacement(initialName: string | undefined, initialCr
   const context = {
     MeshPaneActions: {holdLineForTarget},
     active: pane,
-    inventoryLoaded: true,
+    inventoryObserved: true,
     paneTargets: {capture: (owner: Probe) => ({name: owner.conn.name, created: owner.conn.created}), release: () => {}},
     observePaneActions: () => {},
     refresh: async () => {},
