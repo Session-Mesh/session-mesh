@@ -582,3 +582,20 @@ test('the separate Client keeps event relay behavior without machine configurati
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, '');
 });
+
+test('the Runner image renders the invitation QR and falls back on a narrow terminal', () => {
+  const image = EXTRA_RUNNER_TARGETS.find(target => target.name === 'mesh-runner')!.image;
+  const render = (cols: number) => {
+    const input = JSON.stringify({cols, rows: 60, text: 'manual example', runner: 'demo',
+      url: 'https://app.example/app/', labels: {scan: 'scan example', private: 'private', manual: 'manual', home: 'home'}});
+    const result = spawnSync(image, ['mesh-runner-console'], {input, encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const wide = render(120);
+  assert.match(wide, /scan example/);
+  assert.match(wide, /[▀▄█]/);
+  const narrow = render(18);
+  assert.match(narrow, /manual example/);
+  assert.doesNotMatch(narrow, /[▀▄█]/);
+});

@@ -70,6 +70,7 @@ cp -p "$ROOT/scripts/bundle/mesh" "$BUNDLE/mesh"
 cp -p "$ROOT/scripts/bundle/env.sh" "$BUNDLE/env.sh"
 cp -p "$ROOT/scripts/bundle/mesh-ptyhost" "$BUNDLE/bin/mesh-ptyhost"
 cp -p "$ROOT/scripts/bundle/mesh-readonly-runner" "$BUNDLE/bin/mesh-readonly-runner"
+cp -p "$ROOT/scripts/bundle/mesh-runner-console" "$BUNDLE/libexec/mesh-runner-console"
 cp -p "$ROOT/scripts/bundle/mesh-web" "$BUNDLE/bin/mesh-web"
 # The two canonical native images are the only native inputs. The Runner image serves every
 # legacy Runner command; the Client image serves mesh-event. Wrappers in bin/ remain scripts.

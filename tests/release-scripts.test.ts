@@ -749,3 +749,18 @@ describe('empty optional argument arrays under set -u', () => {
     assert.doesNotMatch(source('release-build-bundle-linux.sh'), /(?<!\+)"\$\{roster_args\[@\]\}"/);
   });
 });
+
+test('the bundled QR console dispatches to the canonical Runner and keeps the frame on stdin', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runner console-'));
+  try {
+    for (const dir of ['bin', 'libexec']) fs.mkdirSync(path.join(root, dir));
+    const file = path.join(root, 'libexec/mesh-runner-console');
+    const script = fs.readFileSync(path.join(REPO, 'scripts/build-bundle.sh'), 'utf8');
+    assert.ok(script.includes('cp -p "$ROOT/scripts/bundle/mesh-runner-console" "$BUNDLE/libexec/mesh-runner-console"'));
+    fs.copyFileSync(path.join(REPO, 'scripts/bundle/mesh-runner-console'), file);
+    fs.writeFileSync(path.join(root, 'bin/mesh-runner'), '#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = mesh-runner-console ] || exit 1\ncat\n', {mode: 0o755});
+    const result = spawnSync(file, [], {input: 'sample frame', encoding: 'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'sample frame');
+  } finally { fs.rmSync(root, {recursive: true, force: true}); }
+});

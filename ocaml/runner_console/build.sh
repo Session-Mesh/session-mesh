@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-cp runner_console.ml "$out/"
-(cd "$out" && ocamlfind ocamlopt -linkpkg -package miaou-core.widgets.display,yojson runner_console.ml -o mesh-runner-console)
+cp runner_console.ml standalone.ml "$out/"
+(cd "$out" && ocamlfind ocamlopt -linkpkg -package miaou-core.helpers,qrc,yojson runner_console.ml standalone.ml -o mesh-runner-console)
 mkdir -p ../_build
 install -m 755 "$out/mesh-runner-console" ../_build/mesh-runner-console

@@ -31,6 +31,8 @@
    (>= 0.1.0))
   (ocaml-gitlab
    (>= 0.1.0))
+  (miaou-core (= 0.6.1))
+  (qrc (= 0.2.0))
   cohttp
   ; The front server (web/, mesh-web) and the websocket libraries: a runtime
   ; dependency, since the release and nightly bundles ship mesh-web.
