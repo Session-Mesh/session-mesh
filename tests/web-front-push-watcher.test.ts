@@ -37,6 +37,7 @@ import {removeScratch, REPO, runServer, scratchHome, stopServer} from './mesh-se
 import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {fakeAgentPrologue} from './helpers/fake-agent.ts';
 import {sleep} from './web-front-lib.ts';
+import {Side} from './web-front-sides-lib.ts';
 
 const INSIDE = process.env.MESH_PUSH_WATCHER_NAMESPACE === '1';
 const NAME = 'the push notifier and HTTPS client deliver as recorded';
@@ -383,6 +384,7 @@ done
       host.kill('SIGKILL');
       await gone;
     }
+    await new Side('push watcher', where).endSessions();
     removeScratch(where.scratch);
     fs.rmSync(certs, {recursive: true, force: true});
     fs.rmSync(fakes, {recursive: true, force: true});
