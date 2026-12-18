@@ -477,6 +477,7 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
   managedPhase = 'invitation';
   let selection: string | null = null;
   do {
+    if (v1?.foreground && typeof config.bearer !== 'string' && v1.signal.aborted) return;
     selection = await coordination.invite(config.runnerId, config.registrationId, v1?.signal);
     v1?.progress(selection === null ? 'waiting' : 'negotiating');
     if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
