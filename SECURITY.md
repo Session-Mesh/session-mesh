@@ -189,7 +189,9 @@ install.
     working directory. You can approve an explicit working directory within the configured
     workspace roots and a managed agent launch with a supported account, model, reasoning effort
     or initial prompt. You can also approve a custom shell command to run in the new terminal. It
-    runs as a shell command without managed backend launch settings or an initial prompt;
+    runs as a shell command without managed backend launch settings or an initial prompt.
+    The approved initial prompt is passed in the backend's process arguments, so principals
+    with permission to inspect that process's command line may be able to read it;
   - inspect its own execution state and explicit launch settings, or request a model or reasoning
     effort for an identified Codex or Claude Code conversation. Mesh rechecks the conversation
     before the owner-approved restart and uses the same permissions and account as a normal resume.

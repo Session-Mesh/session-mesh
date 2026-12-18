@@ -1214,7 +1214,16 @@ module Make (E : ENV) = struct
                     else Error (conflict "The conversation is unavailable in the current account; nothing was stopped")
                 | Some _ | None -> Ok ()
               in
-              let* argv = E.resume_argv ~strict:operator_restart agent context in
+              let resume_agent =
+                match (G7b_py.get_or_null (G7b_py.meta raw) "startup_arguments_digest",
+                       G7b_py.get_or_null agent "argv", agent) with
+                | `String proof, `List args, `Assoc fields
+                  when List.for_all (function `String _ -> true | _ -> false) args ->
+                    let argv = List.map str_of args |> Startup_arguments.strip proof in
+                    `Assoc (("argv", `List (List.map (fun arg -> `String arg) argv)) :: List.remove_assoc "argv" fields)
+                | _ -> agent
+              in
+              let* argv = E.resume_argv ~strict:operator_restart resume_agent context in
               guard @@ fun () ->
               let* cwd, argv, settings_guard, settings_binding =
                 if operator_restart then

@@ -201,7 +201,14 @@ let assign_folder t (module H : G7b_host.HOST) item =
                   | Ok _ -> Ok ())
               |> Result.join
             in
-            Ok (`Assoc [ ("id", `String name); ("folder", `String folder) ])
+            let* listed = H.host (G7b_host.op "list" []) in
+            if not (G7b_session_actions.valid_listing listed) then Error (unavailable "Invalid session list")
+            else
+              let* current_live = Front_lifecycle.live_of listed in
+              (match List.assoc_opt name current_live with
+              | Some current when G7b_py.eq current created ->
+                  Ok (`Assoc [ ("id", `String name); ("folder", `String folder) ])
+              | Some _ | None -> Error (conflict "Requesting session replaced"))
         | Some _ | None -> Error (conflict "Requesting session replaced"))
   | _ -> Error (bad_request "Invalid session list folder")
 

@@ -615,7 +615,7 @@ let pending t (module H : G7b_host.HOST) : (module Front_session_actions.PENDING
               include Front_session_actions.Unwired (H)
 
               let settings_available = Client_registry.settings_available Mesh_clients.registry
-              let is_dir p = try Sys.is_directory p with Sys_error _ -> false
+              let is_dir = is_dir
               let allows_cwd cwd = Launch_settings.allows_cwd (launch_settings ()) cwd = Ok true
             end) in
             let conversation = W.session_control_conversation source entry in
