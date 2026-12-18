@@ -16,7 +16,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {describe, test} from 'node:test';
 import {blockOf, jobBlocks, parseLines, stepOf, usesOf} from './public-ci-workflow-lib.ts';
-import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, TEST_RUNNERS_GUARD, TEST_RUNNERS_CAPACITY, nativeQueueRunsOn, ocamlQueueRunsOn, frontendQueueRunsOn, browserQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
+import {checkWorkflow, type Profile, QUEUE_RUNNERS_GUARD, TEST_RUNNERS_GUARD, TEST_RUNNERS_CAPACITY, nativeQueueRunsOn, ocamlQueueRunsOn, frontendQueueRunsOn, browserQueueRunsOn, leaksQueueRunsOn, summaryQueueRunsOn} from './public-ci-workflow-checks.ts';
 import {gitleaksAvailable} from '../tools/leak-guard/gitleaks.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -205,12 +205,12 @@ describe('public CI workflow checker', () => {
 // MESH_QUEUE_RUNNERS set to 'true', and on `workflow_dispatch` of a branch (not a tag) other than main and release/**
 // with that variable or the input queue_runners. The jobs routed there are pinned: routing another one
 // is a deliberate change.
-export const QUEUE_ROUTED_JOBS = ['ocaml', 'frontend_parts', 'browser_parts', 'native', 'browser', 'frontend'];
+export const QUEUE_ROUTED_JOBS = ['ocaml', 'frontend_parts', 'browser_parts', 'native', 'browser', 'frontend', 'leaks'];
 
 // Evaluates a `${{ }}` runs-on expression of this form the way GitHub does: `&&` and `||` return an
 // operand, a missing property is null, and `==`, `!=` and startsWith ignore the case of strings (the
 // context's strings are lower-cased here; the expression's own literals are lower case already).
-function evaluateRunsOn(value: string, context: {event: string; ref?: string; headRepo?: string; variable?: string; external?: string; input?: boolean; native?: string; ocaml?: string; light?: string; nativeSlots?: string; browserSlots?: string; slots?: string; internalReport?: string; externalReport?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
+function evaluateRunsOn(value: string, context: {event: string; ref?: string; headRepo?: string; variable?: string; external?: string; input?: boolean; native?: string; ocaml?: string; leaks?: string; light?: string; nativeSlots?: string; browserSlots?: string; slots?: string; internalReport?: string; externalReport?: string; shard?: number; previous?: 'scope' | 'native' | 'frontend_capacity'}): unknown {
   const body = /^\$\{\{ (.*) \}\}$/.exec(value)?.[1];
   assert.ok(body, `not an expression: ${value}`);
   assert.doesNotMatch(body, /[;`]|=>|\bfunction\b/, 'unexpected syntax in the expression');
@@ -222,7 +222,7 @@ function evaluateRunsOn(value: string, context: {event: string; ref?: string; he
   const ref = (context.ref ?? 'refs/heads/feature').toLowerCase();
   const currentAttempt = '2';
   const attempt = (job: string) => context.previous === job ? '1' : currentAttempt;
-  const needs = {scope: {outputs: {native_available: context.native, ocaml_available: context.ocaml, light_available: context.light, capacity_attempt: attempt('scope')}},
+  const needs = {scope: {outputs: {native_available: context.native, ocaml_available: context.ocaml, light_available: context.light, leaks_available: context.leaks, capacity_attempt: attempt('scope')}},
     native: {outputs: {frontend_slots: context.nativeSlots, browser_slots: context.browserSlots, capacity_attempt: attempt('native')}},
     frontend_capacity: {outputs: {slots: context.slots, capacity_attempt: attempt('frontend_capacity')}}};
   const github = {event_name: context.event, ref, run_attempt: currentAttempt, repository: 'session-mesh/session-mesh',
@@ -238,13 +238,14 @@ describe('the extra queue runners', () => {
   const ocaml = ocamlQueueRunsOn();
   const frontend = frontendQueueRunsOn();
   const browser = browserQueueRunsOn();
+  const leaks = leaksQueueRunsOn();
   const hosted = 'ubuntu-24.04';
 
   test('only the intended jobs may use their guarded queue expressions', () => {
-    for (const [name, expression] of [['ocaml', ocaml], ['native', native], ['frontend_parts', frontend], ['browser_parts', browser], ['browser', summary], ['frontend', summary]]) {
+    for (const [name, expression] of [['ocaml', ocaml], ['native', native], ['frontend_parts', frontend], ['browser_parts', browser], ['browser', summary], ['frontend', summary], ['leaks', leaks]]) {
       assert.deepEqual(checkWorkflow(job(name, expression)), []);
       for (const other of ['scope', 'leaks', 'cla', name === 'browser_parts' ? 'frontend_parts' : 'browser_parts',
-        name === 'native' ? 'frontend_parts' : 'native']) {
+        name === 'native' ? 'frontend_parts' : 'native'].filter(other => other !== name)) {
         assert.match(checkWorkflow(job(other, expression)).join('\n'), /self-hosted runner outside the guarded/);
       }
       for (const profile of ['site', 'macos', 'description', 'policy', 'nightly'] as Profile[]) {
@@ -286,6 +287,16 @@ describe('the extra queue runners', () => {
     assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, internalReport: 'internal'}), '');
     assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, internalReport: 'internal', externalReport: 'external'}), 'external');
     assert.equal(evaluateRunsOn(TEST_RUNNERS_CAPACITY, {...external, headRepo: 'session-mesh/session-mesh', internalReport: 'internal', externalReport: 'external'}), 'internal');
+  });
+
+  test('leak checks need dedicated capacity from the corresponding trust pool', () => {
+    const internal = {event: 'pull_request', headRepo: 'session-mesh/session-mesh', variable: 'true', leaks: 'true'};
+    assert.deepEqual(evaluateRunsOn(leaks, internal), ['self-hosted', 'Linux', 'X64', 'mesh-queue-leaks']);
+    assert.equal(evaluateRunsOn(leaks, {...internal, leaks: 'false'}), hosted);
+    assert.equal(evaluateRunsOn(leaks, {...internal, previous: 'scope'}), hosted);
+    const external = {...internal, headRepo: 'fork/session-mesh', external: 'true'};
+    assert.deepEqual(evaluateRunsOn(leaks, external), ['self-hosted', 'Linux', 'X64', 'mesh-external-leaks']);
+    assert.equal(evaluateRunsOn(leaks, {...external, external: 'false'}), hosted);
   });
 
   test('only opted-in queue and feature-branch runs use available capacity', () => {
@@ -446,7 +457,7 @@ describe('the extra queue runners', () => {
     const output = path.join(dir, 'output');
     const now = Math.floor(Date.now() / 1000);
     const fresh = {time: now - 5, native_available: true, frontend_slots: 1};
-    for (const [name, expected] of [['scope', 'light_available=false\nocaml_available=false\nnative_available=true'], ['frontend_capacity', 'frontend_slots=1\nbrowser_available=false\nbrowser_slots=0']]) {
+    for (const [name, expected] of [['scope', 'light_available=false\nocaml_available=false\nnative_available=true\nleaks_available=false'], ['frontend_capacity', 'frontend_slots=1\nbrowser_available=false\nbrowser_slots=0']]) {
       const job = jobs.find((item) => item.name === name)!;
       const step = stepOf(job.block, job.block.findIndex((line) => line.key === 'id' && line.value === 'capacity'));
       const runIndex = step.findIndex((line) => line.key === 'run');
@@ -511,7 +522,26 @@ describe('the extra queue runners', () => {
       assert.equal(report.browser_slots, Math.min(4, Math.max(0, idleVms - 2)));
       assert.equal(report.ocaml_available, true);
       assert.equal(report.macos_slots, 1);
+      assert.equal(report.leaks_available, false);
     }
+
+    const leak = {...vm, labels: [{name: 'self-hosted'}, {name: 'Linux'}, {name: 'X64'}, {name: 'mesh-queue-leaks'}]};
+    const publish = (runners: typeof vm[]) => {
+      const result = spawnSync('bash', ['scripts/ci-runner-capacity.sh', 'org/repo'], {
+        cwd: ROOT,
+        env: {...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_PAGES: JSON.stringify([{runners}])},
+        encoding: 'utf8',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    assert.equal(publish([native, leak]).leaks_available, true);
+    assert.equal(publish([native, leak, {...leak, busy: true, labels: [...leak.labels, {name: 'mesh-queue-vm'}]}]).leaks_available, false);
+    const conflicted = publish([native, vm, mac, leak, {...native, busy: true, labels: [...native.labels, {name: 'mesh-external-native'}]}]);
+    assert.equal(conflicted.native_available, false);
+    assert.equal(conflicted.frontend_slots, 0);
+    assert.equal(conflicted.leaks_available, false);
+    assert.equal(conflicted.macos_slots, 0);
   });
 
   test('the shared macOS host is available only when both services and the lock report are free', (t) => {

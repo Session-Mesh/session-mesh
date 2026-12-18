@@ -37,7 +37,7 @@ env:
 jobs:
   capacity:
     name: Select macOS runner capacity
-    if: ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true'
+    if: ((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment:
@@ -50,7 +50,7 @@ jobs:
       - name: Read current macOS runner capacity
         id: capacity
         env:
-          CAPACITY: ${{ vars.MESH_QUEUE_CAPACITY }}
+          CAPACITY: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true') && vars.MESH_QUEUE_CAPACITY || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && vars.MESH_EXTERNAL_CAPACITY || '' }}
         run: |
           now="$(date +%s)"
           if slots="$(jq -ser --argjson now "$now" '
@@ -71,7 +71,7 @@ jobs:
     name: macos (arm64, informational) / ${{ matrix.shard }}
     needs: capacity
     if: "!cancelled()"
-    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true' && needs.capacity.outputs.attempt == github.run_attempt && fromJSON('{"core":1,"integration":0,"work":2}')[matrix.shard] < fromJSON(needs.capacity.outputs.slots || '0') && fromJSON('["self-hosted","macOS","ARM64","mesh-queue-macos"]') || 'macos-15' }}
+    runs-on: ${{ ((((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/'))) && vars.MESH_QUEUE_RUNNERS == 'true') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true')) && needs.capacity.outputs.attempt == github.run_attempt && fromJSON('{"core":1,"integration":0,"work":2}')[matrix.shard] < fromJSON(needs.capacity.outputs.slots || '0') && fromJSON((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name && github.event.pull_request.head.repo.full_name != github.repository && vars.MESH_EXTERNAL_RUNNERS == 'true') && '["self-hosted","macOS","ARM64","mesh-external-macos"]' || '["self-hosted","macOS","ARM64","mesh-queue-macos"]') || 'macos-15' }}
     continue-on-error: true
     timeout-minutes: 45
     strategy:
