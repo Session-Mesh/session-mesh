@@ -122,6 +122,7 @@ test('the native front restarts Claude on the original wake socket', {
     if (front) {
       await front.stopServer().catch(() => undefined);
       await front.stopHost().catch(() => undefined);
+      await front.endSessions();
       removeScratch(front.where.scratch);
     }
     removeScratch(bin);
