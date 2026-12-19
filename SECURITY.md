@@ -71,6 +71,13 @@ install.
   runner can still refuse it. Each interactive attempt permits one selection POST. After
   uncertain delivery the user must reopen the app and confirm a new attempt. There is no
   automatic retry. Each connection requires fresh signed peer proof before session access.
+  An expired approval grants no access. Browser renewal is off by default and requires
+  a managed runner with a machine identity, an enabled browser and runner, and support
+  from the coordinator. The approval digest identifies a saved record. Neither the digest
+  nor the fresh challenge authorizes a connection. The runner requires local confirmation
+  for the selected browser, and the browser verifies the new signed proof before replacing
+  its approval. Renewal does not extend the browser certificate, change session permissions
+  or replace the separate consent required for terminal control.
   The issuer and coordinator remain trusted to
   authenticate the account, scope its bearer, enforce single-use codes and PKCE, and apply their
   CORS policy. This is separate from the local Mesh login and does not forward the local Mesh token
