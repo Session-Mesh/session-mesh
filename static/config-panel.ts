@@ -19,6 +19,7 @@ export type ConfigLoad = () => Promise<{ state: "ok"; value: unknown } | { state
 export type ConfigElements = Readonly<{ dialog: HTMLDialogElement; body: HTMLElement }>;
 export type ConfigPorts = Readonly<{
   t: ConfigTranslate; load: ConfigLoad; copy: (text: string) => Promise<boolean>;
+  terminalPreview?: {active(): boolean; failed(): boolean; selected(): boolean; save(enabled: boolean): void};
   onLoad?: (value: unknown) => void;
   pageVersion?: () => string;   // the version this page was loaded with (its client-version meta)
   elevate: LaunchPorts["elevate"]; revoke: LaunchPorts["revoke"]; save: LaunchPorts["save"];
@@ -220,6 +221,38 @@ export class ConfigPanel {
     return card;
   }
 
+  private previewCard(): HTMLElement[] {
+    const {terminalPreview: preview, t} = this.ports;
+    if (!preview) return [];
+    const doc = this.elements.dialog.ownerDocument;
+    const card = doc.createElement("section"), label = doc.createElement("label");
+    card.className = "config-section config-card";
+    card.dataset.section = "terminal-preview";
+    const toggle = doc.createElement("input"), status = doc.createElement("p");
+    toggle.type = "checkbox";
+    toggle.id = "config-xterm-preview";
+    toggle.checked = preview.selected();
+    label.append(toggle, " " + t("config.xterm.preview"));
+    status.id = "config-xterm-status";
+    status.setAttribute("role", "status");
+    toggle.setAttribute("aria-describedby", status.id);
+    const update = () => {
+      status.textContent = t(preview.active() ? "config.xterm.beta" : "config.xterm.stable") + " " +
+        t(toggle.checked !== preview.active() ? "config.xterm.reload" :
+          preview.failed() ? "config.xterm.fallback" : "config.xterm.help");
+    };
+    toggle.addEventListener("change", () => {
+      const requested = toggle.checked;
+      preview.save(requested);
+      toggle.checked = preview.selected();
+      if (requested !== toggle.checked) status.textContent = t("config.xterm.unsaved");
+      else update();
+    });
+    update();
+    card.append(label, status);
+    return [card];
+  }
+
   private terminalCard(): HTMLElement {
     const { device } = this;
     return device === null ? this.soon("terminal") : sizeTakeoverCard(this.elements.dialog.ownerDocument, this.ports.t, device);
@@ -231,7 +264,7 @@ export class ConfigPanel {
     const pick = (...ids: string[]) => cards.filter((card) => ids.includes(card.dataset.section ?? ""));
     return [
       { id: "appearance", title: t("config.section.appearance"), cards: [operator, this.soon("appearance")] },
-      { id: "terminal", title: t("config.section.terminal"), cards: [this.terminalCard()] },
+      { id: "terminal", title: t("config.section.terminal"), cards: [this.terminalCard(), ...this.previewCard()] },
       { id: "notifications", title: t("config.section.notifications"), cards: pick("notifications") },
       { id: "updates", title: t("config.section.updates"), cards: [this.soon("updates")] },
       { id: "agents", title: t("config.section.agents"), cards: [...pick("agents"), launch] },

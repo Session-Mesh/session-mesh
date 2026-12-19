@@ -721,8 +721,18 @@ describe('the public CI as committed', () => {
       assert.notDeepEqual(checkWorkflow(altered, 'historical'), [], `unsafe mutation ${index} was accepted`);
     }
   });
+  test('xterm development runs Mesh tests separately from required checks', () => {
+    const text = fs.readFileSync(path.join(WORKFLOWS, 'xterm-next.yml'), 'utf8');
+    assert.match(text, /^on:\n  schedule:\n    - cron: '[^']+'\n  workflow_dispatch:\n\npermissions:/m);
+    assert.ok(text.includes('@xterm/$name@beta'));
+    assert.ok(text.includes('static/vendor/$name.min.js'));
+    assert.ok(text.includes('static/vendor/xterm.css'));
+    assert.ok(text.includes('scripts/test-local.sh test-node "${files[@]}"'));
+    assert.ok(text.includes('::warning::'));
+  });
+
   test('only the public workflows exist (no private workflow left)', () => {
-    assert.deepEqual(workflowFiles(), [REGISTER_WORKFLOW, BACKPORT_WORKFLOW, POLICY_WORKFLOW, HISTORICAL_WORKFLOW, TRIAGE_WORKFLOW, NIGHTLY_WORKFLOW, DESCRIPTION_WORKFLOW, MACOS_WORKFLOW, PUBLIC_WORKFLOW, RELEASE_WORKFLOW, PREVIEW_CLEANUP_WORKFLOW, PREVIEW_WORKFLOW, SITE_WORKFLOW]);
+    assert.deepEqual(workflowFiles(), [REGISTER_WORKFLOW, BACKPORT_WORKFLOW, POLICY_WORKFLOW, HISTORICAL_WORKFLOW, TRIAGE_WORKFLOW, NIGHTLY_WORKFLOW, DESCRIPTION_WORKFLOW, MACOS_WORKFLOW, PUBLIC_WORKFLOW, RELEASE_WORKFLOW, PREVIEW_CLEANUP_WORKFLOW, PREVIEW_WORKFLOW, SITE_WORKFLOW, 'xterm-next.yml']);
   });
 
   for (const name of workflowFiles().filter((file) => file !== RELEASE_WORKFLOW)) {

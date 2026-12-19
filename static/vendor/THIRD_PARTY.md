@@ -287,13 +287,13 @@ https://scripts.sil.org/OFL"; field 14 "https://scripts.sil.org/OFL"; version
 
 ## xterm.js
 
-Files: xterm.min.js, xterm.css, addon-fit.min.js
+Files: xterm.min.js, xterm.css, addon-fit.min.js, xterm-beta.js, addon-fit-beta.js, xterm-beta.css
 License: MIT
 License-File: LICENSES/MIT-xterm.txt
 License-File: LICENSES/MIT-xterm-addon-fit.txt
 
-`xterm.min.js`, `xterm.css` (@xterm/xterm 5.5.0) and `addon-fit.min.js`
-(@xterm/addon-fit 0.10.0), from https://github.com/xtermjs/xterm.js, under the
+`xterm.min.js`, `xterm.css` (@xterm/xterm 6.0.0) and `addon-fit.min.js`
+(@xterm/addon-fit 0.11.0), from https://github.com/xtermjs/xterm.js, under the
 MIT license:
 
     Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -323,17 +323,22 @@ The web-links addon (@xterm/addon-web-links 0.11.0) is no longer shipped:
 terminal links are matched by `terminal-links.js`, built from
 `static/terminal-links.ts`, which reuses the addon's URL character classes.
 
-The two `.js` files were downloaded from jsDelivr, which prepends a six-line
-comment ("Skipped minification because the original files appears to be already
-minified. Original file: /npm/@xterm/xterm@5.5.0/lib/xterm.js [...]"). After that
-comment, each file is byte-identical to `lib/xterm.js` and `lib/addon-fit.js` of
-its npm tarball; `xterm.css` is byte-identical to
-`css/xterm.css` of `@xterm/xterm@5.5.0`. SHA-256 (`sha256sum -c` format, from
+These files are unmodified npm package files from @xterm/xterm 6.0.0
+(lib/xterm.js and css/xterm.css) and @xterm/addon-fit 0.11.0 (lib/addon-fit.js).
+SHA-256 (`sha256sum -c` format, from
 `static/vendor/`):
 
-    4196e242ef1cf4c2adead8d97f4a772a69576076f70b095e004b4abbb049e7bf  xterm.min.js
-    ba8e6985669488981ccf40c0cefe3aba80722cb6c92de7ad628b0bd717faf2b6  xterm.css
-    a6a7bbb33569f16aa3e18d71425e34d035fc89a0b7e8cba084f8855f91aa38f1  addon-fit.min.js
+    14903579ff54664cd72f8e8699e6961a6272c21863ec1c3b118cdc8af5d4a972  xterm.min.js
+    854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6  xterm.css
+    ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527  addon-fit.min.js
+
+The optional preview uses the unmodified lib/xterm.mjs and css/xterm.css from
+@xterm/xterm 6.1.0-beta.340 and lib/addon-fit.mjs from @xterm/addon-fit 0.12.0-beta.336.
+The modules are served with a .js extension under the same licenses above.
+
+    b5705e27f46452ee5625b9de4b9d081feb717b9c8afe9fa64bafef1a75de9114  xterm-beta.js
+    4db5d9110939897723dfc6260e2e463ed242e5d3e0e28c8d70dddccb13ae0b0a  addon-fit-beta.js
+    4d9a1d50808997f097ccc6040a5da6f6cb06b14e5ee2402df5196a218bba838f  xterm-beta.css
 
 ## marked 14.1.4 — MIT
 

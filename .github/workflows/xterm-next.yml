@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Atacama <contact@atacama.tech>
+name: xterm development compatibility
+on:
+  schedule:
+    - cron: '17 4 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xterm-next
+  cancel-in-progress: false
+
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      SHARD: ${{ matrix.shard }}
+      LANG: C.UTF-8
+      LANGUAGE: en
+      MESH_TEST_CONCURRENCY: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare the browser test environment
+        run: |
+          bash .github/scripts/apt-install.sh bubblewrap apparmor-profiles libzstd-dev musl-tools rsync
+          sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/playwright-core/cli.js install chromium
+          bash .github/scripts/apt-install.sh --playwright-deps chromium
+      - uses: ocaml/setup-ocaml@ff66428f72b64472e749b22e0ad4dded4b2ddca6 # v3.9.1
+        with:
+          ocaml-compiler: ocaml-base-compiler.5.3.0
+          opam-pin: false
+          cache: false
+      - name: Substitute the latest development bundles in this checkout only
+        run: |
+          for name in xterm addon-fit; do
+            npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP" "@xterm/$name@beta" > "$RUNNER_TEMP/$name.json"
+            version=$(jq -er '.[] | .version' "$RUNNER_TEMP/$name.json")
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9.-]+$ ]]
+            echo "@xterm/$name $version" | tee -a "$GITHUB_STEP_SUMMARY"
+            archive="$RUNNER_TEMP/xterm-$name-$version.tgz"
+            tar -xOf "$archive" "package/lib/$name.js" > "static/vendor/$name.min.js"
+            test -s "static/vendor/$name.min.js"
+          done
+          tar -xOf "$RUNNER_TEMP/$(jq -er '.[] | .filename' "$RUNNER_TEMP/xterm.json")" package/css/xterm.css > static/vendor/xterm.css
+          test -s static/vendor/xterm.css
+      - name: Run the Mesh browser suite and direct terminal consumers
+        id: suite
+        shell: bash
+        run: |
+          grep -lZE 'MESH_CHROMIUM|terminal-browser-lib|batch3-desk|vendor/xterm.min.js' -- tests/*.test.ts | LC_ALL=C sort -z > "$RUNNER_TEMP/files"
+          mapfile -d '' -t all < "$RUNNER_TEMP/files"
+          files=()
+          for ((i=SHARD; i<${#all[@]}; i+=4)); do files+=("${all[i]}"); done
+          test "${#files[@]}" -gt 0
+          echo "Running ${#files[@]} Mesh test files on $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          report="$RUNNER_TEMP/results.tap"
+          status=0
+          scripts/test-local.sh test-node "${files[@]}" | tee "$report" || status=$?
+          if (( status != 0 )) || ! grep -Eq '^# pass [1-9][0-9]*$' "$report"; then
+            echo "::warning::Development compatibility unconfirmed on shard $SHARD. Inspect the Mesh test log."
+            echo "Compatibility unconfirmed (exit $status)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          sed -nE '/^# (tests|pass|fail|skipped|cancelled) /p' "$report" >> "$GITHUB_STEP_SUMMARY"

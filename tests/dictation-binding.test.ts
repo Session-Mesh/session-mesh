@@ -32,7 +32,7 @@ function browserHandle(created: unknown = 1, legacy = false) {
     t(key: string) {assert.equal(key, 'dictation.inline.invalidIncarnation'); return 'invalid terminal incarnation';},
     requireLocalMesh() {}, location: {protocol: 'https:', host: 'example.test'}, enc: new TextEncoder()});
   vm.runInContext(fs.readFileSync('static/pane-actions.js', 'utf8'), context);
-  const xterm = {exports: {} as any, module: {exports: {} as any}, self: {}, process, setTimeout, clearTimeout};
+  const xterm = {exports: {} as any, module: {exports: {} as any}, self: {}, process, performance, structuredClone, queueMicrotask, setTimeout, clearTimeout};
   vm.runInNewContext(fs.readFileSync('static/vendor/xterm.min.js', 'utf8'), xterm);
   const modeSource = new (xterm.exports.Terminal || xterm.module.exports.Terminal)();
   const app = fs.readFileSync('static/app.js', 'utf8');
