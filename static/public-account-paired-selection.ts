@@ -5,7 +5,7 @@ import type {RemoteRegistration, RemoteRunnerSelection} from './remote-runner-di
 import type {ExactRunnerSession, ScopedRunnerRequest} from './runner-output-source.ts';
 import type {PairingVerified} from './browser-pairing-selection-v1.ts';
 import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
-import {verifyBrowserInvitation, selectBrowserInvitation, connectBrowserSelection} from
+import {retainedSelection, verifyBrowserInvitation, selectBrowserInvitation, connectBrowserSelection} from
   './browser-pairing-selection-v1.ts';
 import {createPublicRunnerSignaling} from './public-runner-signaling-v1.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
@@ -15,7 +15,8 @@ import {claimOneUseRunnerInvitation} from './page-persistence.ts';
 
 /** All fields must come from an explicitly approved local host bridge. No discovery field supplies proof. */
 export type TrustedPublicPairing = Readonly<{
-  localQr: string;
+  localQr?: string;
+  pinnedKey?: string;
   browserCertificate: RTCCertificate;
   retainedApproval?: string;
   saveVerifiedApproval?: (envelope: string) => Promise<boolean>;
@@ -91,13 +92,18 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     if (linked.aborted || !trusted) return linked.aborted ? 'unavailable' : 'unpaired';
     if (!trusted.browserCertificate || !supportedRtcConfig(trusted.rtcConfig) ||
         (bridge.interactiveMesh === true && trusted.directScopedInventory !== true)) return 'unpaired';
-    try { parseLocalRunnerPairing(trusted.localQr); }
-    catch { return 'unpaired'; }
     let invitation;
-    try { invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr); }
-    catch { return 'unpaired'; }
-    try { if (!await claimLocalQr(trusted.localQr, linked)) return 'unavailable'; }
-    catch { return 'unavailable'; }
+    try {
+      if (trusted.localQr !== undefined) {
+        invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr);
+        try { if (!await claimLocalQr(trusted.localQr, linked)) return 'unavailable'; }
+        catch { return 'unavailable'; }
+      } else {
+        if (!trusted.pinnedKey || !trusted.retainedApproval) return 'unpaired';
+        invitation = retainedSelection(account, runner.registrationId, runner.runnerId,
+          trusted.pinnedKey, trusted.retainedApproval);
+      }
+    } catch { return 'unpaired'; }
     // The local invitation is claimed before the POST. A missing reply may have committed it.
     claimedAttempts.add(attemptSignal);
     if (bridge.interactiveMesh === true) interactiveConsumed = true;

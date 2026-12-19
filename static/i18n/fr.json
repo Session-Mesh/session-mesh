@@ -301,6 +301,8 @@
   "account.authSignedIn": "Connecté. Les runners inscrits apparaissent ci-dessous ; les connexions ne sont pas encore activées ici.",
   "account.authSignedInRemote": "Connecté. Sélectionnez un runner ci-dessous pour vous connecter.",
   "account.runnerQrTitle": "Se connecter à ce runner",
+  "account.runnerPairAgain": "Appairer à nouveau",
+  "account.runnerRemembered": "Ce navigateur est déjà appairé à ce runner. Confirmez la connexion.",
   "account.runnerQrHelp": "Vérifiez l’invitation scannée ou collez celle affichée par le runner. Comparez l’empreinte du navigateur avec sa demande de consentement locale avant de l’approuver.",
   "account.runnerQrInput": "Invitation à usage unique du runner",
   "account.runnerQrPrepare": "Vérifier l’invitation",

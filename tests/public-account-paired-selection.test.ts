@@ -148,3 +148,19 @@ test('a fresh selection wrapper cannot reuse the same local QR after a failed pr
   assert.equal(await second(runner, new AbortController().signal), 'unavailable');
   assert.equal(mutations, 1);
 });
+
+test('a failed QR digest leaves selection unavailable and unclaimed', async t => {
+  t.mock.method(crypto.subtle, 'digest', async () => { throw new Error('digest unavailable'); });
+  const bridge: PublicPairedRunnerBridge = {enabled: true,
+    resolve: async () => ({localQr: qr, browserCertificate: {} as RTCCertificate}),
+    chooseSession: async () => null, attachTransport: () => {}, followState: () => {}};
+  const paths: string[] = [];
+  const select = createPublicPairedRunnerSelection(async path => {
+    paths.push(String(path));
+    return Response.json({pairing_account_id: 'A'.repeat(43)}, {headers: {'Cache-Control': 'no-store'}});
+  }, bridge, new AbortController().signal);
+  const signal = new AbortController().signal;
+  assert.equal(await select(runner, signal), 'unavailable');
+  assert.equal(select.wasClaimed?.(signal), false);
+  assert.deepEqual(paths, ['/coordination/v1/pairing-context']);
+});

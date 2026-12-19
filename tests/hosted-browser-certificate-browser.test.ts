@@ -13,6 +13,7 @@ const skip = !executable && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM n
 
 async function browserPage<T>(run: (page: import('playwright-core').Page) => Promise<T>): Promise<T> {
   const bundle = await build({stdin: {contents: `
+    export {createPublicRunnerQrResolver} from './static/public-runner-provider.ts';
     export {createHostedBrowserCertificateStore} from './static/hosted-browser-certificate.ts';
     export {createHostedRunnerCertificateStore} from './static/hosted-browser-certificate.ts';
     export {encodeApprovalInput, encodeBase64url32, encodeSignedEnvelope} from './static/local-pairing-v1.ts';
@@ -255,9 +256,28 @@ test('a retained signed approval survives reload only for the same account, runn
       const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
       const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
         enabled: true});
-      return store.loadApproval(publicText);
+      const retained = await store.loadRetained();
+      if (retained?.key !== publicText) throw new Error('missing pinned runner');
+      return retained.envelope;
     }, first.publicText);
     assert.equal(persisted, first.envelope);
+    const reconnected = page.evaluate(async () => {
+      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
+        .HostedBrowserCertificateTest;
+      const resolve = api.createPublicRunnerQrResolver({
+        MESH_PUBLIC_ACCOUNT_AUTH_CONFIG: {enabled: true, issuer: 'https://login.example.test'},
+        MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true, stun: 'stun:login.example.test:3478'},
+      });
+      const controller = new AbortController();
+      const pending = resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
+        'subject-retained', controller.signal);
+      try {
+        const result = await pending;
+        return {approval: result?.retainedApproval, ice: result?.rtcConfig?.iceServers};
+      } finally { controller.abort(); }
+    });
+    await page.getByRole('button', {name: 'account.runnerQrContinue'}).click();
+    assert.deepEqual(await reconnected, {approval: first.envelope, ice: [{urls: 'stun:login.example.test:3478'}]});
     const oversized = await page.evaluate(async publicText => {
       const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
         .HostedBrowserCertificateTest;
@@ -280,7 +300,7 @@ test('a retained signed approval survives reload only for the same account, runn
       database.close();
       const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
         enabled: true});
-      return store.loadApproval(publicText);
+      return store.loadRetained();
     }, first.publicText);
     assert.equal(oversized, null);
   });

@@ -8,7 +8,7 @@ import {createHostedRunnerCertificateStore} from './hosted-browser-certificate.t
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {TrustedPublicPairing} from './public-account-paired-selection.ts';
 
-type Config = Readonly<{enabled: true}>;
+type Config = Readonly<{enabled: true; stun?: string}>;
 type HostWindow = Window & {
   MESH_PUBLIC_RUNNER_V1_CONFIG?: Config;
   MESH_PUBLIC_RUNNER_PAIRING_V1?: {
@@ -21,10 +21,21 @@ type HostWindow = Window & {
 };
 
 /** Local operator text only. Neither discovery nor the coordinator may supply this record. */
-export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
+export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' | 'MESH_PUBLIC_ACCOUNT_AUTH_CONFIG' | 'MESH_PUBLIC_RUNNER_V1_CONFIG'>,
   doc: Document = document, take: (runner: RemoteRegistration) => string = () => ''): (runner: RemoteRegistration, pairingAccount: string,
     signal: AbortSignal) => Promise<TrustedPublicPairing | null> {
   const t = (key: string) => host.MeshI18n?.t(key) ?? key;
+  // Only an explicit operator setting can enable discovery on the issuer host.
+  const issuer = host.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG;
+  const stun = host.MESH_PUBLIC_RUNNER_V1_CONFIG?.stun;
+  let approvedStun: string | undefined;
+  if (issuer?.enabled && typeof stun === 'string') {
+    try {
+      const url = new URL(issuer.issuer);
+      if (url.protocol === 'https:' && url.origin === issuer.issuer &&
+          stun === 'stun:' + url.hostname + ':3478') approvedStun = stun;
+    } catch { /* Invalid site configuration cannot enable STUN. */ }
+  }
   let active = false;
   return async (runner, pairingAccount, signal) => {
     if (active || signal.aborted) return null;
@@ -44,10 +55,25 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
     const prepare = doc.createElement('button'); prepare.type = 'button'; prepare.textContent = t('account.runnerQrPrepare');
     const confirm = doc.createElement('button'); confirm.type = 'button'; confirm.hidden = true;
     confirm.textContent = t('account.runnerQrContinue');
+    const again = doc.createElement('button'); again.type = 'button'; again.hidden = true;
+    again.textContent = t('account.runnerPairAgain');
     const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.textContent = t('common.cancel');
-    dialog.append(title, help, input, error, pin, prepare, confirm, cancel);
+    dialog.append(title, help, input, error, pin, prepare, confirm, again, cancel);
     doc.body.append(dialog);
     let prepared: TrustedPublicPairing | null = null;
+    if (!input.value) {
+      const saved = await certificateStore.loadRetained();
+      if (signal.aborted) { dialog.remove(); active = false; return null; }
+      if (saved) {
+        prepared = {pinnedKey: saved.key, retainedApproval: saved.envelope,
+          browserCertificate: saved.browserCertificate, directScopedInventory: true};
+        again.hidden = false;
+        help.textContent = t('account.runnerRemembered');
+        input.hidden = true; prepare.hidden = true; confirm.hidden = false;
+        pin.textContent = t('account.runnerQrFingerprint') + ' ' + browserCertificateSha256(saved.browserCertificate);
+        pin.hidden = false;
+      }
+    }
     let settled = false;
     return new Promise<TrustedPublicPairing | null>(resolve => {
       const finish = (value: TrustedPublicPairing | null) => {
@@ -59,13 +85,14 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
           if (dialog.open) dialog.close();
           dialog.show();
           input.hidden = true; prepare.hidden = true; confirm.hidden = true;
+          again.hidden = true;
           cancel.textContent = t('common.close');
         } else {
           signal.removeEventListener('abort', abort);
           dialog.removeEventListener('cancel', onCancel);
           if (dialog.open) dialog.close(); dialog.remove(); active = false;
         }
-        resolve(value);
+        resolve(value && approvedStun ? {...value, rtcConfig: {iceServers: [{urls: approvedStun}]}} : value);
       };
       const abort = () => { if (!settled) finish(null); else {
         signal.removeEventListener('abort', abort);
@@ -77,6 +104,17 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
       dialog.addEventListener('cancel', onCancel);
       cancel.addEventListener('click', abort);
       confirm.addEventListener('click', () => finish(prepared));
+      again.addEventListener('click', () => {
+        if (settled || again.hidden) return;
+        // A revoked approval can still verify locally, even for the same runner key.
+        // Leave storage intact until a replacement has been verified.
+        prepared = null;
+        help.textContent = t('account.runnerQrHelp');
+        pin.hidden = true; pin.textContent = '';
+        again.hidden = true; confirm.hidden = true;
+        input.hidden = false; prepare.hidden = false;
+        input.focus();
+      });
       prepare.addEventListener('click', async () => {
         if (settled || prepared) return;
         let qr: string;
@@ -92,10 +130,8 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n'>,
             throw new Error('runner_certificate_unavailable');
           const {browserCertificate} = storedCertificate;
           if (settled || signal.aborted) return;
-          const retainedApproval = await certificateStore.loadApproval(parsed.runnerPublicKey);
-          if (settled || signal.aborted) return;
+          // A scanned or typed invitation always uses its own challenge.
           prepared = {localQr: qr, browserCertificate, directScopedInventory: true,
-            ...(retainedApproval ? {retainedApproval} : {}),
             saveVerifiedApproval: envelope => certificateStore.saveVerifiedApproval(parsed.runnerPublicKey, envelope)};
           pin.textContent = `${t('account.runnerQrFingerprint')} ${browserCertificateSha256(browserCertificate)}`;
           pin.hidden = false; confirm.hidden = false; error.hidden = true;

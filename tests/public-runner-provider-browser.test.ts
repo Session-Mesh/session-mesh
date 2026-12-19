@@ -30,7 +30,9 @@ test('real document config opens local QR and certificate flow on desktop and ph
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="mesh-public-runner-app" content="v1">
             <link rel="stylesheet" href="/static/style.css">
-            <script>window.MESH_PUBLIC_RUNNER_V1_CONFIG=Object.freeze({enabled:true})</script>
+            <script>window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG={enabled:true,issuer:'https://login.example.test'};
+            window.MESH_PUBLIC_RUNNER_V1_CONFIG=Object.freeze({enabled:true,
+              stun:'stun:${width === 390 ? "login" : "other"}.example.test:3478'})</script>
             <script src="/static/public-runner-provider.js"></script>`});
         });
         await page.goto('https://app.example.test/');
@@ -56,11 +58,12 @@ test('real document config opens local QR and certificate flow on desktop and ph
         await page.getByRole('button', {name: 'account.runnerQrContinue'}).click();
         const result = await page.evaluate(async () => {
           const value = await (window as any).pairingResult;
-          return {qr: value?.localQr, scoped: value?.directScopedInventory,
+          return {ice: value?.rtcConfig?.iceServers ?? [], qr: value?.localQr, scoped: value?.directScopedInventory,
             certificate: value?.browserCertificate instanceof RTCCertificate,
             fingerprintVisible: Boolean(document.querySelector('.public-runner-pin:not([hidden])'))};
         });
-        assert.deepEqual(result, {qr, scoped: true, certificate: true, fingerprintVisible: true});
+        assert.deepEqual(result, {ice: width === 390 ? [{urls: 'stun:login.example.test:3478'}] : [],
+          qr, scoped: true, certificate: true, fingerprintVisible: true});
         await page.getByRole('button', {name: 'common.close'}).click();
         const pins: string[] = [];
         for (const [account, runnerId] of [['A'.repeat(43), 'runner'], ['A'.repeat(42) + 'E', 'runner'],
