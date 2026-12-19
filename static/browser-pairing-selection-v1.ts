@@ -3,7 +3,7 @@
 
 import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
 import type {LocalRunnerPairing} from './browser-local-pairing.ts';
-import {validPairingLabel} from './local-pairing-v1.ts';
+import {encodeBase64url32, parseSignedEnvelope, validPairingLabel} from './local-pairing-v1.ts';
 import {connectPairedRunner} from './browser-runner-follow.ts';
 import type {BrowserPairedFollowOptions, BrowserRunnerConnection, RunnerSelection, ScopedSignaling} from
   './browser-runner-follow.ts';
@@ -41,6 +41,22 @@ export function verifyBrowserInvitation(account: string, registrationId: string,
     throw new TypeError('browser_invitation_invalid');
   const invitation = Object.freeze({state: 'invitation_verified' as const, account, registrationId, runnerId,
     localPairing: Object.freeze(parseLocalRunnerPairing(localQr))});
+  localInvitations.add(invitation);
+  return invitation;
+}
+
+/** Use only the approval checked against the locally pinned key and certificate. */
+export function retainedSelection(account: string, registrationId: string, runnerId: string,
+  key: string, source: string): InvitationVerified {
+  const signed = parseSignedEnvelope(source);
+  if (!validPairingLabel(account) || !printable(registrationId) || !printable(runnerId) ||
+      signed.kind !== 'pairing_approval_v1' || signed.approval.account !== account ||
+      signed.approval.registration !== registrationId || signed.approval.runner !== runnerId ||
+      encodeBase64url32(signed.approval.runnerPublicKey) !== key)
+    throw new TypeError('runner_pairing_approval_invalid');
+  const invitation = Object.freeze({state: 'invitation_verified' as const, account, registrationId, runnerId,
+    localPairing: Object.freeze({runnerPublicKey: key,
+      pairingChallenge: encodeBase64url32(signed.approval.pairingChallenge)})});
   localInvitations.add(invitation);
   return invitation;
 }
