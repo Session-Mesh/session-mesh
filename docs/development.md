@@ -1247,3 +1247,21 @@ rate-limited without touching anything else.
 The server side is OCaml: the web server `mesh-web`, the native PTY host, the command-line programs
 and the MCP servers. The browser code, the dictation worker and the tests are TypeScript. The project
 has no Python ([CONTRIBUTING.md](../CONTRIBUTING.md#no-python)).
+
+### Checking an upcoming xterm.js release
+
+The browser suite checks the bundled terminal by default. To probe a candidate such as a
+7.0 prerelease, extract trusted npm packages into a scratch directory. Copy the browser
+bundles `lib/xterm.js` and `lib/addon-fit.js` as `xterm.min.js` and `addon-fit.min.js`,
+and copy `css/xterm.css` as `xterm.css`. Use matching versions of the terminal and fit addon.
+
+```sh
+MESH_XTERM_CANDIDATE="$candidate" MESH_CHROMIUM="$chromium" MESH_REQUIRE_BROWSER=1 \
+  node --experimental-strip-types --test tests/xterm-compat-browser.test.ts
+```
+
+This probe loads those three files in an empty page and checks the parser and input hooks,
+fractional scrolling, scrollbar, alternate screen, resize and disposal. Before updating the
+pin, run the browser suite in a disposable checkout with all three files in `static/vendor/`.
+Only the probe reads the candidate variable. Include the phone gestures, return-to-bottom,
+replay and focus scenarios. Verify the vendor hashes and license files on every update.

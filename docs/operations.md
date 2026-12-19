@@ -1090,8 +1090,8 @@ holds the whole output is unchanged. This is done by the PTY host, so it takes e
 host restart, which ends every session. The menu action that restores the full-screen scroll by hand
 stays, for older hosts.
 
-The modes are those of the terminal in the browser (xterm.js 5.5), which the host follows as that
-terminal parses the output. Alternate scroll (mode 1007) is not restored, because xterm.js 5.5 does
+The modes are those of the terminal in the browser (xterm.js 6.0), which the host follows as that
+terminal parses the output. Alternate scroll (mode 1007) is not restored, because xterm.js 6.0 does
 not implement it. When the replay starts inside a title, a DCS payload or another string sequence,
 the rest of that sequence is not sent, so it does not appear as text, provided its end (or the
 start of another sequence) lies within the first 4096 bytes of the replay; otherwise the replay is
