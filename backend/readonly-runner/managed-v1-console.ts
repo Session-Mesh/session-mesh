@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {displayFrame, type ConsoleFrame, type Phase} from './runner-display.ts';
+import type {EventEmitter} from 'node:events';
 import {openSync, closeSync, existsSync, writeSync} from 'node:fs';
 import {ReadStream, WriteStream, isatty} from 'node:tty';
 import {createInterface} from 'node:readline';
@@ -21,6 +22,27 @@ export type PairingConsoleIo = Readonly<{
   write(text: string, frame?: ConsoleFrame): void;
   close(): void;
 }>;
+
+/** Preserve stream errors that readline otherwise forwards only on its own emitter. */
+export function watchPairingConsoleFailures(reader: EventEmitter, input: EventEmitter, output: EventEmitter,
+  closeReader: () => void): Promise<never> {
+  let terminalFailure: Error | undefined;
+  let rejectTerminalFailure!: (error: Error) => void;
+  const failure = new Promise<never>((_, reject) => { rejectTerminalFailure = reject; });
+  // The provider can be setting up while stream errors arrive, before run()
+  // attaches the race handler. Mark the rejection handled until then.
+  void failure.catch(() => {});
+  const failTerminal = (error: Error) => {
+    if (terminalFailure) return;
+    terminalFailure = error;
+    rejectTerminalFailure(error);
+    closeReader();
+  };
+  reader.on('error', failTerminal);
+  input.on('error', failTerminal);
+  output.on('error', failTerminal);
+  return failure;
+}
 
 /** Local operator commands; no coordinator or piped stdin can grant consent. */
 export class ManagedV1Console {
@@ -98,6 +120,7 @@ export class ManagedV1Console {
     const readLines = async () => {
       if (this.io.dashboard) this.home(); else this.io.write(`${this.text.inviteHint}\n`);
       for await (const raw of this.io.lines) {
+        if (this.stopped) break;
         const command = raw.trim();
         if (command === 'quit') break;
         if (this.pending) {
@@ -116,7 +139,8 @@ export class ManagedV1Console {
         let invitation: string;
         try { invitation = await this.provider.createInvitation(this.scope.registration, this.scope.runner); }
         catch {
-          if (!this.stopped) this.io.write(`${this.text.denied}\n`);
+          if (this.stopped) break;
+          this.io.write(`${this.text.denied}\n`);
           continue;
         }
         if (this.stopped) break;
@@ -264,20 +288,7 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
   const input = new ReadStream(inputFd);
   const output = new WriteStream(outputFd);
   const reader = createInterface({input, output, terminal: true});
-  let terminalFailure: Error | undefined;
-  let rejectTerminalFailure!: (error: Error) => void;
-  const failure = new Promise<never>((_, reject) => { rejectTerminalFailure = reject; });
-  // The provider can be setting up while stream errors arrive, before run()
-  // attaches the race handler. Mark the rejection handled until then.
-  void failure.catch(() => {});
-  const failTerminal = (error: Error) => {
-    if (terminalFailure) return;
-    terminalFailure = error;
-    rejectTerminalFailure(error);
-    reader.close();
-  };
-  input.on('error', failTerminal);
-  output.on('error', failTerminal);
+  const failure = watchPairingConsoleFailures(reader, input, output, () => reader.close());
   const dashboard = process.env.MESH_RUNNER_CONSOLE?.startsWith('/') === true &&
     existsSync(process.env.MESH_RUNNER_CONSOLE) && process.env.TERM !== 'dumb';
   let last: (() => void) | undefined;
