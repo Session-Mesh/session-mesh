@@ -11,7 +11,13 @@
       "path": "static/vendor/xterm.min.js",
       "rule": "secret",
       "substring": "generic-api-key:sha256:640aed0105386a54b4a1d9115bc0a4efa6044bec37a70cb969759b06f7d9b739",
-      "reason": "Not a secret: gitleaks generic-api-key matches a minified class-export assignment (a 16-character JavaScript identifier, a key-map class name) in @xterm/xterm 5.5.0 lib/xterm.js, vendored unchanged. Reviewed 2026-11-14; recompute the digest when xterm is updated."
+      "reason": "Chained initialization of FourKeyMap and TwoKeyMap exports to void 0 in the unmodified @xterm/xterm 6.0.0 npm bundle."
+    },
+    {
+      "path": "static/vendor/xterm.min.js",
+      "rule": "secret",
+      "substring": "generic-api-key:sha256:5b8df27ca33adad66f54f20c34daa467b81f1e9b544d6759d7bab23e4a6f3f96",
+      "reason": "Chained initialization of SequencerByKey, Sequencer and Throttler exports to void 0 in the unmodified @xterm/xterm 6.0.0 npm bundle."
     },
     {
       "path": "static/vendor/monaco/vs/editor/editor.main.js",

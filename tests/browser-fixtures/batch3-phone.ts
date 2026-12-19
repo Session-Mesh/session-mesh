@@ -23,7 +23,7 @@ export const LOOP_LINES = 300;
 export const PRINTING = `exec bash --norc\rclear; seq 1 300; for i in $(seq 1 ${LOOP_LINES}); do echo L$i; sleep 0.02; done; read\r`;
 
 export const scrollTop = (tab: Page): Promise<number> =>
-  tab.evaluate(() => (document.querySelector('.pane.active .xterm-viewport') as HTMLElement).scrollTop);
+  tab.evaluate(() => active.term._core._viewport._scrollableElement.getScrollPosition().scrollTop);
 
 export const bufferLines = (tab: Page): Promise<string[]> => tab.evaluate(() => {
   const b = active.term.buffer.active, out: string[] = [];

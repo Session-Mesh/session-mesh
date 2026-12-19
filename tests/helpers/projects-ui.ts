@@ -125,13 +125,10 @@ export class ProjectsUiFixture {
       active.noteUserScroll(false);
       active.term.scrollToLine(20);
     })()`);
-    // xterm updates the logical row synchronously but applies scrollTop and
-    // handles its native scroll event on a later frame. Capture the baseline
-    // only after that DOM and buffer state agree.
+    // Wait for the virtual scrollbar and the buffer to agree across frames.
     await page.waitForFunction(`(() => {
-      const viewport = active.termEl.querySelector('.xterm-viewport');
-      if (!viewport) return false;
-      const lineHeight = viewport.scrollHeight / (active.term.buffer.active.baseY + active.term.rows);
+      const viewport = active.term._core._viewport._scrollableElement.getScrollPosition();
+      const lineHeight = active.termEl.querySelector('.xterm-screen').clientHeight / active.term.rows;
       const aligned = Math.abs(viewport.scrollTop / lineHeight - active.term.buffer.active.viewportY) < 1;
       const previous = window.sessionScrollStable;
       window.sessionScrollStable = aligned ? (previous ?? 0) + 1 : 0;
@@ -197,9 +194,8 @@ export class ProjectsUiFixture {
         window.termFitStable = null;
         return false;
       }
-      const element = active.termEl.querySelector('.xterm-viewport');
-      if (!element) return false;
-      const lineHeight = element.scrollHeight / (active.term.buffer.active.baseY + active.term.rows);
+      const element = active.term._core._viewport._scrollableElement.getScrollPosition();
+      const lineHeight = active.termEl.querySelector('.xterm-screen').clientHeight / active.term.rows;
       const viewport = active.term.buffer.active.viewportY;
       if (!Number.isFinite(lineHeight) || lineHeight <= 0 || Math.abs(element.scrollTop / lineHeight - viewport) >= 1) {
         window.termFitStable = null;
@@ -234,10 +230,10 @@ export class ProjectsUiFixture {
     if(sameViewport) {
       await this.waitForTermFit(page);
       const viewport = await page.evaluate(`(() => {
-        const element = active.termEl.querySelector('.xterm-viewport');
+        const element = active.term._core._viewport._scrollableElement;
         return {actual: active.term.buffer.active.viewportY, expected: window.sessionViewport,
           rows: active.term.rows, base: active.term.buffer.active.baseY, fit: active.fitSize(), touch,
-          scrollTop: element?.scrollTop, height: element?.clientHeight, scrollHeight: element?.scrollHeight,
+          scrollTop: element.getScrollPosition().scrollTop,
           followOutput: active.conn.followOutput, fonts: document.fonts.status};
       })()`);
       assert.equal(viewport.actual, viewport.expected, JSON.stringify(viewport));
