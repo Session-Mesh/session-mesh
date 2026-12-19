@@ -63,9 +63,13 @@ export class PtyFrameReader {
     return () => signal.removeEventListener('abort', onAbort);
   }
 
+  throwIfFailed(): void {
+    if (this.failure) throw this.failure;
+  }
+
   async next(): Promise<PtyFrame> {
     for (;;) {
-      if (this.failure) throw this.failure;
+      this.throwIfFailed();
       if (this.buffer.length >= 5) {
         const kind = this.buffer.toString('latin1', 0, 1);
         const length = this.buffer.readUInt32BE(1);

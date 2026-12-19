@@ -3,7 +3,7 @@
 
 import {parseLocalRunnerPairing} from './browser-local-pairing.ts';
 import type {LocalRunnerPairing} from './browser-local-pairing.ts';
-import {validPairingLabel} from './local-pairing-v1.ts';
+import {encodeBase64url32, parseSignedEnvelope, validPairingLabel} from './local-pairing-v1.ts';
 import {connectPairedRunner} from './browser-runner-follow.ts';
 import type {BrowserPairedFollowOptions, BrowserRunnerConnection, RunnerSelection, ScopedSignaling} from
   './browser-runner-follow.ts';
@@ -45,6 +45,22 @@ export function verifyBrowserInvitation(account: string, registrationId: string,
   return invitation;
 }
 
+/** Use only the approval checked against the locally pinned key and certificate. */
+export function retainedSelection(account: string, registrationId: string, runnerId: string,
+  key: string, source: string): InvitationVerified {
+  const signed = parseSignedEnvelope(source);
+  if (!validPairingLabel(account) || !printable(registrationId) || !printable(runnerId) ||
+      signed.kind !== 'pairing_approval_v1' || signed.approval.account !== account ||
+      signed.approval.registration !== registrationId || signed.approval.runner !== runnerId ||
+      encodeBase64url32(signed.approval.runnerPublicKey) !== key)
+    throw new TypeError('runner_pairing_approval_invalid');
+  const invitation = Object.freeze({state: 'invitation_verified' as const, account, registrationId, runnerId,
+    localPairing: Object.freeze({runnerPublicKey: key,
+      pairingChallenge: encodeBase64url32(signed.approval.pairingChallenge)})});
+  localInvitations.add(invitation);
+  return invitation;
+}
+
 /** One explicit selection mutation. An uncertain reply is never replayed. */
 export async function selectBrowserInvitation(invitation: InvitationVerified, request: AccountRequest,
   signal: AbortSignal): Promise<SelectionPending> {
@@ -54,9 +70,21 @@ export async function selectBrowserInvitation(invitation: InvitationVerified, re
     throw new TypeError('browser_invitation_invalid');
   // Claim before the mutation: a lost response may have committed the selection.
   localInvitations.delete(invitation);
+  const selection = await requestRunnerSelection(invitation, request, signal);
+  const pending = Object.freeze({state: 'selection_pending' as const, invitation, selection});
+  localSelections.add(pending);
+  return pending;
+}
+
+// Selection is a rendezvous only. Neither this receipt nor a stored digest grants access.
+export async function requestRunnerSelection(target: Pick<RunnerSelection, 'registrationId' | 'runnerId'>,
+  request: AccountRequest, signal: AbortSignal): Promise<RunnerSelection> {
+  const {registrationId, runnerId} = target;
+  if (!printable(registrationId) || !printable(runnerId) || signal.aborted)
+    throw new TypeError('browser_selection_invalid');
   const response = await request('/coordination/v1/select', {method: 'POST', signal,
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({registration_id: invitation.registrationId, runner_id: invitation.runnerId})});
+    body: JSON.stringify({registration_id: registrationId, runner_id: runnerId})});
   if (signal.aborted || response.status !== 201 || !response.body) throw new Error('browser_selection_unavailable');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -80,11 +108,7 @@ export async function selectBrowserInvitation(invitation: InvitationVerified, re
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
       Object.keys(data).length !== 1 || !selectionId((data as Record<string, unknown>).id))
     throw new Error('browser_selection_invalid');
-  const pending = Object.freeze({state: 'selection_pending' as const, invitation,
-    selection: Object.freeze({id: (data as {id: string}).id,
-      registrationId: invitation.registrationId, runnerId: invitation.runnerId})});
-  localSelections.add(pending);
-  return pending;
+  return Object.freeze({id: (data as {id: string}).id, registrationId, runnerId});
 }
 
 /** Final state exists only after signed proof, ready, inventory and exact session selection. */

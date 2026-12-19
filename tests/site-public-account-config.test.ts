@@ -249,8 +249,10 @@ test('configured full Pages page shows Account and clears callback before app sc
   }
 });
 
-test('approved runner artifact boots its real provider before Account on desktop and phone', {skip}, async () => {
-  const artifact = staged(ISSUER, ISSUER, BASE, true);
+for (const profile of ['', 'managed-v1']) test(
+  `approved runner artifact boots its real provider before Account on desktop and phone (${profile || 'default'})`,
+  {skip}, async () => {
+  const artifact = staged(ISSUER, ISSUER, BASE, true, profile);
   assert.equal(artifact.run.status, 0, artifact.run.stderr);
   const prefix = '/pr-73';
   const server = http.createServer((request, response) => {
@@ -276,14 +278,28 @@ test('approved runner artifact boots its real provider before Account on desktop
         await page.waitForFunction(() => Boolean((window as any).MESH_PUBLIC_RUNNER_PAIRING_V1?.enabled));
         assert.equal(await page.evaluate(() => (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.interactiveMesh), true);
         assert.equal(await page.locator('#account-public-sign-in').evaluate(element => (element as HTMLElement).hidden), false);
+        assert.deepEqual(await page.evaluate(() => (window as any).MESH_PUBLIC_RUNNER_V1_CONFIG), profile
+          ? {enabled: true, browserRenewalV1: true, runnerAttachmentV1: true, stun: 'stun:issuer.example.test:3478'}
+          : {enabled: true});
         await page.evaluate(() => {
           (window as any).runnerDialog = (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.resolve(
             {registrationId: 'reg', runnerId: 'runner'}, 'A'.repeat(43), new AbortController().signal);
         });
         await page.locator('.public-runner-pairing').waitFor({state: 'visible'});
+        if (profile) {
+          const dialog = page.locator('.public-runner-pairing');
+          const scan = dialog.getByRole('button', {name: 'Scan QR code'});
+          const input = dialog.locator('textarea');
+          assert.ok(await scan.isVisible());
+          await input.fill('partial invitation');
+          assert.equal(await scan.isVisible(), false);
+          await input.fill('');
+          assert.ok(await scan.isVisible());
+          assert.equal(await dialog.locator('video').count(), 0);
+        }
         await page.locator('.public-runner-pairing button').last().click();
         assert.equal(await page.evaluate(async () => await (window as any).runnerDialog), null);
-        if (width === 1440) {
+        if (width === 1440 && !profile) {
           // Exercise the generated pane-actions.js and app.js served by this artifact.
           // A stale bundle aborts the manual pairing dialog after the discovery deadline.
           const manual = await page.evaluate(async () => {
@@ -316,5 +332,82 @@ test('approved runner artifact boots its real provider before Account on desktop
     if (browser) await browser.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
     artifact.remove();
+  }
+});
+
+test('managed app keeps sign-in and runner discovery connected across its staged callback', {skip}, async () => {
+  const origin = new URL(BASE).origin;
+  const callback = BASE + 'app/callback.html';
+  const site = staged(ISSUER, ISSUER, BASE, true, 'managed-v1');
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    assert.equal(site.run.status, 0, site.run.stderr);
+    browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
+    for (const width of [1440, 390]) {
+      const page: import('playwright-core').Page = await browser.newPage({viewport: {width, height: 844}, isMobile: width === 390, hasTouch: width === 390});
+      const requests: string[] = [];
+      const urls: string[] = [];
+      try {
+        await page.route('**/*', async route => {
+          const request = route.request();
+          const url = new URL(request.url());
+          if (url.href.startsWith(BASE)) {
+            const relative = url.pathname.slice(new URL(BASE).pathname.length);
+            const file = path.resolve(site.output, relative === 'app/' ? 'app/index.html' : relative);
+            if (!file.startsWith(site.output + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile())
+              return route.fulfill({status: 404});
+            return route.fulfill({path: file, headers: {'cache-control': 'no-store', 'referrer-policy': 'no-referrer'}});
+          }
+          if (url.origin !== ISSUER) return route.abort();
+          const headers = {'access-control-allow-origin': origin, 'cache-control': 'no-store'};
+          if (request.method() === 'OPTIONS') return route.fulfill({status: 204, headers: {...headers,
+            'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'authorization,content-type'}});
+          requests.push(request.method() + ' ' + url.pathname);
+          if (url.pathname === '/app-auth/authorize') return route.fulfill({contentType: 'text/html', body: '<title>Sign in</title>'});
+          if (url.pathname === '/app-auth/token') {
+            urls.push(page.url());
+            return route.fulfill({headers, json: {access_token: 'memory-only-token', token_type: 'Bearer', expires_in: 300}});
+          }
+          if (request.headers().authorization !== 'Bearer memory-only-token') return route.abort();
+          if (url.pathname === '/coordination/v1/pairing-context')
+            return route.fulfill({headers, json: {pairing_account_id: 'A'.repeat(43)}});
+          if (url.pathname === '/discovery')
+            return route.fulfill({headers, json: [{registration_id: 'reg', runner_id: 'desk'}]});
+          return route.abort();
+        });
+        page.setDefaultTimeout(5000);
+        const openAccount = async () => {
+          if (width === 390) {
+            await page.locator('#btn-menu').tap();
+            await page.locator('#btn-mobile-actions').tap();
+            await page.locator('[data-mobile-action="btn-account"]').tap();
+          } else await page.locator('#btn-account').click();
+        };
+        await page.goto(BASE + 'app/');
+        const signIn = page.locator('#account-public-sign-in');
+        if (!await signIn.isVisible()) await openAccount();
+        if (width === 390) await signIn.tap();
+        else await signIn.click();
+        await page.waitForURL(ISSUER + '/app-auth/authorize**', {timeout: 5000});
+        const query = new URL(page.url()).searchParams;
+        assert.equal(query.get('redirect_uri'), callback);
+        assert.equal(query.get('response_mode'), 'fragment');
+        const state = query.get('state');
+        assert.ok(state);
+        await page.goto(callback + '#' + new URLSearchParams({code: 'one-time-code', state, iss: ISSUER}));
+        const row = page.locator('#account-remote-discovery button[data-runner-select="reg"][data-runner-id="desk"]');
+        await row.waitFor({state: 'attached', timeout: 5000});
+        assert.deepEqual(urls, [callback]);
+        assert.deepEqual(requests, ['GET /app-auth/authorize', 'POST /app-auth/token', 'POST /discovery']);
+        if (!await row.isVisible()) await openAccount();
+        if (width === 390) await row.tap();
+        else await row.click();
+        await page.locator('.public-runner-pairing textarea').waitFor();
+        assert.deepEqual(requests.slice(3), ['POST /coordination/v1/pairing-context']);
+      } finally { await page.context().close(); }
+    }
+  } finally {
+    await browser?.close();
+    site.remove();
   }
 });

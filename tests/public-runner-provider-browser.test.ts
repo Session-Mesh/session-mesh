@@ -30,7 +30,9 @@ test('real document config opens local QR and certificate flow on desktop and ph
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <meta name="mesh-public-runner-app" content="v1">
             <link rel="stylesheet" href="/static/style.css">
-            <script>window.MESH_PUBLIC_RUNNER_V1_CONFIG=Object.freeze({enabled:true})</script>
+            <script>window.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG={enabled:true,issuer:'https://login.example.test'};
+            window.MESH_PUBLIC_RUNNER_V1_CONFIG=Object.freeze({enabled:true,
+              stun:'stun:${width === 390 ? "login" : "other"}.example.test:3478'})</script>
             <script src="/static/public-runner-provider.js"></script>`});
         });
         await page.goto('https://app.example.test/');
@@ -56,11 +58,12 @@ test('real document config opens local QR and certificate flow on desktop and ph
         await page.getByRole('button', {name: 'account.runnerQrContinue'}).click();
         const result = await page.evaluate(async () => {
           const value = await (window as any).pairingResult;
-          return {qr: value?.localQr, scoped: value?.directScopedInventory,
+          return {ice: value?.rtcConfig?.iceServers ?? [], qr: value?.localQr, scoped: value?.directScopedInventory,
             certificate: value?.browserCertificate instanceof RTCCertificate,
             fingerprintVisible: Boolean(document.querySelector('.public-runner-pin:not([hidden])'))};
         });
-        assert.deepEqual(result, {qr, scoped: true, certificate: true, fingerprintVisible: true});
+        assert.deepEqual(result, {ice: width === 390 ? [{urls: 'stun:login.example.test:3478'}] : [],
+          qr, scoped: true, certificate: true, fingerprintVisible: true});
         await page.getByRole('button', {name: 'common.close'}).click();
         const pins: string[] = [];
         for (const [account, runnerId] of [['A'.repeat(43), 'runner'], ['A'.repeat(42) + 'E', 'runner'],
@@ -157,3 +160,130 @@ test('phone scan survives explicit PKCE login, fills one matching invitation and
       assert.equal(requests.some(r => r.includes(key) || r.includes('selection')), false);
     } finally { await browser.close(); }
   });
+
+test('camera fills a matching invitation only after a click and stops before review', {skip, timeout: 25000}, async () => {
+  // Synthetic QR for the reg/runner tuple, with the two zero-valued test fields above.
+  const pixels = [
+    '#######..####.#....#####.#...####.#######',
+    '#.....#.##.#...##.#........#.##...#.....#',
+    '#.###.#..#.##.#.#.##..#.#..#....#.#.###.#',
+    '#.###.#.#..##..#..#..#.######.###.#.###.#',
+    '#.###.#...##..###.#..##..###..#.#.#.###.#',
+    '#.....#.###.#..........####.#..##.#.....#',
+    '#######.#.#.#.#.#.#.#.#.#.#.#.#.#.#######',
+    '.........##.##..#..###....#..............',
+    '#####.######.##..#..#..###.#####.#.#.#.#.',
+    '#..#.#..##.###.#.####..#....#####.####.##',
+    '#....###.##.###.##...#...#.#.#....#.#...#',
+    '.#####.#.#.#.#.#.#####..#.##..#..#..##.#.',
+    '#.#.#####.#...#.#..#..#....#.#..##..####.',
+    '#.#.#....##.#..#.####.#.#..####...##.#..#',
+    '###.#######..#####.#.##.##...#.###.##.#..',
+    '....#..#....#..#..#..###..###.##.#..#..#.',
+    '...#####.#..#..###....#.###.##..##.#.#...',
+    '##..##..#.#...#...##.###.#..#..######...#',
+    '..#..##...##...#..#.#...#####.#.#####..#.',
+    '...##....#..#.###..####.#..#.#..#...##..#',
+    '.....####...#.....#.##..#####..#.##..##..',
+    '..#....###...#####.#.#.#.#.#..#.##.####.#',
+    '##.#.###.#.##.#..#..#.###.##...#..#......',
+    '##...#..#..#.#..#.####..#.#.#.#.####.###.',
+    '..##.###...##.#..#.......###.#.#.......##',
+    '.#.#...##..#.#..#####.##....#########..#.',
+    '#..##.#..#..######..#.#....##...#..#.####',
+    '##.###...###.#..###.##...##.#.#...##.....',
+    '#..#####...#..###.....##..#..##.##..#####',
+    '#...#...#.#.#..#..#..#.##...#.....#.#..##',
+    '#.##.#####...#.##..###....#........#.##..',
+    '#...##.#....####.....###..##...##...#.#..',
+    '#.######.#..#..#.#.#....####.#..######...',
+    '........###.#.###..########..#..#...#.#.#',
+    '#######.##........#..#..#.##..###.#.#.##.',
+    '#.....#..#.##.#....#..#.#..###.##...#..#.',
+    '#.###.#.#...#..#..#.######.##.#.#####.#.#',
+    '#.###.#.#....####..#....#.#...#.......#.#',
+    '#.###.#.##.##....##..###.#.####.#.#.#..#.',
+    '#.....#.#.##....#.#.###.#.#.#...##.#.#.#.',
+    '#######.#.##.##..####.########.###.#.##..',
+  ];
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}, hasTouch: true});
+    await page.route('https://app.example.test/**', route => route.fulfill({contentType: 'text/html',
+      body: '<meta name="mesh-public-runner-app" content="v1"><body></body>'}));
+    await page.goto('https://app.example.test/app/');
+    await page.evaluate(rows => {
+      const w = window as any;
+      w.MESH_PUBLIC_RUNNER_V1_CONFIG = {enabled: true};
+      w.calls = 0;
+      const canvas = document.createElement('canvas');
+      // Portrait input exercises the 720-pixel downscale before decoding.
+      canvas.width = 1080; canvas.height = 1920;
+      const cell = 12;
+      const left = (canvas.width - rows.length * cell) / 2;
+      const top = (canvas.height - rows.length * cell) / 2;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'black';
+      rows.forEach((row, y) => [...row].forEach((pixel, x) => {
+        if (pixel === '#') ctx.fillRect(left + x * cell, top + y * cell, cell, cell);
+      }));
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {value: async () => {
+        w.calls++;
+        if (w.calls === 1) throw new DOMException('Denied', 'NotAllowedError');
+        w.stream = canvas.captureStream(10);
+        if (w.calls === 3) await new Promise(resolve => { w.release = resolve; });
+        else w.tick = setInterval(() => ctx.fillRect(left, top, cell, cell), 100);
+        return w.stream;
+      }});
+    }, pixels);
+    await page.addScriptTag({path: 'static/public-runner-provider.js'});
+    const open = (runnerId: string) => page.evaluate(id => {
+      const w = window as any;
+      w.pending = w.MESH_PUBLIC_RUNNER_PAIRING_V1.resolve({registrationId: 'reg', runnerId: id},
+        'A'.repeat(43), new AbortController().signal);
+    }, runnerId);
+    await open('runner');
+    const scan = page.getByRole('button', {name: 'account.runnerScan', exact: true});
+    await scan.waitFor();
+    assert.equal(await page.evaluate(() => (window as any).calls), 0);
+    await scan.tap();
+    await page.locator('[role=alert]').waitFor();
+    assert.equal(await page.locator('textarea').isEditable(), true);
+    // Permission denial must leave the entire manual verification flow usable.
+    await page.locator('textarea').fill(qr);
+    await page.getByRole('button', {name: 'account.runnerQrPrepare'}).tap();
+    await page.locator('.public-runner-pin').waitFor();
+    assert.equal(await page.getByRole('button', {name: 'account.runnerQrContinue'}).isVisible(), true);
+    assert.equal(await page.evaluate(() => (window as any).calls), 1);
+    await page.getByRole('button', {name: 'common.cancel'}).tap();
+    assert.equal(await page.evaluate(() => (window as any).pending), null);
+    await open('runner');
+    // The expired-approval action listens on the field for a replacement invitation.
+    await page.locator('textarea').evaluate(field => {
+      field.addEventListener('input', () => { field.dataset.changed = 'yes'; }, {once: true});
+    });
+    await scan.tap();
+    await page.waitForFunction(() => !!document.querySelector('textarea')?.value);
+    assert.equal(await page.locator('textarea').getAttribute('data-changed'), 'yes');
+    assert.equal(await page.locator('textarea').inputValue(), qr);
+    assert.equal(await page.locator('.public-runner-pin').isVisible(), false);
+    const stopped = () => page.waitForFunction(() => (window as any).stream.getTracks()[0].readyState === 'ended');
+    await stopped();
+    const cancel = page.getByRole('button', {name: 'common.cancel'});
+    await cancel.tap();
+    await page.evaluate(() => clearInterval((window as any).tick));
+    await open('runner');
+    await scan.tap();
+    await cancel.tap();
+    await page.evaluate(() => (window as any).release());
+    await stopped();
+    await open('different');
+    await scan.tap();
+    await page.locator('[role=alert]').waitFor();
+    await stopped();
+    assert.equal(await page.locator('textarea').inputValue(), '');
+    assert.equal(await page.locator('textarea').isEditable(), true);
+  } finally { await browser.close(); }
+});

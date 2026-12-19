@@ -25,7 +25,7 @@ const catalogFiles = () => fs.readdirSync(I18N).filter(name => /^[a-z]{2,3}(-[a-
 const loadCatalog = (code: string) => readJson(path.join(I18N, `${code}.json`)) as Catalog;
 
 // Files the scan does not apply to, with the reason.
-const GENERATED = new Set(['account-host-connector.js', 'public-account-entry.js', 'pane-actions.js', 'folder-state.js', 'history-state.js', 'session-activity.js',
+const GENERATED = new Set(['account-host-connector.js', 'public-account-entry.js', 'public-runner-provider.js', 'pane-actions.js', 'folder-state.js', 'history-state.js', 'session-activity.js',
   'demo-catalog.js', 'demo-view.js', 'diff-view.js', 'workspace-spec.js', 'shortcuts.js', 'terminal-links.js', 'projects.js', 'work-view.js', 'themes.js', 'update-notice.js', 'claude-config-notice.js', 'sessions-progress.js', 'flow-view.js']);   // built from the .ts next to them
 // Sandboxed documents rendered by the server (/view, demo scenes): no network
 // (connect-src 'none'), no storage, so no catalog can reach them until the
@@ -335,6 +335,14 @@ test('generated public Account entry is covered by its authored TypeScript modul
   const scanned = new Set(interfaceFiles());
   assert.equal(scanned.has(path.join(STATIC, 'public-account-entry.js')), false);
   assert.ok(scanned.has(path.join(STATIC, 'public-account-entry.ts')));
+});
+
+test('the generated runner bundle is covered through its authored sources, excluding bundled decoder errors', () => {
+  const scanned = new Set(interfaceFiles());
+  assert.equal(scanned.has(path.join(STATIC, 'public-runner-provider.js')), false);
+  for (const source of ['public-runner-provider.ts', 'runner-camera.ts', 'runner-invitation-link.ts']) {
+    assert.ok(scanned.has(path.join(STATIC, source)), source + ' must stay in the literal/key scan');
+  }
 });
 
 export function scanFiles(files: string[]): ScanResult {

@@ -5,7 +5,9 @@ import type {RemoteRegistration, RemoteRunnerSelection} from './remote-runner-di
 import type {ExactRunnerSession, ScopedRunnerRequest} from './runner-output-source.ts';
 import type {PairingVerified} from './browser-pairing-selection-v1.ts';
 import type {BrowserRunnerConnection} from './browser-runner-follow.ts';
-import {verifyBrowserInvitation, selectBrowserInvitation, connectBrowserSelection} from
+import type {HostedRunnerCertificateStore} from './hosted-browser-certificate.ts';
+import {createBrowserRenewal} from './browser-renewal-follow.ts';
+import {requestRunnerSelection, retainedSelection, verifyBrowserInvitation, selectBrowserInvitation, connectBrowserSelection} from
   './browser-pairing-selection-v1.ts';
 import {createPublicRunnerSignaling} from './public-runner-signaling-v1.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
@@ -15,7 +17,9 @@ import {claimOneUseRunnerInvitation} from './page-persistence.ts';
 
 /** All fields must come from an explicitly approved local host bridge. No discovery field supplies proof. */
 export type TrustedPublicPairing = Readonly<{
-  localQr: string;
+  renewalStore?: HostedRunnerCertificateStore;
+  localQr?: string;
+  pinnedKey?: string;
   browserCertificate: RTCCertificate;
   retainedApproval?: string;
   saveVerifiedApproval?: (envelope: string) => Promise<boolean>;
@@ -62,7 +66,8 @@ const supportedRtcConfig = (config?: RTCConfiguration): boolean => {
 
 /** One explicit click => one selection POST. Connection and UI attach follow signed proof asynchronously. */
 export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
-  bridge: PublicPairedRunnerBridge | undefined, lifetime: AbortSignal): RemoteRunnerSelection {
+  bridge: PublicPairedRunnerBridge | undefined, lifetime: AbortSignal,
+  renewal?: Parameters<typeof createBrowserRenewal>[5]): RemoteRunnerSelection {
   let attached: BrowserRunnerConnection | null = null;
   let interactiveInFlight = false;
   let interactiveConsumed = false;
@@ -91,27 +96,50 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     if (linked.aborted || !trusted) return linked.aborted ? 'unavailable' : 'unpaired';
     if (!trusted.browserCertificate || !supportedRtcConfig(trusted.rtcConfig) ||
         (bridge.interactiveMesh === true && trusted.directScopedInventory !== true)) return 'unpaired';
-    try { parseLocalRunnerPairing(trusted.localQr); }
-    catch { return 'unpaired'; }
     let invitation;
-    try { invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr); }
-    catch { return 'unpaired'; }
-    try { if (!await claimLocalQr(trusted.localQr, linked)) return 'unavailable'; }
-    catch { return 'unavailable'; }
+    try {
+      if (trusted.renewalStore) {
+        if (!renewal || !bridge.interactiveMesh || trusted.localQr !== undefined ||
+            trusted.retainedApproval || trusted.pinnedKey || trusted.saveVerifiedApproval ||
+            !await trusted.renewalStore.renewalDigest() || linked.aborted) return 'unpaired';
+      } else if (trusted.localQr !== undefined) {
+        invitation = verifyBrowserInvitation(account, runner.registrationId, runner.runnerId, trusted.localQr);
+        try { if (!await claimLocalQr(trusted.localQr, linked)) return 'unavailable'; }
+        catch { return 'unavailable'; }
+      } else {
+        if (!trusted.pinnedKey || !trusted.retainedApproval) return 'unpaired';
+        invitation = retainedSelection(account, runner.registrationId, runner.runnerId,
+          trusted.pinnedKey, trusted.retainedApproval);
+      }
+    } catch { return 'unpaired'; }
     // The local invitation is claimed before the POST. A missing reply may have committed it.
     claimedAttempts.add(attemptSignal);
     if (bridge.interactiveMesh === true) interactiveConsumed = true;
-    let pending;
-    try { pending = await selectBrowserInvitation(invitation, fetcher, linked); }
-    catch { return 'unavailable'; }
-    if (linked.aborted) return 'unavailable';
-    void connectBrowserSelection(pending, {
-      selectSession: (sessions, signal) => bridge.chooseSession(runner, sessions, signal),
-      browserCertificate: trusted.browserCertificate,
+    const options = {
+      selectSession: (sessions: readonly ExactRunnerSession[], signal: AbortSignal) =>
+        bridge.chooseSession(runner, sessions, signal),
       requestScoped: unsupportedScopedRequest,
       directScopedInventory: trusted.directScopedInventory === true,
-      signal: linked, ...(trusted.rtcConfig ? {rtcConfig: trusted.rtcConfig} : {}),
-    }, selection => createPublicRunnerSignaling(fetcher, selection), trusted.retainedApproval).then(async paired => {
+      ...(trusted.rtcConfig ? {rtcConfig: trusted.rtcConfig} : {}),
+    };
+    let following: Promise<PairingVerified>;
+    try {
+      if (trusted.renewalStore && renewal) {
+        const selection = await requestRunnerSelection(runner, fetcher, linked);
+        if (linked.aborted) return 'unavailable';
+        const start = createBrowserRenewal({...selection, admitted: true}, linked, trusted.renewalStore,
+          options, target => createPublicRunnerSignaling(fetcher, target), renewal);
+        if (!start) return 'unavailable';
+        following = start().then(connection => ({state: 'pairing_verified' as const, connection, selection}));
+      } else {
+        if (!invitation) return 'unpaired';
+        const pending = await selectBrowserInvitation(invitation, fetcher, linked);
+        if (linked.aborted) return 'unavailable';
+        following = connectBrowserSelection(pending, {...options, browserCertificate: trusted.browserCertificate,
+          signal: linked}, selection => createPublicRunnerSignaling(fetcher, selection), trusted.retainedApproval);
+      }
+    } catch { return 'unavailable'; }
+    void following.then(async paired => {
       const connection = paired.connection;
       if (linked.aborted) { connection.close(); return; }
       try {

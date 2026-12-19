@@ -2,13 +2,16 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {X509Certificate} from 'node:crypto';
-import {idleLease, issueCredential, machineIdentity} from './runner-credential.ts';
+import {runnerEndpoints} from './runner-renewal-client.ts';
+import {beginSelectionRenewal} from './renewal-lab-exchange.ts';
+type RenewalConfirmation = Awaited<ReturnType<ReturnType<typeof beginSelectionRenewal>['answer']>>;
+import {distinctInvites, serveConnections, issueCredential, machineIdentity} from './runner-credential.ts';
 import {readFile} from 'node:fs/promises';
 import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
 import {createInventoryEnvelope, MAX_INVENTORY_ITEMS, parseAllowedSessions,
   parseLocalInventory, parseSelection, type SessionIdentity} from './managed-inventory.ts';
-import {closeDataChannelGracefully, completedManagedObservation} from './channel-lifecycle.ts';
+import {sendBounded, closeDataChannelGracefully, completedManagedObservation, completedObservationAbort, watchPeerLoss} from './channel-lifecycle.ts';
 import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
@@ -22,7 +25,7 @@ import {observeApprovedBrowserCertificate, type ObservedBrowserCertificate} from
 import {completeManagedV1Pairing} from './managed-v1-pairing.ts';
 import {managedDiagnosticCode} from './managed-diagnostic.ts';
 import {selectManagedV1Session} from './managed-v1-selection.ts';
-import {openForegroundPairingConsole} from './managed-v1-console.ts';
+import {openForegroundPairingConsole, supervisePairingConsole} from './managed-v1-console.ts';
 import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
 import {resolveAllowedCandidate} from './mdns-candidate.ts';
@@ -43,9 +46,6 @@ const MAX_CONTROL_FRAME_BYTES = 256 * 1024;
 const MAX_DATA_FRAME_BYTES = 8 * 1024 * 1024;
 const MAX_BUFFERED_PTY_BYTES = MAX_DATA_FRAME_BYTES + MAX_CONTROL_FRAME_BYTES + 64 * 1024;
 const PAUSE_PTY_AT_BYTES = MAX_DATA_FRAME_BYTES + MAX_CONTROL_FRAME_BYTES;
-const DATA_CHANNEL_CHUNK_BYTES = 16 * 1024;
-const DATA_CHANNEL_HIGH_WATER_BYTES = 256 * 1024;
-const DATA_CHANNEL_DRAIN_TIMEOUT_MS = 30_000;
 const HISTORY_END_FRAME = '{"t":"history_end"}';
 
 type RunnerConfig = {
@@ -70,6 +70,7 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   allowedSessions: readonly {name: string; created: number}[];
   pairingV1?: Readonly<{account: string; statePath: string}>;
   interactiveV1?: boolean;
+  browserRenewalV1?: boolean;
   scopedLocalV1?: Readonly<{socketPath: string; clientId: string; secret: string}>;
 };
 
@@ -77,16 +78,18 @@ type ManagedV1Context = Readonly<{
   progress: (phase: import('./runner-display.ts').Phase, value?: string) => void;
   provider: LocalPairingProvider;
   signal: AbortSignal;
+  foreground: boolean;
+  resetConnection: () => void;
   setObserved: (value: ObservedBrowserCertificate) => void;
   preConsent: (attempt: PreConsentAttempt) => Promise<void>;
   authorize: (request: LocalPairingAuthorizationRequest, selection: string,
-    answerSdp: string, attemptNonce: Uint8Array) => Promise<LocalPairingDecision | null>;
+    answerSdp: string, attemptNonce: Uint8Array,
+    renew?: RenewalConfirmation) => Promise<LocalPairingDecision | null>;
   confirmInteractive: (request: Readonly<{name: string; created: number;
     browserFingerprint: Uint8Array}>, signal: AbortSignal) => Promise<boolean>;
 }>;
 
 let managedPhase = 'config';
-
 function fail(code: string): never {
   throw new Error(code);
 }
@@ -153,20 +156,6 @@ async function waitDataChannelOpen(channel: RTCDataChannel): Promise<void> {
   });
 }
 
-async function sendBounded(channel: RTCDataChannel, data: Buffer): Promise<void> {
-  for (let offset = 0; offset < data.length; offset += DATA_CHANNEL_CHUNK_BYTES) {
-    const chunk = data.subarray(offset, Math.min(offset + DATA_CHANNEL_CHUNK_BYTES, data.length));
-    if (channel.readyState !== 'open') fail('data_channel_unavailable');
-    channel.send(chunk);
-    const deadline = Date.now() + DATA_CHANNEL_DRAIN_TIMEOUT_MS;
-    while (channel.bufferedAmount > DATA_CHANNEL_HIGH_WATER_BYTES) {
-      if (channel.readyState !== 'open') fail('data_channel_unavailable');
-      if (Date.now() >= deadline) fail('data_channel_backpressure_timeout');
-      await new Promise(resolveDelay => setTimeout(resolveDelay, 10));
-    }
-  }
-}
-
 async function sendHistoryEnd(channel: RTCDataChannel, marker = HISTORY_END_FRAME): Promise<void> {
   if (channel.readyState !== 'open') fail('data_channel_unavailable');
   channel.send(marker);
@@ -205,18 +194,18 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
     if ((replayBytes as number) > 0) {
       const replay = await next();
       if (replay.kind !== 'D' || replay.payload.length !== replayBytes) fail('pty_replay_invalid');
-      await sendBounded(channel, replay.payload);
+      await sendBounded(channel, replay.payload, reader);
     }
     await sendHistoryEnd(channel, historyMarker);
     historySent = true;
     for (;;) {
       const frame = await next();
-      if (frame.kind === 'D') await sendBounded(channel, frame.payload);
+      if (frame.kind === 'D') await sendBounded(channel, frame.payload, reader);
       else if (frame.kind === 'X') return;
       else fail('pty_output_frame_invalid');
     }
   } catch (error) {
-    if (signal?.aborted && error instanceof Error && error.message === 'managed_console_closed') return;
+    if (completedObservationAbort(signal, error, historySent)) return;
     if (managed && completedManagedObservation(error, channelClosed, historySent)) return;
     throw error;
   } finally {
@@ -368,6 +357,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   const allowed = new Set(['version', 'url', 'bearer', 'runnerId', 'registrationId',
     'socketPath', 'localFingerprint', 'remoteFingerprint', 'certificatePath', 'privateKeyPath', 'iceServers',
     'allowedPrivateCidrs', 'allowedSessions']);
+  if (v1) allowed.add('browserRenewalV1');
   if (v1) allowed.add('machineIdentityV1');
   if (v1) allowed.add('pairingV1');
   if (v1) allowed.add('interactiveV1');
@@ -375,6 +365,8 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
   const machine = v1 && Object.hasOwn(row, 'machineIdentityV1');
+  if (row.browserRenewalV1 !== undefined && (typeof row.browserRenewalV1 !== 'boolean' ||
+      (row.browserRenewalV1 && !machine))) fail('managed_config_invalid');
   if (typeof row.url !== 'string' || (machine ? Object.hasOwn(row, 'bearer') :
       typeof row.bearer !== 'string' || row.bearer.length < 1 ||
       row.bearer.length > 4096 || /[\r\n]/.test(row.bearer)) || !id(row.runnerId) || !id(row.registrationId) ||
@@ -433,6 +425,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     certificatePath: row.certificatePath,
     privateKeyPath: row.privateKeyPath, allowedPrivateCidrs, allowedSessions,
     ...(pairingV1 ? {pairingV1} : {}),
+    ...(row.browserRenewalV1 === true ? {browserRenewalV1: true} : {}),
     ...(v1 && row.interactiveV1 === true ? {interactiveV1: true} : {}),
     ...(scopedLocalV1 ? {scopedLocalV1} : {}),
     ...(row.iceServers === undefined ? {} : {iceServers: row.iceServers as RTCIceServer[]}),
@@ -479,13 +472,20 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
   managedPhase = 'invitation';
   const identity = config.bearer;
   const client = typeof identity === 'string'
-    ? async () => createRunnerCoordination(config.url, identity)
-    : idleLease(async () => createRunnerCoordination(config.url,
-        await issueCredential(identity, new X509Certificate(certificatePem), v1?.signal)));
-  let coordination: ReturnType<typeof createRunnerCoordination>;
+    ? {coordination: createRunnerCoordination(config.url, identity), renewal: null}
+    : runnerEndpoints(config.url, () => issueCredential(identity, new X509Certificate(certificatePem), v1?.signal),
+        {enabled: config.browserRenewalV1 === true});
+  const invitations = {...client, coordination: distinctInvites(client.coordination)};
+  await serveConnections(typeof identity !== 'string' && v1?.foreground === true, v1?.signal,
+    () => runSelection(config, certificate, invitations, v1), () => v1?.resetConnection(), reportDiagnostic);
+}
+
+async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
+  {coordination, renewal}: ReturnType<typeof runnerEndpoints>, v1?: ManagedV1Context): Promise<void> {
+  managedPhase = 'invitation';
   let selection: string | null = null;
   do {
-    coordination = await client();
+    if (v1?.foreground && typeof config.bearer !== 'string' && v1.signal.aborted) return;
     selection = await coordination.invite(config.runnerId, config.registrationId, v1?.signal);
     v1?.progress(selection === null ? 'waiting' : 'negotiating');
     if (selection === null) await new Promise(resolveDelay => setTimeout(resolveDelay, 500));
@@ -504,9 +504,12 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
   const peer = new RTCPeerConnection({iceServers: config.iceServers ?? [], certificates: [certificate]});
   const channel = peer.createDataChannel('terminal-output');
   channel.onmessage = () => channel.close();
-  peer.onconnectionstatechange = () => {
-    if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') channel.close();
-  };
+  const exchange = v1 && renewal ? beginSelectionRenewal(v1.provider, {
+    id: selection, registration: config.registrationId, runner: config.runnerId,
+    deadlineMs: performance.now() + 60_000, signal: v1.signal,
+  }, renewal) : undefined;
+  let renew: RenewalConfirmation;
+  const lostPeer = watchPeerLoss(peer, channel, v1?.foreground === true && typeof config.bearer !== 'string');
   try {
     managedPhase = 'offer';
     await peer.setLocalDescription(await peer.createOffer());
@@ -551,6 +554,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
             answerSdp = answer.sdp;
             const answerFingerprint = Buffer.from(sdpFingerprint(answerSdp), 'hex');
             if (answerFingerprint.length !== 32 || !config.pairingV1) fail('pairing_answer_invalid');
+            renew = await exchange?.answer(pairing.challenge);
             managedPhase = 'consent';
             await installManagedV1Answer({attempt: {account: config.pairingV1.account,
               registration: config.registrationId, runner: config.runnerId,
@@ -607,7 +611,7 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
       const decision = await v1.authorize({registration: config.registrationId,
         runner: config.runnerId, browserFingerprint: observed.fingerprint,
         ...(pairing.challenge ? {pairingChallenge: pairing.challenge} : {})}, selection,
-      answerSdp, pairing.attemptNonce);
+      answerSdp, pairing.attemptNonce, renew);
       if (!decision) fail('pairing_denied');
       interactiveFingerprint = Uint8Array.from(decision.browserFingerprint);
       ready = await completeManagedV1Pairing({peer, channel, decision,
@@ -617,22 +621,24 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
       v1.progress('paired', Buffer.from(interactiveFingerprint).toString('hex').toUpperCase());
     }
     managedPhase = 'inventory';
+    const observation = lostPeer && v1 ? AbortSignal.any([v1.signal, lostPeer]) : v1?.signal;
     await observeManaged(config, channel, ready,
-      v1 && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint ? {signal: v1.signal,
+      v1 && observation && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint ? {signal: observation,
         browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined,
-      v1?.signal, v1?.progress);
+      observation, v1?.progress);
     managedPhase = 'close';
-    await closeDataChannelGracefully(channel);
+    await closeDataChannelGracefully(channel, undefined, lostPeer);
   } finally {
+    exchange?.close();
     channel.close();
-    peer.close();
+    await peer.close();
   }
 }
 
 async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<void> {
   if (!config.pairingV1) fail('managed_config_invalid');
   const strings = (process.env.LANGUAGE || process.env.LANG || '').startsWith('fr') ? fr : en;
-  if (headless && (config.interactiveV1 || config.scopedLocalV1)) fail('managed_config_invalid');
+  if (headless && (config.interactiveV1 || config.scopedLocalV1 || config.browserRenewalV1)) fail('managed_config_invalid');
   const console = headless ? null : openForegroundPairingConsole({account: config.pairingV1.account,
     registration: config.registrationId, runner: config.runnerId}, {
     inviteHint: strings['runnerPairing.inviteHint'], invitation: strings['runnerPairing.invitation'],
@@ -656,18 +662,29 @@ async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<v
         request.runner === config.runnerId && Buffer.from(observed.fingerprint).equals(request.browserFingerprint) ?
         observed.expiresAtMs : Number.NaN});
     console?.setProvider(provider);
-    const consoleRun = console?.run().catch(() => {}).finally(() => controller.abort());
-    try { await runManaged(config, {provider, signal: controller.signal,
+    const run = () => runManaged(config, {provider, signal: controller.signal,
       progress: (phase, value) => console?.progress(phase, value),
+      foreground: !headless,
+      resetConnection: () => {
+        observed = null;
+        consent?.clear();
+        console?.progress('connecting');
+      },
       setObserved: value => { observed = value; },
       preConsent: attempt => consent ? consent.approveBeforeTransport(attempt) : Promise.reject(new Error('pairing_denied')),
       confirmInteractive: (request, signal) => console?.confirmInteractive(request, signal) ?? Promise.resolve(false),
-      authorize: async (request, selection, answerSdp, attemptNonce) => {
+      authorize: async (request, selection, answerSdp, attemptNonce, renew) => {
         active = {selection, answerSdp, attemptNonce};
-        try { return await provider.authorize(request); }
+        try {
+          if (renew) return request.pairingChallenge
+            ? await renew(selection, Buffer.from(request.pairingChallenge).toString('base64url'), request.browserFingerprint)
+            : null;
+          return await provider.authorize(request);
+        }
         finally { active = null; consent?.clear(); }
-      }}); }
-    finally { console?.close(); await consoleRun; }
+      }});
+    if (console) await supervisePairingConsole(console, controller, run);
+    else await run();
   } finally { console?.close(); }
 }
 
@@ -754,12 +771,16 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(error => {
-  const managed = process.argv[2] === '--managed' || process.argv[2] === '--managed-v1';
-  if (managed && process.env.MESH_RUNNER_DIAGNOSTIC === '1') {
+function reportDiagnostic(error: unknown) {
+  if (process.env.MESH_RUNNER_DIAGNOSTIC === '1') {
     const code = managedDiagnosticCode(error);
     process.stderr.write(`mesh-readonly-runner: managed_diagnostic phase=${managedPhase} code=${code}\n`);
   }
+}
+
+main().catch(error => {
+  const managed = process.argv[2] === '--managed' || process.argv[2] === '--managed-v1';
+  if (managed) reportDiagnostic(error);
   const message = managed ? 'managed_runner_failed'
     : error instanceof Error ? error.message : 'runner_failed';
   process.stderr.write(`mesh-readonly-runner: ${message}\n`);

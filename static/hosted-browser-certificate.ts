@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {exchangeRenewal, type RenewalChannel} from './browser-renewal-exchange.ts';
+import type {BrowserPairedFollowOptions, RunnerSelection} from './browser-runner-follow.ts';
+import {approvalDigest} from './browser-renewal-v1.ts';
 import {browserCertificateSha256} from './browser-runner-follow.ts';
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
-import {approvalActive, canonicalBase64url32, parseSignedEnvelope, verifySignedEnvelope} from './local-pairing-v1.ts';
+import {encodeBase64url32, approvalActive, canonicalBase64url32, parseSignedEnvelope, verifySignedEnvelope} from './local-pairing-v1.ts';
 
 const DATABASE = 'session-mesh-hosted-account';
 const STORE = 'browser-certificates';
 const KEY = 'account';
+const PINNED_KEY = 'runner-pinned-key-v1';
 const APPROVAL_KEY = 'runner-approval-v1';
 const CERTIFICATE_NAME = 'ECDSA';
 const CERTIFICATE_CURVE = 'P-256';
@@ -41,12 +45,22 @@ export type HostedRunnerCertificate = Readonly<{
   browserSha256: string;
 }>;
 
+type ActivePairing = {key: string; envelope: string; browserCertificate: RTCCertificate};
+const expiredApproval = Symbol('expired');
+
 export type HostedRunnerCertificateStore = Readonly<{
   /** Explicitly create or reuse this account/runner's certificate; returns only its pin. */
   prepare(): Promise<Readonly<{browserSha256: string}> | null>;
   /** Load an existing certificate and its pin without generating or authorizing anything. */
   load(): Promise<HostedRunnerCertificate | null>;
+  /** An expired association exposes no key, certificate or approval. */
+  renewalDigest(): Promise<string | null>;
+  /** Prepare a fresh proof handshake only. No retained approval is passed to the transport. */
+  prepareRenewal(selection: RunnerSelection, channel: RenewalChannel):
+    Promise<Pick<BrowserPairedFollowOptions, 'browserCertificate' | 'pairing' | 'selection'> | null>;
+  pairingStatus(): Promise<'expired' | 'certificate-expired' | ActivePairing | null>;
   /** Read only an active signed approval for this exact account, runner and stored certificate. */
+  loadRetained(): Promise<ActivePairing | null>;
   loadApproval(runnerPublicKey: string): Promise<string | null>;
   /** Persist an approval only after the browser verified proof, ready and exact session selection. */
   saveVerifiedApproval(runnerPublicKey: string, envelope: string): Promise<boolean>;
@@ -90,11 +104,12 @@ function read(database: IDBDatabase, key = KEY): Promise<unknown> {
   });
 }
 
-function writeValue(database: IDBDatabase, key: string, value: string): Promise<void> {
+function writeApproval(database: IDBDatabase, publicKey: string, value: string): Promise<void> {
   return new Promise((resolve, reject) => {
     let transaction: IDBTransaction;
     try { transaction = database.transaction(STORE, 'readwrite');
-      transaction.objectStore(STORE).put(value, key); }
+      transaction.objectStore(STORE).put(value, APPROVAL_KEY);
+      transaction.objectStore(STORE).put(publicKey, PINNED_KEY); }
     catch { reject(unavailable()); return; }
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(unavailable());
@@ -244,8 +259,11 @@ export function createHostedRunnerCertificateStore(
     } catch { return null; }
   }
 
-  const approvalFor = async (source: unknown, runnerPublicKey: string,
-    browserCertificate: RTCCertificate): Promise<string | null> => {
+  const openRunnerDatabase = async () => open(options.indexedDB ?? indexedDB,
+    await runnerDatabaseName(options.accountNamespace, options.runner));
+
+  const inspectApproval = async (source: unknown, runnerPublicKey: string,
+    browserCertificate: RTCCertificate): Promise<string | null | typeof expiredApproval> => {
     try {
       // Check UTF-16 length before parseSignedEnvelope allocates UTF-8 bytes.
       if (typeof source !== 'string' || source.length > 2048 ||
@@ -262,19 +280,26 @@ export function createHostedRunnerCertificateStore(
           approval.account !== options.accountNamespace ||
           approval.registration !== options.runner.registrationId ||
           approval.runner !== options.runner.runnerId || approvedPin !== fingerprint ||
-          !approvalActive(approval, Math.floor(now() / 1000), browserCertificate.expires) ||
           !await verifySignedEnvelope(envelope, key)) return null;
-      return source;
+      const time = now();
+      if (!Number.isFinite(time) || time >= browserCertificate.expires) return null;
+      if (approvalActive(approval, Math.floor(time / 1000), browserCertificate.expires)) return source;
+      return time >= approval.expiry * 1000 && approvalActive(approval, approval.issued, browserCertificate.expires)
+        ? expiredApproval : null;
     } catch { return null; }
   };
+
+  async function approvalFor(source: unknown, key: string, cert: RTCCertificate) {
+    const result = await inspectApproval(source, key, cert);
+    return typeof result === 'string' ? result : null;
+  }
 
   async function loadApproval(runnerPublicKey: string): Promise<string | null> {
     if (options.enabled !== true) return null;
     try {
       const stored = await load();
       if (!stored) return null;
-      const database = await open(options.indexedDB ?? indexedDB,
-        await runnerDatabaseName(options.accountNamespace, options.runner));
+      const database = await openRunnerDatabase();
       try { return await approvalFor(await read(database, APPROVAL_KEY), runnerPublicKey,
         stored.browserCertificate); }
       finally { database.close(); }
@@ -286,12 +311,78 @@ export function createHostedRunnerCertificateStore(
     try {
       const stored = await load();
       if (!stored || !await approvalFor(envelope, runnerPublicKey, stored.browserCertificate)) return false;
-      const database = await open(options.indexedDB ?? indexedDB,
-        await runnerDatabaseName(options.accountNamespace, options.runner));
-      try { await writeValue(database, APPROVAL_KEY, envelope); return true; }
+      const database = await openRunnerDatabase();
+      try { await writeApproval(database, runnerPublicKey, envelope); return true; }
       finally { database.close(); }
     } catch { return false; }
   }
 
-  return Object.freeze({prepare, load, loadApproval, saveVerifiedApproval});
+  async function inspectStored() {
+    const stored = await load();
+    if (!stored) return null;
+    try {
+      const database = await openRunnerDatabase();
+      try {
+        const key = await read(database, PINNED_KEY);
+        if (typeof key !== 'string' || !canonicalBase64url32(key)) return null;
+        const source = await read(database, APPROVAL_KEY);
+        if (typeof source !== 'string') return null;
+        const envelope = await inspectApproval(source, key, stored.browserCertificate);
+        if (envelope === expiredApproval) return {expiredSource: source, key, browserCertificate: stored.browserCertificate};
+        return envelope ? {key, envelope, browserCertificate: stored.browserCertificate} : null;
+      } finally { database.close(); }
+    } catch { return null; }
+  }
+
+  async function pairingStatus() {
+    const row = await inspectStored();
+    if (row) return 'expiredSource' in row ? 'expired' as const : row;
+    if (options.enabled !== true) return null;
+    // Display only. Never regenerate a certificate just by opening the dialog.
+    try {
+      const database = await openRunnerDatabase();
+      try {
+        const stored = await read(database);
+        if (stored instanceof RTCCertificate && Number.isFinite(stored.expires) &&
+            stored.expires <= now()) return 'certificate-expired' as const;
+      } finally { database.close(); }
+    } catch { return null; }
+    return null;
+  }
+
+  // Only for correlation during a separate renewal. Never return an expired grant.
+  async function renewalDigest() {
+    const row = await inspectStored();
+    if (!row?.expiredSource) return null;
+    try { return await approvalDigest(row.expiredSource); }
+    catch { return null; }
+  }
+
+  async function prepareRenewal(selection: RunnerSelection, channel: RenewalChannel) {
+    const {id, registrationId, runnerId} = selection;
+    const account = options.accountNamespace;
+    if (channel.id !== id || channel.negotiated !== true || channel.signal.aborted ||
+        registrationId !== options.runner.registrationId || runnerId !== options.runner.runnerId) return null;
+    const previous = await inspectStored();
+    if (!previous?.expiredSource || channel.signal.aborted) return null;
+    const signed = parseSignedEnvelope(previous.expiredSource);
+    if (signed.kind !== 'pairing_approval_v1' || signed.approval.account !== account ||
+        signed.approval.registration !== registrationId || signed.approval.runner !== runnerId) return null;
+    const digest = await approvalDigest(previous.expiredSource);
+    const pairingChallenge = await exchangeRenewal(channel, {
+      renewalDigest: async () => (await renewalDigest()) === digest ? digest : null,
+    });
+    if (!pairingChallenge || channel.signal.aborted || channel.id !== id ||
+        pairingChallenge === encodeBase64url32(signed.approval.pairingChallenge)) return null;
+    return Object.freeze({selection: Object.freeze({id, registrationId, runnerId}),
+      browserCertificate: previous.browserCertificate,
+      pairing: Object.freeze({account, runnerPublicKey: previous.key, pairingChallenge})});
+  }
+
+  async function loadRetained() {
+    const row = await inspectStored();
+    return row && 'expiredSource' in row ? null : row;
+  }
+
+  return Object.freeze({prepare, load, loadApproval, loadRetained, pairingStatus, renewalDigest, prepareRenewal, saveVerifiedApproval});
 }
