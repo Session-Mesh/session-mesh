@@ -2587,6 +2587,13 @@ class Pane {
       dropTouchTail = true;
     };
     this.stopGlide = stop;
+    // Newer xterm builds also recognize gestures at document level. Mesh owns
+    // screen taps and swipes so a second recognizer must not cancel the click.
+    if (term._core?._viewport?.handleTouchScroll) {
+      this.termEl.addEventListener("touchstart", e => {
+        if (e.target.closest?.(".xterm-screen")) e.stopPropagation();
+      }, { passive: true });
+    }
     this.termEl.addEventListener("touchstart", (e) => {
       stop();
       dropTouchTail = false;  // this starts a new gesture, not the cancelled tail
