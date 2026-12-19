@@ -126,6 +126,20 @@ val purge_absent :
     watches and notice consent. Return all deleted grants for cleanup. Call it only with a
     successful session list. *)
 
+val transfer_incarnation :
+  t -> old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t ->
+  (unit, error) result
+(** After a verified session restoration, move the old incarnation's grants
+    and watches to the restored incarnation in one transaction. Preserve row
+    identities, history, notice receipts and deadlines, and advance activations
+    to invalidate old handles. A repeated transfer is harmless. Reject a change
+    of agent or a conflicting destination grant ([Error Invalid]) and any
+    destination beyond the grant limits ([Error Limit]). *)
+
+val has_recipient : t -> Mesh_mail_ids.Identity.t -> (bool, error) result
+(** Whether an incarnation has retained watch decisions or notices that a
+    verified restore needs to carry. *)
+
 val find :
   t ->
   recipient:Mesh_mail_ids.Identity.t ->
@@ -248,6 +262,7 @@ val resolve :
     delivery, so an uncertain write stays claimed. *)
 
 val revoke : t -> watch -> (unit, error) result
+(** Stop a watch only in the handle's activation. *)
 
 val accept_notice : t -> watch -> delivery -> (bool, error) result
 (** Atomically accept a claimed delivery and create the host notice. Replays of

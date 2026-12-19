@@ -46,7 +46,7 @@ let signal_history () =
       close store;
       let db = Sqlite3.db_open path in
       Alcotest.(check string) "fixture has a v7 store with an existing watch" "OK"
-        (Sqlite3.exec db "DROP TABLE watch_signals; PRAGMA user_version=7" |> Sqlite3.Rc.to_string);
+        (Sqlite3.exec db "DROP TABLE watch_signals; DROP INDEX watches_grant; PRAGMA user_version=7" |> Sqlite3.Rc.to_string);
       ignore (Sqlite3.db_close db);
       let sample id value message = { id; value; message = Some message } in
       let refs sha target =
@@ -71,6 +71,10 @@ let signal_history () =
       check_messages store watch [ "New PR event new" ];
       ok (observe ~signals:(refs "B" "stable") store watch []);
       close store;
+      let db = Sqlite3.db_open path in
+      Alcotest.(check string) "fixture has a v8 store with saved signals" "OK"
+        (Sqlite3.exec db "DROP INDEX watches_grant; PRAGMA user_version=8" |> Sqlite3.Rc.to_string);
+      ignore (Sqlite3.db_close db);
       let store = ok (open_store path) in
       Fun.protect ~finally:(fun () -> close store) (fun () ->
           let previous = [ "New PR event new"; "Push"; "Retarget" ] in
@@ -116,7 +120,18 @@ let signal_history () =
           check_messages store resumed (previous @ [ "Push"; "Workflow success" ]);
           let ids = List.map fst (scope store resumed) in
           Alcotest.(check int) "recurring values and resume have unique delivery IDs"
-            (List.length ids) (List.length (List.sort_uniq String.compare ids))))
+            (List.length ids) (List.length (List.sort_uniq String.compare ids));
+          let restored = recipient 2. in
+          ok (transfer_incarnation store ~old_:owner ~new_:restored);
+          let restored_watch = match ok (find store ~recipient:restored ~binding) with
+            | `Watching watch -> watch
+            | `Approved _ -> Alcotest.fail "restored watch is no longer active"
+          in
+          Alcotest.(check string) "restore keeps signal history under the same watch" (id resumed) (id restored_watch);
+          ok (observe ~signals:(refs "A" "dev" @ workflow "51" "2:success") store restored_watch []);
+          check_messages store restored_watch (previous @ [ "Push"; "Workflow success" ]);
+          ok (observe ~signals:(refs "C" "dev") store restored_watch []);
+          check_messages store restored_watch (previous @ [ "Push"; "Workflow success"; "Push" ])))
 
 let lifecycle () =
   with_path (fun path ->
@@ -830,7 +845,7 @@ let migrate_v2_store () =
                     result := row.(0) :: !result));
                 !result)
           in
-          Alcotest.(check (list string)) "version 8" [ "8" ] (value "PRAGMA user_version");
+          Alcotest.(check (list string)) "version 9" [ "9" ] (value "PRAGMA user_version");
           Alcotest.(check (list string)) "titles cleared" [ "0" ]
             (value "SELECT count(*) FROM watch_titles");
           Alcotest.(check (list string)) "no grant migrated" [ "0" ]
@@ -1571,6 +1586,168 @@ let approval_is_bound_to_grant () =
               ignore (ok (register ~approval:second_approval store ~recipient ~binding:second ~baseline:[]))
           | _ -> Alcotest.fail "expected two grants without baselines"))
 
+let restore_incarnation () =
+  with_path (fun path ->
+      let old_ = recipient 1. and new_ = recipient 2. in
+      let other = recipient 3. in
+      let stopped = "https://github.com/example/project/pull/43" in
+      let waiting = "https://github.com/example/project/pull/44" in
+      let refused = "https://github.com/example/project/pull/45" in
+      let limit = "https://github.com/example/project/pull/46" in
+      let baseline_only = "https://github.com/example/project/pull/47" in
+      let store = ok (open_store path) in
+      let grant = grant_pair store old_ binding in
+      let activity = { now = 10.; closed = false; fingerprint = "initial" } in
+      let watch = ok (register ~activity store ~recipient:old_ ~binding
+                        ~baseline:[ occurrence "initial" ]) in
+      let display_title = { grant = grant.grant_id; title = "PR title" } in
+      let activity = { activity with now = 70.; fingerprint = "changed" } in
+      ok (observe ~activity ~display_title store watch
+            (List.map occurrence [ "initial"; "acked"; "unread"; "claimed" ]));
+      let deliveries = ok (pending store watch) in
+      let delivery key = List.find (fun d -> d.event.key = key) deliveries in
+      let acked = delivery "acked" and unread = delivery "unread" in
+      let in_flight = delivery "claimed" in
+      List.iter (fun d ->
+          Alcotest.(check bool) "claimed" true (ok (claim store watch d));
+          Alcotest.(check bool) "accepted" true (ok (accept_notice store watch d)))
+        [ acked; unread ];
+      Alcotest.(check bool) "unfinished claim" true (ok (claim store watch in_flight));
+      ok (decide_notices store watch ~allow:true);
+      Alcotest.(check bool) "acknowledgement" true
+        (ok (acknowledge_notice store ~recipient:old_ ~id:acked.id));
+      ignore (ok (claim_notice_wake store watch ~now:100.));
+      let stopped_grant = grant_pair store old_ stopped in
+      let stopped_watch = ok (register store ~recipient:old_ ~binding:stopped ~baseline:[]) in
+      ignore (ok (revoke_grant store ~id:stopped_grant.grant_id ~now:3.));
+      let pending_id = awaiting_id (ok (request store ~recipient:old_ ~binding:waiting ~auto:false ~now:4.)) in
+      let refused_id = awaiting_id (ok (request store ~recipient:old_ ~binding:refused ~auto:false ~now:5.)) in
+      ignore (ok (decide store ~id:refused_id ~allow:false ~now:6.));
+      let limited_watch = ok (watch_of store ~recipient:old_ ~binding:limit ~baseline:[]) in
+      ok (stop_at_limit store limited_watch);
+      let limit_ids = List.map (fun d -> d.id) (ok (limit_notices store ~recipient:old_)) in
+      ignore (grant_pair store old_ baseline_only);
+      let old_approval = match ok (find store ~recipient:old_ ~binding:baseline_only) with
+        | `Approved approval -> approval
+        | `Watching _ -> Alcotest.fail "expected baseline approval"
+      in
+      Alcotest.(check bool) "only the old identity requires a durable restore intent" true
+        (ok (has_recipient store old_) && not (ok (has_recipient store new_)));
+      close store;
+      let store = ok (open_store path) in
+      ok (transfer_incarnation store ~old_ ~new_);
+      ok (transfer_incarnation store ~old_ ~new_);
+      ok (transfer_incarnation store ~old_:new_ ~new_);
+      close store;
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () ->
+          Alcotest.(check bool) "the restored identity now carries the decisions" true
+            (not (ok (has_recipient store old_)) && ok (has_recipient store new_));
+          let current_grant = Option.get (ok (granted store ~recipient:new_ ~binding)) in
+          Alcotest.(check string) "same authorization" grant.grant_id current_grant.grant_id;
+          Alcotest.(check bool) "exactly one new activation" true
+            (current_grant.activation = Int64.succ grant.activation);
+          Alcotest.(check bool) "automatic decision preserved" true current_grant.automatic;
+          Alcotest.(check bool) "previous incarnation lost authorization" true
+            (ok (granted store ~recipient:old_ ~binding) = None);
+          Alcotest.(check bool) "unrelated incarnation has no authorization" true
+            (ok (granted store ~recipient:other ~binding) = None);
+          Alcotest.(check bool) "old poll cannot commit" true (observe store watch [] = Error Revoked);
+          Alcotest.(check bool) "old handle cannot revoke" true (revoke store watch = Error Revoked);
+          Alcotest.(check bool) "old baseline cannot commit" true
+            (register ~approval:old_approval store ~recipient:new_ ~binding:baseline_only ~baseline:[] = Error Revoked);
+          let restored = match ok (find store ~recipient:new_ ~binding) with
+            | `Watching restored -> restored
+            | `Approved _ -> Alcotest.fail "restored watch requires a new baseline"
+          in
+          Alcotest.(check string) "stable watch id" (id watch) (id restored);
+          let repeated = ok (register store ~recipient:new_ ~binding ~baseline:[ occurrence "ignored" ]) in
+          Alcotest.(check bool) "repeated register is a no-op" true (restored = repeated);
+          Alcotest.(check bool) "deadline preserved" true
+            (not (ok (due store restored ~now:129.)) && ok (due store restored ~now:130.));
+          Alcotest.(check bool) "title preserved" true
+            (List.exists (fun d -> d.url = binding && d.cached = Some display_title)
+               (ok (displays store ~recipient:new_)));
+          let notice_ids recipient = List.map (fun d -> d.id) (ok (notices store ~recipient)) in
+          Alcotest.(check bool) "old and unrelated inboxes empty" true
+            (notice_ids old_ = [] && notice_ids other = []);
+          Alcotest.(check (list string)) "unread notification retained" [ unread.id ]
+            (List.map (fun d -> d.id) (ok (notices_with_binding store ~recipient:new_ ~bindings:[ binding ]) |> List.map snd));
+          Alcotest.(check bool) "wake reservation retained" true
+            (ok (claim_notice_wake store restored ~now:101.) = None);
+          Alcotest.(check (list string)) "same unfinished claim" [ in_flight.id ]
+            (List.map (fun d -> d.id) (ok (claimed store restored)));
+          Alcotest.(check bool) "claim receipt survives restoration" true
+            (ok (accept_notice store restored in_flight));
+          Alcotest.(check bool) "receipt remains idempotent" true
+            (ok (accept_notice store restored in_flight));
+          ok (observe store restored (List.map occurrence [ "initial"; "acked"; "unread"; "claimed"; "new" ]));
+          Alcotest.(check (list string)) "only the new event is pending" [ "new" ]
+            (List.map (fun d -> d.event.key) (ok (pending store restored)));
+          Alcotest.(check bool) "pending request retained" true
+            (match ok (awaiting store ~id:pending_id) with
+             | Some g -> Mesh_mail_ids.Identity.equal g.incarnation new_
+             | None -> false);
+          Alcotest.(check bool) "refusal stays effective under auto-approve" true
+            (is_refused (ok (request store ~recipient:new_ ~binding:refused ~auto:true ~now:100.)));
+          Alcotest.(check (list string)) "limit notice retained" limit_ids
+            (List.map (fun d -> d.id) (ok (limit_notices store ~recipient:new_)));
+          Alcotest.(check bool) "stopped watch stays stopped" true
+            (find store ~recipient:new_ ~binding:stopped = Error Revoked);
+          ignore (ok (resume_grant store ~id:stopped_grant.grant_id ~now:101.));
+          let resumed = ok (register store ~recipient:new_ ~binding:stopped ~baseline:[]) in
+          Alcotest.(check string) "stopped watch retains id on resume" (id stopped_watch) (id resumed)))
+
+let transfer_conflicts () =
+  with_store (fun _ store ->
+      let old_ = recipient 1. and new_ = recipient 2. in
+      let grant = grant_pair store old_ binding in
+      let watch = ok (register store ~recipient:old_ ~binding ~baseline:[]) in
+      let foreign = Mesh_mail_ids.Identity.make ~name:new_.name ~created:new_.created ~agent:"claude" |> Option.get in
+      Alcotest.(check bool) "different agent forbidden" true
+        (transfer_incarnation store ~old_ ~new_:foreign = Error Invalid);
+      let collision = awaiting_id (ok (request store ~recipient:new_ ~binding ~auto:false ~now:2.)) in
+      ignore (ok (decide store ~id:collision ~allow:false ~now:3.));
+      let unchanged () =
+        Alcotest.(check bool) "original grant unchanged" true
+          (ok (granted store ~recipient:old_ ~binding) = Some grant);
+        Alcotest.(check bool) "original watch unchanged" true
+          (ok (find store ~recipient:old_ ~binding) = `Watching watch)
+      in
+      Alcotest.(check bool) "conflicting refusal cannot be overwritten" true
+        (transfer_incarnation store ~old_ ~new_ = Error Invalid);
+      unchanged ();
+      Alcotest.(check bool) "destination refusal still applies" true
+        (is_refused (ok (request store ~recipient:new_ ~binding ~auto:true ~now:4.)));
+      for i = 1 to 32 do
+        ignore (grant_pair store new_ (Printf.sprintf "repo/pr:%d" i))
+      done;
+      Alcotest.(check bool) "per-recipient grant cap survives transfer" true
+        (transfer_incarnation store ~old_ ~new_ = Error Limit);
+      unchanged ())
+
+let transfer_pending_caps () =
+  with_store (fun _ store ->
+      let old_ = recipient 1. and new_ = recipient 2. in
+      let ask recipient binding =
+        awaiting_id (ok (request store ~recipient ~binding ~auto:false ~now:1.))
+      in
+      let old_id = ask old_ binding in
+      let ids = List.init 8 (fun i -> ask new_ (Printf.sprintf "repo/pr:%d" i)) in
+      Alcotest.(check bool) "per-recipient pending cap survives transfer" true
+        (transfer_incarnation store ~old_ ~new_ = Error Limit);
+      let pending_recipient id = (Option.get (ok (awaiting store ~id))).incarnation in
+      Alcotest.(check bool) "old pending request unchanged" true
+        (Mesh_mail_ids.Identity.equal old_ (pending_recipient old_id));
+      ignore (ok (decide store ~id:(List.hd ids) ~allow:false ~now:2.));
+      ok (transfer_incarnation store ~old_ ~new_);
+      Alcotest.(check int) "both sets of requests fit together" 8 (List.length (ok (requests store)));
+      Alcotest.(check bool) "old request moved" true
+        (Mesh_mail_ids.Identity.equal new_ (pending_recipient old_id));
+      List.iter (fun id ->
+          Alcotest.(check bool) "destination request retained" true
+            (Mesh_mail_ids.Identity.equal new_ (pending_recipient id))) (List.tl ids))
+
 let () =
   Alcotest.run "Forge watch store"
     [
@@ -1615,6 +1792,9 @@ let () =
             request_after_stop_capped;
           Alcotest.test_case "one row per pair across handles" `Quick one_row_per_pair;
           Alcotest.test_case "purge of absent incarnations" `Quick purge_absent_incarnations;
+          Alcotest.test_case "restore transfers all watch states and receipts" `Quick restore_incarnation;
+          Alcotest.test_case "restore conflicts and limits roll back" `Quick transfer_conflicts;
+          Alcotest.test_case "restore pending caps and disjoint destination" `Quick transfer_pending_caps;
           Alcotest.test_case "populated version 2 store migrates" `Quick migrate_v2_store;
         ] );
       ( "event history limit",

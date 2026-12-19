@@ -98,7 +98,7 @@ type org = private {
   rank : json option;  (** A non-negative integer. *)
 }
 
-type marker = private { nonce : Nonce.t; marker_created : json option }
+type marker = private { nonce : Nonce.t; marker_created : json option; page : bool }
 
 type entry = private {
   name : Name.t;
@@ -164,6 +164,9 @@ val by_rank : state -> string list -> string list
 val mail_offers : [ `Missing | `Unreadable | `Text of string ] -> now:float -> json list option
 (** The incarnations whose mail must not be pruned yet; [None] when the file
     cannot be read (the caller then keeps all). *)
+
+val watch_offers : [ `Missing | `Unreadable | `Text of string ] -> now:float -> json list option
+(** Forge watches are retained for the full lifetime of a recovery offer. *)
 
 val drop_lost : state -> string list -> required:bool -> (state, [ `No_such_offer ]) result
 val forget_live : state -> string -> json option -> state
@@ -251,8 +254,10 @@ module Restore : sig
      restore lock). *)
 
   val session_of : json list -> [ `Intent of intent offer | `Bound of bound offer ] -> json option
-  (** The listed session the marker designates: same name, the marker's
-      nonce in its host meta, and once bound the same birth date. *)
+  (** The listed session the marker designates: the marker's nonce in its
+      host meta, and once bound the same birth date. An exact restore also
+      requires the same name; a page restore may have another name, but
+      requires a unique matching nonce. *)
 end
 
 (** {1 Identity registry, respawn side} *)
@@ -456,6 +461,11 @@ module Make (S : STORE) : sig
     S.t -> Restore.unmarked Restore.offer -> Nonce.t -> (Restore.intent Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
   (** Durable before the session is created: only a required write gives the
       intent. *)
+
+  val begin_page_restoring :
+    S.t -> Restore.unmarked Restore.offer -> Nonce.t -> (Restore.intent Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
+  (** A durable page restore intent, whose target is selected by the launch
+      nonce because the restored session may be renamed. *)
 
   val bind_restoring :
     S.t -> Restore.intent Restore.offer -> created:json -> (Restore.bound Restore.offer, [ `No_such_offer | `Write_failed of string ]) result

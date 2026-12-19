@@ -144,6 +144,11 @@ let migrate_v7 =
    DELETE CASCADE, stream TEXT NOT NULL, revision INTEGER NOT NULL, snapshot \
    TEXT NOT NULL, PRIMARY KEY (watch, stream));PRAGMA user_version=8"
 
+(* A transferred watch keeps its original id. Readers that still derive the
+   id from the current recipient would register a second watch for its grant. *)
+let migrate_v8 =
+  "CREATE UNIQUE INDEX watches_grant ON watches(grant_id);PRAGMA user_version=9"
+
 let rec migrate db =
   match query db "PRAGMA user_version" [] with
   | [ [| Db.Data.INT 0L |] ] ->
@@ -170,7 +175,10 @@ let rec migrate db =
   | [ [| Db.Data.INT 7L |] ] ->
       check (Db.exec db migrate_v7);
       migrate db
-  | [ [| Db.Data.INT 8L |] ] -> ()
+  | [ [| Db.Data.INT 8L |] ] ->
+      check (Db.exec db migrate_v8);
+      migrate db
+  | [ [| Db.Data.INT 9L |] ] -> ()
   | _ -> raise (Failure Storage)
 
 let open_store path =
@@ -635,6 +643,52 @@ let purge_absent t ~present =
         | _ -> raise (Failure Storage));
       removed)
 
+let transfer_incarnation t ~(old_ : Mesh_mail_ids.Identity.t)
+    ~(new_ : Mesh_mail_ids.Identity.t) =
+  if old_.agent <> new_.agent then Error Invalid
+  else if Mesh_mail_ids.Identity.equal old_ new_ then Ok ()
+  else
+    transaction t (fun db ->
+        let old_key = text (recipient_key old_) in
+        let new_key = text (recipient_key new_) in
+        if
+          count db
+            "SELECT count(*) FROM grants a JOIN grants b ON a.binding=b.binding \
+             WHERE a.recipient_key=? AND b.recipient_key=?"
+            [ old_key; new_key ]
+          > 0L
+        then raise (Failure Invalid);
+        let recipient = text (Yojson.Safe.to_string (Mesh_mail_ids.Identity.to_json new_)) in
+        (* The row ids identify existing grants, watches and deliveries. Only
+           the recipient and activation change: old in-flight polls and wake
+           handles can no longer commit into the transferred watches. *)
+        exec db
+          "UPDATE grants SET recipient=?,recipient_key=?,activation=activation+1 \
+           WHERE recipient_key=?"
+          [ recipient; new_key; old_key ];
+        if
+          count db
+            "SELECT count(*) FROM grants WHERE recipient_key=? AND state='pending'"
+            [ new_key ]
+          > max_pending_per_recipient
+          || count db
+               "SELECT count(*) FROM grants WHERE recipient_key=? AND state IN ('pending','granted')"
+               [ new_key ]
+             > max_grants_per_recipient
+        then raise (Failure Limit);
+        exec db
+          "UPDATE watches SET recipient=?,recipient_key=?,activation=activation+1 \
+           WHERE recipient_key=?"
+          [ recipient; new_key; old_key ])
+
+let has_recipient t recipient =
+  transaction t (fun db ->
+      let key = text (recipient_key recipient) in
+      count db "SELECT count(*) FROM grants WHERE recipient_key=?" [key] > 0L
+      || count db
+           "SELECT count(*) FROM watches WHERE recipient_key=? AND (active=1 OR notice_consent=1)"
+           [key] > 0L)
+
 (* ------------------------------------------------------------ watches *)
 
 (* A watch belongs to the grant that allowed it: a watch revoked with an
@@ -642,6 +696,14 @@ let purge_absent t ~present =
 let watch_key ~recipient_key ~binding ~grant =
   if not (bounded Mesh_forge_watch_api.binding_limit binding) then raise (Failure Invalid);
   digest [ `String recipient_key; `String binding; `String grant ]
+
+(* A restored incarnation keeps the watch's original id, even though its
+   recipient key has changed. Only a new watch derives its id. *)
+let watch_for_grant db ~recipient_key ~binding ~grant =
+  match query db "SELECT id FROM watches WHERE grant_id=?" [ text grant ] with
+  | [ [| Db.Data.TEXT watch |] ] -> watch
+  | [] -> watch_key ~recipient_key ~binding ~grant
+  | _ -> raise (Failure Storage)
 
 (* The watch row of the pair's granted row, with its activation when it is
    active. An inactive one was stopped by the owner, and its grant resumed
@@ -671,7 +733,7 @@ let find t ~recipient ~binding =
   transaction t (fun db ->
       let recipient_key = recipient_key recipient in
       let grant, activation = granted_key db ~recipient_key ~binding in
-      let watch = watch_key ~recipient_key ~binding ~grant in
+      let watch = watch_for_grant db ~recipient_key ~binding ~grant in
       match existing db watch with
       | `Active generation -> `Watching { wid = watch; generation }
       | `Stopped | `Absent -> `Approved (grant, activation))
@@ -907,7 +969,7 @@ let register ?activity ?display_title ?approval ?(signals = []) t ~recipient ~bi
          may reactivate it. *)
       if Option.fold ~none:false ~some:(fun a -> a <> (grant, activation)) approval then
         raise (Failure Revoked);
-      let watch = watch_key ~recipient_key ~binding ~grant in
+      let watch = watch_for_grant db ~recipient_key ~binding ~grant in
       let room () =
         if count db "SELECT count(*) FROM watches WHERE active=1" [] >= max_watch_count
         then raise (Failure Limit)
@@ -1129,7 +1191,9 @@ let resolve t watch d = function
 
 let revoke t watch =
   transaction t (fun db ->
-      exec db "UPDATE watches SET active=0 WHERE id=?" [ text watch.wid ])
+      exec db "UPDATE watches SET active=0 WHERE id=? AND activation=?"
+        [ text watch.wid; Db.Data.INT watch.generation ];
+      if Db.changes db <> 1 then raise (Failure Revoked))
 
 let accept_notice t watch d =
   transaction t (fun db ->

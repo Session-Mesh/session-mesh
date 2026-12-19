@@ -24,8 +24,8 @@ const LEFT = /mesh-logout-all was not made by this installer: it is left as it i
 function asLegacyProgramsRelease(fx: Fixture, tag: string): void {
   const release = path.join(fx.share, 'releases', tag);
   for (const name of ['mesh-open', 'mesh-logout-all']) {
-    fs.rmSync(path.join(release, 'bin', name));
     fs.rmSync(path.join(release, 'app/bin', name), {force: true});
+    fs.rmSync(path.join(release, 'bin', name));
     writeExecutable(path.join(release, 'app/bin', name), `echo "legacy ${name} of ${tag}"`);
     const link = path.join(fx.home, '.local/bin', name);
     fs.unlinkSync(link);

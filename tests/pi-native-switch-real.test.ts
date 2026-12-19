@@ -12,13 +12,14 @@ import {nativePtyhost} from './helpers/native-ptyhost.ts';
 import {REPO, startMesh} from './mesh-server-lib.ts';
 import {attach, request, waitFor} from './ptyhost-wire-lib.ts';
 import {switchSource, switchTargets} from '../static/account-switch-picker.ts';
+import {qualifiedPi} from './helpers/qualified-pi.ts';
 
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
 for (const initiator of ['agent', 'operator'] as const)
 test(`real Pi ${initiator} switch keeps its shell and conversation`, {timeout: 90000}, async t => {
-  const probe = spawnSync('/bin/sh', ['-c', 'command -v pi'], {encoding: 'utf8'});
-  const pi = probe.stdout.trim();
+  const selected = qualifiedPi();
+  const pi = selected && spawnSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', selected], {encoding: 'utf8'}).stdout.trim();
   const tools = ['fd', 'rg'].map(tool => [tool, spawnSync('/bin/sh', ['-c', 'command -v ' + tool], {encoding: 'utf8'}).stdout.trim()]);
   tools.push(['node', process.execPath]);
   const platform = process.env.MESH_MESH_PLATFORM_CMD ??

@@ -100,7 +100,7 @@ type agent = {
 }
 
 type org = { label : string option; folder : string option; rank : json option }
-type marker = { nonce : Nonce.t; marker_created : json option }
+type marker = { nonce : Nonce.t; marker_created : json option; page : bool }
 
 type entry = {
   name : Name.t;
@@ -166,7 +166,8 @@ let valid_marker (raw : json) =
       match Nonce.of_string n with
       | Some nonce ->
           let c = Py.get raw "created" in
-          Some { nonce; marker_created = (if Py.is_number c then Some c else None) }
+          Some { nonce; marker_created = (if Py.is_number c then Some c else None);
+                 page = Py.get raw "page" = `Bool true }
       | None -> None)
   | _ -> None
 
@@ -250,7 +251,9 @@ let entry_to_json e : json =
     @
     match e.restoring with
     | Some m ->
-        [ ("restoring", `Assoc (("nonce", str m.nonce) :: (match m.marker_created with Some c -> [ ("created", c) ] | None -> []))) ]
+        [ ("restoring", `Assoc (("nonce", str m.nonce)
+              :: ((match m.marker_created with Some c -> [ ("created", c) ] | None -> [])
+                  @ if m.page then [ ("page", `Bool true) ] else []))) ]
     | None -> [])
 
 let shells = [ "sh"; "bash"; "zsh"; "fish"; "dash"; "ash"; "ksh"; "csh"; "tcsh" ]
@@ -516,7 +519,7 @@ let by_rank s names =
       match Bool.compare na nb with 0 -> Py.compare_num ra rb | c -> c)
     names
 
-let mail_offers source ~now =
+let retained_offers source ~now ~retention =
   match source with
   | `Missing -> Some []
   | `Unreadable -> None
@@ -533,11 +536,14 @@ let mail_offers source ~now =
                      | Some a
                        when match e.lost_at with
                             | None -> true
-                            | Some l -> now -. Py.to_float l <= mail_retention_seconds ->
+                            | Some l -> now -. Py.to_float l <= retention ->
                          Some
                            (`Assoc [ ("id", str e.name); ("created", e.created); ("agent", str (agent_kind_name a.kind)) ])
                      | _ -> None))
       | _ -> None)
+
+let mail_offers source ~now = retained_offers source ~now ~retention:mail_retention_seconds
+let watch_offers source ~now = retained_offers source ~now ~retention:keep_seconds
 
 let drop_lost s names ~required =
   if required && not (List.for_all (fun n -> List.exists (fun e -> e.name = n) s.lost) names) then Error `No_such_offer
@@ -713,12 +719,12 @@ module Restore = struct
   let intent_nonce = nonce_of
   let bound_nonce = nonce_of
 
-  let begin_ s e nonce =
-    let m = { nonce; marker_created = None } in
+  let begin_ ~page s e nonce =
+    let m = { nonce; marker_created = None; page } in
     Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
 
   let bind s e ~created =
-    let m = { nonce = nonce_of e; marker_created = Some created } in
+    let m = { (Option.get e.restoring) with marker_created = Some created } in
     Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
 
   let withdraw s e = set_marker s (key e) None
@@ -726,7 +732,14 @@ module Restore = struct
   let session_of listed offer =
     let e = match offer with `Intent e | `Bound e -> e in
     let m = match e.restoring with Some m -> m | None -> assert false in
-    match List.find_opt (fun s -> Py.get s "name" = str e.name) listed with
+    let target =
+      if m.page then
+        match List.filter (fun s -> Py.get (Py.get s "meta") "nonce" = str m.nonce) listed with
+        | [ s ] -> Some s
+        | _ -> None
+      else List.find_opt (fun s -> Py.get s "name" = str e.name) listed
+    in
+    match target with
     | Some live when Py.get (Py.get live "meta") "nonce" = str m.nonce -> (
         match m.marker_created with
         | Some c when not (Py.equal (Py.get live "created") c) -> None
@@ -1061,7 +1074,8 @@ module Make (S : STORE) = struct
         | Error `No_such_offer -> Error `No_such_offer
         | Ok (next, offer) -> Result.map (fun () -> offer) (required t old next))
 
-  let begin_restoring t offer nonce = transition t (fun s -> Restore.begin_ s offer nonce)
+  let begin_restoring t offer nonce = transition t (fun s -> Restore.begin_ ~page:false s offer nonce)
+  let begin_page_restoring t offer nonce = transition t (fun s -> Restore.begin_ ~page:true s offer nonce)
   let bind_restoring t offer ~created = transition t (fun s -> Restore.bind s offer ~created)
 
   let withdraw_restoring t offer =

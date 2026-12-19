@@ -25,7 +25,7 @@ module State = struct
   let create ?recent () = { recent = Hashtbl.create 8; shared = recent; held = [] }
 end
 
-type mail = Moved of bool | Mail_error
+type mail = Moved of bool | Mail_error | Forge_watch_error | Both_transfer_errors
 
 module type ENV = sig
   include G7b_host.HOST
@@ -45,6 +45,7 @@ module type ENV = sig
   val offer_mismatch : json -> json -> string list G7b_error.r
   val parse_expected : json -> (json, string) result
   val begin_restoring : string -> json -> string -> unit G7b_error.r
+  val begin_page_restoring : json -> string option G7b_error.r
   val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
   val clear_restoring : string -> json -> unit G7b_error.r
   val new_nonce : unit -> string
@@ -203,13 +204,16 @@ module Make (E : ENV) = struct
     | Error (`Organisation (Crash _ | Os_error _)) -> Ok false
     | Error (`Organisation e | `Propagate e) -> Error e
 
-  let transfer_mail ?expected_nonce ?notes entry new_ listed =
+  let transfer_mail ?expected_nonce ?(page_restore = false) ?notes entry new_ listed =
     guard @@ fun () ->
     let agent = entry.%{"agent"} in
+    (* A page marker is written only after a resumable conversation was
+       resolved. Recovery can still prove its launch even if the old registry
+       entry no longer resolves a conversation id. *)
     if
       not
         (G7b_py.truthy agent
-        && G7b_py.truthy agent.%{"session_id"}
+        && (page_restore || G7b_py.truthy agent.%{"session_id"})
         && List.exists (G7b_py.eq agent.%{"type"}) (List.map (fun s -> `String s) agent_mail_presets))
     then Ok None
     else
@@ -234,6 +238,12 @@ module Make (E : ENV) = struct
             (side (`String new_) (get s "created"))
         in
         match moved with
+        | Both_transfer_errors ->
+            E.log "restore: forge watches and agent mail not transferred";
+            Ok (Some "forge watches and agent mail not transferred (kept for the old identity)")
+        | Forge_watch_error ->
+            E.log "restore: forge watches not transferred";
+            Ok (Some "forge watches not transferred (kept for the old identity)")
         | Mail_error ->
             E.log "restore: agent mail not transferred";
             Ok (Some "agent mail not transferred (kept for the old identity)")
@@ -268,9 +278,23 @@ module Make (E : ENV) = struct
 
   let str_opt = function `String s -> Some s | _ -> None
 
+  let page_marker entry =
+    match get entry "restoring" with
+    | `Assoc _ as marker -> get marker "page" = `Bool true
+    | _ -> false
+
+  let clear_page_intent name entry = function
+    | None -> Ok ()
+    | Some _ -> (
+        match E.clear_restoring name entry.%{"created"} with
+        | Ok () -> Ok ()
+        | Error (Os_error _) -> E.log "restore: intent kept"; Ok ()
+        | Error e -> Error e)
+
   let create_restored st running name entry reason =
     let agent = entry.%{"agent"} in
     let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
+    let page_nonce = ref None in
     let attempt =
       let* () =
         if (not resumable) && G7b_py.truthy agent && (not (G7b_py.truthy (get entry "account")))
@@ -304,56 +328,108 @@ module Make (E : ENV) = struct
       let kind = if resumable then Some (agent_type agent) else None in
       let* ready = E.board_store_ready name entry.%{"created"} in
       if not ready then Ok None
-      else
-      Result.map Option.some @@ E.new_session
+      else (
+        let* nonce = if resumable then E.begin_page_restoring entry else Ok None in
+        page_nonce := nonce;
+        Result.map Option.some @@ E.new_session
         {
           (G7b_launch.start ~base:name ~cwd:(G7b_py.to_str entry.%{"cwd"})) with
           command;
           agent = kind;
           known_agent = kind;
           keep = 48;
+          nonce;
           conversation =
             (if resumable then Some (agent_type agent, G7b_py.to_str agent.%{"session_id"}, "launch:restore") else None);
           account = (if resumable then str_opt (get entry "account") else None);
           default_context_revision = (if resumable then str_opt (get entry "default_context_revision") else None);
           account_revision = account_revision entry ~context ~resumable;
-        }
+        })
     in
     let sid () = G7b_py.to_str agent.%{"session_id"} in
     match attempt with
-    | Error (Http ({ status = Bad_request | Conflict | Forbidden; _ } as h))
-    | Error (Http ({ cls = Gemini_settings_refused; _ } as h)) ->
-        Ok (Error (fail_json (text_of h)))
     | Error ((Http { cls = Creation_uncertain; _ } | Cancelled) as e) ->
         hold_offer st name entry.%{"created"};
         if resumable then running := sid () :: !running;
         Error e
+    | Error (Http ({ status = Bad_request | Conflict | Forbidden; _ } as h))
+    | Error (Http ({ cls = Gemini_settings_refused; _ } as h)) ->
+        let* () = clear_page_intent name entry !page_nonce in
+        Ok (Error (fail_json (text_of h)))
+    | Error (Http ({ status = Service_unavailable; _ } as h)) when Option.is_some !page_nonce ->
+        let* () = clear_page_intent name entry !page_nonce in
+        Ok (Error (fail_json (text_of h)))
     | Error e -> Error e
     | Ok None -> Ok (Error (fail_json board_store_refusal))
     | Ok (Some new_) ->
         if resumable then running := sid () :: !running;
-        Ok (Ok new_)
+        Ok (Ok (new_, !page_nonce))
+
+  let finish_restored ?expected_nonce ?(page_restore = false) name entry new_ recreated listed ~resumable reason =
+    let warnings = ref [] in
+    let* mail_warning = transfer_mail ?expected_nonce ~page_restore ~notes:warnings entry new_ listed in
+    (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
+    let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) in
+    let agent = entry.%{"agent"} in
+    Ok
+      (`Assoc
+        ([ ("ok", `Bool true); ("id", `String new_); ("resumed", `Bool resumable) ]
+        @ (if !warnings <> [] then [ ("warnings", `List (List.map (fun w -> `String w) !warnings)) ] else [])
+        @
+        if G7b_py.truthy agent && not resumable then
+          let r = match reason with Some r when List.mem_assoc r not_relaunched -> r | _ -> "unknown" in
+          [ ("note", `String (fst (List.assoc r not_relaunched))) ]
+        else []))
 
   let complete_restored name entry new_ ~resumable reason =
     let* listed = E.list () in
-    let recreated = List.find_opt (fun s -> G7b_py.eq (get s "name") (`String new_)) listed in
-    match recreated with
+    match List.find_opt (fun s -> G7b_py.eq (get s "name") (`String new_)) listed with
     | None -> Error (unavailable "ptyhost did not confirm the restored session")
-    | Some recreated ->
-        let warnings = ref [] in
-        let* mail_warning = transfer_mail ~notes:warnings entry new_ listed in
-        (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
-        let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) in
-        let agent = entry.%{"agent"} in
-        Ok
-          (`Assoc
-            ([ ("ok", `Bool true); ("id", `String new_); ("resumed", `Bool resumable) ]
-            @ (if !warnings <> [] then [ ("warnings", `List (List.map (fun w -> `String w) !warnings)) ] else [])
-            @
-            if G7b_py.truthy agent && not resumable then
-              let r = match reason with Some r when List.mem_assoc r not_relaunched -> r | _ -> "unknown" in
-              [ ("note", `String (fst (List.assoc r not_relaunched))) ]
-            else []))
+    | Some recreated -> finish_restored name entry new_ recreated listed ~resumable reason
+
+  (* A page restore may have launched under another name. Its durable intent
+     is written before launch, so after a failed transfer or a web restart we
+     can complete the same operation without starting a second conversation. *)
+  let complete_page name entry ~nonce ~bound ~launched =
+    let* listed = E.list () in
+    let agent = entry.%{"agent"} in
+    let matching =
+      List.filter (fun live -> get (G7b_py.meta live) "nonce" = `String nonce) listed
+    in
+    match matching with
+    | [ live ] when
+        G7b_py.is_dict agent
+        && get (G7b_py.meta live) "known_agent" = get agent "type"
+        && G7b_py.finite_number (get live "created")
+        && not (G7b_py.eq (get live "created") entry.%{"created"})
+        && Option.fold ~none:true ~some:(G7b_py.eq (get live "created")) bound
+        && (match get live "name" with
+            | `String new_ -> G7b_body.valid_name new_
+                && Option.fold ~none:true ~some:(String.equal new_) launched
+                && List.length (List.filter (fun row -> get row "name" = `String new_) listed) = 1
+            | _ -> false) ->
+        let new_ = G7b_py.to_str (get live "name") in
+        let created = get live "created" in
+        let* bound =
+          match bound with
+          | Some _ -> Ok true
+          | None -> (
+              match E.bind_restoring name entry.%{"created"} nonce created with
+              | Ok () -> Ok true
+              | Error (Os_error _) -> E.log "restore: birth date not recorded"; Ok false
+              | Error e -> Error e)
+        in
+        if not bound then Ok (fail_json "The session exists; repeat the same request to complete")
+        else finish_restored ~expected_nonce:nonce ~page_restore:true name entry new_ live listed ~resumable:true None
+    | _ -> Ok (fail_json "ptyhost did not confirm the restored session")
+
+  let retry_page name entry =
+    let marker = get entry "restoring" in
+    match get marker "nonce" with
+    | `String nonce ->
+        let bound = match get marker "created" with `Null -> None | created -> Some created in
+        complete_page name entry ~nonce ~bound ~launched:None
+    | _ -> Ok (fail_json "ptyhost did not confirm the restored session")
 
   let restore_one st running name =
     E.with_lock `Organisation @@ fun () ->
@@ -362,7 +438,8 @@ module Make (E : ENV) = struct
     | None -> Ok (fail_json "Not found, already restored or folder gone")
     | Some entry -> (
         guard @@ fun () ->
-        if E.unavailable_pi_profile_offer entry then Ok (fail_json pi_profile_unavailable)
+        if page_marker entry then retry_page name entry
+        else if E.unavailable_pi_profile_offer entry then Ok (fail_json pi_profile_unavailable)
         else if G7b_py.get entry "restoring" <> None then Ok (fail_json restoring_refusal)
         else if offer_held st name entry.%{"created"} then Ok (fail_json offer_held_refusal)
         else
@@ -375,9 +452,12 @@ module Make (E : ENV) = struct
             let* created = create_restored st running name entry reason in
             match created with
             | Error refusal -> Ok refusal
-            | Ok new_ -> (
+            | Ok (new_, nonce) -> (
                 (* the session exists and the offer is not settled: held whatever the failure *)
-                match guard (fun () -> complete_restored name entry new_ ~resumable reason) with
+                match guard (fun () ->
+                    match nonce with
+                    | None -> complete_restored name entry new_ ~resumable reason
+                    | Some nonce -> complete_page name entry ~nonce ~bound:None ~launched:(Some new_)) with
                 | Ok r -> Ok r
                 | Error e ->
                     hold_offer st name entry.%{"created"};
@@ -654,6 +734,9 @@ module Make (E : ENV) = struct
           Ok
             (result "expected-mismatch" "not-started" "The offer is not the expected one"
                [ ("mismatched", `List (List.map (fun k -> `String k) differs)) ])
+        else if page_marker entry then
+          Ok (result "restore-interrupted" "uncertain"
+                "A page restore is in progress for this offer: repeat the page restore, or discard the offer" [])
         else
           let* entry, refusal = exact_identity entry expected in
           match refusal with

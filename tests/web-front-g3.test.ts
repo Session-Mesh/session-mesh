@@ -99,14 +99,14 @@ function normalise(token: string, parsed: Parsed): Answer {
 
 /** The validators of a file of the checkout (static/, the /viewlib libraries) depend on when it was checked out: its
  * modification time in the ETag and Last-Modified is recorded as <mtime>, its size kept. The documents the test
- * writes have the fixed time FIXED, and their validators are compared as they are. A conditional GET with the
+ * writes have the fixed time FIXED, whose sub-millisecond precision varies by platform. A conditional GET with the
  * served ETag is checked apart (304). */
 function checkoutTime(name: string, value: string): string {
   // the ETag's time is in nanoseconds; the fixed time set through utimes may differ from FIXED in the last digits
   const fixed = (time: string) => Math.abs(Number(BigInt(`0x${time}`) / 1_000_000n) - FIXED.getTime()) <= 1;
   const fixedDate = new Date(Math.ceil(FIXED.getTime() / 1000) * 1000).toUTCString();
   if (name === 'etag') return value.replace(/^(W\/)?"([0-9a-f]+)-([0-9a-f]+)"$/, (all, weak, time, size) =>
-    fixed(time) ? all : `${weak ?? ''}"<mtime>-${size}"`);
+    fixed(time) ? `${weak ?? ''}"<fixed-mtime>-${size}"` : `${weak ?? ''}"<mtime>-${size}"`);
   if (name === 'last-modified') return value === fixedDate ? value : '<mtime>';
   return value;
 }
@@ -569,7 +569,7 @@ function stableEnv(env: string): string {
 }
 
 test('mesh-web answers the G3 view routes as recorded', {timeout: 300_000}, async () => {
-  const where = await scratchHome('front-g3-');
+  const where = await scratchHome('front-g3-', {WL_HOME: undefined});
   const docs = documents();
   let started: Awaited<ReturnType<typeof runServer>> | undefined;
   try {

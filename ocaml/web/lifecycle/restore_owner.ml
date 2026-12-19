@@ -20,12 +20,16 @@ type t = {
   files : Listing_files.t;
   sessions : unit -> Front_state.listing;
   mail : Mesh_agent_mail.t;
+  has_forge_watches : Mesh_mail_ids.Identity.t -> bool;
+  transfer_forge_watches :
+    old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t ->
+    (unit, Mesh_watch_store.error) result;
   view : View_accounts.t;
   resuming_conversations : unit -> string list;
   state : G7b_restore.State.t;
 }
 
-let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~view () =
+let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~has_forge_watches ~transfer_forge_watches ~view () =
   {
     lifecycle;
     listing;
@@ -33,6 +37,8 @@ let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~view () =
     files;
     sessions;
     mail;
+    has_forge_watches;
+    transfer_forge_watches;
     view;
     resuming_conversations =
       (match holds with Some h -> fun () -> Conversation_holds.resuming h | None -> fun () -> []);
@@ -206,6 +212,9 @@ end) : G7b_restore.ENV with type context = json = struct
   let nonce_of n =
     match Respawn_snapshot.Nonce.of_string n with Some n -> Ok n | None -> Error (Crash "ValueError: nonce")
 
+  (* sessiontoken.new_nonce *)
+  let new_nonce () = random_hex 16
+
   let begin_restoring name created nonce =
     let* nonce = nonce_of nonce in
     transition name created (function
@@ -214,6 +223,41 @@ end) : G7b_restore.ENV with type context = json = struct
       | Respawn_snapshot.Restore.Intent _ | Respawn_snapshot.Restore.Bound _ ->
           (* G7b begins only an unmarked offer, under the restore lock *)
           Error (Crash "an offer already marked"))
+
+  let begin_page_restoring entry =
+    let* entry = entry_of entry in
+    let name = (entry.name :> string) in
+    match entry.agent with
+    | Some agent when Option.is_some agent.session_id -> (
+        match
+          Mesh_mail_ids.Identity.of_json
+            (`Assoc [ ("id", `String name); ("created", entry.created);
+                      ("agent", `String (Respawn_snapshot.agent_kind_name agent.kind)) ])
+        with
+        | Some recipient when t.has_forge_watches recipient ->
+            let nonce = new_nonce () in
+            let* typed_nonce = nonce_of nonce in
+            let started = transition name entry.created (function
+              | Respawn_snapshot.Restore.Unmarked o ->
+                  Result.map ignore (Result.map_error marker_error
+                    (Stores.Respawn.begin_page_restoring conf o typed_nonce))
+              | Respawn_snapshot.Restore.Intent _ | Respawn_snapshot.Restore.Bound _ ->
+                  Error (Crash "an offer already marked")) in
+            (match started with
+            | Ok () -> Ok (Some nonce)
+            | Error error ->
+                (* The required write can fail after its rename has landed.
+                   No launch was sent: withdraw only the intent we created. *)
+                let cleanup = transition name entry.created (function
+                  | Respawn_snapshot.Restore.Intent o
+                    when Respawn_snapshot.Restore.intent_nonce o = typed_nonce ->
+                      Result.map_error marker_error (Stores.Respawn.withdraw_restoring conf o)
+                  | Respawn_snapshot.Restore.Unmarked _ | Respawn_snapshot.Restore.Intent _
+                  | Respawn_snapshot.Restore.Bound _ -> Ok ()) in
+                if Result.is_error cleanup then log "restore: intent kept";
+                Error error)
+        | Some _ | None -> Ok None)
+    | Some _ | None -> Ok None
 
   let bind_restoring name created _nonce session_created =
     transition name created (function
@@ -229,9 +273,6 @@ end) : G7b_restore.ENV with type context = json = struct
           Result.map_error marker_error (Stores.Respawn.withdraw_restoring conf o)
       | Respawn_snapshot.Restore.Unmarked _ -> Ok ()
       | Respawn_snapshot.Restore.Bound _ -> Error (Crash "a bound intent is never withdrawn"))
-
-  (* sessiontoken.new_nonce *)
-  let new_nonce () = random_hex 16
 
   let native_profile_mode = native_profile_mode
 
@@ -255,15 +296,62 @@ end) : G7b_restore.ENV with type context = json = struct
   let resume_argv agent context =
     Launch_owner.resume_argv deps agent context
 
-  let new_session start = Launch_owner.new_session t.launch start
+  (* The guarded restore already supplies its durable intent nonce. The page
+     restore must carry a nonce too: a name returned by launch alone cannot
+     establish that an incarnation belongs to the restored conversation. This
+     table is local to one request, including a batch of page restores. *)
+  let launched_nonces = Hashtbl.create 8
+
+  let new_session (start : G7b_launch.start) =
+    let nonce = match start.nonce with Some nonce -> nonce | None -> new_nonce () in
+    let* name = Launch_owner.new_session t.launch { start with nonce = Some nonce } in
+    Hashtbl.replace launched_nonces name nonce;
+    Ok name
+
+  let verified_target entry (target : Mesh_mail_ids.Identity.t) =
+    let get item key = match item with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+    let field item key = Option.value ~default:`Null (get item key) in
+    let name = Mesh_mail_ids.Name.to_string target.name in
+    let nonce =
+      match Hashtbl.find_opt launched_nonces name with
+      | Some nonce -> Some nonce
+      | None -> (
+          (* Completion of a guarded or page restore after a process restart. *)
+          match field (field entry "restoring") "nonce" with
+          | `String nonce -> Some nonce
+          | _ -> None)
+    in
+    match nonce with
+    | None -> Ok false
+    | Some nonce ->
+        let* listed = list () in
+        match List.filter (fun item -> field item "name" = `String name) listed with
+        | [ item ] ->
+            let meta = field item "meta" in
+            Ok
+              (field meta "nonce" = `String nonce
+              && field meta "known_agent" = `String target.agent
+              && Option.fold ~none:false ~some:(Mesh_mail_ids.Stamp.equal target.created)
+                   (Mesh_mail_ids.Stamp.of_json (field item "created")))
+        | _ -> Ok false
 
   (* agentmail.transfer_incarnation: every MailError (an identity it refuses included) is the caught one *)
-  let transfer_mail _entry old_ new_ =
+  let transfer_mail entry old_ new_ =
     match (Mesh_mail_ids.Identity.of_json old_, Mesh_mail_ids.Identity.of_json new_) with
     | Some old_, Some new_ -> (
-        match in_thread (fun () -> Mesh_agent_mail.Maintenance.transfer_incarnation t.mail ~old_ ~new_) with
-        | Ok moved -> Ok (G7b_restore.Moved moved)
-        | Error _ -> Ok G7b_restore.Mail_error)
+        match verified_target entry new_ with
+        | Error error when error = Cancelled -> Error error
+        | Error _ | Ok false -> Ok G7b_restore.Both_transfer_errors
+        | Ok true -> (
+            (* The offer is kept on either failure. The watch transfer is
+               idempotent. Transfer both stores independently. *)
+            let watches = t.transfer_forge_watches ~old_ ~new_ in
+            let mail = in_thread (fun () -> Mesh_agent_mail.Maintenance.transfer_incarnation t.mail ~old_ ~new_) in
+            match watches, mail with
+            | Ok (), Ok moved -> Ok (G7b_restore.Moved moved)
+            | Ok (), Error _ -> Ok G7b_restore.Mail_error
+            | Error _, Ok _ -> Ok G7b_restore.Forge_watch_error
+            | Error _, Error _ -> Ok G7b_restore.Both_transfer_errors))
     | None, _ | _, None -> Ok G7b_restore.Mail_error
 
   let mail_retention_ended entry =

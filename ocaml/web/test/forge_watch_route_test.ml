@@ -1212,11 +1212,11 @@ let gitlab_provider () =
       api ^ "/approvals"; api ^ "/pipelines" ^ page ]
     (List.rev !calls)
 
-let owner_info ~sw ~env ~master address =
+let owner_info ?(created = 1) ~sw ~env ~master address =
   http ~sw ~net:(Eio.Stdenv.net env) ~clock:(Eio.Stdenv.clock env) address
     (Printf.sprintf
-       "GET /api/session-info?session=agent&created=1 HTTP/1.1\r\n\
-        Host: localhost\r\nCookie: mesh_auth=%s\r\nConnection: close\r\n\r\n" (cookie master))
+       "GET /api/session-info?session=agent&created=%d HTTP/1.1\r\n\
+        Host: localhost\r\nCookie: mesh_auth=%s\r\nConnection: close\r\n\r\n" created (cookie master))
 
 (* A Session Info row of a forge watch: label, link, title, grant id,
    whether it was granted automatically and whether it is not watching yet. *)
@@ -1451,6 +1451,99 @@ let contains ~sub text =
   let n = String.length sub and m = String.length text in
   let rec go i = i + n <= m && (String.sub text i n = sub || go (i + 1)) in
   go 0
+
+let restored_watch binary forge () =
+  with_front @@ fun ~dir ~raw_master:_ ~master ~config ~env ~sw ~listing ~backend_identity ->
+  let phase = ref Baseline and time = ref 0. in
+  let binding, _, _, calls, execute = downstream_fixture forge ~phase ~withdraw:ignore in
+  let tokens = tokens_of dir in
+  private_write (Filename.concat tokens (Option.get (Uri.host (Uri.of_string binding)))) "fixture";
+  let old_ = identity 1 and new_ = identity 3 in
+  let recovery_ready = ref false in
+  let snapshot = Filename.concat dir "sessions-snapshot.json" in
+  let now = Unix.gettimeofday () in
+  let lost_entry = `Assoc [ ("name", `String "agent"); ("created", `Int 1); ("cwd", `String "/");
+    ("agent", `Assoc [("type", `String "codex"); ("session_id", `Null); ("argv", `List [])]);
+    ("lost_at", `Float (now -. 2. *. 86400.)) ] in
+  let snapshot_lost lost = private_write snapshot (J.to_string (`Assoc [("live", `List []); ("lost", `List lost)])) in
+  let offers () =
+    if not !recovery_ready then None
+    else
+      let raw = In_channel.with_open_bin snapshot In_channel.input_all in
+      Option.map (List.filter_map Identity.of_json) (Respawn_snapshot.watch_offers (`Text raw) ~now)
+  in
+  let clock = Eio.Stdenv.clock env in
+  let with_server ?auto_approve f =
+    Eio.Switch.run @@ fun run_sw ->
+    let backend, poll = Runtime.prepare ~now:(fun () -> !time) ~sw:run_sw ~clock
+        ~conf_dir:dir ~identity:backend_identity ~wake:None ~execute ~offers ?auto_approve () |> ok_string in
+    let address = serve_backend ~env ~sw:run_sw config backend in
+    f backend poll address
+  in
+  let client address nonce = with_mcp binary ~env address (issue master ~nonce) in
+  let messages rpc = watch_call rpc "inbox" [] |> U.member "messages" |> U.to_list in
+  let ids rpc = List.map (fun m -> U.member "delivery_id" m |> U.to_string) (messages rpc) in
+  let only_watch store = match ok (Store.subscriptions store) with
+    | [sub] -> Store.id sub.watch
+    | _ -> Alcotest.fail "expected one active watch" in
+  let watch, grant, unread = with_server ~auto_approve:Runtime.Every_host (fun backend poll address ->
+    client address old_nonce (fun rpc ->
+      let watch = watch_call rpc "register" [("request", `String binding)] |> U.member "watch_id" |> U.to_string in
+      let grant = (List.hd (ok (Store.grants backend.store))).grant_id in
+      phase := New_events;
+      time := 60.;
+      poll ();
+      let unread = ids rpc in
+      Alcotest.(check int) "two unread notices before restart" 2 (List.length unread);
+      (watch, grant, unread))) in
+  listing := `List [];
+  snapshot_lost [lost_entry];
+  with_server (fun backend poll address ->
+    let before = !calls in
+    poll ();
+    Alcotest.(check string) "startup before the first durable listing retains the watch" watch (only_watch backend.store);
+    recovery_ready := true;
+    poll ();
+    Alcotest.(check string) "a two-day-old restore offer retains the watch" watch (only_watch backend.store);
+    listing := listed ~created:2 ~nonce:new_nonce;
+    poll ();
+    client address new_nonce (fun rpc -> Alcotest.(check int) "unrelated homonym has no notices" 0 (List.length (messages rpc)));
+    let status, body = owner_info ~created:2 ~sw ~env ~master address in
+    Alcotest.(check int) "owner info for unrelated agent" 200 status;
+    Alcotest.(check bool) "unrelated homonym has no authorized watch" true (J.from_string body = `Assoc [("rows", `List [])]);
+    Alcotest.(check (list string)) "no forge reads while the recipient is absent" before !calls);
+  (* The restore callback also transfers while the connector is disabled. *)
+  listing := listed ~created:3 ~nonce:old_nonce;
+  ignore (ok (Runtime.transfer_existing ~conf_dir:dir ~old_ ~new_));
+  snapshot_lost [];
+  with_server (fun backend poll address ->
+    client address old_nonce (fun rpc ->
+      let status, body = owner_info ~created:3 ~sw ~env ~master address in
+      Alcotest.(check int) "restored owner info" 200 status;
+      let label = match forge with Github -> "team/repo #17" | Gitlab -> "group/sub/repo #3" in
+      Alcotest.(check bool) "restored watch is listed and still approved" true
+        (J.from_string body = `Assoc [("rows", `List [info_row ~tooltip:"Reviewed <change>" ~automatic:true ~revoke:grant label binding])]);
+      Alcotest.(check string) "restored watch ID is unchanged" watch (only_watch backend.store);
+      Alcotest.(check (list string)) "old unread notices retain delivery IDs" unread (ids rpc);
+      phase := Withdrawn;
+      time := 3660.;
+      poll ();
+      let after = ids rpc in
+      Alcotest.(check int) "one new notice after restore without register" 3 (List.length after);
+      Alcotest.(check bool) "previous receipts are retained" true (List.for_all (fun id -> List.mem id after) unread);
+      poll ();
+      Alcotest.(check (list string)) "poll replay does not duplicate receipts" after (ids rpc);
+      List.iter (fun id -> ignore (watch_call rpc "ack" [("delivery_id", `String id)])) after));
+  with_server (fun backend poll address ->
+    time := 7260.;
+    poll ();
+    client address old_nonce (fun rpc ->
+      Alcotest.(check string) "watch survives a second restart" watch (only_watch backend.store);
+      Alcotest.(check int) "acknowledged notices do not return" 0 (List.length (messages rpc))));
+  listing := `List [];
+  with_server (fun backend poll _ ->
+    poll ();
+    Alcotest.(check int) "without a remaining restore offer the watch is purged" 0 (List.length (ok (Store.subscriptions backend.store))))
 
 (* AC-1, AC-13 (server), AC-15: the real MCP server over the agent route,
    approval through the owner route, no MESH_FORGE_WATCH_CONFIG anywhere. *)
@@ -2516,6 +2609,8 @@ let () =
         ] );
       ( "MCP",
         [
+          Alcotest.test_case "GitHub watch survives lost and restored session" `Quick (restored_watch binary Github);
+          Alcotest.test_case "GitLab watch survives lost and restored session" `Quick (restored_watch binary Gitlab);
           Alcotest.test_case "GitHub watch lifecycle with real MCP" `Quick
             (mcp_forge_watch binary Github);
           Alcotest.test_case "GitLab watch lifecycle with real MCP" `Quick

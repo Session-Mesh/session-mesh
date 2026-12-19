@@ -212,6 +212,26 @@ let test_record () =
 
 (* --------------------------------------------------------- respawn restore *)
 
+let test_watch_offers () =
+  let now = 15. *. 86400. in
+  let entry name lost_at =
+    `Assoc [ ("name", `String name); ("cwd", `String "/"); ("created", `Int 1);
+      ("lost_at", lost_at); ("agent", `Assoc [("type", `String "codex");
+        ("session_id", `Null); ("argv", `List [])]) ] in
+  let source = `Text (Yojson.Safe.to_string (`Assoc [
+    ("live", `List [entry "live" `Null]);
+    ("lost", `List [entry "recent" (`Float (now -. 86400.));
+      entry "old" (`Float (now -. 2. *. 86400.)); entry "expired" (`Float 0.)]) ])) in
+  let names = Option.map (List.map (fun offer -> string (member "id" offer))) in
+  Alcotest.(check (option (list string))) "mail retains its one-day window"
+    (Some ["live"; "recent"]) (names (R.mail_offers source ~now));
+  Alcotest.(check (option (list string))) "watches retain the recovery window"
+    (Some ["live"; "recent"; "old"]) (names (R.watch_offers source ~now));
+  Alcotest.(check (option (list string))) "unreadable snapshot prevents pruning"
+    None (names (R.watch_offers `Unreadable ~now));
+  Alcotest.(check (option (list string))) "missing snapshot has no recovery offers"
+    (Some []) (names (R.watch_offers `Missing ~now))
+
 let test_restore () =
   let v = vector "respawn-restore.json" in
   List.iteri
@@ -859,6 +879,34 @@ let test_units () =
       Alcotest.(check bool) "same birth" true (R.Restore.session_of (listed (`Int 9)) (`Bound b) <> None);
       Alcotest.(check bool) "other birth" true (R.Restore.session_of (listed (`Int 8)) (`Bound b) = None)
   | _ -> Alcotest.fail "bound");
+  (* A page restore keeps its marker when the session is launched under a
+     different name, and a reread must retain the bound birth date. *)
+  let page_file = ref (Some (Yojson.Safe.to_string (`Assoc [ ("lost", `List [ R.entry_to_json e ]) ]))) in
+  (match R.Restore.classify e with
+  | R.Restore.Unmarked offer -> (
+      match Snap.begin_page_restoring page_file offer nonce with
+      | Ok intent -> (
+          let entry = R.Restore.entry intent in
+          Alcotest.(check bool) "page intent flag" true (Option.get entry.restoring).page;
+          match Snap.bind_restoring page_file intent ~created:(`Int 9) with
+          | Ok _ -> ()
+          | Error _ -> Alcotest.fail "page bind")
+      | Error _ -> Alcotest.fail "page begin")
+  | _ -> Alcotest.fail "unmarked");
+  let page_entry = List.hd (R.load (Mem_snapshot.read page_file)).lost in
+  Alcotest.(check bool) "page flag survives bind and reload" true (Option.get page_entry.restoring).page;
+  (match R.Restore.classify page_entry with
+  | R.Restore.Bound b ->
+      let listed name created =
+        `Assoc [ ("name", `String name); ("created", `Int created);
+                 ("meta", `Assoc [ ("nonce", `String (String.make 32 'a')) ]) ]
+      in
+      let renamed = listed "renamed" 9 in
+      let target rows = R.Restore.session_of rows (`Bound b) in
+      Alcotest.(check bool) "page finds the renamed target" true (target [ renamed ] = Some renamed);
+      Alcotest.(check bool) "page checks bound birth date" true (target [ listed "renamed" 8 ] = None);
+      Alcotest.(check bool) "page rejects an ambiguous nonce" true (target [ renamed; listed "other" 9 ] = None)
+  | _ -> Alcotest.fail "page bound");
   (* A store that refuses the required write gives no intent: nothing may be created. *)
   let module Refusing = struct
     type t = unit
@@ -874,6 +922,12 @@ let test_units () =
       match Ro.begin_restoring () offer nonce with
       | Error (`Write_failed _) -> ()
       | _ -> Alcotest.fail "an intent without a durable write")
+  | _ -> Alcotest.fail "unmarked");
+  (match R.Restore.classify e with
+  | R.Restore.Unmarked offer -> (
+      match Ro.begin_page_restoring () offer nonce with
+      | Error (`Write_failed _) -> ()
+      | _ -> Alcotest.fail "a page intent without a durable write")
   | _ -> Alcotest.fail "unmarked");
   (* The registry update never replaces a newer version, and rewrites a dropped file. *)
   (match R.Registry_update.decide (registry_read (Some {|{"version":2}|})) ~migrated:(fun () -> I.empty) Fun.id with
@@ -956,5 +1010,6 @@ let () =
           Alcotest.test_case "management" `Quick test_management;
           Alcotest.test_case "accountswitch" `Quick test_accountswitch;
         ] );
-      ("units", [ Alcotest.test_case "typed paths and refusals" `Quick test_units ]);
+      ("units", [ Alcotest.test_case "typed paths and refusals" `Quick test_units;
+                  Alcotest.test_case "watch restore retention" `Quick test_watch_offers ]);
     ]

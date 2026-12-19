@@ -5,16 +5,16 @@
 // renderer whose replay window loses the mouse modes. Replaces tests/browser/test_pi_terminal.py.
 // Needs a Chromium: MESH_CHROMIUM=<path> (skipped without it; MESH_REQUIRE_BROWSER=1 makes the
 // absence a failure) and the native PTY host of MESH_PTYHOST_CMD. The real-Pi test is defined only
-// where a `pi` executable is on PATH (the Python original skipped itself without one).
+// where a qualified `pi` executable is available.
 import {openMobileActions} from './browser-fixtures/mobile-navigation.ts';
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {after, afterEach, before, describe, test} from 'node:test';
 import type {Browser} from 'playwright-core';
 import {Desk, skip, launch, ui} from './browser-fixtures/batch3-desk.ts';
 import {type PhoneTab, bufferLines, openPhone, swipe, terminalTouchPath} from './browser-fixtures/batch3-phone.ts';
+import {qualifiedPi} from './helpers/qualified-pi.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // The socket of a terminal handle (static/app.js, local adapter diagnostics).
@@ -32,13 +32,11 @@ after(async () => { await browser?.close(); });
 afterEach(async () => { await desk?.stop(); desk = undefined; });
 
 const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
-const pi = (() => {
-  try { return execFileSync('which', ['pi'], {encoding: 'utf8'}).trim() || null; } catch { return null; }
-})();
+const pi = qualifiedPi();
 
 describe('Pi in a phone terminal', {skip}, () => {
-  // Not defined without a Pi CLI: a skipped test would fail the CI shard guard (`# skipped 0`).
-  for (const mode of pi === null ? [] : ['fullscreen', 'regular'] as const) {
+  // Not defined without qualified Pi: a skipped test would fail the CI shard guard (`# skipped 0`).
+  for (const mode of !pi ? [] : ['fullscreen', 'regular'] as const) {
     for (const gesture of ['touch', 'wheel'] as const) {
       test(`real Pi history scrolls (${mode}, ${gesture})`, async () => {
         desk = await Desk.start(browser);
