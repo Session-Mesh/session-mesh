@@ -25,6 +25,7 @@ export type PairingProofInput = Readonly<{
 }>;
 
 export type PairingReadyHandoff = Readonly<{
+  readonly guardFailed?: boolean;
   /** Install the next protocol handler atomically. Duplicate ready frames remain forbidden. */
   handoff: (next: (event: {data: unknown}) => void) => void;
 }>;
@@ -98,30 +99,32 @@ export async function sendProofAndAwaitReady(input: PairingProofInput): Promise<
     if (channel.readyState !== 'open' || lifetime.signal.aborted) throw new Error('pairing_ready_invalid');
     const queued: Array<{data: unknown}> = [];
     let queuedBytes = 0;
+    let guardFailed = false;
+    const rejectFrame = () => { guardFailed = true; channel.close(); };
     const guard = (event: {data: unknown}) => {
-      if (typeof event.data !== 'string') { channel.close(); return; }
-      if (event.data.length > 65_536) { channel.close(); return; }
+      if (typeof event.data !== 'string') { rejectFrame(); return; }
+      if (event.data.length > 65_536) { rejectFrame(); return; }
       try {
         const value: unknown = JSON.parse(event.data);
         if (value && typeof value === 'object' && !Array.isArray(value) &&
             (value as Record<string, unknown>).kind === 'pairing_ready_v1') {
-          channel.close(); return;
+          rejectFrame(); return;
         }
       } catch { /* The next protocol validates its own frame. */ }
       if (!handedOff) {
         queuedBytes += event.data.length;
-        if (queued.length === 4 || queuedBytes > 65_536) { channel.close(); return; }
+        if (queued.length === 4 || queuedBytes > 65_536) { rejectFrame(); return; }
         queued.push(event); return;
       }
       try { nextHandler?.(event); }
-      catch { channel.close(); }
+      catch { rejectFrame(); }
     };
     let handedOff = false;
     let nextHandler: ((event: {data: unknown}) => void) | null = null;
     channel.onmessage = guard;
     signal?.addEventListener('abort', onPostReadyAbort, {once: true});
     if (signal?.aborted) { channel.close(); throw new Error('pairing_proof_cancelled'); }
-    return Object.freeze({handoff(next: (event: {data: unknown}) => void) {
+    return Object.freeze({get guardFailed() { return guardFailed; }, handoff(next: (event: {data: unknown}) => void) {
       if (handedOff || typeof next !== 'function' || channel.readyState !== 'open' || signal?.aborted) {
         channel.close(); throw new Error('pairing_handoff_invalid');
       }

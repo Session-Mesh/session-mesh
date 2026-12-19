@@ -66,6 +66,11 @@ export class ManagedV1Console {
     if (this.stopped || phase === this.phase) return;
     this.recent = [this.phase, ...this.recent].slice(0, 3);
     this.phase = phase;
+    if (phase === 'connecting') {
+      this.peer = '';
+      this.session = '';
+      this.settlePending(false);
+    }
     if (phase === 'paired') this.peer = value;
     if (phase === 'viewing') this.session = value.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '�');
     if (phase !== 'waiting') this.manual = null;
@@ -223,7 +228,23 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
     // The once listener is already removed. Preserve the normal signal exit.
     process.kill(process.pid, 'SIGTERM');
   };
-  const resize = () => { last?.(); };
+  const resize = () => {
+    // Node caches the size on a separately opened WriteStream. A fresh stream
+    // queries the controlling terminal even when both standard outputs are pipes.
+    let fd: number | undefined;
+    try {
+      fd = openSync('/dev/tty', 'w');
+      const probe = new WriteStream(fd);
+      fd = undefined; // The stream owns its descriptor.
+      output.columns = probe.columns || output.columns;
+      output.rows = probe.rows || output.rows;
+      probe.destroy();
+    } catch {
+      if (fd !== undefined) closeSync(fd);
+      // Keep the last known size if the terminal is no longer available.
+    }
+    last?.();
+  };
   if (dashboard) {
     output.write('\x1b[?1049h');
     reader.setPrompt('  › ');
@@ -235,7 +256,7 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
     write: (value, frame) => {
       const draw = () => {
         const rendered = displayFrame(value, scope.registration, scope.runner,
-          process.stdout.columns || output.columns || 80, process.stdout.rows || output.rows || 24, frame);
+          output.columns || 80, output.rows || 24, frame);
         if (dashboard) output.write('\x1b[H\x1b[2J');
         output.write(rendered);
         if (dashboard) reader.prompt(true);

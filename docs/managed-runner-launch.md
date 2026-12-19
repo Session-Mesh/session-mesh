@@ -1,4 +1,6 @@
-# One-shot managed runner launch
+# Managed runner launch
+
+## One-shot output-only launcher
 
 `tools/managed-runner-launch.mjs` starts the experimental managed output-only runner once. It asks
 the configured external provider for a capability, receives the bearer on the provider's inherited
@@ -82,7 +84,7 @@ terminal. Type `deny` to decline a request or `quit` to stop.
 
 With the helper installed, the dashboard occupies the terminal until the runner exits.
 It shows the current browser fingerprint after pairing, the selected session, the last
-three phases and whether control was granted. Each process handles one browser and one
+three phases and whether control was granted. Each connection handles one browser and one
 selected session. Enter `i` to invite while waiting, `h` to hide the code and return home,
 or `quit` to exit. Press Enter after each command. A pending decision takes precedence
 over navigation. Resizing the terminal redraws the current view.
@@ -103,13 +105,33 @@ service that binds the client certificate to the specific runner registration.
 The runner sends an empty JSON object to `POST /runner-auth/v1/credential`
 over mutual TLS. A successful response must set `Cache-Control: no-store` and return JSON containing
 only `access_token`, `token_type` (Bearer) and `expires_in` (300 seconds).
-The runner keeps the result in memory and renews after four minutes during idle
-polling. A selected connection does not repeat signaling on expiry. A lost
+The runner keeps the result in memory and renews after four minutes between
+signaling requests. Each request keeps its original credential. Renewal does
+not repeat an operation or change the selection. A lost
 issuance response stops the run and requires operator reconciliation. Pairing,
 session visibility and interactive consent remain separate.
 
-An invitation poll that returns a selection fixes the credential for the
-exchange in this version. A long wait for acceptance can cross the five-minute
-expiry. If the coordinator rejects an expired request, the runner stops rather
-than repeating the selection or sending the request again. Check the outcome
-before starting a new connection.
+In foreground mode with a machine identity, the runner returns to waiting
+after a completed terminal connection. It finishes closing the previous peer
+before accepting another selection. Each connection checks the session
+identity again and requires fresh consent for control. Use `quit` to stop.
+If the channel closes or the selection deadline passes while the session chooser is open,
+the foreground machine runner finishes closing that peer and waits for a new invitation.
+It does not select a session automatically. An immediate repeat of the last selection ID
+is refused before acceptance. An invalid selection still stops the runner.
+An error during signaling or teardown stops the runner. Static bearer and
+headless runs still handle one connection.
+
+## Reconnecting from a phone
+
+Use the same account, site and browser profile. Reload the page after the
+previous connection ends, select the runner and confirm the saved pairing.
+If the browser saved an approval before it could remember the runner key,
+scan a fresh invitation once to confirm that key. Keep the existing browser
+storage intact.
+
+The runner's machine identity and the browser's approval have separate
+lifetimes. An approval lasts up to seven days and ends sooner if the browser
+certificate expires. After expiry, use a fresh invitation and confirm the
+new pairing locally. Renewing the machine credential never extends the
+browser approval or grants terminal control.

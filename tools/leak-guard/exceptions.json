@@ -34,19 +34,19 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:30fde9c6ea680a9119e61a2fa0328018d133d3a3dabf665d48d217d0b70d6a2b",
+      "substring": "generic-api-key:sha256:2d2696260002e15eee674cd165ec9a546ec83db059e5a271bf6a0a88da97efc0",
       "reason": "Not a secret: gitleaks matches a minified ASN.1 export assignment in the generated runner bundle, not a credential. Recompute the digest when rebuilding the bundle."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:2d765df09684070319b378f1c1504b53076eb18e8a804ed4d9a1bdea6ff11a81",
+      "substring": "generic-api-key:sha256:75b3202e0c3a50e548a01c7e08651808fbaa6efe7b5b6ac015282ff43e653670",
       "reason": "Minified PrivateKey export assignment in the generated Werift bundle. The match contains property names, not key material."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:0e33e5744a1b91bc9f5d52008589eac4ae05e889be8c3696c1909fbfe99c125a",
+      "substring": "generic-api-key:sha256:db369b8ab420c1868dc211378aef81c927a4f762254c0ad9c3283cc491b79716",
       "reason": "Minified RSAPrivateKey export assignment in the generated Werift bundle. The match contains property names, not key material."
     },
     {

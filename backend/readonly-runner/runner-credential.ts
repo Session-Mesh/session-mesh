@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {isUnfinishedChoice} from './managed-v1-selection.ts';
+import type {RunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {request} from 'node:https';
@@ -81,7 +83,7 @@ export async function issueCredential(identity: Identity, dtls: X509Certificate,
   } catch { return unavailable(); }
 }
 
-// Called only between idle polls. A selected connection keeps its original client.
+// Check only between calls. A request in flight retains its original client.
 // A failed or uncertain issuance is terminal, even if a caller asks again.
 export function idleLease<T>(issue: () => Promise<T>, now = () => performance.now()) {
   let current: Promise<T> | undefined;
@@ -91,10 +93,48 @@ export function idleLease<T>(issue: () => Promise<T>, now = () => performance.no
     if (!current || started >= renewAt) {
       renewAt = Infinity;
       current = Promise.resolve().then(issue).then(value => {
-        renewAt = started + 240_000;
+        renewAt = now() + 240_000;
         return value;
       });
     }
     return current;
+  };
+}
+
+// The outer attempt includes peer teardown. Its failure must still stop listening.
+export function distinctInvites(coordination: RunnerCoordination): RunnerCoordination {
+  let last: string | null = null;
+  return {...coordination, async invite(...args) {
+    const id = await coordination.invite(...args);
+    if (id !== null && id === last) throw new Error('coordination_invite_response_invalid');
+    if (id !== null) last = id;
+    return id;
+  }};
+}
+
+// A fresh invitation after a completed or abandoned choice never repeats accept or submit.
+export async function serveConnections(persistent: boolean, signal: AbortSignal | undefined,
+  attach: () => Promise<void>, reset: () => void, onAbandoned?: (error: Error) => void): Promise<void> {
+  while (!signal?.aborted) {
+    try { await attach(); }
+    catch (error) {
+      if (!persistent || !isUnfinishedChoice(error)) throw error;
+      onAbandoned?.(error);
+    }
+    if (!persistent || signal?.aborted) return;
+    reset();
+  }
+}
+
+// A long selection can cross the renewal boundary. Keep the selection and
+// sequence unchanged and never reissue an operation after failure.
+export function leasedCoordination(issue: () => Promise<RunnerCoordination>,
+  now = () => performance.now()): RunnerCoordination {
+  const client = idleLease(issue, now);
+  return {
+    async invite(...args) { return (await client()).invite(...args); },
+    async accept(...args) { return (await client()).accept(...args); },
+    async submit(...args) { return (await client()).submit(...args); },
+    async receive(...args) { return (await client()).receive(...args); },
   };
 }

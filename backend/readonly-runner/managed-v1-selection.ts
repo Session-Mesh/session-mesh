@@ -12,6 +12,12 @@ type SelectionChannel = {
   close(): void;
 };
 
+// Only a local deadline or close after handoff can end a choice without attaching.
+class UnfinishedChoice extends Error {}
+export function isUnfinishedChoice(error: unknown): error is Error {
+  return error instanceof UnfinishedChoice;
+}
+
 /** Publish inventory only after pairing_ready, retaining its duplicate-ready guard. */
 export async function selectManagedV1Session(channel: SelectionChannel, ready: PairingReadyHandoff,
   sessions: readonly SessionIdentity[], timeoutMs = 60_000): Promise<SessionIdentity> {
@@ -21,7 +27,8 @@ export async function selectManagedV1Session(channel: SelectionChannel, ready: P
     let active = true;
     let replayComplete = false;
     let selectedCandidate: SessionIdentity | null = null;
-    const timer = setTimeout(() => finish(new Error('session_selection_timeout')), timeoutMs);
+    const abandoned = (code: string) => ready.guardFailed ? new Error('session_selection_invalid') : new UnfinishedChoice(code);
+    const timer = setTimeout(() => finish(abandoned('session_selection_timeout')), timeoutMs);
     const finish = (error?: Error, selected?: SessionIdentity) => {
       if (!active) return;
       active = false;
@@ -30,7 +37,8 @@ export async function selectManagedV1Session(channel: SelectionChannel, ready: P
       if (error) { channel.close(); reject(error); }
       else resolve(selected!);
     };
-    const onClose = () => finish(new Error('data_channel_closed'));
+    const onClose = () => finish(replayComplete ? abandoned('data_channel_closed')
+      : new Error('data_channel_closed'));
     channel.addEventListener('close', onClose);
     const onMessage = (event: {data: unknown}) => {
       if (!active) { channel.close(); return; }
