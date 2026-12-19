@@ -1757,6 +1757,7 @@
   "server.switchNativeUnavailable": "Changement de compte natif indisponible",
   "server.switchSessionOrAccountChanged": "La session ou le compte a changé",
   "server.switchForegroundUnavailable": "La conversation au premier plan est indisponible ou occupée",
+  "server.switchForegroundIdle": "La conversation au premier plan est devenue inactive avant son interruption",
   "server.switchForegroundChanged": "Le processus au premier plan a changé",
   "server.switchTargetChanged": "Le profil de destination est indisponible ou a changé",
   "server.switchBindingChanged": "Les informations de liaison du changement de compte ont changé",

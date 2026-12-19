@@ -28,6 +28,10 @@
     "key": "server.switchForegroundUnavailable"
   },
   {
+    "pattern": "^Foreground became idle before interruption$",
+    "key": "server.switchForegroundIdle"
+  },
+  {
     "pattern": "^Foreground process changed$",
     "key": "server.switchForegroundChanged"
   },
