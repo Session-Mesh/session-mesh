@@ -79,7 +79,7 @@ module type ENV = sig
   val organization_untouched : string -> json -> bool
   val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
-  val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
+  val bind_restoring : string -> json -> string -> string -> json -> unit G7b_error.r
   val clear_restoring : string -> json -> unit G7b_error.r
   (** The three intent writes: an [Os_error] (an [OSError] or a
       [LookupError]) is the caught failure. *)

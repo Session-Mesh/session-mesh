@@ -166,7 +166,7 @@ let mail_offers t ~now =
 
 let watch_offers t ~now =
   Mutex.protect t.snapshot_lock (fun () ->
-      R.watch_offers (read_text (snapshot_file t)) ~now)
+      R.watch_offers ~intents:(read_text (path t "sessions-ordinary-intents.json")) (read_text (snapshot_file t)) ~now)
 let usable cwd = try Sys.is_directory cwd with Sys_error _ -> false
 let usable_entry (e : R.entry) = usable e.cwd
 
@@ -315,28 +315,29 @@ let record t ~mesh ~host ~seen ~nonces ~order =
   let read_at = now -. (t.mono () -. order) in
   let host = match host with Some h -> `String h | None -> `Null in
   List.iter (fun (n, c) -> note_created t n c) seen;
-  let old, next, durable =
+  let recorded =
     Mutex.protect t.snapshot_lock (fun () ->
-        let old =
-          match read_text (snapshot_file t) with
-          | `Text _ as text -> R.load text
-          | `Missing | `Unreadable -> R.load `Missing
-        in
-        let next = R.record old ~mesh ~seen ~now ~host () in
-        let durable =
-          R.state_equal old next
-          ||
-          match
-            atomic_write (snapshot_file t)
-              (Py_json.dumps ~indent:1 (R.state_to_json next))
-          with
-          | () -> true
-          | exception (Unix.Unix_error _ as e) ->
-              t.log ("respawn: snapshot not written: " ^ error_text e);
-              false
-        in
-        (old, next, durable))
+        let source = read_text (snapshot_file t) in
+        if not (R.readable_source source) then (
+          t.log "respawn: snapshot unreadable; listing not recorded";
+          None)
+        else
+          let old = R.load source in
+          let next = R.record old ~mesh ~seen ~now ~host () in
+          let durable =
+            R.state_equal old next
+            ||
+            match atomic_write (snapshot_file t) (Py_json.dumps ~indent:1 (R.state_to_json next)) with
+            | () -> true
+            | exception (Unix.Unix_error _ as e) ->
+                t.log ("respawn: snapshot not written: " ^ error_text e);
+                false
+          in
+          Some (old, next, durable))
   in
+  match recorded with
+  | None -> ([], false)
+  | Some (old, next, durable) ->
   let change ~carried = R.record_change ~carried ~mesh ~nonces ~seen ~after:next ~now ~read_at in
   let listed, _ = change ~carried:[] in
   Mutex.protect t.identity_lock (fun () ->

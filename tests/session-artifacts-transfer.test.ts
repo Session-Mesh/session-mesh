@@ -15,6 +15,32 @@ const reference = {
 const store = 'session-artifacts.json';
 const contents = JSON.stringify({version: 1, sessions: [{session: source, references: [reference]}]});
 
+test('a failed organization lookup remains pending and is restored after repair', {timeout: 45000}, async () => {
+  let launched = false, lists = 0, failed = false;
+  await withLab(async lab => {
+    const first = await lab.post({names: ['alpha']});
+    assert.equal(first.status, 503, first.text);
+    assert.equal(failed, true);
+    assert.equal(lab.snapshotLost().find(row => row.name === 'alpha')?.restoring?.ordinary_org_state, 'pending');
+    fs.writeFileSync(path.join(lab.mesh.confDir, store), contents, {mode: 0o600});
+    const retry = await lab.post({names: ['alpha']});
+    assert.equal(retry.json.results.alpha.ok, true, retry.text);
+    const listed = await lab.sessionsJson();
+    const row = listed.json.mesh.find((s: {name: string}) => s.name === 'alpha');
+    assert.equal(row.label, 'Original');
+    assert.equal(row.folder, 'First');
+  }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare(_home, conf) {
+    fs.writeFileSync(path.join(conf, store), '{damaged', {mode: 0o600});
+    fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First'], sessions: {}, order: []}));
+  }, intercept(request) {
+    if (request.op === 'new') launched = true;
+    if (request.op === 'list' && launched && ++lists === 3 && !failed) {
+      failed = true;
+      return {rawReply: '{not json'};
+    }
+  }});
+});
+
 for (const mode of ['ordinary', 'exact']) {
   for (const damaged of [false, true]) {
     test(`${mode} restore ${damaged ? 'retries the same incarnation after a storage failure' : 'moves references on the first attempt'}`, {timeout: 45000}, async () => {
@@ -180,7 +206,7 @@ test('an older guarded intent restores untouched organization after artifact rep
       const data = JSON.parse(fs.readFileSync(location, 'utf8'));
       const rows = Array.isArray(data) ? data : data.lost;
       delete rows.find((row: {name: string}) => row.name === 'alpha').restoring.ordinary_org_state;
-      fs.writeFileSync(location, JSON.stringify(data));
+      fs.writeFileSync(location, JSON.stringify(Array.isArray(data) ? [] : data));
     }
     fs.writeFileSync(path.join(lab.mesh.confDir, 'mesh.json'), JSON.stringify({folders: ['First'], sessions: {}, order: []}));
     fs.writeFileSync(path.join(lab.mesh.confDir, store), contents, {mode: 0o600});

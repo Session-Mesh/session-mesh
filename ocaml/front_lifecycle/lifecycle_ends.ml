@@ -178,8 +178,10 @@ let kill_on (module H : G7b_host.HOST) conf listing ~name ~body =
 
 (* respawn.lost_entry: the full entry offered under [name], its directory present *)
 let lost_entry conf name =
-  match in_thread (fun () -> Respawn_snapshot.lost_entry ~usable (Stores.Respawn.current conf) name) with
-  | entry -> Ok (Option.map Respawn_snapshot.entry_to_json entry)
+  match in_thread (fun () -> Result.map (fun state -> Respawn_snapshot.lost_entry ~usable state name)
+      (Stores.Respawn.current_checked conf)) with
+  | Ok entry -> Ok (Option.map Respawn_snapshot.entry_to_json entry)
+  | Error `Unreadable -> Error (G7b_error.unavailable "Restore storage is unreadable; the offer is kept. Try again after repairing the storage.")
   | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
 
 let drop_lost conf names ~required =
@@ -238,7 +240,7 @@ let discard_on (module H : G7b_host.HOST) conf listing ~body =
     let mark_restoring_sent _ _ _ = not_bound "respawn.mark_restoring_sent"
     let mark_restoring_org _ _ _ _ = not_bound "respawn.mark_restoring_org"
     let durable_page_resumes () = false
-    let bind_restoring _ _ _ _ = not_bound "respawn.bind_restoring"
+    let bind_restoring _ _ _ _ _ = not_bound "respawn.bind_restoring"
     let clear_restoring _ _ = not_bound "respawn.clear_restoring"
     let new_nonce () = ""
     let native_profile_mode () = false

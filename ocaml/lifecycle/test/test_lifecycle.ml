@@ -225,12 +225,40 @@ let test_watch_offers () =
   let names = Option.map (List.map (fun offer -> string (member "id" offer))) in
   Alcotest.(check (option (list string))) "mail retains its one-day window"
     (Some ["live"; "recent"]) (names (R.mail_offers source ~now));
-  Alcotest.(check (option (list string))) "watches retain the recovery window"
-    (Some ["live"; "recent"; "old"]) (names (R.watch_offers source ~now));
+  Alcotest.(check (option (list string))) "watches retain every persisted offer until removal"
+    (Some ["live"; "recent"; "old"; "expired"]) (names (R.watch_offers source ~now));
   Alcotest.(check (option (list string))) "unreadable snapshot prevents pruning"
     None (names (R.watch_offers `Unreadable ~now));
   Alcotest.(check (option (list string))) "missing snapshot has no recovery offers"
-    (Some []) (names (R.watch_offers `Missing ~now))
+    (Some []) (names (R.watch_offers `Missing ~now));
+  let nonce = String.make 32 'a' in
+  let old = match entry "old" (`Float 0.) with
+    | `Assoc fields -> `Assoc (("restoring", `Assoc [("nonce", `String nonce); ("created", `Int 2)]) :: fields)
+    | _ -> assert false in
+  let snapshot = `Text (Yojson.Safe.to_string (`Assoc [("lost", `List [old])])) in
+  let intents = `Text (Yojson.Safe.to_string (`List [`Assoc [
+    ("name", `String "old"); ("created", `Int 1); ("restoring", `Assoc [
+      ("nonce", `String nonce); ("created", `Int 2); ("target_name", `String "renamed");
+      ("ordinary_resumed", `Bool true)])]])) in
+  let offers = Option.get (R.watch_offers ~intents snapshot ~now) in
+  Alcotest.(check bool) "bound target kept after an older writer strips its name" true
+    (List.mem (`Assoc [("id", `String "renamed"); ("created", `Int 2); ("agent", `String "codex")]) offers);
+  Alcotest.(check bool) "unknown bound target prevents pruning" true
+    (R.watch_offers snapshot ~now = None);
+  let conflicting = match old with
+    | `Assoc fields -> `Assoc (("restoring", `Assoc [("nonce", `String nonce); ("created", `Int 2);
+        ("target_name", `String "other")]) :: List.remove_assoc "restoring" fields)
+    | _ -> assert false in
+  let conflict_snapshot = `Text (Yojson.Safe.to_string (`Assoc [("lost", `List [conflicting])])) in
+  Alcotest.(check bool) "conflicting bound names prevent pruning" true
+    (R.watch_offers ~intents conflict_snapshot ~now = None);
+  Alcotest.(check bool) "no target from a different nonce" true
+    (let wrong = `Text (Yojson.Safe.to_string (`List [`Assoc [
+         ("name", `String "old"); ("created", `Int 1); ("restoring", `Assoc [
+           ("nonce", `String (String.make 32 'b')); ("created", `Int 2);
+           ("target_name", `String "renamed"); ("ordinary_resumed", `Bool true)])]])) in
+     match R.watch_offers ~intents:wrong snapshot ~now with
+     | None -> true | Some rows -> not (List.mem (`Assoc [("id", `String "renamed"); ("created", `Int 2); ("agent", `String "codex")]) rows))
 
 let test_restore () =
   let v = vector "respawn-restore.json" in

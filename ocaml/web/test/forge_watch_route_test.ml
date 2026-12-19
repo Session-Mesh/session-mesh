@@ -1541,7 +1541,17 @@ let restored_watch binary forge () =
       Alcotest.(check string) "watch survives a second restart" watch (only_watch backend.store);
       Alcotest.(check int) "acknowledged notices do not return" 0 (List.length (messages rpc))));
   listing := `List [];
+  let bound = match lost_entry with
+    | `Assoc fields -> `Assoc (("restoring", `Assoc [("nonce", `String old_nonce); ("created", `Int 3);
+        ("target_name", `String "agent"); ("ordinary_resumed", `Bool true)]) :: fields)
+    | _ -> assert false in
+  snapshot_lost [bound];
   with_server (fun backend poll _ ->
+    let before = !calls in
+    poll ();
+    Alcotest.(check string) "a bound missing target retains the watch" watch (only_watch backend.store);
+    Alcotest.(check (list string)) "a missing target does not trigger a forge read" before !calls;
+    snapshot_lost [];
     poll ();
     Alcotest.(check int) "without a remaining restore offer the watch is purged" 0 (List.length (ok (Store.subscriptions backend.store))))
 

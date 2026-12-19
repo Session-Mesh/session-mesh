@@ -121,6 +121,33 @@ describe('the restored session receives the mail of its old incarnation', () => 
 });
 
 describe('a transfer that fails keeps the mail for the old identity', () => {
+  test('a bound watch remains protected when the target disappears before completion', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      blockMail(lab, true);
+      const first = await lab.post({names: ['alpha']});
+      blockMail(lab, false);
+      assert.equal(first.status, 200, first.text + '\n' + lab.mesh.output());
+      const result = first.json.results.alpha;
+      assert.equal(result.ok, true, first.text);
+      assert.ok(result.warnings.includes('agent mail not transferred (kept for the old identity)'));
+      const fresh = await liveIdentity(lab, result.id);
+      assertWatch(lab, fresh);
+      const marker = lab.snapshotLost().find(row => row.name === 'alpha')?.restoring;
+      assert.equal(marker?.target_name, result.id);
+      assert.equal(marker?.created, fresh.created);
+      await lab.restartHost();
+      const retry = await lab.post({names: ['alpha']});
+      assert.notEqual(retry.json?.results?.alpha?.ok, true, retry.text);
+      assert.deepEqual(await lab.listed(), []);
+      assert.ok(lab.snapshotLost().some(row => row.name === 'alpha'));
+      assertWatch(lab, fresh);
+      const discard = await fetch(`${lab.mesh.base}/api/restore/discard`, {method: 'POST',
+        headers: {Authorization: `Bearer ${lab.mesh.token()}`, Origin: lab.mesh.base, 'Content-Type': 'application/json'},
+        body: JSON.stringify({names: ['alpha']})});
+      assert.equal(discard.status, 200, await discard.text());
+      assert.ok(!lab.snapshotLost().some(row => row.name === 'alpha'));
+    }));
   test('page restore: the session exists, a warning says the mail stayed, the offer is kept', UNPRIVILEGED, () => withMailLab(async lab => {
     blockMail(lab, true);
     const answer = await lab.post({names: ['alpha']});
@@ -222,6 +249,103 @@ async function watchRows(lab: Lab, recipient: Identity): Promise<{url: string}[]
 }
 
 describe('the restored session keeps its forge watches', () => {
+  for (const corruption of ['wrong agent', 'duplicate name'] as const)
+    test(`guarded restore refuses ${corruption} before all handoffs`, TIMEOUT, async () => {
+      let launched = false, corrupted = false, active: Lab | undefined;
+      await withMailLab(async lab => {
+        active = lab;
+        await seedWatch(lab);
+        const artifacts = path.join(lab.mesh.confDir, 'session-artifacts.json');
+        const beforeArtifacts = fs.readFileSync(artifacts, 'utf8');
+        const boardFile = path.join(lab.mesh.confDir, 'board.json');
+        const beforeBoard = fs.existsSync(boardFile) ? fs.readFileSync(boardFile, 'utf8') : null;
+        const answer = await lab.exact(lab.offers.alpha);
+        assert.equal(corrupted, true);
+        assert.equal(answer.json.code, 'restore-interrupted', answer.text);
+        const marker = lab.snapshotLost().find(row => row.name === 'alpha')?.restoring;
+        assert.ok(marker?.nonce);
+        assert.equal(marker?.created, undefined);
+        assert.equal(marker?.target_name, undefined);
+        assertWatch(lab, OLD);
+        assert.deepEqual(targetOf(lab, 1), OLD);
+        assert.equal(fs.readFileSync(artifacts, 'utf8'), beforeArtifacts);
+        assert.equal(fs.existsSync(boardFile) ? fs.readFileSync(boardFile, 'utf8') : null, beforeBoard);
+        const organization = JSON.parse(fs.readFileSync(path.join(lab.mesh.confDir, 'mesh.json'), 'utf8'));
+        assert.equal(organization.sessions.alpha, undefined);
+      }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare: (_home, conf) => {
+        const reference = {connector: 'notes', id: 'fixture', kind: 'note', title: 'Fixture',
+          url: 'https://example.invalid/s/fixture', availability: 'observed-present', created_at: 1, updated_at: 1};
+        fs.writeFileSync(path.join(conf, 'session-artifacts.json'), JSON.stringify({version: 1,
+          sessions: [{session: {name: 'alpha', created: ALPHA_CREATED}, references: [reference]}]}));
+        fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First'], sessions: {}, order: []}));
+      }, intercept: req => {
+        if (req.op === 'new') launched = true;
+        if (req.op !== 'list' || !launched || corrupted || !active) return;
+        corrupted = true;
+        const socket = path.join(active.mesh.home, 'run/real/session-mesh/ptyhost.sock');
+        return {replyAfter: request(socket, {op: 'list'}).then((value: any) => {
+          const rows = value as any[];
+          if (corruption === 'wrong agent') rows[0].meta.known_agent = 'codex';
+          else rows.push({...rows[0], meta: {...rows[0].meta, nonce: id32('9')}});
+          return rows;
+        })};
+      }});
+    });
+  for (const contents of ['{broken', '[{}]']) test('malformed restore intents report storage failure without erasing offers: ' + contents, TIMEOUT,
+    () => withMailLab(async lab => {
+      const intents = path.join(lab.mesh.confDir, 'sessions-ordinary-intents.json');
+      fs.writeFileSync(intents, contents, {mode: 0o600});
+      const first = await lab.post({names: ['alpha']});
+      assert.equal(first.status, 503, first.text);
+      assert.match(first.text, /Restore storage is unreadable/);
+      assert.ok(lab.snapshotLost().some(row => row.name === 'alpha'));
+      assert.deepEqual(await lab.listed(), []);
+      fs.rmSync(intents);
+      const retry = await lab.post({names: ['alpha']});
+      assert.equal(retry.json.results.alpha.ok, true, retry.text);
+    }));
+  test('unreadable restore intents report storage failure without erasing offers', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      const intents = path.join(lab.mesh.confDir, 'sessions-ordinary-intents.json');
+      fs.writeFileSync(intents, '[]', {mode: 0o000});
+      fs.chmodSync(intents, 0o000);
+      try {
+        const answer = await lab.post({names: ['alpha']});
+        assert.equal(answer.status, 503, answer.text);
+        assert.match(answer.text, /Restore storage is unreadable/);
+        assert.ok(lab.snapshotLost().some(row => row.name === 'alpha'));
+        assert.deepEqual(await lab.listed(), []);
+      } finally { fs.chmodSync(intents, 0o600); }
+    }));
+  test('an unreadable snapshot is not replaced by a listing', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      const file = path.join(lab.mesh.confDir, 'sessions-snapshot.json');
+      const before = fs.readFileSync(file, 'utf8');
+      const registry = path.join(lab.mesh.confDir, 'session-identities.json');
+      const beforeRegistry = fs.readFileSync(registry, 'utf8');
+      fs.chmodSync(file, 0o000);
+      try {
+        assert.equal((await lab.sessionsJson()).status, 200);
+        const answer = await lab.post({names: ['alpha']});
+        assert.equal(answer.status, 503, answer.text);
+      } finally { fs.chmodSync(file, 0o600); }
+      assert.equal(fs.readFileSync(file, 'utf8'), before);
+      assert.equal(fs.readFileSync(registry, 'utf8'), beforeRegistry);
+      assert.ok(lab.snapshotLost().some(row => row.name === 'alpha'));
+    }, {identities: [{session: {name: 'alpha', created: ALPHA_CREATED, nonce: null}, agent: 'claude', id: SID,
+      source: 'observed', evidence: 'observed:pid_metadata', agent_started: null,
+      observed_at: 1, generation: 1, state: 'active', holds_open: false}]}));
+  test('a malformed snapshot is not replaced by a listing', TIMEOUT,
+    () => withMailLab(async lab => {
+      const file = path.join(lab.mesh.confDir, 'sessions-snapshot.json');
+      fs.writeFileSync(file, '{malformed');
+      assert.equal((await lab.sessionsJson()).status, 200);
+      assert.equal(fs.readFileSync(file, 'utf8'), '{malformed');
+      const answer = await lab.post({names: ['alpha']});
+      assert.equal(answer.status, 503, answer.text);
+      assert.match(answer.text, /Restore storage is unreadable/);
+      assert.equal(fs.readFileSync(file, 'utf8'), '{malformed');
+    }));
   test('guarded watch transfer retry preserves later organization edits', UNPRIVILEGED,
     () => withMailLab(async lab => {
       await seedWatch(lab);
@@ -616,7 +740,7 @@ describe('the restored session keeps its forge watches', () => {
     } finally { await lab.stop(); }
   });
 
-  test('a page restore intent from before web startup completes its renamed target without launching again', TIMEOUT, async () => {
+  for (const bound of [false, true]) test(`a ${bound ? 'bound' : 'unbound'} page intent from before web startup completes its renamed target`, TIMEOUT, async () => {
     const before = await Lab.start();
     try {
       await seedWatch(before);
@@ -640,10 +764,24 @@ describe('the restored session keeps its forge watches', () => {
         assert.equal(made.ok, true, JSON.stringify(made));
         const fresh = await liveIdentity(restored, target);
         assertWatch(restored, OLD);
+        if (bound) {
+          const file = path.join(restored.mesh.confDir, 'sessions-snapshot.json');
+          const snapshot = JSON.parse(fs.readFileSync(file, 'utf8'));
+          snapshot.lost.find((e: {name: string}) => e.name === 'alpha').restoring.created = fresh.created;
+          fs.writeFileSync(file, JSON.stringify(snapshot));
+          blockWatchTransfer(restored, true);
+        }
         const answer = await restored.post({names: ['alpha']});
         assert.equal(answer.json.results.alpha.ok, true, answer.text);
         assert.equal(answer.json.results.alpha.id, target);
         assert.deepEqual(await liveIdentity(restored, target), fresh);
+        if (bound) {
+          const marker = restored.snapshotLost().find(e => e.name === 'alpha')?.restoring;
+          assert.equal(marker?.target_name, target, 'the verified target name was persisted before transfer');
+          blockWatchTransfer(restored, false);
+          const retry = await restored.post({names: ['alpha']});
+          assert.equal(retry.json.results.alpha.ok, true, retry.text);
+        }
         assertWatch(restored, fresh);
         assert.ok(!restored.snapshotLost().some(e => e.name === 'alpha'));
         assert.equal(restored.starts(), 0, 'the existing nonce was sufficient to complete the restore');
