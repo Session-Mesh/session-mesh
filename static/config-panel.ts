@@ -20,6 +20,7 @@ export type ConfigElements = Readonly<{ dialog: HTMLDialogElement; body: HTMLEle
 export type ConfigPorts = Readonly<{
   t: ConfigTranslate; load: ConfigLoad; copy: (text: string) => Promise<boolean>;
   onLoad?: (value: unknown) => void;
+  workspaces?: () => Readonly<{ card: HTMLElement; open(): void }> | null;
   pageVersion?: () => string;   // the version this page was loaded with (its client-version meta)
   elevate: LaunchPorts["elevate"]; revoke: LaunchPorts["revoke"]; save: LaunchPorts["save"];
   saveOptions: LaunchPorts["saveOptions"];
@@ -229,9 +230,18 @@ export class ConfigPanel {
   private layout(cards: readonly HTMLElement[], launch: HTMLElement, operator: HTMLElement): ShellSection[] {
     const { t } = this.ports;
     const pick = (...ids: string[]) => cards.filter((card) => ids.includes(card.dataset.section ?? ""));
+    const workspaces = this.ports.workspaces?.();
+    const terminal = this.terminalCard();
     return [
       { id: "appearance", title: t("config.section.appearance"), cards: [operator, this.soon("appearance")] },
-      { id: "terminal", title: t("config.section.terminal"), cards: [this.terminalCard()] },
+      ...(workspaces ? [{ id: "workspaces", title: t("config.section.workspaces"), cards: [workspaces.card],
+        onShow: workspaces.open }] : []),
+      { id: "terminal", title: t("config.section.terminal"), cards: [terminal], onShow: () => {
+        const current = this.device?.get();
+        for (const input of terminal.querySelectorAll<HTMLInputElement>('input[name="size-takeover"]')) {
+          input.checked = input.value === current;
+        }
+      } },
       { id: "notifications", title: t("config.section.notifications"), cards: pick("notifications") },
       { id: "updates", title: t("config.section.updates"), cards: [this.soon("updates")] },
       { id: "agents", title: t("config.section.agents"), cards: [...pick("agents"), launch] },

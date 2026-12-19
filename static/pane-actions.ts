@@ -27,6 +27,7 @@ export { mountRemoteRunnerDiscovery } from "./remote-runner-discovery.ts";
 export {answerPinnedRunnerOffer, withoutIceCandidates} from './runner-offer-answer.ts';
 export {createAccountSwitchPicker, switchSource, switchBlocker, switchTargets, sameSwitchSource} from './account-switch-picker.ts';
 export * from "./agent-mail-consent.ts";
+export { createPendingSessionRequests } from "./pending-session-requests.ts";
 export * from "./forge-watch-request.ts";
 export * from "./local-clients-panel.ts";
 export * from "./narrow-drawer.ts";
@@ -1299,6 +1300,8 @@ export function createChooserGate(): ChooserGate {
   };
 }
 
+type SessionRequestSource = Readonly<{ id: string; created?: number }>;
+
 type SessionActionRequest = Readonly<{
   id: string;
   action: "create" | "restart" | "switch_account" | "settings" | "assign_folder";
@@ -1317,7 +1320,7 @@ type SessionActionRequest = Readonly<{
   options?: string | null;
   options_revision?: string | null;
   lease_expires_at?: number | null;
-  source: Readonly<{ id: string }>;
+  source: SessionRequestSource;
   // Create and switch use the account ID and its label as the server knows them.
   account?: string | null;
   account_label?: string | null;
@@ -1427,6 +1430,8 @@ export function createSessionRequestGate(ports: Readonly<{
   /** Whether the owner can see this page now: visible, focused, and no other modal dialog open. A page that
    * cannot ask must not claim, or the request would be taken from a page that can. */
   canAsk: () => boolean;
+  /** Limit new automatic prompts. The pending queue, explicit resumption and existing answers stay global. */
+  shouldPrompt?: (source: SessionRequestSource) => boolean;
   /** Ask the owner in an in-page dialog. Only "yes" and "no" are answers; "later" (dismissed), null (could not
    * open), "withdrawn" and "overtaken" (the request left the list while shown) never decide anything. */
   choose: (ask: SessionRequestAsk) => Promise<ConsentChoice<"no" | "yes">>;
@@ -1434,9 +1439,10 @@ export function createSessionRequestGate(ports: Readonly<{
   withdraw?: (id: string) => void | Promise<void>;
   decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string, reviewedDetails?: boolean, reviewedTitle?: string) => Promise<"settled" | "stale" | "lost" | "retry">;
   notify: (message: string) => void;
+  onPendingChange?: () => void;
   now?: () => number;
   jitterMs?: (id: string) => number;
-  /** How long a dismissed dialog leaves the request alone before this page asks again. */
+  /** Retry delay when the page temporarily could not show the dialog. */
   deferMs?: number;
 }>) {
   const handled = new Set<string>();
@@ -1447,22 +1453,37 @@ export function createSessionRequestGate(ports: Readonly<{
   const retryAfter = new Map<string, number>();
   // How often a claim of this request was lost under the owner's answer.
   const lost = new Map<string, number>();
-  // Counts one more lost claim. At the third, the owner is told and the request is let go: false.
-  const lostAgain = (id: string): boolean => {
-    const count = (lost.get(id) ?? 0) + 1;
-    lost.set(id, count);
-    if (count < 3) return true;
-    handled.add(id); claims.delete(id); decisions.delete(id); lost.delete(id); inFlight.delete(id);
-    ports.notify(translate("paneActions.sessionRequest.answerLost"));
-    return false;
-  };
-  // A dismissed dialog is not an answer: the request is asked again later, never refused.
+  // Voluntary dismissal and retry exhaustion both require explicit resumption.
+  const dismissed = new Set<string>();
   const deferredUntil = new Map<string, number>();
   const deferMs = Math.max(1, ports.deferMs ?? 60_000);
   let shown: string | null = null;
   let latest: readonly unknown[] = [];
   let current = new Map<string, SessionActionRequest>();
+  const pending = () => [...current.values()].filter(request => !handled.has(request.id));
+  const markHandled = (id: string) => {
+    handled.add(id);
+    ports.onPendingChange?.();
+  };
   const notifiedLease = new Map<string, number>();
+  const lostAgain = (id: string): boolean => {
+    const count = (lost.get(id) ?? 0) + 1;
+    if (count < 3) {
+      lost.set(id, count);
+      return true;
+    }
+    // The underlying request may still be pending. Drop this answer and leave
+    // the request in the queue so that resuming it asks for a fresh choice.
+    dismissed.add(id);
+    claims.delete(id);
+    decisions.delete(id);
+    lost.delete(id);
+    inFlight.delete(id);
+    retryAfter.delete(id);
+    notifiedLease.delete(id);
+    ports.notify(translate("paneActions.sessionRequest.answerLost"));
+    return false;
+  };
   const now = ports.now ?? Date.now;
   const jitterMs = ports.jitterMs ?? ((id: string) => 50 + ([...id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 201));
   const boundedRetryAt = (id: string, epochMs: number | null): number => {
@@ -1490,10 +1511,7 @@ export function createSessionRequestGate(ports: Readonly<{
       && (request.state === "pending" || request.state === "claimed") && !!request.source
       && typeof request.source.id === "string";
   };
-  return {
-    /** Ask again about the latest list, e.g. once the page becomes visible or focused. */
-    reconsider(): Promise<void> { return this.consider(latest); },
-    async consider(values: unknown): Promise<void> {
+  const consider = async (values: unknown): Promise<void> => {
       if (!Array.isArray(values)) return;
       latest = values;
       const visible = new Set(values.flatMap(value => value && typeof value === "object"
@@ -1501,20 +1519,30 @@ export function createSessionRequestGate(ports: Readonly<{
       for (const id of retryAfter.keys()) if (!visible.has(id)) retryAfter.delete(id);
       for (const id of notifiedLease.keys()) if (!visible.has(id)) notifiedLease.delete(id);
       for (const id of deferredUntil.keys()) if (!visible.has(id)) deferredUntil.delete(id);
+      for (const id of dismissed) if (!visible.has(id)) dismissed.delete(id);
       for (const id of [...decisions.keys()]) if (!visible.has(id) && !inFlight.has(id)) {
         // The owner answered but the request left the list before the answer reached the server.
         decisions.delete(id); claims.delete(id); lost.delete(id);
         ports.notify(translate("paneActions.sessionRequest.stale"));
       }
       current = new Map(values.filter(valid).map(row => [row.id, row] as const));
+      ports.onPendingChange?.();
       if (shown !== null && !current.has(shown)) void ports.withdraw?.(shown);
-      for (const id of current.keys()) {
+      await ask(current.keys());
+  };
+  const ask = async (ids: Iterable<string>, resumed = false): Promise<void> => {
+      for (const id of ids) {
         // Another poll can replace the list while an earlier prompt is awaiting a choice.
         const value = current.get(id);
         if (!value || handled.has(value.id) || inFlight.has(value.id)) continue;
         if (!ports.canAsk()) return;
-        if ((deferredUntil.get(value.id) ?? 0) > now()) continue;
+        if (!resumed && (dismissed.has(id) || (deferredUntil.get(id) ?? 0) > now())) continue;
         const details = sessionRequestDetails(value);
+        const description = details ? JSON.stringify(details) : describeSessionRequest(value);
+        const revision = typeof value.options_revision === "string" ? value.options_revision : undefined;
+        let answer = decisions.get(id);
+        if (answer && (answer.description !== description || answer.revision !== revision)) answer = undefined;
+        if (!answer && !resumed && ports.shouldPrompt?.(value.source) === false) continue;
         const leaseHint = typeof value.lease_expires_at === "number" && Number.isFinite(value.lease_expires_at)
           ? value.lease_expires_at * 1000 : null;
         const waitUntil = retryAfter.get(value.id) ?? (value.state === "claimed" && leaseHint !== null
@@ -1529,25 +1557,22 @@ export function createSessionRequestGate(ports: Readonly<{
         }
         retryAfter.delete(value.id);
         inFlight.add(value.id);
-        const description = details ? JSON.stringify(details) : describeSessionRequest(value);
-        const revision = typeof value.options_revision === "string" ? value.options_revision : undefined;
         // The owner is asked from the pending row, before any claim: a claim lasts 45 s and cannot be
         // renewed, and the dialog may stay open far longer. Only an explicit Yes or No is an answer.
-        let answer = decisions.get(value.id);
-        if (answer === undefined || answer.description !== description || answer.revision !== revision) {
+        if (answer === undefined) {
           decisions.delete(value.id);
           shown = value.id;
           let choice: ConsentChoice<"no" | "yes">;
           try { choice = await ports.choose({ id: value.id, description: details?.description ?? description, ...(details ? { fields: details.fields } : {}) }); } finally { if (shown === value.id) shown = null; }
           if (choice === "withdrawn" || choice === "overtaken") {
             // Decided elsewhere or withdrawn while shown: nothing to answer.
-            handled.add(value.id);
+            markHandled(value.id);
             ports.notify(translate("paneActions.sessionRequest.withdrawn"));
             inFlight.delete(value.id); continue;
           }
           if (choice !== "yes" && choice !== "no") {
-            // Dismissed or never shown: leave the request pending and ask again later.
-            deferredUntil.set(value.id, now() + deferMs);
+            if (choice === "later") dismissed.add(id);
+            else deferredUntil.set(value.id, now() + deferMs);
             inFlight.delete(value.id); continue;
           }
           const row = current.get(value.id);
@@ -1559,12 +1584,13 @@ export function createSessionRequestGate(ports: Readonly<{
             continue;
           }
           answer = { approve: choice === "yes", description, revision };
+          dismissed.delete(id);
           decisions.set(value.id, answer);
         }
         // From here the owner's answer is kept until the server has taken it, or until the request is gone.
         const claim = await ports.claim(value.id, claims.get(value.id));
         if (claim === "stale") {
-          handled.add(value.id); claims.delete(value.id); decisions.delete(value.id);
+          markHandled(value.id); claims.delete(value.id); decisions.delete(value.id);
           ports.notify(translate("paneActions.sessionRequest.stale"));
           inFlight.delete(value.id); continue;
         }
@@ -1590,9 +1616,9 @@ export function createSessionRequestGate(ports: Readonly<{
         claims.set(value.id, claim.claimNonce);
         const outcome = await ports.decide(value.id, answer.approve, claim.claimNonce, revision,
           answer.approve && details !== null, answer.approve && typeof value.title === "string" ? value.title : undefined);
-        if (outcome === "settled") handled.add(value.id);
+        if (outcome === "settled") markHandled(value.id);
         if (outcome === "stale") {
-          handled.add(value.id);
+          markHandled(value.id);
           ports.notify(translate("paneActions.sessionRequest.stale"));
         }
         if (outcome === "lost") {
@@ -1607,7 +1633,16 @@ export function createSessionRequestGate(ports: Readonly<{
         }
         inFlight.delete(value.id);
       }
-    },
+  };
+  return {
+    consider,
+    /** Ask again about the latest list, e.g. once the page becomes visible or focused. */
+    reconsider: () => consider(latest),
+    pendingIds: () => pending().map(request => request.id),
+    pendingRequests: (): SessionRequestAsk[] => pending().map(request => ({
+      id: request.id, description: sessionRequestDetails(request)?.description ?? describeSessionRequest(request),
+    })),
+    resume: (id: string) => ask([id], true),
   };
 }
 

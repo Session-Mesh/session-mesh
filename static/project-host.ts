@@ -8,8 +8,7 @@ export interface ProjectMembership {
   sessions?: ProjectSession[]; participations?: Participation[];
   complete: boolean; omitted_fields: ('sessions' | 'participations')[];
 }
-// Future explicit owner capability; neither release14 nor the frozen fde advertises it.
-// Covers owner membership reads/participation changes, never liveness or session rights.
+// Explicit owner capability for membership reads and writes. Legacy runners omit it.
 export const PROJECT_MEMBERSHIP_FEATURE = 'project-memberships/1';
 export const PROJECT_REQUEST_BYTES = 128 * 1024;
 export const PROJECT_REPLY_BYTES = 192 * 1024;

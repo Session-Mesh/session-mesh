@@ -68,7 +68,8 @@ export class Desk {
     const [command, ...args] = nativePtyhost();
     const socket = path.join(runtime, 'session-mesh', 'ptyhost.sock');
     const host = startTestPtyhost([command!, ...args], {cwd: REPO, stdio: 'ignore',
-      env: {PATH: process.env.PATH, HOME: mesh.home, XDG_RUNTIME_DIR: runtime, LANG: 'C.UTF-8', SHELL: '/bin/bash'}}, socket);
+      env: {PATH: process.env.PATH, HOME: mesh.home, MESH_CONF_DIR: mesh.confDir,
+        XDG_RUNTIME_DIR: runtime, LANG: 'C.UTF-8', SHELL: '/bin/bash'}}, socket);
     try {
       await host.ready;
     } catch (error) {

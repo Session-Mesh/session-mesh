@@ -1766,7 +1766,7 @@ let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_
                       owned := s :: !owned;
                       current := Some s;
                       observe observer env Observe.Create;
-                      Eio.Promise.resolve resolve (Ok ());
+                      Eio.Promise.resolve resolve (Ok now);
                       let eof, end_output = Eio.Promise.create () in
                       let status, end_process = Eio.Promise.create () in
                       Eio.Fiber.fork ~sw:child_sw (fun () ->
@@ -1907,11 +1907,12 @@ let dispatch ~(clients : Mesh_pty_client_policy.t) ?project_store_hook ?project_
                       raise ex
                   | Some s -> end_failed_session sessions owned s finish ex)));
         match Eio.Promise.await ready with
-        | Ok () ->
+        | Ok created ->
             `Assoc
               ([ ("ok", `Bool true); ("name", `String name) ]
               @
               if bound then [ ("creation_receipt", `String creation_receipt) ]
+              else if get "include_created" = Some (`Bool true) then [ ("created", `Float created) ]
               else [])
         | Error _ -> error)
     | _ -> error

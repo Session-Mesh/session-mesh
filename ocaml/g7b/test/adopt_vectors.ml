@@ -70,7 +70,8 @@ module New_env = struct
     record [ `String "new_uuid" ];
     match outcome (stub "new_uuid") with Ok (`String s) when s <> "" -> s | _ -> "11111111-2222-4333-8444-555555555555"
 
-  let new_session ~extra start = launch_new_session ~extra start
+  let new_session ~extra ~include_created:_ start =
+    Result.map (fun name -> (name, None)) (launch_new_session ~extra start)
   let record_recent_folder cwd = record [ `String "record_recent_folder"; `String cwd ]
 end
 
