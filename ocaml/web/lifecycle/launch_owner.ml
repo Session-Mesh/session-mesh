@@ -258,8 +258,6 @@ let create deps =
   }
 
 let new_session t ?extra start = t.new_session ?extra start
-let new_session_with_identity t ?extra ~include_created start =
-  t.new_session_with_identity ?extra ~include_created start
 let prepare_session t start = t.prepare_session start
 let new_prepared_session (Preparation start_prepared) start = start_prepared start
 let deps t = t.deps

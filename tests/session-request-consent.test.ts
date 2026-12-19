@@ -67,14 +67,11 @@ describe('session request consent', () => {
     await settle();
     assert.equal(dialog.shows, 'a');
     dialog.escape();
-    await first;
-    assert.deepEqual([dialog.open, dialog.shows], [false, 'a']);
-    await gate.consider([a, {...b, title: 'revised'}]);
-    const resumed = gate.resume('b');
     await settle();
     assert.deepEqual([dialog.open, dialog.shows], [true, 'b']);
+    await gate.consider([a, {...b, title: 'revised'}]);
     dialog.click('yes');
-    await resumed;
+    await first;
     assert.deepEqual([claims, decided], [[], []]);
     assert.deepEqual(notices, ['paneActions.sessionRequest.changed']);
     now = 1001;

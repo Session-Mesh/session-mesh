@@ -245,58 +245,6 @@ module Make (E : ENV) = struct
     in
     Ok (context, account, command)
 
-  let new_session_with_identity ?(extra = no_extra) ~include_created (s : G7b_launch.start) =
-    guard @@ fun () ->
-    let { pi_runtime; opencode; managed_profile } = extra in
-    let known = s.known_agent in
-    let* () = if not (E.allows_cwd s.cwd) then Error (forbidden G7b_launch.outside_workspace_roots) else Ok () in
-    let* () =
-      match s.default_context_revision with
-      | None -> Ok ()
-      | Some revision ->
-          if Option.is_some s.account then Error (conflict "Conflicting account contexts; resume refused")
-          else E.validate_default_restore ~known_agent:known ~revision
-    in
-    let* () =
-      match Option.bind known (fun known_agent -> (E.client_policy ~known_agent).home_refusal) with
-      | Some message when E.is_home_directory s.cwd -> Error (bad_request message)
-      | Some _ | None -> Ok ()
-    in
-    let* context, account, command =
-      match managed_profile with
-      | Some mp ->
-          if
-            not (Option.fold ~none:false ~some:(fun known_agent -> E.managed_launch_supported ~known_agent) known)
-            || Option.is_some s.account || Option.is_some s.account_revision
-            || Option.is_some s.default_context_revision || Option.is_some s.conversation
-            || Option.is_some s.standby_phase
-          then Error (conflict managed_refused)
-          else
-            let* c = E.managed_launch_context mp in
-            Ok (Some c, Some (E.context_id c), Some (G7b_py.shlex_quote (E.context_executable c)))
-      | None ->
-          let* c =
-            match s.account with
-            | Some a when a <> "" ->
-                E.profile_launch_context ~account:(Some a) ~known_agent:known ~revision:s.account_revision
-            | Some _ | None -> Ok None
-          in
-          Ok (c, s.account, s.command)
-    in
-    let* context =
-      match s.default_context_revision with
-      | Some revision ->
-          Result.map Option.some
-            (E.switch_profile_context ~id:G7b_launch.default_account ~known_agent:known ~revision)
-      | None when context = None && (s.account = None || s.account = Some "")
-                  && not (Option.fold ~none:false ~some:G7b_py.truthy s.account_env)
-                  && not (Option.fold ~none:false ~some:(fun (_, _, origin) -> origin = "launch:restore") s.conversation)
-                  && Option.fold ~none:false ~some:(( <> ) "") command ->
-          Ok (E.default_launch_context known)
-      | None -> Ok context
-    in
-    Ok (context, account, command)
-
   let resolve_account_env (s : G7b_launch.start)
       ~context ~account ~command =
     let has_command = match command with Some c -> c <> "" | None -> false in
@@ -319,7 +267,7 @@ module Make (E : ENV) = struct
          context; account; account_env; command;
          ready; consumed = Atomic.make false }
 
-  let new_session ?(extra = no_extra) ?prepared (s : G7b_launch.start) =
+  let new_session_internal ?(extra = no_extra) ?prepared ~include_created (s : G7b_launch.start) =
     guard @@ fun () ->
     let { managed_profile } = extra in
     let* () = match prepared with
@@ -464,8 +412,11 @@ module Make (E : ENV) = struct
         Error e
     | Error e -> Error e
 
-  let new_session ?extra start =
-    Result.map fst (new_session_with_identity ?extra ~include_created:false start)
+  let new_session ?extra ?prepared start =
+    Result.map fst (new_session_internal ?extra ?prepared ~include_created:false start)
+
+  let new_session_with_identity ?extra ~include_created start =
+    new_session_internal ?extra ~include_created start
 end
 
 module type KILL_ENV = sig

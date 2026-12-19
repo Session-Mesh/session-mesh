@@ -107,7 +107,7 @@ module Make (E : ENV) = struct
               ~some:(fun known_agent -> (E.client_policy ~known_agent).fresh_on_new_session) agent;
           }
         in
-        let extra = { G7b_session.no_extra with managed_profile = (if managed = `Null then None else Some managed) } in
+        let extra = { G7b_session.managed_profile = (if managed = `Null then None else Some managed) } in
         let include_created = get "include_created" = `Bool true in
         let* name, created = E.new_session ~extra ~include_created start in
         E.record_recent_folder cwd;

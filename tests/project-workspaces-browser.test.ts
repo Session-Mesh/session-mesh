@@ -101,10 +101,15 @@ test('project workspaces persist presentation, scope sessions and link a launch 
       await page.route('**/api/config', async route => {
         const response = await route.fetch();
         const config = await response.json();
-        await route.fulfill({response, json: {...config, accounts_available: true, managed_profile_offers: managed, accounts: [
-          {id: 'alpha-profile', label: 'Alpha account', codex: true},
-          {id: 'beta-profile', label: 'Beta account', codex: true},
-        ]}});
+        const client_capabilities = {version: 1, clients: [{name: 'codex', activity: {idle_support: 'unavailable'},
+          terminal: {newline: 'ordinary', scroll_recovery: null}, history: {support: 'unknown', manual_resume: null},
+          presets: ['codex'], account: {profile_policy: {mode: 'configuration', backend: 'codex', label: 'Codex'},
+            managed_launch: true}, observation: {notices: []}}]};
+        await route.fulfill({response, json: {...config, accounts_available: true, client_capabilities,
+          managed_profile_offers: managed, accounts: [
+            {id: 'alpha-profile', label: 'Alpha account', codex: true},
+            {id: 'beta-profile', label: 'Beta account', codex: true},
+          ]}});
       });
       // Keep the real PTY and real start receipt. Only the test's agent/profile is replaced by a shell.
       await page.route('**/api/new', async route => {
