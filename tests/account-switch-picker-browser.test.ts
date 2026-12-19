@@ -186,7 +186,10 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
         await choose();
         await dialog.waitFor({state: 'visible'});
         assert.match(await dialog.locator('[data-switch-confirm]').innerText(), /Interrompre|Interrupt/);
-        assert.match(await dialog.locator('[data-switch-warning]').innerText(), /interrompt|stops the current task/);
+        const warning = await dialog.locator('[data-switch-warning]').innerText();
+        assert.match(warning, /cet agent dans cette session|this agent in this session/);
+        assert.match(warning, /après votre confirmation|after you confirm/);
+        assert.match(warning, /signal d’arrêt|stop signal/);
         await dialog.locator('[data-switch-cancel]').click();
       }
       assert.equal(requests, 0);

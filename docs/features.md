@@ -520,7 +520,11 @@ closed and reopened in the same browser tab. A missing response remains uncertai
 be submitted again from that session's picker.
 
 For a busy, waiting or failed Claude Code, Codex or Pi agent, choose **Interrupt and switch accounts**.
-This stops the current task. Only the saved conversation can be resumed. OpenCode must be idle
+Confirmation authorizes Mesh to stop the same agent in this session when the switch runs.
+The session, process and conversation must still match. If one task ends and another starts
+after confirmation, the switch can interrupt the new task. The host checks activity before
+sending the stop signal. Activity can change between those steps. Only saved conversation
+history can be resumed. OpenCode must be idle
 with no pending items. Mesh rechecks the foreground process and conversation before stopping it.
 If the agent becomes idle before the interruption and Mesh confirms it released the input
 reservation without stopping the agent, reopen the picker and choose the account again.
