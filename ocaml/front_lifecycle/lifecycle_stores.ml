@@ -71,6 +71,7 @@ module Respawn_store = struct
   let overlay text saved =
     let snapshot = Yojson.Safe.from_string text in
     let records = match Yojson.Safe.from_string saved with `List rows -> rows | _ -> failwith "invalid restore intents" in
+    if not (List.for_all Respawn_snapshot.valid_intent_row records) then failwith "invalid restore intent";
     let merge row =
       let marker = member "restoring" row in
       let matching old = member "name" old = member "name" row
@@ -84,6 +85,10 @@ module Respawn_store = struct
           let current_created = member "created" marker in
           if old_created <> `Null && current_created <> `Null && not (Lifecycle_py.equal old_created current_created) then
             failwith "restore birth changed";
+          let old_target = member "target_name" (member "restoring" old) in
+          let current_target = member "target_name" marker in
+          if old_target <> `Null && current_target <> `Null && old_target <> current_target then
+            failwith "restore target changed";
           let combined = List.fold_left (fun acc (k, v) -> put k v acc) current previous in
           let combined =
             if member "ordinary_prepared" marker = `Bool false

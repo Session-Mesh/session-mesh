@@ -1014,6 +1014,11 @@ enforce that record, so finish or discard pending restores before rollback.
 If the conversation cannot be resumed, Mesh refuses a shell fallback when the
 offered identity has watch state or the store cannot be checked. The offer and
 watch state remain available for a verified restore or explicit discard.
+When a partial transfer has bound a verified target, its exact name, creation
+stamp and agent are retained with the original offer even if the target is no
+longer listed. This retains watch state without authorizing an absent or
+replacement session. Discarding the offer allows that retained state to be
+pruned; a stopped target is not automatically restarted.
 
 A host token reads every repository it can reach, and the approval does not narrow
 it. Use a token restricted to the repositories agents may watch: a fine-grained

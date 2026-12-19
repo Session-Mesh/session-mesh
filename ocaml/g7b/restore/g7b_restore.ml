@@ -53,7 +53,7 @@ module type ENV = sig
   val organization_untouched : string -> json -> bool
   val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
-  val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
+  val bind_restoring : string -> json -> string -> string -> json -> unit G7b_error.r
   val clear_restoring : string -> json -> unit G7b_error.r
   val new_nonce : unit -> string
   val native_profile_mode : unit -> bool
@@ -192,7 +192,7 @@ module Make (E : ENV) = struct
   (* [restore_organisation]: a ValueError or an OSError of the organisation is
      reported by the caller; a failure of the host listing (an HTTP error, a
      TypeError) propagates. *)
-  let restore_organisation ?expected_created new_ org =
+  let restore_organisation ?expected_created ?before_apply new_ org =
     let propagate r = Result.map_error (fun e -> `Propagate e) r in
     let organisation r = Result.map_error (fun e -> `Organisation e) r in
     let ( let+ ) = Result.bind in
@@ -212,6 +212,9 @@ module Make (E : ENV) = struct
         ops @ [ `Assoc ([ ("op", `String "move"); ("id", `String new_); ("folder", folder) ] @ expected) ]
       else ops
     in
+    let+ () = match ops, before_apply with
+      | _ :: _, Some prepare -> organisation (prepare ())
+      | [], Some _ | _, None -> Ok () in
     List.fold_left (fun acc op -> let+ () = acc in organisation (E.organize_apply op live)) (Ok ()) ops
 
   let organisation_caught = function
@@ -273,15 +276,12 @@ module Make (E : ENV) = struct
         match get (get entry "restoring") "ordinary_org_state" with `String s -> s | _ -> "pending" in
     match state with
     | "done" -> Ok true
-    | "pending" when initial || E.organization_untouched new_ created -> (
-        match E.mark_restoring_org name entry.%{"created"} nonce "attempted" with
-        | Error Cancelled -> Error Cancelled
-        | Error _ -> Ok false
-        | Ok () ->
-            let* restored = organisation_caught (restore_organisation ~expected_created:created new_ entry.%{"org"}) in
-            if not restored then Ok false
-            else (match E.mark_restoring_org name entry.%{"created"} nonce "done" with
-              | Ok () -> Ok true | Error Cancelled -> Error Cancelled | Error _ -> Ok false))
+    | "pending" when initial || E.organization_untouched new_ created ->
+        let before_apply () = E.mark_restoring_org name entry.%{"created"} nonce "attempted" in
+        let* restored = organisation_caught (restore_organisation ~expected_created:created ~before_apply new_ entry.%{"org"}) in
+        if not restored then Ok false
+        else (match E.mark_restoring_org name entry.%{"created"} nonce "done" with
+          | Ok () -> Ok true | Error Cancelled -> Error Cancelled | Error _ -> Ok false)
     | _ -> Ok false
 
   let settle_restored name new_ entry recreated warnings ~offer_done ~org_restored =
@@ -308,6 +308,8 @@ module Make (E : ENV) = struct
     | Some _ | None -> if resumable && G7b_py.truthy (get entry "account") then Some "legacy" else None
 
   let str_opt = function `String s -> Some s | _ -> None
+  let marker_field entry key = match get entry "restoring" with
+    | `Assoc _ as marker -> get marker key | _ -> `Null
 
   let validate_page_fallback ~offered entry reason =
     let agent = entry.%{"agent"} in
@@ -401,6 +403,8 @@ module Make (E : ENV) = struct
               && (match get row "name" with
                   | `String found -> G7b_body.valid_name found
                       && (not launched || found = new_)
+                      && (match marker_field entry "target_name" with
+                          | `Null -> true | `String target -> found = target | _ -> false)
                       && List.length (List.filter (fun r -> get r "name" = `String found) listed) = 1
                   | _ -> false) -> Some row
           | _ -> None
@@ -414,8 +418,8 @@ module Make (E : ENV) = struct
         let expected_nonce = Option.map fst intent in
         let* bound =
           match intent with
-          | Some (nonce, `Null) -> (
-              match E.bind_restoring name entry.%{"created"} nonce created with
+          | Some (nonce, bound) when bound = `Null || marker_field entry "target_name" = `Null -> (
+              match E.bind_restoring name entry.%{"created"} nonce new_ created with
               | Error Cancelled -> Error Cancelled
               | Error _ -> Ok false
               | Ok () -> Ok true)
@@ -683,6 +687,16 @@ module Make (E : ENV) = struct
           | Some c when not (G7b_py.eq (get live "created") c) -> None
           | Some _ | None -> Some live)
 
+  let exact_target_verified listed name entry (intent : Intent.t) live =
+    let meta = G7b_py.meta live in
+    let created = get live "created" in
+    let agent = get entry "agent" in
+    List.length (List.filter (fun row -> get row "name" = `String name) listed) = 1
+    && List.length (List.filter (fun row -> get (G7b_py.meta row) "nonce" = `String intent.nonce) listed) = 1
+    && G7b_py.finite_number created && not (G7b_py.eq created entry.%{"created"})
+    && (not (G7b_py.truthy agent) || get meta "known_agent" = get agent "type")
+    && (match marker_field entry "target_name" with `Null -> true | `String target -> target = name | _ -> false)
+
   let finish_exact ~artifacts_required name entry created listed nonce =
     let transfer () = transfer_mail ~expected_nonce:nonce entry name listed in
     let* early_mail = if artifacts_required || E.durable_page_resumes () then transfer () else Ok None in
@@ -727,6 +741,8 @@ module Make (E : ENV) = struct
                 | `Intent intent -> (
                     match session_of listed name intent with
                     | None -> Ok `Interrupted
+                    | Some live when E.durable_page_resumes () && not (exact_target_verified listed name entry intent live) ->
+                        Ok `Interrupted
                     | Some live -> Ok (`Live (live, listed, intent))))
           with G7b_py.Crash _ -> Ok `Host_error)
     in
@@ -752,9 +768,9 @@ module Make (E : ENV) = struct
               guard @@ fun () ->
               let* () =
                 match intent.created with
-                | Some _ -> Ok ()
-                | None -> (
-                    match E.bind_restoring name entry.%{"created"} intent.nonce created with
+                | Some _ when not (E.durable_page_resumes ()) || marker_field entry "target_name" <> `Null -> Ok ()
+                | Some _ | None -> (
+                    match E.bind_restoring name entry.%{"created"} intent.nonce name created with
                     | Ok () -> Ok ()
                     | Error (Os_error _) ->
                         E.log "restore: birth date not recorded";

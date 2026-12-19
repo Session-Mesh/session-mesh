@@ -102,7 +102,7 @@ type agent = {
 type org = { label : string option; folder : string option; rank : json option }
 type marker = { nonce : Nonce.t; marker_created : json option;
   ordinary_resumed : bool option; ordinary_reason : string option; artifacts_empty_confirmed : bool option;
-  ordinary_prepared : bool option; ordinary_org_state : string option }
+  ordinary_prepared : bool option; ordinary_org_state : string option; target_name : Name.t option }
 
 type entry = {
   name : Name.t;
@@ -174,9 +174,24 @@ let valid_marker (raw : json) =
                  ordinary_reason = string_opt (Py.get raw "ordinary_reason");
                  artifacts_empty_confirmed = flag "artifacts_empty_confirmed";
                  ordinary_prepared = flag "ordinary_prepared";
-                 ordinary_org_state = string_opt (Py.get raw "ordinary_org_state") }
+                 ordinary_org_state = string_opt (Py.get raw "ordinary_org_state");
+                 target_name = (match Py.get raw "target_name" with `String n -> Name.of_string n | _ -> None) }
       | None -> None)
   | _ -> None
+
+let valid_intent_row row =
+  let marker = Py.get row "restoring" in
+  let optional_bool key = match Py.get marker key with `Null | `Bool _ -> true | _ -> false in
+  let optional_string key = match Py.get marker key with `Null | `String _ -> true | _ -> false in
+  (match Py.get row "name" with `String name -> Option.is_some (Name.of_string name) | _ -> false)
+  && Py.is_number (Py.get row "created")
+  && Option.is_some (valid_marker marker)
+  && (match Py.get marker "created" with `Null -> true | value -> Py.is_number value)
+  && optional_bool "ordinary_resumed" && optional_bool "ordinary_prepared"
+  && optional_bool "artifacts_empty_confirmed" && optional_string "ordinary_reason"
+  && (match Py.get marker "target_name" with `Null -> true | `String name -> Option.is_some (Name.of_string name) | _ -> false)
+  && (match Py.get marker "ordinary_org_state" with `Null | `String ("pending" | "attempted" | "done") -> true | _ -> false)
+  && (Py.get marker "ordinary_resumed" <> `Null || Py.get marker "ordinary_org_state" <> `Null)
 
 let is_abs s = String.length s > 0 && s.[0] = '/' && not (String.contains s '\000')
 
@@ -264,6 +279,7 @@ let entry_to_json e : json =
             @ Option.to_list (Option.map (fun v -> ("ordinary_reason", str v)) m.ordinary_reason)
             @ Option.to_list (Option.map (fun v -> ("ordinary_prepared", `Bool v)) m.ordinary_prepared)
             @ Option.to_list (Option.map (fun v -> ("ordinary_org_state", str v)) m.ordinary_org_state)
+            @ Option.to_list (Option.map (fun v -> ("target_name", str v)) m.target_name)
             @ Option.to_list (Option.map (fun v -> ("artifacts_empty_confirmed", `Bool v)) m.artifacts_empty_confirmed)))) ]
     | None -> [])
 
@@ -327,6 +343,14 @@ let entry_of (session : json) =
       ])
 
 let entries (raw : json) = match raw with `List l -> List.filter_map valid_entry l | _ -> []
+
+let readable_source = function
+  | `Missing -> true
+  | `Unreadable -> false
+  | `Text text -> (match Py.decode text with
+      | Some (`Assoc fields) -> List.for_all (fun key -> match List.assoc_opt key fields with
+          | None | Some (`List _) -> true | Some _ -> false) ["live"; "lost"]
+      | _ -> false)
 
 let load source =
   let raw = match source with `Text t -> ( match Py.decode t with Some (`Assoc _ as r) -> r | _ -> `Assoc []) | _ -> `Assoc [] in
@@ -545,16 +569,56 @@ let retained_offers source ~now ~retention =
               |> List.filter_map (fun e ->
                      match e.agent with
                      | Some a
-                       when match e.lost_at with
-                            | None -> true
-                            | Some l -> now -. Py.to_float l <= retention ->
+                       when match e.lost_at, retention with
+                            | None, _ | _, None -> true
+                            | Some l, Some retention -> now -. Py.to_float l <= retention ->
                          Some
                            (`Assoc [ ("id", str e.name); ("created", e.created); ("agent", str (agent_kind_name a.kind)) ])
                      | _ -> None))
       | _ -> None)
 
-let mail_offers source ~now = retained_offers source ~now ~retention:mail_retention_seconds
-let watch_offers source ~now = retained_offers source ~now ~retention:keep_seconds
+let mail_offers source ~now = retained_offers source ~now ~retention:(Some mail_retention_seconds)
+let watch_offers ?(intents = `Missing) source ~now =
+  let records = match intents with
+    | `Missing -> Some []
+    | `Unreadable -> None
+    | `Text text -> (match Py.decode text with
+        | Some (`List rows) ->
+            let parse row =
+              let raw = Py.get row "restoring" in
+              match Py.get row "name", Py.get row "created", valid_marker raw with
+              | `String n, created, Some marker when valid_intent_row row -> Some (n, created, marker)
+              | _ -> None in
+            let parsed = List.filter_map parse rows in
+            if List.length parsed = List.length rows then Some parsed else None
+        | _ -> None) in
+  match retained_offers source ~now ~retention:None, records with
+  | Some offers, Some records ->
+      let state = load source in
+      let invalid = ref false in
+      let targets = List.filter_map (fun e ->
+          match e.agent, e.restoring with
+          | Some agent, Some marker ->
+              let matches = List.filter (fun (n, created, saved) -> n = (e.name :> string)
+                  && Py.equal created e.created && saved.nonce = marker.nonce) records in
+              let marker = match matches with
+                | [] -> marker
+                | [ (_, _, saved) ] ->
+                    (match marker.marker_created, saved.marker_created, marker.target_name, saved.target_name with
+                    | Some a, Some b, _, _ when not (Py.equal a b) -> invalid := true
+                    | _, _, Some a, Some b when a <> b -> invalid := true
+                    | _ -> ());
+                    { marker with
+                      marker_created = (match saved.marker_created with Some _ as c -> c | None -> marker.marker_created);
+                      target_name = (match saved.target_name with Some _ as n -> n | None -> marker.target_name) }
+                | _ -> invalid := true; marker in
+              (match marker.target_name, marker.marker_created with
+              | Some name, Some created -> Some (`Assoc [ ("id", str name); ("created", created); ("agent", str (agent_kind_name agent.kind)) ])
+              | None, Some _ when marker.ordinary_resumed <> Some false -> invalid := true; None
+              | _ -> None)
+          | _ -> None) state.lost in
+      if !invalid then None else Some (offers @ targets)
+  | _ -> None
 
 let drop_lost s names ~required =
   if required && not (List.for_all (fun n -> List.exists (fun e -> e.name = n) s.lost) names) then Error `No_such_offer
@@ -734,11 +798,15 @@ module Restore = struct
     let ordinary_prepared = Option.map (fun _ -> true) ordinary_resumed in
     let ordinary_org_state =
       if Option.is_some ordinary_resumed || Option.is_some artifacts_empty_confirmed then Some "pending" else None in
-    let m = { nonce; marker_created = None; ordinary_resumed; ordinary_reason; artifacts_empty_confirmed; ordinary_prepared; ordinary_org_state } in
+    let m = { nonce; marker_created = None; ordinary_resumed; ordinary_reason; artifacts_empty_confirmed; ordinary_prepared; ordinary_org_state; target_name = None } in
     Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
 
-  let bind s e ~created =
-    let m = { (Option.get e.restoring) with marker_created = Some created } in
+  let bind ?target_name s e ~created =
+    let m = { (Option.get e.restoring) with marker_created = Some created; target_name } in
+    Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
+
+  let bind_target s e target_name =
+    let m = { (Option.get e.restoring) with target_name = Some target_name } in
     Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
 
   let mark_sent s e =
@@ -1049,6 +1117,8 @@ module Make (S : STORE) = struct
   let text s = Yojson.Safe.pretty_to_string (state_to_json s)
   let locked t f = S.with_lock t f
   let current t = locked t (fun () -> load (S.read t))
+  let current_checked t = locked t (fun () ->
+      let source = S.read t in if readable_source source then Ok (load source) else Error `Unreadable)
   let restorable t ~usable registry = public ~usable registry (current t).lost
 
   let record t answer ~now =
@@ -1056,16 +1126,22 @@ module Make (S : STORE) = struct
     | No_answer -> (current t, false)
     | Answered { mesh; seen; host } ->
         locked t (fun () ->
-            let old = load (S.read t) in
-            let next = record old ~mesh ?seen ~now ~host () in
-            (next, state_equal next old || S.write_best_effort t (text next)))
+            match S.read t with
+            | `Unreadable -> (empty, false)
+            | source ->
+                let old = load source in
+                let next = record old ~mesh ?seen ~now ~host () in
+                (next, state_equal next old || S.write_best_effort t (text next)))
 
   let required t old next =
     if state_equal old next then Ok () else Result.map_error (fun e -> `Write_failed e) (S.write_required t (text next))
 
   let drop_lost t names ~required:req =
     locked t (fun () ->
-        let old = load (S.read t) in
+        match S.read t with
+        | source when not (readable_source source) -> Error (`Write_failed "restore storage unreadable")
+        | source ->
+        let old = load source in
         match drop_lost old names ~required:req with
         | Error `No_such_offer -> Error `No_such_offer
         | Ok next ->
@@ -1076,27 +1152,37 @@ module Make (S : STORE) = struct
 
   let forget_live t name created =
     locked t (fun () ->
-        let old = load (S.read t) in
+        match S.read t with
+        | source when not (readable_source source) -> ()
+        | source ->
+        let old = load source in
         let next = forget_live old name created in
         if not (state_equal old next) then ignore (S.write_best_effort t (text next)))
 
   let rename_folder t ~old_name ~new_name =
     locked t (fun () ->
-        let old = load (S.read t) in
+        match S.read t with
+        | source when not (readable_source source) -> Error "restore storage unreadable"
+        | source ->
+        let old = load source in
         match rename_folder old ~old_name ~new_name with
         | None -> Ok ()
         | Some next -> Result.map_error (function `Write_failed e -> e) (required t old next))
 
   let transition t f =
     locked t (fun () ->
-        let old = load (S.read t) in
+        match S.read t with
+        | source when not (readable_source source) -> Error (`Write_failed "restore storage unreadable")
+        | source ->
+        let old = load source in
         match f old with
         | Error `No_such_offer -> Error `No_such_offer
         | Ok (next, offer) -> Result.map (fun () -> offer) (required t old next))
 
   let begin_restoring ?ordinary_resumed ?ordinary_reason ?artifacts_empty_confirmed t offer nonce =
     transition t (fun s -> Restore.begin_ ?ordinary_resumed ?ordinary_reason ?artifacts_empty_confirmed s offer nonce)
-  let bind_restoring t offer ~created = transition t (fun s -> Restore.bind s offer ~created)
+  let bind_restoring ?target_name t offer ~created = transition t (fun s -> Restore.bind ?target_name s offer ~created)
+  let bind_restoring_target t offer target_name = transition t (fun s -> Restore.bind_target s offer target_name)
   let mark_restoring_sent t offer = transition t (fun s -> Restore.mark_sent s offer)
   let mark_restoring_org t offer state = transition t (fun s -> Restore.mark_org s offer state)
 
@@ -1105,7 +1191,10 @@ module Make (S : STORE) = struct
 
   let rebind_offer t ~usable registry x ~original account revision =
     locked t (fun () ->
-        let old = load (S.read t) in
+        match S.read t with
+        | source when not (readable_source source) -> Error (`Write_failed "restore storage unreadable")
+        | source ->
+        let old = load source in
         match rebind_offer ~usable registry old x ~original account revision with
         | Error `Offer_changed -> Error `Offer_changed
         | Ok next -> required t old next)

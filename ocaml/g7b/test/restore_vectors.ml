@@ -103,7 +103,7 @@ module Env = struct
   let pending_watches _ = false
   let organization_untouched _ _ = false
 
-  let bind_restoring name created nonce live =
+  let bind_restoring name created nonce _target live =
     record [ `String "bind_restoring"; `String name; created; `String nonce; live ];
     unit_of (stub "bind_restoring")
 

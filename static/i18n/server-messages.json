@@ -1012,6 +1012,10 @@
     "key": "server.restoreWatchNeedsConversation"
   },
   {
+    "pattern": "^Restore storage is unreadable; the offer is kept\\. Try again after repairing the storage\\.$",
+    "key": "server.restoreStorageUnreadable"
+  },
+  {
     "pattern": "^forge watches and agent mail not transferred \\(kept for the old identity\\)$",
     "key": "server.forgeWatchAndMailNotTransferred"
   },

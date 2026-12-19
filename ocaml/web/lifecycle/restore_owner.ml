@@ -70,10 +70,11 @@ let entry_of json =
 
 (* the offer (name, created) of the snapshot, as it is now *)
 let offer conf name created =
-  let state = Stores.Respawn.current conf in
-  List.find_opt
-    (fun (e : Respawn_snapshot.entry) -> (e.name :> string) = name && G7b_py.eq e.created created)
-    state.Respawn_snapshot.lost
+  match Stores.Respawn.current_checked conf with
+  | Error `Unreadable -> Error (G7b_error.unavailable "Restore storage is unreadable; the offer is kept. Try again after repairing the storage.")
+  | Ok state -> Ok (List.find_opt
+      (fun (e : Respawn_snapshot.entry) -> (e.name :> string) = name && G7b_py.eq e.created created)
+      state.Respawn_snapshot.lost)
 
 (* respawn._set_marker: LookupError (no such offer) and OSError are the caught failures *)
 let no_offer = Os_error "LookupError('no such offer')"
@@ -203,8 +204,9 @@ end) : G7b_restore.ENV with type context = json = struct
     match
       in_thread (fun () ->
           match offer conf name created with
-          | None -> Error no_offer
-          | Some e -> f (Respawn_snapshot.Restore.classify e))
+          | Error e -> Error e
+          | Ok None -> Error no_offer
+          | Ok (Some e) -> f (Respawn_snapshot.Restore.classify e))
     with
     | r -> r
     | exception ((Unix.Unix_error _ | Sys_error _) as e) -> Error (os_error e)
@@ -221,12 +223,22 @@ end) : G7b_restore.ENV with type context = json = struct
           (* G7b begins only an unmarked offer, under the restore lock *)
           Error (Crash "an offer already marked"))
 
-  let bind_restoring name created _nonce session_created =
+  let bind_restoring name created nonce target session_created =
+    let* nonce = nonce_of nonce in
+    let* target_name = match Respawn_snapshot.Name.of_string target with
+      | Some target -> Ok target | None -> Error (Crash "ValueError: target name") in
     transition name created (function
-      | Respawn_snapshot.Restore.Intent o ->
+      | Respawn_snapshot.Restore.Intent o when Respawn_snapshot.Restore.intent_nonce o = nonce ->
           Result.map ignore
-            (Result.map_error marker_error (Stores.Respawn.bind_restoring conf o ~created:session_created))
-      | Respawn_snapshot.Restore.Unmarked _ | Respawn_snapshot.Restore.Bound _ ->
+            (Result.map_error marker_error (Stores.Respawn.bind_restoring ~target_name conf o ~created:session_created))
+      | Respawn_snapshot.Restore.Bound o when Respawn_snapshot.Restore.bound_nonce o = nonce ->
+          let entry = Respawn_snapshot.Restore.entry o in
+          (match entry.restoring with
+          | Some marker when G7b_py.eq (Option.value ~default:`Null marker.marker_created) session_created
+              && Option.fold ~none:true ~some:(( = ) target_name) marker.target_name ->
+              Result.map ignore (Result.map_error marker_error (Stores.Respawn.bind_restoring_target conf o target_name))
+          | Some _ | None -> Error (Crash "bound target changed"))
+      | Respawn_snapshot.Restore.Unmarked _ | Respawn_snapshot.Restore.Intent _ | Respawn_snapshot.Restore.Bound _ ->
           Error (Crash "an offer without an unbound intent"))
 
   let mark_restoring_sent name created nonce =
