@@ -135,7 +135,7 @@ export function leaksQueueRunsOn(): string {
 }
 
 export function frontendQueueRunsOn(): string {
-  return `\${{ ${TEST_RUNNERS_GUARD} && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots && needs.native.outputs.browser_slots && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots && needs.frontend_capacity.outputs.browser_slots && needs.frontend_capacity.outputs.slots) || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
+  return `\${{ ${TEST_RUNNERS_GUARD} && (github.event_name != 'merge_group' || matrix.shard == 1) && matrix.shard < fromJSON((needs.native.outputs.capacity_attempt == github.run_attempt && needs.native.outputs.frontend_slots && needs.native.outputs.browser_slots && needs.native.outputs.frontend_slots) || (needs.frontend_capacity.outputs.capacity_attempt == github.run_attempt && needs.frontend_capacity.outputs.slots && needs.frontend_capacity.outputs.browser_slots && needs.frontend_capacity.outputs.slots) || '0') && ${testPool('mesh-queue-vm', 'mesh-external-vm')} || '${RUNNER}' }}`;
 }
 
 export function browserQueueRunsOn(): string {

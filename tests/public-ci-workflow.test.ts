@@ -328,7 +328,7 @@ describe('the extra queue runners', () => {
       assert.deepEqual(evaluateRunsOn(ocaml, context), enabled ? ['self-hosted', 'mesh-queue-ocaml'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(native, context), enabled ? ['self-hosted', 'mesh-queue'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(summary, context), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted, context.event);
-      assert.deepEqual(evaluateRunsOn(frontend, context), enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
+      assert.deepEqual(evaluateRunsOn(frontend, context), enabled && event !== 'merge_group' ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(browser, {...context, shard: 2, nativeSlots: '2', browserSlots: '1'}),
         enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
     }
@@ -367,19 +367,25 @@ describe('the extra queue runners', () => {
     for (const slots of [undefined, '0', '1', '2']) {
       for (const shard of [0, 1]) {
         assert.deepEqual(evaluateRunsOn(frontend, {...context, slots, refreshed: '0', shard}),
-          shard < Number(slots ?? 0) ? ['self-hosted', 'mesh-queue-vm'] : hosted, `slots=${slots} shard=${shard}`);
+          shard === 1 && shard < Number(slots ?? 0) ? ['self-hosted', 'mesh-queue-vm'] : hosted, `slots=${slots} shard=${shard}`);
       }
     }
   });
 
   test('reuses a fresh native report, including zero, before consulting the hosted capacity job', () => {
-    const context = {event: 'merge_group', variable: 'true', slots: '2', refreshed: '0', browserSlots: '0'};
+    const context = {event: 'workflow_dispatch', variable: 'true', slots: '2', refreshed: '0', browserSlots: '0'};
     assert.equal(evaluateRunsOn(frontend, {...context, nativeSlots: '0'}), hosted);
     assert.deepEqual(evaluateRunsOn(frontend, {...context, nativeSlots: '1'}), ['self-hosted', 'mesh-queue-vm']);
     assert.equal(evaluateRunsOn(frontend, {...context, nativeSlots: '1', shard: 1}), hosted);
     assert.deepEqual(evaluateRunsOn(frontend, {...context, nativeSlots: '0', previous: 'native'}), ['self-hosted', 'mesh-queue-vm']);
     assert.equal(evaluateRunsOn(frontend, {...context, previous: 'frontend_capacity'}), hosted);
     assert.equal(evaluateRunsOn(native, {...context, native: 'true', previous: 'scope'}), hosted);
+  });
+
+  test('queue frontend checks stay on GitHub even with a full native capacity report', () => {
+    const context = {event: 'merge_group', variable: 'true', nativeSlots: '2', browserSlots: '4'};
+    assert.equal(evaluateRunsOn(frontend, {...context, shard: 0}), hosted);
+    assert.deepEqual(evaluateRunsOn(frontend, {...context, shard: 1}), ['self-hosted', 'mesh-queue-vm']);
   });
 
   test('both VM matrices use the same complete capacity snapshot', () => {
