@@ -70,3 +70,14 @@ test('machine identity and static bearer are mutually exclusive before opening t
   const valid = await runCli('--managed-v1', {...config, bearer: undefined, machineIdentityV1: identity});
   assert.match(valid.stderr, /phase=config code=library_error/);
 });
+
+test('browser renewal is opt-in and requires a foreground machine identity', async () => {
+  const machine = {...config, bearer: undefined, browserRenewalV1: true,
+    machineIdentityV1: {origin: 'https://example.invalid:9443', certificatePath: '/machine.crt', privateKeyPath: '/machine.key'}};
+  for (const value of [{...config, browserRenewalV1: true}, {...machine, browserRenewalV1: 'true'}])
+    assert.match((await runCli('--managed-v1', value)).stderr, /phase=config code=managed_config_invalid/);
+  assert.match((await runCli('--managed-v1', {...machine, interactiveV1: false, scopedLocalV1: undefined},
+    ['--headless'])).stderr, /phase=config code=managed_config_invalid/);
+  for (const value of [machine, {...config, browserRenewalV1: false}])
+    assert.match((await runCli('--managed-v1', value)).stderr, /phase=config code=library_error/);
+});

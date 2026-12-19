@@ -133,7 +133,10 @@ export async function serveConnections(persistent: boolean, signal: AbortSignal 
 // sequence unchanged and never reissue an operation after failure.
 export function leasedCoordination(issue: () => Promise<RunnerCoordination>,
   now = () => performance.now()): RunnerCoordination {
-  const client = idleLease(issue, now);
+  return coordinationFromLease(idleLease(issue, now));
+}
+
+export function coordinationFromLease(client: () => Promise<RunnerCoordination>): RunnerCoordination {
   return {
     async invite(...args) { return (await client()).invite(...args); },
     async accept(...args) { return (await client()).accept(...args); },
