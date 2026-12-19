@@ -795,7 +795,9 @@ capacity calculation shared with pull requests and manual runs unchanged.
 
 The four Chromium shards can also use the VM pool. Reserve the first two idle VM slots for the
 frontend matrix, then allocate up to four additional idle slots to Chromium in shard order
-2, 0, 3, 1, prioritising the longest shards from measured runs. Both matrices share one hosted
+2, 0, 3, 1, prioritising the longest shards from measured runs. For merge groups, shard 2
+runs on GitHub-hosted Ubuntu to isolate its server startup tests. Its VM slot stays reserved
+and the other shards retain their positions. Both matrices share one hosted
 capacity lookup when the native report is incomplete or comes from an earlier attempt.
 
 **Publishing capacity.** Run the following on a maintainer machine every 30 seconds. The
