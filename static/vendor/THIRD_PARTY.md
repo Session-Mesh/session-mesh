@@ -287,7 +287,7 @@ https://scripts.sil.org/OFL"; field 14 "https://scripts.sil.org/OFL"; version
 
 ## xterm.js
 
-Files: xterm.min.js, xterm.css, addon-fit.min.js
+Files: xterm.min.js, xterm.css, addon-fit.min.js, xterm-beta.js, addon-fit-beta.js, xterm-beta.css
 License: MIT
 License-File: LICENSES/MIT-xterm.txt
 License-File: LICENSES/MIT-xterm-addon-fit.txt
@@ -331,6 +331,14 @@ SHA-256 (`sha256sum -c` format, from
     14903579ff54664cd72f8e8699e6961a6272c21863ec1c3b118cdc8af5d4a972  xterm.min.js
     854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6  xterm.css
     ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527  addon-fit.min.js
+
+The optional preview uses the unmodified lib/xterm.mjs and css/xterm.css from
+@xterm/xterm 6.1.0-beta.340 and lib/addon-fit.mjs from @xterm/addon-fit 0.12.0-beta.336.
+The modules are served with a .js extension under the same licenses above.
+
+    b5705e27f46452ee5625b9de4b9d081feb717b9c8afe9fa64bafef1a75de9114  xterm-beta.js
+    4db5d9110939897723dfc6260e2e463ed242e5d3e0e28c8d70dddccb13ae0b0a  addon-fit-beta.js
+    4d9a1d50808997f097ccc6040a5da6f6cb06b14e5ee2402df5196a218bba838f  xterm-beta.css
 
 ## marked 14.1.4 — MIT
 

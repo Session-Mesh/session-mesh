@@ -22,7 +22,7 @@ const sha256 = (file: string) => crypto.createHash('sha256').update(fs.readFileS
 
 describe('vendored file checksums', () => {
   test('xterm, marked, highlight.js and Monaco are recorded', () => {
-    for (const file of ['xterm.min.js', 'xterm.css', 'addon-fit.min.js', 'marked.min.js',
+    for (const file of ['xterm.min.js', 'xterm.css', 'addon-fit.min.js', 'xterm-beta.js', 'addon-fit-beta.js', 'xterm-beta.css', 'marked.min.js',
       'highlight.min.js', 'hljs-github.min.css', 'hljs-github-dark.min.css', 'monaco/vs/editor/editor.main.js']) {
       assert.ok(recorded.has(file), `no SHA-256 line for ${file}`);
     }
