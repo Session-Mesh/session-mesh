@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
 import {test} from 'node:test';
-import {ManagedV1Console, supervisePairingConsole} from '../backend/readonly-runner/managed-v1-console.ts';
+import {ManagedV1Console, supervisePairingConsole, watchPairingConsoleFailures} from '../backend/readonly-runner/managed-v1-console.ts';
 import type {LocalPairingProvider} from '../backend/readonly-runner/local-pairing-provider.ts';
 import {CoordinationError} from '../static/runner-coordination-client.ts';
 import {serveConnections, leasedCoordination} from '../backend/readonly-runner/runner-credential.ts';
@@ -23,13 +23,14 @@ const request = {...scope, browserFingerprint: bytes(1), pairingChallenge: bytes
 function fixture(tty = true, nowSeconds = () => 1, dashboard = false, autoRun = true) {
   const input = new PassThrough();
   const reader = createInterface({input});
-  let failTerminal!: (error: Error) => void;
-  const failure = new Promise<never>((_, reject) => { failTerminal = reject; });
-  void failure.catch(() => {});
+  const output = new PassThrough();
+  const failure = watchPairingConsoleFailures(reader, input, output, () => reader.close());
   let written = '', closed = false;
   const frames: unknown[] = [];
+  output.on('data', () => {});
   const console = new ManagedV1Console({isTTY: tty, dashboard, lines: reader, failure,
-    write: (value, frame) => { frames.push(frame); written += value; }, close: () => { closed = true; reader.close(); input.destroy(); }},
+    write: (value, frame) => { frames.push(frame); written += value; output.write(value); },
+    close: () => { closed = true; reader.close(); input.destroy(); output.end(); }},
   scope, text, nowSeconds);
   const provider = {createInvitation: async (registration: string, runner: string) => {
     assert.equal(registration, scope.registration);
@@ -38,7 +39,7 @@ function fixture(tty = true, nowSeconds = () => 1, dashboard = false, autoRun = 
   }, hasActiveApproval: async () => false, authorize: async () => null} satisfies LocalPairingProvider;
   console.setProvider(provider);
   const running = autoRun ? console.run() : undefined;
-  return {console, input, frames, running, failTerminal, get written() { return written; }, get closed() { return closed; }};
+  return {console, input, output, frames, running, get written() { return written; }, get closed() { return closed; }};
 }
 
 async function until(check: () => boolean) {
@@ -99,6 +100,14 @@ test('quit during consent denies the request and closes the console', async () =
   assert.equal(f.closed, true);
 });
 
+test('a readline error before run starts remains a terminal failure', async () => {
+  const f = fixture(true, () => 1, false, false);
+  const terminalError = new Error('TTY input failed during console setup');
+  f.input.emit('error', terminalError);
+  await assert.rejects(f.console.run(), (error: unknown) => error === terminalError);
+  assert.equal(f.closed, true);
+});
+
 test('supervised invitation quit is clean but TTY errors fail with their original error', async () => {
   const quit = fixture(true, () => 1, false, false);
   const quitController = new AbortController();
@@ -118,7 +127,8 @@ test('supervised invitation quit is clean but TTY errors fail with their origina
     const running = supervisePairingConsole(failed.console, controller,
       () => waitForInvite(controller.signal, () => { attempts++; }));
     await until(() => attempts === 1);
-    failed.failTerminal(terminalError);
+    if (stream === 'input') failed.input.emit('error', terminalError);
+    else failed.output.emit('error', terminalError);
     await assert.rejects(running, (error: unknown) => error === terminalError);
     assert.equal(failed.closed, true);
   }
@@ -249,6 +259,29 @@ test('a late invitation result cannot print after closing the console', async ()
   release('{"invite":1}');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(written.includes('{"invite":1}'), false);
+});
+
+test('a late rejected invitation does not process queued commands after close', async () => {
+  let rejectInvitation!: (error: Error) => void;
+  let calls = 0;
+  const input = new PassThrough();
+  const reader = createInterface({input});
+  const console = new ManagedV1Console({isTTY: true, lines: reader,
+    write: () => {}, close: () => { reader.close(); input.destroy(); }}, scope, text);
+  console.setProvider({createInvitation: () => {
+    calls++;
+    return new Promise<string>((_, reject) => { rejectInvitation = reject; });
+  }, hasActiveApproval: async () => false, authorize: async () => null});
+  const running = console.run();
+  input.write('invite\n');
+  await until(() => calls === 1);
+  input.write('invite\n');
+  await new Promise(resolve => setImmediate(resolve));
+  console.close();
+  await running;
+  rejectInvitation(new Error('late invitation failure'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 1, 'closed input must not drain a queued invite');
 });
 
 test('interactive control needs a separate exact TTY approval and closes with the console', async () => {
