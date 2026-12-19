@@ -249,9 +249,9 @@ for (const [width, locale, backend] of [[1440, 'en-US', 'codex'], [390, 'fr-FR',
     } finally {await context.close();}
   });
 
-for (const mode of ['transport', 'deadline', 'late-receipt', 'reload-before-reply', 'capacity'])
+for (const mode of ['transport', 'released-interrupt', 'deadline', 'late-receipt', 'reload-before-reply', 'capacity'])
 test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
-  const stalled = mode !== 'transport';
+  const stalled = mode !== 'transport' && mode !== 'released-interrupt';
   const context = await browser.newContext({serviceWorkers: 'block'});
   try {
     const page = await context.newPage();
@@ -278,11 +278,16 @@ test(`an uncertain Pi submission avoids replay (${mode})`, {skip}, async () => {
         refuse = false;
         assert.equal(route.request().postDataJSON().source.interrupt, true);
         status = 'idle';
+        if (mode === 'released-interrupt')
+          return route.fulfill({status: 202, json: {request: {id: 'stale', action: 'switch_account', state: 'approved'}}});
         return route.fulfill({status: 409, json: {refused: 'foreground_unavailable'}});
       }
       if (stalled) { pending = route; return; }
       return route.fulfill({status: 503, json: {error: 'reply lost'}});
     });
+    await page.route('**/api/session-actions/operator/switch/stale', route =>
+      route.fulfill({json: {request: {id: 'stale', action: 'switch_account', state: 'failed',
+        result: {code: 'switch_interrupt_stale'}}}}));
     await page.route('**/api/session-actions/operator/switch/late', route =>
       route.fulfill({json: {request: {id: 'late', action: 'switch_account', state: 'executing'}}}));
     await page.routeWebSocket('**/ws/**', socket => socket.onMessage(() => {}));

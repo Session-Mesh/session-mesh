@@ -61,7 +61,7 @@ module Forgettable = struct
 end
 
 module Stop_state = struct
-  type t = { mutable started : bool; mutable refused : bool }
+  type t = { mutable started : bool; mutable refused : bool; mutable interrupt_became_idle : bool }
 
   let stop_started s = s.started
   let stop_refused s = s.refused
@@ -663,7 +663,7 @@ module Make (E : ENV) = struct
               { Fence.name; created; creation_receipt; fence_id = E.new_fence_id () }
             in
             let* () = E.save_fence ~request_id (Fence.to_json fence) in
-            let state = { Stop_state.started = false; refused = false } in
+            let state = { Stop_state.started = false; refused = false; interrupt_became_idle = false } in
             let uncertain () =
               Error
                 (Fence_recovery_required
@@ -711,7 +711,9 @@ module Make (E : ENV) = struct
                     if (not state.started) || state.refused then
                       let* released = with_outcome not_stopped (release_fence fence) in
                       forget_fence ~request_id released;
-                      Error exc
+                      if state.interrupt_became_idle && not state.started then
+                        Error (http ~cls:Released_stale_interrupt ~text:"Foreground became idle before interruption" Conflict)
+                      else Error exc
                     else
                       let outcome =
                         match exc with
@@ -847,7 +849,7 @@ module Make (E : ENV) = struct
             (E.switch_profile_context ~id:(E.context_id target_context) ~known_agent:kind
                ~revision:(E.context_revision target_context) ())
 
-  let operator_switch_foreground ~interrupt ~source ~kind ~source_context =
+  let operator_switch_foreground ~(state : Stop_state.t) ~interrupt ~source ~kind ~source_context =
     let* described = E.describe_with_hooks [ source ] in
     guard @@ fun () ->
     let id = G7b_py.item source "name" and created = G7b_py.item source "created" in
@@ -856,9 +858,12 @@ module Make (E : ENV) = struct
       | Some e -> G7b_py.item e "agent"
       | None -> `Assoc []
     in
-    if
-      (not (operator_status_matches ~interrupt (G7b_py.get_or_null agent "status")))
-      || (not (G7b_py.is_true (G7b_py.get_or_null agent "foreground")))
+    let status = G7b_py.get_or_null agent "status" in
+    let changed = conflict "Operator switch: foreground conversation is no longer idle; nothing was stopped" in
+    let matches = operator_status_matches ~interrupt status in
+    if not matches && not (interrupt && status = `String "idle") then Error changed
+    else if
+      (not (G7b_py.is_true (G7b_py.get_or_null agent "foreground")))
       || (not (G7b_py.eq (G7b_py.get_or_null agent "pid") (ctx_item source_context "process_pid")))
       || (not
             (G7b_py.eq (G7b_py.get_or_null agent "started") (E.proc_start (ctx_item source_context "process_pid"))))
@@ -866,8 +871,11 @@ module Make (E : ENV) = struct
            (G7b_py.eq
               (switch_conversation described ~id ~created ~agent:(`String kind))
               (ctx_item source_context "conversation"))
-    then Error (conflict "Operator switch: foreground conversation is no longer idle; nothing was stopped")
-    else Ok ()
+    then Error changed
+    else if matches then Ok ()
+    else (
+      state.interrupt_became_idle <- true;
+      Error changed)
 
   let assert_receipt_route ~known_agent context =
     guard @@ fun () ->
@@ -1096,7 +1104,7 @@ module Make (E : ENV) = struct
           | Some _ -> Error (conflict "Conflicting restart bindings; nothing was stopped")
           | None -> Ok ()
         in
-        let* () = if native.operator then operator_switch_foreground ~interrupt:native.interrupt ~source ~kind:known_agent ~source_context else Ok () in
+        let* () = if native.operator then operator_switch_foreground ~state ~interrupt:native.interrupt ~source ~kind:known_agent ~source_context else Ok () in
         let* () = if receipt_report then assert_receipt_route ~known_agent source_context else Ok () in
         stop_agent ~profile_binding:(E.context_json source_context) ~fence:(fence, state) ~source ~known_agent ()
       in

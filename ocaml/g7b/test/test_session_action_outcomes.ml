@@ -127,6 +127,18 @@ let run ~create ~execute check =
   Alcotest.check jstr "status replay" first (run_once ());
   Alcotest.(check int) "executed once" 1 !seen
 
+let stale_interrupt () =
+  let check error expected =
+    run ~create:false ~execute:(fun ~options:_ ~create_nonce:_ -> Error error)
+      (fun row ->
+        Alcotest.check jstr "terminal failure" (`String "failed") (Json.member "state" row);
+        Alcotest.check jstr "fresh selection only after confirmed release" expected
+          (Json.member "result" row |> Json.member "code"))
+  in
+  let text = "Foreground became idle before interruption" in
+  check (G7b_error.http ~cls:Released_stale_interrupt ~text Conflict) (`String "switch_interrupt_stale");
+  check (G7b_error.conflict text) `Null
+
 let failure error check =
   run ~create:false
     ~execute:(fun ~options ~create_nonce ->
@@ -282,6 +294,7 @@ let () =
     [
       ( "approved actions",
         [
+          Alcotest.test_case "released interruption permits a fresh selection" `Quick stale_interrupt;
           Alcotest.test_case "fence release reports known switch outcome"
             `Quick fence_release;
           Alcotest.test_case "failed recovery retains original cause" `Quick
