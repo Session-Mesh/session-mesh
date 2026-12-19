@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {displayFrame, type ConsoleFrame, type Phase} from './runner-display.ts';
+import type {EventEmitter} from 'node:events';
 import {openSync, closeSync, existsSync, writeSync} from 'node:fs';
 import {ReadStream, WriteStream, isatty} from 'node:tty';
 import {createInterface} from 'node:readline';
@@ -17,9 +18,31 @@ export type PairingConsoleText = Readonly<{
 export type PairingConsoleIo = Readonly<{
   isTTY: boolean; dashboard?: boolean;
   lines: AsyncIterable<string>;
+  failure?: Promise<never>;
   write(text: string, frame?: ConsoleFrame): void;
   close(): void;
 }>;
+
+/** Preserve stream errors that readline otherwise forwards only on its own emitter. */
+export function watchPairingConsoleFailures(reader: EventEmitter, input: EventEmitter, output: EventEmitter,
+  closeReader: () => void): Promise<never> {
+  let terminalFailure: Error | undefined;
+  let rejectTerminalFailure!: (error: Error) => void;
+  const failure = new Promise<never>((_, reject) => { rejectTerminalFailure = reject; });
+  // The provider can be setting up while stream errors arrive, before run()
+  // attaches the race handler. Mark the rejection handled until then.
+  void failure.catch(() => {});
+  const failTerminal = (error: Error) => {
+    if (terminalFailure) return;
+    terminalFailure = error;
+    rejectTerminalFailure(error);
+    closeReader();
+  };
+  reader.on('error', failTerminal);
+  input.on('error', failTerminal);
+  output.on('error', failTerminal);
+  return failure;
+}
 
 /** Local operator commands; no coordinator or piped stdin can grant consent. */
 export class ManagedV1Console {
@@ -38,6 +61,8 @@ export class ManagedV1Console {
   private expiry?: NodeJS.Timeout;
   private running = false;
   private stopped = false;
+  private resolveStopped!: () => void;
+  private readonly stoppedPromise = new Promise<void>(resolve => { this.resolveStopped = resolve; });
 
   constructor(io: PairingConsoleIo,
     scope: Readonly<{account: string; registration: string; runner: string}>,
@@ -66,6 +91,11 @@ export class ManagedV1Console {
     if (this.stopped || phase === this.phase) return;
     this.recent = [this.phase, ...this.recent].slice(0, 3);
     this.phase = phase;
+    if (phase === 'connecting') {
+      this.peer = '';
+      this.session = '';
+      this.settlePending(false);
+    }
     if (phase === 'paired') this.peer = value;
     if (phase === 'viewing') this.session = value.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '�');
     if (phase !== 'waiting') this.manual = null;
@@ -87,9 +117,10 @@ export class ManagedV1Console {
   async run(): Promise<void> {
     if (this.running || this.stopped) throw new Error('pairing_console_invalid');
     this.running = true;
-    if (this.io.dashboard) this.home(); else this.io.write(`${this.text.inviteHint}\n`);
-    try {
+    const readLines = async () => {
+      if (this.io.dashboard) this.home(); else this.io.write(`${this.text.inviteHint}\n`);
       for await (const raw of this.io.lines) {
+        if (this.stopped) break;
         const command = raw.trim();
         if (command === 'quit') break;
         if (this.pending) {
@@ -104,21 +135,42 @@ export class ManagedV1Console {
           continue;
         }
         if ((command !== 'invite' && command !== 'i') || !this.provider || this.io.dashboard && !['connecting','waiting'].includes(this.phase)) continue;
-        try {
-          this.manual = null;
-          const invitation = await this.provider.createInvitation(this.scope.registration, this.scope.runner);
+        this.manual = null;
+        let invitation: string;
+        try { invitation = await this.provider.createInvitation(this.scope.registration, this.scope.runner); }
+        catch {
           if (this.stopped) break;
-          if (this.pending || this.io.dashboard && !['connecting','waiting'].includes(this.phase)) continue;
-          const text = this.text.invitation + '\n' + invitation + '\n';
-          this.manual = {text, until: this.nowSeconds() + 300};
-          clearTimeout(this.expiry);
-          this.expiry = setTimeout(() => {
-            if (this.manual) { this.manual = null; this.home(); }
-          }, 300_000);
-          this.io.write(text, {invitation});
-        } catch { if (!this.stopped) this.io.write(`${this.text.denied}\n`); }
+          this.io.write(`${this.text.denied}\n`);
+          continue;
+        }
+        if (this.stopped) break;
+        if (this.pending || this.io.dashboard && !['connecting','waiting'].includes(this.phase)) continue;
+        const displayedInvitation = this.text.invitation + '\n' + invitation + '\n';
+        this.manual = {text: displayedInvitation, until: this.nowSeconds() + 300};
+        clearTimeout(this.expiry);
+        this.expiry = setTimeout(() => {
+          if (this.manual) { this.manual = null; this.home(); }
+        }, 300_000);
+        this.io.write(displayedInvitation, {invitation});
       }
-    } finally { this.close(); }
+    };
+    const input = readLines();
+    // Promise.race below can finish on a terminal error while an invitation
+    // provider is still resolving. Keep its eventual rejection handled.
+    void input.catch(() => {});
+    let failed = false;
+    let failure: unknown;
+    try {
+      await Promise.race([input, this.stoppedPromise, ...(this.io.failure ? [this.io.failure] : [])]);
+    } catch (error) {
+      failed = true;
+      failure = error;
+    }
+    try { this.close(); }
+    catch (error) {
+      if (!failed) { failed = true; failure = error; }
+    }
+    if (failed) throw failure;
   }
 
   async confirm(request: PairingConsentRequest & {attemptNonce?: Uint8Array}): Promise<boolean> {
@@ -187,9 +239,36 @@ export class ManagedV1Console {
     this.manual = null;
     clearTimeout(this.expiry);
     this.stopped = true;
+    this.resolveStopped();
     this.settlePending(false);
     this.io.close();
   }
+}
+
+/** Supervise a foreground console and its managed runner without conflating quit with failure. */
+export async function supervisePairingConsole<T>(console: Pick<ManagedV1Console, 'run' | 'close'>,
+  controller: AbortController, work: () => Promise<T>): Promise<T> {
+  let failed = false;
+  let firstFailure: unknown;
+  const recordFailure = (error: unknown) => {
+    if (!failed) { failed = true; firstFailure = error; }
+  };
+  let consoleRun: Promise<void>;
+  try { consoleRun = console.run(); }
+  catch (error) { consoleRun = Promise.reject(error); }
+  const observedConsoleRun = Promise.resolve(consoleRun).then(() => {
+    if (!controller.signal.aborted) controller.abort(new Error('managed_console_closed'));
+  }, error => {
+    recordFailure(error);
+    if (!controller.signal.aborted) controller.abort(error);
+  });
+  let result!: T;
+  await Promise.resolve().then(work).then(value => { result = value; }, recordFailure);
+  try { console.close(); }
+  catch (error) { recordFailure(error); }
+  await observedConsoleRun;
+  if (failed) throw firstFailure;
+  return result;
 }
 
 /** Open the process's controlling terminal, never stdin inherited from a launcher. */
@@ -209,8 +288,7 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
   const input = new ReadStream(inputFd);
   const output = new WriteStream(outputFd);
   const reader = createInterface({input, output, terminal: true});
-  input.on('error', () => reader.close());
-  output.on('error', () => reader.close());
+  const failure = watchPairingConsoleFailures(reader, input, output, () => reader.close());
   const dashboard = process.env.MESH_RUNNER_CONSOLE?.startsWith('/') === true &&
     existsSync(process.env.MESH_RUNNER_CONSOLE) && process.env.TERM !== 'dumb';
   let last: (() => void) | undefined;
@@ -223,7 +301,23 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
     // The once listener is already removed. Preserve the normal signal exit.
     process.kill(process.pid, 'SIGTERM');
   };
-  const resize = () => { last?.(); };
+  const resize = () => {
+    // Node caches the size on a separately opened WriteStream. A fresh stream
+    // queries the controlling terminal even when both standard outputs are pipes.
+    let fd: number | undefined;
+    try {
+      fd = openSync('/dev/tty', 'w');
+      const probe = new WriteStream(fd);
+      fd = undefined; // The stream owns its descriptor.
+      output.columns = probe.columns || output.columns;
+      output.rows = probe.rows || output.rows;
+      probe.destroy();
+    } catch {
+      if (fd !== undefined) closeSync(fd);
+      // Keep the last known size if the terminal is no longer available.
+    }
+    last?.();
+  };
   if (dashboard) {
     output.write('\x1b[?1049h');
     reader.setPrompt('  › ');
@@ -231,11 +325,11 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
     process.once('exit', reset);
     process.once('SIGTERM', terminate);
   }
-  return new ManagedV1Console({isTTY: true, lines: reader, dashboard,
+  return new ManagedV1Console({isTTY: true, lines: reader, failure, dashboard,
     write: (value, frame) => {
       const draw = () => {
         const rendered = displayFrame(value, scope.registration, scope.runner,
-          process.stdout.columns || output.columns || 80, process.stdout.rows || output.rows || 24, frame);
+          output.columns || 80, output.rows || 24, frame);
         if (dashboard) output.write('\x1b[H\x1b[2J');
         output.write(rendered);
         if (dashboard) reader.prompt(true);

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import en from '../static/i18n/en.json' with {type: 'json'};
+import fr from '../static/i18n/fr.json' with {type: 'json'};
 import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
 import {test} from 'node:test';
-import {ManagedV1Console} from '../backend/readonly-runner/managed-v1-console.ts';
+import {ManagedV1Console, supervisePairingConsole, watchPairingConsoleFailures} from '../backend/readonly-runner/managed-v1-console.ts';
 import type {LocalPairingProvider} from '../backend/readonly-runner/local-pairing-provider.ts';
+import {CoordinationError} from '../static/runner-coordination-client.ts';
+import {serveConnections, leasedCoordination} from '../backend/readonly-runner/runner-credential.ts';
 
 const scope = {account: 'account', registration: 'registration', runner: 'runner'};
 const text = {inviteHint: 'Invite', invitation: 'Invitation', consent: 'Consent', denied: 'Denied',
@@ -16,13 +20,17 @@ const text = {inviteHint: 'Invite', invitation: 'Invitation', consent: 'Consent'
 const bytes = (value: number) => Uint8Array.from({length: 32}, () => value);
 const request = {...scope, browserFingerprint: bytes(1), pairingChallenge: bytes(2), expiresAtSeconds: 100};
 
-function fixture(tty = true, nowSeconds = () => 1, dashboard = false) {
+function fixture(tty = true, nowSeconds = () => 1, dashboard = false, autoRun = true) {
   const input = new PassThrough();
   const reader = createInterface({input});
+  const output = new PassThrough();
+  const failure = watchPairingConsoleFailures(reader, input, output, () => reader.close());
   let written = '', closed = false;
   const frames: unknown[] = [];
-  const console = new ManagedV1Console({isTTY: tty, dashboard, lines: reader,
-    write: (value, frame) => { frames.push(frame); written += value; }, close: () => { closed = true; reader.close(); input.destroy(); }},
+  output.on('data', () => {});
+  const console = new ManagedV1Console({isTTY: tty, dashboard, lines: reader, failure,
+    write: (value, frame) => { frames.push(frame); written += value; output.write(value); },
+    close: () => { closed = true; reader.close(); input.destroy(); output.end(); }},
   scope, text, nowSeconds);
   const provider = {createInvitation: async (registration: string, runner: string) => {
     assert.equal(registration, scope.registration);
@@ -30,13 +38,24 @@ function fixture(tty = true, nowSeconds = () => 1, dashboard = false) {
     return '{"invite":1}';
   }, hasActiveApproval: async () => false, authorize: async () => null} satisfies LocalPairingProvider;
   console.setProvider(provider);
-  const running = console.run();
-  return {console, input, frames, running, get written() { return written; }, get closed() { return closed; }};
+  const running = autoRun ? console.run() : undefined;
+  return {console, input, output, frames, running, get written() { return written; }, get closed() { return closed; }};
 }
 
 async function until(check: () => boolean) {
   for (let n = 0; n < 100 && !check(); n++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.ok(check());
+}
+
+function waitForInvite(signal: AbortSignal, onInvite: () => void): Promise<void> {
+  return serveConnections(true, signal, async () => {
+    onInvite();
+    await new Promise<never>((_, reject) => {
+      const onAbort = () => reject(new CoordinationError('invite', true, signal.reason));
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, {once: true});
+    });
+  }, () => assert.fail('shutdown must not reset an invitation wait'));
 }
 
 test('one-use invitation and explicit local command approve only the shown tuple', async () => {
@@ -79,6 +98,91 @@ test('quit during consent denies the request and closes the console', async () =
   assert.equal(await pending, false);
   await f.running;
   assert.equal(f.closed, true);
+});
+
+test('a readline error before run starts remains a terminal failure', async () => {
+  const f = fixture(true, () => 1, false, false);
+  const terminalError = new Error('TTY input failed during console setup');
+  f.input.emit('error', terminalError);
+  await assert.rejects(f.console.run(), (error: unknown) => error === terminalError);
+  assert.equal(f.closed, true);
+});
+
+test('supervised invitation quit is clean but TTY errors fail with their original error', async () => {
+  const quit = fixture(true, () => 1, false, false);
+  const quitController = new AbortController();
+  let quitAttempts = 0;
+  const quitRun = supervisePairingConsole(quit.console, quitController,
+    () => waitForInvite(quitController.signal, () => { quitAttempts++; }));
+  await until(() => quitAttempts === 1);
+  quit.input.write('quit\n');
+  await quitRun;
+  assert.equal(quit.closed, true);
+
+  for (const stream of ['input', 'output']) {
+    const failed = fixture(true, () => 1, false, false);
+    const controller = new AbortController();
+    const terminalError = new Error(`TTY ${stream} failure`);
+    let attempts = 0;
+    const running = supervisePairingConsole(failed.console, controller,
+      () => waitForInvite(controller.signal, () => { attempts++; }));
+    await until(() => attempts === 1);
+    if (stream === 'input') failed.input.emit('error', terminalError);
+    else failed.output.emit('error', terminalError);
+    await assert.rejects(running, (error: unknown) => error === terminalError);
+    assert.equal(failed.closed, true);
+  }
+});
+
+test('a synchronous terminal write failure rejects console supervision', async () => {
+  const error = new Error('TTY invitation write failed');
+  const input = new PassThrough();
+  const reader = createInterface({input});
+  const console = new ManagedV1Console({isTTY: true, lines: reader,
+    write: (_value, frame) => { if (frame && 'invitation' in frame) throw error; },
+    close: () => { reader.close(); input.destroy(); }}, scope, text);
+  console.setProvider({createInvitation: async () => '{"invite":1}',
+    hasActiveApproval: async () => false, authorize: async () => null});
+  const controller = new AbortController();
+  let attempts = 0;
+  const running = supervisePairingConsole(console, controller,
+    () => waitForInvite(controller.signal, () => { attempts++; }));
+  await until(() => attempts === 1);
+  input.write('invite\n');
+  await assert.rejects(running, (caught: unknown) => caught === error);
+});
+
+test('console cleanup cannot replace the first runner failure', async () => {
+  const firstError = new Error('uncertain credential renewal');
+  const closeError = new Error('terminal close failed later');
+  const console = {run: async () => {}, close: () => { throw closeError; }};
+  await assert.rejects(supervisePairingConsole(console, new AbortController(), async () => {
+    throw firstError;
+  }), (caught: unknown) => caught === firstError);
+});
+
+test('quitting during uncertain credential renewal keeps the issuance failure terminal', async () => {
+  const f = fixture(true, () => 1, false, false);
+  const controller = new AbortController();
+  const renewalError = new Error('runner_credential_unavailable');
+  let issueCalls = 0;
+  const coordination = leasedCoordination(async () => {
+    issueCalls++;
+    await new Promise<never>((_, reject) => {
+      const onAbort = () => reject(renewalError);
+      if (controller.signal.aborted) onAbort();
+      else controller.signal.addEventListener('abort', onAbort, {once: true});
+    });
+    return {async invite() { return 'unused'; }, async accept() { return null; },
+      async submit() {}, async receive() { return []; }};
+  });
+  const running = supervisePairingConsole(f.console, controller, () => serveConnections(true,
+    controller.signal, async () => { await coordination.invite('runner', 'registration'); },
+    () => assert.fail('uncertain renewal must not reset or retry')));
+  await until(() => issueCalls === 1);
+  f.input.write('quit\n');
+  await assert.rejects(running, (error: unknown) => error === renewalError);
+  assert.equal(issueCalls, 1, 'uncertain credential issuance is not retried');
 });
 
 test('unanswered consent expires; stale approval cannot approve a later request', async () => {
@@ -132,6 +236,7 @@ test('code shows the current invitation without creating another one and expires
 
 test('a late invitation result cannot print after closing the console', async () => {
   let release!: (value: string) => void;
+  let finishWork!: () => void;
   const input = new PassThrough();
   const reader = createInterface({input});
   let written = '';
@@ -139,13 +244,44 @@ test('a late invitation result cannot print after closing the console', async ()
     write: value => { written += value; }, close: () => { reader.close(); input.destroy(); }}, scope, text);
   console.setProvider({createInvitation: () => new Promise(resolve => { release = resolve; }),
     hasActiveApproval: async () => false, authorize: async () => null});
-  const running = console.run();
+  const controller = new AbortController();
+  const work = new Promise<void>(resolve => { finishWork = resolve; });
+  const running = supervisePairingConsole(console, controller, () => work);
   input.write('invite\n');
   await until(() => release !== undefined);
-  console.close();
+  finishWork();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([running, new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('console shutdown waited for a late invitation result')), 100);
+    })]);
+  } finally { if (timeout) clearTimeout(timeout); }
   release('{"invite":1}');
-  await running;
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(written.includes('{"invite":1}'), false);
+});
+
+test('a late rejected invitation does not process queued commands after close', async () => {
+  let rejectInvitation!: (error: Error) => void;
+  let calls = 0;
+  const input = new PassThrough();
+  const reader = createInterface({input});
+  const console = new ManagedV1Console({isTTY: true, lines: reader,
+    write: () => {}, close: () => { reader.close(); input.destroy(); }}, scope, text);
+  console.setProvider({createInvitation: () => {
+    calls++;
+    return new Promise<string>((_, reject) => { rejectInvitation = reject; });
+  }, hasActiveApproval: async () => false, authorize: async () => null});
+  const running = console.run();
+  input.write('invite\n');
+  await until(() => calls === 1);
+  input.write('invite\n');
+  await new Promise(resolve => setImmediate(resolve));
+  console.close();
+  await running;
+  rejectInvitation(new Error('late invitation failure'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 1, 'closed input must not drain a queued invite');
 });
 
 test('interactive control needs a separate exact TTY approval and closes with the console', async () => {
@@ -217,17 +353,26 @@ test('Miaou displays the QR and intact consent commands, with a narrow terminal 
     }
   });
 
-test('a short console keeps the comparison and approval command within the visible rows',
+for (const [language, strings] of Object.entries({en, fr})) test(
+  `a short console keeps the comparison and approval command within the visible rows (${language})`,
   {skip: !process.env.MESH_RUNNER_CONSOLE}, async () => {
     const {displayFrame} = await import('../backend/readonly-runner/runner-display.ts');
     const cols = 35, rows = 12;
     const fingerprint = 'ab'.repeat(32);
     const command = 'approve 1234567890abcdef';
     const title = 'Compare both fingerprints. If they match, type the exact command below or deny.';
-    const rendered = displayFrame('', scope.registration, scope.runner, cols, rows, {title, command, details: [
-      [text.account, scope.account], [text.registration, scope.registration], [text.runner, scope.runner],
-      [text.fingerprint, fingerprint], [text.challenge, 'cd'.repeat(32)], [text.attempt, 'ef'.repeat(32)],
-    ]});
+    const previous = process.env.LANGUAGE;
+    let rendered: string;
+    try {
+      process.env.LANGUAGE = language;
+      rendered = displayFrame('', scope.registration, scope.runner, cols, rows, {title, command, details: [
+        [text.account, scope.account], [text.registration, scope.registration], [text.runner, scope.runner],
+        [strings['runnerPairing.fingerprint'], fingerprint], [text.challenge, 'cd'.repeat(32)], [text.attempt, 'ef'.repeat(32)],
+      ]});
+    } finally {
+      if (previous === undefined) delete process.env.LANGUAGE;
+      else process.env.LANGUAGE = previous;
+    }
     const lines = rendered.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
     const screen = lines.flatMap(line => line.match(new RegExp(`.{1,${cols}}`, 'gu')) ?? ['']).slice(-rows).join('');
     assert.ok(screen.includes(title));
@@ -259,6 +404,44 @@ test('dashboard follows actual transitions, preserves prompts and drops invitati
   } finally { f.console.close(); await f.running; }
 });
 
+for (const redirected of [false, true]) {
+  test(`one resize redraws the current invitation with ${redirected ? 'redirected' : 'TTY'} stdout`, {
+    skip: process.platform !== 'linux',
+  }, async () => {
+    const {execFile} = await import('node:child_process');
+    // cat echoes the renderer input, so this checks geometry without a particular QR encoder.
+    const program = `
+      import {openForegroundPairingConsole} from "./backend/readonly-runner/managed-v1-console.ts";
+      import {execFileSync} from "node:child_process";
+      const ui = openForegroundPairingConsole({runner:"test",registration:"demo",account:"demo"},
+        {inviteHint:"ready", invitation:"fixture"});
+      let count = 0;
+      ui.setProvider({createInvitation: async () => {
+        count++;
+        setImmediate(() => {
+          process.once("SIGWINCH", () => setImmediate(() => ui.close()));
+          execFileSync("stty", ["cols","120","rows","50"], {stdio:"inherit"});
+        });
+        return "synthetic";
+      }});
+      await ui.run();
+      if (count !== 1) process.exitCode = 1;
+    `;
+    const output = await new Promise<string>((resolve, reject) => {
+      const child = execFile('script', ['-qec',
+        `stty cols 80 rows 24; exec node --experimental-strip-types --input-type=module -e '${program}'${redirected ? ' >/dev/null' : ''}`, '/dev/null'],
+      {encoding: 'utf8', timeout: 8000, env: {...process.env, TERM: 'xterm', MESH_RUNNER_CONSOLE: '/bin/cat'}},
+      (error, stdout) => error ? reject(new Error(stdout, {cause: error})) : resolve(stdout));
+      // Keep input open until SIGWINCH closes the console. Otherwise script can
+      // forward EOF to readline before a slow stty finishes the resize.
+      child.stdin!.on('error', reject);
+      child.stdin!.write('invite\n');
+    });
+    assert.match(output, /fixture[^\r\n]*"cols":80,"rows":24/);
+    assert.match(output, /fixture[^\r\n]*"cols":120,"rows":50/);
+  });
+}
+
 test('SIGTERM restores the foreground screen and retains signal termination', {
   skip: process.platform !== 'linux',
 }, async () => {
@@ -272,4 +455,14 @@ test('SIGTERM restores the foreground screen and retains signal termination', {
     {encoding: 'utf8', timeout: 5000, env: {...process.env, TERM: 'xterm', MESH_RUNNER_CONSOLE: '/bin/true'}});
   assert.equal(result.status, 143, result.stdout);
   assert.match(result.stdout, /\x1b\[\?1049h[\s\S]*\x1b\[\?1049l/);
+});
+
+test('listening again clears the previous browser and session from the dashboard', async () => {
+  const f = fixture(true, () => 1, true);
+  try {
+    f.console.progress('paired', 'old-peer');
+    f.console.progress('viewing', 'old-session');
+    f.console.progress('connecting');
+    assert.doesNotMatch(JSON.stringify(f.frames.at(-1)), /old-peer|old-session/);
+  } finally { f.console.close(); await f.running; }
 });
