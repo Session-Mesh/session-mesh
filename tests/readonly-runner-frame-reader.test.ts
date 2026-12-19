@@ -79,3 +79,39 @@ test('operator quit releases a pending PTY frame read while the socket remains o
     assert.equal(socket.destroyed, false, 'no PTY or peer close is required to release the read');
   } finally { if (timeout) clearTimeout(timeout); unbind(); socket.destroy(); }
 });
+
+test('losing a foreground peer releases an idle PTY without waiting for SCTP close', async () => {
+  const {watchPeerLoss, completedObservationAbort} = await import('../backend/readonly-runner/channel-lifecycle.ts');
+  for (const state of ['failed', 'disconnected'] as const) {
+    const peer = {connectionState: 'connected' as 'connected' | typeof state, onconnectionstatechange() {}};
+    let closing = false;
+    const channel = {close() { closing = true; }};
+    const signal = watchPeerLoss(peer, channel, true)!;
+    const socket = new PassThrough() as unknown as Socket;
+    const reader = new PtyFrameReader(socket, {controlFrameBytes: 16, dataFrameBytes: 16,
+      bufferedBytes: 32, pauseAtBytes: 24});
+    const operator = new AbortController();
+    const combined = AbortSignal.any([operator.signal, signal]);
+    const unbind = reader.bindAbort(combined);
+    try {
+      const pending = reader.next();
+      peer.onconnectionstatechange();
+      assert.equal(signal.aborted, false);
+      assert.equal(closing, false);
+      peer.connectionState = state;
+      peer.onconnectionstatechange();
+      assert.equal(signal.aborted, true);
+      assert.equal(closing, true);
+      await assert.rejects(pending, error => {
+        assert.equal(completedObservationAbort(combined, error, false), false);
+        assert.equal(completedObservationAbort(combined, error, true), true);
+        assert.equal(completedObservationAbort(combined, new Error('pty_stream_ended'), true), false);
+        operator.abort();
+        assert.equal(completedObservationAbort(operator.signal, error, false), true);
+        assert.equal(completedObservationAbort(combined, error, false), false);
+        return true;
+      });
+      assert.equal(watchPeerLoss(peer, channel, false), undefined);
+    } finally { unbind(); socket.destroy(); }
+  }
+});
