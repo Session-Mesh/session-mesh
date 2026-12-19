@@ -191,7 +191,10 @@ export class TerminalMesh {
     if (options.phone === true) await page.locator('#btn-menu').click();
     // Status sections and pins can show the same session as the main list.
     await page.locator(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`).click();
-    await page.waitForFunction(() => localTerminalSockets.get(active?.conn?.terminal)?.readyState === 1, undefined, {timeout: 30000});
+    await page.waitForFunction(() => {
+      const terminal = active?.conn?.terminal;
+      return terminal != null && localTerminalSockets.get(terminal)?.readyState === 1;
+    }, undefined, {timeout: 30000});
     await settle(page);
     if (options.waitForInputAdmission !== false) await waitForInputAdmission(page);
     return page;
