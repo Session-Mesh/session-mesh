@@ -574,7 +574,9 @@ let switch_binding_exn binding ~source ~from_account ~account =
   let required = [ "agent_pid"; "agent_start"; "backend"; "conversation"; "source"; "target" ] in
   let ks = keys binding in
   (match binding with `Assoc _ -> () | _ -> invalid "Invalid switch binding");
-  if not (ks = required || ks = List.sort String.compare ("initiator" :: required)) then invalid "Invalid switch binding";
+  if not (ks = required || ks = List.sort String.compare ("initiator" :: required)
+          || (ks = List.sort String.compare ("interrupt" :: "initiator" :: required)
+              && get_null binding "interrupt" = `Bool true && get_null binding "backend" <> `String "opencode")) then invalid "Invalid switch binding";
   if mem binding "initiator" && not (G7b_py.eq (get_null binding "initiator") (`String "operator")) then
     invalid "Invalid switch binding";
   (match (get_null binding "conversation", get_null binding "agent_pid", get_null binding "agent_start") with

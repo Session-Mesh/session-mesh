@@ -23,7 +23,7 @@ end
 
 let native : unit G7b_relaunch.switch =
   Native
-    { target = None; carry = Carry (fun () -> Ok ()); source_context = (); target_context = (); request_id = "r"; operator = false }
+    { target = None; carry = Carry (fun () -> Ok ()); source_context = (); target_context = (); request_id = "r"; interrupt = false; operator = false }
 
 let evidence (e : G7b_action_routes.matched G7b_action_routes.Evidence.t) = G7b_action_routes.Evidence.to_json e
 

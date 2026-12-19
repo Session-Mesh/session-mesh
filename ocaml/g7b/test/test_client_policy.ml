@@ -114,7 +114,7 @@ let run ~original ~client ~receipt =
   in
   let switch = G7b_relaunch.Native {
     target = so sw "target"; carry; source_context = field sw "source_context";
-    target_context = field sw "target_context"; request_id = s sw "request_id"; operator = false;
+    target_context = field sw "target_context"; request_id = s sw "request_id"; operator = false; interrupt = false;
   } in
   let result = R.replace_session ~switch ~old_name:(s source "name") ~old_created:(field source "created")
     ~base:(s source "name") ~cwd:(s args "cwd") ~command:(s args "command")

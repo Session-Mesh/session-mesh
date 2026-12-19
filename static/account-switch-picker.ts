@@ -10,9 +10,9 @@ type Session = {kind?: unknown; id?: unknown; created?: unknown; account?: unkno
   agent?: Agent | null; switch_waiting_for?: unknown};
 type SwitchBackend = 'claude' | 'codex' | 'pi' | 'opencode';
 export type SwitchSource = {id: string; created: number; agent: SwitchBackend; account: string;
-  context_revision: string; conversation: string; agent_pid: number; agent_started: number};
+  context_revision: string; conversation: string; agent_pid: number; agent_started: number; interrupt?: true};
 export type SwitchTarget = {id: string; label: string; context_revision: string | null};
-export type SwitchReceipt = {id: string; state: string; result?: {error?: string} | null};
+export type SwitchReceipt = {id: string; state: string; result?: {error?: string; code?: string} | null};
 type Remembered = {source: Pick<SwitchSource, 'id' | 'created' | 'agent'>; id: string | null; state: string; error?: string};
 type Profile = {backend?: unknown; id?: unknown; label?: unknown; context_revision?: unknown;
   enabled?: unknown; switch_qualified?: unknown; managed?: unknown};
@@ -28,7 +28,9 @@ export function switchSource(session: Session | null | undefined, authoritative:
     || !/^[A-Za-z0-9_-]{1,48}$/.test(session.id)
     || typeof session.created !== 'number' || !Number.isFinite(session.created) || session.created <= 0
     || !switchBackend(session.agent?.type)
-    || session.agent.status !== 'idle' || session.agent.foreground !== true
+    || session.agent.foreground !== true || session.switch_waiting_for === 'opencode_inbox'
+    || (session.agent.status !== 'idle' && (session.agent.type === 'opencode'
+      || !(['busy', 'waiting', 'error'] as unknown[]).includes(session.agent.status)))
     || typeof session.agent.pid !== 'number' || !Number.isSafeInteger(session.agent.pid) || session.agent.pid <= 0
     || typeof session.agent.started !== 'number' || !Number.isFinite(session.agent.started) || session.agent.started <= 0
     || typeof session.agent.session_id !== 'string'
@@ -39,7 +41,8 @@ export function switchSource(session: Session | null | undefined, authoritative:
   if (!accountId(account) || !digest(revision) || ((session.agent.type === 'pi' || session.agent.type === 'opencode') && account === 'default')) return null;
   return {id: session.id, created: session.created, agent: session.agent.type, account,
     context_revision: revision, conversation: session.agent.session_id,
-    agent_pid: session.agent.pid, agent_started: session.agent.started};
+    agent_pid: session.agent.pid, agent_started: session.agent.started,
+    ...(session.agent.status === 'idle' ? {} : {interrupt: true as const})};
 }
 
 export type SwitchBlocker = 'unavailable' | 'noRevision' | 'opencodePending' | 'busy' | 'noConversation';
@@ -68,7 +71,7 @@ export function switchBlocker(session: Session | null | undefined, authoritative
 export function sameSwitchSource(snapshot: SwitchSource, current: Session | null | undefined,
   authoritative = true): boolean {
   const latest = switchSource(current, authoritative);
-  return latest !== null && Object.keys(snapshot).every(key =>
+  return latest !== null && snapshot.interrupt === latest.interrupt && Object.keys(snapshot).every(key =>
     latest[key as keyof SwitchSource] === snapshot[key as keyof SwitchSource]);
 }
 
@@ -195,6 +198,19 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
       if (!displayed()) return;
       if (observed.id !== receipt.id || !['approved', 'executing', 'completed', 'failed', 'execution_unknown'].includes(observed.state))
         throw new Error();
+      // Only a verified no-stop and released fence permits a fresh choice.
+      if (observed.state === 'failed' && observed.result?.code === 'switch_interrupt_stale') {
+        const {id, created, agent} = receipt.source;
+        const key = keyOf({id, created, agent: {type: agent}});
+        if (receipts.get(key) !== receipt) return;
+        receipts.delete(key);
+        persist();
+        busy = false;
+        cancel.disabled = false;
+        dialog.close();
+        ports.notice(ports.t('accountSwitch.stale'));
+        return;
+      }
       receipt.state = observed.state;
       if (typeof observed.result?.error === 'string') receipt.error = observed.result.error;
       else delete receipt.error;
@@ -314,7 +330,9 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
     to.textContent = ports.t('accountSwitch.to', {account: target.label});
     cancel.textContent = ports.t('common.cancel');
     from.textContent = fromText;
-    warning.textContent = ports.t('accountSwitch.warning', {to: target.label});
+    confirm.textContent = ports.t(source.interrupt ? 'accountSwitch.interrupt' : 'accountSwitch.confirm');
+    warning.textContent = (source.interrupt ? ports.t('accountSwitch.interruptWarning') + ' ' : '')
+      + ports.t('accountSwitch.warning', {to: target.label});
     status.textContent = ''; confirm.disabled = false;
     dialog.showModal(); cancel.focus();
   };

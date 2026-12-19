@@ -167,6 +167,9 @@ module Make (E : ENV) = struct
              })
     | Http { cls = Creation_uncertain; _ } when G7b_py.get_or_null item "action" = `String "create" ->
         E.finish request_id (Execution_unknown "Session creation result unknown after contacting the terminal host")
+    | Http ({ cls = Released_stale_interrupt; _ } as h) ->
+        E.finish request_id
+          (Failed { error = text_of h; detail = detail [ ("code", `String "switch_interrupt_stale") ] })
     | Http h ->
         let text = text_of h in
         E.finish request_id (Failed { error = (if text = "" then "Action failed" else text); detail = None })

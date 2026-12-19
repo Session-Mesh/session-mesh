@@ -594,8 +594,10 @@ module Make (E : ENV) = struct
         let expected = G7b_py.item body "source" and target = G7b_py.item body "target" in
         let e k = G7b_py.item expected k and t k = G7b_py.item target k in
         G7b_py.is_dict expected
-        && keys_of expected
-           = [ "account"; "agent"; "agent_pid"; "agent_started"; "context_revision"; "conversation"; "created"; "id" ]
+        && (let fields = [ "account"; "agent"; "agent_pid"; "agent_started"; "context_revision"; "conversation"; "created"; "id" ] in
+            keys_of expected = fields
+            || (keys_of expected = fields @ [ "interrupt" ] && G7b_py.is_true (e "interrupt")
+                && e "agent" <> `String "opencode"))
         && G7b_py.is_dict target
         && keys_of target = [ "context_revision"; "id"; "label" ]
         && (match e "id" with `String s -> G7b_body.valid_name s | _ -> false)
@@ -661,19 +663,25 @@ module Make (E : ENV) = struct
                 in
                 let described = E.describe listed in
                 let entry = W.session_action_entry described source in
+                let interrupt = G7b_py.is_true (G7b_py.get_or_null expected "interrupt") in
+                let status_matches entry =
+                  G7b_relaunch.operator_status_matches ~interrupt (agent_field entry "status")
+                in
+                let foreground_unavailable () =
+                  json_reply ~status:409 ~no_store:true (`Assoc [ ("refused", `String "foreground_unavailable") ])
+                in
                 match entry with
-                | Some entry when G7b_py.eq (agent_field entry "status") (`String "busy") ->
-                    json_reply ~status:409 ~no_store:true (`Assoc [ ("refused", `String "foreground_unavailable") ])
+                | Some entry when not (status_matches entry) -> foreground_unavailable ()
                 | _ -> (
-                    let idle_foreground entry =
-                      G7b_py.eq (agent_field entry "status") (`String "idle")
+                    let eligible_foreground entry =
+                      status_matches entry
                       && G7b_py.is_true (agent_field entry "foreground")
                       && G7b_py.eq (agent_field entry "pid") (e "agent_pid")
                       && G7b_py.eq (agent_field entry "started") (e "agent_started")
                     in
                     match entry with
                     | Some entry
-                      when idle_foreground entry
+                      when eligible_foreground entry
                            && G7b_py.eq (Option.value (W.switch_conversation described source) ~default:`Null) (e "conversation")
                       -> (
                         let* initial =
@@ -747,7 +755,7 @@ module Make (E : ENV) = struct
                                     G7b_py.eq (meta_rev lr) (e "context_revision")
                                     && account_or_default lr = current
                                     && W.native_switch_available (e "agent") lr
-                                    && idle_foreground latest
+                                    && eligible_foreground latest
                                     && G7b_py.eq
                                          (Option.value
                                             (W.switch_conversation (`Assoc [ ("mesh", `List [ latest ]) ]) source)
@@ -761,12 +769,15 @@ module Make (E : ENV) = struct
                                     false
                                 | None, _ -> false
                               in
-                              if not unchanged then Error (conflict "Session changed before switch request")
+                              if Option.fold ~none:false ~some:(fun entry -> not (status_matches entry)) latest then
+                                foreground_unavailable ()
+                              else if not unchanged then Error (conflict "Session changed before switch request")
                               else
                                 let binding =
                                   match binding with
                                   | Some (`Assoc l) ->
-                                      `Assoc (List.filter (fun (k, _) -> k <> "initiator") l @ [ ("initiator", `String "operator") ])
+                                      `Assoc (List.filter (fun (k, _) -> k <> "initiator") l @ [ ("initiator", `String "operator") ]
+                                             @ (if interrupt then [ ("interrupt", `Bool true) ] else []))
                                   | Some other -> other
                                   | None -> `Null
                                 in

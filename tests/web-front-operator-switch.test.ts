@@ -334,6 +334,7 @@ test('the front answers the owner\'s account switch as mesh-web does, on real PT
     const selection: [string, (p: Pick) => unknown][] = [
       ['no target', p => ({source: p.source})],
       ['an extra field', p => ({source: p.source, target: p.target, x: 1})],
+      ['interrupt type', p => ({source: {...p.source, interrupt: 'true'}, target: p.target})],
       ['source extra field', p => ({source: {...p.source, x: 1}, target: p.target})],
       ['bad session name', p => ({source: {...p.source, id: 'a b'}, target: p.target})],
       ['created zero', p => ({source: {...p.source, created: 0}, target: p.target})],
@@ -377,6 +378,11 @@ test('the front answers the owner\'s account switch as mesh-web does, on real PT
     for (const f of fixtures) fs.writeFileSync(f.garble, '');
     await operator('no envelope from the helper', 'cx1');
     for (const f of fixtures) fs.rmSync(f.garble);
+    const stale = await operator('interrupt stale', 'cx1', p => ({source: {...p.source, interrupt: true}, target: p.target}));
+    for (const response of stale) {
+      assert.equal(response.status, 409);
+      assert.deepEqual(JSON.parse(response.body), {refused: 'foreground_unavailable'});
+    }
     // a busy agent: the refusal the page shows as such
     for (const f of fixtures) age(f, f.sids.get('cx1'));
     await operator('busy', 'cx1');
@@ -391,7 +397,9 @@ test('the front answers the owner\'s account switch as mesh-web does, on real PT
 
     // the switch: approved at once, run, the conversation resumed under travel
     const cx1Before = fixtures.map(f => launches(f, 'cx1').length);
-    await operator('switch cx1', 'cx1');
+    // An ordinary stale selection was refused above. The owner now explicitly interrupts.
+    for (const f of fixtures) age(f, f.sids.get('cx1'));
+    await operator('switch cx1', 'cx1', p => ({source: {...p.source, interrupt: true}, target: p.target}));
     await both('the receipt, without the cookie', 'GET', f => `${SWITCH}/${receiptOf('switch cx1')(f)}`, 'bearer');
     const state = await ended('the receipt of switch cx1', 'switch cx1');
     assert.equal(state, 'completed');
@@ -464,7 +472,7 @@ const EXPECTED: Record<string, number> = {
   'auth cookie-cross-site': 403, 'auth cookie, target default': 409, 'auth cookie-fetch-none, target default': 409,
   'a query': 400, 'not JSON': 415, 'too large': 413, 'not an object': 400,
   'invalid JSON': 400, 'a repeated key': 400, 'selection no target': 400, 'selection an extra field': 400,
-  'selection source extra field': 400, 'selection bad session name': 400, 'selection created zero': 400,
+  'selection interrupt type': 400, 'selection source extra field': 400, 'selection bad session name': 400, 'selection created zero': 400,
   'selection created a string': 400, 'selection unknown agent': 400, 'selection bad account': 400,
   'selection bad revision': 400, 'selection bad conversation': 400, 'selection pid a float': 400,
   'selection pid a bool': 400, 'selection started negative': 400, 'selection empty label': 400,
@@ -473,7 +481,7 @@ const EXPECTED: Record<string, number> = {
   'another incarnation': 409, 'unknown session': 409, 'another agent': 409, 'another account': 409,
   'another source context': 409, 'another process': 409, 'another start': 409, 'another conversation': 409,
   'unknown target': 409, 'renamed target': 409, 'another target context': 409, 'disabled target': 409,
-  'no envelope from the helper': 409, 'busy': 409, 'cx3 asks to switch': 202, 'a switch already pending': 409,
+  'no envelope from the helper': 409, 'interrupt stale': 409, 'busy': 409, 'cx3 asks to switch': 202, 'a switch already pending': 409,
   "an agent's request as a receipt": 404, 'switch cx1': 202, 'the receipt, without the cookie': 401,
   'the receipt of switch cx1': 200, 'the same snapshot again': 409, 'switch cx2': 202,
   "the killed switch's receipt": 200, 'the killed switch released': 200,

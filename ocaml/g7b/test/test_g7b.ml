@@ -48,6 +48,7 @@ let () =
       let file = Filename.concat "vectors" (name ^ ".json") in
       let v = Yojson.Safe.from_file file in
       let cases = Yojson.Safe.Util.(member "cases" v |> to_list) in
+      if name = "native" then Native_vectors.check_late_idle cases;
       let expected = Yojson.Safe.Util.(member "expected" v |> to_list) in
       List.iteri
         (fun i (c, e) ->

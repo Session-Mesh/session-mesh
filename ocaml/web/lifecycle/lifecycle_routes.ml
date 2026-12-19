@@ -19,7 +19,7 @@ let respond ~request (outcome : G7b_body.reply G7b_error.r) =
           (* HTTPBadRequest(text=json.dumps(...), content_type="application/json") *)
           Json_api.respond (Json_api.json_response code text)
       | G7b_error.Plain | G7b_error.Host_not_reached | G7b_error.Host_bad_reply
-      | G7b_error.Creation_uncertain | G7b_error.Gemini_settings_refused ->
+      | G7b_error.Creation_uncertain | G7b_error.Gemini_settings_refused | G7b_error.Released_stale_interrupt ->
           Json_api.respond (Json_api.text code text))
   | Error
       ( G7b_error.Cancelled | G7b_error.Crash _ | G7b_error.Os_error _

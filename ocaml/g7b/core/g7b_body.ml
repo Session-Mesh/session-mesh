@@ -33,7 +33,7 @@ let reply_json = function
         ([ ("status", `Int (G7b_error.code h.status)); ("text", `String (G7b_error.text_of h)) ]
         @ match h.cls with
           | Json_refusal -> [ ("json", `Bool true) ]
-          | Plain | Host_not_reached | Host_bad_reply | Creation_uncertain | Gemini_settings_refused -> [])
+          | Plain | Host_not_reached | Host_bad_reply | Creation_uncertain | Gemini_settings_refused | Released_stale_interrupt -> [])
   | Error G7b_error.Cancelled -> `Assoc [ ("error", `String "cancelled") ]
   | Error _ -> `Assoc [ ("status", `Int 500); ("text", `String "500 Internal Server Error\n\nServer got itself in trouble") ]
 
