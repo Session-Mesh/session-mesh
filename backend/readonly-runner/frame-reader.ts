@@ -6,6 +6,9 @@ export type PtyFrame = {kind: string; payload: Buffer};
 
 export class PtyFrameReader {
   private buffer = Buffer.alloc(0);
+  private offset = 0;
+  private buffered = 0;
+  private bufferOwned = false;
   private wake: (() => void) | undefined;
   private failure: Error | undefined;
   private ended = false;
@@ -26,13 +29,13 @@ export class PtyFrameReader {
     this.socket = socket;
     this.limits = limits;
     socket.on('data', (chunk: Buffer) => {
-      if (this.buffer.length + chunk.length > limits.bufferedBytes) {
+      if (this.buffered + chunk.length > limits.bufferedBytes) {
         this.abort(new Error('pty_receive_buffer_too_large'));
         socket.destroy();
         return;
       }
-      this.buffer = this.buffer.length ? Buffer.concat([this.buffer, chunk]) : Buffer.from(chunk);
-      if (this.buffer.length >= limits.pauseAtBytes && this.hasCompleteFrame()) socket.pause();
+      this.append(chunk);
+      if (this.buffered >= limits.pauseAtBytes && this.hasCompleteFrame()) socket.pause();
       this.wake?.();
       this.wake = undefined;
     });
@@ -66,14 +69,18 @@ export class PtyFrameReader {
   async next(): Promise<PtyFrame> {
     for (;;) {
       if (this.failure) throw this.failure;
-      if (this.buffer.length >= 5) {
-        const kind = this.buffer.toString('latin1', 0, 1);
-        const length = this.buffer.readUInt32BE(1);
+      if (this.buffered >= 5) {
+        const kind = this.buffer.toString('latin1', this.offset, this.offset + 1);
+        const length = this.buffer.readUInt32BE(this.offset + 1);
         const maximum = kind === 'D' ? this.limits.dataFrameBytes : this.limits.controlFrameBytes;
         if (length > maximum) throw new Error('pty_frame_too_large');
-        if (this.buffer.length >= 5 + length) {
-          const payload = this.buffer.subarray(5, 5 + length);
-          this.buffer = this.buffer.subarray(5 + length);
+        if (this.buffered >= 5 + length) {
+          const frameBytes = 5 + length;
+          const frameEnd = this.offset + frameBytes;
+          const payloadView = this.buffered === frameBytes && frameEnd === this.buffer.length;
+          const payloadBytes = this.buffer.subarray(this.offset + 5, frameEnd);
+          const payload = payloadView ? payloadBytes : Buffer.from(payloadBytes);
+          this.consume(frameBytes);
           // A partial next frame cannot be consumed until more bytes arrive. Resume
           // even when that partial frame is still large; bufferedBytes remains the cap.
           if (this.socket.isPaused() && !this.hasCompleteFrame()) this.socket.resume();
@@ -86,10 +93,47 @@ export class PtyFrameReader {
   }
 
   private hasCompleteFrame(): boolean {
-    if (this.buffer.length < 5) return false;
-    const kind = this.buffer.toString('latin1', 0, 1);
-    const length = this.buffer.readUInt32BE(1);
+    if (this.buffered < 5) return false;
+    const kind = this.buffer.toString('latin1', this.offset, this.offset + 1);
+    const length = this.buffer.readUInt32BE(this.offset + 1);
     const maximum = kind === 'D' ? this.limits.dataFrameBytes : this.limits.controlFrameBytes;
-    return length <= maximum && this.buffer.length >= 5 + length;
+    return length <= maximum && this.buffered >= 5 + length;
+  }
+
+  private append(chunk: Buffer): void {
+    if (this.buffered === 0) {
+      this.buffer = chunk;
+      this.offset = 0;
+      this.buffered = chunk.length;
+      this.bufferOwned = false;
+      return;
+    }
+    const required = this.buffered + chunk.length;
+    if (!this.bufferOwned || this.offset + required > this.buffer.length) {
+      if (this.bufferOwned && required <= this.buffer.length) {
+        this.buffer.copyWithin(0, this.offset, this.offset + this.buffered);
+      } else {
+        const growthBase = this.bufferOwned ? this.buffer.length : this.buffered;
+        const capacity = Math.min(this.limits.bufferedBytes,
+          Math.max(required, Math.max(1024, growthBase * 2)));
+        const grown = Buffer.allocUnsafe(capacity);
+        this.buffer.copy(grown, 0, this.offset, this.offset + this.buffered);
+        this.buffer = grown;
+        this.bufferOwned = true;
+      }
+      this.offset = 0;
+    }
+    chunk.copy(this.buffer, this.offset + this.buffered);
+    this.buffered += chunk.length;
+  }
+
+  private consume(length: number): void {
+    this.offset += length;
+    this.buffered -= length;
+    if (this.buffered === 0) {
+      this.buffer = Buffer.alloc(0);
+      this.offset = 0;
+      this.bufferOwned = false;
+    }
   }
 }
