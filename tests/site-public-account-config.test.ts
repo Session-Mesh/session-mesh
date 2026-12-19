@@ -249,8 +249,10 @@ test('configured full Pages page shows Account and clears callback before app sc
   }
 });
 
-test('approved runner artifact boots its real provider before Account on desktop and phone', {skip}, async () => {
-  const artifact = staged(ISSUER, ISSUER, BASE, true);
+for (const profile of ['', 'managed-v1']) test(
+  `approved runner artifact boots its real provider before Account on desktop and phone (${profile || 'default'})`,
+  {skip}, async () => {
+  const artifact = staged(ISSUER, ISSUER, BASE, true, profile);
   assert.equal(artifact.run.status, 0, artifact.run.stderr);
   const prefix = '/pr-73';
   const server = http.createServer((request, response) => {
@@ -276,14 +278,28 @@ test('approved runner artifact boots its real provider before Account on desktop
         await page.waitForFunction(() => Boolean((window as any).MESH_PUBLIC_RUNNER_PAIRING_V1?.enabled));
         assert.equal(await page.evaluate(() => (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.interactiveMesh), true);
         assert.equal(await page.locator('#account-public-sign-in').evaluate(element => (element as HTMLElement).hidden), false);
+        assert.deepEqual(await page.evaluate(() => (window as any).MESH_PUBLIC_RUNNER_V1_CONFIG), profile
+          ? {enabled: true, browserRenewalV1: true, runnerAttachmentV1: true, stun: 'stun:issuer.example.test:3478'}
+          : {enabled: true});
         await page.evaluate(() => {
           (window as any).runnerDialog = (window as any).MESH_PUBLIC_RUNNER_PAIRING_V1.resolve(
             {registrationId: 'reg', runnerId: 'runner'}, 'A'.repeat(43), new AbortController().signal);
         });
         await page.locator('.public-runner-pairing').waitFor({state: 'visible'});
+        if (profile) {
+          const dialog = page.locator('.public-runner-pairing');
+          const scan = dialog.getByRole('button', {name: 'Scan QR code'});
+          const input = dialog.locator('textarea');
+          assert.ok(await scan.isVisible());
+          await input.fill('partial invitation');
+          assert.equal(await scan.isVisible(), false);
+          await input.fill('');
+          assert.ok(await scan.isVisible());
+          assert.equal(await dialog.locator('video').count(), 0);
+        }
         await page.locator('.public-runner-pairing button').last().click();
         assert.equal(await page.evaluate(async () => await (window as any).runnerDialog), null);
-        if (width === 1440) {
+        if (width === 1440 && !profile) {
           // Exercise the generated pane-actions.js and app.js served by this artifact.
           // A stale bundle aborts the manual pairing dialog after the discovery deadline.
           const manual = await page.evaluate(async () => {
