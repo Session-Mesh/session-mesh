@@ -1011,6 +1011,9 @@ launch is completed only against the verified target, including one launched
 under another name. A separate private intent record preserves the ordinary
 restore fields if an older snapshot writer removes them. Older servers do not
 enforce that record, so finish or discard pending restores before rollback.
+If the conversation cannot be resumed, Mesh refuses a shell fallback when the
+offered identity has watch state or the store cannot be checked. The offer and
+watch state remain available for a verified restore or explicit discard.
 
 A host token reads every repository it can reach, and the approval does not narrow
 it. Use a token restricted to the repositories agents may watch: a fine-grained

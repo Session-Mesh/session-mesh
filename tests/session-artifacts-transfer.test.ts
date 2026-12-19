@@ -117,7 +117,6 @@ test('a pending artifact repair does not overwrite later organization edits', {t
     fs.writeFileSync(path.join(lab.mesh.confDir, store), contents, {mode: 0o600});
     const retry = await lab.post({names: ['alpha']});
     assert.equal(retry.json.results.alpha.ok, true, retry.text);
-    assert.ok(retry.json.results.alpha.warnings.includes('organisation not restored'));
     const listed = await lab.sessionsJson();
     const row = listed.json.mesh.find((s: {name: string}) => s.name === 'alpha');
     assert.equal(row.label, 'Updated');
@@ -125,6 +124,75 @@ test('a pending artifact repair does not overwrite later organization edits', {t
   }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare(_home, conf) {
     fs.writeFileSync(path.join(conf, store), '{damaged', {mode: 0o600});
     fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First', 'Second'], sessions: {}, order: []}));
+  }});
+});
+
+test('a pending artifact repair retains restored organization without edits', {timeout: 45000}, async () => {
+  await withLab(async lab => {
+    const first = await lab.post({names: ['alpha']});
+    assert.equal(first.json.results.alpha.code, 'completion-failed', first.text);
+    fs.writeFileSync(path.join(lab.mesh.confDir, store), contents, {mode: 0o600});
+    const retry = await lab.post({names: ['alpha']});
+    assert.equal(retry.json.results.alpha.ok, true, retry.text);
+    const listed = await lab.sessionsJson();
+    const row = listed.json.mesh.find((s: {name: string}) => s.name === 'alpha');
+    assert.equal(row.label, 'Original');
+    assert.equal(row.folder, 'First');
+  }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare(_home, conf) {
+    fs.writeFileSync(path.join(conf, store), '{damaged', {mode: 0o600});
+    fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First'], sessions: {}, order: []}));
+  }});
+});
+
+for (const oldEntry of [false, true]) test(`a pending organization is applied when the destination is untouched${oldEntry ? ' despite an older incarnation row' : ''}`, {timeout: 45000}, async () => {
+  await withLab(async lab => {
+    const first = await lab.post({names: ['alpha']});
+    assert.equal(first.json.results.alpha.code, 'completion-failed', first.text);
+    // Model an interruption after binding and before the organization attempt.
+    for (const file of ['sessions-snapshot.json', 'sessions-ordinary-intents.json']) {
+      const location = path.join(lab.mesh.confDir, file);
+      const data = JSON.parse(fs.readFileSync(location, 'utf8'));
+      const rows = Array.isArray(data) ? data : data.lost;
+      rows.find((row: {name: string}) => row.name === 'alpha').restoring.ordinary_org_state = 'pending';
+      fs.writeFileSync(location, JSON.stringify(data));
+    }
+    const sessions = oldEntry ? {alpha: {created: ALPHA_CREATED, label: 'Old', folder: null}} : {};
+    fs.writeFileSync(path.join(lab.mesh.confDir, 'mesh.json'), JSON.stringify({folders: ['First'], sessions, order: []}));
+    fs.writeFileSync(path.join(lab.mesh.confDir, store), contents, {mode: 0o600});
+    const retry = await lab.post({names: ['alpha']});
+    assert.equal(retry.json.results.alpha.ok, true, retry.text);
+    const listed = await lab.sessionsJson();
+    const row = listed.json.mesh.find((s: {name: string}) => s.name === 'alpha');
+    assert.equal(row.label, 'Original');
+    assert.equal(row.folder, 'First');
+  }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare(_home, conf) {
+    fs.writeFileSync(path.join(conf, store), '{damaged', {mode: 0o600});
+    fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First'], sessions: {}, order: []}));
+  }});
+});
+
+test('an older guarded intent restores untouched organization after artifact repair', {timeout: 45000}, async () => {
+  await withLab(async lab => {
+    const first = await lab.exact(lab.offers.alpha);
+    assert.equal(first.json.code, 'completion-failed', first.text);
+    for (const file of ['sessions-snapshot.json', 'sessions-ordinary-intents.json']) {
+      const location = path.join(lab.mesh.confDir, file);
+      const data = JSON.parse(fs.readFileSync(location, 'utf8'));
+      const rows = Array.isArray(data) ? data : data.lost;
+      delete rows.find((row: {name: string}) => row.name === 'alpha').restoring.ordinary_org_state;
+      fs.writeFileSync(location, JSON.stringify(data));
+    }
+    fs.writeFileSync(path.join(lab.mesh.confDir, 'mesh.json'), JSON.stringify({folders: ['First'], sessions: {}, order: []}));
+    fs.writeFileSync(path.join(lab.mesh.confDir, store), contents, {mode: 0o600});
+    const retry = await lab.exact(lab.offers.alpha);
+    assert.equal(retry.json.ok, true, retry.text);
+    const listed = await lab.sessionsJson();
+    const row = listed.json.mesh.find((s: {name: string}) => s.name === 'alpha');
+    assert.equal(row.label, 'Original');
+    assert.equal(row.folder, 'First');
+  }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare(_home, conf) {
+    fs.writeFileSync(path.join(conf, store), '{damaged', {mode: 0o600});
+    fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First'], sessions: {}, order: []}));
   }});
 });
 

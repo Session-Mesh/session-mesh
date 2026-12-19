@@ -49,6 +49,8 @@ module type ENV = sig
   val mark_restoring_org : string -> json -> string -> string -> unit G7b_error.r
   val durable_page_resumes : unit -> bool
   val artifact_required : string -> json -> bool
+  val pending_watches : json -> bool
+  val organization_untouched : string -> json -> bool
   val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
   val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
@@ -266,33 +268,35 @@ module Make (E : ENV) = struct
             | Some _ | None -> ());
             Ok None
 
-  let settle_restored name new_ entry recreated warnings ~offer_done ~org_state =
+  let restore_org_once name entry new_ created nonce ~initial =
+    let state = if initial then "pending" else
+        match get (get entry "restoring") "ordinary_org_state" with `String s -> s | _ -> "pending" in
+    match state with
+    | "done" -> Ok true
+    | "pending" when initial || E.organization_untouched new_ created -> (
+        match E.mark_restoring_org name entry.%{"created"} nonce "attempted" with
+        | Error Cancelled -> Error Cancelled
+        | Error _ -> Ok false
+        | Ok () ->
+            let* restored = organisation_caught (restore_organisation ~expected_created:created new_ entry.%{"org"}) in
+            if not restored then Ok false
+            else (match E.mark_restoring_org name entry.%{"created"} nonce "done" with
+              | Ok () -> Ok true | Error Cancelled -> Error Cancelled | Error _ -> Ok false))
+    | _ -> Ok false
+
+  let settle_restored name new_ entry recreated warnings ~offer_done ~org_restored =
     let* () = guard (fun () -> E.board_transfer name entry.%{"created"} new_ recreated.%{"created"}) in
     if new_ <> name then warnings := !warnings @ [ "restored under another name: " ^ new_ ];
     E.purge_board name;
     if new_ <> name then E.purge_board new_;
-    let* () = if offer_done && Option.is_none org_state then E.drop_lost [ name ] ~required:false else Ok () in
-    let do_restore () =
-      let expected_created = Option.map (fun _ -> recreated.%{"created"}) org_state in
-      organisation_caught (restore_organisation ?expected_created new_ entry.%{"org"}) in
-    let* restored = match org_state with
-      | None -> do_restore ()
-      | Some ("done", _) -> Ok true
-      | Some ("pending", nonce) -> (
-          match E.mark_restoring_org name entry.%{"created"} nonce "attempted" with
-          | Error Cancelled -> Error Cancelled
-          | Error _ -> Ok false
-          | Ok () ->
-              let* restored = do_restore () in
-              if not restored then Ok false
-              else (match E.mark_restoring_org name entry.%{"created"} nonce "done" with
-                | Ok () -> Ok true | Error Cancelled -> Error Cancelled | Error _ -> Ok false))
-      | Some _ -> Ok false
-    in
+    let* () = if offer_done && Option.is_none org_restored then E.drop_lost [ name ] ~required:false else Ok () in
+    let* restored = match org_restored with
+      | None -> organisation_caught (restore_organisation new_ entry.%{"org"})
+      | Some restored -> Ok restored in
     if not restored then (
       E.log "restore: organisation not restored";
       warnings := !warnings @ [ "organisation not restored" ]);
-    let* () = if offer_done && Option.is_some org_state then E.drop_lost [ name ] ~required:false else Ok () in
+    let* () = if offer_done && Option.is_some org_restored then E.drop_lost [ name ] ~required:false else Ok () in
     Ok ()
 
   (* ---- the page path ---- *)
@@ -305,10 +309,9 @@ module Make (E : ENV) = struct
 
   let str_opt = function `String s -> Some s | _ -> None
 
-  let create_restored st running name entry reason nonce =
+  let validate_page_fallback ~offered entry reason =
     let agent = entry.%{"agent"} in
     let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
-    let attempt =
       let* () =
         if (not resumable) && G7b_py.truthy agent && (not (G7b_py.truthy (get entry "account")))
            && get entry "default_context_revision" <> `Null
@@ -333,6 +336,16 @@ module Make (E : ENV) = struct
         then Error (conflict "Account profile context unknown; resume refused")
         else Ok ()
       in
+      let* () =
+        if not resumable && G7b_py.truthy (get offered "agent") && E.pending_watches offered then
+          Error (conflict "The conversation cannot be resumed and may have forge watches. The restore offer and watches are kept; restore the conversation or discard the offer. You can open a separate shell.")
+        else Ok () in
+      Ok ()
+
+  let create_restored st running name entry reason nonce =
+    let agent = entry.%{"agent"} in
+    let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
+    let attempt =
       let* context = if resumable then E.verified_restore_context entry else Ok None in
       let* command =
         if resumable then Result.map (fun argv -> Some (G7b_py.shlex_join argv)) (E.resume_argv agent context)
@@ -412,21 +425,22 @@ module Make (E : ENV) = struct
           if resumable && bound then transfer_mail ?expected_nonce ~ordinary_resumed:(Option.is_some intent) ~notes:warnings entry new_ listed
           else Ok None
         in
+        let* org_restored = match intent with
+          | Some (nonce, _) when bound ->
+              Result.map Option.some (restore_org_once name entry new_ created nonce ~initial:launched)
+          | Some _ -> Ok (Some false)
+          | None -> Ok None in
         let transferred =
           bound && (not artifacts_required || E.artifact_transfer name entry.%{"created"} new_ created)
         in
         if not transferred then
           Ok (result "completion-failed" "created"
                 artifact_transfer_unverified
-                [ ("id", `String new_); ("created", created) ])
+                ([ ("id", `String new_); ("created", created) ] @
+                 match mail_warning with Some warning -> [ ("warnings", `List [ `String warning ]) ] | None -> []))
         else (
           (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
-          let org_state = Option.map (fun (nonce, _) ->
-              let state = if launched then "pending" else
-                  match get (get entry "restoring") "ordinary_org_state" with
-                  | `String "done" -> "done" | _ -> "attempted" in
-              (state, nonce)) intent in
-          let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) ~org_state in
+          let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) ~org_restored in
           let agent = entry.%{"agent"} in
           Ok
             (`Assoc
@@ -474,12 +488,21 @@ module Make (E : ENV) = struct
           | Some _ | None -> Ok (fail_json restoring_refusal))
         else if offer_held st name entry.%{"created"} then Ok (fail_json offer_held_refusal)
         else
+          let offered = entry in
           let* entry, reason = E.restore_identity_on_disk entry in
           let agent = entry.%{"agent"} in
           let resumable = G7b_py.truthy agent && G7b_py.truthy agent.%{"session_id"} in
           if resumable && List.mem (G7b_py.to_str agent.%{"session_id"}) !running then
             Ok (fail_json "This conversation is already running (another session): nothing was restarted")
           else
+            let* refusal = match validate_page_fallback ~offered entry reason with
+              | Ok () -> Ok None
+              | Error (Http ({ status = Bad_request | Conflict | Forbidden; _ } as h))
+              | Error (Http ({ cls = Gemini_settings_refused; _ } as h)) -> Ok (Some (fail_json (text_of h)))
+              | Error e -> Error e in
+            match refusal with
+            | Some refusal -> Ok refusal
+            | None ->
             let artifacts_required = E.artifact_required name entry.%{"created"} in
             let nonce =
               if (resumable && E.durable_page_resumes ()) || artifacts_required then Some (E.new_nonce ())
@@ -662,20 +685,26 @@ module Make (E : ENV) = struct
 
   let finish_exact ~artifacts_required name entry created listed nonce =
     let transfer () = transfer_mail ~expected_nonce:nonce entry name listed in
+    let* early_mail = if artifacts_required || E.durable_page_resumes () then transfer () else Ok None in
+    let* () = if not (E.durable_page_resumes ()) then Ok () else
+        let initial = get entry "restoring" = `Null in
+        let* restored = restore_org_once name entry name created nonce ~initial in
+        if not restored then E.log "restore: organisation not restored";
+        Ok () in
     (* A required catalogue repair may take longer than Mail's retention window. *)
-    let* early_mail = if artifacts_required then transfer () else Ok None in
     let* () =
       if (not artifacts_required) || E.artifact_transfer name entry.%{"created"} name created then Ok ()
       else Error (unavailable artifact_transfer_unverified)
     in
     let* () = E.board_transfer name entry.%{"created"} name created in
     E.purge_board name;
-    let* mail_warning = if artifacts_required then Ok early_mail else transfer () in
+    let* mail_warning = if artifacts_required || E.durable_page_resumes () then Ok early_mail else transfer () in
     match mail_warning with
     | Some w -> Error (Crash w)
     | None ->
         let* () = E.drop_lost [ name ] ~required:true in
-        let* restored = organisation_caught (restore_organisation name entry.%{"org"}) in
+        let* restored = if E.durable_page_resumes () then Ok true
+          else organisation_caught (restore_organisation name entry.%{"org"}) in
         if not restored then E.log "restore: organisation not restored";
         Ok ()
 
@@ -729,7 +758,7 @@ module Make (E : ENV) = struct
                     | Ok () -> Ok ()
                     | Error (Os_error _) ->
                         E.log "restore: birth date not recorded";
-                        if artifacts_required then Error (unavailable artifact_transfer_unverified) else Ok ()
+                        if artifacts_required || E.durable_page_resumes () then Error (unavailable artifact_transfer_unverified) else Ok ()
                     | Error e -> Error e)
               in
               finish_exact ~artifacts_required name entry created listed intent.nonce

@@ -291,6 +291,8 @@ only an older format can report a running web server while Forge Watch is disabl
 generic Forge Watch startup failure. The `mesh-web` log reports `Unable to open the forge watch store`.
 Keep `forge-watch/watch.sqlite3` in the configuration directory intact and return to a release
 that supports its format to regain access to the saved approvals, watches, and notices.
+Before running `--rollback`, finish or discard pending page restores on a compatible release.
+An older server does not enforce their companion intents and could start a second agent.
 
 Before rolling back to a server that does not support session creation with a display title,
 let the approved titled session requests finish. Resolve pending or claimed titled requests on a
@@ -920,8 +922,8 @@ What the mechanism guarantees, and its limits:
 - What is held is in the memory of the web server: the conversations of `recent_conversations` and
   the offers held for a shell (`HELD_OFFERS`) are forgotten when the web server restarts, and after
   120 seconds. A restart of the web server in the middle of a page restore therefore loses the hold;
-  the durable protection is the intent of the guarded restore (`restoring`, written before the
-  creation), which a tool uses instead of the page's button when "never twice" matters.
+  durable protection comes from the guarded restore intent and, for page restores that resume an
+  agent or transfer artifacts, the ordinary intent written before creation.
 - "Ignore" deletes the offers **and the agent mail retained for them** (mail is kept for an offered
   incarnation for 24 hours; with the offer gone nothing can receive it, and it is pruned). The bar
   says so under its buttons. After a restoration that returned warnings (the mail was not
@@ -969,13 +971,21 @@ What the mechanism guarantees, and its limits:
   marker on the offer, which is in the snapshot file, still is).
 - The page's restore (`{"names": [...]}`) refuses an offer carrying the intent ("An exact restore
   is in progress for this offer: repeat the exact request, or discard the offer") and creates
-  nothing when the intent belongs to a guarded restore. Ordinary page restores
-  carry their own durable intent: a prepared launch can be retried with a fresh
+  nothing when the intent belongs to a guarded restore. Page restores that resume
+  an agent or require artifact transfer carry their own durable intent: a prepared launch can be retried with a fresh
   nonce, while a possibly sent launch is completed only after the target is
-  verified. If that target cannot be found, the offer remains pending.
-- The ordinary intent's additional fields are also recorded in the private
-  `sessions-ordinary-intents.json` file, keyed by offer and nonce. This preserves
-  the pending operation when an older snapshot writer drops those fields. It
+  verified. If that target cannot be found, the offer remains pending. A plain shell
+  offer or shell fallback with no artifacts has no durable intent; after an uncertain launch
+  and a web server restart, another attempt can start a second shell. When an
+  agent conversation cannot be resumed and its forge watches exist or cannot
+  be checked, the offer is kept and no shell is started. Restore access to the
+  watch store and conversation, or discard the offer; a separate shell can be
+  opened without restoring it.
+  An unreadable existing watch store also keeps a resumed offer pending until
+  the store is repaired or the offer is discarded, even when Forge Watch is disabled.
+- Restore intent fields, including organization progress, are also recorded in
+  the private `sessions-ordinary-intents.json` file, keyed by offer and nonce.
+  This preserves the pending operation when an older snapshot writer drops those fields. It
   does not make an older server enforce the new restore safeguards; finish or
   discard pending restores before rolling back.
 - Retrying after a success whose answer was lost finds `not-found` (phase `not-started`: this
