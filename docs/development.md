@@ -788,10 +788,10 @@ shards prefer idle runners with `mesh-queue-vm`, which provide guest Docker and 
 workflow sends at most one shard to the VM pool per idle runner reported. Remaining shards and
 jobs with no fresh capacity report use `ubuntu-24.04`.
 
-For merge groups, frontend shard 0 runs on GitHub-hosted Ubuntu. This shard runs the
-frontend checks, including the time-sensitive dictation tests. Shard 1 still uses the
-second reported VM slot when available. The first slot stays reserved to keep the
-capacity calculation shared with pull requests and manual runs unchanged.
+For merge groups, both frontend shards run on GitHub-hosted Ubuntu. Both run
+Node tests that start time-sensitive native server fixtures. Their VM slots
+stay reserved so the browser matrix uses the same capacity calculation as
+pull requests and manual runs.
 
 The four Chromium shards can also use the VM pool. Reserve the first two idle VM slots for the
 frontend matrix, then allocate up to four additional idle slots to Chromium in shard order
