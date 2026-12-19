@@ -1548,6 +1548,9 @@ compare the displayed fingerprint with the runner's local prompt. Approve only i
 match. The browser replaces the saved approval after verifying the runner's new signed
 proof. Terminal control still requires separate consent. If the certificate has expired,
 the runner key changed, or the renewal option is unavailable, request a fresh invitation.
+An older runner may have saved the approval without recording when the browser certificate
+expires. If renewal fails after a runner restart, pair once with a fresh invitation so the
+runner can record the certificate expiry.
 
 For a separately hosted interactive client, the operator must enable the coordination
 service's renewal endpoints and set `browserRenewalV1` to `true` in both
