@@ -215,7 +215,7 @@ let restore_routes ?holds (o : Front_main.owners) ~lifecycle ~launch =
   let listing = { Lifecycle_ends.hub = o.hub; describe = o.describe } in
   let owner =
     Restore_owner.create ?holds ~lifecycle ~listing ~launch ~files:o.files ~sessions:o.sessions ~mail:o.mail
-      ~has_forge_watches:o.has_forge_watches ~transfer_forge_watches:o.transfer_forge_watches ~view:o.view_accounts ()
+      ~transfer_forge_watches:o.transfer_forge_watches ~view:o.view_accounts ()
   in
   Route_handler.
     [

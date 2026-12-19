@@ -254,6 +254,24 @@ let create deps =
   }
 
 let new_session t ?extra start = t.new_session ?extra start
+
+let new_session_before_send t ~before_send start =
+  let module Host = (val t.deps.host : G7b_host.HOST) in
+  let module Wrapped = struct
+    let list = Host.list
+    let host ?timeout request =
+      match request with
+      | `Assoc fields when List.assoc_opt "op" fields = Some (`String "new") -> (
+          match before_send () with
+          | Ok () -> Host.host ?timeout request
+          | Error e ->
+              if e = G7b_error.Cancelled then Error e
+              else Error (G7b_error.http ~cls:G7b_error.Host_not_reached
+                            ~text:G7b_restore.intent_write_failure G7b_error.Service_unavailable))
+      | _ -> Host.host ?timeout request
+  end in
+  let launch = create { t.deps with host = (module Wrapped) } in
+  new_session launch start
 let prepare_session t start = t.prepare_session start
 let new_prepared_session (Preparation start_prepared) start = start_prepared start
 let deps t = t.deps

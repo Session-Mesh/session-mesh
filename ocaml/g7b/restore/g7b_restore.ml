@@ -25,7 +25,7 @@ module State = struct
   let create ?recent () = { recent = Hashtbl.create 8; shared = recent; held = [] }
 end
 
-type mail = Moved of bool | Mail_error | Forge_watch_error
+type mail = Moved of bool | Mail_error | Forge_watch_error | Both_transfer_errors
 
 module type ENV = sig
   include G7b_host.HOST
@@ -45,6 +45,9 @@ module type ENV = sig
   val offer_mismatch : json -> json -> string list G7b_error.r
   val parse_expected : json -> (json, string) result
   val begin_restoring : ?ordinary_resumed:bool -> ?ordinary_reason:string -> ?artifacts_empty_confirmed:bool -> string -> json -> string -> unit G7b_error.r
+  val mark_restoring_sent : string -> json -> string -> unit G7b_error.r
+  val mark_restoring_org : string -> json -> string -> string -> unit G7b_error.r
+  val durable_page_resumes : unit -> bool
   val artifact_required : string -> json -> bool
   val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
@@ -57,7 +60,7 @@ module type ENV = sig
   val verified_restore_context : json -> context option G7b_error.r
   val context_present : context -> bool
   val resume_argv : json -> context option -> string list G7b_error.r
-  val new_session : G7b_launch.start -> string G7b_error.r
+  val new_session : ?before_send:(unit -> unit G7b_error.r) -> G7b_launch.start -> string G7b_error.r
   val transfer_mail : json -> json -> json -> mail G7b_error.r
   val mail_retention_ended : json -> bool
   val board_transfer : string -> json -> string -> json -> unit G7b_error.r
@@ -187,13 +190,14 @@ module Make (E : ENV) = struct
   (* [restore_organisation]: a ValueError or an OSError of the organisation is
      reported by the caller; a failure of the host listing (an HTTP error, a
      TypeError) propagates. *)
-  let restore_organisation new_ org =
+  let restore_organisation ?expected_created new_ org =
     let propagate r = Result.map_error (fun e -> `Propagate e) r in
     let organisation r = Result.map_error (fun e -> `Organisation e) r in
     let ( let+ ) = Result.bind in
     let+ live = propagate (E.host (G7b_host.op "list" [])) in
     let+ label, wanted, rank = propagate (guard (fun () -> Ok (org.%{"label"}, org.%{"folder"}, org.%{"rank"}))) in
-    let ops = if G7b_py.truthy label then [ `Assoc [ ("op", `String "rename"); ("id", `String new_); ("label", label) ] ] else [] in
+    let expected = match expected_created with Some created -> [ ("expected_created", created) ] | None -> [] in
+    let ops = if G7b_py.truthy label then [ `Assoc ([ ("op", `String "rename"); ("id", `String new_); ("label", label) ] @ expected) ] else [] in
     let+ folders = organisation (E.organize_view_folders live) in
     let folder =
       match folders with
@@ -203,7 +207,7 @@ module Make (E : ENV) = struct
     in
     let ops =
       if G7b_py.truthy folder || rank <> `Null then
-        ops @ [ `Assoc [ ("op", `String "move"); ("id", `String new_); ("folder", folder) ] ]
+        ops @ [ `Assoc ([ ("op", `String "move"); ("id", `String new_); ("folder", folder) ] @ expected) ]
       else ops
     in
     List.fold_left (fun acc op -> let+ () = acc in organisation (E.organize_apply op live)) (Ok ()) ops
@@ -213,13 +217,13 @@ module Make (E : ENV) = struct
     | Error (`Organisation (Crash _ | Os_error _)) -> Ok false
     | Error (`Organisation e | `Propagate e) -> Error e
 
-  let transfer_mail ?expected_nonce ?notes entry new_ listed =
+  let transfer_mail ?expected_nonce ?(ordinary_resumed = false) ?notes entry new_ listed =
     guard @@ fun () ->
     let agent = entry.%{"agent"} in
     if
       not
         (G7b_py.truthy agent
-        && G7b_py.truthy agent.%{"session_id"}
+        && (ordinary_resumed || G7b_py.truthy agent.%{"session_id"})
         && List.exists (G7b_py.eq agent.%{"type"}) (List.map (fun s -> `String s) agent_mail_presets))
     then Ok None
     else
@@ -244,6 +248,9 @@ module Make (E : ENV) = struct
             (side (`String new_) (get s "created"))
         in
         match moved with
+        | Both_transfer_errors ->
+            E.log "restore: forge watches and agent mail not transferred";
+            Ok (Some "forge watches and agent mail not transferred (kept for the old identity)")
         | Forge_watch_error ->
             E.log "restore: forge watches not transferred";
             Ok (Some "forge watches not transferred (kept for the old identity)")
@@ -259,16 +266,33 @@ module Make (E : ENV) = struct
             | Some _ | None -> ());
             Ok None
 
-  let settle_restored name new_ entry recreated warnings ~offer_done =
+  let settle_restored name new_ entry recreated warnings ~offer_done ~org_state =
     let* () = guard (fun () -> E.board_transfer name entry.%{"created"} new_ recreated.%{"created"}) in
     if new_ <> name then warnings := !warnings @ [ "restored under another name: " ^ new_ ];
     E.purge_board name;
     if new_ <> name then E.purge_board new_;
-    let* () = if offer_done then E.drop_lost [ name ] ~required:false else Ok () in
-    let* restored = organisation_caught (restore_organisation new_ entry.%{"org"}) in
+    let* () = if offer_done && Option.is_none org_state then E.drop_lost [ name ] ~required:false else Ok () in
+    let do_restore () =
+      let expected_created = Option.map (fun _ -> recreated.%{"created"}) org_state in
+      organisation_caught (restore_organisation ?expected_created new_ entry.%{"org"}) in
+    let* restored = match org_state with
+      | None -> do_restore ()
+      | Some ("done", _) -> Ok true
+      | Some ("pending", nonce) -> (
+          match E.mark_restoring_org name entry.%{"created"} nonce "attempted" with
+          | Error Cancelled -> Error Cancelled
+          | Error _ -> Ok false
+          | Ok () ->
+              let* restored = do_restore () in
+              if not restored then Ok false
+              else (match E.mark_restoring_org name entry.%{"created"} nonce "done" with
+                | Ok () -> Ok true | Error Cancelled -> Error Cancelled | Error _ -> Ok false))
+      | Some _ -> Ok false
+    in
     if not restored then (
       E.log "restore: organisation not restored";
       warnings := !warnings @ [ "organisation not restored" ]);
+    let* () = if offer_done && Option.is_some org_state then E.drop_lost [ name ] ~required:false else Ok () in
     Ok ()
 
   (* ---- the page path ---- *)
@@ -318,7 +342,8 @@ module Make (E : ENV) = struct
       let* ready = E.board_store_ready name entry.%{"created"} in
       if not ready then Ok None
       else
-      Result.map Option.some @@ E.new_session
+      let before_send = Option.map (fun n () -> E.mark_restoring_sent name entry.%{"created"} n) nonce in
+      Result.map Option.some @@ E.new_session ?before_send
         {
           (G7b_launch.start ~base:name ~cwd:(G7b_py.to_str entry.%{"cwd"})) with
           command;
@@ -348,16 +373,23 @@ module Make (E : ENV) = struct
         if resumable then running := sid () :: !running;
         Ok (Ok new_)
 
-  let complete_restored name entry new_ ~resumable reason intent =
+  let complete_restored ?(launched = false) ~artifacts_required name entry new_ ~resumable reason intent =
     let* listed = E.list () in
     let recreated =
       match intent with
       | None -> List.find_opt (fun s -> G7b_py.eq (get s "name") (`String new_)) listed
       | Some (nonce, bound) ->
-          match List.filter (fun row ->
-              G7b_py.eq (get (G7b_py.meta row) "nonce") (`String nonce)
-              && (bound = `Null || G7b_py.eq (get row "created") bound)) listed with
-          | [ row ] -> Some row
+          match List.filter (fun row -> G7b_py.eq (get (G7b_py.meta row) "nonce") (`String nonce)) listed with
+          | [ row ] when
+              G7b_py.finite_number (get row "created")
+              && not (G7b_py.eq (get row "created") entry.%{"created"})
+              && (bound = `Null || G7b_py.eq (get row "created") bound)
+              && (not resumable || get (G7b_py.meta row) "known_agent" = get (get entry "agent") "type")
+              && (match get row "name" with
+                  | `String found -> G7b_body.valid_name found
+                      && (not launched || found = new_)
+                      && List.length (List.filter (fun r -> get r "name" = `String found) listed) = 1
+                  | _ -> false) -> Some row
           | _ -> None
     in
     match recreated with
@@ -377,11 +409,11 @@ module Make (E : ENV) = struct
           | _ -> Ok true
         in
         let* mail_warning =
-          if resumable && bound then transfer_mail ?expected_nonce ~notes:warnings entry new_ listed
+          if resumable && bound then transfer_mail ?expected_nonce ~ordinary_resumed:(Option.is_some intent) ~notes:warnings entry new_ listed
           else Ok None
         in
         let transferred =
-          bound && (Option.is_none intent || E.artifact_transfer name entry.%{"created"} new_ created)
+          bound && (not artifacts_required || E.artifact_transfer name entry.%{"created"} new_ created)
         in
         if not transferred then
           Ok (result "completion-failed" "created"
@@ -389,7 +421,12 @@ module Make (E : ENV) = struct
                 [ ("id", `String new_); ("created", created) ])
         else (
           (match mail_warning with Some w -> warnings := w :: !warnings | None -> ());
-          let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) in
+          let org_state = Option.map (fun (nonce, _) ->
+              let state = if launched then "pending" else
+                  match get (get entry "restoring") "ordinary_org_state" with
+                  | `String "done" -> "done" | _ -> "attempted" in
+              (state, nonce)) intent in
+          let* () = settle_restored name new_ entry recreated warnings ~offer_done:(Option.is_none mail_warning) ~org_state in
           let agent = entry.%{"agent"} in
           Ok
             (`Assoc
@@ -416,6 +453,13 @@ module Make (E : ENV) = struct
     | None -> Ok (fail_json "Not found, already restored or folder gone")
     | Some entry -> (
         guard @@ fun () ->
+        let* entry = match get entry "restoring" with
+          | `Assoc _ as marker when get marker "ordinary_prepared" = `Bool true
+              && get marker "ordinary_resumed" <> `Null && get marker "created" = `Null ->
+              let* () = E.clear_restoring name entry.%{"created"} in
+              (match entry with `Assoc fields -> Ok (`Assoc (List.remove_assoc "restoring" fields)) | _ -> Ok entry)
+          | _ -> Ok entry
+        in
         let marker = G7b_py.get entry "restoring" in
         if E.unavailable_pi_profile_offer entry then Ok (fail_json pi_profile_unavailable)
         else if Option.is_some marker then (
@@ -423,7 +467,8 @@ module Make (E : ENV) = struct
           | Some (`Assoc _ as marker) -> (
               match get marker "ordinary_resumed", get marker "nonce" with
               | `Bool resumable, `String nonce ->
-                  complete_restored name entry name ~resumable
+                  let artifacts_required = get marker "artifacts_empty_confirmed" <> `Bool true in
+                  complete_restored ~artifacts_required name entry name ~resumable
                     (str_opt (get marker "ordinary_reason")) (Some (nonce, get marker "created"))
               | _ -> Ok (fail_json restoring_refusal))
           | Some _ | None -> Ok (fail_json restoring_refusal))
@@ -435,15 +480,16 @@ module Make (E : ENV) = struct
           if resumable && List.mem (G7b_py.to_str agent.%{"session_id"}) !running then
             Ok (fail_json "This conversation is already running (another session): nothing was restarted")
           else
+            let artifacts_required = E.artifact_required name entry.%{"created"} in
             let nonce =
-              if E.artifact_required name entry.%{"created"} then Some (E.new_nonce ())
+              if (resumable && E.durable_page_resumes ()) || artifacts_required then Some (E.new_nonce ())
               else None
             in
             let marked = match nonce with
               | None -> Ok ()
               | Some nonce ->
                   E.begin_restoring ~ordinary_resumed:resumable ?ordinary_reason:reason
-                    ~artifacts_empty_confirmed:false name entry.%{"created"} nonce
+                    ~artifacts_empty_confirmed:(not artifacts_required) name entry.%{"created"} nonce
             in
             match marked with
             | Error (Os_error _) ->
@@ -455,7 +501,11 @@ module Make (E : ENV) = struct
                 let created = create_restored st running name entry reason nonce in
                 let* created =
                   match created, nonce with
+                  | Error (Http { cls = Creation_uncertain; _ }), Some _ -> created
                   | Error (Http { cls = Host_not_reached; _ }), Some _ ->
+                      let* () = withdraw_intent name entry in
+                      created
+                  | Error (Http { status = Service_unavailable; _ }), Some _ ->
                       let* () = withdraw_intent name entry in
                       created
                   | _ -> created
@@ -466,7 +516,7 @@ module Make (E : ENV) = struct
                     Ok refusal
                 | Ok new_ -> (
                     (* the session exists and the offer is not settled: held whatever the failure *)
-                    match guard (fun () -> complete_restored name entry new_ ~resumable reason
+                    match guard (fun () -> complete_restored ~launched:true ~artifacts_required name entry new_ ~resumable reason
                         (Option.map (fun n -> (n, `Null)) nonce)) with
                     | Ok r -> Ok r
                     | Error e ->
@@ -750,7 +800,8 @@ module Make (E : ENV) = struct
               let marker = G7b_py.get_or_null entry "restoring" in
               let field name = if G7b_py.is_dict marker then get marker name else `Null in
               if field "ordinary_resumed" <> `Null then
-                Ok (result "restore-interrupted" "uncertain" restoring_refusal [])
+                Ok (result "restore-interrupted" "uncertain"
+                      "A page restore is in progress for this offer: repeat the page restore, or discard the offer" [])
               else if marker = `Null && E.unavailable_pi_profile_offer entry then
                 Ok (result "launch-refused" "not-started" pi_profile_unavailable [ ("status", `Int 409) ])
               else

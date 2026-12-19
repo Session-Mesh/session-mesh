@@ -96,7 +96,10 @@ module Env = struct
     record [ `String "begin_restoring"; `String name; created; `String nonce ];
     unit_of (stub "begin_restoring")
 
-  let begin_page_restoring _ = Ok None
+  let mark_restoring_sent _ _ _ = Ok ()
+  let mark_restoring_org _ _ _ _ = Ok ()
+  (* Historical route parity vectors predate durable page intents. *)
+  let durable_page_resumes () = false
 
   let bind_restoring name created nonce live =
     record [ `String "bind_restoring"; `String name; created; `String nonce; live ];
@@ -130,7 +133,7 @@ module Env = struct
     | Ok _ -> Ok [ G7b_py.to_str (field agent "type"); "--resume"; G7b_py.to_str (field agent "session_id") ]
     | Error e -> Error e
 
-  let new_session = Relaunch_vectors.Env.new_session
+  let new_session ?before_send:_ start = Relaunch_vectors.Env.new_session start
 
   let transfer_mail _ old_ new_ =
     record [ `String "transfer_mail"; old_; new_ ];

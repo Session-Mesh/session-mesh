@@ -41,7 +41,6 @@ val create :
   files:Listing_files.t ->
   sessions:(unit -> Front_state.listing) ->
   mail:Mesh_agent_mail.t ->
-  has_forge_watches:(Mesh_mail_ids.Identity.t -> bool) ->
   transfer_forge_watches:(old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t ->
                            (unit, Mesh_watch_store.error) result) ->
   view:View_accounts.t ->

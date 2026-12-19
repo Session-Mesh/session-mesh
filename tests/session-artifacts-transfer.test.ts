@@ -102,6 +102,32 @@ test('a valid catalogue for another session does not delay an ordinary restore',
   }});
 });
 
+test('a pending artifact repair does not overwrite later organization edits', {timeout: 45000}, async () => {
+  await withLab(async lab => {
+    const first = await lab.post({names: ['alpha']});
+    assert.equal(first.json.results.alpha.code, 'completion-failed', first.text);
+    const organize = async (op: object) => {
+      const response = await fetch(`${lab.mesh.base}/api/organize`, {method: 'POST',
+        headers: {Authorization: `Bearer ${lab.mesh.token()}`, Origin: lab.mesh.base, 'Content-Type': 'application/json'},
+        body: JSON.stringify(op)});
+      assert.equal(response.status, 200, await response.text());
+    };
+    await organize({op: 'rename', id: 'alpha', label: 'Updated'});
+    await organize({op: 'move', id: 'alpha', folder: 'Second'});
+    fs.writeFileSync(path.join(lab.mesh.confDir, store), contents, {mode: 0o600});
+    const retry = await lab.post({names: ['alpha']});
+    assert.equal(retry.json.results.alpha.ok, true, retry.text);
+    assert.ok(retry.json.results.alpha.warnings.includes('organisation not restored'));
+    const listed = await lab.sessionsJson();
+    const row = listed.json.mesh.find((s: {name: string}) => s.name === 'alpha');
+    assert.equal(row.label, 'Updated');
+    assert.equal(row.folder, 'Second');
+  }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare(_home, conf) {
+    fs.writeFileSync(path.join(conf, store), '{damaged', {mode: 0o600});
+    fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First', 'Second'], sessions: {}, order: []}));
+  }});
+});
+
 test('ordinary restore retries a shell fallback and retains its reason', {timeout: 45000}, async () => {
   await withLab(async lab => {
     const first = await lab.post({names: ['alpha']});

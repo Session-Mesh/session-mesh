@@ -158,9 +158,6 @@ let transfer_existing ~conf_dir ~old_ ~new_ =
   with_existing_store ~conf_dir ~missing:() (fun store ->
       Store.transfer_incarnation store ~old_ ~new_)
 
-let has_existing ~conf_dir recipient =
-  with_existing_store ~conf_dir ~missing:false (fun store -> Store.has_recipient store recipient)
-
 (* Forge watch is on when tokens/ is a directory of this user that no other
    user can write. *)
 let enablement path =

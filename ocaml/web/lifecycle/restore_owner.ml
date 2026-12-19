@@ -227,6 +227,24 @@ end) : G7b_restore.ENV with type context = json = struct
       | Respawn_snapshot.Restore.Unmarked _ | Respawn_snapshot.Restore.Bound _ ->
           Error (Crash "an offer without an unbound intent"))
 
+  let mark_restoring_sent name created nonce =
+    let* nonce = nonce_of nonce in
+    transition name created (function
+      | Respawn_snapshot.Restore.Intent o when Respawn_snapshot.Restore.intent_nonce o = nonce ->
+          Result.map ignore (Result.map_error marker_error (Stores.Respawn.mark_restoring_sent conf o))
+      | Respawn_snapshot.Restore.Unmarked _ | Respawn_snapshot.Restore.Intent _
+      | Respawn_snapshot.Restore.Bound _ -> Error (Crash "an offer without the expected unbound intent"))
+
+  let mark_restoring_org name created nonce state =
+    let* nonce = nonce_of nonce in
+    transition name created (function
+      | Respawn_snapshot.Restore.Bound o when Respawn_snapshot.Restore.bound_nonce o = nonce ->
+          Result.map ignore (Result.map_error marker_error (Stores.Respawn.mark_restoring_org conf o state))
+      | Respawn_snapshot.Restore.Unmarked _ | Respawn_snapshot.Restore.Intent _
+      | Respawn_snapshot.Restore.Bound _ -> Error (Crash "an offer without the expected bound intent"))
+
+  let durable_page_resumes () = true
+
   let clear_restoring name created =
     transition name created (function
       | Respawn_snapshot.Restore.Intent o ->
@@ -265,9 +283,12 @@ end) : G7b_restore.ENV with type context = json = struct
      table is local to one request, including a batch of page restores. *)
   let launched_nonces = Hashtbl.create 8
 
-  let new_session (start : G7b_launch.start) =
+  let new_session ?before_send (start : G7b_launch.start) =
     let nonce = match start.nonce with Some nonce -> nonce | None -> new_nonce () in
-    let* name = Launch_owner.new_session t.launch { start with nonce = Some nonce } in
+    let start = { start with nonce = Some nonce } in
+    let* name = match before_send with
+      | None -> Launch_owner.new_session t.launch start
+      | Some before_send -> Launch_owner.new_session_before_send t.launch ~before_send start in
     Hashtbl.replace launched_nonces name nonce;
     Ok name
 
@@ -306,14 +327,13 @@ end) : G7b_restore.ENV with type context = json = struct
         | Error error when error = Cancelled -> Error error
         | Error _ | Ok false -> Ok G7b_restore.Both_transfer_errors
         | Ok true -> (
-            (* The offer is kept on either failure. The watch transfer is
-               idempotent and can be repeated if the mail transfer fails. *)
-            match t.transfer_forge_watches ~old_ ~new_ with
-            | Error _ -> Ok G7b_restore.Forge_watch_error
-            | Ok () -> (
-                match in_thread (fun () -> Mesh_agent_mail.Maintenance.transfer_incarnation t.mail ~old_ ~new_) with
-                | Ok moved -> Ok (G7b_restore.Moved moved)
-                | Error _ -> Ok G7b_restore.Mail_error)))
+            let watches = t.transfer_forge_watches ~old_ ~new_ in
+            let mail = in_thread (fun () -> Mesh_agent_mail.Maintenance.transfer_incarnation t.mail ~old_ ~new_) in
+            match watches, mail with
+            | Ok (), Ok moved -> Ok (G7b_restore.Moved moved)
+            | Ok (), Error _ -> Ok G7b_restore.Mail_error
+            | Error _, Ok _ -> Ok G7b_restore.Forge_watch_error
+            | Error _, Error _ -> Ok G7b_restore.Both_transfer_errors))
     | None, _ | _, None -> Ok G7b_restore.Mail_error
 
   let mail_retention_ended entry =

@@ -309,7 +309,7 @@ describe('the restored session keeps its forge watches', () => {
         const fresh = await liveIdentity(lab, result.id);
         const offer = lab.snapshotLost().find(e => e.name === 'alpha');
         assert.match(offer?.restoring?.nonce ?? '', /^[0-9a-f]{32}$/);
-        assert.equal(offer?.restoring?.page, true);
+        assert.equal(offer?.restoring?.ordinary_resumed, true);
         assert.equal(offer?.restoring?.created, fresh.created);
         assertWatch(lab, OLD);
         assert.deepEqual(targetOf(lab, 1), fresh, 'mail transfer is independent of the watch store');
@@ -336,6 +336,14 @@ describe('the restored session keeps its forge watches', () => {
       assert.ok(lists >= 2);
       assert.deepEqual(targetOf(lab, 1), OLD);
       assert.ok(result.warnings.some((warning: string) => warning.includes('agent mail not transferred')), first.text);
+      assert.equal(lab.snapshotLost().find(e => e.name === 'alpha')?.restoring?.ordinary_resumed, true);
+      const fresh = await liveIdentity(lab, result.id);
+      const retry = await lab.post({names: ['alpha']});
+      assert.equal(retry.json.results.alpha.ok, true, retry.text);
+      assert.deepEqual(await liveIdentity(lab, result.id), fresh);
+      assert.deepEqual(targetOf(lab, 1), fresh);
+      await waitFor('the fake agent started', 10000, () => lab.starts() >= 1);
+      assert.equal(lab.starts(), 1);
     }, {intercept: request => {
       if (request.op === 'new' && request.name === 'alpha') launched = true;
       if (launched && request.op === 'list' && ++lists === 2) return {reply: {error: 'temporary listing failure'}};
@@ -353,7 +361,7 @@ describe('the restored session keeps its forge watches', () => {
       assert.ok(result.warnings.includes('forge watches and agent mail not transferred (kept for the old identity)'), first.text);
       assertWatch(lab, OLD);
       assert.deepEqual(targetOf(lab, 1), OLD);
-      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha' && e.restoring?.page));
+      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha' && e.restoring?.ordinary_resumed));
       const fresh = await liveIdentity(lab, 'alpha');
       blockWatchTransfer(lab, false);
       blockMail(lab, false);
@@ -364,6 +372,140 @@ describe('the restored session keeps its forge watches', () => {
       assert.deepEqual(targetOf(lab, 1), fresh);
       assert.ok(!lab.snapshotLost().some(e => e.name === 'alpha'));
     }));
+
+  test('an older snapshot writer cannot erase a pending ordinary restore intent', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      await lab.newShell('alpha');
+      blockWatchTransfer(lab, true);
+      const first = await lab.post({names: ['alpha']});
+      const result = first.json.results.alpha;
+      assert.equal(result.ok, true, first.text);
+      assert.notEqual(result.id, 'alpha');
+      const fresh = await liveIdentity(lab, result.id);
+      const snapshotFile = path.join(lab.mesh.confDir, 'sessions-snapshot.json');
+      const snapshot = JSON.parse(fs.readFileSync(snapshotFile, 'utf8'));
+      const offer = snapshot.lost.find((e: {name: string}) => e.name === 'alpha');
+      offer.restoring = {nonce: offer.restoring.nonce, created: offer.restoring.created};
+      fs.writeFileSync(snapshotFile, JSON.stringify(snapshot));
+      blockWatchTransfer(lab, false);
+      const guarded = await lab.exact(lab.offers.alpha);
+      assert.equal(guarded.json.code, 'restore-interrupted', guarded.text);
+      assert.match(guarded.json.error, /repeat the page restore/);
+      const second = await lab.post({names: ['alpha']});
+      assert.equal(second.json.results.alpha.ok, true, second.text);
+      assert.equal(second.json.results.alpha.id, result.id);
+      assert.deepEqual(await liveIdentity(lab, result.id), fresh);
+      assertWatch(lab, fresh);
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(lab.mesh.confDir, 'sessions-ordinary-intents.json'), 'utf8')), []);
+      await waitFor('the fake agent started', 10000, () => lab.starts() >= 1);
+      assert.equal(lab.starts(), 1);
+    }));
+
+  test('a prepared ordinary intent retries a launch that was never sent', TIMEOUT, async () => {
+    const lab = await Lab.start({alphaExtra: {restoring: {nonce: id32('a'), ordinary_resumed: true,
+      ordinary_prepared: true, artifacts_empty_confirmed: true}}});
+    try {
+      const answer = await lab.post({names: ['alpha']});
+      assert.equal(answer.json.results.alpha.ok, true, answer.text);
+      const live = await liveIdentity(lab, 'alpha');
+      assert.notEqual(live.created, OLD.created);
+      const [row] = await lab.listed() as ({meta: {nonce: string}} & {name: string})[];
+      assert.notEqual(row.meta.nonce, id32('a'), 'the never-sent intent receives a fresh nonce');
+      await waitFor('the fake agent started', 10000, () => lab.starts() >= 1);
+      assert.equal(lab.starts(), 1);
+    } finally { await lab.stop(); }
+  });
+
+  test('a failed pre-send host lookup withdraws the prepared intent', TIMEOUT, async () => {
+    let conf = '', failed = false;
+    const lab = await Lab.start({prepare: (_home, dir) => { conf = dir; }, intercept: request => {
+      if (failed || request.op !== 'list' || !conf) return;
+      try {
+        const snapshot = JSON.parse(fs.readFileSync(path.join(conf, 'sessions-snapshot.json'), 'utf8'));
+        if (snapshot.lost.find((e: {name: string}) => e.name === 'alpha')?.restoring?.ordinary_prepared === true) {
+          failed = true;
+          return {rawReply: '{not json'};
+        }
+      } catch { /* the snapshot is not ready yet */ }
+    }});
+    try {
+      const first = await lab.post({names: ['alpha']});
+      assert.equal(first.status, 503, first.text);
+      assert.equal(failed, true);
+      assert.equal(lab.snapshotLost().find(e => e.name === 'alpha')?.restoring, undefined);
+      assert.deepEqual(await lab.listed(), []);
+      const retry = await lab.post({names: ['alpha']});
+      assert.equal(retry.json.results.alpha.ok, true, retry.text);
+    } finally { await lab.stop(); }
+  });
+
+  test('a possibly sent ordinary intent is not relaunched without proof', TIMEOUT, async () => {
+    const lab = await Lab.start({alphaExtra: {restoring: {nonce: id32('a'), ordinary_resumed: true,
+      ordinary_prepared: false, artifacts_empty_confirmed: true}}});
+    try {
+      const answer = await lab.post({names: ['alpha']});
+      assert.equal(answer.status, 503, answer.text);
+      assert.deepEqual(await lab.listed(), []);
+      assert.equal(lab.starts(), 0);
+    } finally { await lab.stop(); }
+  });
+
+  test('a stale prepared snapshot cannot override a durable sent intent', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      blockWatchTransfer(lab, true);
+      const first = await lab.post({names: ['alpha']});
+      assert.equal(first.json.results.alpha.ok, true, first.text);
+      await waitFor('the fake agent started', 10000, () => lab.starts() >= 1);
+      const snapshotFile = path.join(lab.mesh.confDir, 'sessions-snapshot.json');
+      const snapshot = JSON.parse(fs.readFileSync(snapshotFile, 'utf8'));
+      const offer = snapshot.lost.find((e: {name: string}) => e.name === 'alpha');
+      offer.restoring.ordinary_prepared = true;
+      delete offer.restoring.created;
+      fs.writeFileSync(snapshotFile, JSON.stringify(snapshot));
+      const intentsFile = path.join(lab.mesh.confDir, 'sessions-ordinary-intents.json');
+      const intents = JSON.parse(fs.readFileSync(intentsFile, 'utf8'));
+      delete intents.find((e: {name: string}) => e.name === 'alpha').restoring.created;
+      fs.writeFileSync(intentsFile, JSON.stringify(intents));
+      const socket = path.join(lab.mesh.home, 'run', 'session-mesh/ptyhost.sock');
+      await request(socket, {op: 'kill', name: first.json.results.alpha.id});
+      await waitFor('the session ended', 10000, async () => (await lab.listed()).length === 0);
+      blockWatchTransfer(lab, false);
+      const retry = await lab.post({names: ['alpha']});
+      assert.notEqual(retry.json?.results?.alpha?.ok, true, retry.text);
+      assert.deepEqual(await lab.listed(), []);
+      assert.equal(lab.starts(), 1);
+    }));
+
+  test('retry preserves a later rename and move after organization was restored', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      blockWatchTransfer(lab, true);
+      const first = await lab.post({names: ['alpha']});
+      assert.equal(first.json.results.alpha.ok, true, first.text);
+      let listed = await lab.sessionsJson();
+      let row = listed.json.mesh.find((s: {name: string}) => s.name === 'alpha');
+      assert.equal(row.label, 'Original');
+      assert.equal(row.folder, 'First');
+      const organize = async (op: object) => {
+        const response = await fetch(`${lab.mesh.base}/api/organize`, {method: 'POST',
+          headers: {Authorization: `Bearer ${lab.mesh.token()}`, Origin: lab.mesh.base, 'Content-Type': 'application/json'},
+          body: JSON.stringify(op)});
+        assert.equal(response.status, 200, await response.text());
+      };
+      await organize({op: 'rename', id: 'alpha', label: 'Updated'});
+      await organize({op: 'move', id: 'alpha', folder: 'Second'});
+      blockWatchTransfer(lab, false);
+      const retry = await lab.post({names: ['alpha']});
+      assert.equal(retry.json.results.alpha.ok, true, retry.text);
+      listed = await lab.sessionsJson();
+      row = listed.json.mesh.find((s: {name: string}) => s.name === 'alpha');
+      assert.equal(row.label, 'Updated');
+      assert.equal(row.folder, 'Second');
+    }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare: (_home, conf) => {
+      fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First', 'Second'], sessions: {}, order: []}));
+    }}));
 
   test('a page restore intent whose directory sync fails before launch is withdrawn', UNPRIVILEGED, async () => {
     const lab = await Lab.start();
@@ -392,7 +534,7 @@ describe('the restored session keeps its forge watches', () => {
       const nonce = id32('f');
       // The registry can have supplied the conversation before the interrupted
       // launch, even when the offer itself had no recorded conversation id.
-      const restored = await Lab.start({alphaExtra: {restoring: {nonce, page: true},
+      const restored = await Lab.start({alphaExtra: {restoring: {nonce, ordinary_resumed: true, artifacts_empty_confirmed: true},
         agent: {type: 'claude', session_id: null, argv: ['claude']}}, prepare: (_home, confDir) => {
         const forge = path.join(confDir, 'forge-watch');
         fs.mkdirSync(path.join(forge, 'tokens'), {recursive: true, mode: 0o700});
