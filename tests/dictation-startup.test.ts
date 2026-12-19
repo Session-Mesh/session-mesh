@@ -144,8 +144,9 @@ function workerFixture(t:TestContext,body:string){
   fs.writeFileSync(entry,`const fs=require('node:fs'),path=require('node:path');
 process.stdin.once('data',part=>{
  const directory=fs.mkdtempSync('/tmp/mesh-dictation-'),socket=path.join(directory,'worker.sock');
- fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({pid:process.pid,socket}));
+ // Let the parent cancel only after the worker has announced its cleanup directory.
  process.stdout.write(JSON.stringify({directory})+'\\n');
+ fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({pid:process.pid,socket}));
  ${body}
 });`);
   t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
