@@ -176,7 +176,7 @@ module Make (L : LAUNCH) = struct
         {
           cls =
             ( Plain | Host_not_reached | Host_bad_reply
-            | Gemini_settings_refused | Json_refusal );
+            | Gemini_settings_refused | Released_stale_interrupt | Json_refusal );
           _;
         }
     | Crash _ | Os_error _ | Whole_session_only _ | Accounts_unavailable _

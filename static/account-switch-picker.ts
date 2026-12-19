@@ -12,7 +12,7 @@ type SwitchBackend = 'claude' | 'codex' | 'pi' | 'opencode';
 export type SwitchSource = {id: string; created: number; agent: SwitchBackend; account: string;
   context_revision: string; conversation: string; agent_pid: number; agent_started: number; interrupt?: true};
 export type SwitchTarget = {id: string; label: string; context_revision: string | null};
-export type SwitchReceipt = {id: string; state: string; result?: {error?: string} | null};
+export type SwitchReceipt = {id: string; state: string; result?: {error?: string; code?: string} | null};
 type Remembered = {source: Pick<SwitchSource, 'id' | 'created' | 'agent'>; id: string | null; state: string; error?: string};
 type Profile = {backend?: unknown; id?: unknown; label?: unknown; context_revision?: unknown;
   enabled?: unknown; switch_qualified?: unknown; managed?: unknown};
@@ -198,6 +198,19 @@ export function createAccountSwitchPicker(dialog: HTMLDialogElement, ports: {
       if (!displayed()) return;
       if (observed.id !== receipt.id || !['approved', 'executing', 'completed', 'failed', 'execution_unknown'].includes(observed.state))
         throw new Error();
+      // Only a verified no-stop and released fence permits a fresh choice.
+      if (observed.state === 'failed' && observed.result?.code === 'switch_interrupt_stale') {
+        const {id, created, agent} = receipt.source;
+        const key = keyOf({id, created, agent: {type: agent}});
+        if (receipts.get(key) !== receipt) return;
+        receipts.delete(key);
+        persist();
+        busy = false;
+        cancel.disabled = false;
+        dialog.close();
+        ports.notice(ports.t('accountSwitch.stale'));
+        return;
+      }
       receipt.state = observed.state;
       if (typeof observed.result?.error === 'string') receipt.error = observed.result.error;
       else delete receipt.error;

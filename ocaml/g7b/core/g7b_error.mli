@@ -30,6 +30,7 @@ type http_class =
   | Host_bad_reply  (** [HostBadReply] (a 503): sent, the reply unreadable. *)
   | Creation_uncertain  (** [CreationUncertain] (a 503): a [new] sent. *)
   | Gemini_settings_refused  (** [GeminiSettingsRefused] (a 503). *)
+  | Released_stale_interrupt  (** Same foreground became idle before stop and the fence was released. *)
   | Json_refusal
       (** [_switch_refusal]: a plain [HTTPBadRequest] whose text is a JSON
           body, sent as [application/json]. *)
