@@ -38,6 +38,17 @@ let faulty_clock_handler = Eio.Time.Pi.clock (module Faulty_clock)
 let new_request name =
   [ ("op", `String "new"); ("name", `String name); ("cwd", `String "/") ]
 
+let denied_group_cleanup () =
+  let calls = ref [] in
+  let kill pid signal =
+    calls := (pid, signal) :: !calls;
+    raise (Unix.Unix_error (Unix.EPERM, "kill", ""))
+  in
+  Host.kill_failed_group ~kill 42;
+  Alcotest.(check (list (pair int int)))
+    "only the failed process group was targeted"
+    [ (-42, Sys.sigkill) ] !calls
+
 let a_failing_session_ends_alone () =
   Eio_main.run @@ fun env ->
   let clock : float Eio.Time.clock_ty Eio.Resource.t =
@@ -232,6 +243,8 @@ let () =
         [
           Alcotest.test_case "a failing session ends alone" `Quick
             a_failing_session_ends_alone;
+          Alcotest.test_case "denied group cleanup does not escape" `Quick
+            denied_group_cleanup;
           Alcotest.test_case "MESH_RUNTIME_DIR reaches the session" `Quick
             runtime_variable_reaches_the_session;
           Alcotest.test_case "an isolated agent gets no runtime variable" `Quick
