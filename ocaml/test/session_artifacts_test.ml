@@ -191,16 +191,24 @@ let concurrent () =
                   ignore
                     (A.observe root (id "a" 1)
                        (reference "notes" (string_of_int i)));
-                  exit 0
-                with _ -> exit 1)
+                  Unix._exit 0
+                with error ->
+                  Printf.eprintf "artifact writer %d: %s\n%!" i (Printexc.to_string error);
+                  Unix._exit 1)
             | pid -> pid)
       in
-      List.iter
-        (fun pid ->
+      (* Reap every child before any assertion can trigger directory cleanup. *)
+      let rec wait pid =
+        try snd (Unix.waitpid [] pid)
+        with Unix.Unix_error (Unix.EINTR, _, _) -> wait pid
+      in
+      let statuses = List.map wait children in
+      List.iteri
+        (fun i status ->
           Alcotest.(check bool)
-            "writer completed" true
-            (snd (Unix.waitpid [] pid) = Unix.WEXITED 0))
-        children;
+            (Printf.sprintf "writer %d completed" i) true
+            (status = Unix.WEXITED 0))
+        statuses;
       Alcotest.(check int)
         "no cross-process lost updates" 8
         (count root (id "a" 1));
@@ -208,6 +216,25 @@ let concurrent () =
       Alcotest.(check int)
         "private persisted capability file" 0
         (st.Unix.st_perm land 0o077))
+
+let published_stage_name_reused () =
+  temp (fun root ->
+      let destination = Filename.concat root "published" in
+      let reused =
+        let source = ref "" in
+        A.with_staged_file root ".stage-" (fun ch publish ->
+            close_out ch;
+            publish
+              (fun tmp path ->
+                Unix.rename tmp path;
+                source := tmp;
+                let fd = Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600 in
+                Unix.close fd)
+              destination);
+        !source
+      in
+      Alcotest.(check bool) "published file exists" true (Sys.file_exists destination);
+      Alcotest.(check bool) "reused temporary name survives cleanup" true (Sys.file_exists reused))
 
 let ordering () =
   temp (fun root ->
@@ -576,6 +603,7 @@ let () =
           Alcotest.test_case "validation" `Quick invalid;
           Alcotest.test_case "bounds/corruption" `Quick bounded;
           Alcotest.test_case "concurrent writers" `Quick concurrent;
+          Alcotest.test_case "published staging name reused" `Quick published_stage_name_reused;
           Alcotest.test_case "bounded lock contention" `Quick held_lock;
           Alcotest.test_case "missing catalogue after use" `Quick
             missing_after_use;

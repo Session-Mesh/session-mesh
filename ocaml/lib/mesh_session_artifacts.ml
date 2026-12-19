@@ -307,26 +307,34 @@ let sync_directory root =
   let dir = Unix.openfile root [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 in
   Fun.protect ~finally:(fun () -> Unix.close dir) (fun () -> Unix.fsync dir)
 
+let with_staged_file root prefix f =
+  let prefix = Printf.sprintf "%s%d-" prefix (Unix.getpid ()) in
+  let tmp, ch = Filename.open_temp_file ~temp_dir:root ~perms:0o600 prefix ".tmp" in
+  let published = ref false in
+  Fun.protect
+    ~finally:(fun () ->
+      close_out_noerr ch;
+      (* Once moved, the old name may belong to another writer. *)
+      if not !published then
+        try Unix.unlink tmp with Unix.Unix_error (Unix.ENOENT, _, _) -> ())
+    (fun () ->
+      f ch (fun rename path ->
+          rename tmp path;
+          published := true))
+
 let open_catalogue_lock root path =
   let flags = [ Unix.O_RDWR; Unix.O_CLOEXEC ] in
   match open_private path flags with
   | fd -> fd
   | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
       let mode = if catalogue_missing root then 0o700 else 0o600 in
-      let tmp, ch =
-        Filename.open_temp_file ~temp_dir:root ~perms:0o600 ".artifacts-lock-" ".tmp"
-      in
-      Fun.protect
-        ~finally:(fun () ->
-          close_out_noerr ch;
-          if Sys.file_exists tmp then Sys.remove tmp)
-        (fun () ->
+      with_staged_file root ".artifacts-lock-" (fun ch publish ->
           let fd = Unix.descr_of_out_channel ch in
           (* Set the exact mode before anyone can see the lock. A concurrent
              initializer must win without its lock inode being replaced. *)
           Unix.fchmod fd mode;
           Unix.fsync fd;
-          (match Mesh_accounts_carry.rename_noreplace tmp path with
+          (match publish Mesh_accounts_carry.rename_noreplace path with
           | () -> sync_directory root
           | exception Unix.Unix_error (Unix.EEXIST, _, _) -> ());
           open_private path flags)
@@ -394,20 +402,12 @@ let with_store ?(require_existing = false) root f =
           ignore (validate value);
           let encoded = Yojson.Safe.to_string value in
           if String.length encoded > 4 * 1024 * 1024 then fail ();
-          let tmp, ch =
-            Filename.open_temp_file ~temp_dir:root ~perms:0o600
-              ".artifacts-" ".tmp"
-          in
-          Fun.protect
-            ~finally:(fun () ->
-              close_out_noerr ch;
-              if Sys.file_exists tmp then Sys.remove tmp)
-            (fun () ->
+          with_staged_file root ".artifacts-" (fun ch publish ->
               output_string ch encoded;
               flush ch;
               Unix.fsync (Unix.descr_of_out_channel ch);
               close_out ch;
-              Unix.rename tmp path;
+              publish Unix.rename path;
               try
                 if retry then seal_initialization lock;
                 sync_directory root
