@@ -22,7 +22,7 @@ import {observeApprovedBrowserCertificate, type ObservedBrowserCertificate} from
 import {completeManagedV1Pairing} from './managed-v1-pairing.ts';
 import {managedDiagnosticCode} from './managed-diagnostic.ts';
 import {selectManagedV1Session} from './managed-v1-selection.ts';
-import {openForegroundPairingConsole} from './managed-v1-console.ts';
+import {openForegroundPairingConsole, supervisePairingConsole} from './managed-v1-console.ts';
 import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
 import {resolveAllowedCandidate} from './mdns-candidate.ts';
@@ -647,8 +647,7 @@ async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<v
         request.runner === config.runnerId && Buffer.from(observed.fingerprint).equals(request.browserFingerprint) ?
         observed.expiresAtMs : Number.NaN});
     console?.setProvider(provider);
-    const consoleRun = console?.run().catch(() => {}).finally(() => controller.abort());
-    try { await runManaged(config, {provider, signal: controller.signal,
+    const run = () => runManaged(config, {provider, signal: controller.signal,
       progress: (phase, value) => console?.progress(phase, value),
       foreground: !headless,
       resetConnection: () => {
@@ -663,8 +662,9 @@ async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<v
         active = {selection, answerSdp, attemptNonce};
         try { return await provider.authorize(request); }
         finally { active = null; consent?.clear(); }
-      }}); }
-    finally { console?.close(); await consoleRun; }
+      }});
+    if (console) await supervisePairingConsole(console, controller, run);
+    else await run();
   } finally { console?.close(); }
 }
 

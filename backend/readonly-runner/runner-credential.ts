@@ -85,6 +85,7 @@ export async function issueCredential(identity: Identity, dtls: X509Certificate,
 
 // Check only between calls. A request in flight retains its original client.
 // A failed or uncertain issuance is terminal, even if a caller asks again.
+// Cancellation during issuance also fails: its outcome may already be unknown.
 export function idleLease<T>(issue: () => Promise<T>, now = () => performance.now()) {
   let current: Promise<T> | undefined;
   let renewAt = Infinity;
