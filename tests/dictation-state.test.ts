@@ -321,7 +321,7 @@ test('bound native transport preserves original client identity and shared dirty
 });
 
 test('original mode observer is chunk-safe, handles string escapes/reset and bounded numeric parameter lists', () => {
-  const context = {exports: {} as any, module: {exports: {} as any}, self: {}, process, setTimeout, clearTimeout};
+  const context = {exports: {} as any, module: {exports: {} as any}, self: {}, process, performance, structuredClone, queueMicrotask, setTimeout, clearTimeout};
   vm.runInNewContext(readFileSync('static/vendor/xterm.min.js', 'utf8'), context);
   const Terminal = context.exports.Terminal || context.module.exports.Terminal;
   const terminal = new Terminal();
