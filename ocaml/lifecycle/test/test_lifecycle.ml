@@ -884,17 +884,17 @@ let test_units () =
   let page_file = ref (Some (Yojson.Safe.to_string (`Assoc [ ("lost", `List [ R.entry_to_json e ]) ]))) in
   (match R.Restore.classify e with
   | R.Restore.Unmarked offer -> (
-      match Snap.begin_page_restoring page_file offer nonce with
+      match Snap.begin_restoring ~ordinary_resumed:true page_file offer nonce with
       | Ok intent -> (
           let entry = R.Restore.entry intent in
-          Alcotest.(check bool) "page intent flag" true (Option.get entry.restoring).page;
+          Alcotest.(check bool) "page intent flag" true ((Option.get entry.restoring).ordinary_resumed = Some true);
           match Snap.bind_restoring page_file intent ~created:(`Int 9) with
           | Ok _ -> ()
           | Error _ -> Alcotest.fail "page bind")
       | Error _ -> Alcotest.fail "page begin")
   | _ -> Alcotest.fail "unmarked");
   let page_entry = List.hd (R.load (Mem_snapshot.read page_file)).lost in
-  Alcotest.(check bool) "page flag survives bind and reload" true (Option.get page_entry.restoring).page;
+  Alcotest.(check bool) "page flag survives bind and reload" true ((Option.get page_entry.restoring).ordinary_resumed = Some true);
   (match R.Restore.classify page_entry with
   | R.Restore.Bound b ->
       let listed name created =
@@ -925,7 +925,7 @@ let test_units () =
   | _ -> Alcotest.fail "unmarked");
   (match R.Restore.classify e with
   | R.Restore.Unmarked offer -> (
-      match Ro.begin_page_restoring () offer nonce with
+      match Ro.begin_restoring ~ordinary_resumed:true () offer nonce with
       | Error (`Write_failed _) -> ()
       | _ -> Alcotest.fail "a page intent without a durable write")
   | _ -> Alcotest.fail "unmarked");

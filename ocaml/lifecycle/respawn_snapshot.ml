@@ -101,7 +101,8 @@ type agent = {
 
 type org = { label : string option; folder : string option; rank : json option }
 type marker = { nonce : Nonce.t; marker_created : json option;
-  ordinary_resumed : bool option; ordinary_reason : string option; artifacts_empty_confirmed : bool option }
+  ordinary_resumed : bool option; ordinary_reason : string option; artifacts_empty_confirmed : bool option;
+  ordinary_prepared : bool option; ordinary_org_state : string option }
 
 type entry = {
   name : Name.t;
@@ -171,7 +172,9 @@ let valid_marker (raw : json) =
           Some { nonce; marker_created = (if Py.is_number c then Some c else None);
                  ordinary_resumed = flag "ordinary_resumed";
                  ordinary_reason = string_opt (Py.get raw "ordinary_reason");
-                 artifacts_empty_confirmed = flag "artifacts_empty_confirmed" }
+                 artifacts_empty_confirmed = flag "artifacts_empty_confirmed";
+                 ordinary_prepared = flag "ordinary_prepared";
+                 ordinary_org_state = string_opt (Py.get raw "ordinary_org_state") }
       | None -> None)
   | _ -> None
 
@@ -259,6 +262,8 @@ let entry_to_json e : json =
            (Option.to_list (Option.map (fun v -> ("created", v)) m.marker_created)
             @ Option.to_list (Option.map (fun v -> ("ordinary_resumed", `Bool v)) m.ordinary_resumed)
             @ Option.to_list (Option.map (fun v -> ("ordinary_reason", str v)) m.ordinary_reason)
+            @ Option.to_list (Option.map (fun v -> ("ordinary_prepared", `Bool v)) m.ordinary_prepared)
+            @ Option.to_list (Option.map (fun v -> ("ordinary_org_state", str v)) m.ordinary_org_state)
             @ Option.to_list (Option.map (fun v -> ("artifacts_empty_confirmed", `Bool v)) m.artifacts_empty_confirmed)))) ]
     | None -> [])
 
@@ -726,11 +731,21 @@ module Restore = struct
   let bound_nonce = nonce_of
 
   let begin_ ?ordinary_resumed ?ordinary_reason ?artifacts_empty_confirmed s e nonce =
-    let m = { nonce; marker_created = None; ordinary_resumed; ordinary_reason; artifacts_empty_confirmed } in
+    let ordinary_prepared = Option.map (fun _ -> true) ordinary_resumed in
+    let ordinary_org_state = Option.map (fun _ -> "pending") ordinary_resumed in
+    let m = { nonce; marker_created = None; ordinary_resumed; ordinary_reason; artifacts_empty_confirmed; ordinary_prepared; ordinary_org_state } in
     Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
 
   let bind s e ~created =
     let m = { (Option.get e.restoring) with marker_created = Some created } in
+    Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
+
+  let mark_sent s e =
+    let m = { (Option.get e.restoring) with ordinary_prepared = Some false } in
+    Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
+
+  let mark_org s e state =
+    let m = { (Option.get e.restoring) with ordinary_org_state = Some state } in
     Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
 
   let withdraw s e = set_marker s (key e) None
@@ -738,7 +753,12 @@ module Restore = struct
   let session_of listed offer =
     let e = match offer with `Intent e | `Bound e -> e in
     let m = match e.restoring with Some m -> m | None -> assert false in
-    match List.find_opt (fun s -> Py.get s "name" = str e.name) listed with
+    let target = match m.ordinary_resumed with
+      | Some _ -> (match List.filter (fun s -> Py.get (Py.get s "meta") "nonce" = str m.nonce) listed with
+          | [ live ] -> Some live | _ -> None)
+      | None -> List.find_opt (fun s -> Py.get s "name" = str e.name) listed
+    in
+    match target with
     | Some live when Py.get (Py.get live "meta") "nonce" = str m.nonce -> (
         match m.marker_created with
         | Some c when not (Py.equal (Py.get live "created") c) -> None
@@ -1076,6 +1096,8 @@ module Make (S : STORE) = struct
   let begin_restoring ?ordinary_resumed ?ordinary_reason ?artifacts_empty_confirmed t offer nonce =
     transition t (fun s -> Restore.begin_ ?ordinary_resumed ?ordinary_reason ?artifacts_empty_confirmed s offer nonce)
   let bind_restoring t offer ~created = transition t (fun s -> Restore.bind s offer ~created)
+  let mark_restoring_sent t offer = transition t (fun s -> Restore.mark_sent s offer)
+  let mark_restoring_org t offer state = transition t (fun s -> Restore.mark_org s offer state)
 
   let withdraw_restoring t offer =
     transition t (fun s -> Result.map (fun s -> (s, ())) (Restore.withdraw s offer))

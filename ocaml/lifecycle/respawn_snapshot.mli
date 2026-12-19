@@ -99,7 +99,8 @@ type org = private {
 }
 
 type marker = private { nonce : Nonce.t; marker_created : json option;
-  ordinary_resumed : bool option; ordinary_reason : string option; artifacts_empty_confirmed : bool option }
+  ordinary_resumed : bool option; ordinary_reason : string option; artifacts_empty_confirmed : bool option;
+  ordinary_prepared : bool option; ordinary_org_state : string option }
 
 type entry = private {
   name : Name.t;
@@ -463,6 +464,12 @@ module Make (S : STORE) : sig
 
   val bind_restoring :
     S.t -> Restore.intent Restore.offer -> created:json -> (Restore.bound Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
+
+  val mark_restoring_sent :
+    S.t -> Restore.intent Restore.offer -> (Restore.intent Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
+
+  val mark_restoring_org :
+    S.t -> Restore.bound Restore.offer -> string -> (Restore.bound Restore.offer, [ `No_such_offer | `Write_failed of string ]) result
 
   val withdraw_restoring : S.t -> Restore.intent Restore.offer -> (unit, [ `No_such_offer | `Write_failed of string ]) result
 

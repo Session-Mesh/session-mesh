@@ -42,7 +42,8 @@ module State : sig
       and writes; without it, a table of its own, kept 120 s. *)
 end
 
-type mail = Moved of bool | Mail_error | Forge_watch_error
+type mail = Moved of bool | Mail_error | Forge_watch_error | Both_transfer_errors
+val intent_write_failure : string
 
 module type ENV = sig
   include G7b_host.HOST
@@ -70,6 +71,9 @@ module type ENV = sig
   val parse_expected : json -> (json, string) result
 
   val begin_restoring : ?ordinary_resumed:bool -> ?ordinary_reason:string -> ?artifacts_empty_confirmed:bool -> string -> json -> string -> unit G7b_error.r
+  val mark_restoring_sent : string -> json -> string -> unit G7b_error.r
+  val mark_restoring_org : string -> json -> string -> string -> unit G7b_error.r
+  val durable_page_resumes : unit -> bool
   val artifact_required : string -> json -> bool
   val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
@@ -89,7 +93,7 @@ module type ENV = sig
   val verified_restore_context : json -> context option G7b_error.r
   val context_present : context -> bool
   val resume_argv : json -> context option -> string list G7b_error.r
-  val new_session : G7b_launch.start -> string G7b_error.r
+  val new_session : ?before_send:(unit -> unit G7b_error.r) -> G7b_launch.start -> string G7b_error.r
 
   val transfer_mail : json -> json -> json -> mail G7b_error.r
   (** Transfer forge watches and [agentmail.transfer_incarnation(old, new)].

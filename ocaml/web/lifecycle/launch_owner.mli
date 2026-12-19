@@ -53,6 +53,7 @@ val resume_argv : ?strict:bool -> deps -> json -> json option -> string list G7b
 (** Select the declared client's account-aware recovery operation. *)
 
 val new_session : t -> ?extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r
+val new_session_before_send : t -> before_send:(unit -> unit G7b_error.r) -> G7b_launch.start -> string G7b_error.r
 (** [new_session(...)]: what [POST /api/restore] and the History resume call. *)
 
 val prepare_session : t -> G7b_launch.start -> preparation G7b_error.r

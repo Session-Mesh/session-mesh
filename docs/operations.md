@@ -969,7 +969,15 @@ What the mechanism guarantees, and its limits:
   marker on the offer, which is in the snapshot file, still is).
 - The page's restore (`{"names": [...]}`) refuses an offer carrying the intent ("An exact restore
   is in progress for this offer: repeat the exact request, or discard the offer") and creates
-  nothing.
+  nothing when the intent belongs to a guarded restore. Ordinary page restores
+  carry their own durable intent: a prepared launch can be retried with a fresh
+  nonce, while a possibly sent launch is completed only after the target is
+  verified. If that target cannot be found, the offer remains pending.
+- The ordinary intent's additional fields are also recorded in the private
+  `sessions-ordinary-intents.json` file, keyed by offer and nonce. This preserves
+  the pending operation when an older snapshot writer drops those fields. It
+  does not make an older server enforce the new restore safeguards; finish or
+  discard pending restores before rolling back.
 - Retrying after a success whose answer was lost finds `not-found` (phase `not-started`: this
   request created nothing): the restore happened (look for the session by name), but the tool
   cannot tell it from an offer restored by someone else.
