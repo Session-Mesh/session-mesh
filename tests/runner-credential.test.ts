@@ -155,6 +155,49 @@ test('uncertain submit ends the selection without replay or renewal', async () =
   assert.equal(calls, 1);
 });
 
+test('browser renewal shares the machine lease with the accepted selection', async () => {
+  const {runnerEndpoints} = await import('../backend/readonly-runner/runner-renewal-client.ts');
+  let now = 0, issued = 0;
+  const trace: string[] = [];
+  const issue = async () => 'synthetic-' + ++issued;
+  const issuer = 'https://login.example';
+  const root = '/coordination-lab/v1/browser-renewal/' as const;
+  const signal = AbortSignal.timeout(5000);
+  assert.equal(runnerEndpoints(issuer, issue).renewal, null);
+  const {coordination, renewal} = runnerEndpoints(issuer, issue, {
+    enabled: true, now: () => now,
+    async fetcher(input, init) {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      trace.push(path + ' ' + request.headers.get('authorization'));
+      if (path.endsWith('/invite')) return Response.json({id: 'selected'});
+      assert.equal((await request.json()).id, 'selected');
+      if (path.endsWith('/accept')) return Response.json({status: 'accepted'});
+      if (path.endsWith('/submit')) throw new Error('lost receipt');
+      return new Response(null, {status: 204});
+    },
+  });
+  assert.ok(renewal);
+  await assert.rejects(renewal(`${root}receive`, '{}', AbortSignal.abort()));
+  await assert.rejects(renewal(`${root}receive`, "", signal), /invalid_renewal_request/);
+  assert.equal(issued, 0);
+  const id = await coordination.invite('runner', 'registration');
+  assert.ok(id);
+  now = 239_000;
+  await coordination.accept(id);
+  now = 241_000;
+  await Promise.all([renewal(`${root}receive`, JSON.stringify({id}), signal),
+    coordination.invite('runner', 'registration')]);
+  await assert.rejects(renewal(`${root}submit`, JSON.stringify({id}), signal), /lost receipt/);
+  assert.equal(issued, 2);
+  assert.deepEqual(trace.slice(0, 2), ['/coordination/v1/invite Bearer synthetic-1',
+    '/coordination/v1/accept Bearer synthetic-1']);
+  assert.deepEqual(trace.slice(2, 4).sort(), ['/coordination/browser-renewal/v1/receive Bearer synthetic-2',
+    '/coordination/v1/invite Bearer synthetic-2']);
+  assert.equal(trace.length, 5);
+  assert.equal(trace[4], '/coordination/browser-renewal/v1/submit Bearer synthetic-2');
+});
+
 test('an immediate repeat of the last selection fails before accept even after idle polls', async () => {
   const ids = ['one', null, 'one'];
   const accepted: string[] = [];

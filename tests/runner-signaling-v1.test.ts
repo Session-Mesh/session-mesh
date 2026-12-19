@@ -110,3 +110,23 @@ test('Firefox answers use the existing wire profile without changing ICE or DTLS
     assert.throws(() => localAnswerToDescription(bad), TypeError);
   assert.throws(() => sdpToDescription('offer', nativeOffer.replace('o=rtc 42 2 IN IP4 127.0.0.1', origin)), TypeError);
 });
+
+test('renewal waits for a runner offer and passes the first batch through exactly once', async () => {
+  const {awaitRenewalOffer} = await import('../static/browser-renewal-follow.ts');
+  const batch = [{sequence: 0, message: sdpToDescription('offer', nativeOffer)},
+    {sequence: 1, message: {kind: 'end'}}];
+  const signal = new AbortController().signal;
+  const calls: number[] = [];
+  const submit = async () => {};
+  const buffered = await awaitRenewalOffer({submit, async receive(after) {
+    calls.push(after);
+    return calls.length === 2 ? batch : [];
+  }}, signal);
+  assert.equal(await buffered.receive(-1, signal), batch);
+  await assert.rejects(buffered.receive(-1, signal), /runner_signal_sequence/);
+  assert.deepEqual(await buffered.receive(1, signal), []);
+  assert.deepEqual(calls, [-1, -1, 1]);
+  await assert.rejects(awaitRenewalOffer({submit, receive: async () => [
+    {sequence: 0, message: sdpToDescription('answer', browserAnswer)}]}, signal), /runner_offer_missing/);
+  await assert.rejects(awaitRenewalOffer({submit, receive: async () => batch}, AbortSignal.abort()), /abort/i);
+});

@@ -3,7 +3,7 @@
 
 import {beginPublicAccountSignIn, completePublicAccountSignIn, validatePublicAuthConfig} from './public-account-auth.ts';
 import type {PublicAccessToken, PublicAuthConfig} from './public-account-auth.ts';
-import {createAttachmentAttempt, createPublicAccountBearerFetch} from './public-account-bearer.ts';
+import {createAttachmentAttempt, createPublicAccountBearerFetch, createPublicAccountRenewal} from './public-account-bearer.ts';
 import type {PublicAccountFetch} from './public-account-bearer.ts';
 import {createPublicAccountSelection} from './public-account-selection.ts';
 import {createPublicPairedRunnerSelection} from './public-account-paired-selection.ts';
@@ -18,7 +18,7 @@ import {startVerifiedPublicMesh} from './public-interactive-mesh.ts';
 
 declare global {
   interface Window {
-    MESH_PUBLIC_RUNNER_V1_CONFIG?: {enabled?: boolean; runnerAttachmentV1?: boolean; stun?: string};
+    MESH_PUBLIC_RUNNER_V1_CONFIG?: {enabled?: boolean; browserRenewalV1?: boolean; runnerAttachmentV1?: boolean; stun?: string};
     MESH_PUBLIC_ACCOUNT_AUTH_CONFIG?: PublicAuthConfig;
     MESH_TAKE_PUBLIC_CALLBACK?: () => string | null;
     /** Explicitly configured host bridge. Absent on the normal local page and public site by default. */
@@ -138,7 +138,9 @@ function signedIn(access: PublicAccessToken) {
           {detail: {runner, state, attemptSignal}}));
         if (dedicatedInteractive && state === 'failed') showInteractiveRecovery();
       },
-    }, currentLifetime)
+    }, currentLifetime, dedicatedInteractive && window.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true
+      ? createPublicAccountRenewal(config!.issuer, () => currentLifetime.aborted ? null : token,
+          window.MESH_PUBLIC_RUNNER_V1_CONFIG.browserRenewalV1 === true) : undefined)
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   const selectRegistration: typeof pairedSelection = dedicatedInteractive
     ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal) => {

@@ -1540,6 +1540,23 @@ the fingerprint with the one in the runner’s local prompt before approving the
 After a verified pairing, this browser remembers the runner key alongside the signed approval.
 Select the same runner and confirm to reconnect while the approval and certificate remain valid.
 A different account, runner or browser requires its own pairing. Control still needs local consent.
+
+### Renewing a browser approval
+
+When the saved approval expires, choose **Renew approval** on the same browser and
+compare the displayed fingerprint with the runner's local prompt. Approve only if they
+match. The browser replaces the saved approval after verifying the runner's new signed
+proof. Terminal control still requires separate consent. If the certificate has expired,
+the runner key changed, or the renewal option is unavailable, request a fresh invitation.
+
+For a separately hosted interactive client, the operator must enable the coordination
+service's renewal endpoints and set `browserRenewalV1` to `true` in both
+`MESH_PUBLIC_RUNNER_V1_CONFIG` and the foreground `--managed-v1` runner configuration.
+The runner requires `machineIdentityV1`. Renewal is disabled by default. It does not
+extend the lifetime of a browser certificate or grant access to new sessions.
+
+### Network configuration
+
 The verified Pages pipeline publishes the runner with STUN disabled and rejects changes
 to its generated configuration. For a separately hosted client, the operator can set `stun` in
 `MESH_PUBLIC_RUNNER_V1_CONFIG` to `stun:login.example.test:3478`, replacing the example

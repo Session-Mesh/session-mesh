@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createAttachmentAttempt, createPublicAccountBearerFetch} from '../static/public-account-bearer.ts';
+import {createAttachmentAttempt, createPublicAccountBearerFetch, createPublicAccountRenewal} from '../static/public-account-bearer.ts';
 
 const issuer = 'https://identity.example.test';
 const token = {accessToken: 'memory-only-token', expiresAt: 20_000};
@@ -66,6 +66,29 @@ test('unknown paths, foreign origins, queries and non-POST requests are refused'
   assert.throws(() => createPublicAccountBearerFetch('http://identity.example.test', () => token));
   assert.throws(() => createPublicAccountBearerFetch(`${issuer}/tenant`, () => token));
 });
+
+test('renewal is opt-in and separate from ordinary account requests', async () => {
+  const calls: string[] = [];
+  const fetcher = async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return new Response(null, {status: 204});
+  };
+  let live = true;
+  const read = () => live ? {...token, expiresAt: Date.now() + 30000} : null;
+  const ordinary = createPublicAccountBearerFetch(issuer, read, fetcher);
+  const route = '/coordination/browser-renewal/v1/capability';
+  await assert.rejects(ordinary(route, {method: 'POST'}), /route_refused/);
+  assert.equal(createPublicAccountRenewal(issuer, read, false, fetcher), null);
+  const post = createPublicAccountRenewal(issuer, read, true, fetcher);
+  assert.ok(post);
+  const signal = new AbortController().signal;
+  await post('/coordination-lab/v1/browser-renewal/capability', '{}', signal);
+  live = false;
+  await assert.rejects(post('/coordination-lab/v1/browser-renewal/receive', '{}', signal),
+    /credential_unavailable/);
+  assert.deepEqual(calls, [issuer + route]);
+});
+
 test('attachment receipts accept mixed-case JSON but reject other media types', async () => {
   const {signal} = new AbortController();
   let type = 'Application/JSON; charset=utf-8';

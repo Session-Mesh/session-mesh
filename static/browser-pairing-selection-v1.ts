@@ -70,9 +70,21 @@ export async function selectBrowserInvitation(invitation: InvitationVerified, re
     throw new TypeError('browser_invitation_invalid');
   // Claim before the mutation: a lost response may have committed the selection.
   localInvitations.delete(invitation);
+  const selection = await requestRunnerSelection(invitation, request, signal);
+  const pending = Object.freeze({state: 'selection_pending' as const, invitation, selection});
+  localSelections.add(pending);
+  return pending;
+}
+
+// Selection is a rendezvous only. Neither this receipt nor a stored digest grants access.
+export async function requestRunnerSelection(target: Pick<RunnerSelection, 'registrationId' | 'runnerId'>,
+  request: AccountRequest, signal: AbortSignal): Promise<RunnerSelection> {
+  const {registrationId, runnerId} = target;
+  if (!printable(registrationId) || !printable(runnerId) || signal.aborted)
+    throw new TypeError('browser_selection_invalid');
   const response = await request('/coordination/v1/select', {method: 'POST', signal,
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({registration_id: invitation.registrationId, runner_id: invitation.runnerId})});
+    body: JSON.stringify({registration_id: registrationId, runner_id: runnerId})});
   if (signal.aborted || response.status !== 201 || !response.body) throw new Error('browser_selection_unavailable');
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -96,11 +108,7 @@ export async function selectBrowserInvitation(invitation: InvitationVerified, re
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
       Object.keys(data).length !== 1 || !selectionId((data as Record<string, unknown>).id))
     throw new Error('browser_selection_invalid');
-  const pending = Object.freeze({state: 'selection_pending' as const, invitation,
-    selection: Object.freeze({id: (data as {id: string}).id,
-      registrationId: invitation.registrationId, runnerId: invitation.runnerId})});
-  localSelections.add(pending);
-  return pending;
+  return Object.freeze({id: (data as {id: string}).id, registrationId, runnerId});
 }
 
 /** Final state exists only after signed proof, ready, inventory and exact session selection. */

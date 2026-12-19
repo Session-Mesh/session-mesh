@@ -81,7 +81,7 @@ export function attachCamera(input: HTMLTextAreaElement, prepare: HTMLButtonElem
               if (!text) return close('account.runnerScanMismatch');
               close();
               input.value = text;
-              update();
+              input.dispatchEvent(new win.Event('input'));
               prepare.focus();
               return;
             }

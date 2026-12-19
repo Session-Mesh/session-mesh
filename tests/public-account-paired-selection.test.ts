@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createPublicAccountRenewal} from '../static/public-account-bearer.ts';
 import {createPublicPairedRunnerSelection, unsupportedScopedRequest} from '../static/public-account-paired-selection.ts';
 import type {PublicPairedRunnerBridge} from '../static/public-account-paired-selection.ts';
 
@@ -163,4 +164,27 @@ test('a failed QR digest leaves selection unavailable and unclaimed', async t =>
   assert.equal(await select(runner, signal), 'unavailable');
   assert.equal(select.wasClaimed?.(signal), false);
   assert.deepEqual(paths, ['/coordination/v1/pairing-context']);
+});
+
+test('renewal requires an enabled interactive host and rejects mixed proof sources before selection', async () => {
+  let posts = 0;
+  const fetcher = async (path: RequestInfo | URL) => {
+    if (path === '/coordination/v1/pairing-context') return Response.json({pairing_account_id: 'A'.repeat(43)},
+      {headers: {'Cache-Control': 'no-store'}});
+    posts++;
+    throw new Error('unexpected selection');
+  };
+  for (const mode of ['disabled', 'read-only', 'mixed', 'lost']) {
+    const renewalStore = {renewalDigest: async () => mode === 'lost' ? null : 'A'.repeat(43)} as unknown as import('../static/hosted-browser-certificate.ts').HostedRunnerCertificateStore;
+    const bridge: PublicPairedRunnerBridge = {
+      enabled: true, ...(mode === 'read-only' ? {} : {interactiveMesh: true as const}),
+      resolve: async () => ({renewalStore, browserCertificate: {} as RTCCertificate,
+        directScopedInventory: true as const, ...(mode === 'mixed' ? {localQr: qr} : {})}),
+      chooseSession: async () => null, attachTransport: () => {}, followState: () => {},
+    };
+    const select = createPublicPairedRunnerSelection(fetcher, bridge, new AbortController().signal,
+      createPublicAccountRenewal('https://login.example', () => null, mode !== 'disabled', fetcher));
+    assert.equal(await select(runner, new AbortController().signal), 'unpaired');
+  }
+  assert.equal(posts, 0);
 });

@@ -9,7 +9,7 @@ import {createHostedRunnerCertificateStore} from './hosted-browser-certificate.t
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {TrustedPublicPairing} from './public-account-paired-selection.ts';
 
-type Config = Readonly<{enabled: true; stun?: string}>;
+type Config = Readonly<{enabled: true; browserRenewalV1?: boolean; stun?: string}>;
 type HostWindow = Window & {
   MESH_PUBLIC_RUNNER_V1_CONFIG?: Config;
   MESH_PUBLIC_RUNNER_PAIRING_V1?: {
@@ -61,14 +61,25 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
     const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.textContent = t('common.cancel');
     dialog.append(title, help, input, error, pin, prepare, confirm, again, cancel);
     doc.body.append(dialog);
+    const renew = doc.createElement('button'); renew.type = 'button'; renew.hidden = true;
+    renew.textContent = t('account.runnerRenew');
     let expiryNotice: HTMLParagraphElement | undefined;
     let prepared: TrustedPublicPairing | null = null;
     if (!input.value) {
       const saved = await certificateStore.pairingStatus();
       if (signal.aborted) { dialog.remove(); active = false; return null; }
-      if (saved === 'expired') {
-        expiryNotice = doc.createElement('p'); expiryNotice.textContent = t('account.runnerApprovalExpired');
+      if (saved === 'expired' || saved === 'certificate-expired') {
+        expiryNotice = doc.createElement('p');
+        expiryNotice.textContent = saved === 'certificate-expired'
+          ? t('account.runnerCertificateExpired') : t('account.runnerApprovalExpired');
         help.before(expiryNotice);
+        if (saved === 'expired' && host.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
+            host.MESH_PUBLIC_RUNNER_V1_CONFIG.browserRenewalV1 === true) {
+          expiryNotice.textContent = t('account.runnerRenewHelp');
+          expiryNotice.after(renew);
+          renew.hidden = false;
+          input.addEventListener('input', () => { renew.hidden = !!input.value; });
+        }
       } else if (saved) {
         prepared = {pinnedKey: saved.key, retainedApproval: saved.envelope,
           browserCertificate: saved.browserCertificate, directScopedInventory: true};
@@ -111,6 +122,23 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
       dialog.addEventListener('cancel', onCancel);
       cancel.addEventListener('click', abort);
       confirm.addEventListener('click', () => finish(prepared));
+      renew.addEventListener('click', async () => {
+        if (settled || prepared || renew.hidden || input.value || prepare.disabled) return;
+        renew.disabled = true; prepare.disabled = true; input.disabled = true;
+        const saved = await certificateStore.load();
+        if (settled || signal.aborted) return;
+        if (!saved || !await certificateStore.renewalDigest()) {
+          renew.hidden = true; prepare.disabled = false; input.disabled = false;
+          if (expiryNotice) expiryNotice.textContent = t('account.runnerApprovalExpired');
+          return;
+        }
+        if (settled || signal.aborted || input.value) { finish(null); return; }
+        renew.hidden = true; expiryNotice?.remove();
+        help.textContent = t('account.runnerRenewCheck');
+        pin.textContent = t('account.runnerQrFingerprint') + ' ' + saved.browserSha256;
+        pin.hidden = false;
+        finish({renewalStore: certificateStore, browserCertificate: saved.browserCertificate, directScopedInventory: true});
+      });
       again.addEventListener('click', () => {
         if (settled || again.hidden) return;
         // A revoked approval can still verify locally, even for the same runner key.
@@ -119,8 +147,8 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
         help.textContent = t('account.runnerQrHelp');
         pin.hidden = true; pin.textContent = '';
         again.hidden = true; confirm.hidden = true;
-        input.hidden = false; prepare.hidden = false;
         disposeCamera = attachCamera(input, prepare, error, runner, t);
+        input.hidden = false; prepare.hidden = false;
         input.focus();
       });
       prepare.addEventListener('click', async () => {
@@ -138,7 +166,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
             throw new Error('runner_certificate_unavailable');
           const {browserCertificate} = storedCertificate;
           if (settled || signal.aborted) return;
-          expiryNotice?.remove();
+          renew.hidden = true; expiryNotice?.remove();
           disposeCamera();
           // A scanned or typed invitation always uses its own challenge.
           prepared = {localQr: qr, browserCertificate, directScopedInventory: true,

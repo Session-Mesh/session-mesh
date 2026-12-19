@@ -526,3 +526,149 @@ test('clock rollback during consent keeps the new approval within seven days and
   assert.equal(parseSignedEnvelope(await decision.attest(attestationRequest(decision))).kind,
     'pairing_attestation_v1');
 });
+
+test('renewal correlation reads the exact expired association without granting access', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  const first = await authorizeNew(f, provider);
+  assert.ok(first && provider.matchesExpiredApproval);
+  const {createHash} = await import('node:crypto');
+  const digest = createHash('sha256').update(first.approvalEnvelope).digest('base64url');
+  const {registration, runner, browserFingerprint} = request();
+  const match = provider.matchesExpiredApproval;
+  const before = readFileSync(f.statePath);
+  assert.equal(await match(registration, runner, digest), false);
+  const original = parseSignedEnvelope(first.approvalEnvelope);
+  assert.equal(original.kind, 'pairing_approval_v1');
+  f.setNow(original.approval.expiry);
+  assert.equal(await match(registration, runner, digest), true);
+  const {renewalAttempt} = await import('../backend/readonly-runner/renewal-attempt.ts');
+  const id = 'A'.repeat(43);
+  const attempt = renewalAttempt(provider, {id, registration, runner,
+    deadlineMs: performance.now() + 60_000, signal: new AbortController().signal});
+  const challengeReply = await attempt.begin(Buffer.from(JSON.stringify({
+    kind: 'browser_renewal_request_v1', id, approval_sha256: digest})));
+  assert.ok(challengeReply);
+  const confirmation = await attempt.takeForConfirmation(id, challengeReply.pairing_challenge, browserFingerprint);
+  assert.ok(confirmation);
+  assert.equal(await confirmation.confirm(async () => true), true);
+  assert.equal(await match(registration, runner, digest), true);
+  assert.equal(await match(registration, runner, digest, browserFingerprint), true);
+  assert.equal(await match(registration, runner, digest, new Uint8Array(32)), false);
+  assert.equal(await match(registration, runner, 'A'.repeat(43)), false);
+  assert.equal(await match('other', runner, digest), false);
+  assert.equal(await match(registration, 'other', digest), false);
+  assert.equal(await provider.hasActiveApproval(request()), false);
+  f.setCertificateExpiryOffset(0);
+  assert.equal(await match(registration, runner, digest), false);
+  assert.deepEqual(readFileSync(f.statePath), before);
+  assert.equal(f.confirmations(), 1);
+});
+
+test('negotiated renewal signs only after fresh local consent within the same attempt', async t => {
+  for (const mode of ['abort', 'timeout', 'deny', 'different-browser', 'accept']) {
+    const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+    const provider = await createLocalPairingProvider(f.options);
+    const first = await authorizeNew(f, provider);
+    assert.ok(first && provider.negotiatedRenewal);
+    const original = parseSignedEnvelope(first.approvalEnvelope);
+    assert.equal(original.kind, 'pairing_approval_v1');
+    f.setNow(original.approval.expiry);
+    const before = readFileSync(f.statePath);
+    const {createHash} = await import('node:crypto');
+    const digest = createHash('sha256').update(first.approvalEnvelope).digest('base64url');
+    const {registration, runner} = request();
+    const id = 'B'.repeat(43);
+    const controller = new AbortController();
+    const flow = provider.negotiatedRenewal({registration, runner, id, deadlineMs: 120_000, signal: controller.signal});
+    const reply = await flow.begin(Buffer.from(JSON.stringify({kind: 'browser_renewal_request_v1',
+      id, approval_sha256: digest})));
+    assert.ok(reply);
+    const bytes = decodeBase64url32(reply.pairing_challenge);
+    f.expectConsent(registration, bytes);
+    if (mode === 'abort') f.duringConfirm(() => controller.abort());
+    if (mode === 'timeout') f.duringConfirm(() => f.setMono(70_000));
+    if (mode === 'deny') f.deny();
+    const result = await flow.confirmAnswer(id, reply.pairing_challenge,
+      mode === 'different-browser' ? new Uint8Array(32) : fingerprint);
+    assert.equal(await flow.confirmAnswer(id, reply.pairing_challenge, fingerprint), null);
+    assert.equal(f.confirmations(), mode === 'different-browser' ? 1 : 2);
+    if (mode !== 'accept') {
+      assert.equal(result, null);
+      assert.deepEqual(readFileSync(f.statePath), before);
+      continue;
+    }
+    assert.ok(result?.operatorConfirmed);
+    const signed = parseSignedEnvelope(result.approvalEnvelope);
+    assert.equal(signed.kind, 'pairing_approval_v1');
+    assert.ok(await verifySignedEnvelope(signed, first.runnerPublicKey));
+    assert.deepEqual(signed.approval.browserFingerprint, fingerprint);
+    assert.deepEqual(signed.approval.pairingChallenge, bytes);
+    assert.equal(signed.approval.expiry, original.approval.expiry + 7 * 86400);
+  }
+});
+
+test('closure and deadline release the provider even when the operator never answers', {timeout: 5000}, async t => {
+  for (const mode of ['abort', 'deadline']) {
+    const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+    let cancellation: AbortSignal | undefined;
+    const provider = await createLocalPairingProvider({...f.options, confirm: (request, signal) => {
+      cancellation = signal;
+      return f.options.confirm(request);
+    }});
+    const first = await authorizeNew(f, provider);
+    assert.ok(first && provider.negotiatedRenewal);
+    const original = parseSignedEnvelope(first.approvalEnvelope);
+    assert.equal(original.kind, 'pairing_approval_v1');
+    f.setNow(original.approval.expiry);
+    const before = readFileSync(f.statePath);
+    const {createHash} = await import('node:crypto');
+    const digest = createHash('sha256').update(first.approvalEnvelope).digest('base64url');
+    const {registration, runner} = request();
+    const id = 'C'.repeat(43);
+    const controller = new AbortController();
+    const flow = provider.negotiatedRenewal({registration, runner, id, deadlineMs: mode === 'abort' ? 100_000 : 10_050,
+      signal: controller.signal});
+    const reply = await flow.begin(Buffer.from(JSON.stringify({kind: 'browser_renewal_request_v1',
+      id, approval_sha256: digest})));
+    assert.ok(reply);
+    f.expectConsent(registration, decodeBase64url32(reply.pairing_challenge));
+    const paused = f.pauseAtConsent();
+    const answer = flow.confirmAnswer(id, reply.pairing_challenge, fingerprint);
+    await paused.entered;
+    const queued = provider.hasActiveApproval(request());
+    if (mode === 'abort') controller.abort();
+    assert.equal(await answer, null);
+    assert.equal(cancellation?.aborted, true);
+    assert.equal(await queued, false);
+    paused.resume();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(readFileSync(f.statePath), before);
+  }
+});
+
+test('renewal after restart can challenge before DTLS but cannot confirm without live evidence', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const first = await authorizeNew(f, await createLocalPairingProvider(f.options));
+  assert.ok(first);
+  const original = parseSignedEnvelope(first.approvalEnvelope);
+  assert.equal(original.kind, 'pairing_approval_v1');
+  f.setNow(original.approval.expiry);
+  const {createHash} = await import('node:crypto');
+  const digest = createHash('sha256').update(first.approvalEnvelope).digest('base64url');
+  const {registration, runner} = request();
+  const id = 'B'.repeat(43);
+  const before = readFileSync(f.statePath);
+  const restarted = await createLocalPairingProvider({...f.options, browserCertificateExpiresMs: () => Number.NaN});
+  const flow = restarted.negotiatedRenewal!({registration, runner, id, deadlineMs: 120_000,
+    signal: new AbortController().signal});
+  const reply = await flow.begin(Buffer.from(JSON.stringify({kind: 'browser_renewal_request_v1',
+    id, approval_sha256: digest})));
+  assert.ok(reply);
+  assert.equal(await flow.confirmAnswer(id, reply.pairing_challenge, fingerprint), null);
+  assert.equal(await restarted.hasActiveApproval(request()), false);
+  assert.equal(f.confirmations(), 1);
+  assert.deepEqual(readFileSync(f.statePath), before);
+  f.setNow(Math.ceil(first.browserCertificateExpiresMs / 1000));
+  assert.equal(await restarted.matchesExpiredApproval!(registration, runner, digest), false);
+});
