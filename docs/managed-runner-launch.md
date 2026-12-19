@@ -116,7 +116,7 @@ after a completed terminal connection. It finishes closing the previous peer
 before accepting another selection. Each connection checks the session
 identity again and requires fresh consent for control. Use `quit` to stop.
 If the channel closes or the selection deadline passes while the session chooser is open,
-the foreground machine runner finishes closing that peer and waits for a new invitation.
+the foreground machine runner finishes closing that peer and waits for a new selection.
 It does not select a session automatically. An immediate repeat of the last selection ID
 is refused before acceptance. An invalid selection still stops the runner.
 An error during signaling or teardown stops the runner. Static bearer and
@@ -132,6 +132,8 @@ storage intact.
 
 The runner's machine identity and the browser's approval have separate
 lifetimes. An approval lasts up to seven days and ends sooner if the browser
-certificate expires. After expiry, use a fresh invitation and confirm the
-new pairing locally. Renewing the machine credential never extends the
+certificate expires. If the approval expires while the certificate is still
+valid, sites with [browser renewal](features.md#renewing-a-browser-approval)
+enabled can request a new signed approval with local confirmation. Otherwise
+use a fresh invitation. Renewing the machine credential never extends the
 browser approval or grants terminal control.

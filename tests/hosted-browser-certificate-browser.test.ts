@@ -3,11 +3,22 @@
 
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import type {} from '../static/public-account-entry.ts';
+import type {HostedRunnerCertificateStore} from '../static/hosted-browser-certificate.ts';
+import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {test} from 'node:test';
 import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
 import {chromiumLaunchOptions} from './helpers/browser-launch.ts';
+
+type BrowserFixture = Window & {
+  HostedBrowserCertificateTest?: Pick<typeof import('../static/hosted-browser-certificate.ts'),
+    'createHostedBrowserCertificateStore' | 'createHostedRunnerCertificateStore'> &
+    Pick<typeof import('../static/local-pairing-v1.ts'), 'encodeApprovalInput' | 'encodeBase64url32' | 'encodeSignedEnvelope'> &
+    Pick<typeof import('../static/public-runner-provider.ts'), 'createPublicRunnerQrResolver'>;
+  store?: HostedRunnerCertificateStore;
+};
 
 const executable = process.env.MESH_CHROMIUM ?? '';
 const skip = !executable && !process.env.MESH_REQUIRE_BROWSER ? 'MESH_CHROMIUM not set' : false;
@@ -45,17 +56,17 @@ async function browserPage<T>(run: (page: import('playwright-core').Page) => Pro
 test('hosted browser certificate survives page reload with its fingerprint and key handle', {skip}, async () => {
   await browserPage(async page => {
     const first = await page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: {createHostedBrowserCertificateStore: Function}}).HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const certificate = await api.createHostedBrowserCertificateStore().loadOrCreate();
-      return {pin: certificate.getFingerprints().find((item: RTCDtlsFingerprint) => item.algorithm.toLowerCase() === 'sha-256')?.value,
+      return {pin: certificate.getFingerprints().find((item: RTCDtlsFingerprint) => item.algorithm?.toLowerCase() === 'sha-256')?.value,
         expires: certificate.expires};
     });
     assert.match(first.pin ?? '', /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i);
     await page.reload();
     const second = await page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: {createHostedBrowserCertificateStore: Function}}).HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const certificate = await api.createHostedBrowserCertificateStore().loadOrCreate();
-      const pin = certificate.getFingerprints().find((item: RTCDtlsFingerprint) => item.algorithm.toLowerCase() === 'sha-256')?.value;
+      const pin = certificate.getFingerprints().find((item: RTCDtlsFingerprint) => item.algorithm?.toLowerCase() === 'sha-256')?.value;
       const peer = new RTCPeerConnection({iceServers: [], certificates: [certificate]});
       try {
         peer.createDataChannel('certificate-reuse');
@@ -74,20 +85,20 @@ test('hosted browser certificate survives page reload with its fingerprint and k
 test('hosted browser certificate replaces an expired IndexedDB record', {skip}, async () => {
   await browserPage(async page => {
     const result = await page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: {createHostedBrowserCertificateStore: Function}}).HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const name = 'mesh-cert-expiry-test';
-      const old = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+      const old = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'} as EcKeyGenParams);
       // Certificate expiration is serialized at the browser's clock precision. Wait
       // across a second boundary so the replacement remains valid at the test clock.
       await new Promise(resolve => setTimeout(resolve, 1_100));
-      const replacement = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+      const replacement = await RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'} as EcKeyGenParams);
       const initial = await api.createHostedBrowserCertificateStore({databaseName: name,
         generateCertificate: async () => old}).loadOrCreate();
       const now = initial.expires + 1;
       const renewed = await api.createHostedBrowserCertificateStore({databaseName: name, now: () => now,
         generateCertificate: async () => replacement}).loadOrCreate();
       const pin = (value: RTCCertificate) => value.getFingerprints()
-        .find(item => item.algorithm.toLowerCase() === 'sha-256')?.value;
+        .find(item => item.algorithm?.toLowerCase() === 'sha-256')?.value;
       return {oldPin: pin(initial), renewedPin: pin(renewed), expires: renewed.expires, now};
     });
     assert.ok(result.oldPin);
@@ -100,7 +111,7 @@ test('hosted browser certificate replaces an expired IndexedDB record', {skip}, 
 test('hosted browser certificate replaces a malformed IndexedDB record', {skip}, async () => {
   await browserPage(async page => {
     const result = await page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: {createHostedBrowserCertificateStore: Function}}).HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const name = 'mesh-cert-corruption-test';
       await api.createHostedBrowserCertificateStore({databaseName: name}).loadOrCreate();
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -117,7 +128,7 @@ test('hosted browser certificate replaces a malformed IndexedDB record', {skip},
       database.close();
       const replacement = await api.createHostedBrowserCertificateStore({databaseName: name}).loadOrCreate();
       return {isCertificate: replacement instanceof RTCCertificate,
-        pin: replacement.getFingerprints().find(item => item.algorithm.toLowerCase() === 'sha-256')?.value};
+        pin: replacement.getFingerprints().find(item => item.algorithm?.toLowerCase() === 'sha-256')?.value};
     });
     assert.equal(result.isCertificate, true);
     assert.match(result.pin ?? '', /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i);
@@ -127,14 +138,14 @@ test('hosted browser certificate replaces a malformed IndexedDB record', {skip},
 test('hosted browser certificate fails closed when IndexedDB is unavailable', {skip}, async () => {
   await browserPage(async page => {
     const result = await page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: {createHostedBrowserCertificateStore: Function}}).HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       let generated = 0;
       const unavailable = {open() { throw new Error('blocked'); }} as unknown as IDBFactory;
       try {
         await api.createHostedBrowserCertificateStore({indexedDB: unavailable,
           generateCertificate: async () => {
             generated++;
-            return RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+            return RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'} as EcKeyGenParams);
           }}).loadOrCreate();
         return {error: '', generated};
       } catch (error) { return {error: error instanceof Error ? error.message : String(error), generated}; }
@@ -147,9 +158,7 @@ test('hosted browser certificate fails closed when IndexedDB is unavailable', {s
 test('hosted runner certificates are isolated by account and runner without granting follow authority', {skip}, async () => {
   await browserPage(async page => {
     const result = await page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: {
-        createHostedRunnerCertificateStore: Function;
-      }}).HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const runner = {registrationId: 'reg-a', runnerId: 'runner-a'};
       const secondRunner = {registrationId: 'reg-b', runnerId: 'runner-b'};
       const storeA = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-a', runner, enabled: true});
@@ -158,7 +167,7 @@ test('hosted runner certificates are isolated by account and runner without gran
       const missing = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-a', runner, enabled: true,
         generateCertificate: async () => {
           generatedWithoutExistingCertificate++;
-          return RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'});
+          return RTCPeerConnection.generateCertificate({name: 'ECDSA', namedCurve: 'P-256'} as EcKeyGenParams);
         }});
       const absentWithGenerator = await missing.load();
       const preparedA = await storeA.prepare();
@@ -193,8 +202,7 @@ test('hosted runner certificates are isolated by account and runner without gran
     assert.equal(result.disabledLoad, null);
     await page.reload();
     const persisted = await page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: {createHostedRunnerCertificateStore: Function}})
-        .HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-a', enabled: true,
         runner: {registrationId: 'reg-a', runnerId: 'runner-a'}});
       return store.load();
@@ -206,13 +214,13 @@ test('hosted runner certificates are isolated by account and runner without gran
 test('a retained signed approval survives reload only for the same account, runner, key and certificate', {skip}, async () => {
   await browserPage(async page => {
     const first = await page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
-        .HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
       const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
         enabled: true});
       await store.prepare();
       const loaded = await store.load();
+      if (!loaded) throw new Error("Missing browser certificate");
       const keyPair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
       const publicKey = new Uint8Array(await crypto.subtle.exportKey('raw', keyPair.publicKey));
       const pin = new Uint8Array(loaded.browserSha256.split(':').map((part: string) => parseInt(part, 16)));
@@ -220,7 +228,7 @@ test('a retained signed approval survives reload only for the same account, runn
       const input = api.encodeApprovalInput({runnerPublicKey: publicKey, account: 'subject-retained',
         registration: runner.registrationId, runner: runner.runnerId, browserFingerprint: pin,
         pairingChallenge: new Uint8Array(32).fill(7), issued, expiry: issued + 3600});
-      const signature = new Uint8Array(await crypto.subtle.sign('Ed25519', keyPair.privateKey, input));
+      const signature = new Uint8Array(await crypto.subtle.sign('Ed25519', keyPair.privateKey, Uint8Array.from(input)));
       const envelope = api.encodeSignedEnvelope('pairing_approval_v1', input, signature);
       const publicText = api.encodeBase64url32(publicKey);
       const saved = await store.saveVerifiedApproval(publicText, envelope);
@@ -229,7 +237,7 @@ test('a retained signed approval survives reload only for the same account, runn
         browserFingerprint: new Uint8Array(32).fill(9), pairingChallenge: new Uint8Array(32).fill(7),
         issued, expiry: issued + 3600});
       const wrongPinSignature = new Uint8Array(await crypto.subtle.sign('Ed25519', keyPair.privateKey,
-        wrongPinInput));
+        Uint8Array.from(wrongPinInput)));
       const wrongCertificate = await store.saveVerifiedApproval(publicText,
         api.encodeSignedEnvelope('pairing_approval_v1', wrongPinInput, wrongPinSignature));
       const wrongKey = await store.loadApproval(api.encodeBase64url32(new Uint8Array(32).fill(4)));
@@ -241,7 +249,16 @@ test('a retained signed approval survives reload only for the same account, runn
       const expiredStore = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
         enabled: true, now: () => (issued + 3600) * 1000 + 1});
       const expired = await expiredStore.loadApproval(publicText);
-      return {expiredStatus: await expiredStore.pairingStatus(), expiredAccess: await expiredStore.loadRetained(),
+      const expiredOptions = {accountNamespace: 'subject-retained', runner, enabled: true,
+        now: () => (issued + 3600) * 1000 + 1};
+      const digestFor = (change: object) =>
+        api.createHostedRunnerCertificateStore({...expiredOptions, ...change}).renewalDigest();
+      return {digest: await expiredStore.renewalDigest(), active: await store.renewalDigest(),
+        other: await digestFor({accountNamespace: 'other'}),
+        differentRunner: await digestFor({runner: {...runner, runnerId: 'runner-other'}}),
+        certificateEnd: loaded.browserCertificate.expires,
+        stale: await digestFor({now: () => loaded.browserCertificate.expires}),
+        expiredStatus: await expiredStore.pairingStatus(), expiredAccess: await expiredStore.loadRetained(),
         saved, wrongCertificate, wrongKey, wrongAccount, wrongRunner, tampered, expired,
         publicText, envelope};
     });
@@ -252,12 +269,13 @@ test('a retained signed approval survives reload only for the same account, runn
     assert.equal(first.wrongRunner, null);
     assert.equal(first.tampered, false);
     assert.equal(first.expired, null);
+    assert.equal(first.digest, createHash('sha256').update(first.envelope).digest('base64url'));
+    assert.deepEqual([first.active, first.other, first.differentRunner, first.stale], [null, null, null, null]);
     assert.equal(first.expiredStatus, 'expired');
     assert.equal(first.expiredAccess, null);
     await page.reload();
     const persisted = await page.evaluate(async publicText => {
-      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
-        .HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
       const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained', runner,
         enabled: true});
@@ -267,10 +285,9 @@ test('a retained signed approval survives reload only for the same account, runn
     }, first.publicText);
     assert.equal(persisted, first.envelope);
     const reconnected = page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
-        .HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const resolve = api.createPublicRunnerQrResolver({
-        MESH_PUBLIC_ACCOUNT_AUTH_CONFIG: {enabled: true, issuer: 'https://login.example.test'},
+        MESH_PUBLIC_ACCOUNT_AUTH_CONFIG: {enabled: true, issuer: 'https://login.example.test', clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback.html'},
         MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true, stun: 'stun:login.example.test:3478'},
       });
       const controller = new AbortController();
@@ -285,10 +302,9 @@ test('a retained signed approval survives reload only for the same account, runn
     assert.deepEqual(await reconnected, {approval: first.envelope, ice: [{urls: 'stun:login.example.test:3478'}]});
     await page.clock.setFixedTime(new Date(Date.now() + 2 * 3600_000));
     const expiredPrompt = page.evaluate(async () => {
-      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
-        .HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const resolve = api.createPublicRunnerQrResolver({
-        MESH_PUBLIC_ACCOUNT_AUTH_CONFIG: {enabled: true, issuer: 'https://login.example.test'},
+        MESH_PUBLIC_ACCOUNT_AUTH_CONFIG: {enabled: true, issuer: 'https://login.example.test', clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback.html'},
         MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true},
       });
       return resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
@@ -306,10 +322,51 @@ test('a retained signed approval survives reload only for the same account, runn
     assert.equal(await page.getByText('account.runnerQrFingerprint').isVisible(), true);
     await page.getByRole('button', {name: 'common.cancel'}).click();
     assert.equal(await expiredPrompt, null);
+    const renewal = page.evaluate(async () => {
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
+      const resolve = api.createPublicRunnerQrResolver({
+        MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true, browserRenewalV1: true},
+      });
+      const controller = new AbortController();
+      try {
+        const choice = await resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
+          'subject-retained', controller.signal);
+        return {hasDigest: !!await choice?.renewalStore?.renewalDigest(),
+          grants: !!(choice?.retainedApproval || choice?.localQr || choice?.pinnedKey)};
+      } finally { controller.abort(); }
+    });
+    const button = page.getByRole('button', {name: 'account.runnerRenew', exact: true});
+    await button.waitFor({timeout: 5000});
+    const input = page.getByRole('textbox', {name: 'account.runnerQrInput'});
+    await input.fill('manual');
+    assert.equal(await button.isVisible(), false);
+    await input.fill('');
+    await button.click();
+    assert.deepEqual(await renewal, {hasDigest: true, grants: false});
+    await page.clock.setFixedTime(new Date(first.certificateEnd));
+    const replace = page.evaluate(async () => {
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
+      const resolve = api.createPublicRunnerQrResolver({
+        MESH_PUBLIC_RUNNER_V1_CONFIG: {enabled: true, browserRenewalV1: true},
+      });
+      return resolve({registrationId: 'reg-retained', runnerId: 'runner-retained'},
+        'subject-retained', new AbortController().signal);
+    });
+    await page.getByText('account.runnerCertificateExpired', {exact: true}).waitFor({timeout: 5000});
+    assert.equal(await button.isVisible(), false);
+    assert.equal(await input.isVisible(), true);
+    assert.equal(await page.getByRole('button', {name: 'account.runnerQrContinue'}).count(), 0);
+    await page.getByRole('button', {name: 'common.cancel'}).click();
+    assert.equal(await replace, null);
     await page.clock.setFixedTime(new Date());
+    assert.equal(await page.evaluate(async () => {
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
+      const store = api.createHostedRunnerCertificateStore({accountNamespace: 'subject-retained',
+        runner: {registrationId: 'reg-retained', runnerId: 'runner-retained'}, enabled: true});
+      return (await store.loadRetained())?.envelope;
+    }), first.envelope, 'opening and cancelling the dialog did not replace the stored certificate');
     const oversized = await page.evaluate(async publicText => {
-      const api = (window as Window & {HostedBrowserCertificateTest: Record<string, Function>})
-        .HostedBrowserCertificateTest;
+      const api = (window as BrowserFixture).HostedBrowserCertificateTest!;
       const runner = {registrationId: 'reg-retained', runnerId: 'runner-retained'};
       const material = new TextEncoder().encode(JSON.stringify([
         'session-mesh-hosted-runner-certificate-v1', 'subject-retained', runner.registrationId, runner.runnerId]));
@@ -335,10 +392,124 @@ test('a retained signed approval survives reload only for the same account, runn
   });
 });
 
+test('browser and runner correlate a renewed signature across reload without changing the certificate', {skip}, async t => {
+  const {createLocalPairingProvider} = await import('../backend/readonly-runner/local-pairing-provider.ts');
+  const {decodeBase64url32, parseSignedEnvelope} = await import('../static/local-pairing-v1.ts');
+  const {mkdtemp, rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const {join} = await import('node:path');
+  const root = await mkdtemp(join(tmpdir(), 'mesh-bind-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  await browserPage(async page => {
+    let now = Math.floor(Date.now() / 1000);
+    const account = 'test-subject';
+    const registration = 'test-registration';
+    const runner = 'test-runner';
+    const open = () => page.evaluate(async ({account, registration, runner, now}) => {
+      const w = window as BrowserFixture;
+      w.store = w.HostedBrowserCertificateTest!.createHostedRunnerCertificateStore({enabled: true,
+        accountNamespace: account, runner: {registrationId: registration, runnerId: runner}, now: () => now * 1000});
+      await w.store.prepare();
+      const row = await w.store.load();
+      if (!row) throw new Error("Missing browser certificate");
+      return {pin: row.browserSha256, expires: row.browserCertificate.expires,
+        digest: await w.store.renewalDigest(), saved: (await w.store.loadRetained())?.envelope ?? null};
+    }, {account, registration, runner, now});
+    const initial = await open();
+    const browserFingerprint = Uint8Array.from(Buffer.from(initial.pin.replaceAll(':', ''), 'hex'));
+    const prompted: string[] = [];
+    const provider = await createLocalPairingProvider({account, nowSeconds: () => now,
+      statePath: join(root, 'state.json'), browserCertificateExpiresMs: () => initial.expires,
+      confirm: async prompt => {
+        assert.deepEqual(prompt.browserFingerprint, browserFingerprint);
+        prompted.push(Buffer.from(prompt.pairingChallenge).toString('base64url'));
+        return true;
+      }});
+    const invitation = JSON.parse(await provider.createInvitation(registration, runner));
+    const first = await provider.authorize({registration, runner, browserFingerprint,
+      pairingChallenge: decodeBase64url32(invitation.pairing_challenge)});
+    assert.ok(first && provider.negotiatedRenewal);
+    const save = (envelope: string) => page.evaluate(({key, envelope}) =>
+      (window as Window & {store?: HostedRunnerCertificateStore}).store!.saveVerifiedApproval(key, envelope),
+    {key: invitation.runner_public_key, envelope});
+    assert.equal(await save(first.approvalEnvelope), true);
+    const record = parseSignedEnvelope(first.approvalEnvelope);
+    assert.equal(record.kind, 'pairing_approval_v1');
+    now = record.approval.expiry;
+    await page.reload();
+    const expired = await open();
+    assert.equal(expired.pin, initial.pin);
+    assert.equal(expired.saved, null);
+    assert.ok(expired.digest);
+    const id = 'C'.repeat(43);
+    const flow = provider.negotiatedRenewal({registration, runner, id,
+      deadlineMs: performance.now() + 60_000, signal: new AbortController().signal});
+    let pending: string | null = null;
+    await page.exposeFunction('submitRenewal', async (raw: string) => {
+      const reply = await flow.begin(Buffer.from(raw));
+      assert.ok(reply);
+      pending = JSON.stringify(reply);
+    });
+    await page.exposeFunction('receiveRenewal', () => {
+      assert.ok(pending);
+      const raw = pending;
+      pending = null;
+      return raw;
+    });
+    const prepared = await page.evaluate(async ({id, registration, runner, previous}) => {
+      const w = window as BrowserFixture & {
+        submitRenewal?: (raw: string) => Promise<void>;
+        receiveRenewal?: () => Promise<string>;
+      };
+      const selection = {id, registrationId: registration, runnerId: runner};
+      let sends = 0;
+      const channel = {
+        id, negotiated: true, signal: new AbortController().signal,
+        submit: async (bytes: Uint8Array) => { sends++; await w.submitRenewal!(new TextDecoder().decode(bytes)); },
+        receive: async () => new TextEncoder().encode(await w.receiveRenewal!()),
+      };
+      const wrong = await w.store!.prepareRenewal({...selection, runnerId: 'other'}, channel);
+      const before = sends;
+      const repeated = await w.store!.prepareRenewal(selection, {...channel,
+        submit: async () => {},
+        receive: async () => new TextEncoder().encode(JSON.stringify({
+          id, kind: 'browser_renewal_challenge_v1', approval_sha256: await w.store!.renewalDigest(),
+          pairing_challenge: previous})),
+      });
+      const result = await w.store!.prepareRenewal(selection, channel);
+      if (!result) throw new Error('Missing renewal handshake');
+      return {before, sends, wrong: wrong === null, repeated: repeated === null,
+        pairing: result.pairing, selection: result.selection,
+        pin: result.browserCertificate.getFingerprints().find(item => item.algorithm?.toLowerCase() === 'sha-256')?.value};
+    }, {id, registration, runner, previous: invitation.pairing_challenge as string});
+    assert.equal(prepared.wrong, true);
+    assert.equal(prepared.repeated, true);
+    assert.equal(prepared.before, 0);
+    assert.equal(prepared.sends, 1);
+    assert.equal(prepared.pin?.toUpperCase(), initial.pin.toUpperCase());
+    assert.deepEqual(prepared.selection, {id, registrationId: registration, runnerId: runner});
+    const challenge = prepared.pairing.pairingChallenge;
+    assert.deepEqual(prepared.pairing, {account, runnerPublicKey: invitation.runner_public_key,
+      pairingChallenge: challenge});
+    const renewed = await flow.confirmAnswer(id, challenge, browserFingerprint);
+    assert.ok(renewed?.operatorConfirmed);
+    assert.deepEqual(prompted, [invitation.pairing_challenge, challenge]);
+    assert.notEqual(challenge, invitation.pairing_challenge);
+    assert.equal(await save(first.approvalEnvelope), false);
+    assert.equal(await save(renewed.approvalEnvelope), true);
+    await page.reload();
+    const current = await open();
+    assert.equal(current.pin, initial.pin);
+    assert.equal(current.saved, renewed.approvalEnvelope);
+    assert.equal(current.digest, null);
+  });
+});
+
 test('browser approval expiry and account sign-in expiry have distinct translations', async () => {
   for (const language of ['en', 'fr']) {
     const messages = JSON.parse(await readFile(new URL('../static/i18n/' + language + '.json', import.meta.url), 'utf8'));
     assert.match(messages['account.runnerApprovalExpired'], /invitation/i);
+    assert.match(messages['account.runnerCertificateExpired'], /invitation/i);
     assert.ok(messages['account.runnerExpired']);
     assert.notEqual(messages['account.runnerApprovalExpired'], messages['account.runnerExpired']);
   }

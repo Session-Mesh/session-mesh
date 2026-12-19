@@ -2,8 +2,15 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {decodeBase64url32, sha256Bytes} from './local-pairing-v1.ts';
+import {renewalTransport} from './renewal-route-transport.ts';
 
 const browserFetch = () => globalThis.fetch.bind(globalThis);
+
+/** Separate, opt-in adapter. The ordinary account routes never accept renewal requests. */
+export function createPublicAccountRenewal(issuer: string, read: TokenReader,
+  enabled: boolean, fetcher: PublicAccountFetch = browserFetch()) {
+  return renewalTransport(issuer, read, {enabled, fetcher});
+}
 
 const ROUTES = new Set([
   '/discovery',

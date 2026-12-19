@@ -63,14 +63,15 @@ const pinBytes = (pin: string): Uint8Array => {
 };
 const MAX_ATTEMPT_MS = 115_000;
 const validRegistration = (value: string) => /^[\x21-\x7e]{1,128}$/.test(value);
-const withAbort = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((resolve, reject) => {
-  if (signal.aborted) { reject(signal.reason); return; }
+export const withAbort = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new Promise((resolve, reject) => {
+  // Work may have synchronously aborted its own signal before returning a rejected promise.
+  if (signal.aborted) { void work.catch(() => {}); reject(signal.reason); return; }
   const abort = () => { signal.removeEventListener('abort', abort); reject(signal.reason); };
   signal.addEventListener('abort', abort, {once: true});
   work.then(value => { signal.removeEventListener('abort', abort); resolve(value); },
     error => { signal.removeEventListener('abort', abort); reject(error); });
 });
-const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+export const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal.aborted) { reject(signal.reason); return; }
   const timer = setTimeout(done, ms);
   const aborted = () => { clearTimeout(timer); signal.removeEventListener('abort', aborted); reject(signal.reason); };

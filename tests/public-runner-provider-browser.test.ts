@@ -260,8 +260,13 @@ test('camera fills a matching invitation only after a click and stops before rev
     await page.getByRole('button', {name: 'common.cancel'}).tap();
     assert.equal(await page.evaluate(() => (window as any).pending), null);
     await open('runner');
+    // The expired-approval action listens on the field for a replacement invitation.
+    await page.locator('textarea').evaluate(field => {
+      field.addEventListener('input', () => { field.dataset.changed = 'yes'; }, {once: true});
+    });
     await scan.tap();
     await page.waitForFunction(() => !!document.querySelector('textarea')?.value);
+    assert.equal(await page.locator('textarea').getAttribute('data-changed'), 'yes');
     assert.equal(await page.locator('textarea').inputValue(), qr);
     assert.equal(await page.locator('.public-runner-pin').isVisible(), false);
     const stopped = () => page.waitForFunction(() => (window as any).stream.getTracks()[0].readyState === 'ended');
