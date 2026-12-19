@@ -647,7 +647,8 @@ test('closure and deadline release the provider even when the operator never ans
   }
 });
 
-test('renewal after restart can challenge before DTLS but cannot confirm without live evidence', async t => {
+for (const mode of ['unobserved', 'live', 'legacy'] as const)
+test(`renewal after restart requires live certificate evidence (${mode})`, async t => {
   const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
   const first = await authorizeNew(f, await createLocalPairingProvider(f.options));
   assert.ok(first);
@@ -658,13 +659,40 @@ test('renewal after restart can challenge before DTLS but cannot confirm without
   const digest = createHash('sha256').update(first.approvalEnvelope).digest('base64url');
   const {registration, runner} = request();
   const id = 'B'.repeat(43);
+  if (mode === 'legacy') {
+    const saved = JSON.parse(readFileSync(f.statePath, 'utf8')) as {approvals: Array<{observedExpiryMs?: number}>};
+    assert.equal(saved.approvals[0]!.observedExpiryMs, first.browserCertificateExpiresMs);
+    delete saved.approvals[0]!.observedExpiryMs;
+    writeFileSync(f.statePath, JSON.stringify(saved));
+  }
   const before = readFileSync(f.statePath);
-  const restarted = await createLocalPairingProvider({...f.options, browserCertificateExpiresMs: () => Number.NaN});
+  let liveExpiry = Number.NaN;
+  const restarted = await createLocalPairingProvider({...f.options, browserCertificateExpiresMs: () => liveExpiry});
   const flow = restarted.negotiatedRenewal!({registration, runner, id, deadlineMs: 120_000,
     signal: new AbortController().signal});
   const reply = await flow.begin(Buffer.from(JSON.stringify({kind: 'browser_renewal_request_v1',
     id, approval_sha256: digest})));
+  if (mode === 'legacy') {
+    assert.equal(reply, null);
+    assert.equal(f.confirmations(), 1);
+    assert.deepEqual(readFileSync(f.statePath), before);
+    return;
+  }
   assert.ok(reply);
+  if (mode === 'live') {
+    assert.equal(f.confirmations(), 1);
+    assert.deepEqual(readFileSync(f.statePath), before);
+    liveExpiry = first.browserCertificateExpiresMs;
+    f.expectConsent(registration, decodeBase64url32(reply.pairing_challenge));
+    const renewed = await flow.confirmAnswer(id, reply.pairing_challenge, fingerprint);
+    assert.ok(renewed?.operatorConfirmed);
+    assert.equal(f.confirmations(), 2);
+    assert.ok(await verifySignedEnvelope(parseSignedEnvelope(renewed.approvalEnvelope), first.runnerPublicKey));
+    const reopened = await createLocalPairingProvider({...f.options, browserCertificateExpiresMs: () => liveExpiry});
+    assert.equal(await reopened.hasActiveApproval(request()), true);
+    assert.equal(await reopened.matchesExpiredApproval!(registration, runner, digest), false);
+    return;
+  }
   assert.equal(await flow.confirmAnswer(id, reply.pairing_challenge, fingerprint), null);
   assert.equal(await restarted.hasActiveApproval(request()), false);
   assert.equal(f.confirmations(), 1);
