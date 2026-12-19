@@ -1527,6 +1527,25 @@ with the same name.
 Cancelling or losing the connection leaves the runner available for an explicit new request.
 Firefox can use the same pairing flow. The browser converts its local WebRTC answer to the
 shared signaling format before sending it.
+
+On the public runner page, select your runner in **Account**. If it asks for an invitation,
+choose **Scan QR code** and point the camera at the code on the runner’s terminal. The
+browser decodes the image locally and fills the field only for this site and runner. You
+can select **Stop scanning** at any time. If the camera is unavailable or you decline
+permission, paste the invitation from the runner instead.
+
+Choose **Check invitation** to display the browser fingerprint, then **Connect**. Compare
+the fingerprint with the one in the runner’s local prompt before approving the connection.
+
+After a verified pairing, this browser remembers the runner key alongside the signed approval.
+Select the same runner and confirm to reconnect while the approval and certificate remain valid.
+A different account, runner or browser requires its own pairing. Control still needs local consent.
+The verified Pages pipeline publishes the runner with STUN disabled and rejects changes
+to its generated configuration. For a separately hosted client, the operator can set `stun` in
+`MESH_PUBLIC_RUNNER_V1_CONFIG` to `stun:login.example.test:3478`, replacing the example
+with the exact hostname of the configured HTTPS issuer. This lets that host see the browser’s
+network address during connection setup. The default omits STUN. A different host or port
+is ignored. No relay is enabled.
 An experimental `--managed-v1` runner can also provide one scoped session row and, after a
 second approval on the runner's local terminal, direct input and resize with native PTY
 acknowledgements. This mode is opt-in; the ordinary Account page does not enable it by default.

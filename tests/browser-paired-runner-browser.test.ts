@@ -32,12 +32,16 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         await page.goto('http://localhost:3000/');
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         for (const mode of ['valid', 'reconnect', 'reconnect_wrong_key', 'reconnect_wrong_cert',
-          'scoped', 'scoped_interactive', 'public_scoped', 'public_scoped_reconnect', 'public_save_abort',
+          'scoped', 'scoped_interactive', 'public_scoped', 'public_scoped_reconnect',
+          'public_scoped_revoked', 'public_scoped_revoked_scan', 'public_save_abort',
           'mutated_answer', 'foreign_runner', 'aborted']) {
         const result = await page.evaluate(async (mode: string) => {
           const api = (window as typeof window & {PairedTest: any}).PairedTest;
           const own = (bytes: Uint8Array) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-          const previous = (window as any)[mode === 'public_scoped_reconnect' ?
+          // The runner revoked the previous challenge but kept its signing key.
+          const scanned = mode === 'public_scoped_revoked_scan';
+          const revoked = scanned || mode === 'public_scoped_revoked';
+          const previous = (window as any)[revoked || mode === 'public_scoped_reconnect' ?
             '__pairedRunnerPublicFirst' : '__pairedRunnerFirst'] as undefined | {
             key: CryptoKeyPair; runnerCert: RTCCertificate; browserCert: RTCCertificate;
             challenge: Uint8Array; approvalInput: Uint8Array; approvalEnvelope: string;
@@ -46,7 +50,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           const publicMode = mode.startsWith('public_scoped') || mode === 'public_save_abort';
           const account = publicMode ? 'A'.repeat(43) : 'équipe';
           if (reconnect && !previous) throw new Error('first_pairing_missing');
-          const key = reconnect ? previous!.key :
+          const key = reconnect || revoked ? previous!.key :
             await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
           const runnerKey = new Uint8Array(await crypto.subtle.exportKey('raw', key.publicKey));
           const otherKey = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
@@ -208,29 +212,82 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 if (path === '/coordination/v1/receive') return Response.json(await wire.receive(body.after));
                 throw new Error('unexpected_route');
               };
-              const resolver = (window as any).__publicRunnerQrResolver ??=
+              const resolver = scanned || mode === 'public_save_abort' ? api.createPublicRunnerQrResolver(
+                {MeshI18n: {t: (key: string) => key}}, document, () => qr) :
+                (window as any).__publicRunnerQrResolver ??=
                 api.createPublicRunnerQrResolver({MeshI18n: {t: (key: string) => key}}, document);
               const bridge = {enabled: true, resolve: async (selectedRunner: any, pairingAccount: string,
                 signal: AbortSignal) => {
                 const resolved = resolver(selectedRunner, pairingAccount, signal);
+                for (let i = 0; i < 100 && !document.querySelector('dialog.public-runner-pairing[open]'); i++)
+                  await new Promise(resolve => setTimeout(resolve, 10));
                 const dialog = document.querySelectorAll<HTMLDialogElement>('dialog.public-runner-pairing');
                 const current = dialog[dialog.length - 1]!;
                 const input = current.querySelector('textarea')!;
-                input.value = qr;
-                current.querySelector<HTMLButtonElement>('button')!.click();
-                const confirm = [...current.querySelectorAll<HTMLButtonElement>('button')][1]!;
+                const buttonFor = (key: string) => [...current.querySelectorAll('button')].find(button =>
+                  button.textContent === key)!;
+                const confirm = buttonFor('account.runnerQrContinue');
+                if (mode === 'public_scoped_reconnect') {
+                  if (!input.hidden || input.value) throw new Error('unexpected_invitation');
+                } else {
+                  if (scanned) {
+                    if (input.hidden || input.value !== qr) throw new Error('scan_not_prefilled');
+                  } else if (revoked) {
+                    const again = buttonFor('account.runnerPairAgain');
+                    if (!input.hidden || !again?.checkVisibility()) throw new Error('pair_again_missing');
+                    again.click();
+                    if (input.hidden || document.activeElement !== input ||
+                        current.querySelector('.public-runner-pin:not([hidden])') ||
+                        confirm.checkVisibility() || !buttonFor('account.runnerScan')?.checkVisibility())
+                      throw new Error('retained_state_not_reset');
+                  }
+                  if (!scanned) input.value = qr;
+                  buttonFor('account.runnerQrPrepare').click();
+                }
                 for (let i = 0; i < 100 && confirm.hidden; i++)
                   await new Promise(resolve => setTimeout(resolve, 10));
                 if (confirm.hidden) throw new Error('qr_provider_prepare_timeout');
+                if (revoked) {
+                  const saved = await api.createHostedRunnerCertificateStore({accountNamespace: account,
+                    runner: selectedRunner, enabled: true}).loadRetained();
+                  if (saved?.envelope !== previous!.approvalEnvelope) throw new Error('approval_removed_early');
+                }
                 confirm.click();
                 const trusted = await resolved;
+                if (revoked && (trusted?.localQr !== qr || trusted.retainedApproval))
+                  throw new Error('fresh_invitation_not_used');
                 return mode === 'public_save_abort' && trusted ? {...trusted,
                   saveVerifiedApproval: async () => {saveStarted(); await heldSave; return true;}} : trusted;
               },
                 chooseSession: async (_runner: any, sessions: any[]) => sessions[0],
                 attachTransport: (value: any) => {attachments++; attached(value);}, followState: () => {}};
-              const state = await api.createPublicPairedRunnerSelection(fetcher, bridge,
-                controller.signal)({registrationId: 'reg', runnerId: 'run'}, controller.signal);
+              const registration = {registrationId: 'reg', runnerId: 'run'};
+              if (mode === 'public_scoped_reconnect') {
+                const attempt = new AbortController();
+                let posts = 0, confirmations = 0;
+                const uncertain = api.createPublicPairedRunnerSelection(async (path: string, init: RequestInit) => {
+                  if (path !== '/coordination/v1/select') return fetcher(path, init);
+                  posts++;
+                  throw new Error('lost_selection_response');
+                }, {...bridge, interactiveMesh: true, resolve: async (...args: Parameters<typeof bridge.resolve>) => {
+                  const value = await bridge.resolve(...args);
+                  if (value?.retainedApproval !== previous!.approvalEnvelope) throw new Error('approval_changed');
+                  confirmations++;
+                  return value;
+                }}, attempt.signal);
+                if (await uncertain(registration, attempt.signal) !== 'unavailable' ||
+                    !uncertain.wasClaimed(attempt.signal) ||
+                    await uncertain(registration, new AbortController().signal) !== 'unavailable' ||
+                    posts !== 1 || confirmations !== 1 || attachments !== 0)
+                  throw new Error('uncertain_selection_replayed');
+                attempt.abort();
+                const saved = await api.createHostedRunnerCertificateStore({accountNamespace: account,
+                  runner: registration, enabled: true}).loadRetained();
+                if (saved?.envelope !== previous!.approvalEnvelope) throw new Error('approval_lost_after_uncertainty');
+              }
+              // A new interactive page still has to resolve and confirm the pairing.
+              const state = await api.createPublicPairedRunnerSelection(fetcher, {...bridge, interactiveMesh: true},
+                controller.signal)(registration, controller.signal);
               if (state !== 'pending') throw new Error('public_selection_not_pending');
               if (mode === 'public_save_abort') {
                 await Promise.race([saving, new Promise((_, reject) =>
@@ -266,7 +323,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
               try { await connection.requestInteractive(new AbortController().signal); duplicateRefused = false; }
               catch { duplicateRefused = await control.input(Uint8Array.of(121)); }
             }
-            if (mode === 'valid' || mode === 'public_scoped') (window as any)[mode === 'valid' ?
+            if (mode === 'valid' || mode === 'public_scoped' || revoked) (window as any)[mode === 'valid' ?
               '__pairedRunnerFirst' : '__pairedRunnerPublicFirst'] = {
               key, runnerCert, browserCert, challenge, approvalInput,
               approvalEnvelope: connection.verifiedApprovalEnvelope,
@@ -304,7 +361,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         }
         if (mode !== 'valid' && mode !== 'reconnect' && mode !== 'scoped' &&
             mode !== 'scoped_interactive' && mode !== 'public_scoped' &&
-            mode !== 'public_scoped_reconnect') {
+            mode !== 'public_scoped_reconnect' && !mode.startsWith('public_scoped_revoked')) {
           assert.equal(result.rejected, true, `${mode}: ${JSON.stringify(result)}`);
           assert.match(result.reason, mode === 'aborted' ? /cancelled/ :
             mode === 'reconnect_wrong_key' ? /runner_pairing_approval_invalid/ : /browser_pairing_proof_invalid/,
@@ -315,7 +372,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           assert.equal(result.selectionPosts, 1, mode);
           continue;
         }
-        assert.deepEqual(result.result, ['opened', 'A', '{"t":"history_end"}', 'B']);
+        assert.deepEqual(result.result, ['opened', 'A', '{"t":"history_end"}', 'B'], mode);
         assert.equal(result.ready, true);
         assert.equal(result.selected, true);
         assert.equal(result.earlyOutput, false);
