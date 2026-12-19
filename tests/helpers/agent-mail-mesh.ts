@@ -13,6 +13,7 @@ import path from 'node:path';
 import {REPO, type Mesh, startMesh} from '../mesh-server-lib.ts';
 import {request, waitFor} from '../ptyhost-wire-lib.ts';
 import {nativePtyhost} from './native-ptyhost.ts';
+import {retryBindCollision} from './bind-retry.ts';
 
 export type Agent = {name: string; dir: string; token: string; created: number};
 export type Identity = {id: string; created: number; agent: string};
@@ -39,7 +40,7 @@ export class AgentMesh {
   readonly mesh: Mesh;
   private constructor(mesh: Mesh) { this.mesh = mesh; }
 
-  static async start(prefix: string, names: string[]): Promise<AgentMesh> {
+  static async start(prefix: string, names: string[], options?: Parameters<typeof startMesh>[3]): Promise<AgentMesh> {
     const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'mbx-'));
     fs.writeFileSync(path.join(bin, 'claude'), [
       '#!/bin/sh',
@@ -51,7 +52,13 @@ export class AgentMesh {
     const shell = path.join(bin, 'bash');
     fs.writeFileSync(shell, '#!/bin/sh\nexec /bin/bash --noprofile --norc "$@"\n', {mode: 0o755});
     const PATH = `${bin}:${process.env.PATH}`;
-    const mesh = await startMesh(prefix, {PATH, SHELL: shell, MESH_SESSION_TOKEN: undefined, MESH_SESSION: undefined, MESH_BIN_DIR: undefined});
+    // Only the fresh server can retry. No PTY, login or agent has started yet.
+    const mesh = await retryBindCollision(() => startMesh(prefix, {
+      PATH, SHELL: shell, MESH_SESSION_TOKEN: undefined, MESH_SESSION: undefined, MESH_BIN_DIR: undefined,
+    }, undefined, options)).catch(error => {
+      fs.rmSync(bin, {recursive: true, force: true});
+      throw error;
+    });
     const lab = new AgentMesh(mesh);
     lab.scratches.push(bin);
     const runtime = path.join(mesh.home, 'run');
