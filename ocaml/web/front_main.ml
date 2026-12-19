@@ -208,6 +208,7 @@ type owners = {
   provide_session_requests : (unit -> Yojson.Safe.t option) -> unit;
   provide_history_newest : Listing_routes.newest_for -> unit;
   mail : Mesh_agent_mail.t;
+  has_forge_watches : Mesh_mail_ids.Identity.t -> bool;
   transfer_forge_watches : old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t -> (unit, Mesh_watch_store.error) result;
   config_hub : Front_config.t;
   view_accounts : View_accounts.t;
@@ -314,6 +315,13 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
       let files = ref None in
       let watch_pruning_held = ref true in
       let forge_store = ref None in
+      let has_forge_watches recipient =
+        Eio_unix.run_in_systhread ~label:"forge-watch-restore" (fun () ->
+          let result = match !forge_store with
+            | Some store -> Mesh_watch_store.has_recipient store recipient
+            | None -> Forge_watch_runtime.has_existing ~conf_dir:config.conf_dir recipient in
+          Result.value ~default:true result)
+      in
       let transfer_forge_watches ~old_ ~new_ =
         Eio_unix.run_in_systhread ~label:"forge-watch-restore" (fun () ->
             match !forge_store with
@@ -559,6 +567,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 provide_session_requests = w.provide_session_requests;
                 provide_history_newest = w.provide_history_newest;
                 mail;
+                has_forge_watches;
                 transfer_forge_watches;
                 config_hub;
                 view_accounts = G3_routes.accounts g3;

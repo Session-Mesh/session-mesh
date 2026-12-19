@@ -20,6 +20,7 @@ type t = {
   files : Listing_files.t;
   sessions : unit -> Front_state.listing;
   mail : Mesh_agent_mail.t;
+  has_forge_watches : Mesh_mail_ids.Identity.t -> bool;
   transfer_forge_watches :
     old_:Mesh_mail_ids.Identity.t -> new_:Mesh_mail_ids.Identity.t ->
     (unit, Mesh_watch_store.error) result;
@@ -28,7 +29,7 @@ type t = {
   state : G7b_restore.State.t;
 }
 
-let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~transfer_forge_watches ~view () =
+let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~has_forge_watches ~transfer_forge_watches ~view () =
   {
     lifecycle;
     listing;
@@ -36,6 +37,7 @@ let create ?holds ~lifecycle ~listing ~launch ~files ~sessions ~mail ~transfer_f
     files;
     sessions;
     mail;
+    has_forge_watches;
     transfer_forge_watches;
     view;
     resuming_conversations =
@@ -373,6 +375,29 @@ end) : G7b_restore.ENV with type context = json = struct
         Error (board_failure e)
 
   let artifact_root = Stores.conf_dir_path conf
+  let organization_untouched name created =
+    in_thread (fun () -> Stores.Organize_store.with_lock conf (fun () ->
+      match Organize_core.load (Stores.Organize_store.read conf) with
+      | Organize_core.Fresh data | Organize_core.Valid data -> (
+          match List.assoc_opt name data.sessions with
+          | None -> true
+          | Some (`Assoc fields) -> (
+              match List.assoc_opt "created" fields with
+              | Some old when Lifecycle_py.is_number old && Lifecycle_py.is_number created ->
+                  Lifecycle_py.compare_num old created < 0
+              | Some _ | None -> false)
+          | Some _ -> false)
+      | Organize_core.Corrupt -> false))
+  let pending_watches entry =
+    match entry_of entry with
+    | Error _ -> true
+    | Ok entry -> (match entry.agent with
+        | None -> false
+        | Some agent ->
+            match Mesh_mail_ids.Identity.of_json (`Assoc [
+                ("id", `String (entry.name :> string)); ("created", entry.created);
+                ("agent", `String (Respawn_snapshot.agent_kind_name agent.kind)) ]) with
+            | None -> true | Some id -> t.has_forge_watches id)
   let artifact_required = Mesh_artifact_lifecycle.required artifact_root
   let artifact_remove = Mesh_artifact_lifecycle.remove artifact_root
   let artifact_transfer = Mesh_artifact_lifecycle.transfer artifact_root

@@ -732,7 +732,8 @@ module Restore = struct
 
   let begin_ ?ordinary_resumed ?ordinary_reason ?artifacts_empty_confirmed s e nonce =
     let ordinary_prepared = Option.map (fun _ -> true) ordinary_resumed in
-    let ordinary_org_state = Option.map (fun _ -> "pending") ordinary_resumed in
+    let ordinary_org_state =
+      if Option.is_some ordinary_resumed || Option.is_some artifacts_empty_confirmed then Some "pending" else None in
     let m = { nonce; marker_created = None; ordinary_resumed; ordinary_reason; artifacts_empty_confirmed; ordinary_prepared; ordinary_org_state } in
     Result.map (fun s -> (s, { e with restoring = Some m })) (set_marker s (key e) (Some m))
 

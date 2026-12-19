@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {describe, test} from 'node:test';
-import {ALPHA_CREATED, Lab, type LabOptions} from './restore-exact-lib.ts';
+import {ALPHA_CREATED, Lab, SID, writeClaudeTranscript, type LabOptions} from './restore-exact-lib.ts';
 import {request, waitFor} from './ptyhost-wire-lib.ts';
 
 type Identity = {id: string; created: number; agent: string};
@@ -222,6 +222,71 @@ async function watchRows(lab: Lab, recipient: Identity): Promise<{url: string}[]
 }
 
 describe('the restored session keeps its forge watches', () => {
+  test('guarded watch transfer retry preserves later organization edits', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      blockWatchTransfer(lab, true);
+      const first = await lab.exact(lab.offers.alpha);
+      assert.equal(first.json.code, 'completion-failed', first.text);
+      let listing = await lab.sessionsJson();
+      let session = listing.json.mesh.find((row: {name: string}) => row.name === 'alpha');
+      assert.equal(session.label, 'Original');
+      assert.equal(session.folder, 'First');
+      for (const op of [{op: 'rename', id: 'alpha', label: 'Updated'}, {op: 'move', id: 'alpha', folder: 'Second'}]) {
+        const response = await fetch(`${lab.mesh.base}/api/organize`, {method: 'POST',
+          headers: {Authorization: `Bearer ${lab.mesh.token()}`, Origin: lab.mesh.base, 'Content-Type': 'application/json'},
+          body: JSON.stringify(op)});
+        assert.equal(response.status, 200, await response.text());
+      }
+      blockWatchTransfer(lab, false);
+      const retry = await lab.exact(lab.offers.alpha);
+      assert.equal(retry.json.ok, true, retry.text);
+      listing = await lab.sessionsJson();
+      session = listing.json.mesh.find((row: {name: string}) => row.name === 'alpha');
+      assert.equal(session.label, 'Updated');
+      assert.equal(session.folder, 'Second');
+      assertWatch(lab, await liveIdentity(lab, 'alpha'));
+    }, {alphaExtra: {org: {label: 'Original', folder: 'First', rank: 0}}, prepare: (_home, conf) => {
+      fs.writeFileSync(path.join(conf, 'mesh.json'), JSON.stringify({folders: ['First', 'Second'], sessions: {}, order: []}));
+    }}));
+  test('a missing conversation keeps its watch-bearing offer until the conversation is available', TIMEOUT,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      fs.rmSync(path.join(lab.mesh.home, '.claude/projects/-home-x', `${SID}.jsonl`));
+      const first = await lab.post({names: ['alpha']});
+      assert.equal(first.json.results.alpha.ok, false, first.text);
+      assert.match(first.json.results.alpha.error, /may have forge watches/);
+      assert.deepEqual(await lab.listed(), []);
+      assertWatch(lab, OLD);
+      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha' && !e.restoring));
+      writeClaudeTranscript(lab.mesh.home, SID, lab.offers.alpha.cwd);
+      const retry = await lab.post({names: ['alpha']});
+      assert.equal(retry.json.results.alpha.ok, true, retry.text);
+      assertWatch(lab, await liveIdentity(lab, 'alpha'));
+    }));
+  test('an unreadable watch store prevents a missing conversation from falling back to a shell', TIMEOUT,
+    () => withMailLab(async lab => {
+      fs.rmSync(path.join(lab.mesh.home, '.claude/projects/-home-x', `${SID}.jsonl`));
+      const store = path.join(lab.mesh.confDir, 'forge-watch');
+      fs.mkdirSync(store, {recursive: true, mode: 0o700});
+      fs.writeFileSync(path.join(store, 'watch.sqlite3'), 'not a database', {mode: 0o600});
+      const answer = await lab.post({names: ['alpha']});
+      assert.equal(answer.json.results.alpha.ok, false, answer.text);
+      assert.match(answer.json.results.alpha.error, /may have forge watches/);
+      assert.deepEqual(await lab.listed(), []);
+      assert.ok(lab.snapshotLost().some(e => e.name === 'alpha' && !e.restoring));
+    }));
+  test('a bound account refusal remains specific when its conversation has watches', TIMEOUT,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      fs.rmSync(path.join(lab.mesh.home, '.claude/projects/-home-x', `${SID}.jsonl`));
+      const answer = await lab.post({names: ['alpha']});
+      assert.equal(answer.json.results.alpha.ok, false, answer.text);
+      assert.match(answer.json.results.alpha.error, /Bound account conversation unavailable|Account profile context unknown|Account profile context changed/);
+      assert.deepEqual(await lab.listed(), []);
+      assertWatch(lab, OLD);
+    }, {alphaExtra: {account: 'work', account_context_revision: 'a'.repeat(64),
+      agent: {type: 'claude', session_id: null, argv: ['claude']}}}));
   for (const mode of ['page', 'exact'] as const) {
     test(`${mode} restoration carries a previously approved watch and its notice history`, TIMEOUT, async () => {
       const lab = await Lab.start();
@@ -372,6 +437,31 @@ describe('the restored session keeps its forge watches', () => {
       assert.deepEqual(targetOf(lab, 1), fresh);
       assert.ok(!lab.snapshotLost().some(e => e.name === 'alpha'));
     }));
+
+  test('artifact failure retains the watch warning and transfers mail independently', UNPRIVILEGED,
+    () => withMailLab(async lab => {
+      await seedWatch(lab);
+      blockWatchTransfer(lab, true);
+      const first = await lab.post({names: ['alpha']});
+      const result = first.json.results.alpha;
+      assert.equal(result.code, 'completion-failed', first.text);
+      assert.ok(result.warnings.includes('forge watches not transferred (kept for the old identity)'), first.text);
+      const fresh = await liveIdentity(lab, result.id);
+      assert.deepEqual(targetOf(lab, 1), fresh);
+      assertWatch(lab, OLD);
+      blockWatchTransfer(lab, false);
+      const source = {name: 'alpha', created: ALPHA_CREATED};
+      const reference = {connector: 'notes', id: 'fixture', kind: 'note', title: 'Fixture',
+        url: 'https://example.invalid/s/fixture', availability: 'observed-present', created_at: 1, updated_at: 1};
+      fs.writeFileSync(path.join(lab.mesh.confDir, 'session-artifacts.json'),
+        JSON.stringify({version: 1, sessions: [{session: source, references: [reference]}]}), {mode: 0o600});
+      const retry = await lab.post({names: ['alpha']});
+      assert.equal(retry.json.results.alpha.ok, true, retry.text);
+      assert.deepEqual(await liveIdentity(lab, result.id), fresh);
+      assertWatch(lab, fresh);
+    }, {prepare: (_home, conf) => {
+      fs.writeFileSync(path.join(conf, 'session-artifacts.json'), '{damaged', {mode: 0o600});
+    }}));
 
   test('an older snapshot writer cannot erase a pending ordinary restore intent', UNPRIVILEGED,
     () => withMailLab(async lab => {

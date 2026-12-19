@@ -1004,6 +1004,10 @@
     "key": "server.forgeWatchNotTransferred"
   },
   {
+    "pattern": "^The conversation cannot be resumed and may have forge watches\\. The restore offer and watches are kept; restore the conversation or discard the offer\\. You can open a separate shell\\.$",
+    "key": "server.restoreWatchNeedsConversation"
+  },
+  {
     "pattern": "^forge watches and agent mail not transferred \\(kept for the old identity\\)$",
     "key": "server.forgeWatchAndMailNotTransferred"
   },

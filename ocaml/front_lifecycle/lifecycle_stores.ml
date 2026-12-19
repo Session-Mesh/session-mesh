@@ -57,7 +57,7 @@ module Respawn_store = struct
   let put key value xs = (key, value) :: List.remove_assoc key xs
   let ordinary row =
     match member "restoring" row with
-    | `Assoc _ as marker when member "ordinary_resumed" marker <> `Null -> true
+    | `Assoc _ as marker when member "ordinary_resumed" marker <> `Null || member "ordinary_org_state" marker <> `Null -> true
     | _ -> false
 
   let intents text =

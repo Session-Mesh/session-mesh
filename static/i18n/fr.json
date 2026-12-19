@@ -1274,6 +1274,7 @@
   "server.folderNotFoundAgentKept": "dossier introuvable ({path}) : l'agent n'a pas été arrêté",
   "server.folderOutsideRoots": "dossier hors des racines de travail autorisées",
   "server.forgeWatchNotTransferred": "surveillances de forge non transférées (conservées pour l'ancienne identité)",
+  "server.restoreWatchNeedsConversation": "La conversation ne peut pas être reprise et peut comporter des surveillances de forge. La proposition de restauration et les surveillances sont conservées ; restaurez la conversation ou ignorez la proposition. Vous pouvez ouvrir un terminal séparé.",
   "server.forgeWatchAndMailNotTransferred": "surveillances de forge et courrier d'agent non transférés (conservés pour l'ancienne identité)",
   "server.geminiInHome": "Gemini CLI ne se lance pas dans le dossier personnel : il prendrait le vrai ~/.gemini pour un dossier de projet (réglages chargés deux fois, hooks exécutés deux fois, ~/.agents/skills introuvable). Choisissez un sous-dossier.",
   "server.geminiInHomeAgentKept": "Gemini CLI ne se lance pas dans le dossier personnel : il prendrait le vrai ~/.gemini pour un dossier de projet (réglages chargés deux fois, hooks exécutés deux fois, ~/.agents/skills introuvable). Choisissez un sous-dossier. L'agent n'a pas été arrêté.",

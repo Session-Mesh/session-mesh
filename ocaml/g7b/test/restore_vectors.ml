@@ -100,6 +100,8 @@ module Env = struct
   let mark_restoring_org _ _ _ _ = Ok ()
   (* Historical route parity vectors predate durable page intents. *)
   let durable_page_resumes () = false
+  let pending_watches _ = false
+  let organization_untouched _ _ = false
 
   let bind_restoring name created nonce live =
     record [ `String "bind_restoring"; `String name; created; `String nonce; live ];

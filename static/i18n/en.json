@@ -1265,6 +1265,7 @@
   "server.folderNotFoundAgentKept": "Folder not found ({path}): the agent was not stopped",
   "server.folderOutsideRoots": "Folder outside the allowed workspace roots",
   "server.forgeWatchNotTransferred": "forge watches not transferred (kept for the old identity)",
+  "server.restoreWatchNeedsConversation": "The conversation cannot be resumed and may have forge watches. The restore offer and watches are kept; restore the conversation or discard the offer. You can open a separate shell.",
   "server.forgeWatchAndMailNotTransferred": "forge watches and agent mail not transferred (kept for the old identity)",
   "server.geminiInHome": "Gemini CLI is not started in the home directory: it would take the real ~/.gemini for a project folder (settings loaded twice, hooks run twice, ~/.agents/skills not found). Choose a subfolder.",
   "server.geminiInHomeAgentKept": "Gemini CLI is not started in the home directory: it would take the real ~/.gemini for a project folder (settings loaded twice, hooks run twice, ~/.agents/skills not found). Choose a subfolder. The agent was not stopped.",

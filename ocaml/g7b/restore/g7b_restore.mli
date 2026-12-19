@@ -75,6 +75,8 @@ module type ENV = sig
   val mark_restoring_org : string -> json -> string -> string -> unit G7b_error.r
   val durable_page_resumes : unit -> bool
   val artifact_required : string -> json -> bool
+  val pending_watches : json -> bool
+  val organization_untouched : string -> json -> bool
   val artifact_transfer : string -> json -> string -> json -> bool
   val artifact_remove : string -> json -> unit
   val bind_restoring : string -> json -> string -> json -> unit G7b_error.r
