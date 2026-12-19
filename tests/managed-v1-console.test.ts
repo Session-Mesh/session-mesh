@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import en from '../static/i18n/en.json' with {type: 'json'};
+import fr from '../static/i18n/fr.json' with {type: 'json'};
 import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
@@ -318,17 +320,26 @@ test('Miaou displays the QR and intact consent commands, with a narrow terminal 
     }
   });
 
-test('a short console keeps the comparison and approval command within the visible rows',
+for (const [language, strings] of Object.entries({en, fr})) test(
+  `a short console keeps the comparison and approval command within the visible rows (${language})`,
   {skip: !process.env.MESH_RUNNER_CONSOLE}, async () => {
     const {displayFrame} = await import('../backend/readonly-runner/runner-display.ts');
     const cols = 35, rows = 12;
     const fingerprint = 'ab'.repeat(32);
     const command = 'approve 1234567890abcdef';
     const title = 'Compare both fingerprints. If they match, type the exact command below or deny.';
-    const rendered = displayFrame('', scope.registration, scope.runner, cols, rows, {title, command, details: [
-      [text.account, scope.account], [text.registration, scope.registration], [text.runner, scope.runner],
-      [text.fingerprint, fingerprint], [text.challenge, 'cd'.repeat(32)], [text.attempt, 'ef'.repeat(32)],
-    ]});
+    const previous = process.env.LANGUAGE;
+    let rendered: string;
+    try {
+      process.env.LANGUAGE = language;
+      rendered = displayFrame('', scope.registration, scope.runner, cols, rows, {title, command, details: [
+        [text.account, scope.account], [text.registration, scope.registration], [text.runner, scope.runner],
+        [strings['runnerPairing.fingerprint'], fingerprint], [text.challenge, 'cd'.repeat(32)], [text.attempt, 'ef'.repeat(32)],
+      ]});
+    } finally {
+      if (previous === undefined) delete process.env.LANGUAGE;
+      else process.env.LANGUAGE = previous;
+    }
     const lines = rendered.replace(/\x1b\[[0-9;]*m/g, '').split('\n');
     const screen = lines.flatMap(line => line.match(new RegExp(`.{1,${cols}}`, 'gu')) ?? ['']).slice(-rows).join('');
     assert.ok(screen.includes(title));
