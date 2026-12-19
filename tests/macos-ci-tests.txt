@@ -177,6 +177,7 @@ tests/project-reader-import.test.ts
 tests/project-repository.test.ts
 tests/project-roadmap-lifecycle.test.ts
 tests/project-roadmap-navigation.test.ts
+tests/project-session-workspaces.test.ts
 tests/project-snapshot.test.ts
 tests/projects-real-server.test.ts
 tests/projects-ui.test.ts

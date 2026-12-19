@@ -111,7 +111,7 @@ module Make (E : ENV) = struct
   (* [_send_new]: the host's refusal stays final, an outcome after the send is uncertain. *)
   let send_new request =
     match E.host request with
-    | Ok _ -> Ok ()
+    | Ok reply -> Ok reply
     | Error (Http { cls = Host_not_reached; _ } as e) -> Error e
     | Error (Http { status = Service_unavailable; _ } as e) ->
         Error (http ~cls:Creation_uncertain ?text:(http_text e) Service_unavailable)
@@ -120,6 +120,20 @@ module Make (E : ENV) = struct
     | Error _ ->
         E.log "new: ptyhost reply not understood";
         Error (http ~cls:Creation_uncertain ~text:reply_not_understood Service_unavailable)
+
+  (* An older host may acknowledge the launch without an incarnation. Only the
+     opt-in receipt, for this name, supplies an identity the browser can link. *)
+  let created_receipt name = function
+    | `Assoc fields -> (
+        match List.sort (fun (a, _) (b, _) -> String.compare a b) fields with
+        | [ ("created", created); ("name", `String acknowledged); ("ok", `Bool true) ]
+          when String.equal name acknowledged -> (
+            match created with
+            | `Int n when n >= 0 && float_of_int n <= 9007199254740991. -> Some created
+            | `Float f when f >= 0. && f <= 9007199254740991. -> Some created
+            | _ -> None)
+        | _ -> None)
+    | _ -> None
 
   let forget_launch session =
     match E.forget_identity session with
@@ -162,7 +176,7 @@ module Make (E : ENV) = struct
             Error (conflict "This conversation is claimed by another session: nothing was started")
         | Ok Active -> (
             match send_claimed { Claimed.session } request with
-            | Ok () -> Ok ()
+            | Ok reply -> Ok reply
             | Error (Http { cls = Creation_uncertain; _ } as e) -> Error e
             | Error Cancelled -> Error Cancelled
             | Error e ->
@@ -182,6 +196,58 @@ module Make (E : ENV) = struct
   }
 
   let resolve_context ~managed_profile (s : G7b_launch.start) =
+    let known = s.known_agent in
+    let* () = if not (E.allows_cwd s.cwd) then Error (forbidden G7b_launch.outside_workspace_roots) else Ok () in
+    let* () =
+      match s.default_context_revision with
+      | None -> Ok ()
+      | Some revision ->
+          if Option.is_some s.account then Error (conflict "Conflicting account contexts; resume refused")
+          else E.validate_default_restore ~known_agent:known ~revision
+    in
+    let* () =
+      match Option.bind known (fun known_agent -> (E.client_policy ~known_agent).home_refusal) with
+      | Some message when E.is_home_directory s.cwd -> Error (bad_request message)
+      | Some _ | None -> Ok ()
+    in
+    let* context, account, command =
+      match managed_profile with
+      | Some mp ->
+          if
+            not (Option.fold ~none:false ~some:(fun known_agent -> E.managed_launch_supported ~known_agent) known)
+            || Option.is_some s.account || Option.is_some s.account_revision
+            || Option.is_some s.default_context_revision || Option.is_some s.conversation
+            || Option.is_some s.standby_phase
+          then Error (conflict managed_refused)
+          else
+            let* c = E.managed_launch_context mp in
+            Ok (Some c, Some (E.context_id c), Some (G7b_py.shlex_quote (E.context_executable c)))
+      | None ->
+          let* c =
+            match s.account with
+            | Some a when a <> "" ->
+                E.profile_launch_context ~account:(Some a) ~known_agent:known ~revision:s.account_revision
+            | Some _ | None -> Ok None
+          in
+          Ok (c, s.account, s.command)
+    in
+    let* context =
+      match s.default_context_revision with
+      | Some revision ->
+          Result.map Option.some
+            (E.switch_profile_context ~id:G7b_launch.default_account ~known_agent:known ~revision)
+      | None when context = None && (s.account = None || s.account = Some "")
+                  && not (Option.fold ~none:false ~some:G7b_py.truthy s.account_env)
+                  && not (Option.fold ~none:false ~some:(fun (_, _, origin) -> origin = "launch:restore") s.conversation)
+                  && Option.fold ~none:false ~some:(( <> ) "") command ->
+          Ok (E.default_launch_context known)
+      | None -> Ok context
+    in
+    Ok (context, account, command)
+
+  let new_session_with_identity ?(extra = no_extra) ~include_created (s : G7b_launch.start) =
+    guard @@ fun () ->
+    let { pi_runtime; opencode; managed_profile } = extra in
     let known = s.known_agent in
     let* () = if not (E.allows_cwd s.cwd) then Error (forbidden G7b_launch.outside_workspace_roots) else Ok () in
     let* () =
@@ -386,17 +452,20 @@ module Make (E : ENV) = struct
     in
     let request =
       `Assoc
-        [
+        ([
           ("op", `String "new"); ("name", `String name); ("cwd", `String s.cwd); ("command", opt command);
           ("env", env); ("meta", `Assoc meta);
-        ]
+        ] @ if include_created then [ ("include_created", `Bool true) ] else [])
     in
     match send_launch request s.conversation with
-    | Ok () -> Ok name
+    | Ok reply -> Ok (name, if include_created then created_receipt name reply else None)
     | Error (Http { cls = Host_not_reached; _ } as e) ->
         Option.iter (fun p -> G7b_launch.Phase.set_effect_started p false) s.standby_phase;
         Error e
     | Error e -> Error e
+
+  let new_session ?extra start =
+    Result.map fst (new_session_with_identity ?extra ~include_created:false start)
 end
 
 module type KILL_ENV = sig

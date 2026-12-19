@@ -12,7 +12,7 @@
 // A short window (a phone held sideways) gets the same drill-down: its cards area would otherwise be a few lines high.
 export const PHONE_QUERY = "(max-width: 760px), (max-height: 500px)";
 
-export type ShellSection = Readonly<{ id: string; title: string; cards: readonly HTMLElement[] }>;
+export type ShellSection = Readonly<{ id: string; title: string; cards: readonly HTMLElement[]; onShow?(): void }>;
 export type ShellLabels = Readonly<{ nav: string; back: string }>;
 
 let counter = 0;
@@ -128,6 +128,7 @@ export class SettingsShell {
     this.tabStop(id ?? previous ?? this.sections[0]?.id ?? "");
     this.title.textContent = section?.title ?? "";
     this.cards.replaceChildren(...(section?.cards ?? []));
+    section?.onShow?.();
     if (!move) return;
     if (section !== null && this.media.matches) this.title.focus();
     if (section === null) this.buttons.get(previous ?? "")?.focus();

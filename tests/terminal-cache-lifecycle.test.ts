@@ -21,6 +21,7 @@ function fixture() {
     disposeBackendAccountSettings() {}, startBackendAccountSettings: async () => {}, syncPins: async () => {},
     flowGeneration: 0, flowController: null, flowing: false,
     projectsGeneration: 0, workGeneration: 0, projectsController: null, workController: null,
+    sessionWorkspaces: null, SESSION_WORKSPACES_KEY: 'projectWorkspaces.v1', store: {get: () => null},
     inventoryPoller: null, listBatch: {cancel() {}, request() {}}, pageSignals: null,
     terminalHandles: [], retirePageInput() {}, renderComposeStatus() {}, projecting: false,
     setFlow() {},
@@ -30,7 +31,9 @@ function fixture() {
   const clearRenameReceipts = /\nfunction clearRenameReceipts\(\) \{\n[\s\S]*?\n\}\n/.exec(source);
   assert.ok(clearRenameReceipts, 'clearRenameReceipts() found in static/app.js');
   const credentialCleanup = source.slice(source.indexOf('function clearForgeGithubForm()'), source.indexOf('$("#forge-watch-credentials-close").addEventListener'));
-  vm.runInContext(clearRenameReceipts[0] + credentialCleanup + source.slice(source.indexOf('function suspendLocalPage()'), source.indexOf('function disposeLocalInputScopes()')), context);
+  const savedWorkspace = source.slice(source.indexOf('function hasSavedWorkspace()'), source.indexOf('function rememberWorkspaceSession('));
+  vm.runInContext(clearRenameReceipts[0] + credentialCleanup + savedWorkspace
+    + source.slice(source.indexOf('function suspendLocalPage()'), source.indexOf('function disposeLocalInputScopes()')), context);
   function pane(id: string, created: number | null) {
     const p = {id, conn: {name: id, created} as any, actionView: 0, actionDisposed: false,
       el: {contains: () => false}, attached: [] as any[],
@@ -45,6 +48,15 @@ function fixture() {
   };
   return {context, pane, listing, clearedTimers};
 }
+
+test('resumption updates the workspace before requesting an inventory', async () => {
+  const f = fixture(), calls: string[] = [];
+  f.context.sessionWorkspaces = {storageChanged() { calls.push('workspace'); }};
+  f.context.startInventory = async () => { calls.push('inventory'); };
+  f.context.suspendLocalPage();
+  await f.context.resumeLocalPage();
+  assert.deepEqual(calls, ['workspace', 'inventory']);
+});
 
 test('suspension closes account and Flow controllers; resumption restarts them once', async () => {
   const f = fixture(), calls: string[] = [];

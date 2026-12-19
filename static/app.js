@@ -137,6 +137,216 @@ const store = {
   },
 };
 
+const SESSION_WORKSPACES_KEY = "projectWorkspaces.v1";
+const workspaceConfigRoot = document.createElement("section");
+workspaceConfigRoot.id = "workspace-config";
+workspaceConfigRoot.className = "config-section config-card workspace-config";
+workspaceConfigRoot.dataset.section = "workspaces";
+let sessionWorkspaces = null, sessionWorkspacesLoading = null;
+let workspaceImportAttempt = 0;
+let workspaceRenderedId = null, workspaceRestore = false, workspaceRestoreReady = false;
+let workspaceRestoreDeadline = 0, workspaceLaunchToOpen = null;
+let workspacePendingSelection = null;
+let workspaceBrand = null;
+
+function workspaceIdentity(session) {
+  if (session?.kind !== "mesh" || !rowAuthoritative(session) ||
+      typeof session.name !== "string" || !Number.isFinite(session.created)) return null;
+  return { name: session.name, created: session.created };
+}
+function sessionInWorkspace(session) {
+  if (workspaceRenderedId === null) return true;
+  if (session?.kind && session.kind !== "mesh") return false;
+  return sessionWorkspaces?.includes(session) === true;
+}
+function workspacePins() {
+  const pins = pinnedSessions();
+  if (workspaceRenderedId === null) return pins;
+  return pins.filter(pin => sessionInWorkspace(workspaceIdentity(liveOf(pin.id, pin.agent))));
+}
+
+function renderWorkspaceBrand(workspace) {
+  if (!workspaceBrand && !workspace) return;
+  if (!workspaceBrand) {
+    const root = $("#side .side-head .brand"), mark = $(".brand-logo", root);
+    const title = document.createElement("span"), logo = document.createElement("img");
+    title.className = "workspace-brand-title";
+    const originalTitle = root.textContent.trim();
+    logo.alt = ""; logo.className = "brand-logo workspace-brand-logo";
+    root.replaceChildren(mark, logo, title);
+    workspaceBrand = { mark, logo, title, originalTitle };
+  }
+  const { mark, logo, title, originalTitle } = workspaceBrand;
+  const src = workspace?.logo;
+  if (src) {
+    mark.setAttribute("display", "none");
+    if (logo.getAttribute("src") !== src) logo.src = src;
+  } else {
+    mark.removeAttribute("display");
+    logo.removeAttribute("src");
+  }
+  logo.hidden = !src;
+  title.textContent = workspace?.title || originalTitle;
+  title.title = workspace?.title ?? "";
+}
+
+function refreshWorkspaceTerminalSize() {
+  const mode = sizeTakeoverMode();
+  for (const input of $("#dlg-config").querySelectorAll('[name="size-takeover"]')) input.checked = input.value === mode;
+  for (const pane of panes) if (pane.conn && !pane.termEl.hidden) pane.followPtySize(pane.conn);
+}
+
+function restoreWorkspaceSession() {
+  if (!workspaceRestore || !workspaceRestoreReady || !inventoryObserved || restoringWorkspace || meshPageCache ||
+      document.querySelector("dialog:modal") || !localMeshEffectsAllowed()) return;
+  // The phone's ordinary line follows the active pane. An automatic workspace
+  // selection must never retarget text or a pending submit to another session.
+  if (inlinePhoneBusy() || lineDirect || performance.now() > workspaceRestoreDeadline) {
+    workspaceRestore = false;
+    return;
+  }
+  const last = sessionWorkspaces?.lastSession();
+  if (!last) { workspaceRestore = false; return; }
+  const session = data.mesh.find(row => row.name === last.name && row.created === last.created && rowAuthoritative(row));
+  if (!session) return;
+  workspaceRestore = false;
+  if (active?.id === session.id) return;
+  const pane = panes.find(row => row.id === session.id);
+  if (pane) setActive(pane, true);
+  else if (active?.id) addTab(active.group, session.id);
+  else (active || panes[0])?.show(session.id, false, { focusTerminal: false });
+}
+
+function updateWorkspaceScope(workspace, status) {
+  if (!localMeshEffectsAllowed()) return;
+  const currentId = workspace?.id ?? null;
+  const returnToHistory = !workspace && workspaceRenderedId !== null && store.get("tab", "live") === "hist";
+  if (workspaceRenderedId !== currentId) {
+    workspaceRenderedId = currentId;
+    workspaceLaunchToOpen = null;
+    workspacePendingSelection = null;
+    workspaceRestore = Boolean(workspace) && !new URLSearchParams(location.search).has("open");
+    workspaceRestoreDeadline = performance.now() + 15000;
+  }
+  workspaceRestoreReady = status === "ready" || status === "partial";
+  renderWorkspaceBrand(workspace);
+  meshThemes()?.runtime.override(workspace?.theme ?? null);
+  refreshWorkspaceTerminalSize();
+  const historyTab = $("#tab-hist");
+  historyTab.hidden = Boolean(workspace);
+  if (workspace && tab === "hist") setTab("live", false);
+  else if (returnToHistory) setTab("hist", false);
+  else renderLists();
+  restoreWorkspaceSession();
+  settleWorkspaceSelection();
+  if (workspaceRestoreReady) void sessionRequestGate.reconsider();
+}
+
+function shouldPromptWorkspaceRequest(source) {
+  if (!persistsInBrowser()) return true;
+  if (!sessionWorkspaces && hasSavedWorkspace()) return false;
+  if (workspaceRenderedId === null) return true;
+  return Number.isFinite(source?.created) &&
+    sessionWorkspaces?.includes({ name: source.id, created: source.created }) === true;
+}
+
+function hasSavedWorkspace() {
+  const saved = store.get(SESSION_WORKSPACES_KEY, null);
+  return typeof saved?.active === "string" && Array.isArray(saved.profiles)
+    && saved.profiles.some(profile => profile?.id === saved.active);
+}
+
+function rememberWorkspaceSession(session) {
+  if (workspaceRestore || !sessionWorkspaces?.active()) return;
+  const identity = workspaceIdentity(session);
+  if (identity && sessionWorkspaces.includes(identity)) sessionWorkspaces.remember(identity);
+}
+
+function settleWorkspaceSelection() {
+  const pending = workspacePendingSelection;
+  if (!pending) return;
+  const workspace = sessionWorkspaces?.active();
+  if (active?.id !== pending.id || workspace?.id !== pending.workspaceId
+      || workspace.projectId !== pending.projectId || workspace.machineId !== pending.machineId) {
+    workspacePendingSelection = null;
+    return;
+  }
+  if (!workspaceRestoreReady) return;
+  const selected = find(pending.id);
+  const identity = workspaceIdentity(selected);
+  if (!identity) {
+    if (!selected && inventoryObserved && Progress.complete(lastListing)) workspacePendingSelection = null;
+    return;
+  }
+  workspacePendingSelection = null;
+  if (identity.name === pending.name && identity.created === pending.created) {
+    rememberWorkspaceSession(selected);
+  }
+}
+
+function importProjectsModule(attempt = null) {
+  const version = encodeURIComponent($("meta[name=client-version]").content);
+  const retryQuery = attempt === null ? "" : `&attempt=${attempt}`;
+  return import(`/static/projects.js?v=${version}${retryQuery}`);
+}
+
+function startSessionWorkspaces() {
+  if (!persistsInBrowser() || !localMeshEffectsAllowed()) return Promise.resolve();
+  if (sessionWorkspaces) return sessionWorkspaces.refresh();
+  if (sessionWorkspacesLoading) return sessionWorkspacesLoading;
+  const storageKey = `${meshContext.storagePrefix}.${SESSION_WORKSPACES_KEY}`;
+  const attempt = workspaceImportAttempt++;
+  sessionWorkspacesLoading = importProjectsModule(attempt ? `workspace-${attempt}` : null)
+    .then(module => {
+      if (!localMeshEffectsAllowed() || typeof module.mountSessionWorkspaces !== "function") return;
+      sessionWorkspaces = module.mountSessionWorkspaces({
+        root: workspaceConfigRoot, request: requestLocal, translate: configurationText,
+        storage: {
+          read: () => store.get(SESSION_WORKSPACES_KEY, null),
+          write: value => {
+            try { localStorage.setItem(storageKey, JSON.stringify(value)); return true; }
+            catch { return false; }
+          },
+        },
+        sessions: () => data.mesh.flatMap(session => {
+          const identity = workspaceIdentity(session);
+          return identity ? [{ ...identity, label: label(session) }] : [];
+        }),
+        themes: () => (meshThemes()?.THEMES ?? [{ id: "default" }]).map(({ id }) =>
+          ({ id, label: configurationText(meshThemes()?.themeLabelKey(id) ?? "theme.default") })),
+        onChange: updateWorkspaceScope,
+      });
+    }).catch(() => {}).finally(() => { sessionWorkspacesLoading = null; });
+  return sessionWorkspacesLoading;
+}
+
+function showWorkspaceSettings() {
+  if (sessionWorkspaces) { void startSessionWorkspaces(); return; }
+  const notice = document.createElement("p");
+  notice.className = "mute";
+  notice.setAttribute("role", "status");
+  notice.textContent = configurationText("workspaces.loading");
+  workspaceConfigRoot.replaceChildren(notice);
+  void startSessionWorkspaces().then(() => {
+    if (sessionWorkspaces || !workspaceConfigRoot.contains(notice)) return;
+    notice.textContent = configurationText("workspaces.unavailable");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn";
+    retry.textContent = configurationText("workspaces.retry");
+    retry.addEventListener("click", showWorkspaceSettings);
+    workspaceConfigRoot.append(retry);
+  });
+}
+
+window.addEventListener("storage", event => {
+  if (!persistsInBrowser() || !localMeshEffectsAllowed()) return;
+  const key = `${meshContext.storagePrefix}.${SESSION_WORKSPACES_KEY}`;
+  if (event.key !== key && event.key !== null) return;
+  if (sessionWorkspaces) sessionWorkspaces.storageChanged();
+  else if (hasSavedWorkspace()) void startSessionWorkspaces();
+});
+
 let data = { mesh: [], external: [], home: "" };
 const ClientPresentation = MeshPaneActions.clientPresentation;
 let clientCatalogue = null;
@@ -415,9 +625,22 @@ function clearBoardModified(sessionId) {
 const isHist = (id) => ClientPresentation.historyAddress(id) !== null;
 
 let flashTimer;
-function flash(msg, ms = 1600) {
+function flash(msg, ms = 1600, action = null) {
   const el = $("#flash");
   el.textContent = msg;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn sm";
+    button.textContent = action.label;
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      el.hidden = true;
+      clearTimeout(flashTimer);
+      action.run();
+    }, { once: true });
+    el.append(" ", button);
+  }
   el.hidden = false;
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => (el.hidden = true), ms);
@@ -2893,6 +3116,8 @@ class Pane {
 
   show(id, force = false, opts = {}) {
     if (!localMeshEffectsAllowed()) return;
+    if (this === active && id !== this.id) workspaceLaunchToOpen = null;
+    if (this === active && id !== workspacePendingSelection?.id) workspacePendingSelection = null;
     if (this === active && this.id !== id) saveRecoveredLine();
     if (isHist(id)) return this.showHist(id, force);
     const s = find(id);
@@ -2959,6 +3184,7 @@ class Pane {
     }
     this.header();
     saveLayout();
+    if (this === active) rememberWorkspaceSession(s);
     renderLists();
     if (opts.focusTerminal) this.focusSelectedTerminal();
   }
@@ -4736,11 +4962,14 @@ window.addEventListener("message", (e) => {
 
 let activeSeq = 0;   // orders panes by how recently they were active (Pane.activeAt)
 function setActive(p, persist = false) {
+  if (persist) workspaceRestore = false;
+  if (persist && p?.id !== workspacePendingSelection?.id) workspacePendingSelection = null;
   if (active === p) {
     syncMobileRawScrollAction();
     if (persist) saveLayout();
     return;
   }
+  workspaceLaunchToOpen = null;
   saveRecoveredLine();
   // the pane left had the focus outside its textarea (the phone input line, or a control the
   // switch went through); a focused textarea reports its own blur
@@ -4758,6 +4987,7 @@ function setActive(p, persist = false) {
   if (p?.infoDisclosure.open) void p.refreshSessionInfo();
   if (p?.conn && p.inputAcks) p.renderRetainedInput();
   if (persist) saveLayout();
+  if (p?.id) rememberWorkspaceSession(find(p.id));
   updateKeys();
   syncMobileRawScrollAction();
   renderLists();
@@ -5690,7 +5920,7 @@ window.addEventListener("storage", e => {
 });
 
 function pinnedHtml(query) {
-  const pins = pinnedSessions().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query));
+  const pins = workspacePins().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query));
   if (!pins.length) return "";
   const f = folded.has("pins");
   return `<section class="pinned-sessions"><button class="group ${f ? "folded" : ""}" data-group="pins" title="${esc(t("pins.groupTitle"))}">
@@ -5947,7 +6177,10 @@ function portfolioHtml(portfolio) {
       <div class="meta portfolio-note">${esc(portfolio.mesh_sessions?.state === "unavailable" ? t("portfolio.meshUnavailable") : t("portfolio.meshMalformed"))}</div>
       ${portfolioProvenanceHtml(portfolio)}</section>`;
   }
-  const directories = portfolio.mesh_sessions?.directories;
+  const scoped = workspaceRenderedId !== null;
+  const directories = scoped ? portfolio.mesh_sessions.directories.map(row => ({
+    ...row, sessions: row.sessions.filter(sessionInWorkspace),
+  })).filter(row => row.sessions.length > 0) : portfolio.mesh_sessions.directories;
   if (!Array.isArray(directories)) return "";
   const rows = directories.map((row) => {
     const cwd = typeof row.cwd === "string" ? short(row.cwd) : t("portfolio.unknownDirectory");
@@ -5956,13 +6189,14 @@ function portfolioHtml(portfolio) {
     const control = selector ? `<button class="btn ghost portfolio-diff-button" data-portfolio-diff="${esc(selector)}" data-portfolio-cwd="${esc(row.cwd)}">${esc(t("portfolio.diffButton"))}</button>` : "";
     return `<div class="portfolio-row"><span>${esc(cwd)}</span><span class="count">${count}</span>${control}</div>`;
   }).join("");
-  const unlocated = Array.isArray(portfolio.mesh_sessions?.unlocated) ? portfolio.mesh_sessions.unlocated.length : 0;
+  const unlocated = Array.isArray(portfolio.mesh_sessions?.unlocated)
+    ? portfolio.mesh_sessions.unlocated.filter(sessionInWorkspace).length : 0;
+  if (scoped && !directories.length && !unlocated) return "";
   return `<section class="portfolio" aria-label="${esc(t("portfolio.inventoryLabel"))}">
     <div class="group portfolio-head"><span>${esc(t("portfolio.title"))}</span><span class="count">${directories.length}</span></div>
     ${rows || `<div class="meta portfolio-note">${esc(t("portfolio.noDirectory"))}</div>`}
     ${unlocated ? `<div class="meta portfolio-note">${esc(t("portfolio.unlocated", { n: unlocated }))}</div>` : ""}
-    ${worktreeNote(portfolio.worktrees)}
-    ${portfolioProvenanceHtml(portfolio)}
+    ${scoped ? "" : worktreeNote(portfolio.worktrees) + portfolioProvenanceHtml(portfolio)}
     <div class="meta portfolio-note">${esc(t("portfolio.historyNotCollected"))}</div>
   </section>`;
 }
@@ -6099,7 +6333,8 @@ function renderList(completedDrop = false) {
   }
   const q = $("#filter").value.trim().toLowerCase();
   const match = (s) => !q || [label(s), s.aliases, s.cwd, s.name, s.cmd, s.known_agent, s.agent?.last, s.agent?.said, s.folder].flat().join(" ").toLowerCase().includes(q);
-  const all = [...data.mesh, ...data.external];
+  const inventory = [...data.mesh, ...data.external];
+  const all = inventory.filter(sessionInWorkspace);
   const by = (st) => all.filter((s) => state(s) === st);
   const waiting = by("wait").sort((x, y) => (x.agent.since || 0) - (y.agent.since || 0));   // oldest wait first
   const unread = by("unread").sort((x, y) => lastSeen(y) - lastSeen(x));
@@ -6109,7 +6344,8 @@ function renderList(completedDrop = false) {
   const activeOrder = working.map((s) => s.id).join("\0");
   const batchOwed = listBatch.cancel();   // the batched render it replaces also drew history and explorer
   listModel = { q, waiting: waiting.filter(match), unread: unread.filter(match), working: working.filter(match),
-    mesh: shownMesh().filter(match), external: data.external.filter(match) };
+    mesh: shownMesh().filter(sessionInWorkspace).filter(match),
+    external: data.external.filter(sessionInWorkspace).filter(match) };
   drawList();
   if (tab === "live") {
     const parts = [t("list.foot.sessions", { n: all.length }), t("list.foot.active", { n: working.length })];
@@ -6118,7 +6354,7 @@ function renderList(completedDrop = false) {
     $("#foot").textContent = parts.join(" · ");
   }
   $("#n-live").textContent = all.length;
-  showTodoCount(waiting.length + unread.length);
+  updateTodoCount();
   if (pendingListRender && renderedActiveOrder !== null && activeOrder !== renderedActiveOrder) {
     const message = t("list.activeOrderUpdated");
     const status = $("#active-order-status");
@@ -6143,7 +6379,7 @@ const pinReorder = Progress.createPinReorder({
     const shown = localMeshEffectsAllowed() && tab === "live" && !folded.has("pins")
       && (!narrow() || document.body.classList.contains("drawer"));
     return { order: pins.map(Progress.pinKey), query,
-      visible: shown ? pins.filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query)).map(Progress.pinKey) : [] };
+      visible: shown ? workspacePins().filter(p => !query || `${pinLabel(p)} ${p.agent} ${p.id}`.toLowerCase().includes(query)).map(Progress.pinKey) : [] };
   },
   canStart: () => !listBusy && !localActionUnavailable() && tab === "live"
     && (!narrow() || document.body.classList.contains("drawer")),
@@ -6164,8 +6400,10 @@ const pinReorder = Progress.createPinReorder({
   },
 });
 
-// the count of sessions needing me, where it is seen without opening the menu
-function showTodoCount(n) {
+// The compact mobile badge remains global, even when the drawer hides the request control.
+function updateTodoCount() {
+  const waitingOrUnread = [...data.mesh, ...data.external].filter(s => ["wait", "unread"].includes(state(s))).length;
+  const n = Math.max(waitingOrUnread, sessionRequestGate.pendingIds?.().length ?? 0);
   document.title = n ? t("list.titleWithCount", { n }) : "Session Mesh";
   $("#btn-menu").dataset.badge = n || "";
 }
@@ -6432,12 +6670,26 @@ $("#hlist").addEventListener("click", onListClick);
 // the mesh opens its terminal instead of its card. opts.focus === false shows
 // it without giving the terminal the keyboard (a request from a document).
 function openSession(id, opts = {}) {
+  workspaceLaunchToOpen = null;
+  workspacePendingSelection = null;
+  workspaceRestore = false;
   const focus = opts.focus !== false;
   if (isHist(id)) {
     const [, agent, sid] = id.split(":");
     const live = liveOf(sid, agent);
     if (live?.kind === "mesh") id = live.id;
   }
+  const selected = find(id);
+  const workspace = sessionWorkspaces?.active();
+  if (workspace && selected?.kind === "mesh" && !rowAuthoritative(selected)
+      && typeof selected.name === "string" && Number.isFinite(selected.created)
+      && sessionWorkspaces.includes(selected)) {
+    // The local cache makes the row selectable before the live listing arrives.
+    // Persist the user's selection once the same incarnation is observed.
+    workspacePendingSelection = { id, name: selected.name, created: selected.created,
+      workspaceId: workspace.id, projectId: workspace.projectId, machineId: workspace.machineId };
+  }
+  rememberWorkspaceSession(selected);
   if (projecting) setProjects(false);
   if (exploring) setExplorer(false);
   if (flowing) setFlow(false);
@@ -6689,6 +6941,7 @@ function menuEntries(id) {
   const pin = s?.kind === "mesh" ? pinIdentity(s) : null;
   const saved = pin && findPin(pin.agent, pin.id);
   const restart = restartSelection(s);
+  const projectSession = persistsInBrowser() ? workspaceIdentity(s) : null;
   // A session not yet observed by the server is offered nothing that changes or ends it.
   if (s?.kind === "mesh" && !rowAuthoritative(s)) return [
     { label: t("menu.openInColumn"), run: () => openInNewColumn(id) },
@@ -6703,6 +6956,19 @@ function menuEntries(id) {
       ]) : []),
     { label: t("menu.rename"), run: () => renameFromMenu(id) },
     { label: t("menu.moveTo"), stay: true, run: () => showEntries(folderEntries(id)) },
+    ...(projectSession ? [{
+      label: t("workspaces.sessionProjects"),
+      run: async () => {
+        await Promise.all([startSessionWorkspaces(), refresh()]);
+        if (!localMeshEffectsAllowed()) return;
+        if (!sessionWorkspaces) return flash(t("workspaces.unavailable"));
+        const current = find(id);
+        const identity = workspaceIdentity(current);
+        if (identity && identity.created === projectSession.created && identity.name === projectSession.name) {
+          return sessionWorkspaces.editSession({ ...identity, label: label(current) });
+        }
+      },
+    }] : []),
     { label: t("menu.openInColumn"), run: () => openInNewColumn(id) },
     ...(hasFullscreenScrollRecovery(s) ? [{ label: t(fullscreenScrollText(s).menu),
       run: () => restorePiFullscreenScroll(id, s.created) }] : []),
@@ -7053,6 +7319,11 @@ const sessionRequestPrompt = MeshPaneActions.createConsentPrompt(["no", "yes"], 
   },
 });
 const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
+  shouldPrompt: shouldPromptWorkspaceRequest,
+  onPendingChange: () => {
+    pendingSessionRequests?.sync();
+    updateTodoCount();
+  },
   // Only a page the owner can see claims a request; the others leave it pending for that page.
   canAsk: () => document.visibilityState === "visible" && document.hasFocus()
     && document.querySelector("dialog:modal") === null,
@@ -7121,6 +7392,20 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
     } catch { return "retry"; }
   },
 });
+const pendingSessionRequests = MeshPaneActions.createPendingSessionRequests?.({
+  trigger: $("#btn-pending-session-requests"),
+  count: $("#pending-session-requests-count"),
+  dialog: $("#dlg-pending-session-requests"),
+  list: $("#pending-session-requests-list"),
+  status: $("#pending-session-requests-status"),
+}, {
+  read: sessionRequestGate.pendingRequests,
+  refresh: async () => Boolean(await refresh()),
+  resume: sessionRequestGate.resume,
+  translate: t,
+  restoreFocus: focusPaneActionFallback,
+});
+whenTranslated(() => pendingSessionRequests?.sync());
 for (const [target, type] of [[document, "visibilitychange"], [window, "focus"]]) {
   target.addEventListener(type, () => {
     if (localMeshEffectsAllowed()) void sessionRequestGate.reconsider();
@@ -7575,18 +7860,20 @@ forgeCredentialsEntry.addEventListener("click", () => {
   void loadForgeCredentials();
 });
 
+function configurationText(key, params) {
+  if (MeshI18n.loaded) {
+    const translated = t(key, params);
+    if (translated !== key) return translated;
+  }
+  const fallback = window.MeshConfigFallback?.[key];
+  if (typeof fallback !== "string") return key;
+  return fallback.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) =>
+    params && Object.hasOwn(params, name) ? String(params[name]) : match);
+}
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
   pageVersion: () => loadedVersion,
-  t: (key, params) => {
-    if (MeshI18n.loaded) {
-      const translated = t(key, params);
-      if (translated !== key) return translated;
-    }
-    const fallback = window.MeshConfigFallback?.[key];
-    if (typeof fallback !== "string") return key;
-    return fallback.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) =>
-      params && Object.hasOwn(params, name) ? String(params[name]) : match);
-  },
+  t: configurationText,
+  workspaces: () => persistsInBrowser() ? { card: workspaceConfigRoot, open: showWorkspaceSettings } : null,
   load: async () => {
     try {
       const response = await requestLocal("/api/config", { cache: "no-store" });
@@ -7628,15 +7915,21 @@ const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config")
   // Per browser (client store): who takes the shared terminal size (static/size-takeover.ts).
   get: sizeTakeoverMode,
   set: (mode) => {
-    store.set(MeshPaneActions.SIZE_TAKEOVER_KEY, mode);
-    for (const p of panes) if (p.conn && !p.termEl.hidden) p.followPtySize(p.conn);   // the banner, at once
+    if (sessionWorkspaces?.active()) {
+      if (!sessionWorkspaces.updatePreferences({ sizeTakeover: mode })) flashLong(t("workspaces.storageError"));
+    } else store.set(MeshPaneActions.SIZE_TAKEOVER_KEY, mode);
+    refreshWorkspaceTerminalSize();
   },
 });
-function sizeTakeoverMode() { return MeshPaneActions.sizeTakeoverMode(store.get(MeshPaneActions.SIZE_TAKEOVER_KEY, "auto")); }
+function sizeTakeoverMode() {
+  return MeshPaneActions.sizeTakeoverMode(sessionWorkspaces?.active()?.sizeTakeover
+    ?? store.get(MeshPaneActions.SIZE_TAKEOVER_KEY, "auto"));
+}
 let configOpenAttempt = 0;
 $("#dlg-config [data-close-dialog]").addEventListener("click", () => {
   if (!MeshI18n.loaded) $("#dlg-config").close();
 });
+$("#dlg-config").addEventListener("close", restoreWorkspaceSession);
 $("#btn-config").addEventListener("click", async () => {
   const attempt = ++configOpenAttempt;
   let timer;
@@ -8105,6 +8398,9 @@ function applyInventorySnapshot(issue, { next, identities }) {
   consumeOpens();
   syncPanesWithListing(observedInventory, catalogueChanged);
   if (observedInventory) { inventoryObserved = true; settleProvisionalPanes(); }
+  restoreWorkspaceSession();
+  settleWorkspaceSelection();
+  openWorkspaceLaunchWhenListed();
   if (localMeshEffectsAllowed()) checkDemoSceneUpdates();
   listBatch.request();   // one sidebar render per frame, however many answers arrive in it
   sessionsStatus.render();
@@ -8993,13 +9289,14 @@ function renderLists(force) {
   if (exploring) renderExplorer(force);
 }
 
-function setTab(name) {
+function setTab(name, persist = true) {
+  if (workspaceRenderedId !== null && name === "hist") return;
   if (!localMeshEffectsAllowed() && name !== "live") {
     localActionUnavailable();
     return;
   }
   tab = name;
-  store.set("tab", name);
+  if (persist && workspaceRenderedId === null) store.set("tab", name);
   for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("cur", b.dataset.tab === name);
   $("#list").hidden = name !== "live";
   $("#hlist").hidden = $("#hchips").hidden = name !== "hist";
@@ -9190,7 +9487,7 @@ async function loadProjectsModule() {
   let timer;
   try {
     const module = await Promise.race([
-      import(`/static/projects.js?v=${encodeURIComponent($("meta[name=client-version]").content)}&attempt=${issue}`),
+      importProjectsModule(issue),
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 5000); }),
     ]);
     if (!projecting || issue !== projectsGeneration || !localMeshEffectsAllowed()) return;
@@ -11567,6 +11864,7 @@ const currentNewDialog = (generation) => generation === newDialogGeneration && d
 let newAccountsReady = false, newAccountsFailed = false;
 let newManagedAccountSelection;
 let newAccountCatalogue = null;
+let workspaceForNewSession = null;
 
 const accountRetry = document.createElement("button");
 accountRetry.type = "button"; accountRetry.className = "btn ghost sm"; accountRetry.hidden = true;
@@ -11577,6 +11875,7 @@ accountRetry.addEventListener("click", () => retryAccounts());
 async function openNew() {
   if (localActionUnavailable() || dlg.open) return;
   const generation = ++newDialogGeneration;
+  workspaceForNewSession = sessionWorkspaces?.active() ?? null;
   newAccountsFailed = false;
   accountRetry.textContent = t("new.accountRetry");
   accountRetry.hidden = true;
@@ -11599,7 +11898,8 @@ async function openNew() {
   // Ordinary aliases are unknown until discovery, not missing. Only a
   // managed choice needs a provisional selection that cannot become default.
   const storedAccount = store.get("account", "");
-  const rememberedAccount = newManagedAccountSelection ?? (typeof storedAccount === "string" ? storedAccount : "");
+  const rememberedAccount = workspaceForNewSession ? workspaceForNewSession.account
+    : newManagedAccountSelection ?? (typeof storedAccount === "string" ? storedAccount : "");
   const pendingManaged = rememberedAccount.startsWith("managed:");
   newAccounts = [];
   // Only immutable declaration policy seeds this dialog; aliases and offers come from its config request.
@@ -11902,7 +12202,9 @@ folderList.addEventListener("click", (e) => {
 dlg.addEventListener("close", () => { if (!dlg.open) { newAccountsReady = false; folderSuggester.reset(); } });
 $("#btn-new").addEventListener("click", () => { if (projecting) projectsController?.create(); else openNew(); });
 form.account.addEventListener("change", () => {
-  newManagedAccountSelection = form.account.value.startsWith("managed:") ? form.account.value : undefined;
+  if (!workspaceForNewSession) {
+    newManagedAccountSelection = form.account.value.startsWith("managed:") ? form.account.value : undefined;
+  }
 });
 form.addEventListener("change", () => { form.command.hidden = form.preset.value !== "custom"; syncOptionsRow(); syncAccountChoice(); });
 let newSubmitGeneration = null;   // one submission per opening; an old completion cannot unlock a newer one
@@ -11927,7 +12229,7 @@ async function submitNew(generation) {
     if (pending.close) {
       delete dlg.dataset.pendingDefault; dlg.close();
       await refresh();
-      if (generation === newDialogGeneration) showCreatedSession(pending.id);
+      if (generation === newDialogGeneration) showCreatedSession(pending.id, pending.identity);
       return;
     }
     const token = form.masterToken.value;
@@ -11946,11 +12248,11 @@ async function submitNew(generation) {
     delete dlg.dataset.pendingDefault;
     dlg.close();
     await refresh();
-    if (generation === newDialogGeneration) showCreatedSession(pending.id);
+    if (generation === newDialogGeneration) showCreatedSession(pending.id, pending.identity);
     return;
   }
   if (knownAgentPreset(form.preset.value) && !newAccountsReady
-      && ClientPresentation.accountLoadRequired(newAccountCatalogue, form.preset.value, form.account.value, store.get("account", ""))) {
+      && ClientPresentation.accountLoadRequired(newAccountCatalogue, form.preset.value, form.account.value, workspaceForNewSession ? workspaceForNewSession.account : store.get("account", ""))) {
     $("#new-err").textContent = t(newAccountsFailed ? "new.accountLoadFailed" : "common.loading");
     return;
   }
@@ -11970,23 +12272,27 @@ async function submitNew(generation) {
     delete body.options;
     body.managed_profile = account.managed;
   }
+  const workspace = workspaceForNewSession;
+  if (workspace) body.include_created = true;
   const r = await requestLocal("/api/new", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) {
     const error = serverText(await r.text());
     if (currentNewDialog(generation)) $("#new-err").textContent = error;
     return;
   }
-  const { id } = await r.json();
+  const { id, created } = await r.json();
+  const identity = workspace && typeof id === "string" && Number.isFinite(created) ? {name: id, created} : null;
+  if (workspace) void linkWorkspaceLaunch(workspace, identity);
   if (!currentNewDialog(generation)) { await refresh(); return; }
   store.set("preset", body.preset);
-  if (accountSelected) {
+  if (accountSelected && !workspace) {
     store.set("account", account.selection || body.account || "");
     newManagedAccountSelection = undefined;
   }
   if (body.preset === "custom") store.set("command", body.command || "");   // the folder: recorded by the server
   // The session is started whatever happens next: a default that cannot be stored never blocks it.
   const wanted = saveDefault && !account.managed
-    ? { preset: body.preset, options: body.options || "", id } : null;
+    ? { preset: body.preset, options: body.options || "", id, identity } : null;
   if (wanted) {
     const saved = await saveAgentOptions(wanted.preset, wanted.options, undefined, generation, optionsRevision)
       .catch(() => ({ ok: false, error: t("config.launch.err.network") }));
@@ -12003,17 +12309,52 @@ async function submitNew(generation) {
       }
       if (saved.error === "stale-revision") launchOptionsRevision = saved.revision ?? launchOptionsRevision;
       $("#new-err").textContent = t("new.optionsNotSaved", { message: saved.message || saved.error });
-      dlg.dataset.pendingDefault = JSON.stringify({ close: true, id });   // the next click opens the existing session
+      dlg.dataset.pendingDefault = JSON.stringify({ close: true, id, identity });   // the next click opens the existing session
       return;
     }
     rememberLaunchOptions(saved.launch);
   }
   dlg.close();
   await refresh();
-  if (generation === newDialogGeneration) showCreatedSession(id);
+  if (generation === newDialogGeneration) showCreatedSession(id, identity);
 }
 
-function showCreatedSession(id) {
+async function linkWorkspaceLaunch(workspace, identity) {
+  if (identity && await sessionWorkspaces?.linkCreated(workspace, identity)) {
+    const row = active?.id && find(active.id);
+    if (sessionWorkspaces.active()?.id === workspace.id && row?.name === identity.name && row.created === identity.created) {
+      rememberWorkspaceSession(row);
+    }
+    return;
+  }
+  if (!localMeshEffectsAllowed()) return;
+  flash(t("workspaces.linkFailed"), 15000, identity ? {
+    label: t("workspaces.retryLink"),
+    run: () => void linkWorkspaceLaunch(workspace, identity),
+  } : null);
+}
+
+function openWorkspaceLaunchWhenListed() {
+  const pending = workspaceLaunchToOpen;
+  if (!pending) return;
+  if (performance.now() > pending.deadline || pending.generation !== newDialogGeneration || inlinePhoneBusy() || lineDirect) {
+    workspaceLaunchToOpen = null;
+    return;
+  }
+  const row = find(pending.id);
+  if (row?.kind !== "mesh" || row.name !== pending.identity.name || row.created !== pending.identity.created ||
+      !rowAuthoritative(row) || document.querySelector("dialog:modal")) return;
+  workspaceLaunchToOpen = null;
+  showCreatedSession(pending.id);
+}
+
+function showCreatedSession(id, identity = null) {
+  if (identity) {
+    workspaceRestore = false;
+    workspaceLaunchToOpen = { id, identity, generation: newDialogGeneration, deadline: performance.now() + 15000 };
+    openWorkspaceLaunchWhenListed();
+    return;
+  }
   if (flowing) setFlow(false);
   document.body.classList.remove("drawer");
   active.show(id, false, { focusTerminal: true });
@@ -12429,7 +12770,8 @@ function renderThemeSelect(select) {
     const name = t(meshThemes().themeLabelKey(id));
     return new Option(custom && id === themes.current() ? t("theme.withPalette", { name }) : name, id);
   });
-  select.replaceChildren(...options, new Option(t("theme.customize"), PALETTE_OPTION));
+  if (!sessionWorkspaces?.active()) options.push(new Option(t("theme.customize"), PALETTE_OPTION));
+  select.replaceChildren(...options);
   select.value = themes.current();
 }
 
@@ -12488,6 +12830,7 @@ function setupPaletteEditor() {
   }));
   show();
   $("#palette-apply").addEventListener("click", () => {
+    if (sessionWorkspaces?.active()) return;
     const result = meshThemes().parsePalette(text.value);
     markInvalid(!result.ok);
     if (!result.ok) return report(paletteErrorText(result), true);
@@ -12496,6 +12839,7 @@ function setupPaletteEditor() {
     report(paletteStatusText(saved), !saved);
   });
   $("#palette-reset").addEventListener("click", () => {
+    if (sessionWorkspaces?.active()) return;
     const saved = themes.setPalette({});
     markInvalid(false);
     show();
@@ -12528,7 +12872,12 @@ whenTranslated(() => {
   select.addEventListener("change", () => {
     if (select.value !== PALETTE_OPTION) {
       // Applied either way; a refused write only means the next load forgets it.
-      if (!meshThemes().runtime.use(select.value)) flashLong(t("theme.notSaved"));
+      if (sessionWorkspaces?.active()) {
+        if (!sessionWorkspaces.updatePreferences({ theme: select.value })) {
+          renderThemeSelect(select);
+          flashLong(t("theme.notSaved"));
+        }
+      } else if (!meshThemes().runtime.use(select.value)) flashLong(t("theme.notSaved"));
       return;
     }
     select.value = meshThemes().runtime.current();
@@ -12607,6 +12956,7 @@ async function startMesh(context) {
   const openFromNotification = new URLSearchParams(location.search).has("open");
   const restoreProjects = store.get("primaryView", "sessions") === "projects";
   const { firstListing } = await bootMesh();
+  if (hasSavedWorkspace()) void startSessionWorkspaces();
   if (!meshStopped && localMeshEffectsAllowed() && restoreProjects && !openFromNotification) setProjects(true);
   await firstListing;
   // Unavailable while the first listing was on its way: the poller stopped, and start() fails.
@@ -12670,6 +13020,7 @@ function disposeLocalPage() {
     flowGeneration++; flowing = false; flowController?.close();
     projectsGeneration++; workGeneration++;
     projectsController?.close(); workController?.close();
+    sessionWorkspaces?.dispose();
     retirePageInput();
     dictation?.dispose();
     inlineDictation?.dispose(); inlineDictationView?.dispose();
@@ -12725,6 +13076,10 @@ async function resumeLocalPage() {
   const epoch = meshPageEpoch, context = meshContext, flowTurn = flowGeneration;
   meshPageCache.focusRevision = meshCacheFocusRevision;
   meshPageSuspended = false;
+  // Storage events may not have reached a frozen page. Establish the eligible
+  // workspace before the first resumed inventory can offer a consent dialog.
+  if (sessionWorkspaces) sessionWorkspaces.storageChanged();
+  else if (hasSavedWorkspace()) void startSessionWorkspaces();
   void syncPins();
   void startBackendAccountSettings();
   dictation?.resumeFromPageCache(); renderComposeStatus(); listBatch.request();

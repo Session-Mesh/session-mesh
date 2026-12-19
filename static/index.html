@@ -28,6 +28,10 @@
       <button id="btn-new" class="btn primary" title="New session (n)" data-i18n-title="side.newTitle" data-i18n="side.new">+ New</button>
     </header>
     <div class="mobile-drawer-controls"><button id="btn-mobile-actions" class="btn ghost" aria-controls="mobile-actions-sheet" aria-expanded="false" data-i18n="mobile.actions">Actions</button><button id="btn-close-sessions" class="btn ghost" type="button" data-i18n="common.close" data-i18n-aria-label="mobile.closeSessions" aria-label="Close Sessions">Close</button></div>
+    <button id="btn-pending-session-requests" class="btn ghost" type="button" aria-haspopup="dialog" aria-controls="dlg-pending-session-requests" hidden>
+      <span data-i18n="paneActions.sessionRequest.pending.title">Pending requests</span>
+      <span id="pending-session-requests-count" class="n" aria-hidden="true"></span>
+    </button>
     <nav class="main-modes" aria-label="Main workspace" data-i18n-aria-label="projectWorkspace.modes">
       <button id="btn-sessions" aria-label="Sessions mode" data-i18n-aria-label="projectWorkspace.sessionsMode" type="button" class="btn on" aria-pressed="true" data-i18n="bar.sessions">Sessions</button>
       <button id="btn-projects" aria-label="Projects mode" data-i18n-aria-label="projectWorkspace.projectsMode" type="button" class="btn" aria-pressed="false" title="Projects" data-i18n-title="projects.title"><span data-i18n="projects.title">Projects</span><span class="projects-question-badge" aria-hidden="true" hidden></span></button>
@@ -325,6 +329,14 @@
     <button type="button" class="btn ghost" data-switch-cancel data-i18n="common.cancel">Cancel</button>
     <button type="button" class="btn primary" data-switch-confirm data-i18n="accountSwitch.confirm">Change account</button>
   </div>
+</dialog>
+<dialog id="dlg-pending-session-requests" aria-labelledby="pending-session-requests-title">
+  <form method="dialog" class="mailbox-head">
+    <h2 id="pending-session-requests-title" data-i18n="paneActions.sessionRequest.pending.title">Pending requests</h2>
+    <button type="submit" class="btn ghost" value="close" data-i18n="common.close">Close</button>
+  </form>
+  <ul id="pending-session-requests-list"></ul>
+  <p id="pending-session-requests-status" role="status"></p>
 </dialog>
 <dialog id="dlg-session-request" aria-labelledby="session-request-title" aria-describedby="session-request-description">
   <form method="dialog">

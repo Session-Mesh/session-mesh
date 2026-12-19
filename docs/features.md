@@ -12,6 +12,7 @@ Interface labels are quoted as they appear in the English interface.
 
 - [Keyboard and mouse shortcuts](#keyboard-and-mouse-shortcuts)
 - [Starting and finding sessions](#starting-and-finding-sessions)
+- [Project workspaces](#project-workspaces)
 - [The Projects view and the project tracker](#the-projects-view-and-the-project-tracker)
 - [Projects and recorded Roster state](#projects-and-recorded-roster-state)
 - [Organising the sidebar](#organising-the-sidebar)
@@ -579,6 +580,18 @@ same account.
 - **Session menu.** Right-click a session (long press on a phone) for "Rename", "Move to ›",
   "Open in a new column", "Redraw the terminal", "Reset mouse/focus modes" and "Close the
   session…", which kills its processes after a confirmation.
+
+## Project workspaces
+
+Open **Configuration** and choose **Workspaces** in its section navigation. A workspace links one
+native Mesh project to the sessions explicitly added to it. Create or edit a workspace there, then
+use its session menu or the workspace membership editor to add and remove sessions. Each workspace
+keeps its own session list, logo, theme, terminal size behavior and default launch account in this
+browser. The session list itself and its memberships are shared through the native project
+registry. Switching workspaces restores the last selected session that is still available; sessions
+outside the active workspace remain in the complete list when you leave it. Pending session requests
+remain available in every workspace. Workspaces are local browser settings, with an optional image
+logo selected from a file.
 
 ## Observed directories
 

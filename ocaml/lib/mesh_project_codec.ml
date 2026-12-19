@@ -245,7 +245,62 @@ let patch_repository original value =
       let rest = List.remove_assoc key fields in
       if value = `Null then rest else (key, value) :: rest) previous repository)
 
-let patch_field original fields (key, value) =
+let session_identity machine value =
+  let fields = obj value in
+  let created =
+    match get fields "created" with
+    | `Int n -> float_of_int n
+    | `Float n -> n
+    | _ -> fail "invalid-request"
+  in
+  (get fields "name", created,
+   Option.value ~default:machine (List.assoc_opt "machine_id" fields))
+
+let patch_sessions machine fields value =
+  let rows key =
+    match List.assoc_opt key fields with Some (`List rows) -> rows | _ -> []
+  in
+  let changes =
+    list 100 (fun value ->
+        let fields = obj value in
+        keys fields [ "session"; "linked" ];
+        let target = get fields "session" in
+        session target;
+        ignore (opaque 240 (get (obj target) "name"));
+        let linked = match get fields "linked" with
+          | `Bool linked -> linked
+          | _ -> fail "invalid-request"
+        in
+        (session_identity machine target, target, linked)) value
+  in
+  if changes = [] then fail "invalid-request";
+  let identities = List.map (fun (identity, _, _) -> identity) changes in
+  if List.length identities <> List.length (List.sort_uniq compare identities) then
+    fail "invalid-request";
+  let change (sessions, participations) (identity, target, linked) =
+    let matches row = session_identity machine row = identity in
+    let participation_matches row =
+      let target = get (obj row) "target" in
+      get (obj target) "kind" = `String "mesh" && matches target
+    in
+    if linked then
+      if List.exists matches sessions || List.exists participation_matches participations
+      then (sessions, participations)
+      else (sessions @ [ target ], participations)
+    else
+      (List.filter (fun row -> not (matches row)) sessions,
+       List.filter (fun row -> not (participation_matches row)) participations)
+  in
+  let sessions = rows "sessions" and participations = rows "participations" in
+  let new_sessions, new_participations = List.fold_left change (sessions, participations) changes in
+  let set_if_changed fields (key, old_rows, new_rows) =
+    if old_rows = new_rows then fields
+    else (key, `List new_rows) :: List.remove_assoc key fields
+  in
+  List.fold_left set_if_changed fields
+    [ ("sessions", sessions, new_sessions); ("participations", participations, new_participations) ]
+
+let patch_field ~machine original fields (key, value) =
   let set value = (key, value) :: List.remove_assoc key fields in
   match (key, value) with
   | "title", value ->
@@ -264,15 +319,16 @@ let patch_field original fields (key, value) =
   | "source_changes", value ->
       ("sources", patch_sources original value)
       :: List.remove_assoc "sources" fields
+  | "session_changes", value -> patch_sessions machine fields value
   | _ -> fail "invalid-request"
 
-let patch original value =
+let patch ~machine original value =
   let changes = obj value and original = obj original in
   keys changes
-    [ "title"; "description"; "folders"; "repository"; "source_changes"; "observation" ];
+    [ "title"; "description"; "folders"; "repository"; "source_changes"; "observation"; "session_changes" ];
   if changes = [] then fail "invalid-request";
   let result =
-    `Assoc (List.fold_left (patch_field original) original changes)
+    `Assoc (List.fold_left (patch_field ~machine original) original changes)
   in
   project ~modern:true ~workspace:true result;
   result

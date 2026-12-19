@@ -5,7 +5,7 @@
 // width (a sidebar entry on a wide window, a list entry then a back button on a phone).
 import type {Page} from 'playwright-core';
 
-export const SECTIONS = ['appearance', 'terminal', 'notifications', 'updates', 'agents', 'system'] as const;
+export const SECTIONS = ['appearance', 'workspaces', 'terminal', 'notifications', 'updates', 'agents', 'system'] as const;
 export type SectionId = typeof SECTIONS[number];
 
 export async function showSection(page: Page, id: SectionId): Promise<void> {

@@ -87,6 +87,8 @@ module Make (E : ENV) : sig
       this ticket does not add rollback of Pi overlays or hook directories. *)
   val unique_name : string -> int -> string G7b_error.r
   val new_session : ?extra:extra -> ?prepared:preparation -> G7b_launch.start -> string G7b_error.r
+  val new_session_with_identity :
+    ?extra:extra -> include_created:bool -> G7b_launch.start -> (string * json option) G7b_error.r
 end
 
 (** The effects of [api_kill] and [api_organize] beyond the host. *)

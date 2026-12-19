@@ -238,6 +238,8 @@ type preparation = Preparation of (G7b_launch.start -> string G7b_error.r)
 type t = {
   deps : deps;
   new_session : ?extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r;
+  new_session_with_identity :
+    ?extra:G7b_session.extra -> include_created:bool -> G7b_launch.start -> (string * json option) G7b_error.r;
   prepare_session : G7b_launch.start -> preparation G7b_error.r;
 }
 
@@ -248,12 +250,16 @@ let create deps =
   {
     deps;
     new_session = (fun ?extra start -> S.new_session ?extra start);
+    new_session_with_identity = (fun ?extra ~include_created start ->
+      S.new_session_with_identity ?extra ~include_created start);
     prepare_session = (fun start ->
       Result.map (fun prepared -> Preparation (fun start -> S.new_session ~prepared start))
         (S.prepare_session start));
   }
 
 let new_session t ?extra start = t.new_session ?extra start
+let new_session_with_identity t ?extra ~include_created start =
+  t.new_session_with_identity ?extra ~include_created start
 let prepare_session t start = t.prepare_session start
 let new_prepared_session (Preparation start_prepared) start = start_prepared start
 let deps t = t.deps
@@ -304,7 +310,7 @@ let api_new t ~record_folder ~body =
       Client_catalogue.effective_launch (client_catalogue d) kind (stored @ per_launch)
 
     let new_uuid = uuid4
-    let new_session ~extra start = t.new_session ~extra start
+    let new_session ~extra ~include_created start = t.new_session_with_identity ~extra ~include_created start
     let record_recent_folder cwd = if record_folder then Config_routes.record_recent_folder d.config_routes cwd
   end) in
   N.api_new ~body

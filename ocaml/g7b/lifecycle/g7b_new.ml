@@ -26,7 +26,7 @@ module type ENV = sig
   val choose_session : known_agent:string -> new_uuid:(unit -> string) -> string list ->
     string list * (string * string * string) option
   val managed_reference : preset:string -> json -> bool
-  val new_session : extra:G7b_session.extra -> G7b_launch.start -> string G7b_error.r
+  val new_session : extra:G7b_session.extra -> include_created:bool -> G7b_launch.start -> (string * json option) G7b_error.r
   val record_recent_folder : string -> unit
 end
 
@@ -73,7 +73,7 @@ module Make (E : ENV) = struct
         let managed = get "managed_profile" in
         let* () =
           if has "managed_profile" then
-            let allowed = [ "cwd"; "managed_profile"; "name"; "preset" ] in
+            let allowed = [ "cwd"; "include_created"; "managed_profile"; "name"; "preset" ] in
             if
               (not (E.managed_reference ~preset:kind managed))
               || (not (List.for_all (fun k -> List.mem k allowed) (keys body)))
@@ -107,8 +107,10 @@ module Make (E : ENV) = struct
               ~some:(fun known_agent -> (E.client_policy ~known_agent).fresh_on_new_session) agent;
           }
         in
-        let extra = { G7b_session.managed_profile = (if managed = `Null then None else Some managed) } in
-        let* name = E.new_session ~extra start in
+        let extra = { G7b_session.no_extra with managed_profile = (if managed = `Null then None else Some managed) } in
+        let include_created = get "include_created" = `Bool true in
+        let* name, created = E.new_session ~extra ~include_created start in
         E.record_recent_folder cwd;
-        Ok (G7b_body.json (`Assoc [ ("id", `String name) ]))
+        let identity = match created with Some value when include_created -> [ ("created", value) ] | _ -> [] in
+        Ok (G7b_body.json (`Assoc (("id", `String name) :: identity)))
 end

@@ -619,7 +619,8 @@ test('running app: a failed startup config can recover through a fresh successfu
 
     config.flag = true; config.contentType = 'text/html';
     await page.locator('#btn-config').click();
-    await page.locator('#dlg-config [role="status"]').waitFor({state: 'attached'});
+    await page.locator('#config-body [role="status"]')
+      .filter({hasText: catalogs.en!['config.loadFailed']!}).waitFor({state: 'attached'});
     assert.equal(await page.locator('#btn-accounts').getAttribute('hidden'), '');
     assert.equal(await dialog(page).count(), 0);
     await page.locator('#dlg-config').evaluate((node: HTMLDialogElement) => node.close());

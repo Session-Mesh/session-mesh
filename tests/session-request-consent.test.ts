@@ -26,7 +26,9 @@ test('only a lost lease or legacy unnamed conflict triggers bounded reclaim', ()
 const pending = (id: string) => ({id, action: 'create', state: 'pending', preset: 'codex', model: null, source: {id: 'agent'}});
 
 /** The real in-page dialog behind the gate, over one fake dialog. */
-function world(options: {canAsk?: () => boolean; now?: () => number} = {}) {
+type RequestGatePolicy = Pick<Parameters<typeof createSessionRequestGate>[0], 'shouldPrompt'>;
+
+function world(options: RequestGatePolicy & {canAsk?: () => boolean; now?: () => number} = {}) {
   const dialog = new FakeDialog();
   const prompt = createConsentPrompt<{id: string; description: string}, "no" | "yes">(["no", "yes"],
     dialog as unknown as HTMLDialogElement,
@@ -35,6 +37,7 @@ function world(options: {canAsk?: () => boolean; now?: () => number} = {}) {
   const decided: string[] = [];
   const notices: string[] = [];
   const gate = createSessionRequestGate({
+    ...options,
     canAsk: options.canAsk ?? (() => true),
     choose: prompt.choose,
     withdraw: prompt.withdraw,
@@ -64,15 +67,20 @@ describe('session request consent', () => {
     await settle();
     assert.equal(dialog.shows, 'a');
     dialog.escape();
+    await first;
+    assert.deepEqual([dialog.open, dialog.shows], [false, 'a']);
+    await gate.consider([a, {...b, title: 'revised'}]);
+    const resumed = gate.resume('b');
     await settle();
     assert.deepEqual([dialog.open, dialog.shows], [true, 'b']);
-    await gate.consider([a, {...b, title: 'revised'}]);
     dialog.click('yes');
-    await first;
+    await resumed;
     assert.deepEqual([claims, decided], [[], []]);
     assert.deepEqual(notices, ['paneActions.sessionRequest.changed']);
     now = 1001;
-    const retry = gate.consider([a]);
+    await gate.consider([a]);
+    assert.deepEqual([dialog.open, gate.pendingIds()], [false, ['a']]);
+    const retry = gate.resume('a');
     await settle();
     assert.deepEqual([dialog.open, dialog.shows], [true, 'a']);
     dialog.click('no');
@@ -153,23 +161,59 @@ describe('session request consent', () => {
     assert.deepEqual([claims, decided], [['r1'], ['r1:approve']], 'the claim follows the answer');
   });
 
-  test('a dismissed dialog (Escape) decides nothing and asks again later', async () => {
+  test('out-of-workspace requests stay in the global queue and do not block an eligible prompt', async () => {
+    const {dialog, gate, claims, decided} = world({
+      shouldPrompt: source => source.id === 'agent' && source.created === 1,
+    });
+    const outside = {...pending('outside'), source: {id: 'agent', created: 2}};
+    const eligible = {...pending('eligible'), source: {id: 'agent', created: 1}};
+    const first = gate.consider([outside, outside, eligible]);
+    await settle();
+    assert.deepEqual(gate.pendingIds(), ['outside', 'eligible']);
+    assert.deepEqual([dialog.open, dialog.shows, claims], [true, 'eligible', []]);
+    dialog.click('no');
+    await first;
+    await gate.reconsider();
+    assert.deepEqual([dialog.open, decided, gate.pendingIds()], [false, ['eligible:reject'], ['outside']]);
+    const resumed = gate.resume('outside');
+    await settle();
+    assert.deepEqual([dialog.open, dialog.shows], [true, 'outside']);
+    dialog.click('yes');
+    await resumed;
+    assert.deepEqual([decided, gate.pendingIds()], [['eligible:reject', 'outside:approve'], []]);
+  });
+
+  test('Escape leaves the request globally pending until the owner resumes it', async () => {
     let clock = 0;
     const {dialog, gate, claims, decided} = world({now: () => clock});
-    const first = gate.consider([pending('r1')]);
+    const first = gate.consider([pending('r1'), pending('r1')]);
     await settle();
+    assert.deepEqual(gate.pendingIds(), ['r1'], 'one request identity yields one pending item');
     dialog.escape();
     await first;
     assert.deepEqual(decided, [], 'closing without an answer is not a refusal');
     await gate.consider([pending('r1')]);
-    assert.deepEqual([claims.length, dialog.open], [0, false], 'not asked again before the deferral ends');
-    clock = 1000;
-    const second = gate.consider([pending('r1')]);
+    clock = 120_000;
+    await gate.consider([pending('r1')]);
+    assert.deepEqual([claims.length, dialog.open], [0, false], 'a poll never opens a dismissed request again');
+    const second = gate.resume('r1');
     await settle();
     assert.deepEqual([claims.length, dialog.open], [0, true]);
     dialog.click('yes');
     await second;
     assert.deepEqual(decided, ['r1:approve']);
+    assert.deepEqual(gate.pendingIds(), []);
+  });
+
+  test('a pending item that disappears before resumption does not open or claim a request', async () => {
+    const {dialog, gate, claims} = world();
+    const first = gate.consider([pending('gone')]);
+    await settle();
+    dialog.escape();
+    await first;
+    await gate.consider([]);
+    await gate.resume('gone');
+    assert.deepEqual([dialog.open, claims, gate.pendingIds()], [false, [], []]);
   });
 
   test('"Later" decides nothing', async () => {
@@ -242,7 +286,7 @@ describe('session request consent', () => {
 // A server that holds a claim for 45 s, does not renew it, and refuses a decision after it lapses
 // (ocaml/front_lifecycle/session_request_db.ml).
 const LEASE = 45_000;
-function leasing() {
+function leasing(policy: RequestGatePolicy = {}) {
   const clock = {now: 0};
   type Row = {state: 'pending' | 'claimed' | 'decided'; nonce: string | null; expires: number; applied: string | null};
   const rows = new Map<string, Row>();
@@ -255,6 +299,7 @@ function leasing() {
   let serial = 0;
   const expire = (row: Row) => { if (row.state === 'claimed' && row.expires <= clock.now) { row.state = 'pending'; row.nonce = null; } };
   const gate = createSessionRequestGate({
+    ...policy,
     canAsk: () => true,
     now: () => clock.now,
     jitterMs: () => 0,
@@ -301,6 +346,18 @@ const SHAPES: Record<string, Record<string, unknown>> = {
 };
 
 describe('a claim lease that lapses under the owner (Session-Mesh#615)', () => {
+  test('an answer can be retried after its session leaves the current workspace', async () => {
+    let active = true;
+    const world = leasing({shouldPrompt: () => active});
+    world.add(SHAPES.create!);
+    world.answer('yes');
+    world.failDecide(1);
+    await world.gate.consider(world.list());
+    active = false;
+    await world.gate.reconsider();
+    assert.deepEqual(world.asked, ['a']);
+    assert.equal(world.rows.get('a')!.applied, 'approve');
+  });
   for (const [action, shape] of Object.entries(SHAPES)) {
     test(`${action}: an answer given long after the lease length is applied, never "decided elsewhere"`, async () => {
       const world = leasing();
@@ -359,14 +416,23 @@ describe('a claim lease that lapses under the owner (Session-Mesh#615)', () => {
     assert.deepEqual([world.asked, world.notices], [['a'], []]);
   });
 
-  test('a claim lost again and again tells the owner the answer was not recorded', async () => {
+  test('repeated lease loss keeps the request in the queue and resumption asks for a fresh answer', async () => {
     const world = leasing();
     world.add(SHAPES.create!);
     world.answer('yes');
     world.loseDecide(10);
     for (let round = 0; round < 5; round += 1) await world.gate.consider(world.list());
-    assert.equal(world.rows.get('a')!.applied, null);
+    assert.deepEqual([world.rows.get('a')!.state, world.rows.get('a')!.applied], ['pending', null]);
     assert.deepEqual(world.notices, ['paneActions.sessionRequest.answerLost']);
+    assert.deepEqual(world.gate.pendingIds(), ['a']);
+    assert.deepEqual(world.asked, ['a']);
+    assert.equal(world.log.length, 3, 'automatic retries stop when the answer is lost');
+    world.loseDecide(0);
+    world.answer('no');
+    await world.gate.resume('a');
+    assert.deepEqual(world.asked, ['a', 'a']);
+    assert.equal(world.rows.get('a')!.applied, 'reject', 'the original approval is discarded');
+    assert.deepEqual(world.gate.pendingIds(), []);
   });
 
   test('a request that vanished before the answer was recorded says so, not "decided elsewhere"', async () => {
@@ -380,7 +446,7 @@ describe('a claim lease that lapses under the owner (Session-Mesh#615)', () => {
     assert.deepEqual(world.notices, ['paneActions.sessionRequest.stale']);
   });
 
-  test('a dismissed dialog is not remembered as an answer: the next ask opens the dialog again', async () => {
+  test('an explicitly resumed dialog still needs a fresh answer', async () => {
     const world = leasing();
     world.add(SHAPES.create!);
     world.answer('later', 'yes');
@@ -388,6 +454,8 @@ describe('a claim lease that lapses under the owner (Session-Mesh#615)', () => {
     assert.deepEqual([world.log, world.rows.get('a')!.applied], [[], null]);
     world.clock.now += 60_000;
     await world.gate.consider(world.list());
+    assert.deepEqual(world.asked, ['a']);
+    await world.gate.resume('a');
     assert.deepEqual(world.asked, ['a', 'a']);
     assert.equal(world.rows.get('a')!.applied, 'approve');
   });

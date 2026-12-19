@@ -166,7 +166,7 @@ describe('the sidebar', {skip}, () => {
   test('the menu of a mesh session lists its actions', async () => {
     const {tab} = await make(['ma']);
     await rightClick(tab, 'ma');
-    assert.deepEqual(await menuLabels(tab), [ui('menu.rename'), ui('menu.moveTo'), ui('menu.openInColumn'),
+    assert.deepEqual(await menuLabels(tab), [ui('menu.rename'), ui('menu.moveTo'), ui('workspaces.sessionProjects'), ui('menu.openInColumn'),
       ui('menu.redraw'), ui('menu.resetModes'), ui('menu.closeSession')]);
   });
 
