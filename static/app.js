@@ -121,7 +121,7 @@ const enc = new TextEncoder();
 // the launch account and command, the Projects path...) is kept in the page's memory, lost on reload.
 // The local mesh keeps every key in localStorage, as before. Pins and their order are explicit preferences:
 // only their identities persist under custom transports, never labels or other listing metadata.
-const PREFERENCE_KEYS = new Set(["font", "side", "tab", "primaryView", "projects.legacy", "treeHidden", "watchDefault",
+const PREFERENCE_KEYS = new Set(["xtermPreview", "font", "side", "tab", "primaryView", "projects.legacy", "treeHidden", "watchDefault",
   "hfilter", "preset", "copyAsShell", "copyOnSelect", "sizeTakeover", "signedOutAt", "claude-config-dismissed", "pinnedSessions", "pinOrder.v1"]);
 const pageMemory = new Map();
 const store = {
@@ -966,7 +966,7 @@ class Pane {
     this.frameNavigationTimer = 0;
     this.frameLoadSerial = 0;
     this.frameInitialReady = false;
-    this.term = new Terminal({
+    this.term = new (terminalPreview?.Terminal ?? Terminal)({
       // "Mesh Symbols" (style.css): the bundled symbol font, only for symbols such as U+23F5
       // that the fonts before it lack (no Android font has it).
       fontFamily: '"JetBrains Mono", "Fira Code", "Cascadia Code", Menlo, monospace, "Mesh Symbols"',
@@ -987,7 +987,7 @@ class Pane {
         },
       },
     });
-    this.fit = new FitAddon.FitAddon();
+    this.fit = new (terminalPreview?.FitAddon ?? FitAddon.FitAddon)();
     this.term.loadAddon(this.fit);
     this.mounted = false;
     this.actionView = 0;
@@ -7687,8 +7687,46 @@ forgeCredentialsEntry.addEventListener("click", () => {
   void loadForgeCredentials();
 });
 
+// A document uses one terminal implementation throughout its lifetime.
+let terminalPreview = null;
+let previewFailed = false;
+async function loadTerminalPreview() {
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.media = "not all";
+  link.href = "/static/vendor/xterm-beta.css?v=6.1.0-beta.340";
+  let timer;
+  try {
+    const css = new Promise((resolve, reject) => {
+      link.onload = resolve;
+      link.onerror = reject;
+      document.head.append(link);
+    });
+    const [{Terminal}, {FitAddon}] = await Promise.race([
+      Promise.all([import("/static/vendor/xterm-beta.js?v=6.1.0-beta.340"),
+        import("/static/vendor/addon-fit-beta.js?v=0.12.0-beta.336"), css]),
+      new Promise((_, reject) => { timer = setTimeout(reject, 5000); }),
+    ]);
+    if (typeof Terminal !== "function" || typeof FitAddon !== "function" || meshStopped || meshTransportUnavailable)
+      throw new Error("preview unavailable");
+    const stable = document.querySelector('link[href*="/static/vendor/xterm.css"]');
+    if (stable) stable.disabled = true;
+    link.media = "all";
+    terminalPreview = {Terminal, FitAddon};
+  } catch {
+    link.remove();
+    previewFailed = true;
+    store.set("xtermPreview", false);
+  } finally { clearTimeout(timer); }
+}
 const configPanel = MeshPaneActions.createConfigPanel({ dialog: $("#dlg-config"), body: $("#config-body") }, {
   pageVersion: () => loadedVersion,
+  terminalPreview: {
+    active: () => !!terminalPreview,
+    failed: () => previewFailed,
+    selected: () => store.get("xtermPreview", false) === true,
+    save: enabled => store.set("xtermPreview", enabled),
+  },
   t: (key, params) => {
     if (MeshI18n.loaded) {
       const translated = t(key, params);
@@ -10558,7 +10596,7 @@ function createDictationEncoder() {
   let terminal, disposed = false;
   try {
     document.body.append(host);
-    terminal = new Terminal({cols: 80, rows: 2, scrollback: 0});
+    terminal = new (terminalPreview?.Terminal ?? Terminal)({cols: 80, rows: 2, scrollback: 0});
     terminal.open(host);
   } catch (error) {
     try {terminal?.dispose();} finally {host.remove();}
@@ -12691,6 +12729,10 @@ async function startMesh(context) {
   }
   for (const init of translatedInits.splice(0)) init();
   if (!opened || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError(undefined, failure ?? undefined);
+  if (store.get("xtermPreview", false) === true) {
+    await loadTerminalPreview();
+    if (meshStopped || meshTransportUnavailable) throw new MeshPaneActions.transport.TransportUnavailableError();
+  }
   // All eager store reads above used defaults while pending. Hydrate only the
   // selected namespace, before workspace/panes or any selected-context effect.
   fontSize = store.get("font", touch ? 12 : 13.5);
