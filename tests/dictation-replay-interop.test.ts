@@ -68,7 +68,7 @@ test('queued human input revokes captureFresh and an already-claimed dictation b
 
 test('mode observer follows the reset and reseeded modes of a reconnection replay', async () => {
   const {createDictationModeObserver} = await import('../static/terminal-mode.ts');
-  const sandbox = {exports: {} as any, module: {exports: {} as any}, self: {}, process, setTimeout, clearTimeout};
+  const sandbox = {exports: {} as any, module: {exports: {} as any}, self: {}, process, performance, structuredClone, queueMicrotask, setTimeout, clearTimeout};
   vm.runInNewContext(readFileSync('static/vendor/xterm.min.js', 'utf8'), sandbox);
   const Terminal = sandbox.exports.Terminal || sandbox.module.exports.Terminal;
   const term = new Terminal();

@@ -517,7 +517,7 @@ test('inline channel: fragmented framing and CR data become one guarded write', 
 });
 
 test('inline channel: real xterm paste emits exactly one validated D frame', async () => {
-  const xterm = {exports: {} as any, module: {exports: {} as any}, self: {}, process, setTimeout, clearTimeout};
+  const xterm = {exports: {} as any, module: {exports: {} as any}, self: {}, process, performance, structuredClone, queueMicrotask, setTimeout, clearTimeout};
   vm.runInNewContext(readFileSync('static/vendor/xterm.min.js', 'utf8'), xterm);
   const term = new (xterm.exports.Terminal || xterm.module.exports.Terminal)();
   term._core.textarea = {value: ''}; // xterm clears its browser textarea after emitting paste data.

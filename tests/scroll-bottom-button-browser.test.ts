@@ -79,7 +79,7 @@ const waitInitialized = (page: Page): Promise<unknown> =>
 const scrollState = (page: Page) => page.evaluate(() => {
   const buffer = active.term.buffer.active;
   return {viewportY: buffer.viewportY, baseY: buffer.baseY,
-    scrollTop: document.querySelector('.pane.active .xterm-viewport')?.scrollTop, holdTimer: active.holdTimer};
+    scrollTop: active.term._core._viewport._scrollableElement.getScrollPosition().scrollTop, holdTimer: active.holdTimer};
 });
 
 /** A real terminal touch path after responsive header layout. */
@@ -438,7 +438,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
 
   test('a phone tap keeps the bottom through a late stale viewport scroll', scenario(FLOOD, true, async opened => {
     // A browser scroll queued before the jump must not undo that explicit jump. xterm updates its buffer
-    // position synchronously, while its native viewport can still dispatch an older scrollTop on the next
+    // position synchronously. Inject an older virtual viewport position on the next
     // frame. This models that pending event after the real physical touch on the Mesh button.
     const {page, finger} = opened;
     await waitInitialized(page);
@@ -446,17 +446,17 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     await waitShown(page);
     await page.evaluate(() => {
       const w = window as any;
-      const term = active.term, viewport = document.querySelector('.pane.active .xterm-viewport') as HTMLElement;
-      const staleScrollTop = viewport.scrollTop, scrollToBottom = term.scrollToBottom.bind(term);
+      const term = active.term;
+      const staleLine = term.buffer.active.viewportY, scrollToBottom = term.scrollToBottom.bind(term);
       w.lateViewportInjected = false;
       w.lateViewportScrolls = 0;
-      viewport.addEventListener('scroll', () => { if (w.lateViewportInjected) w.lateViewportScrolls++; });
+      term.onScroll(() => { if (w.lateViewportInjected) w.lateViewportScrolls++; });
       let injectOnce = true;
       term.scrollToBottom = (...args: unknown[]) => {
         const result = scrollToBottom(...args);
         if (injectOnce) {
           injectOnce = false;
-          requestAnimationFrame(() => { w.lateViewportInjected = true; viewport.scrollTop = staleScrollTop; });
+          requestAnimationFrame(() => { w.lateViewportInjected = true; term.scrollToLine(staleLine); });
         }
         return result;
       };
@@ -478,16 +478,16 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     await page.mouse.wheel(0, -900);
     await waitShown(page);
     const state = await page.evaluate(selector => {
-      const pane = active, term = pane.term, viewport = document.querySelector('.pane.active .xterm-viewport') as HTMLElement;
-      const staleScrollTop = viewport.scrollTop;
+      const pane = active, term = pane.term;
+      const staleLine = term.buffer.active.viewportY;
       (document.querySelector(selector) as HTMLElement).click();
       const pendingBeforeGesture = pane.conn.bottomSync;
       pane.termEl.dispatchEvent(new WheelEvent('wheel', {deltaY: -900, bubbles: true, cancelable: true}));
       term.scrollLines(-40);   // model the viewport movement the wheel owns
       const afterGesture = {follow: pane.conn.followOutput, pending: pane.conn.bottomSync};
       (window as any).historyGestureStaleScroll = 0;
-      viewport.addEventListener('scroll', () => { (window as any).historyGestureStaleScroll++; }, {once: true});
-      viewport.scrollTop = staleScrollTop;
+      term.onScroll(() => { (window as any).historyGestureStaleScroll++; });
+      term.scrollToLine(staleLine);
       return {pendingBeforeGesture, afterGesture};
     }, BUTTON);
     assert.deepEqual(state, {pendingBeforeGesture: true, afterGesture: {follow: false, pending: false}});
@@ -633,7 +633,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     await waitInitialized(page);
     const state = await page.evaluate(() => {
       const screen = document.querySelector('.pane.active .xterm-screen') as HTMLElement;
-      const viewport = document.querySelector('.pane.active .xterm-viewport') as HTMLElement;
+      const viewport = active.term._core._viewport._scrollableElement;
       const rect = screen.getBoundingClientRect();
       const x = rect.left + rect.width / 2;
       const bottom = rect.top + rect.height * .8;
@@ -645,10 +645,10 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
         screen.dispatchEvent(new TouchEvent(type, {touches: type === 'touchend' ? [] : [point],
           changedTouches: [point], bubbles: true, cancelable: true}));
       };
-      const before = viewport.scrollTop;
+      const before = viewport.getScrollPosition().scrollTop;
       dispatch('touchstart', top);
       dispatch('touchmove', bottom);
-      const after = viewport.scrollTop;
+      const after = viewport.getScrollPosition().scrollTop;
       dispatch('touchend', bottom);
       active.stopGlide(); active.releaseOutput();
       screen.removeEventListener('touchstart', stopStart);
@@ -662,7 +662,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
     await waitInitialized(page);
     const state = await page.evaluate(() => {
       const screen = document.querySelector('.pane.active .xterm-screen') as HTMLElement;
-      const viewport = document.querySelector('.pane.active .xterm-viewport') as HTMLElement;
+      const viewport = active.term._core._viewport._scrollableElement;
       const rect = screen.getBoundingClientRect();
       const x = Math.max(rect.left + 2, 20);
       const top = rect.top + rect.height * .2;
@@ -672,10 +672,10 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
         screen.dispatchEvent(new TouchEvent(type, {touches: type === 'touchend' ? [] : [point],
           changedTouches: [point], bubbles: true, cancelable: true}));
       };
-      const before = viewport.scrollTop;
+      const before = viewport.getScrollPosition().scrollTop;
       dispatch('touchstart', top);
       dispatch('touchmove', bottom);
-      const after = viewport.scrollTop;
+      const after = viewport.getScrollPosition().scrollTop;
       dispatch('touchend', bottom);
       active.stopGlide(); active.releaseOutput();
       return {x, before, after};
