@@ -1178,7 +1178,15 @@ class Pane {
       if (!localMeshEffectsAllowed() || outputOnlyTerminal() || this.conn?.replaying || this.conn?.draining) return;
       this.sendRaw(Uint8Array.from(d, (c) => c.charCodeAt(0)), true);
     });
-    t.onResize(() => this.sendSize());
+    t.onResize(() => {
+      this.sendSize();
+      // The virtual scrollbar syncs its dimensions after fit. Restore the
+      // reader only if the same attachment and reading anchor still own it.
+      const c = this.conn, anchor = c?.preserveViewport;
+      if (anchor) requestAnimationFrame(() => {
+        if (this.conn === c && c.preserveViewport === anchor) this.restoreReaderViewport(c);
+      });
+    });
     t.textarea.addEventListener("focus", () => { setActive(this); this.retakeSize(); });
     this.wireFocusReports();
     this.wireCopyOnSelect();
