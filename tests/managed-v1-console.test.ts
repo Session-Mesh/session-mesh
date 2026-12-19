@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
 import {test} from 'node:test';
-import {ManagedV1Console} from '../backend/readonly-runner/managed-v1-console.ts';
+import {ManagedV1Console, supervisePairingConsole} from '../backend/readonly-runner/managed-v1-console.ts';
 import type {LocalPairingProvider} from '../backend/readonly-runner/local-pairing-provider.ts';
+import {CoordinationError} from '../static/runner-coordination-client.ts';
+import {serveConnections, leasedCoordination} from '../backend/readonly-runner/runner-credential.ts';
 
 const scope = {account: 'account', registration: 'registration', runner: 'runner'};
 const text = {inviteHint: 'Invite', invitation: 'Invitation', consent: 'Consent', denied: 'Denied',
@@ -16,12 +18,15 @@ const text = {inviteHint: 'Invite', invitation: 'Invitation', consent: 'Consent'
 const bytes = (value: number) => Uint8Array.from({length: 32}, () => value);
 const request = {...scope, browserFingerprint: bytes(1), pairingChallenge: bytes(2), expiresAtSeconds: 100};
 
-function fixture(tty = true, nowSeconds = () => 1, dashboard = false) {
+function fixture(tty = true, nowSeconds = () => 1, dashboard = false, autoRun = true) {
   const input = new PassThrough();
   const reader = createInterface({input});
+  let failTerminal!: (error: Error) => void;
+  const failure = new Promise<never>((_, reject) => { failTerminal = reject; });
+  void failure.catch(() => {});
   let written = '', closed = false;
   const frames: unknown[] = [];
-  const console = new ManagedV1Console({isTTY: tty, dashboard, lines: reader,
+  const console = new ManagedV1Console({isTTY: tty, dashboard, lines: reader, failure,
     write: (value, frame) => { frames.push(frame); written += value; }, close: () => { closed = true; reader.close(); input.destroy(); }},
   scope, text, nowSeconds);
   const provider = {createInvitation: async (registration: string, runner: string) => {
@@ -30,13 +35,24 @@ function fixture(tty = true, nowSeconds = () => 1, dashboard = false) {
     return '{"invite":1}';
   }, hasActiveApproval: async () => false, authorize: async () => null} satisfies LocalPairingProvider;
   console.setProvider(provider);
-  const running = console.run();
-  return {console, input, frames, running, get written() { return written; }, get closed() { return closed; }};
+  const running = autoRun ? console.run() : undefined;
+  return {console, input, frames, running, failTerminal, get written() { return written; }, get closed() { return closed; }};
 }
 
 async function until(check: () => boolean) {
   for (let n = 0; n < 100 && !check(); n++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.ok(check());
+}
+
+function waitForInvite(signal: AbortSignal, onInvite: () => void): Promise<void> {
+  return serveConnections(true, signal, async () => {
+    onInvite();
+    await new Promise<never>((_, reject) => {
+      const onAbort = () => reject(new CoordinationError('invite', true, signal.reason));
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, {once: true});
+    });
+  }, () => assert.fail('shutdown must not reset an invitation wait'));
 }
 
 test('one-use invitation and explicit local command approve only the shown tuple', async () => {
@@ -79,6 +95,82 @@ test('quit during consent denies the request and closes the console', async () =
   assert.equal(await pending, false);
   await f.running;
   assert.equal(f.closed, true);
+});
+
+test('supervised invitation quit is clean but TTY errors fail with their original error', async () => {
+  const quit = fixture(true, () => 1, false, false);
+  const quitController = new AbortController();
+  let quitAttempts = 0;
+  const quitRun = supervisePairingConsole(quit.console, quitController,
+    () => waitForInvite(quitController.signal, () => { quitAttempts++; }));
+  await until(() => quitAttempts === 1);
+  quit.input.write('quit\n');
+  await quitRun;
+  assert.equal(quit.closed, true);
+
+  for (const stream of ['input', 'output']) {
+    const failed = fixture(true, () => 1, false, false);
+    const controller = new AbortController();
+    const terminalError = new Error(`TTY ${stream} failure`);
+    let attempts = 0;
+    const running = supervisePairingConsole(failed.console, controller,
+      () => waitForInvite(controller.signal, () => { attempts++; }));
+    await until(() => attempts === 1);
+    failed.failTerminal(terminalError);
+    await assert.rejects(running, (error: unknown) => error === terminalError);
+    assert.equal(failed.closed, true);
+  }
+});
+
+test('a synchronous terminal write failure rejects console supervision', async () => {
+  const error = new Error('TTY invitation write failed');
+  const input = new PassThrough();
+  const reader = createInterface({input});
+  const console = new ManagedV1Console({isTTY: true, lines: reader,
+    write: (_value, frame) => { if (frame && 'invitation' in frame) throw error; },
+    close: () => { reader.close(); input.destroy(); }}, scope, text);
+  console.setProvider({createInvitation: async () => '{"invite":1}',
+    hasActiveApproval: async () => false, authorize: async () => null});
+  const controller = new AbortController();
+  let attempts = 0;
+  const running = supervisePairingConsole(console, controller,
+    () => waitForInvite(controller.signal, () => { attempts++; }));
+  await until(() => attempts === 1);
+  input.write('invite\n');
+  await assert.rejects(running, (caught: unknown) => caught === error);
+});
+
+test('console cleanup cannot replace the first runner failure', async () => {
+  const firstError = new Error('uncertain credential renewal');
+  const closeError = new Error('terminal close failed later');
+  const console = {run: async () => {}, close: () => { throw closeError; }};
+  await assert.rejects(supervisePairingConsole(console, new AbortController(), async () => {
+    throw firstError;
+  }), (caught: unknown) => caught === firstError);
+});
+
+test('quitting during uncertain credential renewal keeps the issuance failure terminal', async () => {
+  const f = fixture(true, () => 1, false, false);
+  const controller = new AbortController();
+  const renewalError = new Error('runner_credential_unavailable');
+  let issueCalls = 0;
+  const coordination = leasedCoordination(async () => {
+    issueCalls++;
+    await new Promise<never>((_, reject) => {
+      const onAbort = () => reject(renewalError);
+      if (controller.signal.aborted) onAbort();
+      else controller.signal.addEventListener('abort', onAbort, {once: true});
+    });
+    return {async invite() { return 'unused'; }, async accept() { return null; },
+      async submit() {}, async receive() { return []; }};
+  });
+  const running = supervisePairingConsole(f.console, controller, () => serveConnections(true,
+    controller.signal, async () => { await coordination.invite('runner', 'registration'); },
+    () => assert.fail('uncertain renewal must not reset or retry')));
+  await until(() => issueCalls === 1);
+  f.input.write('quit\n');
+  await assert.rejects(running, (error: unknown) => error === renewalError);
+  assert.equal(issueCalls, 1, 'uncertain credential issuance is not retried');
 });
 
 test('unanswered consent expires; stale approval cannot approve a later request', async () => {
@@ -132,6 +224,7 @@ test('code shows the current invitation without creating another one and expires
 
 test('a late invitation result cannot print after closing the console', async () => {
   let release!: (value: string) => void;
+  let finishWork!: () => void;
   const input = new PassThrough();
   const reader = createInterface({input});
   let written = '';
@@ -139,12 +232,20 @@ test('a late invitation result cannot print after closing the console', async ()
     write: value => { written += value; }, close: () => { reader.close(); input.destroy(); }}, scope, text);
   console.setProvider({createInvitation: () => new Promise(resolve => { release = resolve; }),
     hasActiveApproval: async () => false, authorize: async () => null});
-  const running = console.run();
+  const controller = new AbortController();
+  const work = new Promise<void>(resolve => { finishWork = resolve; });
+  const running = supervisePairingConsole(console, controller, () => work);
   input.write('invite\n');
   await until(() => release !== undefined);
-  console.close();
+  finishWork();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([running, new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('console shutdown waited for a late invitation result')), 100);
+    })]);
+  } finally { if (timeout) clearTimeout(timeout); }
   release('{"invite":1}');
-  await running;
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(written.includes('{"invite":1}'), false);
 });
 
