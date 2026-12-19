@@ -1265,3 +1265,12 @@ fractional scrolling, scrollbar, alternate screen, resize and disposal. Before u
 pin, run the browser suite in a disposable checkout with all three files in `static/vendor/`.
 Only the probe reads the candidate variable. Include the phone gestures, return-to-bottom,
 replay and focus scenarios. Verify the vendor hashes and license files on every update.
+
+The separate **xterm development compatibility** workflow runs every Tuesday at 04:17 UTC
+and can be started manually on main. It resolves the npm beta tags for xterm and addon-fit
+on each run. Each of four disposable checkouts substitutes the JavaScript bundles and CSS
+at their normal paths before running a share of the existing Mesh browser and terminal tests
+with Chromium required. See the job summaries for the actual versions, counts and warnings.
+A warning means compatibility was not established. Inspect the log for failures or setup
+errors. These results do not gate pull requests, the merge queue or releases. No development
+bundle from this job ships in the application.
