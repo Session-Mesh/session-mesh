@@ -284,3 +284,43 @@ describe('keyboard focus ring of the Configuration size radios', {skip}, () => {
     await page.context().close();
   });
 });
+
+describe('xterm preview', {skip}, () => {
+  const mesh = new TerminalMesh();
+  before(() => mesh.start());
+  after(() => mesh.stop());
+  for (const phone of [false, true]) test(`xterm preview loads only after opt-in and falls back on failure (phone=${phone})`, async () => {
+    const name = phone ? 'beta-mobile' : 'beta-desktop';
+    await mesh.newShell(name);
+    const page = await mesh.openPage(name, phone ? PHONE : DESKTOP, recordControlMessages, undefined, {phone});
+    try {
+      const choice = page.locator('#config-xterm-preview');
+      const status = page.locator('#config-xterm-status');
+      const activeBeta = () => page.evaluate(() => active.term.constructor !== (window as unknown as {Terminal: unknown}).Terminal);
+      await openTerminalSettings(page);
+      assert.equal(await choice.isChecked(), false);
+      assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(e => e.name.includes('xterm-beta'))), false);
+      await choice.check();
+      assert.match(await status.innerText(), /Reload/);
+      assert.equal(await activeBeta(), false);
+      await page.reload();
+      await page.waitForFunction(() => !!active?.conn?.terminal);
+      assert.equal(await activeBeta(), true);
+      await openTerminalSettings(page);
+      assert.equal(await choice.isChecked(), true);
+      await choice.uncheck();
+      await page.reload();
+      await page.waitForFunction(() => !!active?.conn?.terminal);
+      assert.equal(await activeBeta(), false);
+      await openTerminalSettings(page);
+      await choice.check();
+      await page.route('**/vendor/xterm-beta.js*', route => route.abort());
+      await page.reload();
+      await page.waitForFunction(() => !!active?.conn?.terminal);
+      assert.equal(await activeBeta(), false);
+      await openTerminalSettings(page);
+      assert.equal(await choice.isChecked(), false);
+      assert.match(await status.innerText(), /restored/);
+    } finally { await page.context().close(); }
+  });
+});
