@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {isBindCollision, retryBindCollision} from './helpers/bind-retry.ts';
+import {AgentMesh} from './helpers/agent-mail-mesh.ts';
 import {listensLoopbackFrom} from './helpers/listener-owner.ts';
 import {listenerReady, runServer, scratchHome, startMesh, type Scratch} from './mesh-server-lib.ts';
 
@@ -76,6 +77,20 @@ test('only mesh-web bind collisions match', () => {
   assert.equal(isBindCollision('Fatal error: exception Eio.Io Unix_error (Permission denied, "bind", "")'), false);
   assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EACCES, "bind", "")'), false);
   assert.equal(isBindCollision('Fatal error: exception Unix.Unix_error(Unix.EADDRINUSE, "connect", "")'), false);
+});
+
+test('agent mail starts a fresh server on bind collision and stops before launching agents on other errors', async () => {
+  const f = fixture([collision('io_uring'), 'startup failed']);
+  const bins = new Set<string>();
+  const create: typeof scratchHome = async (prefix, env) => {
+    bins.add(path.dirname(env!.SHELL!));
+    return f.dependencies.scratchHome(prefix, env);
+  };
+  await assert.rejects(AgentMesh.start('flow-', ['alpha'], {...f.dependencies, scratchHome: create}), /startup failed/);
+  assert.equal(bins.size, 1);
+  assert.equal(f.scratches.length, 2);
+  assert.notEqual(f.ports[0], f.ports[1]);
+  for (const dir of [...bins, ...f.scratches]) assert.equal(fs.existsSync(dir), false);
 });
 
 test('a collision retries with a fresh scratch and cleans both attempts', async () => {
