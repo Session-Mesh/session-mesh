@@ -330,7 +330,7 @@ describe('the extra queue runners', () => {
       assert.deepEqual(evaluateRunsOn(summary, context), enabled ? ['self-hosted', 'mesh-queue-light'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(frontend, context), enabled && event !== 'merge_group' ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
       assert.deepEqual(evaluateRunsOn(browser, {...context, shard: 2, nativeSlots: '2', browserSlots: '1'}),
-        enabled ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
+        enabled && event !== 'merge_group' ? ['self-hosted', 'mesh-queue-vm'] : hosted, context.event);
     }
     for (const ref of ['refs/heads/main', 'refs/heads/MAIN', 'refs/heads/release/latest', 'refs/tags/v1.0.0']) {
       const context = {event: 'workflow_dispatch', variable: 'true', input: true, ref, light: "true", ocaml: "true", native: 'true', slots: '2'};
@@ -340,7 +340,7 @@ describe('the extra queue runners', () => {
   });
 
   test('uses available Chromium slots in order of expected shard duration', () => {
-    const context = {event: 'merge_group', variable: 'true', shard: 2, nativeSlots: '2'};
+    const context = {event: 'workflow_dispatch', variable: 'true', shard: 2, nativeSlots: '2'};
     assert.equal(evaluateRunsOn(browser, context), hosted);
     assert.equal(evaluateRunsOn(browser, {...context, browserSlots: '0'}), hosted);
     assert.equal(evaluateRunsOn(browser, {...context, browserSlots: '4', previous: 'native'}), hosted);
@@ -356,6 +356,8 @@ describe('the extra queue runners', () => {
       for (const shard of [0, 1, 2, 3]) {
         assert.deepEqual(evaluateRunsOn(browser, {...context, shard, browserSlots: String(slots)}),
           selected.includes(shard) ? ['self-hosted', 'mesh-queue-vm'] : hosted);
+        assert.deepEqual(evaluateRunsOn(browser, {...context, event: 'merge_group', shard, browserSlots: String(slots)}),
+          shard !== 2 && selected.includes(shard) ? vm : hosted);
       }
     }
   });
