@@ -8,47 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
-import {idleLease, machineIdentity, parseLease} from '../backend/readonly-runner/runner-credential.ts';
-
-test('machine identity uses a separate HTTPS authority on the coordinator host', () => {
-  const base = new URL('https://example.invalid');
-  const identity = {origin: 'https://example.invalid:9443', certificatePath: '/cert', privateKeyPath: '/key'};
-  assert.deepEqual(machineIdentity(identity, base), identity);
-  for (const origin of [base.origin, 'http://example.invalid:9443', 'https://other.invalid:9443',
-    identity.origin + '/redirect', identity.origin + '?query', 'https://user@example.invalid:9443'])
-    assert.throws(() => machineIdentity({...identity, origin}, base));
-  assert.throws(() => machineIdentity({...identity, privateKeyPath: 'relative'}, base));
-  assert.throws(() => machineIdentity({...identity, subject: 'other'}, base));
-});
-
-test('accept only a bounded five minute credential', () => {
-  const reply = {token_type: 'Bearer', access_token: 'synthetic.test', expires_in: 300};
-  assert.equal(parseLease(JSON.stringify(reply)), reply.access_token);
-  for (const patch of [{expires_in: 3600}, {token_type: 'Basic'}, {access_token: ''},
-    {access_token: 'bad\nvalue'}, {access_token: 'a'.repeat(4097)}, {extra: 1}])
-    assert.throws(() => parseLease(JSON.stringify({...reply, ...patch})));
-});
-
-test('idle polling renews once after four minutes and preserves a selected snapshot', async () => {
-  let now = 0, calls = 0;
-  const get = idleLease(async () => ++calls, () => now);
-  const selected = await get();
-  now = 239999;
-  assert.equal(await get(), 1);
-  now++;
-  assert.deepEqual(await Promise.all([get(), get()]), [2, 2]);
-  assert.equal(selected, 1);
-  assert.equal(calls, 2);
-});
-
-test('uncertain issuance is never retried even after expiration', async () => {
-  let now = 0, calls = 0;
-  const get = idleLease(async () => { calls++; throw new Error('interrupted'); }, () => now);
-  await assert.rejects(get());
-  now += 600000;
-  await assert.rejects(get());
-  assert.equal(calls, 1);
-});
+import {serveConnections, leasedCoordination, idleLease, machineIdentity, parseLease} from '../backend/readonly-runner/runner-credential.ts';
 
 test('machine credentials use authenticated loopback TLS and stop after failed issuance', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'runner-mtls-'));
@@ -69,4 +29,127 @@ test('machine credentials use authenticated loopback TLS and stop after failed i
       cwd, timeout: 30000, env: {NODE_EXTRA_CA_CERTS: join(cwd, 'issuer.pem')},
     });
   } finally { rmSync(cwd, {recursive: true, force: true}); }
+});
+
+test('machine identity uses a separate HTTPS authority on the coordinator host', () => {
+  const base = new URL('https://example.invalid');
+  const identity = {origin: 'https://example.invalid:9443', certificatePath: '/cert', privateKeyPath: '/key'};
+  assert.deepEqual(machineIdentity(identity, base), identity);
+  for (const origin of [base.origin, 'http://example.invalid:9443', 'https://other.invalid:9443',
+    identity.origin + '/redirect', identity.origin + '?query', 'https://user@example.invalid:9443'])
+    assert.throws(() => machineIdentity({...identity, origin}, base));
+  assert.throws(() => machineIdentity({...identity, privateKeyPath: 'relative'}, base));
+  assert.throws(() => machineIdentity({...identity, subject: 'other'}, base));
+});
+
+test('accept only a bounded five minute credential', () => {
+  const reply = {token_type: 'Bearer', access_token: 'synthetic.test', expires_in: 300};
+  assert.equal(parseLease(JSON.stringify(reply)), reply.access_token);
+  for (const patch of [{expires_in: 3600}, {token_type: 'Basic'}, {access_token: ''},
+    {access_token: 'bad\nvalue'}, {access_token: 'a'.repeat(4097)}, {extra: 1}])
+    assert.throws(() => parseLease(JSON.stringify({...reply, ...patch})));
+});
+
+test('concurrent calls share one renewal and preserve an in-flight snapshot', async () => {
+  let now = 0, calls = 0;
+  const get = idleLease(async () => ++calls, () => now);
+  const selected = await get();
+  now = 239999;
+  assert.equal(await get(), 1);
+  now++;
+  assert.deepEqual(await Promise.all([get(), get()]), [2, 2]);
+  assert.equal(selected, 1);
+  assert.equal(calls, 2);
+});
+
+test('uncertain issuance is never retried even after expiration', async () => {
+  let now = 0, calls = 0;
+  const get = idleLease(async () => { calls++; throw new Error('interrupted'); }, () => now);
+  await assert.rejects(get());
+  now += 600000;
+  await assert.rejects(get());
+  assert.equal(calls, 1);
+});
+
+test('only completed attachments return to listening, without replay on failure or shutdown', async () => {
+  const calls: string[] = [];
+  const reset = () => { calls.push('reset'); };
+  const once = async () => { calls.push('attach'); };
+  await serveConnections(false, undefined, once, reset);
+  assert.deepEqual(calls, ['attach']);
+  calls.length = 0;
+  await assert.rejects(serveConnections(true, undefined, async () => {
+    await once();
+    if (calls.length > 1) throw new Error('uncertain');
+  }, reset), /uncertain/);
+  assert.deepEqual(calls, ['attach', 'reset', 'attach']);
+  calls.length = 0;
+  const controller = new AbortController();
+  await serveConnections(true, controller.signal, async () => {
+    await once();
+    controller.abort();
+  }, reset);
+  await serveConnections(true, controller.signal, once, reset);
+  assert.deepEqual(calls, ['attach']);
+});
+
+test('delayed teardown prevents the next selection and a teardown failure is final', async () => {
+  let release!: () => void;
+  const closing = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0, resets = 0;
+  const run = serveConnections(true, undefined, async () => {
+    try { calls++; }
+    finally {
+      await closing;
+      if (calls === 2) throw new Error('close failed');
+    }
+  }, () => { resets++; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([calls, resets], [1, 0]);
+  release();
+  await assert.rejects(run, /close failed/);
+  assert.deepEqual([calls, resets], [2, 1]);
+});
+
+test('a late selection renews between operations without repeating a request', async () => {
+  let now = 0, calls = 0;
+  const trace: string[] = [];
+  const client = leasedCoordination(async () => {
+    const n = ++calls;
+    now += 1_000;
+    return {
+      async invite() { trace.push('invite ' + n); return 'item'; },
+      async accept(id) { trace.push('accept ' + id + n); now += 20_000; return null; },
+      async submit(id, seq) { trace.push('submit ' + id + n + '/' + seq); },
+      async receive(id, after) { trace.push('receive ' + id + n + '/' + after); return []; },
+    };
+  }, () => now);
+  await client.invite('runner', 'registration');
+  now = 240_999;
+  const id = await client.invite('runner', 'registration');
+  assert.ok(id);
+  await client.accept(id);
+  await client.submit(id, 0, {});
+  now += 90_000;
+  await client.receive(id, -1);
+  assert.deepEqual(trace, ['invite 1', 'invite 1', 'accept item1', 'submit item2/0', 'receive item2/-1']);
+  assert.equal(calls, 2);
+});
+
+test('uncertain submit ends the selection without replay or renewal', async () => {
+  let now = 0, calls = 0, submissions = 0;
+  const client = leasedCoordination(async () => {
+    calls++;
+    return {
+      async invite() { return 'item'; },
+      async accept() { return null; },
+      async submit() { submissions++; now += 300_000; throw new Error('lost receipt'); },
+      async receive() { return []; },
+    };
+  }, () => now);
+  await assert.rejects(serveConnections(true, undefined, async () => {
+    await client.submit('item', 0, {});
+  }, () => assert.fail('must not reset after failure')), /lost receipt/);
+  assert.equal(submissions, 1);
+  assert.equal(calls, 1);
 });
