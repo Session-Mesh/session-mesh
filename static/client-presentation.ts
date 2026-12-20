@@ -267,3 +267,26 @@ export function manualResume(catalogue: Catalogue | null, name: unknown, id: unk
   return template ? template.map(word => 'literal' in word ? word.literal
     : 'conversation' in word ? id : word.conversation_prefix + id) : null;
 }
+
+/** Display data only. Callers keep the exact runner, session and creation time for selection. */
+export interface SessionDisplay {
+  readonly name: string;
+  readonly label?: string;
+  readonly agent?: string;
+  readonly directory?: string;
+  readonly folder?: string;
+  readonly project?: string;
+}
+
+export function sessionTitle(row: SessionDisplay): string {
+  return row.label || row.name;
+}
+
+export function sessionLocation(row: SessionDisplay): string {
+  return [row.name, row.directory].filter(Boolean).join(' · ');
+}
+
+export function sessionSearch(row: SessionDisplay, extra: readonly string[] = []): string {
+  return [row.label, row.name, row.agent, row.directory, row.folder, row.project, ...extra]
+    .filter(Boolean).join(' ').toLowerCase();
+}

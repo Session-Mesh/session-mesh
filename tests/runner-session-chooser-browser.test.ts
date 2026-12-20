@@ -92,6 +92,8 @@ test('hosted inventory survives selection until disconnect and opens only the co
       await page.locator('button[data-runner-select]').click();
       const rows = page.locator('.account-runner-session-menu li button');
       assert.equal(await rows.first().locator('.name').innerText(), 'Docs');
+      assert.equal(await rows.first().locator('.top .tag').textContent(), 'cli');
+      assert.equal(await rows.first().locator('.meta:not(.account-runner-session-created)').textContent(), 'one · src');
       const groups = page.locator('.account-runner-session-menu li.group');
       assert.deepEqual(await groups.allTextContents(), ['★ pins.groupLabel (1)', 'Notes (1)']);
       await page.fill('#filter', 'qa');
@@ -100,6 +102,11 @@ test('hosted inventory survives selection until disconnect and opens only the co
       await page.fill('#filter', '');
       await page.locator('.account-runner-session-menu').evaluate(el => el.dispatchEvent(new CustomEvent('mesh-workspace-view', {detail: 'projects'})));
       assert.deepEqual(await groups.allTextContents(), ['Build (2)']);
+      await page.fill('#filter', 'qa');
+      assert.deepEqual(await groups.allTextContents(), ['Build (1)']);
+      await page.fill('#filter', 'build');
+      assert.deepEqual(await groups.allTextContents(), ['Build (2)']);
+      await page.fill('#filter', '');
       await rows.nth(1).click();
       assert.equal(await rows.count(), 2);
       assert.equal(await rows.nth(1).isDisabled(), true);

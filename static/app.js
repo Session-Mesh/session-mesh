@@ -249,7 +249,8 @@ function savedSessionLabel(s) {
 }
 function defaultSessionLabel(s) {
   const a = s.agent;
-  return (a && (a.title || a.name)) || (s.kind === "mesh" ? s.name : short(s.cwd).split("/").pop() || "~");
+  if (s.kind === "mesh") return ClientPresentation.sessionTitle({name: s.name, label: a?.title || a?.name});
+  return (a && (a.title || a.name)) || short(s.cwd).split("/").pop() || "~";
 }
 function label(s) {
   return savedSessionLabel(s) || defaultSessionLabel(s);
@@ -5919,7 +5920,7 @@ function syncAccountBadges(skipHeld = false) {
 }
 
 function sessionLocation(s) {
-  return s.kind === "mesh" ? `${s.name} · ${short(s.cwd)}` : `${short(s.cwd)} · ${s.tty.replace("/dev/", "")}`;
+  return s.kind === "mesh" ? ClientPresentation.sessionLocation({name: s.name, directory: short(s.cwd)}) : `${short(s.cwd)} · ${s.tty.replace("/dev/", "")}`;
 }
 
 function sessionStatusHtml(s, st) {
@@ -6205,7 +6206,10 @@ function renderList(completedDrop = false) {
     return;
   }
   const q = $("#filter").value.trim().toLowerCase();
-  const match = (s) => !q || [label(s), s.aliases, s.cwd, s.name, s.cmd, s.known_agent, s.agent?.last, s.agent?.said, s.folder].flat().join(" ").toLowerCase().includes(q);
+  const match = (s) => !q || ClientPresentation.sessionSearch({
+    label: label(s), name: s.name, directory: s.cwd, folder: s.folder,
+    agent: s.agent?.type || s.known_agent,
+  }, [s.aliases, s.cmd, s.known_agent, s.agent?.last, s.agent?.said].flat()).includes(q);
   const all = [...data.mesh, ...data.external];
   const remoteCount = document.querySelectorAll(".account-runner-session-menu li button").length;
   const sessionCount = document.body.classList.contains("public-account-auth-enabled") && remoteCount
