@@ -6207,6 +6207,7 @@ function renderList(completedDrop = false) {
   const q = $("#filter").value.trim().toLowerCase();
   const match = (s) => !q || [label(s), s.aliases, s.cwd, s.name, s.cmd, s.known_agent, s.agent?.last, s.agent?.said, s.folder].flat().join(" ").toLowerCase().includes(q);
   const all = [...data.mesh, ...data.external];
+  const sessionCount = all.length + document.querySelectorAll(".account-runner-session-menu li").length;
   const by = (st) => all.filter((s) => state(s) === st);
   const waiting = by("wait").sort((x, y) => (x.agent.since || 0) - (y.agent.since || 0));   // oldest wait first
   const unread = by("unread").sort((x, y) => lastSeen(y) - lastSeen(x));
@@ -6219,12 +6220,12 @@ function renderList(completedDrop = false) {
     mesh: shownMesh().filter(match), external: data.external.filter(match) };
   drawList();
   if (tab === "live") {
-    const parts = [t("list.foot.sessions", { n: all.length }), t("list.foot.active", { n: working.length })];
+    const parts = [t("list.foot.sessions", { n: sessionCount }), t("list.foot.active", { n: working.length })];
     if (waiting.length) parts.push(t("list.foot.waiting", { n: waiting.length }));
     if (unread.length) parts.push(t("list.foot.unread", { n: unread.length }));
     $("#foot").textContent = parts.join(" · ");
   }
-  $("#n-live").textContent = all.length;
+  $("#n-live").textContent = sessionCount;
   showTodoCount(waiting.length + unread.length);
   if (pendingListRender && renderedActiveOrder !== null && activeOrder !== renderedActiveOrder) {
     const message = t("list.activeOrderUpdated");
@@ -7889,7 +7890,19 @@ let remoteDiscoveryRead = null;
 const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
   document.querySelector('#account-remote-discovery'), t,
   signal => remoteDiscoveryRead ? remoteDiscoveryRead(signal) : Promise.reject(new Error('account_host_unavailable')),
-  10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000);
+  10_000, document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') ? 120_000 : 10_000, {
+    show() {
+      // The inventory arrived after the fingerprint check. Dismiss its non-modal receipt.
+      document.querySelector("dialog.public-runner-pairing[open]:not(:modal)")?.close();
+      $("#btn-sessions").click();
+      setTab("live");
+      // Let the originating Account click finish before opening the drawer.
+      if (narrow()) setTimeout(() => {
+        if (document.querySelector(".account-runner-session-menu") && !accounting) openMobileSessions();
+      }, 0);
+    },
+    finished(selected) { renderLists(); if (selected && narrow()) closeMobileSessions(false); }
+  });
 let publicAccountAuthStatusKey = 'account.authSignedOut';
 window.addEventListener('mesh-public-auth-status', event => {
   const key = event.detail?.key;

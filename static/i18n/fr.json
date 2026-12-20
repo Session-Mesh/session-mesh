@@ -373,7 +373,7 @@
   "account.runnerFollowCancelled": "Le suivi du navigateur est arrêté. La demande au runner a déjà été envoyée ; vous pouvez réessayer.",
   "account.runnerSelectionRefused": "Ce runner a refusé la demande de connexion.",
   "account.runnerFollowUnavailable": "Le jumelage du navigateur est indisponible. Ce runner exige un certificat de navigateur provisionné séparément.",
-  "account.runnerSessionTitle": "Choisir une session",
+  "account.runnerSessions": "Sessions du runner ({count})",
   "account.runnerSessionSource": "Sessions signalées par {runner}, inscription {registration}",
   "account.runnerSessionSelect": "Sélectionner la session {session}, créée le {created}, sur le runner {runner}, inscription {registration}",
   "account.runnerSessionCreated": "Créée le {created}",

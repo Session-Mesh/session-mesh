@@ -18,18 +18,10 @@ export async function followRenewal(selection: RunnerSelection, channel: Renewal
   signaling: (selection: RunnerSelection) => ScopedSignaling) {
   const handshake = await store.prepareRenewal(selection, channel);
   if (!handshake || channel.signal.aborted) throw new Error('renewal_unavailable');
-  const connection = await connectPairedRunner({...options, ...handshake, signal: channel.signal,
+  return connectPairedRunner({...options, ...handshake, signal: channel.signal,
+    saveVerifiedApproval: async envelope => !channel.signal.aborted &&
+      await store.saveVerifiedApproval(handshake.pairing.runnerPublicKey, envelope) && !channel.signal.aborted,
     protocol: 'inventory-v2', signaling: signaling(handshake.selection)});
-  try {
-    const envelope = connection.verifiedApprovalEnvelope;
-    if (channel.signal.aborted || !envelope ||
-        !await store.saveVerifiedApproval(handshake.pairing.runnerPublicKey, envelope) ||
-        channel.signal.aborted) throw new Error('renewal_unavailable');
-    return connection;
-  } catch (error) {
-    connection.close();
-    throw error;
-  }
 }
 
 /** One explicit renewal per accepted selection. Keep the existing transport

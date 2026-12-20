@@ -43,6 +43,7 @@ export type BrowserPairedFollowOptions = Readonly<Omit<BrowserFollowOptions,
   protocol: 'inventory-v2';
   /** Dormant until the runner's direct scoped snapshot protocol is qualified. */
   directScopedInventory?: boolean;
+  saveVerifiedApproval?: (envelope: string) => Promise<boolean>;
   pairing: Readonly<{
     account: string;
     runnerPublicKey: string;
@@ -120,7 +121,8 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     throw new TypeError('runner_selection_invalid');
   }
   const lifetime = new AbortController(), deadline = new AbortController();
-  const timer = setTimeout(() => deadline.abort(new Error('runner_attempt_timeout')), MAX_ATTEMPT_MS);
+  const expire = () => deadline.abort(new Error('runner_attempt_timeout'));
+  let timer = setTimeout(expire, MAX_ATTEMPT_MS);
   const linked = AbortSignal.any([signal, lifetime.signal, deadline.signal]);
   let pin: string | null, ownPin: string, peer: RTCPeerConnection;
   let pairingKey: Uint8Array | null = null, pairingChallenge: Uint8Array | null = null;
@@ -216,7 +218,22 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
       ...(options.pairing.retainedApproval === undefined ? {} : {retainedApproval: options.pairing.retainedApproval}),
       signal: linked}).then(handoff => {
       verifiedApprovalEnvelope = handoff.approvalEnvelope;
-      source = handoff.attachOutput({protocol: 'inventory-v2', chooseSession: options.selectSession!, signal: linked},
+      source = handoff.attachOutput({protocol: 'inventory-v2', signal: linked,
+        async chooseSession(sessions, signal) {
+          // Only a verified pairing can enter the longer, idle sidebar phase.
+          if (signal.aborted || !handoff.approvalEnvelope) return null;
+          if (options.saveVerifiedApproval && !await options.saveVerifiedApproval(handoff.approvalEnvelope))
+            return null;
+          if (signal.aborted) return null;
+          clearTimeout(timer);
+          timer = setTimeout(expire, 15 * 60_000);
+          const chosen = await options.selectSession!(sessions, signal);
+          if (!closed && !signal.aborted) {
+            clearTimeout(timer);
+            timer = setTimeout(expire, MAX_ATTEMPT_MS);
+          }
+          return chosen;
+        }},
         effectiveRequestScoped);
     });
     void proofReady.catch(fail);

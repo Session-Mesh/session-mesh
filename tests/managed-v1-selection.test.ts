@@ -36,6 +36,14 @@ test('ready handoff preserves queued exact selection', async () => {
   assert.equal(f.channel.readyState, 'closed');
 });
 
+test('paired inventory accepts browsing beyond the former minute but remains bounded', async () => {
+  const valid = fixture([selection]);
+  assert.deepEqual(await selectManagedV1Session(valid.channel, valid.ready, [session], 90_000), session);
+  const invalid = fixture();
+  await assert.rejects(selectManagedV1Session(invalid.channel, invalid.ready, [session], 15 * 60_000 + 1));
+  assert.equal(invalid.channel.readyState, 'closed');
+});
+
 test('invalid selection and timeout close channel', async () => {
   const invalid = fixture([JSON.stringify({v: 2, t: 'select', name: 'other', created: 12})]);
   await assert.rejects(selectManagedV1Session(invalid.channel, invalid.ready, [session]),
