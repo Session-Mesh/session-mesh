@@ -80,7 +80,8 @@ export function mountRemoteRunnerDiscovery(
   read: (signal: AbortSignal) => Promise<Response>,
   timeoutMs = 10_000,
   selectionTimeoutMs = timeoutMs,
-  sidebar?: {show(): void; finished(selected: boolean): void},
+  sidebar?: {show(): void; finished(selected: boolean): void;
+    open?(target: ExactRunnerSession): boolean},
 ) {
   const doc = host.ownerDocument;
   const status = doc.createElement('p');
@@ -282,6 +283,7 @@ export function mountRemoteRunnerDiscovery(
   let followStatus: 'account.runnerConnected' | 'account.runnerFollowFailed' | null = null;
   let reloadRequired = false;
   let cancelSessionChoice: (() => void) | null = null;
+  let terminalReady: ((signal: AbortSignal) => void) | null = null;
   let refreshMenu: (() => void) | null = null;
   const syncSelectionButtons = () => {
     list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => {
@@ -525,7 +527,12 @@ export function mountRemoteRunnerDiscovery(
         button.setAttribute('aria-label', t('account.runnerSessionSelect',
           {runner: runner.runnerId, registration: runner.registrationId, session: session.name, created: createdLabel}));
         button.append(doc.createElement('br'), created);
-        button.addEventListener('click', () => finish({name: session.name, created: session.created}));
+        button.addEventListener('click', () => {
+          if (button.disabled || signal.aborted) return;
+          const target = {name: session.name, created: session.created};
+          if (button.hasAttribute('aria-current')) { sidebar?.open?.(target); return; }
+          finish(target);
+        });
         item.dataset.name = session.name.toLowerCase();
         item.append(button); list.append(item);
       }
@@ -536,23 +543,53 @@ export function mountRemoteRunnerDiscovery(
     applyFilter();
     return new Promise<ExactRunnerSession | null>(resolve => {
       let settled = false;
-      finish = (value: ExactRunnerSession | null) => {
-        if (settled) return;
-        settled = true; signal.removeEventListener('abort', onAbort);
+      const remove = () => {
+        signal.removeEventListener('abort', remove);
         filter?.removeEventListener('input', applyFilter);
         menu.remove();
-        if (cancelSessionChoice === cancelChoice) { cancelSessionChoice = null; refreshMenu = null; }
-        resolve(value);
-        sidebar?.finished(!!value);
+        if (cancelSessionChoice === remove) {
+          cancelSessionChoice = null; refreshMenu = null; terminalReady = null;
+        }
+        if (!settled) { settled = true; resolve(null); }
+        sidebar?.finished(false);
       };
-      const onAbort = () => finish(null);
-      const cancelChoice = () => finish(null);
-      cancelSessionChoice = cancelChoice;
+      finish = (value: ExactRunnerSession | null) => {
+        if (settled || !value) return;
+        settled = true;
+        resolve(value);
+        if (!sidebar?.open || !doc.body.classList.contains('public-account-auth-enabled')) {
+          remove();
+          sidebar?.finished(true);
+          return;
+        }
+        const attempt = selectionAbort?.signal;
+        const buttons = list.querySelectorAll('button');
+        const selected = buttons[sessions.findIndex(row => row.name === value.name && row.created === value.created)]!;
+        for (const button of buttons) button.disabled = true;
+        selected.setAttribute('aria-current', 'true');
+        cancel.hidden = true;
+        const status = doc.createElement('p');
+        status.setAttribute('role', 'status');
+        status.textContent = t('account.runnerOpening', {session: value.name});
+        details.after(status);
+        menu.scrollTop = 0;
+        terminalReady = current => {
+          if (signal.aborted || attempt !== current || current.aborted) return;
+          terminalReady = null;
+          if (!sidebar.open?.(value)) {
+            status.textContent = t('account.runnerFollowFailed');
+            return;
+          }
+          status.remove();
+          selected.disabled = false;
+        };
+      };
+      cancelSessionChoice = remove;
       refreshMenu = () => { heading.textContent = t('account.runnerSessions', {count: sessions.length}); };
-      cancel.addEventListener('click', cancelChoice);
-      signal.addEventListener('abort', onAbort, {once: true});
+      cancel.addEventListener('click', remove);
+      signal.addEventListener('abort', remove, {once: true});
       try { sidebar?.show(); }
-      catch { finish(null); }
+      catch { remove(); }
     });
   }
   function reportFollowState(runner: RemoteRegistration, state: 'connected' | 'failed', attemptSignal?: AbortSignal) {
@@ -569,7 +606,7 @@ export function mountRemoteRunnerDiscovery(
       pendingSelections.delete(runnerRegistrationKey(runner));
       selectionAbort = null; selectionResolved = false; pendingRunner = null; cancelFollow.hidden = true;
       earlyFollowState = null;
-      if (state === 'connected') { connectedRunner = runner; connectedSignal = attemptSignal; }
+      if (state === 'connected') { connectedRunner = runner; connectedSignal = attemptSignal; terminalReady?.(attemptSignal); }
       followStatus = state === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed';
       show(followStatus);
       syncSelectionButtons();
