@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { boardBuildOptions } from "./board-build-options.mjs";
 import { INVENTORY_NAME, formatInventory, packagesFromMetafile } from "./third-party/board-inventory.mjs";
 
-const root = new URL("..", import.meta.url).pathname;
-const vendor = join(root, "static", "vendor");
+export async function renderBoard(root, destination, entry) {
+const vendor = join(destination, "static", "vendor");
 const staging = join(vendor, ".board-build");
 const fontSource = join(root, "node_modules", "@excalidraw", "excalidraw", "dist", "excalidraw-assets");
 const fontDestination = join(vendor, "excalidraw-assets");
@@ -34,7 +34,7 @@ async function copyFreeAssets() {
   await cp(join(fontSource, "locales"), join(fontDestination, "locales"), { recursive: true });
 }
 
-const result = await build(boardBuildOptions(root, staging));
+const result = await build({...boardBuildOptions(root, staging), entryPoints: [entry.input], target: entry.target, format: entry.format});
 
 const names = (await readdir(staging)).sort();
 let main = names.find((name) => /^board-[A-Z0-9]+\.js$/i.test(name));
@@ -91,4 +91,5 @@ const fonts = Object.fromEntries(await Promise.all((await filesBelow(fontDestina
 // The npm packages esbuild bundled, compared with THIRD_PARTY.md by tools/check-third-party.mjs.
 await writeFile(join(vendor, INVENTORY_NAME), formatInventory(packagesFromMetafile(result.metafile, root)));
 await writeFile(join(vendor, "board-assets.json"), `${JSON.stringify({ main, css, integrity, fonts }, null, 2)}\n`);
-await writeFile(join(root, "static", "board.html"), `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">\n<meta name="referrer" content="no-referrer">\n<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; frame-src 'none'; img-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src blob:">\n<title>Whiteboard</title>\n<link rel="stylesheet" href="/static/vendor/${css}">\n</head>\n<body>\n<div id="root"></div>\n<script type="module" src="/static/vendor/${main}"></script>\n</body>\n</html>\n`);
+await writeFile(join(destination, "static", "board.html"), `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">\n<meta name="referrer" content="no-referrer">\n<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; frame-src 'none'; img-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src blob:">\n<title>Whiteboard</title>\n<link rel="stylesheet" href="/static/vendor/${css}">\n</head>\n<body>\n<div id="root"></div>\n<script type="module" src="/static/vendor/${main}"></script>\n</body>\n</html>\n`);
+}

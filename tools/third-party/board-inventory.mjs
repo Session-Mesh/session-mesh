@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 // The npm packages esbuild puts into the whiteboard bundle, from its metafile, with
-// the license each declares in its package.json. tools/build-board.mjs writes them to
+// the license each declares in its package.json. tools/board-assets.mjs writes them to
 // static/vendor/board-packages.json; tools/check-third-party.mjs compares that file
 // with the `Package:` lines of THIRD_PARTY.md.
 //

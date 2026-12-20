@@ -7,7 +7,7 @@ import { Excalidraw, languages, restore, serializeAsJSON } from "@excalidraw/exc
 import "./board-local.css";
 import { installFreeFonts } from "./board-fonts.mjs";
 // The interface catalogs runtime (globalThis.MeshI18n). It is bundled here
-// rather than loaded by board.html, which tools/build-board.mjs regenerates.
+// rather than loaded by board.html, which tools/board-assets.mjs regenerates.
 import "./i18n.js";
 
 const t = (key, params) => globalThis.MeshI18n.t(key, params);

@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "allowImportingTsExtensions": true,
+    "lib": [
+      "DOM",
+      "ES2022"
+    ],
+    "skipLibCheck": true
+  },
+  "files": [
+    "static/flow-model.ts",
+    "static/flow-view.ts"
+  ]
+}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
-// The esbuild options of the whiteboard bundle, shared by tools/build-board.mjs and
+// The esbuild options of the whiteboard bundle, shared by tools/board-assets.mjs and
 // the test that checks the committed package inventory against a fresh build.
 export function boardBuildOptions(root, outdir) {
   return {

@@ -338,7 +338,7 @@ Run the data checks with:
 ```sh
 npm run typecheck:projects
 npm run build:projects
-node tools/build-projects.mjs --check
+node --experimental-strip-types tools/build.ts --only projects --check
 node --experimental-strip-types --test tests/project-catalog.test.ts tests/project-snapshot.test.ts
 ```
 
