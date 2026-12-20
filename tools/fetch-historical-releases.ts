@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {chmodSync, mkdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {chmodSync, linkSync, mkdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {selectHistoricalReleases, type Release, type ReleaseAsset, type SelectedRelease} from './historical-release-selection.ts';
@@ -118,20 +118,29 @@ export function fetchHistoricalReleases(target: string): void {
   const chosen = selectHistoricalReleases(releases);
   const fetchOne = (role: 'stable' | 'nightly', release: SelectedRelease) => {
     const dir = path.join(target, role); mkdirSync(dir, {mode: 0o700});
-    for (const item of [release.archive, release.host, release.platform, release.history]) {
+    const binaries = 'runner' in release ? [release.runner] : [release.host, release.platform, release.history];
+    for (const item of [release.archive, ...binaries]) {
       const file = path.join(dir, item.name);
       execFileSync('curl', [...curl, '--max-time', '180', '--max-filesize', String(item.size ?? maxAssetSize), '--output', file,
         `https://github.com/${repository}/releases/download/${release.tag}/${item.name}`], {stdio: 'pipe'});
       verifyAsset(file, item);
     }
-    chmodSync(path.join(dir, release.host.name), 0o700);
-    chmodSync(path.join(dir, release.platform.name), 0o700);
-    chmodSync(path.join(dir, release.history.name), 0o700);
+    for (const binary of binaries) chmodSync(path.join(dir, binary.name), 0o700);
+    // The multicall runner dispatches on argv[0]. Link only after verification.
+    const executable = (key: 'host' | 'platform' | 'history', alias: string) => {
+      if ('runner' in release) {
+        linkSync(path.join(dir, release.runner.name), path.join(dir, alias));
+        return {file: `${role}/${alias}`, sha: release.runner.digest!.slice(7)};
+      }
+      return {file: `${role}/${release[key].name}`, sha: release[key].digest!.slice(7)};
+    };
+    const host = executable('host', 'mesh-ptyhost');
+    const platform = executable('platform', 'mesh-platform');
+    const history = executable('history', 'mesh-history');
     return {tag: release.tag,
       archive: `${role}/${release.archive.name}`, archiveSha: release.archive.digest!.slice(7),
-      host: `${role}/${release.host.name}`, hostSha: release.host.digest!.slice(7),
-      platform: `${role}/${release.platform.name}`, platformSha: release.platform.digest!.slice(7),
-      history: `${role}/${release.history.name}`, historySha: release.history.digest!.slice(7)};
+      host: host.file, hostSha: host.sha, platform: platform.file, platformSha: platform.sha,
+      history: history.file, historySha: history.sha};
   };
   const manifest = {version: 1, stable: fetchOne('stable', chosen.stable), nightly: fetchOne('nightly', chosen.nightly)};
   writeFileSync(path.join(target, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, {mode: 0o600, flag: 'wx'});
