@@ -46,3 +46,21 @@ test('one additional entry supports listing, isolated build and read-only checks
   assert.match(stale.stderr, /leaf.js is stale/);
   assert.deepEqual(readFileSync(output), bytes);
 });
+
+test('board checks reject obsolete outputs without deleting them', async t => {
+  const {checkBoardFiles} = await import('../tools/board-assets.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'board-files-'));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  const vendor = join(root, 'static/vendor');
+  mkdirSync(join(vendor, 'excalidraw-assets/locales'), {recursive: true});
+  writeFileSync(join(vendor, 'other.js'), '');
+  await checkBoardFiles(root, new Set());
+  for (const name of ['board-ABCD.js', 'board-ABCD.js.LEGAL.txt', 'excalidraw-assets/locales/old.json']) {
+    const file = join(vendor, name);
+    writeFileSync(file, 'obsolete');
+    await assert.rejects(checkBoardFiles(root, new Set()), /obsolete board asset/);
+    assert.equal(readFileSync(file, 'utf8'), 'obsolete');
+    await checkBoardFiles(root, new Set([join('static/vendor', name)]));
+    rmSync(file);
+  }
+});
