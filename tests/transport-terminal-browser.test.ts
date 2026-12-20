@@ -166,6 +166,51 @@ describe('a terminal through a transport adapter', {skip}, () => {
   };
 
   for (const layout of LAYOUTS) {
+    test(layout.name + ': paired workspace tabs group sessions in the application drawer', {timeout: 30000}, async () => {
+      const page = await browser.newPage({...layout.options, locale: BROWSER_LOCALE});
+      try {
+        page.setDefaultTimeout(4000);
+        await page.addInitScript(() => { (window as any).switchTest = true; });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        const discovery = await build({entryPoints: [path.join(STATIC, 'remote-runner-discovery.ts')],
+          bundle: true, write: false, format: 'iife', globalName: 'WorkspaceFixture', target: 'es2022'});
+        await page.addScriptTag({content: discovery.outputFiles[0]!.text});
+        await page.evaluate(() => {
+          const host = document.createElement('section');
+          document.body.append(host);
+          const panel = (window as any).WorkspaceFixture.mountRemoteRunnerDiscovery(host,
+            (key: string) => key, async () => Response.json([{registration_id: 'reg', runner_id: 'run'}]),
+            5000, 5000, {show() {}, finished() {}});
+          window.addEventListener('fixture-disconnect', () => panel.signedOut(), {once: true});
+          panel.signedIn(async (runner: unknown, signal: AbortSignal) => {
+            await panel.selectRunnerSession(runner, [{name: 'one', created: 1,
+              display: {label: 'Docs', folder: 'Notes', project: 'Build', pinned: false, rank: 1}}], signal);
+            return 'pending';
+          });
+        });
+        await page.waitForSelector('button[data-runner-select]', {state: 'attached'});
+        await page.locator('button[data-runner-select]').evaluate(el => (el as HTMLElement).click());
+        const group = page.locator('.account-runner-session-menu li.group');
+        await group.waitFor({state: 'attached'});
+        if (layout.name === 'phone' && await page.locator('#btn-menu').getAttribute('aria-expanded') !== 'true')
+          await page.locator('#btn-menu').tap();
+        assert.equal(await group.textContent(), 'Notes (1)');
+        for (const [tab, title] of [['projects','Build (1)'], ['sessions','Notes (1)'], ['projects','Build (1)']]) {
+          const button = page.locator('#btn-' + tab);
+          if (layout.name === 'phone') await button.tap();
+          else await button.click();
+          assert.equal(await button.getAttribute('aria-pressed'), 'true');
+          assert.equal(await group.textContent(), title);
+          assert.equal(await page.locator('.account-runner-session-menu button .name').isVisible(), true);
+        }
+        await page.evaluate(() => { window.dispatchEvent(new Event('fixture-disconnect')); });
+        assert.equal(await page.locator('.account-runner-session-menu').count(), 0);
+        assert.equal(await page.locator('#btn-sessions').getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('#btn-projects').getAttribute('aria-pressed'), 'false');
+      } finally { await page.close(); }
+    });
+
     test(`${layout.name}: switch hosted terminal adapters in place`, {timeout: 30_000}, async () => {
       const page = await browser.newPage({...layout.options, locale: BROWSER_LOCALE});
       try {
