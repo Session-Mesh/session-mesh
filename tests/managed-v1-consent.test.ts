@@ -98,3 +98,40 @@ test('operator sees a snapshot; mutation during the prompt cannot approve substi
   assert.equal(gate.consume({...substituted, expiresAtSeconds: 100}, substituted.selection,
     substituted.answerSdp, bytes(9)), false);
 });
+
+test('only a retired, unapproved local prompt can return a persistent runner to listening', async () => {
+  const {serveConnections} = await import('../backend/readonly-runner/runner-credential.ts');
+  const {managedDiagnosticCode} = await import('../backend/readonly-runner/managed-diagnostic.ts');
+  const {installManagedV1Answer} = await import('../backend/readonly-runner/managed-v1-answer-install.ts');
+  for (const expired of [false, true]) {
+    const stop = new AbortController();
+    const events: string[] = [];
+    let now = 0;
+    const terminal = {closed: false, confirm: async (_: unknown, shown?: () => void) => {
+      shown?.();
+      if (expired) now += 60_000;
+      return expired; // even a late approval must not install the answer
+    }} as unknown as ManagedV1Console;
+    const gate = new ManagedV1ConsentGate(terminal, stop.signal, () => now, () => 1);
+    const attach = () => installManagedV1Answer({attempt, signal: stop.signal,
+      preConsent: value => gate.approveBeforeTransport(value, async challenge => {
+        assert.deepEqual(challenge, attempt.pairingChallenge);
+        return true;
+      }),
+      hasActiveApproval: async () => assert.fail('unexpected approval lookup'),
+      install: async () => assert.fail('unexpected answer installation')});
+    await assert.rejects(serveConnections(false, stop.signal, attach, () => assert.fail()), /pairing_denied/);
+    let calls = 0;
+    await serveConnections(true, stop.signal, async () => {
+      if (++calls === 1) return attach();
+      events.push('next invitation');
+      stop.abort();
+    }, () => events.push('reset'), e => events.push(managedDiagnosticCode(e)));
+    assert.deepEqual(events, [expired ? 'consent_timeout' : 'consent_declined', 'reset', 'next invitation']);
+    assert.equal(gate.consume(fixture().request, attempt.selection, attempt.answerSdp, attempt.attemptNonce), false);
+  }
+  const rejected = fixture();
+  rejected.deny();
+  await assert.rejects(serveConnections(true, undefined, () => rejected.gate.approveBeforeTransport(attempt),
+    () => assert.fail('no prompt was displayed')), /pairing_denied/);
+});

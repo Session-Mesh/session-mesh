@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {UnapprovedPrompt} from './managed-v1-consent.ts';
 import {isUnfinishedChoice} from './managed-v1-selection.ts';
 import {CoordinationError, type RunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {constants} from 'node:fs';
@@ -121,7 +122,7 @@ export async function serveConnections(persistent: boolean, signal: AbortSignal 
     catch (error) {
       if (persistent && signal?.aborted && error instanceof CoordinationError &&
           error.operation === 'invite' && error.cause === signal.reason) return;
-      if (!persistent || !isUnfinishedChoice(error)) throw error;
+      if (!persistent || (!isUnfinishedChoice(error) && !(error instanceof UnapprovedPrompt))) throw error;
       onAbandoned?.(error);
     }
     if (!persistent || signal?.aborted) return;

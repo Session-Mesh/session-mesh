@@ -700,3 +700,25 @@ test(`renewal after restart requires live certificate evidence (${mode})`, async
   f.setNow(Math.ceil(first.browserCertificateExpiresMs / 1000));
   assert.equal(await restarted.matchesExpiredApproval!(registration, runner, digest), false);
 });
+
+test('declining before transport retires only the displayed invitation', async t => {
+  const {ManagedV1ConsentGate, UnapprovedPrompt} = await import('../backend/readonly-runner/managed-v1-consent.ts');
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  const declined = await invitationRequest(f, provider);
+  const other = await invitationRequest(f, provider);
+  const terminal = {closed: false, confirm: async (_: unknown, shown: () => void) => {
+    shown();
+    return false;
+  }} as unknown as import('../backend/readonly-runner/managed-v1-console.ts').ManagedV1Console;
+  const gate = new ManagedV1ConsentGate(terminal, new AbortController().signal);
+  const attempt = {...declined, pairingChallenge: declined.pairingChallenge!, account: f.options.account,
+    selection: 'first', answerSdp: 'fixture', attemptNonce: new Uint8Array(32)};
+  await assert.rejects(gate.approveBeforeTransport(attempt, provider.discardInvitation), UnapprovedPrompt);
+  await assert.rejects(gate.approveBeforeTransport(attempt, provider.discardInvitation),
+    error => error instanceof Error && !(error instanceof UnapprovedPrompt) && error.message === 'pairing_denied');
+  assert.equal(await provider.authorize(declined), null);
+  assert.equal(f.confirmations(), 0);
+  assert.ok(await provider.authorize(other));
+  assert.equal(f.confirmations(), 1);
+});

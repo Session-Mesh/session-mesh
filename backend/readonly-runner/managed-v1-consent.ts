@@ -11,6 +11,14 @@ export type PreConsentAttempt = Readonly<{
   browserFingerprint: Uint8Array;
 }>;
 
+export class UnapprovedPrompt extends Error {
+  readonly diagnostic: 'consent_timeout' | 'consent_declined';
+  constructor(expired: boolean) {
+    super('pairing_denied');
+    this.diagnostic = expired ? 'consent_timeout' : 'consent_declined';
+  }
+}
+
 /** One local human decision for one exact browser answer, consumed by the provider after DTLS. */
 export class ManagedV1ConsentGate {
   private readonly console: ManagedV1Console;
@@ -25,7 +33,8 @@ export class ManagedV1ConsentGate {
     this.console = console; this.signal = signal; this.nowMs = nowMs; this.nowSeconds = nowSeconds;
   }
 
-  async approveBeforeTransport(attempt: PreConsentAttempt): Promise<void> {
+  async approveBeforeTransport(attempt: PreConsentAttempt,
+    discardInvitation?: (challenge: Uint8Array) => Promise<boolean>): Promise<void> {
     if (this.ticket || this.console.closed || this.signal.aborted ||
         typeof attempt.selection !== 'string' || attempt.selection.length < 1 || attempt.selection.length > 512 ||
         typeof attempt.answerSdp !== 'string' || Buffer.byteLength(attempt.answerSdp, 'utf8') > 16_384 ||
@@ -39,13 +48,22 @@ export class ManagedV1ConsentGate {
       browserFingerprint: Uint8Array.from(attempt.browserFingerprint)};
     const deadlineMs = this.nowMs() + 60_000;
     if (!Number.isFinite(deadlineMs)) throw new Error('pairing_consent_invalid');
+    let prompted = false;
+    const expiresAtSeconds = this.nowSeconds() + 60;
     const approved = await this.console.confirm({account: snapshot.account,
       registration: snapshot.registration, runner: snapshot.runner,
       browserFingerprint: Uint8Array.from(snapshot.browserFingerprint),
       pairingChallenge: Uint8Array.from(snapshot.pairingChallenge),
-      attemptNonce: Uint8Array.from(snapshot.attemptNonce), expiresAtSeconds: this.nowSeconds() + 60});
-    if (!approved || this.console.closed || this.signal.aborted || this.nowMs() >= deadlineMs)
+      attemptNonce: Uint8Array.from(snapshot.attemptNonce), expiresAtSeconds},
+    () => { prompted = true; });
+    if (this.console.closed || this.signal.aborted) throw new Error('pairing_denied');
+    const expired = this.nowMs() >= deadlineMs || this.nowSeconds() >= expiresAtSeconds;
+    if (!approved || expired) {
+      // Only resume listening once this exact local invitation is retired.
+      if (prompted && await discardInvitation?.(snapshot.pairingChallenge))
+        throw new UnapprovedPrompt(expired);
       throw new Error('pairing_denied');
+    }
     this.ticket = {...snapshot, deadlineMs};
   }
 

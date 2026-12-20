@@ -671,7 +671,7 @@ async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<v
         console?.progress('connecting');
       },
       setObserved: value => { observed = value; },
-      preConsent: attempt => consent ? consent.approveBeforeTransport(attempt) : Promise.reject(new Error('pairing_denied')),
+      preConsent: attempt => consent ? consent.approveBeforeTransport(attempt, provider.discardInvitation) : Promise.reject(new Error('pairing_denied')),
       confirmInteractive: (request, signal) => console?.confirmInteractive(request, signal) ?? Promise.resolve(false),
       authorize: async (request, selection, answerSdp, attemptNonce, renew) => {
         active = {selection, answerSdp, attemptNonce};
