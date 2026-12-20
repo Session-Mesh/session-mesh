@@ -8,6 +8,30 @@ import { join } from "node:path";
 import { boardBuildOptions } from "./board-build-options.mjs";
 import { INVENTORY_NAME, formatInventory, packagesFromMetafile } from "./third-party/board-inventory.mjs";
 
+async function filesBelow(directory, prefix = "") {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const output = [];
+  for (const entry of entries) {
+    const relative = `${prefix}${entry.name}`;
+    if (entry.isDirectory()) output.push(...await filesBelow(join(directory, entry.name), `${relative}/`));
+    else if ((await stat(join(directory, entry.name))).isFile()) output.push(relative);
+  }
+  return output.sort();
+}
+
+const isBoardAsset = name => /^board-[A-Z0-9]+(?:\.(?:js|css|woff2|woff|ttf|svg)|\.js\.LEGAL\.txt)$/i.test(name);
+
+export async function checkBoardFiles(root, expected) {
+  const vendor = join(root, "static", "vendor");
+  const names = (await readdir(vendor)).filter(isBoardAsset);
+  for (const name of await filesBelow(join(vendor, "excalidraw-assets"))) {
+    names.push(join("excalidraw-assets", name));
+  }
+  for (const name of names) {
+    if (!expected.has(join("static", "vendor", name))) throw new Error("obsolete board asset " + name);
+  }
+}
+
 export async function renderBoard(root, destination, entry) {
 const vendor = join(destination, "static", "vendor");
 const staging = join(vendor, ".board-build");
@@ -64,20 +88,9 @@ main = hashedMain;
 for (const name of names) await rename(join(staging, name), join(vendor, name));
 await rm(staging, { recursive: true, force: true });
 for (const name of await readdir(vendor)) {
-  if (/^board-[A-Z0-9]+(?:\.(?:js|css|woff2|woff|ttf|svg)|\.js\.LEGAL\.txt)$/i.test(name) && !names.includes(name)) {
+  if (isBoardAsset(name) && !names.includes(name)) {
     await rm(join(vendor, name));
   }
-}
-
-async function filesBelow(directory, prefix = "") {
-  const entries = await readdir(directory, { withFileTypes: true });
-  const output = [];
-  for (const entry of entries) {
-    const relative = `${prefix}${entry.name}`;
-    if (entry.isDirectory()) output.push(...await filesBelow(join(directory, entry.name), `${relative}/`));
-    else if ((await stat(join(directory, entry.name))).isFile()) output.push(relative);
-  }
-  return output.sort();
 }
 
 const integrity = Object.fromEntries(await Promise.all(names.map(async (name) => {

@@ -4,7 +4,7 @@
 import { build, type Plugin } from 'esbuild';
 import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { outputs, type Output } from './build-manifest.ts';
 
@@ -24,17 +24,20 @@ async function emit(entry: Output, path: string, bytes: Uint8Array) {
 }
 
 async function board(entry: Output) {
-  const {renderBoard} = await import('./board-assets.mjs');
+  const {renderBoard, checkBoardFiles} = await import('./board-assets.mjs');
   if (!values.check) return renderBoard(root, root, entry);
   const stage = await mkdtemp(join(tmpdir(), 'board-check-'));
   try {
     await renderBoard(root, stage, entry);
     const files = await readdir(stage, {recursive: true, withFileTypes: true});
+    const expected = new Set<string>();
     for (const file of files) {
       if (!file.isFile()) continue;
-      const path = join(file.parentPath, file.name).slice(stage.length + 1);
+      const path = relative(stage, join(file.parentPath, file.name));
+      expected.add(path);
       await emit(entry, path, await readFile(join(stage, path)));
     }
+    await checkBoardFiles(root, expected);
   } finally {
     await rm(stage, {recursive: true, force: true});
   }
