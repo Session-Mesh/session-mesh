@@ -14,6 +14,7 @@ const machine = readFileSync('machine.pem');
 const transport = new X509Certificate(readFileSync('transport.pem'));
 let requests = 0;
 let reply = 'success';
+let retryAfter: string | string[] = '1';
 const server = createServer({
   cert: readFileSync('issuer.pem'), key: readFileSync('issuer.key'), ca: machine,
   requestCert: true, rejectUnauthorized: true,
@@ -28,6 +29,14 @@ const server = createServer({
   assert.equal(body, '{}');
   requests++;
   if (reply === 'lost') return res.destroy();
+  if (['busy', 'once', 'forbidden', 'partial', 'large'].includes(reply)) {
+    res.writeHead(reply === 'forbidden' ? 403 : 429, {
+      'Retry-After': retryAfter,
+      ...(reply === 'partial' ? {'Content-Length': 100} : {}),
+    });
+    if (reply === 'once') reply = 'success';
+    return res.end(reply === 'large' ? 'x'.repeat(8193) : '{}');
+  }
   res.writeHead(reply === 'cooldown' ? 429 : 200, {
     'Content-Type': reply === 'text' ? 'text/plain' : 'application/json',
     'Cache-Control': reply === 'cached' ? 'public' : 'no-store',
@@ -68,6 +77,35 @@ try {
   assert.equal(requests, 3, 'a lost renewal response cannot trigger another request');
   for (reply of ['cached', 'text', 'cooldown']) await assert.rejects(issue(), refused);
   assert.equal(requests, 6);
+  for (reply of ['forbidden', 'partial', 'large']) await assert.rejects(issue(), refused);
+  assert.equal(requests, 9);
+  reply = 'busy';
+  for (retryAfter of ['0', '01', '-1', '+1', '1.0', '301', '1e2', '1, 2', ['1', '1']]) {
+    const before = requests;
+    await assert.rejects(issue(), refused);
+    assert.equal(requests, before + 1);
+  }
+  const before = requests;
+  retryAfter = '1';
+  reply = 'once';
+  const started = performance.now();
+  const shared = idleLease(issue);
+  const expected = 'fixture.' + (before + 2);
+  assert.deepEqual(await Promise.all([shared(), shared()]), [expected, expected]);
+  assert.ok(performance.now() - started >= 1000);
+  reply = 'busy';
+  const exhausted = idleLease(issue);
+  await assert.rejects(exhausted(), refused);
+  await assert.rejects(exhausted(), refused);
+  assert.equal(requests, before + 4);
+  retryAfter = '300';
+  const controller = new AbortController();
+  const pending = issueCredential(identity, transport, controller.signal);
+  await once(server, 'request');
+  setTimeout(() => controller.abort(), 100);
+  await assert.rejects(pending, refused);
+  assert.ok(controller.signal.aborted);
+  assert.equal(requests, before + 5);
 } finally {
   server.close();
   await once(server, 'close');
