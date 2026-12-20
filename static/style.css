@@ -890,12 +890,15 @@ body.public-account-auth-enabled #account-public-sign-out:not([hidden]) ~ .accou
 #side:has(#list[hidden]) .account-runner-session-menu, body:is(.accounting,.projecting,.managing,.exploring,.flowing) .account-runner-session-menu { display: none; }
 body.public-account-auth-enabled .account-runner-session-menu + #list { display: none; }
 .account-runner-session-menu details[open] { position: static; }
-.account-runner-session-menu details { position: sticky; top: 0; background: var(--panel); padding: 10px 6px; border-bottom: 1px solid var(--line); }
-.account-runner-session-menu summary { color: var(--accent); cursor: pointer; font-weight: bold; }
+.account-runner-session-menu details { position: sticky; top: 0; background: var(--panel); }
+.account-runner-session-menu summary::before { content: "▸"; }
+.account-runner-session-menu details[open] summary::before { content: "▾"; }
 .account-runner-session-menu p, .account-runner-session-created { color: var(--mute); font-size: 12px; }
 .account-runner-session-menu ul { list-style: none; padding: 0; margin: 4px 0; }
-.account-runner-session-menu li button { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; padding: 9px; border-color: transparent; background: transparent; }
-.account-runner-session-menu li button:hover { background: var(--line); }
+.account-runner-session-menu .item .name { white-space: normal; overflow-wrap: anywhere; }
+.account-runner-session-menu .item .meta { display: block; white-space: normal; }
+.account-runner-session-menu .item:disabled { cursor: default; }
+.account-runner-session-menu .item.sel .dot { background: var(--accent); }
 @media (max-width: 600px) { #account-remote-discovery li { flex-wrap: wrap; } }
 #account-remote-discovery li::before { content: '◇'; margin-right: 10px; color: var(--accent); }
 .remote-runner-pane { min-width: 0; margin-top: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }

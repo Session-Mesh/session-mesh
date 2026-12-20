@@ -708,6 +708,8 @@ test('remote registration discovery keeps honest states on desktop and phone', {
       assert.equal(await sessionMenu.locator('li').count(), 45);
       assert.equal(await page.locator('dialog[open]').count(), 0);
       assert.equal(await page.locator('#side .account-runner-session-menu').count(), 1);
+      assert.equal(await sessionMenu.locator('button.item .top .name').count(), 45);
+      assert.equal(await sessionMenu.locator('button.item .meta').count(), 4);
       await page.locator('#filter').click();
       await page.locator('#filter').fill('BETA-session');
       assert.equal(await sessionMenu.locator('li:visible').count(), 1);
