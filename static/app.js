@@ -12767,6 +12767,18 @@ async function startMesh(context) {
         meshTransportUnsubscribe?.();
         meshTransportUnsubscribe = null;
         suspendLocalPage();
+        // Each replacement bridge starts its own ACK sequence. A pane can
+        // outlive the bridge, including when another tab was active at switch.
+        for (const pane of panes) {
+          for (const [key, entry] of pane.inputAcks) {
+            if (entry.input.pendingBytes || entry.lease?.dirty || entry.input.retainedConnection) continue;
+            entry.lease?.retire();
+            pane.inputAcks.delete(key);
+            pane.inputLeases.delete(key);
+            if (pane.inputAck === entry.input) pane.inputAck = null;
+            if (pane.inputLease === entry.lease) pane.inputLease = null;
+          }
+        }
         meshPageCache.bindings = [];
         disposeTransport();
         meshTransportOpen = false;
