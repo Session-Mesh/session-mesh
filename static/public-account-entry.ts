@@ -90,8 +90,9 @@ function signedOut(message = 'account.authSignedOut') {
   if (message !== 'account.authFailed') window.MESH_PUBLIC_RUNNER_PAIRING_V1?.restoreScan?.();
   remotePane?.clear();
   interactiveRecovery?.remove(); interactiveRecovery = null;
-  try { interactivePage?.dispose(); } catch { /* The login lifetime still closes the channel. */ }
+  const page = interactivePage;
   interactivePage = null;
+  try { page?.dispose(); } catch { /* The login lifetime still closes the channel. */ }
   lifetime.abort(); lifetime = new AbortController();
   if (expiry !== null) clearTimeout(expiry);
   expiry = null; token = null; bearerFetch = null;
@@ -113,6 +114,7 @@ function signedIn(access: PublicAccessToken) {
   if (signIn) signIn.hidden = true;
   if (signOut) signOut.hidden = false;
   let switching = false;
+  let connected: AbortSignal | null = null;
   let replacement: AbortSignal | null = null;
   const currentLifetime = lifetime.signal;
   // The product has no trusted local preselection/continuation adapter yet. Keep
@@ -154,6 +156,13 @@ function signedIn(access: PublicAccessToken) {
           });
       },
       followState: (runner, state, attemptSignal) => {
+        if (dedicatedInteractive && !currentLifetime.aborted) {
+          if (state === 'connected' && !attemptSignal.aborted && interactivePage) connected = attemptSignal;
+          else if (connected === attemptSignal && state === 'failed') {
+            connected = null;
+            if (!token && interactivePage) { signedOut('account.authExpired'); return; }
+          }
+        }
         window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
           {detail: {runner, state, attemptSignal}}));
         if (dedicatedInteractive && state === 'failed' && !pairedSelection.canRetry?.(attemptSignal)) showInteractiveRecovery();
@@ -176,9 +185,13 @@ function signedIn(access: PublicAccessToken) {
     }, {beginSwitch: (signal: AbortSignal) => {
         const page = interactivePage;
         if (!page?.canSwitch?.() || !page.suspendForSwitch || !page.replaceForSwitch ||
-            !token || currentLifetime.aborted || switching) return false;
-        if (token.expiresAt <= Date.now()) { showInteractiveRecovery(); return false; }
+            currentLifetime.aborted || switching) return false;
+        if (!token || token.expiresAt <= Date.now()) {
+          window.dispatchEvent(new Event('mesh-account-expired'));
+          return false;
+        }
         if (!pairedSelection.beginSwitch?.(signal)) return false;
+        connected = null;
         switching = true;
         page.suspendForSwitch();
         return true;
@@ -188,23 +201,41 @@ function signedIn(access: PublicAccessToken) {
     ...(window.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
         window.MESH_PUBLIC_RUNNER_V1_CONFIG.runnerAttachmentV1 === true
       ? {attachmentAttempt: createAttachmentAttempt(config!.issuer,
-          () => currentLifetime.aborted ? null : access, currentLifetime)} : {}),
+          () => currentLifetime.aborted ? null : token, currentLifetime)} : {}),
     readDiscovery: async (signal: AbortSignal) => {
       const currentToken = token, currentFetch = bearerFetch;
       if (currentLifetime.aborted || !currentToken || currentToken.expiresAt <= Date.now() || !currentFetch)
         throw new Error('public_account_token_expired');
       const requestSignal = AbortSignal.any([signal, currentLifetime]);
       const response = await currentFetch('/discovery', {method: 'POST', body: null, signal: requestSignal});
-      if (response.status === 401 && !requestSignal.aborted && token === currentToken && bearerFetch === currentFetch)
+      if (response.status === 401 && !requestSignal.aborted && !currentLifetime.aborted)
         signedOut('account.authExpired');
       return response;
     },
     selectRegistration,
   }}));
+  // A verified terminal has its own runner-side lifetime. A bearer timeout
+  // ends coordinator access only. Explicit logout and a 401 still close both.
+  const expire = () => {
+    if (currentLifetime.aborted || !token) return;
+    if (token.expiresAt > Date.now()) return;
+    if (!connected || connected.aborted || !interactivePage || switching) {
+      signedOut('account.authExpired');
+      return;
+    }
+    token = null;
+    bearerFetch = null;
+    if (expiry !== null) clearTimeout(expiry);
+    expiry = null;
+    const discovery = document.querySelector<HTMLElement>('#account-remote-discovery');
+    if (discovery) discovery.hidden = true;
+    show('account.authTerminalOnly');
+    if (signIn) signIn.hidden = false;
+  };
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && token === access && access.expiresAt <= Date.now()) signedOut('account.authExpired');
+    if (!document.hidden) expire();
   }, {signal: currentLifetime});
-  expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
+  expiry = setTimeout(expire, Math.max(0, access.expiresAt - Date.now()));
 }
 
 const hosted = document.querySelector('meta[name="mesh-account-host-module"]');
@@ -239,9 +270,10 @@ if (validConfig && section && signIn && signOut && status) {
   show(isCallback ? 'account.authCompleting' : expired ? 'account.authExpired' : 'account.authSignedOut');
   window.addEventListener('mesh-runner-ui-unavailable', () => {
     if (interactiveClaimed && token) showInteractiveRecovery();
+    else if (interactivePage && !token) signedOut('account.authExpired');
   });
   signIn.addEventListener('click', () => {
-    if (signIn.disabled) return;
+    if (signIn.disabled || (interactivePage?.canSwitch && !interactivePage.canSwitch())) return;
     signIn.disabled = true;
     show('account.authStarting');
     void Promise.resolve().then(() => beginPublicAccountSignIn(config!,

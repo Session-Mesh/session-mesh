@@ -321,6 +321,7 @@
   "account.runnerQrFingerprint": "Empreinte du navigateur :",
   "account.runnerQrInvalid": "Cette invitation est invalide. Copiez une nouvelle invitation depuis le runner.",
   "account.runnerQrCertificateFailed": "Ce navigateur n’a pas pu préparer un certificat de connexion.",
+  "account.authTerminalOnly": "Le terminal reste connecté. Reconnectez-vous au compte pour changer de session.",
   "account.authExpired": "Votre connexion a expiré. Reconnectez-vous.",
   "account.authFailed": "La connexion n’a pas abouti. Réessayez.",
   "account.invitationTitle": "Commencez par une invitation",
