@@ -543,7 +543,7 @@ for (const mode of ['wide', 'narrow', 'dumb']) test(`Miaou foreground consent in
       pairingChallenge:new Uint8Array(32), expiresAtSeconds:Math.floor(Date.now()/1000)+5});
     ui.close();
     await running;
-    console.log("DECISION", approved);
+    console.log("DECISION " + String(approved));
   `;
   const result = await new Promise<string>((resolve, reject) => {
     const child = execFile('script', ['-qec',
