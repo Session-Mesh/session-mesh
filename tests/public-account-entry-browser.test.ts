@@ -459,3 +459,71 @@ test('callback bootstrap clears a fragment even without account configuration', 
     }
   } finally { await browser.close(); }
 });
+
+test('account expiry retires discovery but preserves only an established terminal until logout, transport loss or a late discovery refusal', {skip}, async () => {
+  const {build} = await import('esbuild');
+  const source = await readFile(new URL('../static/public-account-entry.ts', import.meta.url), 'utf8');
+  const bundle = await build({stdin: {resolveDir: process.cwd() + '/static', loader: 'ts',
+    contents: source + `
+      signedIn({accessToken: 'fixture', tokenType: 'Bearer', expiresAt: Date.now()+300000});
+    `}, bundle: true, write: false, plugins: [{name: 'terminal-fixture', setup(b) {
+      b.onLoad({filter: /public-account-paired-selection\.ts$/}, () => ({contents: `
+        export function createPublicPairedRunnerSelection(fetcher, bridge, lifetime) {
+          window.fixtureLifetime = lifetime;
+          return async (runner, signal) => {
+            await bridge.attachTransport({}, runner, signal, 'fixture');
+            bridge.followState(runner, 'connected', signal);
+            return 'pending';
+          };
+        }`}));
+      b.onLoad({filter: /public-interactive-mesh\.ts$/}, () => ({contents: `
+        export const startVerifiedPublicMesh = (paired,runner,account,signal,start) => start({});
+      `}));
+    }}]});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const reason of ['logout', 'loss', 'refusal']) {
+      const page = await browser.newPage();
+      await page.clock.install();
+      await page.setContent(`<meta name="mesh-public-runner-app" content="v1"><section class="account-remote">
+        <button id="account-public-sign-in"></button><button id="account-public-sign-out"></button>
+        <p id="account-public-auth-status"></p><div id="account-remote-discovery"></div></section>`);
+      await page.evaluate(() => {
+        const w = window as any;
+        w.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
+          clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
+        window.fetch = () => new Promise<Response>(resolve => {
+          w.refuseDiscovery = () => resolve(new Response(null, {status: 401}));
+        });
+        w.MeshUI = {selectRunnerSession() {}, start: async () => ({dispose() {w.disposed = true;}})};
+        w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true};
+        window.addEventListener('mesh-login-ready', (event: any) => {w.login = event.detail;});
+      });
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await page.evaluate(() => (window as any).login.selectRegistration({}, new AbortController().signal));
+      // Only a request begun before the expiry can return a late refusal.
+      if (reason === 'refusal') await page.evaluate(() => {
+        const w = window as any;
+        void w.login.readDiscovery(new AbortController().signal);
+        if (!w.refuseDiscovery) throw new Error('discovery was not started');
+      });
+      await page.clock.fastForward(301000);
+      assert.equal(await page.locator("#account-remote-discovery").getAttribute("hidden"), "");
+      assert.deepEqual(await page.evaluate(async () => {
+        const w = window as any;
+        return [document.querySelector('#account-public-auth-status')?.getAttribute('data-i18n'),
+          w.fixtureLifetime.aborted, !!w.disposed,
+          await w.login.readDiscovery(new AbortController().signal).catch((e: Error) => e.message)];
+      }), ['account.authTerminalOnly', false, false, 'public_account_token_expired']);
+      await page.evaluate(reason => {
+        const w = window as any;
+        w.fixtureLifetime.addEventListener('abort', () => {window.name = w.disposed ? 'closed' : 'open';});
+        if (reason === 'refusal') w.refuseDiscovery();
+        else if (reason === 'loss') window.dispatchEvent(new Event('mesh-runner-ui-unavailable'));
+        else document.querySelector<HTMLButtonElement>('#account-public-sign-out')!.click();
+      }, reason);
+      await page.waitForFunction(() => window.name === 'closed', null, {timeout: 3000});
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

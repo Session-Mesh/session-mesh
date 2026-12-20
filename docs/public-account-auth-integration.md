@@ -147,3 +147,11 @@ before starting another registration. Signing out clears the pending comparison.
 
 The runner still needs its own machine credential. Connecting a browser and controlling
 a terminal require separate decisions on the runner.
+
+### Account expiry during interactive use
+
+Expiry clears account access. It cannot authorize discovery, attachment or a new selection.
+A previously established direct terminal has an independent runner authorization. Its
+channel remains open until explicit sign-out, runner disconnect, transport loss or
+expiry of its local grant. An explicit discovery refusal closes both lifetimes. No
+terminal awaiting verification or control can survive the initial account timeout.

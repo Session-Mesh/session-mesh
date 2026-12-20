@@ -321,6 +321,7 @@
   "account.runnerQrFingerprint": "Browser fingerprint:",
   "account.runnerQrInvalid": "This invitation is invalid. Copy a fresh invitation from the runner.",
   "account.runnerQrCertificateFailed": "This browser could not prepare a connection certificate.",
+  "account.authTerminalOnly": "The terminal is still connected. Sign in again to switch sessions.",
   "account.authExpired": "Your sign-in expired. Sign in again.",
   "account.authFailed": "Sign-in could not be completed. Try again.",
   "account.invitationTitle": "Start with an invitation",
