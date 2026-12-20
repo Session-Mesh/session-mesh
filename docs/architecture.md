@@ -344,6 +344,20 @@ until a decision is recorded. Do not replace these with a single fallback.
 | MESH_PORT | lib/mesh_paths.ml:54 | Empty or missing selects 7690. At most five ASCII digits, range 1–65535. |
 | MESH_PORT | lib/mesh_board_mcp.ml:31 | Missing selects 7690. Present values use int_of_string_opt then config validation. Empty is invalid. |
 | MESH_PORT | web/front_env.ml:114 | Missing selects 7690. Present values go through Port.of_string. |
+| MESH_CONF_DIR | lib/mesh_paths.ml:42 | Nonempty overrides must be absolute. Normalize separators and dot components. Otherwise resolve HOME or passwd. |
+| MESH_CONF_DIR | history/mesh_history_index.ml:56 | Empty uses the home-derived path. Reject relative overrides without normalizing absolute ones. |
+| MESH_CONF_DIR | lib/mesh_update_report.ml:98 | Ignore relative overrides, try absolute HOME, otherwise no settings path. |
+| MESH_CACHE_DIR | lib/mesh_paths.ml:45 | Same absolute requirement and normalization as conf_dir. |
+| MESH_CACHE_DIR | history/mesh_history_index.ml:57 | Nonempty absolute path or home-derived cache. Relative paths raise. |
+| MESH_CACHE_DIR | runner_commands/history_native.ml:13 | Accept any nonempty override. Otherwise require nonempty HOME or exit 78. |
+| MESH_CACHE_DIR | lib/mesh_update_report.ml:69 | Ignore relative overrides and fall back to absolute HOME or no cache. |
+| HOME | lib/mesh_read.ml:19 | Required absolute path longer than one character. |
+| HOME | lib/mesh_paths.ml:19 | Empty or missing triggers real-user passwd lookup. |
+| HOME | web/front_main.ml:458 | Only missing triggers real-user passwd lookup. Empty survives. |
+| HOME | clients/transports/codex_wake.ml:51 | Missing uses passwd, then the filesystem root on lookup failure. |
+| MESH_SESSION_TOKEN | session_cli/event_cli.ml:107 | Missing becomes empty, present values are stripped of surrounding Unicode whitespace. |
+| MESH_RUNTIME_DIR and XDG_RUNTIME_DIR | platform/runtime_dir.ml:184 and platform/mesh_platform.ml:71 | Both prefer the Mesh override. Server validates ownership and platform fallback. Client constructs a socket path without the same validation. |
+| MESH_MCP_TRACE_JOURNAL | runner_commands/board_mcp_native.ml:11 and runner/bin/mesh_runner_main.ml:57 | Board selects the observer on a nonempty value, work requires an absolute path. The observer separately checks absolute paths at trace/mesh_trace_journal.ml:99. |
 
 ### Environment access points
 
@@ -449,8 +463,8 @@ environment (child). Mixed readers retain their individual policies.
 | MESH_OPENCODE_RESUME_SOCKET | child | Resume socket path | no | g7b/relaunch/g7b_relaunch.ml:1010 |
 | MESH_OPENCODE_ROUTE_SOCKET | child | Route socket path | no | front_listing/listing_routes.ml:54,57 · g7b/relaunch/g7b_relaunch.ml:892 · web/lifecycle/session_relaunch.ml:309,385 |
 | MESH_PORT | mixed | TCP port, divergent policies above | yes | launch/launch_install.ml:258 · launch_helpers/lh_common.ml:21 · lib/mesh_board_mcp.ml:31 · lib/mesh_paths.ml:54 · web/front_env.ml:114 |
-| MESH_PROJECT_OBSERVATION_ENTRY | use | Validator entry path paired with runtime | yes | lib/mesh_project_observation.ml:100 |
-| MESH_PROJECT_OBSERVATION_RUNTIME | use | Validator executable paired with entry | yes | lib/mesh_project_observation.ml:100 |
+| MESH_PROJECT_OBSERVATION_ENTRY | start | Absolute entry and runtime required together, otherwise no runtime | yes | lib/mesh_project_observation.ml:100 |
+| MESH_PROJECT_OBSERVATION_RUNTIME | start | Absolute executable and entry required together, otherwise no runtime | yes | lib/mesh_project_observation.ml:100 |
 | MESH_PROJECT_ROSTER_CLI | use | Optional roster executable override | yes | project_reads/project_artifacts.ml:193 |
 | MESH_PROJECT_ROSTER_PIPELINE_CLI | use | Optional roster pipeline executable override | yes | project_reads/project_artifacts.ml:279 |
 | MESH_PTYHOST_AGENT_STOP_GRACE | start | Trimmed finite float seconds 0–3, default 3 | no | lib/mesh_pty_agent_stop.ml:102 |
@@ -492,6 +506,26 @@ environment (child). Mixed readers retain their individual policies.
 | WORK_MCP_DEBUG | use | Presence enables diagnostics, including empty | yes | work_mcp/lib/work_err.ml:125 |
 | XDG_DATA_HOME | use | Optional data root, checked during carry | yes | accounts/carry/mesh_accounts_carry.ml:531 · history_sqlite/mesh_history_sqlite.ml:164 |
 | XDG_RUNTIME_DIR | use | Optional runtime directory | yes | platform/runtime_dir.ml:185 |
+
+### Indirect keys and child environments
+
+The account resolver (accounts/resolver/mesh_account_resolver.ml:518) and
+carry path (accounts/carry/mesh_accounts_carry.ml:87) select CLAUDE_CONFIG_DIR
+or CODEX_HOME by provider at use time. Require an absolute override, otherwise
+use .claude or .codex under absolute HOME. Refuse when neither is available.
+
+The PTY host (lib/mesh_ptyhost.ml:67–86,260) and Codex wake paths
+(clients/transports/codex_wake.ml:36–45 and web/codex_wake.ml:32–41)
+copy present strings when constructing a child environment. Missing values
+are omitted. The keys are HOME, USER, LOGNAME, PATH, SHELL, LANG, LC_ALL,
+LC_CTYPE, XDG_RUNTIME_DIR, MESH_RUNTIME_DIR, XDG_CONFIG_HOME, XDG_DATA_HOME,
+DBUS_SESSION_BUS_ADDRESS, DISPLAY, WAYLAND_DISPLAY, SSH_AUTH_SOCK, EDITOR and
+VISUAL. Preserve the separate isolated-agent environment at lib/mesh_ptyhost.ml:151.
+Codex wake sets TERM and COLORTERM and adjusts PATH. The queue wake filter
+(agent_mail/mesh_agent_wake.ml:240) retains HOME, USER, LOGNAME, PATH, LANG,
+LC_ALL, LC_CTYPE, TMPDIR, XDG_RUNTIME_DIR, XDG_CONFIG_HOME, XDG_DATA_HOME
+and CODEX_HOME from a supplied environment. These are forwarding rules,
+independent of how the same names are parsed for local use.
 
 ### Test-only names
 
