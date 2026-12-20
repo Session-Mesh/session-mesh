@@ -12755,6 +12755,40 @@ async function startMesh(context) {
   return Object.freeze({
     refresh,
     dispose: disposeLocalPage,
+    ...(document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') &&
+        document.body.classList.contains("public-account-auth-enabled") ? {
+      canSwitch() {
+        if (!localMeshEffectsAllowed() || meshPageFinal) return false;
+        const hold = reloadHolds()[0];
+        if (hold) flash(hold.label);
+        return !hold;
+      },
+      suspendForSwitch() {
+        meshTransportUnsubscribe?.();
+        meshTransportUnsubscribe = null;
+        suspendLocalPage();
+        meshPageCache.bindings = [];
+        disposeTransport();
+        meshTransportOpen = false;
+      },
+      async replaceForSwitch(options) {
+        const next = MeshPaneActions.transport.checkTransport(options.transport);
+        const current = () => meshPageSuspended && !meshStopped && !meshPageFinal && meshTransportDisposed;
+        const caps = snapshotCapabilities(next.capabilities);
+        if (!current() || options.storagePrefix !== context.storagePrefix ||
+            JSON.stringify(caps) !== JSON.stringify(capabilities)) throw new Error("runner_switch_scope");
+        await next.open();
+        if (!current()) throw new Error("runner_switch_closed");
+        meshContext = Object.freeze({...meshContext, transport: next, capabilities: caps});
+        meshTerminalTransportGone = false;
+        meshTransportDisposed = false;
+        meshTransportOpen = true;
+        meshTransportUnsubscribe = next.onUnavailable(transportUnavailable);
+        await resumeLocalPage();
+        if (!localMeshEffectsAllowed()) throw new Error("runner_switch_closed");
+      },
+    } : {}),
+
   });
 }
 

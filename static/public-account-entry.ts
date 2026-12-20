@@ -14,7 +14,7 @@ import type {MeshTransport} from './transport-contract.ts';
 import {authTransactionStorage} from './page-persistence.ts';
 import {mountVerifiedRemotePane} from './verified-remote-pane.ts';
 import type {ScannedInvitation} from './runner-invitation-link.ts';
-import {startVerifiedPublicMesh} from './public-interactive-mesh.ts';
+import {startVerifiedPublicMesh, type Started} from './public-interactive-mesh.ts';
 
 declare global {
   interface Window {
@@ -29,7 +29,7 @@ declare global {
     MeshUI?: {selectRunnerSession?: (runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
       signal: AbortSignal) => Promise<ExactRunnerSession | null>;
       start?: (options: {transport: MeshTransport; storagePrefix: string;
-        unauthenticated: null}) => Promise<{dispose(): void}>};
+        unauthenticated: null}) => Promise<Started>};
   }
 }
 
@@ -43,7 +43,7 @@ let expiry: ReturnType<typeof setTimeout> | null = null;
 let bearerFetch: PublicAccountFetch | null = null;
 let lifetime = new AbortController();
 let remotePane: ReturnType<typeof mountVerifiedRemotePane> | null = null;
-let interactivePage: {dispose(): void} | null = null;
+let interactivePage: Started | null = null;
 let interactiveClaimed = false;
 let interactiveRecovery: HTMLElement | null = null;
 
@@ -112,6 +112,8 @@ function signedIn(access: PublicAccessToken) {
   bearerFetch = createPublicAccountBearerFetch(config!.issuer, () => token);
   if (signIn) signIn.hidden = true;
   if (signOut) signOut.hidden = false;
+  let switching = false;
+  let replacement: AbortSignal | null = null;
   const currentLifetime = lifetime.signal;
   // The product has no trusted local preselection/continuation adapter yet. Keep
   // selection unpaired until the QR/retained approval path and post-select proof exist.
@@ -133,15 +135,19 @@ function signedIn(access: PublicAccessToken) {
       chooseSession: (runner, sessions, signal) => chooser(runner, sessions, signal),
       attachTransport: async (paired, runner, signal, account) => {
         if (!dedicatedInteractive) {remotePane!.attach(paired, runner); return;}
-        if (interactiveClaimed || !window.MeshUI?.start) throw new Error('public_runner_ui_unavailable');
+        if ((interactiveClaimed && !switching) || !window.MeshUI?.start) throw new Error('public_runner_ui_unavailable');
         interactivePage = await startVerifiedPublicMesh(paired, runner, account, signal,
           options => {
-            if (interactiveClaimed || signal.aborted) throw new Error('public_runner_ui_unavailable');
+            if ((interactiveClaimed && !switching) || signal.aborted) throw new Error('public_runner_ui_unavailable');
             interactiveClaimed = true;
             window.dispatchEvent(new Event('mesh-runner-starting'));
             signal.addEventListener('abort', () => {
-              if (!currentLifetime.aborted && token) showInteractiveRecovery();
+              if (!switching && !currentLifetime.aborted && token) showInteractiveRecovery();
             }, {once: true});
+            if (switching) {
+              const page = interactivePage!;
+              return page.replaceForSwitch!(options).then(() => { switching = false; replacement = null; return page; });
+            }
             return window.MeshUI!.start!(options);
           }, () => {
             if (!signal.aborted) window.dispatchEvent(new Event('mesh-runner-awaiting-control'));
@@ -158,11 +164,25 @@ function signedIn(access: PublicAccessToken) {
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   const selectRegistration: typeof pairedSelection = dedicatedInteractive
     ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal) => {
+      if (switching) replacement = signal;
+      if (switching) signal.addEventListener('abort', () => {
+        if (replacement === signal && !currentLifetime.aborted && token) showInteractiveRecovery();
+      }, {once: true});
       const state = await pairedSelection(runner, signal);
+      if (switching && state !== 'pending' && !currentLifetime.aborted) showInteractiveRecovery();
       if (state === 'unavailable' && !currentLifetime.aborted &&
           (!signal.aborted || pairedSelection.wasClaimed?.(signal))) showInteractiveRecovery();
       return state;
-    }, {wasClaimed: (signal: AbortSignal) => pairedSelection.wasClaimed?.(signal) ?? false})
+    }, {beginSwitch: (signal: AbortSignal) => {
+        const page = interactivePage;
+        if (!page?.canSwitch?.() || !page.suspendForSwitch || !page.replaceForSwitch ||
+            !token || currentLifetime.aborted || switching) return false;
+        if (token.expiresAt <= Date.now()) { showInteractiveRecovery(); return false; }
+        if (!pairedSelection.beginSwitch?.(signal)) return false;
+        switching = true;
+        page.suspendForSwitch();
+        return true;
+      }, wasClaimed: (signal: AbortSignal) => pairedSelection.wasClaimed?.(signal) ?? false})
     : pairedSelection;
   window.dispatchEvent(new CustomEvent('mesh-login-ready', {detail: {
     ...(window.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&

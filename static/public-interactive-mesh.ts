@@ -6,9 +6,10 @@ import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {MeshTransport} from './transport-contract.ts';
 import {prepareInteractiveRunnerTransport} from './runner-interactive-transport.ts';
 
-type Started = Readonly<{dispose(): void}>;
-type Start = (options: Readonly<{transport: MeshTransport; storagePrefix: string;
-  unauthenticated: null}>) => Promise<Started>;
+type Options = Readonly<{transport: MeshTransport; storagePrefix: string; unauthenticated: null}>;
+export type Started = Readonly<{dispose(): void; canSwitch?(): boolean;
+  suspendForSwitch?(): void; replaceForSwitch?(options: Options): Promise<void>}>;
+type Start = (options: Options) => Promise<Started>;
 const ACCOUNT_ID = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const identifier = (value: string): boolean => typeof value === 'string' &&
   /^[\x21-\x7e]{1,128}$/.test(value);

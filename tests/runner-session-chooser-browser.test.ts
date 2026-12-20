@@ -76,12 +76,16 @@ test('hosted inventory survives selection until disconnect and opens only the co
           (key: string) => key, read, 5000, 5000, {show() {}, finished() {},
             async refresh() { w.listed = true; },
             open(row: unknown) { if (!w.listed) return false; w.opened.push(row); return true; }});
-        panel.signedIn(async (runner: unknown, signal: AbortSignal) => {
+        panel.signedIn(Object.assign(async (runner: unknown, signal: AbortSignal) => {
+          w.turn = (w.turn || 0) + 1;
+          w.controller = new AbortController();
+          const controller = w.controller;
+          signal.addEventListener('abort', () => controller.abort());
           w.ready = (attempt: AbortSignal = signal) => panel.followState(runner, 'connected', attempt);
           w.selected = await panel.selectRunnerSession(runner,
-            [{name: 'one', created: 1}, {name: 'one', created: 1.5}], w.controller.signal);
+            [{name: 'one', created: 1}, {name: 'one', created: w.turn === 3 ? 2 : 1.5}], w.controller.signal);
           return 'pending';
-        });
+        }, {beginSwitch: () => true}));
       });
       await page.locator('button[data-runner-select]').click();
       const rows = page.locator('.account-runner-session-menu li button');
@@ -95,6 +99,14 @@ test('hosted inventory survives selection until disconnect and opens only the co
       await page.waitForFunction(() => (window as any).opened.length === 1);
       assert.deepEqual(await page.evaluate(() => (window as any).opened), [{name: 'one', created: 1.5}]);
       assert.equal(await rows.count(), 2);
+      await rows.first().click();
+      await page.waitForFunction(() => (window as any).selected?.created === 1, null, {timeout: 3000});
+      await page.evaluate(() => (window as any).ready());
+      await page.waitForFunction(() => (window as any).opened.length === 2);
+      await rows.nth(1).click();
+      assert.equal(await page.evaluate(() => (window as any).turn), 3);
+      assert.equal(await rows.nth(1).isEnabled(), true);
+      assert.equal(await page.evaluate(() => (window as any).opened.length), 2);
       await page.evaluate(() => (window as any).controller.abort());
       assert.equal(await rows.count(), 0);
       await page.close();

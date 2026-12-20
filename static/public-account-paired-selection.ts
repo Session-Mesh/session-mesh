@@ -31,7 +31,7 @@ export type PublicPairedRunnerBridge = Readonly<{
   enabled: true;
   /** Only a dedicated hosted document may start the full UI after local control consent. */
   interactiveMesh?: true;
-  resolve(runner: RemoteRegistration, pairingAccount: string, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
+  resolve(runner: RemoteRegistration, pairingAccount: string, signal: AbortSignal, retainedOnly?: boolean): Promise<TrustedPublicPairing | null>;
   chooseSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
     signal: AbortSignal): Promise<ExactRunnerSession | null>;
   attachTransport(paired: PairingVerified, runner: RemoteRegistration, signal: AbortSignal,
@@ -71,6 +71,9 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
   bridge: PublicPairedRunnerBridge | undefined, lifetime: AbortSignal,
   renewal?: Parameters<typeof createBrowserRenewal>[5]): RemoteRunnerSelection {
   let attached: BrowserRunnerConnection | null = null;
+  let attachedSignal: AbortSignal | null = null;
+  type Scope = {runner: RemoteRegistration; account: string; envelope: string};
+  let switchScope: Scope | null = null, currentScope: Scope | null = null;
   let interactiveInFlight = false;
   let interactiveConsumed = false;
   const retryable = new WeakSet<AbortSignal>();
@@ -93,10 +96,14 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     try { account = await readPublicPairingAccount(fetcher, runner, linked); }
     catch (error) { return error instanceof PairingContextDisabled ? 'unpaired' : 'unavailable'; }
     if (linked.aborted) return 'unavailable';
+    const replacing = switchScope;
+    if (replacing && (account !== replacing.account || runner.runnerId !== replacing.runner.runnerId ||
+        runner.registrationId !== replacing.runner.registrationId)) return 'unavailable';
     let trusted: TrustedPublicPairing | null;
-    try { trusted = await bridge.resolve(runner, account, linked); }
+    try { trusted = await bridge.resolve(runner, account, linked, !!replacing); }
     catch { return 'unavailable'; }
     if (linked.aborted || !trusted) return linked.aborted ? 'unavailable' : 'unpaired';
+    if (replacing && (trusted.retainedApproval !== replacing.envelope || trusted.localQr || trusted.renewalStore)) return 'unpaired';
     if (!trusted.browserCertificate || !supportedRtcConfig(trusted.rtcConfig) ||
         (bridge.interactiveMesh === true && trusted.directScopedInventory !== true)) return 'unpaired';
     let invitation;
@@ -168,6 +175,10 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
         attached = null;
         previous?.close();
         attached = connection;
+        attachedSignal = attemptSignal;
+        currentScope = connection.verifiedApprovalEnvelope
+          ? {runner, account, envelope: connection.verifiedApprovalEnvelope} : null;
+        switchScope = null;
         connection.transport.onUnavailable(() => {
           if (attached !== connection || lifetime.aborted) return;
           attached = null;
@@ -186,6 +197,15 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     });
     return 'pending';
     } finally { interactiveInFlight = false; }
+  };
+  if (bridge?.interactiveMesh) select.beginSwitch = signal => {
+    if (lifetime.aborted || signal.aborted || signal !== attachedSignal || !attached || !currentScope ||
+        interactiveInFlight || switchScope) return false;
+    switchScope = currentScope;
+    attached = null;
+    attachedSignal = null;
+    interactiveConsumed = false;
+    return true;
   };
   select.canRetry = signal => retryable.has(signal);
   select.wasClaimed = signal => claimedAttempts.has(signal);
