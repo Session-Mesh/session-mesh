@@ -2888,3 +2888,8 @@ If you decline the initial pairing prompt or its time runs out, the foreground
 machine runner closes the connection and waits for a new invitation. No access
 is granted. Reload the page and use a fresh invitation to try again. A closed
 console or a failure closing the peer still stops the runner.
+
+For managed V1 pairing, the runner sends its offer first. It sends its ICE
+candidates after it has verified approval and installed the browser's answer.
+While the local prompt is open, the browser can therefore be waiting for
+approval even if connectivity checks have not started yet.
