@@ -2879,6 +2879,7 @@ the page on your phone and choose the runner again. Select the session and grant
 control. If the runner reports an invalid selection or a failure closing the
 connection, check the [runner diagnostics](managed-runner-launch.md) before restarting it.
 
-To stop the foreground runner while it waits for an invitation, type `quit`
-and press Enter. The runner exits successfully when it cancels its own wait.
+If the foreground runner uses a machine identity, type `quit` and press Enter
+while it waits for an invitation. Cancelling this wait exits successfully.
+This guarantee does not apply to a single connection using a static bearer token.
 A separate connection or terminal error still produces a failure.
