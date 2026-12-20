@@ -9314,6 +9314,9 @@ $("#btn-explore").addEventListener("click", () => setExplorer(!exploring));
 // tracker at most once a minute, and a failure shows nothing.
 let projecting = false;
 let remoteProjects = null;
+function endRemoteProjects(event) {
+  if (remoteProjects === event.currentTarget) setProjects(false);
+}
 let projectsReturnFocus = null;
 document.addEventListener('focusin', event => {
   if (!projecting && event.target instanceof HTMLElement && event.target.closest('#panes,#keys,#line')) projectsReturnFocus = event.target;
@@ -9536,9 +9539,8 @@ function setProjects(on) {
     }
     if (on && remoteProjects !== workspace) {
       remoteProjects = workspace;
-      workspace.addEventListener("mesh-workspace-end", () => {
-        if (remoteProjects === workspace) setProjects(false);
-      }, {once: true});
+      // Reusing the listener avoids accumulating a closure on every tab change.
+      workspace.addEventListener("mesh-workspace-end", endRemoteProjects, {once: true});
     }
     if (!on) remoteProjects = null;
     workspace.dispatchEvent(new CustomEvent("mesh-workspace-view", {detail: on ? "projects" : "sessions"}));
