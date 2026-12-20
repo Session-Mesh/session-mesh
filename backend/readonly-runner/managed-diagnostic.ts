@@ -5,6 +5,10 @@ import {UnapprovedPrompt} from './managed-v1-consent.ts';
 
 const MANAGED_DIAGNOSTIC_CODES = new Set([
   'runner_credential_unavailable',
+  'pairing_denied', 'pairing_peer_certificate_invalid', 'pairing_scope_invalid', 'pairing_answer_invalid',
+  'pairing_local_approval_invalid', 'pairing_channel_closed', 'pairing_channel_failed',
+  'pairing_proof_invalid', 'pairing_proof_cancelled', 'pairing_proof_timeout', 'pairing_proof_send_failed',
+  'pairing_ready_invalid', 'pairing_handoff_invalid',
   'data_channel_closed', 'session_selection_timeout', 'session_selection_invalid', 'pairing_selection_invalid',
   'managed_config_invalid', 'local_fingerprint_mismatch', 'remote_fingerprint_unavailable',
   'remote_fingerprint_mismatch', 'candidate_address_refused', 'too_many_remote_candidates',
