@@ -1,4 +1,13 @@
 {
-  "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "strict": true, "noEmit": true, "lib": ["ES2022", "DOM"] },
-  "include": ["static/demo-view.ts", "static/demo-view-contract.ts"]
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2022",
+      "DOM"
+    ]
+  },
+  "include": [
+    "static/demo-view.ts",
+    "static/demo-view-contract.ts"
+  ]
 }
