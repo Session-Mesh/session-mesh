@@ -79,7 +79,7 @@ For a QR, allow roughly 90 columns and 45 lines. Type `invite` to generate it. T
 
 Scan with the phone's camera, check the destination, sign in and choose the matching runner.
 Verify the invitation and compare the fingerprint with the local console before entering the
-exact approval command. A separate local confirmation is required to control the selected
+exact approval command. By default, a separate local confirmation is required to control the selected
 terminal. Type `deny` to decline a request or `quit` to stop.
 
 With the helper installed, the dashboard occupies the terminal until the runner exits.
@@ -114,10 +114,19 @@ the runner cancels the wait. Other errors, including HTTP 403, are terminal. A l
 issuance response stops the run and requires operator reconciliation. Pairing,
 session visibility and interactive consent remain separate.
 
+For a personal runner the operator may authorize one paired browser to control all
+configured session incarnations. Set `ownerControlV1` in the private launch configuration
+to the base64url SHA-256 digest of the canonical signed approval (the existing
+`approvalDigest` format). This requires a foreground machine identity, `interactiveV1`
+and `scopedLocalV1`. The digest must come from the locally verified approval. Do not
+take it from a link or the coordinator. A mismatch denies input. Remove the setting
+and restart to return to individual prompts. Stop the runner before unpairing to
+close an active terminal immediately. Renewal requires updating the approval digest.
+
 In foreground mode with a machine identity, the runner returns to waiting
 after a completed terminal connection. It finishes closing the previous peer
 before accepting another selection. Each connection checks the session
-identity again and requires fresh consent for control. Use `quit` to stop.
+identity again and checks the local control grant. Use `quit` to stop.
 If the channel closes or the selection deadline passes while the session chooser is open,
 the foreground machine runner finishes closing that peer and waits for a new selection.
 It does not select a session automatically. An immediate repeat of the last selection ID

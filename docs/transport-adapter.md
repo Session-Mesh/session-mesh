@@ -127,7 +127,7 @@ The separately paired `--managed-v1` runner has an experimental interactive opti
 unless its configuration explicitly sets `interactiveV1: true`; existing managed and local modes
 stay output-only. After signed pairing, `pairing_ready`, exact session selection, and the normal
 history stream, the browser may send one version 3 `interactive_request` for that same `{name,
-created}`. The operator must approve a second, short-lived command on the runner's controlling
+created}`. Unless a local owner grant matches the signed approval (see [managed runner](managed-runner-launch.md)), the operator must approve a second, short-lived command on the runner's controlling
 terminal. This prompt shows the selected session incarnation and the observed browser certificate
 fingerprint. Pairing approval alone never grants input or resize. Closing the channel, stopping
 the runner, or denying the prompt prevents an interactive attachment.

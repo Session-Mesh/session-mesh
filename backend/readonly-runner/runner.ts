@@ -18,7 +18,7 @@ import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescriptio
 import {createRemoteCandidateGuard, MAX_REMOTE_CANDIDATES,
   validatePrivateCandidateCidrs} from '../../static/runner-candidate-policy.ts';
 import {resolveManagedRemoteFingerprint} from '../../static/runner-peer-pin.ts';
-import {decodeBase64url32} from '../../static/local-pairing-v1.ts';
+import {decodeBase64url32, parseSignedEnvelope} from '../../static/local-pairing-v1.ts';
 import {createLocalPairingProvider} from './local-pairing-provider.ts';
 import type {LocalPairingProvider, LocalPairingAuthorizationRequest, LocalPairingDecision} from './local-pairing-provider.ts';
 import {observeApprovedBrowserCertificate, type ObservedBrowserCertificate} from './managed-v1-peer.ts';
@@ -26,7 +26,7 @@ import {completeManagedV1Pairing} from './managed-v1-pairing.ts';
 import {managedDiagnosticCode} from './managed-diagnostic.ts';
 import {selectManagedV1Session} from './managed-v1-selection.ts';
 import {openForegroundPairingConsole, supervisePairingConsole} from './managed-v1-console.ts';
-import {ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
+import {ownerControlAllowed, ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
 import {resolveAllowedCandidate} from './mdns-candidate.ts';
 import {startManagedV1Interactive} from './managed-v1-interactive.ts';
@@ -70,6 +70,7 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   allowedSessions: readonly {name: string; created: number}[];
   pairingV1?: Readonly<{account: string; statePath: string}>;
   interactiveV1?: boolean;
+  ownerControlV1?: string;
   browserRenewalV1?: boolean;
   scopedLocalV1?: Readonly<{socketPath: string; clientId: string; secret: string}>;
 };
@@ -285,7 +286,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
     allowed.name === session.name && allowed.created === session.created));
   managedPhase = 'selection';
-  const selected = ready ? await selectManagedV1Session(channel, ready, authorized) :
+  const selected = ready ? await selectManagedV1Session(channel, ready, authorized, undefined, signal) :
     await waitForSelection(channel, authorized);
   if (!ready) channel.onmessage = () => channel.close();
   // Check the exact incarnation again immediately before attaching to its PTY.
@@ -361,6 +362,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   if (v1) allowed.add('machineIdentityV1');
   if (v1) allowed.add('pairingV1');
   if (v1) allowed.add('interactiveV1');
+  if (v1) allowed.add('ownerControlV1');
   if (v1) allowed.add('scopedLocalV1');
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -378,6 +380,9 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   let scopedLocalV1: ManagedConfig['scopedLocalV1'];
   if (v1) {
     if (row.interactiveV1 !== undefined && typeof row.interactiveV1 !== 'boolean')
+      fail('managed_config_invalid');
+    if (row.ownerControlV1 !== undefined && (!machine || row.interactiveV1 !== true || !row.scopedLocalV1 ||
+        typeof row.ownerControlV1 !== 'string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(row.ownerControlV1)))
       fail('managed_config_invalid');
     const raw = asObject(row.pairingV1);
     if (Object.keys(raw).length !== 2 || !Object.hasOwn(raw, 'account') || !Object.hasOwn(raw, 'statePath') ||
@@ -425,6 +430,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     certificatePath: row.certificatePath,
     privateKeyPath: row.privateKeyPath, allowedPrivateCidrs, allowedSessions,
     ...(pairingV1 ? {pairingV1} : {}),
+    ...(v1 && typeof row.ownerControlV1 === 'string' ? {ownerControlV1: row.ownerControlV1} : {}),
     ...(row.browserRenewalV1 === true ? {browserRenewalV1: true} : {}),
     ...(v1 && row.interactiveV1 === true ? {interactiveV1: true} : {}),
     ...(scopedLocalV1 ? {scopedLocalV1} : {}),
@@ -607,6 +613,8 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
     if (v1?.signal.aborted) fail('pairing_denied');
     let ready: PairingReadyHandoff | undefined;
     let interactiveFingerprint: Uint8Array | undefined;
+    let authorizeControl = v1?.confirmInteractive;
+    let ownerDeadline: AbortSignal | undefined;
     if (v1) {
       if (!answerSdp || !pairing || !config.pairingV1) fail('pairing_answer_invalid');
       const answerFingerprint = Buffer.from(sdpFingerprint(answerSdp), 'hex');
@@ -624,13 +632,24 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
         scope: {account: config.pairingV1.account, registration: config.registrationId, runner: config.runnerId},
         attemptNonce: pairing.attemptNonce, runnerFingerprint: Buffer.from(config.localFingerprint, 'hex'),
         offerSdp: wire.description, answerSdp, signal: v1.signal});
+      const approval = config.ownerControlV1;
+      if (approval) {
+        const envelope = parseSignedEnvelope(decision.approvalEnvelope);
+        if (envelope.kind !== 'pairing_approval_v1') fail('pairing_denied');
+        const remaining = Math.min(envelope.approval.expiry * 1000, decision.browserCertificateExpiresMs) - Date.now();
+        if (!Number.isSafeInteger(remaining) || remaining <= 0 || remaining > 2147483647) fail('pairing_denied');
+        ownerDeadline = AbortSignal.timeout(remaining);
+        const policy = {approval, sessions: config.allowedSessions};
+        authorizeControl = (request, signal) => ownerControlAllowed(v1.provider, decision, policy, request, signal);
+      }
       v1.progress('paired', Buffer.from(interactiveFingerprint).toString('hex').toUpperCase());
     }
     managedPhase = 'inventory';
-    const observation = lostPeer && v1 ? AbortSignal.any([v1.signal, lostPeer]) : v1?.signal;
+    const observation = v1 ? AbortSignal.any([v1.signal, ...(lostPeer ? [lostPeer] : []),
+      ...(ownerDeadline ? [ownerDeadline] : [])]) : undefined;
     await observeManaged(config, channel, ready,
-      v1 && observation && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint ? {signal: observation,
-        browserFingerprint: interactiveFingerprint, confirm: v1.confirmInteractive} : undefined,
+      v1 && observation && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint && authorizeControl ? {signal: observation,
+        browserFingerprint: interactiveFingerprint, confirm: authorizeControl} : undefined,
       observation, v1?.progress);
     managedPhase = 'close';
     await closeDataChannelGracefully(channel, undefined, lostPeer);

@@ -81,3 +81,14 @@ test('browser renewal is opt-in and requires a foreground machine identity', asy
   for (const value of [machine, {...config, browserRenewalV1: false}])
     assert.match((await runCli('--managed-v1', value)).stderr, /phase=config code=library_error/);
 });
+
+test('owner control needs a pinned approval and a foreground interactive machine', async () => {
+  const grant = {ownerControlV1: 'A'.repeat(43)};
+  const machine = {...config, ...grant, bearer: undefined,
+    machineIdentityV1: {origin: 'https://example.invalid:9443', certificatePath: '/machine.crt', privateKeyPath: '/machine.key'}};
+  for (const value of [{...config, ...grant}, {...machine, interactiveV1: false},
+    {...machine, scopedLocalV1: undefined}, {...machine, ownerControlV1: true}, {...machine, ownerControlV1: '*'}])
+    assert.match((await runCli('--managed-v1', value)).stderr, /phase=config code=managed_config_invalid/);
+  assert.match((await runCli('--managed-v1', machine, ['--headless'])).stderr, /phase=config code=managed_config_invalid/);
+  assert.match((await runCli('--managed-v1', machine)).stderr, /phase=config code=library_error/);
+});
