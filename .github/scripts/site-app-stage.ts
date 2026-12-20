@@ -130,6 +130,7 @@ for (const [page, parent] of [
     Buffer.from(page === 'app/callback.html' && accountEntryCount === 1
       ? `\n<script src="${parent}static/public-account-callback-bootstrap.js"></script>` : '', 'utf8'),
     Buffer.from(connected ? `\n<script src="${parent}static/public-account-config.js"></script>` : '', 'utf8'),
+    Buffer.from(runnerProfile === 'managed-v1' ? `\n<meta name="mesh-document-assets" content="${parent}static/vendor/">` : '', 'utf8'),
     Buffer.from(connected && runnerV1
       ? `\n<meta name="mesh-public-runner-app" content="v1">\n<script src="${parent}static/public-runner-config.js"></script>\n<script src="${parent}static/public-runner-provider.js"></script>`
       : '', 'utf8'),
@@ -194,6 +195,8 @@ for (const relative of FILES) {
 }
 for (const relative of TREES) addTree(relative);
 if (runnerProfile === 'managed-v1') {
+  addFile('static/vendor/marked.min.js');
+  addFile('static/vendor/purify.min.js');
   // Resolve from the manifest, including when a host serves the site under a prefix.
   // Omitting the local app's root id makes the launch URL the installed identity.
   addFile('static/manifest.webmanifest', 'static/managed.webmanifest', bytes => {
