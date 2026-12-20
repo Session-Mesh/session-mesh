@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {sessionTitle, sessionLocation, sessionSearch} from './client-presentation.ts';
 import type {createAttachmentAttempt} from './public-account-bearer.ts';
 import {observeAttachment} from './runner-attachment-status.ts';
 import {runnerRegistrationKey} from './multi-runner-listing.ts';
@@ -513,12 +514,16 @@ export function mountRemoteRunnerDiscovery(
     details.append(heading, source);
     const list = doc.createElement('ul');
     const entries = new Map<ExactRunnerSession, HTMLLIElement>();
-    const headings = new Map<HTMLElement, HTMLLIElement[]>();
+    const headings = new Map<HTMLElement, {title: string; rows: HTMLLIElement[]}>();
     const filter = doc.querySelector<HTMLInputElement>('#filter');
     const applyFilter = () => {
       const term = filter?.value.trim().toLowerCase() ?? '';
       for (const item of entries.values()) item.hidden = !item.dataset.name?.includes(term);
-      for (const [heading, rows] of headings) heading.hidden = rows.every(row => row.hidden);
+      for (const [heading, {title, rows}] of headings) {
+        const visible = rows.filter(row => !row.hidden).length;
+        heading.hidden = visible === 0;
+        heading.textContent = title + ' (' + visible + ')';
+      }
     };
     const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.className = 'btn';
     cancel.textContent = t('account.runnerSessionCancel');
@@ -531,17 +536,21 @@ export function mountRemoteRunnerDiscovery(
       for (const row of sessions) counts.set(row.name, (counts.get(row.name) ?? 0) + 1);
       for (const session of sessions) {
         const item = doc.createElement('li');
-        const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn';
-        button.className = 'item';
+        const display = session.display;
+        const row = {...display, name: session.name};
+        const button = doc.createElement('button'); button.type = 'button'; button.className = 'item';
         const top = doc.createElement('span'); top.className = 'top';
         const dot = doc.createElement('span'); dot.className = 'dot'; dot.setAttribute('aria-hidden', 'true');
-        const name = doc.createElement('span'); name.className = 'name'; name.textContent = session.display?.label || session.name;
+        const name = doc.createElement('span'); name.className = 'name'; name.textContent = sessionTitle(row);
         top.append(dot, name);
+        if (row.agent) {
+          const tag = doc.createElement('span'); tag.className = 'tag'; tag.textContent = row.agent;
+          top.append(tag);
+        }
         button.append(top);
-        const display = session.display;
-        if (display) {
+        if (display && (row.label || row.directory)) {
           const meta = doc.createElement('small'); meta.className = 'meta';
-          meta.textContent = [display.label && session.name, display.agent, display.directory].filter(Boolean).join(' · ');
+          meta.textContent = sessionLocation(row);
           if (meta.textContent) button.append(meta);
         }
         const created = doc.createElement('small');
@@ -570,8 +579,7 @@ export function mountRemoteRunnerDiscovery(
           }
           finish(target);
         });
-        item.dataset.name = [session.name, display?.label, display?.agent, display?.project,
-          display?.directory, display?.folder].join(' ').toLowerCase();
+        item.dataset.name = sessionSearch(row);
         entries.set(session, item);
         item.append(button); list.append(item);
       }
@@ -597,8 +605,7 @@ export function mountRemoteRunnerDiscovery(
           for (const [key, items] of groups) {
             const heading = doc.createElement('li');
             heading.className = 'group';
-            heading.textContent = key + ' (' + items.length + ')';
-            headings.set(heading, items);
+            headings.set(heading, {title: key, rows: items});
             list.append(heading, ...items);
           }
           applyFilter();

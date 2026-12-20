@@ -325,3 +325,14 @@ test('newline preserves type-only selection and generic fallback, recovery keeps
   assert.equal(recovery(null, session()), null);
   assert.equal(idleObservable(null, 'codex'), false);
 });
+
+test('session presentation keeps the exact name searchable alongside the displayed title', () => {
+  const row = {name: 'shell-2', label: 'Docs', agent: 'Codex', folder: 'Notes', directory: 'src', project: 'Build'};
+  assert.equal(Presentation.sessionTitle(row), 'Docs');
+  assert.equal(Presentation.sessionTitle({name: row.name}), 'shell-2');
+  assert.equal(Presentation.sessionLocation(row), 'shell-2 · src');
+  assert.equal(Presentation.sessionLocation({name: row.name}), 'shell-2');
+  const search = Presentation.sessionSearch(row, ['Alias', 'Prompt']);
+  for (const word of ['shell-2', 'docs', 'codex', 'notes', 'src', 'build', 'alias', 'prompt'])
+    assert.ok(search.includes(word), word);
+});
