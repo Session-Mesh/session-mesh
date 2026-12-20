@@ -57,3 +57,45 @@ test('session chooser exposes a lossless label for same-second incarnations', {s
     await page.close();
   } finally { await browser.close(); }
 });
+
+test('hosted inventory survives selection until disconnect and opens only the confirmed terminal', {skip}, async () => {
+  const bundle = await build({entryPoints: ['static/remote-runner-discovery.ts'], bundle: true,
+    write: false, format: 'iife', globalName: 'SessionChooserTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    for (const width of [390, 1360]) {
+      const page = await browser.newPage({viewport: {width, height: 844}, hasTouch: width === 390});
+      await page.setContent('<body class="public-account-auth-enabled"><section id="host"></section><div id="list"></div></body>');
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await page.evaluate(() => {
+        const w = window as any;
+        const read = async () => Response.json([{registration_id: 'reg', runner_id: 'run'}]);
+        w.opened = [];
+        w.controller = new AbortController();
+        const panel = w.SessionChooserTest.mountRemoteRunnerDiscovery(document.querySelector('#host'),
+          (key: string) => key, read, 5000, 5000, {show() {}, finished() {},
+            open(row: unknown) { w.opened.push(row); return true; }});
+        panel.signedIn(async (runner: unknown, signal: AbortSignal) => {
+          w.ready = (attempt: AbortSignal = signal) => panel.followState(runner, 'connected', attempt);
+          w.selected = await panel.selectRunnerSession(runner,
+            [{name: 'one', created: 1}, {name: 'one', created: 1.5}], w.controller.signal);
+          return 'pending';
+        });
+      });
+      await page.locator('button[data-runner-select]').click();
+      const rows = page.locator('.account-runner-session-menu li button');
+      await rows.nth(1).click();
+      assert.equal(await rows.count(), 2);
+      assert.equal(await rows.nth(1).isDisabled(), true);
+      assert.deepEqual(await page.evaluate(() => (window as any).selected), {name: 'one', created: 1.5});
+      await page.evaluate(() => (window as any).ready(new AbortController().signal));
+      assert.deepEqual(await page.evaluate(() => (window as any).opened), []);
+      await page.evaluate(() => (window as any).ready());
+      assert.deepEqual(await page.evaluate(() => (window as any).opened), [{name: 'one', created: 1.5}]);
+      assert.equal(await rows.count(), 2);
+      await page.evaluate(() => (window as any).controller.abort());
+      assert.equal(await rows.count(), 0);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

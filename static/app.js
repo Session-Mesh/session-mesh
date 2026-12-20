@@ -6207,7 +6207,9 @@ function renderList(completedDrop = false) {
   const q = $("#filter").value.trim().toLowerCase();
   const match = (s) => !q || [label(s), s.aliases, s.cwd, s.name, s.cmd, s.known_agent, s.agent?.last, s.agent?.said, s.folder].flat().join(" ").toLowerCase().includes(q);
   const all = [...data.mesh, ...data.external];
-  const sessionCount = all.length + document.querySelectorAll(".account-runner-session-menu li").length;
+  const remoteCount = document.querySelectorAll(".account-runner-session-menu li").length;
+  const sessionCount = document.body.classList.contains("public-account-auth-enabled") && remoteCount
+    ? remoteCount : all.length + remoteCount;
   const by = (st) => all.filter((s) => state(s) === st);
   const waiting = by("wait").sort((x, y) => (x.agent.since || 0) - (y.agent.since || 0));   // oldest wait first
   const unread = by("unread").sort((x, y) => lastSeen(y) - lastSeen(x));
@@ -7901,6 +7903,15 @@ const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
         if (document.querySelector(".account-runner-session-menu") && !accounting) openMobileSessions();
       }, 0);
     },
+    open(target) {
+      const row = data.mesh.find(s => s.id === target.name && s.name === target.name && s.created === target.created);
+      if (!meshTransportOpen || meshStopped || !row || !rowAuthoritative(row)) return false;
+      $("#btn-sessions").click();
+      setTab("live");
+      openSession(row.id, { focus: false });
+      if (narrow()) closeMobileSessions(false);
+      return true;
+    },
     finished(selected) { renderLists(); if (selected && narrow()) closeMobileSessions(false); }
   });
 let publicAccountAuthStatusKey = 'account.authSignedOut';
@@ -7940,7 +7951,10 @@ window.addEventListener('mesh-runner-follow-state', event => {
   if (event.detail?.state === 'connected' || event.detail?.state === 'failed')
     remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attemptSignal);
 });
-window.addEventListener('mesh-runner-reload-required', () => remoteRunnerDiscovery.requireReload());
+window.addEventListener('mesh-runner-reload-required', () => {
+  remoteRunnerDiscovery.requireReload();
+  if (document.body.classList.contains("public-account-auth-enabled")) setAccount(true);
+});
 
 // The listing loader returns a LoadOutcome
 // (static/single-flight-poller.ts); a failure or a refusal is never an observed empty snapshot.
