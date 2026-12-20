@@ -13,7 +13,7 @@ import {CoordinationError} from '../static/runner-coordination-client.ts';
 import {serveConnections, leasedCoordination} from '../backend/readonly-runner/runner-credential.ts';
 
 const scope = {account: 'account', registration: 'registration', runner: 'runner'};
-const text = {inviteHint: 'Invite', invitation: 'Invitation', consent: 'Consent', denied: 'Denied',
+const text = {conflict: 'Use the approved profile', inviteHint: 'Invite', invitation: 'Invitation', consent: 'Consent', denied: 'Denied',
   account: 'Account', registration: 'Registration', runner: 'Runner', fingerprint: 'Browser SHA-256',
   challenge: 'Challenge', attempt: 'Attempt', interactiveConsent: 'Allow typing and resizing',
   session: 'Session', incarnation: 'Incarnation'};
@@ -562,4 +562,22 @@ for (const mode of ['wide', 'narrow', 'dumb', 'echo']) test(`Miaou foreground co
   });
   assert.equal(result.includes('[ ← '), mode === 'wide' || mode === 'echo');
   assert.match(result, mode === 'wide' ? /DECISION true/ : /DECISION false/);
+});
+
+test('conflict guidance survives the listening reset and clears at the next attempt', async () => {
+  for (const dashboard of [false, true]) {
+    const f = fixture(true, () => 1, dashboard);
+    f.console.progress('negotiating');
+    f.console.approvalConflict();
+    f.console.progress('connecting');
+    f.console.progress('waiting');
+    assert.match(f.written, /Use the approved profile/);
+    if (dashboard) {
+      assert.equal((f.frames.at(-1) as {notice?: string}).notice, text.conflict);
+      f.console.progress('negotiating');
+      assert.equal((f.frames.at(-1) as {notice?: string}).notice, undefined);
+    }
+    f.console.close();
+    await f.running;
+  }
 });

@@ -133,6 +133,12 @@ If the browser saved an approval before it could remember the runner key,
 scan a fresh invitation once to confirm that key. Keep the existing browser
 storage intact.
 
+A runner accepts one browser certificate at a time for each registration.
+If another browser already has approval, the runner dismisses the new
+invitation before asking for consent and keeps listening in machine mode.
+Reconnect with the approved profile. If you no longer have it, wait for the
+approval to expire, then generate a fresh invitation and confirm it locally.
+
 The runner's machine identity and the browser's approval have separate
 lifetimes. An approval lasts up to seven days and ends sooner if the browser
 certificate expires. If the approval expires while the certificate is still

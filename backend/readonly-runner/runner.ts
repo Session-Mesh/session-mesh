@@ -648,6 +648,7 @@ async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<v
   const console = headless ? null : openForegroundPairingConsole({account: config.pairingV1.account,
     registration: config.registrationId, runner: config.runnerId}, {
     inviteHint: strings['runnerPairing.inviteHint'], invitation: strings['runnerPairing.invitation'],
+    conflict: strings['runnerPairing.conflict'],
     consent: strings['runnerPairing.consent'], denied: strings['runnerPairing.denied'],
     account: strings['runnerPairing.account'], registration: strings['runnerPairing.registration'],
     runner: strings['runnerPairing.runner'], fingerprint: strings['runnerPairing.fingerprint'],
@@ -677,7 +678,8 @@ async function runManagedV1(config: ManagedConfig, headless: boolean): Promise<v
         console?.progress('connecting');
       },
       setObserved: value => { observed = value; },
-      preConsent: attempt => consent ? consent.approveBeforeTransport(attempt, provider.discardInvitation) : Promise.reject(new Error('pairing_denied')),
+      preConsent: attempt => consent ? consent.approveBeforeTransport(attempt,
+        provider.discardInvitation, provider.retireConflictingInvitation) : Promise.reject(new Error('pairing_denied')),
       confirmInteractive: (request, signal) => console?.confirmInteractive(request, signal) ?? Promise.resolve(false),
       authorize: async (request, selection, answerSdp, attemptNonce, renew) => {
         active = {selection, answerSdp, attemptNonce};

@@ -10,7 +10,7 @@ import {randomBytes} from 'node:crypto';
 import type {LocalPairingProvider, PairingConsentRequest} from './local-pairing-provider.ts';
 
 export type PairingConsoleText = Readonly<{
-  inviteHint: string; invitation: string; consent: string; denied: string;
+  conflict: string; inviteHint: string; invitation: string; consent: string; denied: string;
   account: string; registration: string; runner: string; fingerprint: string; challenge: string;
   attempt: string;
   interactiveConsent: string; session: string; incarnation: string;
@@ -56,6 +56,7 @@ export class ManagedV1Console {
   private manual: {text: string; until: number} | null = null;
   private phase: Phase = 'connecting';
   private recent: Phase[] = [];
+  private conflict = false;
   private peer = '';
   private session = '';
   private expiry?: NodeJS.Timeout;
@@ -87,10 +88,19 @@ export class ManagedV1Console {
 
   get closed(): boolean { return this.stopped; }
 
+  approvalConflict(): void {
+    if (this.stopped) return;
+    this.manual = null;
+    this.conflict = true;
+    if (this.io.dashboard) this.home();
+    else this.io.write(this.text.conflict + '\n');
+  }
+
   progress(phase: Phase, value = ''): void {
     if (this.stopped || phase === this.phase) return;
     this.recent = [this.phase, ...this.recent].slice(0, 3);
     this.phase = phase;
+    if (phase !== 'waiting' && phase !== 'connecting') this.conflict = false;
     if (phase === 'connecting') {
       this.peer = '';
       this.session = '';
@@ -104,7 +114,8 @@ export class ManagedV1Console {
 
   private home(): void {
     if (this.io.dashboard && !this.stopped)
-      this.io.write(this.text.inviteHint + '\n', {phase: this.phase, recent: this.recent,
+      this.io.write((this.conflict ? this.text.conflict : this.text.inviteHint) + '\n', {
+        ...(this.conflict ? {notice: this.text.conflict} : {}), phase: this.phase, recent: this.recent,
         account: this.scope.account, peer: this.peer, session: this.session});
   }
 

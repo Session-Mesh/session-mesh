@@ -722,3 +722,47 @@ test('declining before transport retires only the displayed invitation', async t
   assert.ok(await provider.authorize(other));
   assert.equal(f.confirmations(), 1);
 });
+
+test('a conflicting live browser approval retires only the scoped invitation before consent', async t => {
+  const {ManagedV1ConsentGate, UnapprovedPrompt} = await import('../backend/readonly-runner/managed-v1-consent.ts');
+  const {serveConnections} = await import('../backend/readonly-runner/runner-credential.ts');
+  const {managedDiagnosticCode} = await import('../backend/readonly-runner/managed-diagnostic.ts');
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const provider = await createLocalPairingProvider(f.options);
+  assert.ok(await authorizeNew(f, provider));
+  const before = readFileSync(f.statePath);
+  const local = await invitationRequest(f, provider);
+  const other = await invitationRequest(f, provider, request(challenge, 'other-registration'));
+  const attempt = {...local, browserFingerprint: new Uint8Array(32).fill(99),
+    pairingChallenge: local.pairingChallenge!, account: f.options.account,
+    selection: 'first', answerSdp: 'fixture', attemptNonce: new Uint8Array(32)};
+  assert.equal(await provider.retireConflictingInvitation(local), false);
+  assert.equal(await provider.retireConflictingInvitation({...attempt, runner: 'other-runner'}), false);
+  await assert.rejects(provider.retireConflictingInvitation({...attempt,
+    pairingChallenge: other.pairingChallenge!}), /pairing_denied/);
+  const events: string[] = [];
+  const terminal = {closed: false, confirm: () => assert.fail('unexpected approval prompt'),
+    approvalConflict: () => events.push('notice')} as unknown as
+    import('../backend/readonly-runner/managed-v1-console.ts').ManagedV1Console;
+  const controller = new AbortController();
+  const gate = new ManagedV1ConsentGate(terminal, controller.signal);
+  const check = () => gate.approveBeforeTransport(attempt, provider.discardInvitation,
+    provider.retireConflictingInvitation);
+  let calls = 0;
+  await serveConnections(true, controller.signal, async () => {
+    if (++calls === 1) return check();
+    events.push('listening');
+    controller.abort();
+  }, () => events.push('reset'), e => events.push(managedDiagnosticCode(e)));
+  assert.deepEqual(events, ['notice', 'approval_conflict', 'reset', 'listening']);
+  await assert.rejects(provider.retireConflictingInvitation(attempt),
+    e => e instanceof Error && !(e instanceof UnapprovedPrompt) && e.message === 'pairing_denied');
+  assert.equal(await provider.discardInvitation!(local.pairingChallenge!), false);
+  assert.equal(await provider.discardInvitation!(other.pairingChallenge!), true);
+  assert.equal(await provider.authorize(attempt), null);
+  assert.equal(await provider.hasActiveApproval(local), true);
+  assert.equal(f.confirmations(), 1);
+  assert.deepEqual(readFileSync(f.statePath), before);
+  f.setNow(1_800_000_000 + 8 * 86400);
+  assert.equal(await provider.retireConflictingInvitation(attempt), false);
+});

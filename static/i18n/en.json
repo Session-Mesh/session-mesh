@@ -2821,6 +2821,7 @@
   "runnerPairing.pairPrompt": "Compare both fingerprints.",
   "runnerPairing.controlPrompt": "Allow typing and resizing?",
   "runnerPairing.consent": "Compare both fingerprints. If they match, type the exact command below or deny.",
+  "runnerPairing.conflict": "Another browser is approved. Use its profile or wait for approval to expire.",
   "runnerPairing.denied": "Pairing denied or expired.",
   "runnerPairing.account": "Account",
   "runnerPairing.registration": "Registration",

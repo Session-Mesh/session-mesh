@@ -16,7 +16,7 @@ export function invitationLink(app: string, registration: string, runner: string
 }
 
 export type Phase = 'connecting' | 'waiting' | 'negotiating' | 'paired' | 'viewing' | 'control';
-export type Dashboard = {phase: Phase; account: string; peer: string; session: string; recent: Phase[]};
+export type Dashboard = {notice?: string; phase: Phase; account: string; peer: string; session: string; recent: Phase[]};
 export type ConsoleFrame = Dashboard | {invitation: string} |
   {title: string; details: [string, string][]; command: string; choice?: 'deny' | 'allow'};
 
@@ -39,7 +39,7 @@ export function displayFrame(text: string, registration: string, runner: string,
     viewing: strings['runnerPairing.viewing'], control: strings['runnerPairing.control'],
   };
   const dashboard = data && 'phase' in data ? {
-    ...data, status: phases[data.phase],
+    ...data, status: data.notice ?? phases[data.phase],
     history: data.recent.map(p => phases[p]),
     activity: strings['runnerPairing.recent'], accountLabel: strings['runnerPairing.account'],
     pair: strings['runnerPairing.pair'], sessionLabel: strings['runnerPairing.session'],

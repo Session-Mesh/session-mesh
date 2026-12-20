@@ -67,6 +67,9 @@ export type LocalPairingProvider = Readonly<{
     browserFingerprint: Uint8Array}>) => Promise<boolean>;
   authorize: (request: LocalPairingAuthorizationRequest) => Promise<LocalPairingDecision | null>;
 }>;
+type InvitationProvider = LocalPairingProvider & {
+  retireConflictingInvitation: (request: LocalPairingAuthorizationRequest) => Promise<boolean>;
+};
 export type LocalPairingProviderOptions = Readonly<{
   /** Private state file. Every existing parent must be owned by this user or root and not writable
      by group/other (except root-owned sticky directories such as /tmp). */
@@ -339,7 +342,7 @@ async function releaseStateLock(lock: StateLock): Promise<void> {
  * Create an opt-in local pairing provider. It does not expose a route or start transport.
  * A leftover state lock fails closed; after a crash, remove it only after confirming its owner exited.
  */
-export async function createLocalPairingProvider(options: LocalPairingProviderOptions): Promise<LocalPairingProvider> {
+export async function createLocalPairingProvider(options: LocalPairingProviderOptions): Promise<InvitationProvider> {
   const account = options.account;
   if (!path.isAbsolute(options.statePath) || !validateLabel(account) ||
       typeof options.confirm !== 'function' || typeof options.browserCertificateExpiresMs !== 'function') return fail();
@@ -560,28 +563,48 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
       }
     });
   };
-  const provider: LocalPairingProvider = Object.freeze({matchesExpiredApproval, hasActiveApproval: async incoming => {
-    const request = snapshotAuthorizationRequest(incoming);
-    return exclusive(async () => {
-      const current = await readState(statePath);
-      if (!current || current.privateKeyPkcs8 !== identityPkcs8 ||
-          !validateLabel(request.registration) || !validateLabel(request.runner) ||
-          !(request.browserFingerprint instanceof Uint8Array) || request.browserFingerprint.length !== 32) return false;
-      const row = current.approvals.find(item =>
-        item.registration === request.registration && item.runner === request.runner);
-      if (!row || row.account !== account || row.runnerPublicKey !== hex(publicKey) ||
-          row.browserFingerprint !== hex(request.browserFingerprint)) return false;
-      try {
-        const envelope = parseSignedEnvelope(row.approvalEnvelope);
-        return envelope.kind === 'pairing_approval_v1' &&
+  const activeFingerprint = async (request: LocalPairingAuthorizationRequest) => {
+    const current = await readState(statePath);
+    if (!current || current.privateKeyPkcs8 !== identityPkcs8 ||
+        !validateLabel(request.registration) || !validateLabel(request.runner) ||
+        !(request.browserFingerprint instanceof Uint8Array) || request.browserFingerprint.length !== 32) return null;
+    const row = current.approvals.find(item =>
+      item.registration === request.registration && item.runner === request.runner);
+    if (!row || row.account !== account || row.runnerPublicKey !== hex(publicKey)) return null;
+    try {
+      const envelope = parseSignedEnvelope(row.approvalEnvelope);
+      const now = nowSeconds();
+      if (envelope.kind === 'pairing_approval_v1' &&
           envelope.approval.account === account &&
           envelope.approval.registration === request.registration &&
           envelope.approval.runner === request.runner &&
           equalBytes(envelope.approval.runnerPublicKey, publicKey) &&
-          equalBytes(envelope.approval.browserFingerprint, request.browserFingerprint) &&
-          envelope.approval.issued <= nowSeconds() && envelope.approval.expiry > nowSeconds() &&
-          await verifySignedEnvelope(envelope, Uint8Array.from(publicKey));
-      } catch { return false; }
+          hex(envelope.approval.browserFingerprint) === row.browserFingerprint &&
+          envelope.approval.issued <= now && envelope.approval.expiry > now &&
+          await verifySignedEnvelope(envelope, Uint8Array.from(publicKey))) return row.browserFingerprint;
+    } catch { return null; }
+    return null;
+  };
+  const provider: InvitationProvider = Object.freeze({matchesExpiredApproval, hasActiveApproval: incoming => {
+    const request = snapshotAuthorizationRequest(incoming);
+    return exclusive(async () => {
+      const active = await activeFingerprint(request);
+      return active !== null && active === hex(request.browserFingerprint);
+    });
+  }, retireConflictingInvitation: incoming => {
+    const request = snapshotAuthorizationRequest(incoming);
+    return exclusive(async () => {
+      const active = await activeFingerprint(request);
+      if (active === null || active === hex(request.browserFingerprint)) return false;
+      // Only a live, locally issued invitation for this exact scope can resume listening.
+      if (!request.pairingChallenge || request.pairingChallenge.length !== 32) throw new Error('pairing_denied');
+      const key = hex(request.pairingChallenge);
+      const invitation = pendingInvitations.get(key);
+      const now = monotonicNowMs();
+      if (!invitation || invitation.registration !== request.registration || invitation.runner !== request.runner ||
+          !Number.isFinite(now) || now < invitation.createdMonotonicMs || now >= invitation.expiresMonotonicMs ||
+          !pendingInvitations.delete(key)) throw new Error('pairing_denied');
+      return true;
     });
   }, discardInvitation: challenge => {
     const key = hex(challenge);
