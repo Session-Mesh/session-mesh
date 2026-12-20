@@ -2883,3 +2883,8 @@ If the foreground runner uses a machine identity, type `quit` and press Enter
 while it waits for an invitation. Cancelling this wait exits successfully.
 This guarantee does not apply to a single connection using a static bearer token.
 A separate connection or terminal error still produces a failure.
+
+If you decline the initial pairing prompt or its time runs out, the foreground
+machine runner closes the connection and waits for a new invitation. No access
+is granted. Reload the page and use a fresh invitation to try again. A closed
+console or a failure closing the peer still stops the runner.

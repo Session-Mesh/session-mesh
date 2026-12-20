@@ -61,6 +61,7 @@ export type LocalPairingProvider = Readonly<{
     observedFingerprint?: Uint8Array) => Promise<boolean>;
   /** Locally disclose a short-lived first-pair invitation. Never send this payload to coordination. */
   createInvitation: (registration: string, runner: string) => Promise<string>;
+  discardInvitation?: (challenge: Uint8Array) => Promise<boolean>;
   /** Read-only preflight for an existing exact approval before installing an answer SDP. */
   hasActiveApproval: (request: Readonly<{registration: string; runner: string;
     browserFingerprint: Uint8Array}>) => Promise<boolean>;
@@ -582,6 +583,9 @@ export async function createLocalPairingProvider(options: LocalPairingProviderOp
           await verifySignedEnvelope(envelope, Uint8Array.from(publicKey));
       } catch { return false; }
     });
+  }, discardInvitation: challenge => {
+    const key = hex(challenge);
+    return exclusive(async () => pendingInvitations.delete(key));
   }, createInvitation: async (registration, runner) => exclusive(async () => {
     if (!validateLabel(registration) || !validateLabel(runner)) return fail();
     state = await readState(statePath);

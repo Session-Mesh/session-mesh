@@ -173,7 +173,8 @@ export class ManagedV1Console {
     if (failed) throw failure;
   }
 
-  async confirm(request: PairingConsentRequest & {attemptNonce?: Uint8Array}): Promise<boolean> {
+  async confirm(request: PairingConsentRequest & {attemptNonce?: Uint8Array},
+    onPrompt?: () => void): Promise<boolean> {
     if (this.stopped || !this.running || this.pending || !this.provider ||
         request.account !== this.scope.account || request.registration !== this.scope.registration ||
         request.runner !== this.scope.runner ||
@@ -190,6 +191,7 @@ export class ManagedV1Console {
     ];
     if (request.attemptNonce) details.push([this.text.attempt, Buffer.from(request.attemptNonce).toString('hex')]);
     this.prompt(this.text.consent, details, approveCommand);
+    onPrompt?.();
     return await new Promise<boolean>(resolve => {
       const delay = Math.min(60_000, (request.expiresAtSeconds - this.nowSeconds()) * 1000);
       if (delay <= 0) { resolve(false); return; }
