@@ -45,7 +45,7 @@ for (const version of versions) test(`${version.tag} real snapshot survives upgr
     MESH_SESSIONS_WAIT:'60', MESH_TEST_SESSIONS_COMPLETE:'1',
     MESH_MESH_HISTORY_CMD: oldHistory ?? candidateHistory};
   const source = path.join(where.scratch,'old');
-  const oldCopy = path.join(where.scratch,'old-ptyhost');
+  const oldCopy = path.join(where.scratch,'mesh-ptyhost');
   const socket = path.join(where.home,'run/session-mesh/ptyhost.sock');
   const hostEnv = {HOME:where.home, PATH:'/usr/bin:/bin', SHELL:'/bin/bash', LANG:'C.UTF-8', XDG_RUNTIME_DIR:path.join(where.home,'run')};
   let host: ReturnType<typeof startTestPtyhost> | undefined, server: ChildProcess | undefined;

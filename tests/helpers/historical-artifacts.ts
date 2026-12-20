@@ -23,9 +23,15 @@ export function historicalArtifacts(root: string | undefined): {stable:Historica
     assert.equal(typeof entry.tag, 'string'); const tag = entry.tag as string;
     assert.match(tag, role === 'stable' ? /^v\d+\.\d+\.\d+$/ : /^v\d+\.\d+\.\d+-nightly\.\d{8}(?:\.(?:[2-9]|[1-9]\d))?$/);
     assert.equal(entry.archive, `${role}/session-mesh-${tag}.tar.gz`);
-    assert.equal(entry.host, `${role}/mesh-ptyhost-linux-x86_64`);
-    assert.equal(entry.platform, `${role}/mesh-platform-linux-x86_64`);
-    assert.equal(entry.history, `${role}/mesh-history-linux-x86_64`);
+    const bundled = entry.host === `${role}/mesh-ptyhost`;
+    const suffix = bundled ? '' : '-linux-x86_64';
+    if (bundled) {
+      assert.equal(entry.hostSha, entry.platformSha);
+      assert.equal(entry.hostSha, entry.historySha);
+    }
+    assert.equal(entry.host, `${role}/mesh-ptyhost${suffix}`);
+    assert.equal(entry.platform, `${role}/mesh-platform${suffix}`);
+    assert.equal(entry.history, `${role}/mesh-history${suffix}`);
     for (const key of ['archiveSha', 'hostSha', 'platformSha', 'historySha']) assert.match(String(entry[key]), /^[a-f0-9]{64}$/);
     return entry as HistoricalRelease;
   };

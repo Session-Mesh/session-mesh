@@ -71,7 +71,7 @@ for (const removeAlias of [false,true]) test(`previous nightly account ${removeA
     fs.mkdirSync(source); fs.mkdirSync(bin); fs.mkdirSync(aliasHome,{recursive:true,mode:0o700});
     fs.mkdirSync(where.confDir,{recursive:true,mode:0o700});
     execFileSync('tar',['-xzf',archive,'-C',source,'--strip-components=1']);
-    const oldHostCopy = path.join(bin,'old-ptyhost'), oldPlatformCopy = path.join(bin,'old-platform');
+    const oldHostCopy = path.join(where.scratch,'mesh-ptyhost'), oldPlatformCopy = path.join(where.scratch,'mesh-platform');
     fs.copyFileSync(oldHost,oldHostCopy); fs.chmodSync(oldHostCopy,0o700);
     fs.copyFileSync(oldPlatform,oldPlatformCopy); fs.chmodSync(oldPlatformCopy,0o700);
     const fake = installFakeCodex(bin); appendFixturePath(where.home,hostEnv.PATH);

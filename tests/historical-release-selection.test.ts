@@ -209,6 +209,13 @@ test('dynamic manifest confines paths and rejects invalid digests', () => {
   try {
     process.env.MESH_HISTORICAL_DYNAMIC = '1'; write();
     assert.equal(historicalArtifacts(dir).stable.tag, 'v0.1.1');
+    manifest.nightly.host = 'nightly/mesh-ptyhost'; write();
+    assert.throws(() => historicalArtifacts(dir));
+    manifest.nightly.platform = 'nightly/mesh-platform';
+    manifest.nightly.history = 'nightly/mesh-history'; write();
+    assert.throws(() => historicalArtifacts(dir));
+    manifest.nightly.platformSha = manifest.nightly.historySha = manifest.nightly.hostSha; write();
+    assert.equal(historicalArtifacts(dir).nightly.history, 'nightly/mesh-history');
     manifest.stable.host = '../outside'; write();
     assert.throws(() => historicalArtifacts(dir));
     manifest.stable.host = 'stable/mesh-ptyhost-linux-x86_64'; manifest.nightly.hostSha = 'bad'; write();
@@ -234,4 +241,29 @@ test('migration preflight requires the installed history helper next to the host
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }
+});
+
+test('accepts a verified multicall runner alongside a standalone stable release', () => {
+  const stable = release('v0.3.0');
+  const nightly = release('v0.4.0-nightly.20261220', true);
+  const runner = {name: 'mesh-runner-linux-x86_64', digest, size: 100};
+  nightly.assets.splice(1, 3, runner);
+  const selected = selectHistoricalReleases([stable, nightly]);
+  assert.ok('host' in selected.stable);
+  assert.deepEqual(selected.nightly, {tag: nightly.tag_name, archive: nightly.assets[0], runner});
+
+  const older = release('v0.4.0-nightly.20261219', true);
+  const choose = () => selectHistoricalReleases([stable, older, nightly]);
+  for (const extra of stable.assets.slice(1)) {
+    nightly.assets.push(extra);
+    assert.throws(choose, /ambiguous/);
+    nightly.assets.pop();
+  }
+  nightly.assets.push(runner);
+  assert.throws(choose, /duplicate/);
+  nightly.assets.pop();
+  nightly.assets[1] = {...runner, digest: null};
+  assert.throws(choose, /invalid digest/);
+  nightly.assets[1] = {...runner, size: 0};
+  assert.throws(choose, /invalid digest or size/);
 });
