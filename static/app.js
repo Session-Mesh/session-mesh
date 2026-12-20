@@ -6222,7 +6222,8 @@ function renderList(completedDrop = false) {
     mesh: shownMesh().filter(match), external: data.external.filter(match) };
   drawList();
   if (tab === "live") {
-    const parts = [t("list.foot.sessions", { n: sessionCount }), t("list.foot.active", { n: working.length })];
+    const parts = [t("list.foot.sessions", { n: sessionCount })];
+    if (!remoteCount) parts.push(t("list.foot.active", { n: working.length }));
     if (waiting.length) parts.push(t("list.foot.waiting", { n: waiting.length }));
     if (unread.length) parts.push(t("list.foot.unread", { n: unread.length }));
     $("#foot").textContent = parts.join(" · ");

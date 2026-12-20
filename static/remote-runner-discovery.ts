@@ -497,6 +497,7 @@ export function mountRemoteRunnerDiscovery(
     menu.className = 'account-runner-session-menu';
     const details = doc.createElement('details');
     const heading = doc.createElement('summary');
+    heading.className = 'group';
     heading.textContent = t('account.runnerSessions', {count: sessions.length});
     const source = doc.createElement('p');
     source.textContent = t('account.runnerSessionSource', {runner: runner.runnerId,
@@ -516,17 +517,28 @@ export function mountRemoteRunnerDiscovery(
       const empty = doc.createElement('p'); empty.textContent = t('account.runnerSessionEmpty');
       menu.append(details, empty, cancel);
     } else {
+      const counts = new Map<string, number>();
+      for (const row of sessions) counts.set(row.name, (counts.get(row.name) ?? 0) + 1);
       for (const session of sessions) {
         const item = doc.createElement('li');
         const button = doc.createElement('button'); button.type = 'button'; button.className = 'btn';
-        button.textContent = session.name;
+        button.className = 'item';
+        const top = doc.createElement('span'); top.className = 'top';
+        const dot = doc.createElement('span'); dot.className = 'dot'; dot.setAttribute('aria-hidden', 'true');
+        const name = doc.createElement('span'); name.className = 'name'; name.textContent = session.name;
+        top.append(dot, name);
+        button.append(top);
         const created = doc.createElement('small');
         created.className = 'account-runner-session-created';
         const createdLabel = `${new Date(session.created * 1000).toLocaleString()} (${session.created})`;
         created.textContent = t('account.runnerSessionCreated', {created: createdLabel});
         button.setAttribute('aria-label', t('account.runnerSessionSelect',
           {runner: runner.runnerId, registration: runner.registrationId, session: session.name, created: createdLabel}));
-        button.append(doc.createElement('br'), created);
+        button.title = session.name + ' · ' + created.textContent;
+        if (counts.get(session.name)! > 1) {
+          created.classList.add('meta');
+          button.append(created);
+        }
         button.addEventListener('click', () => {
           if (button.disabled || signal.aborted) return;
           const target = {name: session.name, created: session.created};
@@ -567,6 +579,7 @@ export function mountRemoteRunnerDiscovery(
         const selected = buttons[sessions.findIndex(row => row.name === value.name && row.created === value.created)]!;
         for (const button of buttons) button.disabled = true;
         selected.setAttribute('aria-current', 'true');
+        selected.classList.add('sel');
         cancel.hidden = true;
         const status = doc.createElement('p');
         status.setAttribute('role', 'status');
