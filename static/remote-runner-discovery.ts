@@ -69,6 +69,8 @@ export async function discoverRemoteRegistrations(
 export type RemoteDiscoveryTranslate = (key: string, params?: Record<string, unknown>) => string;
 export type RemoteRunnerSelection = ((runner: RemoteRegistration, signal: AbortSignal) =>
   Promise<'accepted' | 'pending' | 'refused' | 'unavailable' | 'unpaired'>) & {
+    /** True only after a verified inventory was released before UI startup. */
+    canRetry?: (signal: AbortSignal) => boolean;
     /** Optional trusted adapter evidence that its one-shot record was consumed. */
     wasClaimed?: (signal: AbortSignal) => boolean;
   };
@@ -80,8 +82,8 @@ export function mountRemoteRunnerDiscovery(
   read: (signal: AbortSignal) => Promise<Response>,
   timeoutMs = 10_000,
   selectionTimeoutMs = timeoutMs,
-  sidebar?: {show(): void; finished(selected: boolean): void;
-    open?(target: ExactRunnerSession): boolean},
+  sidebar?: {show(): void; recover?(): void; finished(selected: boolean): void;
+    refresh?(): Promise<unknown>; open?(target: ExactRunnerSession): boolean},
 ) {
   const doc = host.ownerDocument;
   const status = doc.createElement('p');
@@ -301,6 +303,8 @@ export function mountRemoteRunnerDiscovery(
     earlyFollowState = null;
     pendingRunner = null;
     pending.abort();
+    cancelSessionChoice?.();
+    sidebar?.recover?.();
     cancelFollow.hidden = true;
     show('account.runnerFollowCancelled');
     syncSelectionButtons();
@@ -550,12 +554,15 @@ export function mountRemoteRunnerDiscovery(
       }
       menu.append(details, list, cancel);
     }
+    const owner = selectionAbort;
     anchor.before(menu);
     filter?.addEventListener('input', applyFilter);
     applyFilter();
     return new Promise<ExactRunnerSession | null>(resolve => {
       let settled = false;
+      const progress = new AbortController();
       const remove = () => {
+        progress.abort();
         signal.removeEventListener('abort', remove);
         filter?.removeEventListener('input', applyFilter);
         menu.remove();
@@ -580,26 +587,46 @@ export function mountRemoteRunnerDiscovery(
         for (const button of buttons) button.disabled = true;
         selected.setAttribute('aria-current', 'true');
         selected.classList.add('sel');
-        cancel.hidden = true;
         const status = doc.createElement('p');
         status.setAttribute('role', 'status');
-        status.textContent = t('account.runnerOpening', {session: value.name});
-        details.after(status);
+        status.textContent = t('account.runnerHistory', {session: value.name});
+        doc.defaultView?.addEventListener('mesh-runner-awaiting-control', () => {
+          if (owner === selectionAbort) status.textContent = t('account.runnerOpening', {session: value.name});
+        }, {once: true, signal: progress.signal});
+        doc.defaultView?.addEventListener('mesh-runner-starting', () => {
+          if (owner !== selectionAbort) return;
+          cancel.hidden = true;
+          status.textContent = t('account.runnerStarting', {session: value.name});
+        }, {once: true, signal: progress.signal});
+        details.after(status, cancel);
         menu.scrollTop = 0;
         terminalReady = current => {
           if (signal.aborted || attempt !== current || current.aborted) return;
           terminalReady = null;
-          if (!sidebar.open?.(value)) {
+          progress.abort();
+          cancel.hidden = true;
+          const open = () => {
+            if (current.aborted || signal.aborted || connectedSignal !== current || !menu.isConnected) return true;
+            if (!sidebar.open?.(value)) return false;
+            status.remove();
+            selected.disabled = false;
+            return true;
+          };
+          // The first listing may settle without a usable snapshot. Refresh
+          // only the inventory, never the invitation or the consent request.
+          if (!open()) void Promise.resolve().then(() => sidebar.refresh?.()).catch(() => {}).then(() => {
+            if (open()) return;
             status.textContent = t('account.runnerFollowFailed');
-            return;
-          }
-          status.remove();
-          selected.disabled = false;
+            doc.defaultView?.dispatchEvent(new Event('mesh-runner-ui-unavailable'));
+          });
         };
       };
       cancelSessionChoice = remove;
       refreshMenu = () => { heading.textContent = t('account.runnerSessions', {count: sessions.length}); };
-      cancel.addEventListener('click', remove);
+      cancel.addEventListener('click', () => {
+        if (owner && owner === selectionAbort && selectionResolved) cancelFollow.click();
+        else remove();
+      });
       signal.addEventListener('abort', remove, {once: true});
       try { sidebar?.show(); }
       catch { remove(); }
@@ -616,10 +643,16 @@ export function mountRemoteRunnerDiscovery(
       return;
     }
     if (currentAttempt && selectionResolved) {
+      const owner = selectionAbort;
       pendingSelections.delete(runnerRegistrationKey(runner));
       selectionAbort = null; selectionResolved = false; pendingRunner = null; cancelFollow.hidden = true;
       earlyFollowState = null;
       if (state === 'connected') { connectedRunner = runner; connectedSignal = attemptSignal; terminalReady?.(attemptSignal); }
+      if (state === 'failed' && sidebar?.recover && doc.body.classList.contains('public-account-auth-enabled')) {
+        owner?.abort();
+        cancelSessionChoice?.();
+        sidebar.recover();
+      }
       followStatus = state === 'connected' ? 'account.runnerConnected' : 'account.runnerFollowFailed';
       show(followStatus);
       syncSelectionButtons();

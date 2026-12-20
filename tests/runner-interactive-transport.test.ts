@@ -64,6 +64,7 @@ test('hosted account starts Mesh only after exact proof and separate consent', a
   const runner = {registrationId: 'reg', runnerId: 'run'};
   const paired = {state: 'pairing_verified' as const, selection: {...runner, id: 'A'.repeat(43)},
     connection: f.connection};
+  let awaiting = 0;
   let starts = 0, prefix = '';
   let terminalMode: string | undefined;
   const pending = startVerifiedPublicMesh(paired, runner, 'A'.repeat(43),
@@ -73,11 +74,13 @@ test('hosted account starts Mesh only after exact proof and separate consent', a
       terminalMode = options.transport.capabilities.terminalMode;
       assert.equal(options.unauthenticated, null);
       return {dispose() {options.transport.dispose();}};
-    });
+    }, () => { awaiting++; });
   await waitForSource(f);
+  assert.equal(awaiting, 0);
   assert.equal(starts, 0, 'MeshUI cannot start before the history marker or interactive consent');
   f.frame(historyEnd);
   const page = await pending;
+  assert.equal(awaiting, 1);
   assert.equal(starts, 1);
   assert.equal(terminalMode, 'interactive');
   assert.match(prefix, /^remote_[A-Za-z0-9_-]{43}$/);

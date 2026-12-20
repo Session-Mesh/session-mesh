@@ -36,6 +36,8 @@ export type PublicPairedRunnerBridge = Readonly<{
     signal: AbortSignal): Promise<ExactRunnerSession | null>;
   attachTransport(paired: PairingVerified, runner: RemoteRegistration, signal: AbortSignal,
     pairingAccount: string): Promise<void> | void;
+  /** A verified chooser can be abandoned before the page owns a transport. */
+  canReturnToAccount?(): boolean;
   followState(runner: RemoteRegistration, state: 'connected' | 'failed', attemptSignal: AbortSignal): void;
 }>;
 
@@ -71,6 +73,7 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
   let attached: BrowserRunnerConnection | null = null;
   let interactiveInFlight = false;
   let interactiveConsumed = false;
+  const retryable = new WeakSet<AbortSignal>();
   const claimedAttempts = new WeakSet<AbortSignal>();
   const report = (runner: RemoteRegistration, state: 'connected' | 'failed', signal: AbortSignal) => {
     try { bridge?.followState(runner, state, signal); }
@@ -115,9 +118,23 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
     // The local invitation is claimed before the POST. A missing reply may have committed it.
     claimedAttempts.add(attemptSignal);
     if (bridge.interactiveMesh === true) interactiveConsumed = true;
+    // Only the verified inventory can release this attempt. A failed POST or
+    // an uncertain proof still consumes it. Never replay a selection or QR.
+    let verifiedInventory = false;
+    const release = () => {
+      if (!verifiedInventory || lifetime.aborted || !bridge.canReturnToAccount?.()) return;
+      verifiedInventory = false;
+      retryable.add(attemptSignal);
+      interactiveConsumed = false;
+    };
     const options = {
-      selectSession: (sessions: readonly ExactRunnerSession[], signal: AbortSignal) =>
-        bridge.chooseSession(runner, sessions, signal),
+      selectSession: (sessions: readonly ExactRunnerSession[], signal: AbortSignal) => {
+        if (bridge.interactiveMesh && !linked.aborted && !signal.aborted) {
+          verifiedInventory = true;
+          attemptSignal.addEventListener('abort', release, {once: true});
+        }
+        return bridge.chooseSession(runner, sessions, signal);
+      },
       requestScoped: unsupportedScopedRequest,
       directScopedInventory: trusted.directScopedInventory === true,
       ...(trusted.rtcConfig ? {rtcConfig: trusted.rtcConfig} : {}),
@@ -160,14 +177,17 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
       } catch {
         if (attached === connection) attached = null;
         connection.close();
+        release();
         if (!linked.aborted) report(runner, 'failed', attemptSignal);
       }
     }).catch(() => {
+      release();
       if (!linked.aborted) report(runner, 'failed', attemptSignal);
     });
     return 'pending';
     } finally { interactiveInFlight = false; }
   };
+  select.canRetry = signal => retryable.has(signal);
   select.wasClaimed = signal => claimedAttempts.has(signal);
   return select;
 }
