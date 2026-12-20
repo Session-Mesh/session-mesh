@@ -6,6 +6,7 @@ import {isUnfinishedChoice} from './managed-v1-selection.ts';
 import {CoordinationError, type RunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {constants} from 'node:fs';
 import {open} from 'node:fs/promises';
+import {setTimeout as delay} from 'node:timers/promises';
 import {request} from 'node:https';
 import {isAbsolute} from 'node:path';
 import {X509Certificate, createPrivateKey} from 'node:crypto';
@@ -50,37 +51,48 @@ export async function issueCredential(identity: Identity, dtls: X509Certificate,
     const cert = await material(identity.certificatePath, false);
     const key = createPrivateKey(await material(identity.privateKeyPath, true));
     if (dtls.checkPrivateKey(key) || !new X509Certificate(cert).checkPrivateKey(key)) return unavailable();
-    const timeout = AbortSignal.timeout(10000);
-    const bounded = signal ? AbortSignal.any([timeout, signal]) : timeout;
-    bounded.throwIfAborted();
-    return await new Promise<string>((resolve, reject) => {
-      const fail = () => reject(new Error('runner_credential_unavailable'));
-      const req = request(new URL('/runner-auth/v1/credential', identity.origin), {
-        agent: false, method: 'POST', cert, key: key.export({format: 'pem', type: 'pkcs8'}),
-        rejectUnauthorized: true, minVersion: 'TLSv1.2', signal: bounded,
-        headers: {'Content-Type': 'application/json', 'Content-Length': 2, Accept: 'application/json'},
-      }, response => {
-        response.on('error', fail);
-        if (response.statusCode !== 200 || !/^application\/json(?:;|$)/i.test(response.headers['content-type'] ?? '') ||
-            !response.headers['cache-control']?.split(',').some(v => v.trim().toLowerCase() === 'no-store')) {
-          response.destroy(); return fail();
-        }
-        let length = 0;
-        const chunks: Buffer[] = [];
-        response.on('data', (chunk: Buffer) => {
-          length += chunk.length;
-          if (length > 8192) { response.destroy(); fail(); }
-          else chunks.push(chunk);
+    const attempt = () => {
+      const timeout = AbortSignal.timeout(10000);
+      const bounded = signal ? AbortSignal.any([timeout, signal]) : timeout;
+      bounded.throwIfAborted();
+      return new Promise<string | number>((resolve, reject) => {
+        const fail = () => reject(new Error('runner_credential_unavailable'));
+        const req = request(new URL('/runner-auth/v1/credential', identity.origin), {
+          agent: false, method: 'POST', cert, key: key.export({format: 'pem', type: 'pkcs8'}),
+          rejectUnauthorized: true, minVersion: 'TLSv1.2', signal: bounded,
+          headers: {'Content-Type': 'application/json', 'Content-Length': 2, Accept: 'application/json'},
+        }, response => {
+          response.on('error', fail);
+          const values = response.headersDistinct['retry-after'];
+          const retry = response.statusCode === 429 && values?.length === 1 &&
+            /^[1-9][0-9]{0,2}$/.test(values[0]) && Number(values[0]) <= 300;
+          if (!retry && (response.statusCode !== 200 || !/^application\/json(?:;|$)/i.test(response.headers['content-type'] ?? '') ||
+              !response.headers['cache-control']?.split(',').some(v => v.trim().toLowerCase() === 'no-store'))) {
+            response.destroy(); return fail();
+          }
+          let length = 0;
+          const chunks: Buffer[] = [];
+          response.on('data', (chunk: Buffer) => {
+            length += chunk.length;
+            if (length > 8192) { response.destroy(); fail(); }
+            else if (!retry) chunks.push(chunk);
+          });
+          response.on('end', () => {
+            if (!response.complete) return fail();
+            if (retry) return resolve(Number(values[0]));
+            try { resolve(parseLease(Buffer.concat(chunks).toString('utf8'))); }
+            catch { fail(); }
+          });
         });
-        response.on('end', () => {
-          if (!response.complete) return fail();
-          try { resolve(parseLease(Buffer.concat(chunks).toString('utf8'))); }
-          catch { fail(); }
-        });
+        req.on('error', fail);
+        req.end('{}');
       });
-      req.on('error', fail);
-      req.end('{}');
-    });
+    };
+    const first = await attempt();
+    if (typeof first === 'string') return first;
+    await delay(first * 1000, undefined, {signal});
+    const second = await attempt();
+    return typeof second === 'string' ? second : unavailable();
   } catch { return unavailable(); }
 }
 

@@ -107,7 +107,10 @@ over mutual TLS. A successful response must set `Cache-Control: no-store` and re
 only `access_token`, `token_type` (Bearer) and `expires_in` (300 seconds).
 The runner keeps the result in memory and renews after four minutes between
 signaling requests. Each request keeps its original credential. Renewal does
-not repeat an operation or change the selection. A lost
+not repeat an operation or change the selection. After a complete HTTP 429
+response with one Retry-After header containing 1 to 300 whole seconds (no
+leading zeros), the runner waits that long and retries issuance once. Stopping
+the runner cancels the wait. Other errors, including HTTP 403, are terminal. A lost
 issuance response stops the run and requires operator reconciliation. Pairing,
 session visibility and interactive consent remain separate.
 
