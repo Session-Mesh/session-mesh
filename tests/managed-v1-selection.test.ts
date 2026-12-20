@@ -105,3 +105,16 @@ test('only a foreground listener can move past an abandoned choice after peer te
     assert.deepEqual(calls, ['closed', expected, 'reset', 'fresh']);
   }
 });
+
+test('post-consent diagnostics distinguish peer, proof and ready failures without forwarding details', () => {
+  for (const code of [
+    'pairing_denied', 'pairing_peer_certificate_invalid', 'pairing_scope_invalid', 'pairing_answer_invalid',
+    'pairing_local_approval_invalid', 'pairing_channel_closed', 'pairing_channel_failed',
+    'pairing_proof_invalid', 'pairing_proof_cancelled', 'pairing_proof_timeout', 'pairing_proof_send_failed',
+    'pairing_ready_invalid', 'pairing_handoff_invalid',
+  ]) {
+    assert.equal(managedDiagnosticCode(new Error(code)), code);
+    assert.equal(managedDiagnosticCode(new Error(code + ': peer detail')), 'library_error');
+  }
+  assert.equal(managedDiagnosticCode(new Error('pairing_unknown')), 'library_error');
+});
