@@ -2,7 +2,7 @@
 
 ## Main page script order
 
-The table follows the script tags in `static/index.html` at `c3e0baf3`. The theme script runs in the head. The Account entry uses module scheduling, so its position in the markup does not imply execution before the following classic script.
+The table follows the script tags in `static/index.html` at `39e52fb5`. The theme script runs in the head. The Account entry uses module scheduling, so its position in the markup does not imply execution before the following classic script.
 
 | Position | File under static/ | Script type |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ The hand-written app at 17 reads the names at 1 and 6–16, Terminal, FitAddon,
 MeshI18n and MeshConfigFallback. It publishes MeshUI. The local entry reads MeshUI,
 MeshI18n and localMeshEffectsAllowed and selects local or hosted startup. Keep
 the host markers and the relative evaluation order intact. Login, service worker,
-frame history and the dynamically imported flow-view are separate JavaScript sources.
+and frame history are separate JavaScript sources.
 
 ### Other entry points
 
@@ -71,6 +71,7 @@ own imports. A source import ending in .js can resolve to TypeScript at build ti
 
 | Build | Entry → output | Format, timing and application globals |
 | --- | --- | --- |
+| flow (inline package.json script) | flow-view | Browser ESM loaded on demand by management, exports mountFlowView. check:flow checks flow-model.ts and flow-view.ts with inline strict TypeScript options and compares stdout with the committed bundle |
 | account-host-connector | account-host-connector | Browser ESM for a host import, outside the local page script chain |
 | public-account | public-account-callback-bootstrap | Site callback IIFE captures the URL and defines MESH_TAKE_PUBLIC_CALLBACK before Account starts |
 | public-account | public-runner-provider | Site IIFE after runner config reads MESH_PUBLIC_ACCOUNT_AUTH_CONFIG and MESH_PUBLIC_RUNNER_V1_CONFIG and conditionally publishes MESH_PUBLIC_RUNNER_PAIRING_V1 |
@@ -81,7 +82,7 @@ own imports. A source import ending in .js can resolve to TypeScript at build ti
 | demo-view | demo-view-contract.ts → ./demo-runtime/view-codec-v2.mjs | Demo runtime ESM codec, unminified |
 | dictation | ./backend/dictation-main.ts → ./backend/dictation-service.cjs | Node 22 CommonJS service entry, independent process |
 | readonly-runner | ./backend/readonly-runner/runner.ts → vendor/readonly-runner.cjs | Node 22 CommonJS runner, independent process, paired with vendor/readonly-runner-packages.json |
-| board | board-src.mjs → vendor/board-*.js | Isolated board.html loads generated CSS then ESM, independent of MeshUI |
+| board | board-src.mjs → vendor/board-*.js | Isolated board.html loads generated CSS then ESM, whose banner sets window.EXCALIDRAW_ASSET_PATH |
 
 Board also emits the linked JS license, board.html, vendor/board-assets.json,
 vendor/board-packages.json, stylesheets and copied font and locale assets.
@@ -141,7 +142,7 @@ until each tightening has been tested independently.
 
 ## Application dependencies
 
-At this revision app.js has 12,912 lines and 890 file-scope value bindings.
+At this revision app.js has 12,960 lines and 890 file-scope value bindings.
 It is outside the TypeScript checks. The table groups declarations by dashed
 headings. Edges point from use to declaration, including deferred function bodies.
 To reproduce, parse as JavaScript with TypeScript allowJs, noLib and noResolve,
