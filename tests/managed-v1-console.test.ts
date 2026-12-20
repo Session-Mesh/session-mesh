@@ -259,8 +259,9 @@ test('dashboard follows actual transitions, preserves prompts and drops invitati
   } finally { f.console.close(); await f.running; }
 });
 
-for (const redirected of [false, true]) {
-  test(`one resize redraws the current invitation with ${redirected ? 'redirected' : 'TTY'} stdout`, {
+for (const mode of ["tty", "redirected", "dumb"]) {
+  const redirected = mode === "redirected";
+  test(`resize uses live dimensions without leaking descriptors (${mode})`, {
     skip: process.platform !== 'linux',
   }, async () => {
     const {execFile} = await import('node:child_process');
@@ -270,13 +271,28 @@ for (const redirected of [false, true]) {
       import {execFileSync} from "node:child_process";
       const ui = openForegroundPairingConsole({runner:"test",registration:"demo",account:"demo"},
         {inviteHint:"ready", invitation:"fixture"});
+      const {readdirSync} = await import("node:fs");
       let count = 0;
       ui.setProvider({createInvitation: async () => {
         count++;
-        setImmediate(() => {
-          process.once("SIGWINCH", () => setImmediate(() => ui.close()));
-          execFileSync("stty", ["cols","120","rows","50"], {stdio:"inherit"});
-        });
+        const resized = new Promise(resolve => process.once("SIGWINCH", resolve));
+        const resize = () => execFileSync("stty", ["cols","120","rows","50"], {stdio:"inherit"});
+        // Plain mode renders on the next command. Dashboard mode must redraw
+        // the already visible invitation without a second command.
+        if (process.env.TERM === "dumb") resize();
+        else setImmediate(resize);
+        if (process.env.TERM === "dumb") await resized;
+        resized.then(() => setImmediate(async () => {
+          execFileSync("echo", ["END_FIRST_RESIZE"], {stdio:["ignore",2,2]});
+          const descriptors = () => readdirSync("/proc/self/fd").length;
+          const before = descriptors();
+          for (let n = 0; n < 10; n++) {
+            process.emit("SIGWINCH");
+            await new Promise(resolve => setImmediate(resolve));
+          }
+          if (descriptors() > before + 1) process.exitCode = 1;
+          ui.close();
+        }));
         return "synthetic";
       }});
       await ui.run();
@@ -285,15 +301,15 @@ for (const redirected of [false, true]) {
     const output = await new Promise<string>((resolve, reject) => {
       const child = execFile('script', ['-qec',
         `stty cols 80 rows 24; exec node --experimental-strip-types --input-type=module -e '${program}'${redirected ? ' >/dev/null' : ''}`, '/dev/null'],
-      {encoding: 'utf8', timeout: 8000, env: {...process.env, TERM: 'xterm', MESH_RUNNER_CONSOLE: '/bin/cat'}},
+      {encoding: 'utf8', timeout: 8000, env: {...process.env, TERM: mode === 'dumb' ? 'dumb' : 'xterm', MESH_RUNNER_CONSOLE: '/bin/cat'}},
       (error, stdout) => error ? reject(new Error(stdout, {cause: error})) : resolve(stdout));
       // Keep input open until SIGWINCH closes the console. Otherwise script can
       // forward EOF to readline before a slow stty finishes the resize.
       child.stdin!.on('error', reject);
       child.stdin!.write('invite\n');
     });
-    assert.match(output, /fixture[^\r\n]*"cols":80,"rows":24/);
-    assert.match(output, /fixture[^\r\n]*"cols":120,"rows":50/);
+    if (mode !== "dumb") assert.match(output, /fixture[^\r\n]*"cols":80,"rows":24/);
+    assert.match(output.split("END_FIRST_RESIZE")[0], /fixture[^\r\n]*"cols":120,"rows":50/);
   });
 }
 

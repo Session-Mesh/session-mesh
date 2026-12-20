@@ -229,20 +229,10 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
     process.kill(process.pid, 'SIGTERM');
   };
   const resize = () => {
-    // Node caches the size on a separately opened WriteStream. A fresh stream
-    // queries the controlling terminal even when both standard outputs are pipes.
-    let fd: number | undefined;
-    try {
-      fd = openSync('/dev/tty', 'w');
-      const probe = new WriteStream(fd);
-      fd = undefined; // The stream owns its descriptor.
-      output.columns = probe.columns || output.columns;
-      output.rows = probe.rows || output.rows;
-      probe.destroy();
-    } catch {
-      if (fd !== undefined) closeSync(fd);
-      // Keep the last known size if the terminal is no longer available.
-    }
+    // Node refreshes stdout on SIGWINCH, but not a separately opened tty.
+    // Reuse its existing handle even when stdout is redirected.
+    const tty = output as WriteStream & {_refreshSize?: () => void};
+    if (!tty.destroyed) tty._refreshSize?.();
     last?.();
   };
   if (dashboard) {
@@ -255,8 +245,9 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
   return new ManagedV1Console({isTTY: true, lines: reader, dashboard,
     write: (value, frame) => {
       const draw = () => {
+        const size = dashboard ? output : process.stdout;
         const rendered = displayFrame(value, scope.registration, scope.runner,
-          output.columns || 80, output.rows || 24, frame);
+          size.columns || output.columns || 80, size.rows || output.rows || 24, frame);
         if (dashboard) output.write('\x1b[H\x1b[2J');
         output.write(rendered);
         if (dashboard) reader.prompt(true);
