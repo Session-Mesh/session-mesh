@@ -28,19 +28,19 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:4428c89f20bc9422a11202231ccccd9f3b5f127f23a948f5f61425806f7347c6",
+      "substring": "generic-api-key:sha256:2b71a0dda21fd88f9ea06cf3a155e5328da5466a980581c637e5cd00cc111eb8",
       "reason": "Generated Werift export for PrivateKey. The match contains only minified JavaScript identifiers or assignments to void."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:0955c6dc20705b8197d22ea08f143dce348023a118bcf0adb0e891abf3100a21",
+      "substring": "generic-api-key:sha256:6646eda382b800481771970162b617fe9f399bcc0e2669cf548a7426c3039e80",
       "reason": "Generated Werift export for RSAPrivateKey. The match contains only minified JavaScript identifiers or assignments to void."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:b3e0ff64a3625add5db47cf294a7c45c5f79678f3d0969b01c27acea12715305",
+      "substring": "generic-api-key:sha256:b47d8a21526d6e3315d7a66e3f41224438f3f779acb8fb90449281058ec2ee5b",
       "reason": "Generated Werift export for RecipientIdentifier. The match contains only minified JavaScript identifiers or assignments to void."
     },
     {

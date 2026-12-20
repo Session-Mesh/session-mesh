@@ -380,6 +380,7 @@
   "account.runnerSessionSource": "Sessions reported by {runner}, registration {registration}",
   "account.runnerSessionSelect": "Select session {session}, created {created}, on runner {runner}, registration {registration}",
   "account.runnerSessionCreated": "Created {created}",
+  "account.runnerProjectGroups": "Sessions by project or working directory when no project is linked.",
   "account.runnerSessionCancel": "Cancel",
   "account.runnerSessionEmpty": "The runner did not report any sessions.",
   "account.remoteOutput": "Remote session",

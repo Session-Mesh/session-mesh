@@ -512,11 +512,13 @@ export function mountRemoteRunnerDiscovery(
       registration: runner.registrationId});
     details.append(heading, source);
     const list = doc.createElement('ul');
+    const entries = new Map<ExactRunnerSession, HTMLLIElement>();
+    const headings = new Map<HTMLElement, HTMLLIElement[]>();
     const filter = doc.querySelector<HTMLInputElement>('#filter');
     const applyFilter = () => {
       const term = filter?.value.trim().toLowerCase() ?? '';
-      for (const item of list.children as HTMLCollectionOf<HTMLElement>)
-        item.hidden = !item.dataset.name?.includes(term);
+      for (const item of entries.values()) item.hidden = !item.dataset.name?.includes(term);
+      for (const [heading, rows] of headings) heading.hidden = rows.every(row => row.hidden);
     };
     const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.className = 'btn';
     cancel.textContent = t('account.runnerSessionCancel');
@@ -533,15 +535,21 @@ export function mountRemoteRunnerDiscovery(
         button.className = 'item';
         const top = doc.createElement('span'); top.className = 'top';
         const dot = doc.createElement('span'); dot.className = 'dot'; dot.setAttribute('aria-hidden', 'true');
-        const name = doc.createElement('span'); name.className = 'name'; name.textContent = session.name;
+        const name = doc.createElement('span'); name.className = 'name'; name.textContent = session.display?.label || session.name;
         top.append(dot, name);
         button.append(top);
+        const display = session.display;
+        if (display) {
+          const meta = doc.createElement('small'); meta.className = 'meta';
+          meta.textContent = [display.label && session.name, display.agent, display.directory].filter(Boolean).join(' · ');
+          if (meta.textContent) button.append(meta);
+        }
         const created = doc.createElement('small');
         created.className = 'account-runner-session-created';
         const createdLabel = `${new Date(session.created * 1000).toLocaleString()} (${session.created})`;
         created.textContent = t('account.runnerSessionCreated', {created: createdLabel});
         button.setAttribute('aria-label', t('account.runnerSessionSelect',
-          {runner: runner.runnerId, registration: runner.registrationId, session: session.name, created: createdLabel}));
+          {runner: runner.runnerId, registration: runner.registrationId, session: display?.label ? display.label + ' · ' + session.name : session.name, created: createdLabel}));
         button.title = session.name + ' · ' + created.textContent;
         if (counts.get(session.name)! > 1) {
           created.classList.add('meta');
@@ -562,8 +570,41 @@ export function mountRemoteRunnerDiscovery(
           }
           finish(target);
         });
-        item.dataset.name = session.name.toLowerCase();
+        item.dataset.name = [session.name, display?.label, display?.agent, display?.project,
+          display?.directory, display?.folder].join(' ').toLowerCase();
+        entries.set(session, item);
         item.append(button); list.append(item);
+      }
+      if (sessions.some(s => s.display)) {
+        menu.dataset.workspace = 'true';
+        const description = doc.createElement('p');
+        description.textContent = t('account.runnerProjectGroups');
+        menu.append(description);
+        const renderWorkspace = (projects: boolean) => {
+          description.hidden = !projects;
+          headings.clear();
+          list.replaceChildren();
+          const groups = new Map<string, HTMLLIElement[]>();
+          const sorted = [...sessions].sort((a,b) => Number(!!b.display?.pinned) - Number(!!a.display?.pinned) ||
+            (a.display?.rank ?? 0) - (b.display?.rank ?? 0));
+          for (const row of sorted) {
+            const d = row.display;
+            const key = projects ? d?.project || d?.directory || t('work.noProject')
+              : d?.pinned ? '★ ' + t('pins.groupLabel') : d?.folder || t('folderDialog.noFolder');
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key)!.push(entries.get(row)!);
+          }
+          for (const [key, items] of groups) {
+            const heading = doc.createElement('li');
+            heading.className = 'group';
+            heading.textContent = key + ' (' + items.length + ')';
+            headings.set(heading, items);
+            list.append(heading, ...items);
+          }
+          applyFilter();
+        };
+        menu.addEventListener('mesh-workspace-view', e => renderWorkspace((e as CustomEvent).detail === 'projects'));
+        renderWorkspace(false);
       }
       menu.append(details, list, cancel);
     }
@@ -580,6 +621,7 @@ export function mountRemoteRunnerDiscovery(
         progress.abort();
         signal.removeEventListener('abort', remove);
         filter?.removeEventListener('input', applyFilter);
+        if (menu.dataset.workspace) menu.dispatchEvent(new Event('mesh-workspace-end'));
         menu.remove();
         if (cancelSessionChoice === remove) {
           cancelSessionChoice = null; refreshMenu = null; terminalReady = null;
@@ -598,7 +640,7 @@ export function mountRemoteRunnerDiscovery(
         }
         const attempt = selectionAbort?.signal;
         const buttons = list.querySelectorAll('button');
-        const selected = buttons[sessions.findIndex(row => row.name === value.name && row.created === value.created)]!;
+        const selected = entries.get(sessions.find(row => row.name === value.name && row.created === value.created)!)!.querySelector('button')!;
         for (const button of buttons) button.disabled = true;
         selected.setAttribute('aria-current', 'true');
         selected.classList.add('sel');
@@ -648,7 +690,7 @@ export function mountRemoteRunnerDiscovery(
         const requested = switchTarget.session;
         switchTarget = null;
         const fresh = sessions.find(row => row.name === requested.name && row.created === requested.created);
-        if (fresh) finish(fresh);
+        if (fresh) finish({name: fresh.name, created: fresh.created});
       }
       try { sidebar?.show(); }
       catch { remove(); }

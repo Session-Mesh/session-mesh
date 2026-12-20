@@ -895,6 +895,8 @@ body.public-account-auth-enabled .account-runner-session-menu + #list { display:
 .account-runner-session-menu details[open] summary::before { content: "▾"; }
 .account-runner-session-menu p, .account-runner-session-created { color: var(--mute); font-size: 12px; }
 .account-runner-session-menu ul { list-style: none; padding: 0; margin: 4px 0; }
+.account-runner-session-menu li.group { overflow-wrap: anywhere; cursor: default; }
+.account-runner-session-menu li[hidden] { display: none; }
 .account-runner-session-menu .item .name { white-space: normal; overflow-wrap: anywhere; }
 .account-runner-session-menu .item .meta { display: block; white-space: normal; }
 .account-runner-session-menu .item:disabled { cursor: default; }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {ownerWorkspace} from './owner-workspace.ts';
 import {createInventoryEnvelope, parseSelection, type SessionIdentity} from './managed-inventory.ts';
 import type {PairingReadyHandoff} from './managed-v1-proof.ts';
 
@@ -23,7 +24,13 @@ const MENU_IDLE_MS = 15 * 60_000;
 
 /** Publish inventory only after pairing_ready, retaining its duplicate-ready guard. */
 export async function selectManagedV1Session(channel: SelectionChannel, ready: PairingReadyHandoff,
-  sessions: readonly SessionIdentity[], timeoutMs = MENU_IDLE_MS, signal?: AbortSignal): Promise<SessionIdentity> {
+  sessions: readonly SessionIdentity[], timeoutMs = MENU_IDLE_MS, signal?: AbortSignal, workspace?: string): Promise<SessionIdentity> {
+  let wire = createInventoryEnvelope(sessions);
+  if (workspace) {
+    const display = await ownerWorkspace(workspace, sessions);
+    const rich = JSON.stringify({v: 3, t: 'workspace', sessions, display});
+    if (Buffer.byteLength(rich) <= 64 * 1024) wire = rich;
+  }
   if (channel.readyState !== 'open' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MENU_IDLE_MS)
     { channel.close(); throw new Error('pairing_selection_invalid'); }
   return await new Promise<SessionIdentity>((resolve, reject) => {
@@ -60,7 +67,7 @@ export async function selectManagedV1Session(channel: SelectionChannel, ready: P
       if (replayComplete) finish(undefined, selected);
     };
     try {
-      channel.send(createInventoryEnvelope(sessions));
+      channel.send(wire);
       ready.handoff(onMessage);
       replayComplete = true;
       if (active && channel.readyState !== 'open') finish(new Error('data_channel_closed'));

@@ -26,6 +26,7 @@ import {completeManagedV1Pairing} from './managed-v1-pairing.ts';
 import {managedDiagnosticCode} from './managed-diagnostic.ts';
 import {selectManagedV1Session} from './managed-v1-selection.ts';
 import {openForegroundPairingConsole, supervisePairingConsole} from './managed-v1-console.ts';
+import {approvalDigest} from '../../static/browser-renewal-v1.ts';
 import {ownerControlAllowed, ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
 import {resolveAllowedCandidate} from './mdns-candidate.ts';
@@ -71,6 +72,7 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   pairingV1?: Readonly<{account: string; statePath: string}>;
   interactiveV1?: boolean;
   ownerControlV1?: string;
+  ownerWorkspaceV1?: string;
   browserRenewalV1?: boolean;
   scopedLocalV1?: Readonly<{socketPath: string; clientId: string; secret: string}>;
 };
@@ -286,7 +288,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
     allowed.name === session.name && allowed.created === session.created));
   managedPhase = 'selection';
-  const selected = ready ? await selectManagedV1Session(channel, ready, authorized, undefined, signal) :
+  const selected = ready ? await selectManagedV1Session(channel, ready, authorized, undefined, signal, config.ownerWorkspaceV1) :
     await waitForSelection(channel, authorized);
   if (!ready) channel.onmessage = () => channel.close();
   // Check the exact incarnation again immediately before attaching to its PTY.
@@ -363,6 +365,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   if (v1) allowed.add('pairingV1');
   if (v1) allowed.add('interactiveV1');
   if (v1) allowed.add('ownerControlV1');
+  if (v1) allowed.add('ownerWorkspaceV1');
   if (v1) allowed.add('scopedLocalV1');
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -381,6 +384,8 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   if (v1) {
     if (row.interactiveV1 !== undefined && typeof row.interactiveV1 !== 'boolean')
       fail('managed_config_invalid');
+    if (row.ownerWorkspaceV1 !== undefined && (!row.ownerControlV1 || typeof row.ownerWorkspaceV1 !== 'string' ||
+        !isAbsolute(row.ownerWorkspaceV1))) fail('managed_config_invalid');
     if (row.ownerControlV1 !== undefined && (!machine || row.interactiveV1 !== true || !row.scopedLocalV1 ||
         typeof row.ownerControlV1 !== 'string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(row.ownerControlV1)))
       fail('managed_config_invalid');
@@ -430,6 +435,7 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     certificatePath: row.certificatePath,
     privateKeyPath: row.privateKeyPath, allowedPrivateCidrs, allowedSessions,
     ...(pairingV1 ? {pairingV1} : {}),
+    ...(v1 && typeof row.ownerWorkspaceV1 === "string" ? {ownerWorkspaceV1: row.ownerWorkspaceV1} : {}),
     ...(v1 && typeof row.ownerControlV1 === 'string' ? {ownerControlV1: row.ownerControlV1} : {}),
     ...(row.browserRenewalV1 === true ? {browserRenewalV1: true} : {}),
     ...(v1 && row.interactiveV1 === true ? {interactiveV1: true} : {}),
@@ -634,6 +640,7 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
         offerSdp: wire.description, answerSdp, signal: v1.signal});
       const approval = config.ownerControlV1;
       if (approval) {
+        if (config.ownerWorkspaceV1 && await approvalDigest(decision.approvalEnvelope) !== approval) fail('pairing_denied');
         const envelope = parseSignedEnvelope(decision.approvalEnvelope);
         if (envelope.kind !== 'pairing_approval_v1') fail('pairing_denied');
         const remaining = Math.min(envelope.approval.expiry * 1000, decision.browserCertificateExpiresMs) - Date.now();

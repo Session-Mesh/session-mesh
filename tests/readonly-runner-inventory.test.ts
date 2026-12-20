@@ -30,3 +30,18 @@ test('selection must match an exact identity in the scoped inventory', () => {
   assert.equal(parseSelection({v: 2, t: 'select', ...one, input: 'forbidden'}, [one]), null);
   assert.equal(parseSelection({v: 1, t: 'select', ...one}, [one]), null);
 });
+
+test('owner display includes only exact live rows and safe fields', async t => {
+  const {ownerWorkspace} = await import('../backend/readonly-runner/owner-workspace.ts');
+  const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
+  const dir = await mkdtemp((await import('node:os')).tmpdir() + '/mesh-display-');
+  t.after(() => rm(dir, {recursive: true, force: true}));
+  const save = (file: string, value: unknown) => writeFile(dir + '/' + file, JSON.stringify(value));
+  await save('sessions-snapshot.json', {live: [{...one, cwd: '/root/src/example', cmd: 'hidden',
+    org: {rank: 3, label: 'Review', folder: 'Today'}, agent: {type: 'codex', session_id: 'private-id'}}, two]});
+  await save('mesh.json', {sessions: {[one.name]: {created: 1, label: 'stale'}}});
+  await save('pinned-sessions.json', [{agent: 'codex', id: 'private-id'}]);
+  await save('projects.json', {projects: [{title: 'Build', folders: ['/root/src']}]});
+  assert.deepEqual(await ownerWorkspace(dir, [one, {...one, created: 1}]), [
+    {label: 'Review', rank: 3, folder: 'Today', pinned: true, agent: 'codex', project: 'Build', directory: 'example'}, null]);
+});

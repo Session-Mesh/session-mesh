@@ -71,6 +71,8 @@ test('hosted inventory survives selection until disconnect and opens only the co
         const w = window as any;
         const read = async () => Response.json([{registration_id: 'reg', runner_id: 'run'}]);
         w.opened = []; w.listed = false;
+        document.body.insertAdjacentHTML('afterbegin', '<input id="filter">');
+        const display = {label: 'Docs', pinned: true, rank: 2, agent: 'cli', folder: 'Notes', project: 'Build', directory: 'src'};
         w.controller = new AbortController();
         const panel = w.SessionChooserTest.mountRemoteRunnerDiscovery(document.querySelector('#host'),
           (key: string) => key, read, 5000, 5000, {show() {}, finished() {},
@@ -83,12 +85,21 @@ test('hosted inventory survives selection until disconnect and opens only the co
           signal.addEventListener('abort', () => controller.abort());
           w.ready = (attempt: AbortSignal = signal) => panel.followState(runner, 'connected', attempt);
           w.selected = await panel.selectRunnerSession(runner,
-            [{name: 'one', created: 1}, {name: 'one', created: w.turn === 3 ? 2 : 1.5}], w.controller.signal);
+            [{name: 'one', created: 1, display}, {name: 'one', created: w.turn === 3 ? 2 : 1.5, display: {...display, pinned: false, label: 'QA', rank: 1}}], w.controller.signal);
           return 'pending';
         }, {beginSwitch: () => true}));
       });
       await page.locator('button[data-runner-select]').click();
       const rows = page.locator('.account-runner-session-menu li button');
+      assert.equal(await rows.first().locator('.name').innerText(), 'Docs');
+      const groups = page.locator('.account-runner-session-menu li.group');
+      assert.deepEqual(await groups.allTextContents(), ['★ pins.groupLabel (1)', 'Notes (1)']);
+      await page.fill('#filter', 'qa');
+      assert.equal(await rows.first().isVisible(), false);
+      assert.equal(await groups.first().isVisible(), false);
+      await page.fill('#filter', '');
+      await page.locator('.account-runner-session-menu').evaluate(el => el.dispatchEvent(new CustomEvent('mesh-workspace-view', {detail: 'projects'})));
+      assert.deepEqual(await groups.allTextContents(), ['Build (2)']);
       await rows.nth(1).click();
       assert.equal(await rows.count(), 2);
       assert.equal(await rows.nth(1).isDisabled(), true);
