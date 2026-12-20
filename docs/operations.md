@@ -2893,3 +2893,8 @@ For managed V1 pairing, the runner sends its offer first. It sends its ICE
 candidates after it has verified approval and installed the browser's answer.
 While the local prompt is open, the browser can therefore be waiting for
 approval even if connectivity checks have not started yet.
+
+In the Miaou console, compare both fingerprints before selecting a button.
+With an empty input line, press Left to select Deny or Right to select Approve,
+then Enter to submit. Control of a terminal requires a separate selection.
+When the buttons are absent, enter the complete command shown in the console.

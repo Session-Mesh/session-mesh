@@ -5,7 +5,7 @@ import {displayFrame, type ConsoleFrame, type Phase} from './runner-display.ts';
 import type {EventEmitter} from 'node:events';
 import {openSync, closeSync, existsSync, writeSync} from 'node:fs';
 import {ReadStream, WriteStream, isatty} from 'node:tty';
-import {createInterface} from 'node:readline';
+import {createInterface, type Interface, type Key} from 'node:readline';
 import {randomBytes} from 'node:crypto';
 import type {LocalPairingProvider, PairingConsentRequest} from './local-pairing-provider.ts';
 
@@ -194,7 +194,7 @@ export class ManagedV1Console {
     onPrompt?.();
     return await new Promise<boolean>(resolve => {
       const delay = Math.min(60_000, (request.expiresAtSeconds - this.nowSeconds()) * 1000);
-      if (delay <= 0) { resolve(false); return; }
+      if (delay <= 0) { this.home(); resolve(false); return; }
       const timer = setTimeout(() => this.settlePending(false), delay);
       this.pending = {resolve, approveCommand, expiry: request.expiresAtSeconds, timer};
     });
@@ -273,6 +273,41 @@ export async function supervisePairingConsole<T>(console: Pick<ManagedV1Console,
   return result;
 }
 
+/** Selection edits only the current TTY line. Enter still submits through
+ * the ordinary exact-command, scope and expiry checks. */
+export function consentButtons(reader: Interface, redraw: () => void) {
+  let command: string | undefined;
+  let selected: 'deny' | 'allow' | undefined;
+  const clear = () => {
+    reader.write(null, {ctrl: true, name: 'e'});
+    reader.write(null, {ctrl: true, name: 'u'});
+  };
+  return {
+    get choice() { return selected; },
+    prompt(next?: string) {
+      if (command === next) return;
+      if (command && (reader.line === command || reader.line === 'deny')) clear();
+      command = next;
+      selected = undefined;
+    },
+    key(_text: string, key: Key) {
+      if (!command) return;
+      // Readline processes this keystroke first. Cursor movement is harmless,
+      // but edits (including Ctrl+U) invalidate the highlighted choice.
+      if (selected && reader.line !== (selected === 'deny' ? 'deny' : command)) {
+        selected = undefined;
+        if (key.name !== 'return' && key.name !== 'enter') redraw();
+      }
+      if (key.ctrl || key.meta || key.shift || (key.name !== 'left' && key.name !== 'right')) return;
+      if (reader.line && !selected) return;
+      clear();
+      selected = key.name === 'left' ? 'deny' : 'allow';
+      reader.write(selected === 'deny' ? 'deny' : command);
+      redraw();
+    },
+  };
+}
+
 /** Open the process's controlling terminal, never stdin inherited from a launcher. */
 export function openForegroundPairingConsole(scope: Readonly<{account: string; registration: string; runner: string}>,
   text: PairingConsoleText): ManagedV1Console {
@@ -294,6 +329,7 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
   const dashboard = process.env.MESH_RUNNER_CONSOLE?.startsWith('/') === true &&
     existsSync(process.env.MESH_RUNNER_CONSOLE) && process.env.TERM !== 'dumb';
   let last: (() => void) | undefined;
+  const buttons = consentButtons(reader, () => last?.());
   const reset = () => {
     if (!dashboard || output.destroyed) return;
     try { writeSync(outputFd, '\x1b[?1049l'); } catch { /* The controlling terminal is gone. */ }
@@ -313,16 +349,20 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
   if (dashboard) {
     output.write('\x1b[?1049h');
     reader.setPrompt('  › ');
+    input.on('keypress', buttons.key);
     process.on('SIGWINCH', resize);
     process.once('exit', reset);
     process.once('SIGTERM', terminate);
   }
   return new ManagedV1Console({isTTY: true, lines: reader, failure, dashboard,
     write: (value, frame) => {
+      const consent = frame && 'command' in frame ? frame : undefined;
       const draw = () => {
         const size = dashboard ? output : process.stdout;
-        const rendered = displayFrame(value, scope.registration, scope.runner,
-          size.columns || output.columns || 80, size.rows || output.rows || 24, frame);
+        const rendered = !dashboard && consent ? value : displayFrame(value, scope.registration, scope.runner,
+          size.columns || output.columns || 80, size.rows || output.rows || 24, consent ? {...consent, choice: buttons.choice} : frame);
+        if (dashboard) buttons.prompt(consent && size.columns >= 44 && rendered !== value && rendered.includes('[ ← ') &&
+          rendered.includes(' → ]') ? consent.command : undefined);
         if (dashboard) output.write('\x1b[H\x1b[2J');
         output.write(rendered);
         if (dashboard) reader.prompt(true);
@@ -334,6 +374,7 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
       process.off('SIGWINCH', resize);
       process.off('exit', reset);
       process.off('SIGTERM', terminate);
+      input.off('keypress', buttons.key);
       last = undefined;
       reader.close(); input.destroy(); reset(); output.end();
     }},

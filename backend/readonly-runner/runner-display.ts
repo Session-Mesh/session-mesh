@@ -18,7 +18,7 @@ export function invitationLink(app: string, registration: string, runner: string
 export type Phase = 'connecting' | 'waiting' | 'negotiating' | 'paired' | 'viewing' | 'control';
 export type Dashboard = {phase: Phase; account: string; peer: string; session: string; recent: Phase[]};
 export type ConsoleFrame = Dashboard | {invitation: string} |
-  {title: string; details: [string, string][]; command: string};
+  {title: string; details: [string, string][]; command: string; choice?: 'deny' | 'allow'};
 
 /** Only an operator-installed renderer. Nothing from the coordinator selects an executable. */
 export function displayFrame(text: string, registration: string, runner: string,
@@ -47,6 +47,9 @@ export function displayFrame(text: string, registration: string, runner: string,
   } : null;
   const prompt = data && 'details' in data ? {
     ...data,
+    actionTitle: data.command.startsWith('control ') ? strings['runnerPairing.controlPrompt'] : strings['runnerPairing.pairPrompt'],
+    allowButton: data.command.startsWith('control ') ? strings['runnerPairing.controlButton'] : strings['runnerPairing.approveButton'],
+    denyButton: strings['runnerPairing.denyButton'], enterHint: strings['runnerPairing.enterHint'],
     fingerprintLabel: strings['runnerPairing.fingerprint'],
     details: data.details.map(([label, value]) => {
       if (label !== strings['runnerPairing.fingerprint'] || !/^[a-f0-9]{64}$/.test(value)) return [label, value];
