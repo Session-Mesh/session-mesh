@@ -10,6 +10,7 @@ export async function installManagedV1Answer(input: Readonly<{
   preConsent: (attempt: PreConsentAttempt) => Promise<void>;
   hasActiveApproval: (scope: Readonly<{registration: string; runner: string;
     browserFingerprint: Uint8Array}>) => Promise<boolean>;
+  publishCandidates: () => Promise<void>;
   install: (answerSdp: string) => Promise<void>;
 }>): Promise<void> {
   const attempt = {...input.attempt,
@@ -27,4 +28,6 @@ export async function installManagedV1Answer(input: Readonly<{
     throw new Error('pairing_denied');
   if (input.signal.aborted) throw new Error('pairing_denied');
   await input.install(attempt.answerSdp);
+  if (input.signal.aborted) throw new Error('pairing_denied');
+  await input.publishCandidates();
 }

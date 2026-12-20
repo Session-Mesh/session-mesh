@@ -119,6 +119,7 @@ test('only a retired, unapproved local prompt can return a persistent runner to 
         return true;
       }),
       hasActiveApproval: async () => assert.fail('unexpected approval lookup'),
+      publishCandidates: async () => {},
       install: async () => assert.fail('unexpected answer installation')});
     await assert.rejects(serveConnections(false, stop.signal, attach, () => assert.fail()), /pairing_denied/);
     let calls = 0;

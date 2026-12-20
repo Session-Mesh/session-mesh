@@ -520,12 +520,18 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
     if (wire.candidates.length > 32) fail('too_many_candidates');
     managedPhase = 'submit';
     await coordination.submit(selection, 0, sdpToDescription('offer', wire.description), v1?.signal);
-    let outgoing = 1;
-    const foundations = new Map<string, number>();
-    for (const candidate of wire.candidates) {
-      await coordination.submit(selection, outgoing++, managedCandidate(candidate, foundations), v1?.signal);
-    }
-    await coordination.submit(selection, outgoing, {version: 1, kind: 'end'}, v1?.signal);
+    // A browser starts ICE checks as soon as it receives a candidate. Keep
+    // its connectivity deadline out of the local operator's decision window.
+    const publishCandidates = async () => {
+      managedPhase = 'submit';
+      let outgoing = 1;
+      const foundations = new Map<string, number>();
+      for (const candidate of wire.candidates) {
+        await coordination.submit(selection, outgoing++, managedCandidate(candidate, foundations), v1?.signal);
+      }
+      await coordination.submit(selection, outgoing, {version: 1, kind: 'end'}, v1?.signal);
+    };
+    if (!v1) await publishCandidates();
 
     let after = -1;
     let answerReceived = false, remoteEnded = false;
@@ -561,7 +567,7 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
               selection, answerSdp, attemptNonce: pairing.attemptNonce,
               ...(pairing.challenge ? {pairingChallenge: pairing.challenge} : {}),
               browserFingerprint: answerFingerprint},
-            signal: v1.signal, preConsent: v1.preConsent,
+            signal: v1.signal, preConsent: v1.preConsent, publishCandidates,
             hasActiveApproval: request => v1.provider.hasActiveApproval(request),
             install: sdp => peer.setRemoteDescription({type: 'answer', sdp})});
             managedPhase = 'receive';
