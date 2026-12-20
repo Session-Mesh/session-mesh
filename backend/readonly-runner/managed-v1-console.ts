@@ -359,10 +359,11 @@ export function openForegroundPairingConsole(scope: Readonly<{account: string; r
       const consent = frame && 'command' in frame ? frame : undefined;
       const draw = () => {
         const size = dashboard ? output : process.stdout;
+        let selectable = false;
         const rendered = !dashboard && consent ? value : displayFrame(value, scope.registration, scope.runner,
-          size.columns || output.columns || 80, size.rows || output.rows || 24, consent ? {...consent, choice: buttons.choice} : frame);
-        if (dashboard) buttons.prompt(consent && size.columns >= 44 && rendered !== value && rendered.includes('[ ← ') &&
-          rendered.includes(' → ]') ? consent.command : undefined);
+          size.columns || output.columns || 80, size.rows || output.rows || 24, consent ? {...consent, choice: buttons.choice} : frame,
+          () => { selectable = true; });
+        if (dashboard) buttons.prompt(selectable ? consent?.command : undefined);
         if (dashboard) output.write('\x1b[H\x1b[2J');
         output.write(rendered);
         if (dashboard) reader.prompt(true);

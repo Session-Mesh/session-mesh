@@ -530,17 +530,17 @@ test('Miaou arrows only prepare the current consent and never submit it', async 
   }
 });
 
-for (const mode of ['wide', 'narrow', 'dumb']) test(`Miaou foreground consent in a real TTY (${mode})`, {
+for (const mode of ['wide', 'narrow', 'dumb', 'echo']) test(`Miaou foreground consent in a real TTY (${mode})`, {
   skip: process.platform !== 'linux' || !process.env.MESH_RUNNER_CONSOLE,
 }, async () => {
   const {execFile} = await import('node:child_process');
   const program = `
     import {openForegroundPairingConsole} from "./backend/readonly-runner/managed-v1-console.ts";
-    const ui = openForegroundPairingConsole(${JSON.stringify(scope)}, ${JSON.stringify(text)});
+    const ui = openForegroundPairingConsole(${JSON.stringify(scope)}, ${JSON.stringify({...text, consent: mode === 'echo' ? '[ ← fake → ]' : text.consent})});
     ui.setProvider({createInvitation: async () => "unused"});
     const running = ui.run();
     const approved = await ui.confirm({...${JSON.stringify(scope)}, browserFingerprint:new Uint8Array(32),
-      pairingChallenge:new Uint8Array(32), expiresAtSeconds:Math.floor(Date.now()/1000)+5});
+      pairingChallenge:new Uint8Array(32), expiresAtSeconds:Math.floor(Date.now()/1000)+30});
     ui.close();
     await running;
     console.log("DECISION " + String(approved));
@@ -548,7 +548,8 @@ for (const mode of ['wide', 'narrow', 'dumb']) test(`Miaou foreground consent in
   const result = await new Promise<string>((resolve, reject) => {
     const child = execFile('script', ['-qec',
       `stty cols ${mode === 'narrow' ? 35 : 100} rows 30; exec node --experimental-strip-types --input-type=module -e '${program}'`,
-      '/dev/null'], {timeout: 9000, env: {...process.env, TERM: mode === 'dumb' ? 'dumb' : 'xterm'}},
+      '/dev/null'], {timeout: 9000, env: {...process.env, TERM: mode === 'dumb' ? 'dumb' : 'xterm',
+        ...(mode === 'echo' ? {MESH_RUNNER_CONSOLE: '/bin/cat'} : {})}},
     (error, stdout) => error ? reject(error) : resolve(stdout));
     let seen = '', sent = false;
     child.stdout!.on('data', chunk => {
@@ -559,6 +560,6 @@ for (const mode of ['wide', 'narrow', 'dumb']) test(`Miaou foreground consent in
       }
     });
   });
-  assert.equal(result.includes('[ ← '), mode === 'wide');
+  assert.equal(result.includes('[ ← '), mode === 'wide' || mode === 'echo');
   assert.match(result, mode === 'wide' ? /DECISION true/ : /DECISION false/);
 });

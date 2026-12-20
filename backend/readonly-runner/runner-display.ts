@@ -22,7 +22,7 @@ export type ConsoleFrame = Dashboard | {invitation: string} |
 
 /** Only an operator-installed renderer. Nothing from the coordinator selects an executable. */
 export function displayFrame(text: string, registration: string, runner: string,
-  cols: number, rows: number, data?: ConsoleFrame): string {
+  cols: number, rows: number, data?: ConsoleFrame, onButtons?: () => void): string {
   const helper = process.env.MESH_RUNNER_CONSOLE;
   if (!helper || !isAbsolute(helper)) return text;
   let url: string | undefined;
@@ -58,5 +58,8 @@ export function displayFrame(text: string, registration: string, runner: string,
   } : null;
   const frame = spawnSync(helper, [], {input: JSON.stringify({text, runner, cols, rows, url, labels, prompt, dashboard}) + '\n',
     env: {LANG: 'C.UTF-8'}, timeout: 1000, maxBuffer: 65536, encoding: 'utf8'});
-  return frame.status === 0 && frame.stdout ? frame.stdout : text;
+  if (frame.status !== 0 || !frame.stdout) return text;
+  // Only the helper reports capabilities. Display text may include arbitrary labels.
+  if (prompt && cols >= 44 && frame.stderr === 'mesh-consent-buttons-v1\n') onButtons?.();
+  return frame.stdout;
 }

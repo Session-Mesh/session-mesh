@@ -110,7 +110,8 @@ let prompt cols p =
     in
     line (button "deny" ("← " ^ get "denyButton") ^ "  "
           ^ button "allow" (get "allowButton" ^ " →"));
-    line (muted (get "enterHint")));
+    line (muted (get "enterHint"));
+    prerr_endline "mesh-consent-buttons-v1");
   line (muted (get "command" ^ "   deny"))
 
 let dashboard ~cols ~rows ~labels ~runner d =
