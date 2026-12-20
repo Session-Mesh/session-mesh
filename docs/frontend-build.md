@@ -230,3 +230,74 @@ tokens represent repeated occurrences. Moving an unchanged line is allowed.
 A changed line must resolve its errors even if the total would otherwise fall.
 Run `npm run check:app -- --shrink` after removing errors. It refuses to add
 entries. Review the baseline diff alongside source removals.
+
+## Where generated files should live
+
+**Decision pending.** Keep the current installation contract until maintainers
+select A, B or C in review. This comparison makes no change to shipped files.
+
+### Starting point
+
+At `39e52fb5`, the runner alone accounts for 954,226 bytes and 61 commits
+since December 1, 2026 (`git log --since=2026-12-01 39e52fb5 -- static/vendor/readonly-runner.cjs`).
+The consolidated manifest lists 29 primary destinations in 20 build groups,
+including Flow, formerly an inline command. Those destinations total 2,198,448
+bytes at this snapshot. This excludes side files such as the board JS, CSS,
+fonts, locales and package inventories. Do not treat it as an archive size.
+
+### A. Keep all generated files
+
+The driver shares selection, emission and freshness checks. Run
+`node --experimental-strip-types tools/build.ts --list` to see destinations,
+`--only NAME` to rebuild one group or `--check` to compare all groups without
+updating them. This also covers board assets in temporary storage. A source
+checkout and a release code archive have the same paths. Review still includes
+minified diffs. Two changes to the same bundle require rebuilding after rebase
+and reviewing the package inventory and digest changes again. Queue combinations
+must still pass freshness checks.
+
+### B. Generate during packaging and CI
+
+| Path | Required change |
+| --- | --- |
+| Source checkout, Linux or macOS | Before bootstrap, install the pinned npm dependencies and run the driver, or obtain a verified asset archive for the exact revision. An arbitrary local edit requires a builder. Document the new prerequisite and fail early on missing assets. |
+| Platform bundle and bundle install | Populate the staged app before license checks, smoke tests, hashing and signing. Include the runner and service files. The bundled Node runtime remains sufficient on the target. |
+| Release fallback to native programs plus code | Replace the bare git archive in scripts/release-assets.sh with an archive assembled from the tagged tree plus that revision's generated outputs. Stamp checksums and attest the assembled archive. Keep the installer independent of npm on hosts below the bundle floor. |
+| Hosted site | Build before .github/scripts/site-app-stage.ts selects files. Preserve callback ordering, relative paths and CSP checks. |
+| Development and queue tests | Materialize assets before native tests, source-text tests, leak checks and browser jobs, including jobs in clean checkouts. Build the actual merge_group revision. A cache key must cover sources, lockfile, driver and build environment. |
+
+In a checkout generate into the existing paths under static/, backend/,
+tools/ and demo-runtime/. The native static root and stamped URLs then stay
+unchanged. A distinct build directory would also require updating the static
+policy, version inputs, demo renderer and all install roots. Never serve a
+whole build directory by relaxing the static allowlist.
+
+Produce the board and runner package lists from esbuild metafiles. Hash the
+final patched board bytes and copied assets for board-assets.json. Compare
+against reviewed dependency and license records before publishing. Retain the
+pinned digests for independently vendored files in static/vendor/THIRD_PARTY.md.
+Run the third-party and leak checks on staged bytes, including the runner.
+Publish a per-revision digest list alongside the artifact for reproducibility.
+A second clean build and comparison detects nondeterminism. Comparing files
+only against the tree just generated cannot establish review of new bytes.
+Queue builds cost extra but remove conflicts in generated files.
+
+### C. Commit the files needed without a local builder
+
+Keep the index scripts, lazy browser modules, viewer and demo assets, board
+asset set and their integrity metadata together. Keep the public Account
+scripts wherever the checkout doubles as site input. Separate generated
+Node-only artifacts only with an explicit provisioning path. In particular,
+scripts/bootstrap.sh references tools/project-observation.mjs, the native
+dictation worker starts backend/dictation-service.cjs and the bundle wrapper
+loads static/vendor/readonly-runner.cjs. Having Node installed does not imply
+having esbuild or the pinned dependency tree. Supply those outputs before
+their first use in a checkout, or retain them until that path exists.
+Package complete releases and verify any omitted outputs as in B. This saves
+history only for the groups actually removed and adds a second inventory
+boundary to test on every merge group.
+
+For B or C validate a fresh source install, a platform bundle and the native
+fallback separately, including startup without a system Node where supported.
+Check rollback to an older release, site staging and browser request order
+before changing the installation documentation.
