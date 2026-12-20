@@ -766,3 +766,30 @@ test('a conflicting live browser approval retires only the scoped invitation bef
   f.setNow(1_800_000_000 + 8 * 86400);
   assert.equal(await provider.retireConflictingInvitation(attempt), false);
 });
+
+test('two independent registrations retain their own browser after restart', async t => {
+  const f = fixture();
+  t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const second = {...request(challenge, 'registration-2'), browserFingerprint: new Uint8Array(32).fill(99)};
+  const first = request();
+  const consented: string[] = [];
+  const options = {...f.options, confirm: async (prompt: Parameters<typeof f.options.confirm>[0]) => {
+    const expected = prompt.registration === first.registration ? first : second;
+    assert.equal(prompt.registration, expected.registration);
+    assert.deepEqual(prompt.browserFingerprint, expected.browserFingerprint);
+    consented.push(prompt.registration);
+    return true;
+  }};
+  const provider = await createLocalPairingProvider(options);
+  for (const candidate of [first, second]) {
+    const issued = await invitationRequest(f, provider, candidate);
+    assert.equal(await provider.retireConflictingInvitation(issued), false);
+    assert.ok(await provider.authorize(issued));
+  }
+  assert.deepEqual(consented, [first.registration, second.registration]);
+  const restarted = await createLocalPairingProvider(options);
+  for (const [own, other] of [[first, second], [second, first]] as const) {
+    assert.equal(await restarted.hasActiveApproval(own), true);
+    assert.equal(await restarted.hasActiveApproval({...own, browserFingerprint: other.browserFingerprint}), false);
+  }
+});
