@@ -36,7 +36,7 @@ const ENTRY = `
 const json = (value) => new Response(JSON.stringify(value), {headers: {'Content-Type': 'application/json'}});
 globalThis.listingOverride ??= null;
 const routes = {
-  '/api/sessions': () => json(globalThis.listingOverride ?? {mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234, pty_capabilities: [],
+  '/api/sessions': () => json(globalThis.listingOverride ?? {mesh: [{id: 'zqtermsess', name: 'zqtermsess', kind: 'mesh', created: 1234, pty_capabilities: globalThis.switchTest ? ["acknowledged_input_v1"] : [],
     cwd: '/tmp/zqtermsess', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000, management: {state: 'observed', sessions: []}}),
   '/api/dirs': () => json([]),
   '/api/history': () => json({sessions: [], full: true, gen: 't'}),
@@ -176,15 +176,40 @@ describe('a terminal through a transport adapter', {skip}, () => {
           await page.evaluate(id => openSession(id), id);
           await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: 5000});
           assert.equal(await page.evaluate(() => testTransport.terminals[0]!.spec.name), id);
+          await page.evaluate(name => {
+            const terminal = testTransport.terminals[0]!;
+            terminal.open();
+            terminal.frame(JSON.stringify({t: 'bound', name, created: 1234}));
+            terminal.frame([...new TextEncoder().encode('BOUND')]);
+            terminal.frame(JSON.stringify({t: 'input_capability', created: 1234, id: terminal.spec.inputAck!.id, supported: true}));
+          }, id);
+          await shows(page, 'BOUND');
+          await page.evaluate(() => (active as any).send('test\r', true));
+          await page.waitForFunction(() => testTransport.terminals[0]!.sent.some(frame => typeof frame !== 'string'),
+            null, {timeout: 3000});
+          assert.equal(await page.evaluate(async () => {
+            const terminal = testTransport.terminals[0]!;
+            const bytes = terminal.sent.find(frame => typeof frame !== 'string') as number[];
+            const seq = new DataView(new Uint8Array(bytes).buffer).getInt32(0, false);
+            const runtime = await started as any;
+            if (runtime.canSwitch()) throw new Error('switch allowed with pending bytes');
+            terminal.frame(JSON.stringify({t: 'input_ack', created: 1234, id: terminal.spec.inputAck!.id,
+              seq, input_ack: true}));
+            return seq;
+          }), 1);
           if (id === 'zqtermsess' && await page.evaluate(() => !!listingOverride)) break;
           await page.evaluate(async name => {
             const runtime = await started as any;
             if (!runtime.canSwitch()) throw new Error('switch blocked');
+            const pane = active as any;
+            if (!pane.inputAcks.size) throw new Error('missing acknowledged input actor');
             runtime.suspendForSwitch();
+            if (pane.inputAcks.size || pane.inputLeases.size || pane.inputAck || pane.inputLease)
+              throw new Error('previous input actor survived transport replacement');
             const w = window as any;
             w.testTransport = w.nextAdapter();
             w.listingOverride = {mesh: [{id: name, name, created: 1234, kind: 'mesh',
-              pty_capabilities: [], cwd: '/tmp', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000, management: {state: 'observed', sessions: []}};
+              pty_capabilities: ['acknowledged_input_v1'], cwd: '/tmp', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000, management: {state: 'observed', sessions: []}};
             await runtime.replaceForSwitch({transport: w.testTransport.transport, storagePrefix: 'adapter'});
           }, id === 'second' ? 'zqtermsess' : 'second');
         }
