@@ -775,6 +775,10 @@ marker, then an idle terminal, even when the history is empty. See the
 
 ## Documents beside the terminals
 
+When a connection supplies documents through the request adapter, the isolated document pane
+highlights additions, deletions and headers in `.diff` and `.patch` files. Source mode and diffs
+over 10,000 lines stay plain text. This requires a connection that supports file reads.
+
 A column can show a document instead of a terminal: HTML, Markdown (tables, highlighted code,
 Mermaid diagrams, relative images), PDF, images or a source file. A column never shows a web
 page: a link printed in a terminal opens in a browser tab, and `mesh-open` refuses `http://` and

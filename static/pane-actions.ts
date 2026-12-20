@@ -629,7 +629,7 @@ export function portfolioProvenance(value: unknown): PortfolioProvenance {
   return { ...base, state: "observed", rows };
 }
 
-export type ContextualDiffLineKind = "file-header" | "hunk-header" | "added" | "deleted" | "context";
+export {contextualDiffLineKind, type ContextualDiffLineKind} from "./transport-documents.ts";
 
 export function contextualDiffSelector(listing: unknown, binding: { readonly name: string; readonly created: number; readonly cwd: string }): string | null {
   if (!listing || typeof listing !== "object") return null;
@@ -643,15 +643,6 @@ export function contextualDiffSelector(listing: unknown, binding: { readonly nam
     if (issuer?.name === binding.name && issuer.created === binding.created && typeof row.diff_selector === "string" && row.diff_selector) return row.diff_selector;
   }
   return null;
-}
-
-// Classification is presentation only: callers always render the original text.
-export function contextualDiffLineKind(line: string): ContextualDiffLineKind {
-  if (line.startsWith("+++ ") || line.startsWith("--- ") || line.startsWith("diff --git ")) return "file-header";
-  if (line.startsWith("@@ ")) return "hunk-header";
-  if (line.startsWith("+")) return "added";
-  if (line.startsWith("-")) return "deleted";
-  return "context";
 }
 
 export function createContextualDiffLifetime(): {

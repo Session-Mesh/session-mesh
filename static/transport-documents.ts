@@ -93,7 +93,19 @@ const PURIFY = {USE_PROFILES: {html: true, svg: true}, ALLOW_DATA_ATTR: false,
   FORBID_TAGS: ['script', 'iframe', 'frame', 'object', 'embed', 'link', 'meta', 'base', 'form', 'template']};
 const TEXT_STYLE = ':root{color-scheme:light dark}body{margin:0 auto;padding:16px 20px;max-width:900px;'
   + 'font:15px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,monospace}'
+  + '.diff .added{background:#218b3830}.diff .deleted{background:#d1242f30}'
+  + '.diff .file-header{font-weight:bold}.diff .hunk-header{background:#388bfd35}'
   + 'table{border-collapse:collapse}td,th{border:1px solid #8886;padding:2px 6px}';
+
+export type ContextualDiffLineKind = "file-header" | "hunk-header" | "added" | "deleted" | "context";
+// Classification is presentation only: callers always render the original text.
+export function contextualDiffLineKind(line: string): ContextualDiffLineKind {
+  if (line.startsWith("+++ ") || line.startsWith("--- ") || line.startsWith("diff --git ")) return "file-header";
+  if (line.startsWith("@@ ")) return "hunk-header";
+  if (line.startsWith("+")) return "added";
+  if (line.startsWith("-")) return "deleted";
+  return "context";
+}
 
 class TooLarge extends Error {}
 
@@ -248,6 +260,19 @@ export function frameDocument(html: string, texts: DocumentTexts, textStyle: boo
 /** Text shown as is: the parser drops the newline right after <pre>, so one is given for it to drop. */
 const preformatted = (text: string): string => `<pre>\n${escapeText(text)}</pre>`;
 
+// Bound the number of DOM nodes even for very short lines. Preserve the full text on fallback.
+function formattedDiff(text: string): string {
+  const lines = text.split(/\r\n?|\n/, 10001);
+  if (lines.length > 10000) return preformatted(text);
+  const rows = lines.map(line => {
+    const kind = contextualDiffLineKind(line);
+    const escaped = escapeText(line);
+    return kind === 'context' ? escaped : `<span class="${kind}">${escaped}</span>`;
+  });
+  return '<pre class="diff">\n' + rows.join('\n') + '</pre>';
+}
+
+
 type Purifier = {sanitize: (html: string, options: Record<string, unknown>) => string; removed?: unknown};
 
 // Elements that embed other content: one the sanitizer removes is said, whatever its attributes.
@@ -302,7 +327,8 @@ export async function readDocument(request: DocumentRequest, source: DocumentSou
   if (planned.view === 'text' && text.includes('\u0000')) return {ok: false, refusal: 'not-viewable'};
   const page = doc ?? document;
   if (planned.view === 'text') {
-    return {ok: true, srcdoc: frameDocument(preformatted(text), texts, true, page)};
+    const diff = source.kind === 'file' && !source.source && ['.diff', '.patch'].includes(source.ext.toLowerCase());
+    return {ok: true, srcdoc: frameDocument(diff ? formattedDiff(text) : preformatted(text), texts, true, page)};
   }
   if (planned.view === 'markdown') {
     try {

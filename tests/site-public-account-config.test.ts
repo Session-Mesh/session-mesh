@@ -66,6 +66,10 @@ test('only the managed app advertises a standalone launch into its own app direc
     try {
       assert.equal(site.run.status, 0, site.run.stderr);
       const read = (file: string) => fs.readFileSync(path.join(site.output, file), 'utf8');
+      for (const asset of ['static/vendor/marked.min.js', 'static/vendor/purify.min.js']) {
+        assert.equal(fs.existsSync(path.join(site.output, asset)), !!profile);
+        if (profile) assert.equal(read(asset), fs.readFileSync(asset, 'utf8'));
+      }
       const file = 'static/managed.webmanifest';
       for (const page of ['app/index.html', 'app/callback.html', 'app/preview/index.html']) {
         assert.equal(read(page).includes('rel="manifest"'), !!profile && page === 'app/index.html');
@@ -287,6 +291,23 @@ for (const profile of ['', 'managed-v1']) test(
         });
         await page.locator('.public-runner-pairing').waitFor({state: 'visible'});
         if (profile) {
+          const rendered = await page.evaluate(async () => {
+            const reader = (window as any).MeshPaneActions.transportDocuments;
+            const outputs = [];
+            for (const [ext, body] of [['.md', '# Sample'], ['.html', '<h1>Sample</h1><script>unsafe()</script>'],
+              ['.diff', '+ <test>'], ['.patch', '- <old>'], ['.ts', 'const x = 1;']]) {
+              const result = await reader.readDocument(async () => new Response(body),
+                {kind: 'file', url: '/view/example', ext, inert: false, source: false}, {omitted: 'omitted'});
+              outputs.push(result.srcdoc);
+            }
+            return outputs;
+          });
+          assert.match(rendered[0], /<h1>Sample<\/h1>/);
+          assert.match(rendered[1], /<h1>Sample<\/h1>/);
+          assert.doesNotMatch(rendered[1], /unsafe\(\)/);
+          assert.match(rendered[2], /class="added">\+ &lt;test&gt;/);
+          assert.match(rendered[3], /class="deleted">- &lt;old&gt;/);
+          assert.match(rendered[4], /const x = 1;/);
           const dialog = page.locator('.public-runner-pairing');
           const scan = dialog.getByRole('button', {name: 'Scan QR code'});
           const input = dialog.locator('textarea');

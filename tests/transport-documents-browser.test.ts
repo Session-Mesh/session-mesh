@@ -803,14 +803,17 @@ describe('document mode "request"', {skip}, () => {
     const shown = await page.evaluate(async () => {
       const documents = (globalThis as unknown as {MeshPaneActions: {transportDocuments: {readDocument(request: (input: string) => Promise<Response>,
         source: unknown, texts: {omitted: string}, doc: Document): Promise<{ok: boolean; srcdoc?: string}>}}}).MeshPaneActions.transportDocuments;
-      const read = async (body: string, ext: string) => {
-        const result = await documents.readDocument(async () => new Response(body), {kind: 'file', url: '/view/c/f' + ext, ext, inert: false, source: false},
+      const read = async (body: string, ext: string, source = false) => {
+        const result = await documents.readDocument(async () => new Response(body), {kind: 'file', url: '/view/c/f' + ext, ext, inert: false, source},
           {omitted: 'OMITTED'}, document);
         const doc = new DOMParser().parseFromString(result.srcdoc ?? '', 'text/html');
-        return {pre: doc.querySelector('pre')?.textContent ?? null, notice: doc.querySelector('[role="note"]')?.textContent ?? null,
+        return {added: doc.querySelectorAll('pre .added').length, pre: doc.querySelector('pre')?.textContent ?? null, notice: doc.querySelector('[role="note"]')?.textContent ?? null,
           text: doc.body.textContent};
       };
       return {
+        patch: await read('+ hello\r\n- old\r\n', '.patch'),
+        source: await read('+ hello\r\n- old\r\n', '.diff', true),
+        large: await read('+ row\n'.repeat(10001), '.diff'),
         leading: await read('\nhello', '.txt'), twice: await read('\n\nhello', '.txt'), plain: await read('hello', '.txt'),
         stylesheet: await read('<!doctype html><html><head><link rel="stylesheet" href="theme.css"></head><body><p>styled</p></body></html>', '.html'),
         frame: await read('<p>framed</p><iframe src="inner.html"></iframe>', '.html'),
@@ -821,6 +824,12 @@ describe('document mode "request"', {skip}, () => {
         refresh: await read('<!doctype html><html><head><meta http-equiv="refresh" content="0;url=next.html"></head><body><p>r</p></body></html>', '.html'),
       };
     });
+    assert.equal(shown.patch.pre, '+ hello\n- old\n');
+    assert.equal(shown.patch.added, 1);
+    assert.equal(shown.source.pre, shown.patch.pre);
+    assert.equal(shown.source.added, 0);
+    assert.equal(shown.large.pre, '+ row\n'.repeat(10001));
+    assert.equal(shown.large.added, 0);
     assert.equal(shown.leading.pre, '\nhello');
     assert.equal(shown.twice.pre, '\n\nhello');
     assert.equal(shown.plain.pre, 'hello');

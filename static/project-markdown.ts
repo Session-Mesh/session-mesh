@@ -24,7 +24,10 @@ export async function markdownLibraries(doc: Document): Promise<MarkdownWindow> 
       for (const [name, file] of [['marked', 'marked.min.js'], ['DOMPurify', 'purify.min.js']] as const) {
         if (win[name]) continue;
         await new Promise<void>((resolve, reject) => {
-          const script = doc.createElement('script'); script.src = '/viewlib/' + file;
+          const script = doc.createElement('script');
+          const assets = doc.head.querySelector<HTMLMetaElement>('meta[name="mesh-document-assets"]')?.content;
+          const root = assets === '../static/vendor/' || assets === '../../static/vendor/' ? assets : '/viewlib/';
+          script.src = new URL(root + file, doc.URL).href;
           script.onload = () => resolve(); script.onerror = () => reject(Error('Markdown unavailable'));
           doc.head.append(script);
         });
