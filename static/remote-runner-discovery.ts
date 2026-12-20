@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import {sessionTitle, sessionLocation, sessionSearch} from './client-presentation.ts';
+import {compareSessionOrder} from './sessions-contract.ts';
 import type {createAttachmentAttempt} from './public-account-bearer.ts';
 import {observeAttachment} from './runner-attachment-status.ts';
 import {runnerRegistrationKey} from './multi-runner-listing.ts';
@@ -528,8 +529,11 @@ export function mountRemoteRunnerDiscovery(
     const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.className = 'btn';
     cancel.textContent = t('account.runnerSessionCancel');
     let finish: (value: ExactRunnerSession | null) => void = () => {};
+    const refreshRows: Array<() => void> = [];
+    let refreshWorkspace: (() => void) | undefined;
     if (!sessions.length) {
       const empty = doc.createElement('p'); empty.textContent = t('account.runnerSessionEmpty');
+      refreshWorkspace = () => { empty.textContent = t('account.runnerSessionEmpty'); };
       menu.append(details, empty, cancel);
     } else {
       const counts = new Map<string, number>();
@@ -556,10 +560,14 @@ export function mountRemoteRunnerDiscovery(
         const created = doc.createElement('small');
         created.className = 'account-runner-session-created';
         const createdLabel = `${new Date(session.created * 1000).toLocaleString()} (${session.created})`;
-        created.textContent = t('account.runnerSessionCreated', {created: createdLabel});
-        button.setAttribute('aria-label', t('account.runnerSessionSelect',
-          {runner: runner.runnerId, registration: runner.registrationId, session: display?.label ? display.label + ' · ' + session.name : session.name, created: createdLabel}));
-        button.title = session.name + ' · ' + created.textContent;
+        const translateRow = () => {
+          created.textContent = t('account.runnerSessionCreated', {created: createdLabel});
+          button.setAttribute('aria-label', t('account.runnerSessionSelect',
+            {runner: runner.runnerId, registration: runner.registrationId, session: display?.label ? display.label + ' · ' + session.name : session.name, created: createdLabel}));
+          button.title = session.name + ' · ' + created.textContent;
+        };
+        translateRow();
+        refreshRows.push(translateRow);
         if (counts.get(session.name)! > 1) {
           created.classList.add('meta');
           button.append(created);
@@ -586,15 +594,20 @@ export function mountRemoteRunnerDiscovery(
       if (sessions.some(s => s.display)) {
         menu.dataset.workspace = 'true';
         const description = doc.createElement('p');
-        description.textContent = t('account.runnerProjectGroups');
+        let projectsView = false;
         menu.append(description);
         const renderWorkspace = (projects: boolean) => {
+          projectsView = projects;
+          description.textContent = t('account.runnerProjectGroups');
           description.hidden = !projects;
           headings.clear();
           list.replaceChildren();
           const groups = new Map<string, HTMLLIElement[]>();
+          // The integer-only inventory encodes an absent rank as -1.
+          const order = ({created, display}: ExactRunnerSession) =>
+            ({created, rank: display && display.rank >= 0 ? display.rank : null});
           const sorted = [...sessions].sort((a,b) => Number(!!b.display?.pinned) - Number(!!a.display?.pinned) ||
-            (a.display?.rank ?? 0) - (b.display?.rank ?? 0));
+            compareSessionOrder(order(a), order(b)));
           for (const row of sorted) {
             const d = row.display;
             const key = projects ? d?.project || d?.directory || t('work.noProject')
@@ -609,6 +622,11 @@ export function mountRemoteRunnerDiscovery(
             list.append(heading, ...items);
           }
           applyFilter();
+        };
+        refreshWorkspace = () => {
+          const focused = list.contains(doc.activeElement) ? doc.activeElement as HTMLElement : null;
+          renderWorkspace(projectsView);
+          focused?.focus({preventScroll: true});
         };
         menu.addEventListener('mesh-workspace-view', e => renderWorkspace((e as CustomEvent).detail === 'projects'));
         renderWorkspace(false);
@@ -687,7 +705,13 @@ export function mountRemoteRunnerDiscovery(
         };
       };
       cancelSessionChoice = remove;
-      refreshMenu = () => { heading.textContent = t('account.runnerSessions', {count: sessions.length}); };
+      refreshMenu = () => {
+        heading.textContent = t('account.runnerSessions', {count: sessions.length});
+        source.textContent = t('account.runnerSessionSource', {runner: runner.runnerId, registration: runner.registrationId});
+        cancel.textContent = t('account.runnerSessionCancel');
+        for (const refresh of refreshRows) refresh();
+        refreshWorkspace?.();
+      };
       cancel.addEventListener('click', () => {
         if (owner && owner === selectionAbort && selectionResolved) cancelFollow.click();
         else remove();

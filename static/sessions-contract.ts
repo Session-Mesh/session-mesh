@@ -7,6 +7,13 @@
 // the server side changes this file only.
 
 export type Row = Record<string, unknown>;
+
+// Match listing_rows.mesh_order. Unmoved sessions precede even rank zero.
+export function compareSessionOrder(a: Row, b: Row): number {
+  if (typeof a.rank === 'number') return typeof b.rank === 'number' ? a.rank - b.rank : 1;
+  if (typeof b.rank === 'number') return -1;
+  return (typeof b.created === 'number' ? b.created : 0) - (typeof a.created === 'number' ? a.created : 0);
+}
 export type RowState = "loading" | "ready" | "slow" | "unreachable" | "error";
 const ROW_STATES: ReadonlySet<string> = new Set(["loading", "ready", "slow", "unreachable", "error"]);
 // `unreachable` is the page's own judgement (its PTY host is silent): a server's `state` never says it.
@@ -140,10 +147,8 @@ export function mergeListing(previous: Row | null, next: Row, since: number | nu
     changed.delete(id);
   }
   mesh.unshift(...changed.values());
-  // The server's order (server.list_sessions): sessions never moved first, newest on top, then by rank.
-  const order = (row: Row) => typeof row.rank === "number" ? [1, row.rank] : [0, -(typeof row.created === "number" ? row.created : 0)];
   if (mesh.some((row) => "rank" in row)) {
-    mesh.sort((a, b) => { const [x0, x1] = order(a), [y0, y1] = order(b); return (x0! - y0!) || (x1! - y1!); });
+    mesh.sort(compareSessionOrder);
   }
   return { ...previous, ...next, mesh, external: Array.isArray(next.external) ? next.external : previous.external };
 }
