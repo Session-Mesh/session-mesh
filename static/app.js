@@ -7001,7 +7001,9 @@ function reloadHolds() {
   for (const pane of panes) {
     const count = [...pane.inputAcks.values()].reduce((sum, entry) => sum + entry.input.pendingBytes, 0);
     if (count) add("input-ack", t("reload.hold.inputAck", { count }), pane);
-    if ([...pane.inputAcks.values()].some((entry) => entry.lease?.dirty))
+    // During replay a key can still be queued before the ACK actor sees it.
+    if (pane.conn?.queuedHumanInput?.length || pane.conn?.activeHumanInput || pane.conn?.flushingHumanInput ||
+        [...pane.inputAcks.values()].some((entry) => entry.lease?.dirty))
       add("input-draft", t("reload.hold.inputDraft"), pane);
     if (pane.recoveredComposeDraft?.text) add("input-draft", t("reload.hold.inputDraft"), pane.recoveredComposeDraft);
     if (pane.recoveredLineDrafts?.size) add("input-draft", t("reload.hold.inputDraft"), pane.recoveredLineDrafts);

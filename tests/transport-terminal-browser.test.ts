@@ -184,7 +184,16 @@ describe('a terminal through a transport adapter', {skip}, () => {
             terminal.frame(JSON.stringify({t: 'input_capability', created: 1234, id: terminal.spec.inputAck!.id, supported: true}));
           }, id);
           await shows(page, 'BOUND');
-          await page.evaluate(() => (active as any).send('test\r', true));
+          const deferred = await page.evaluate(async () => {
+            const pane = active as any, runtime = await started as any;
+            pane.conn.replaying = true;
+            pane.send('test\r', true);
+            const state = [pane.conn.queuedHumanInput.length, pane.inputAck.pendingBytes, runtime.canSwitch()];
+            pane.conn.replaying = false;
+            pane.flushReplayInput(pane.conn);
+            return state;
+          });
+          assert.deepEqual(deferred, [1, 0, false]);
           await page.waitForFunction(() => testTransport.terminals[0]!.sent.some(frame => typeof frame !== 'string'),
             null, {timeout: 3000});
           assert.equal(await page.evaluate(async () => {
