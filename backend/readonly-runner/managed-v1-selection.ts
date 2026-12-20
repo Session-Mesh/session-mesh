@@ -18,10 +18,13 @@ export function isUnfinishedChoice(error: unknown): error is Error {
   return error instanceof UnfinishedChoice;
 }
 
+// Browsing an approved inventory is independent of the short pairing and control prompts.
+const MENU_IDLE_MS = 15 * 60_000;
+
 /** Publish inventory only after pairing_ready, retaining its duplicate-ready guard. */
 export async function selectManagedV1Session(channel: SelectionChannel, ready: PairingReadyHandoff,
-  sessions: readonly SessionIdentity[], timeoutMs = 60_000): Promise<SessionIdentity> {
-  if (channel.readyState !== 'open' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000)
+  sessions: readonly SessionIdentity[], timeoutMs = MENU_IDLE_MS): Promise<SessionIdentity> {
+  if (channel.readyState !== 'open' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MENU_IDLE_MS)
     { channel.close(); throw new Error('pairing_selection_invalid'); }
   return await new Promise<SessionIdentity>((resolve, reject) => {
     let active = true;

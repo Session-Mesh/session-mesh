@@ -135,7 +135,9 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
         if (!invitation) return 'unpaired';
         const pending = await selectBrowserInvitation(invitation, fetcher, linked);
         if (linked.aborted) return 'unavailable';
-        following = connectBrowserSelection(pending, {...options, browserCertificate: trusted.browserCertificate,
+        following = connectBrowserSelection(pending, {...options,
+          ...(trusted.saveVerifiedApproval ? {saveVerifiedApproval: trusted.saveVerifiedApproval} : {}),
+          browserCertificate: trusted.browserCertificate,
           signal: linked}, selection => createPublicRunnerSignaling(fetcher, selection), trusted.retainedApproval);
       }
     } catch { return 'unavailable'; }
@@ -143,11 +145,6 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
       const connection = paired.connection;
       if (linked.aborted) { connection.close(); return; }
       try {
-        if (trusted.saveVerifiedApproval &&
-            (!connection.verifiedApprovalEnvelope ||
-              !await trusted.saveVerifiedApproval(connection.verifiedApprovalEnvelope)))
-          throw new Error('runner_approval_unavailable');
-        if (linked.aborted) { connection.close(); return; }
         await bridge.attachTransport(paired, runner, linked, account);
         if (linked.aborted) { connection.close(); return; }
         const previous = attached;

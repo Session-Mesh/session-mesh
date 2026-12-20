@@ -373,7 +373,7 @@
   "account.runnerFollowCancelled": "Browser follow stopped. The runner request was already sent; you can try again.",
   "account.runnerSelectionRefused": "This runner refused the connection request.",
   "account.runnerFollowUnavailable": "Browser pairing is unavailable. This runner needs an independently provisioned browser certificate.",
-  "account.runnerSessionTitle": "Choose a session",
+  "account.runnerSessions": "Runner sessions ({count})",
   "account.runnerSessionSource": "Sessions reported by {runner}, registration {registration}",
   "account.runnerSessionSelect": "Select session {session}, created {created}, on runner {runner}, registration {registration}",
   "account.runnerSessionCreated": "Created {created}",

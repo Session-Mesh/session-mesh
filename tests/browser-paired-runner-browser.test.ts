@@ -358,7 +358,12 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 return mode === 'public_save_abort' && trusted ? {...trusted,
                   saveVerifiedApproval: async () => {saveStarted(); await heldSave; return true;}} : trusted;
               },
-                chooseSession: async (_runner: any, sessions: any[]) => sessions[0],
+                chooseSession: async (target: any, sessions: any[]) => {
+                  const saved = await api.createHostedRunnerCertificateStore({accountNamespace: account,
+                    runner: target, enabled: true}).loadRetained();
+                  if (saved?.envelope !== approvalEnvelope) throw new Error("approval_missing_before_choice");
+                  return sessions[0];
+                },
                 attachTransport: (value: any) => {attachments++; attached(value);}, followState: () => {}};
               const state = await api.createPublicPairedRunnerSelection(fetcher, bridge,
                 controller.signal)({registrationId: 'reg', runnerId: 'run'}, controller.signal);
@@ -430,7 +435,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           assert.equal(result.cancelledAfterSave, true);
           assert.equal(result.attachments, 0, 'cancelled save must not attach a replacement');
           assert.equal(result.ready, true);
-          assert.equal(result.selected, true);
+          assert.equal(result.selected, false, 'approval must be saved before any terminal selection');
           assert.equal(result.selectionPosts, 1);
           continue;
         }

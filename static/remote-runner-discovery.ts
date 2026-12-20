@@ -80,6 +80,7 @@ export function mountRemoteRunnerDiscovery(
   read: (signal: AbortSignal) => Promise<Response>,
   timeoutMs = 10_000,
   selectionTimeoutMs = timeoutMs,
+  sidebar?: {show(): void; finished(selected: boolean): void},
 ) {
   const doc = host.ownerDocument;
   const status = doc.createElement('p');
@@ -281,7 +282,7 @@ export function mountRemoteRunnerDiscovery(
   let followStatus: 'account.runnerConnected' | 'account.runnerFollowFailed' | null = null;
   let reloadRequired = false;
   let cancelSessionChoice: (() => void) | null = null;
-  let dialogHeading: HTMLHeadingElement | null = null;
+  let refreshMenu: (() => void) | null = null;
   const syncSelectionButtons = () => {
     list.querySelectorAll<HTMLButtonElement>('button[data-runner-select]').forEach(button => {
       button.disabled = reloadRequired || !!selectionAbort || pendingSelections.has(runnerRegistrationKey({registrationId: button.dataset.runnerSelect!,
@@ -488,20 +489,30 @@ export function mountRemoteRunnerDiscovery(
   function selectRunnerSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[], signal: AbortSignal) {
     cancelSessionChoice?.();
     if (!signedIn || signal.aborted || sessions.length > 256) return Promise.resolve(null);
-    const dialog = doc.createElement('dialog');
-    dialog.className = 'account-runner-session-dialog';
-    const heading = doc.createElement('h2');
-    heading.textContent = t('account.runnerSessionTitle');
+    const anchor = doc.getElementById('list');
+    if (!anchor) return Promise.resolve(null);
+    const menu = doc.createElement('section');
+    menu.className = 'account-runner-session-menu';
+    const details = doc.createElement('details');
+    const heading = doc.createElement('summary');
+    heading.textContent = t('account.runnerSessions', {count: sessions.length});
     const source = doc.createElement('p');
     source.textContent = t('account.runnerSessionSource', {runner: runner.runnerId,
       registration: runner.registrationId});
+    details.append(heading, source);
     const list = doc.createElement('ul');
+    const filter = doc.querySelector<HTMLInputElement>('#filter');
+    const applyFilter = () => {
+      const term = filter?.value.trim().toLowerCase() ?? '';
+      for (const item of list.children as HTMLCollectionOf<HTMLElement>)
+        item.hidden = !item.dataset.name?.includes(term);
+    };
     const cancel = doc.createElement('button'); cancel.type = 'button'; cancel.className = 'btn';
     cancel.textContent = t('account.runnerSessionCancel');
     let finish: (value: ExactRunnerSession | null) => void = () => {};
     if (!sessions.length) {
       const empty = doc.createElement('p'); empty.textContent = t('account.runnerSessionEmpty');
-      dialog.append(heading, source, empty, cancel);
+      menu.append(details, empty, cancel);
     } else {
       for (const session of sessions) {
         const item = doc.createElement('li');
@@ -515,33 +526,32 @@ export function mountRemoteRunnerDiscovery(
           {runner: runner.runnerId, registration: runner.registrationId, session: session.name, created: createdLabel}));
         button.append(doc.createElement('br'), created);
         button.addEventListener('click', () => finish({name: session.name, created: session.created}));
+        item.dataset.name = session.name.toLowerCase();
         item.append(button); list.append(item);
       }
-      dialog.append(heading, source, list, cancel);
+      menu.append(details, list, cancel);
     }
-    // Account can be hidden while the runner prepares its inventory. A modal
-    // under a hidden ancestor would block the page without showing any choices.
-    doc.body.append(dialog);
+    anchor.before(menu);
+    filter?.addEventListener('input', applyFilter);
+    applyFilter();
     return new Promise<ExactRunnerSession | null>(resolve => {
       let settled = false;
       finish = (value: ExactRunnerSession | null) => {
         if (settled) return;
         settled = true; signal.removeEventListener('abort', onAbort);
-        dialog.removeEventListener('close', onClose);
-        if (dialog.open) dialog.close();
-        dialog.remove();
-        if (cancelSessionChoice === cancelChoice) { cancelSessionChoice = null; dialogHeading = null; }
+        filter?.removeEventListener('input', applyFilter);
+        menu.remove();
+        if (cancelSessionChoice === cancelChoice) { cancelSessionChoice = null; refreshMenu = null; }
         resolve(value);
+        sidebar?.finished(!!value);
       };
-      const onClose = () => finish(null);
       const onAbort = () => finish(null);
       const cancelChoice = () => finish(null);
       cancelSessionChoice = cancelChoice;
-      dialogHeading = heading;
+      refreshMenu = () => { heading.textContent = t('account.runnerSessions', {count: sessions.length}); };
       cancel.addEventListener('click', cancelChoice);
-      dialog.addEventListener('close', onClose);
       signal.addEventListener('abort', onAbort, {once: true});
-      try { dialog.showModal(); }
+      try { sidebar?.show(); }
       catch { finish(null); }
     });
   }
@@ -638,7 +648,7 @@ export function mountRemoteRunnerDiscovery(
         button.setAttribute('aria-label', `${t('account.runnerSelect')} ${button.dataset.runnerId}` +
           ((counts.get(button.dataset.runnerId!) ?? 0) > 1 ? ` ${button.dataset.runnerSelect}` : ''));
       }
-      if (dialogHeading) dialogHeading.textContent = t('account.runnerSessionTitle');
+      refreshMenu?.();
     },
     selectRunnerSession,
     dispose() { this.signedOut(); refresh.remove(); },
