@@ -5,7 +5,7 @@
 // poller and page signals, the progressive contract adapter, the status rules and their view, the
 // sessions known on this device, the focus order, the host-silence rows, the open replay cutoff,
 // and the generic keyed rendering and list window.
-// Built to static/sessions-progress.js (global MeshSessionsProgress) by tools/build-sessions-progress.mjs.
+// Built to static/sessions-progress.js (global MeshSessionsProgress) by tools/build.ts.
 export * from "./single-flight-poller.ts";
 export * from "./page-signals.ts";
 export * from "./sessions-contract.ts";

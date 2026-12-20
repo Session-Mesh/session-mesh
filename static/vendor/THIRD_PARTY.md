@@ -103,7 +103,7 @@ Facebook, Inc. and its affiliates; `LICENSES/MIT-react.txt`).
 
 Known naming mismatch, not fixed here: `board-*.js` itself ends with "For license
 information please see board-<esbuild hash>.js.LEGAL.txt", the name esbuild gave
-the file before `tools/build-board.mjs` renamed it to the content-addressed
+the file before `tools/board-assets.mjs` renamed it to the content-addressed
 `board-<hash>.js.LEGAL.txt` that is shipped.
 
 The Excalidraw bundle inside `board-*.js` also embeds libraries that no notice

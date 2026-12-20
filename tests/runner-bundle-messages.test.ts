@@ -13,7 +13,7 @@ test('web-only edits leave the runner byte-identical while pairing edits invalid
   t.after(() => rmSync(cwd, {recursive: true, force: true}));
   for (const dir of ['backend/readonly-runner', 'static/i18n', 'static/vendor', 'tools/third-party'])
     mkdirSync(join(cwd, dir), {recursive: true});
-  for (const file of ['tools/build-readonly-runner.mjs', 'tools/third-party/board-inventory.mjs'])
+  for (const file of ['tools/build.ts','tools/build-manifest.ts', 'tools/third-party/board-inventory.mjs'])
     copyFileSync(file, join(cwd, file));
   symlinkSync(resolve('node_modules'), join(cwd, 'node_modules'), 'dir');
   writeFileSync(join(cwd, 'backend/readonly-runner/runner.ts'), `
@@ -25,7 +25,7 @@ test('web-only edits leave the runner byte-identical while pairing edits invalid
     for (const lang of ['en', 'fr'])
       writeFileSync(join(cwd, 'static/i18n', lang + '.json'),
         JSON.stringify({'ui.example': web, 'runnerPairing.example': lang + pairing}));
-    execFileSync(process.execPath, ['tools/build-readonly-runner.mjs'], {cwd});
+    execFileSync(process.execPath, ['--experimental-strip-types','tools/build.ts','--only','readonly-runner'], {cwd});
     return readFileSync(join(cwd, 'static/vendor/readonly-runner.cjs'), 'utf8');
   }
   const original = build('first', 'message');
