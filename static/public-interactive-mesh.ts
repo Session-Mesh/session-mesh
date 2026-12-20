@@ -24,14 +24,14 @@ export async function publicRunnerStoragePrefix(account: string, runner: RemoteR
 
 /** Start the existing Mesh UI only after signed pairing, history and separate input consent. */
 export async function startVerifiedPublicMesh(paired: PairingVerified, runner: RemoteRegistration,
-  account: string, signal: AbortSignal, start: Start): Promise<Started> {
+  account: string, signal: AbortSignal, start: Start, awaitingControl?: () => void): Promise<Started> {
   if (signal.aborted || paired?.state !== 'pairing_verified' ||
       paired.selection.registrationId !== runner.registrationId ||
       paired.selection.runnerId !== runner.runnerId)
     throw new TypeError('public_runner_ui_scope_invalid');
   const storagePrefix = await publicRunnerStoragePrefix(account, runner);
   if (signal.aborted) throw new Error('public_runner_ui_aborted');
-  const transport = await prepareInteractiveRunnerTransport(paired.connection, signal);
+  const transport = await prepareInteractiveRunnerTransport(paired.connection, signal, awaitingControl);
   try {
     if (signal.aborted) throw new Error('public_runner_ui_aborted');
     const page = await start({transport, storagePrefix, unauthenticated: null});

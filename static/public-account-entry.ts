@@ -99,7 +99,11 @@ function signedOut(message = 'account.authSignedOut') {
   if (signIn) signIn.hidden = false;
   if (signOut) signOut.hidden = true;
   show(message);
-  if (interactiveClaimed) window.location.reload(); // MeshUI.start owns one transport for this document.
+  if (message === 'account.authExpired') window.dispatchEvent(new Event('mesh-account-expired'));
+  if (interactiveClaimed) {
+    if (message === 'account.authExpired') window.history.replaceState(null, '', new URL('./#sign-in-expired', window.location.href).href);
+    window.location.reload();
+  } // MeshUI.start owns one transport for this document.
 }
 
 function signedIn(access: PublicAccessToken) {
@@ -122,21 +126,31 @@ function signedIn(access: PublicAccessToken) {
     (section.parentElement ?? section).append(host);
     remotePane = mountVerifiedRemotePane(host, key => window.MeshI18n?.t?.(key) ?? key);
   }
-  const pairedSelection = bridge?.enabled === true && chooser && (!bridge.interactiveMesh || dedicatedInteractive)
+  const pairedSelection: ReturnType<typeof createPublicPairedRunnerSelection> = bridge?.enabled === true && chooser && (!bridge.interactiveMesh || dedicatedInteractive)
     ? createPublicPairedRunnerSelection(bearerFetch, {
       ...bridge,
+      canReturnToAccount: () => dedicatedInteractive && !interactiveClaimed && !currentLifetime.aborted,
       chooseSession: (runner, sessions, signal) => chooser(runner, sessions, signal),
       attachTransport: async (paired, runner, signal, account) => {
         if (!dedicatedInteractive) {remotePane!.attach(paired, runner); return;}
         if (interactiveClaimed || !window.MeshUI?.start) throw new Error('public_runner_ui_unavailable');
-        interactiveClaimed = true;
         interactivePage = await startVerifiedPublicMesh(paired, runner, account, signal,
-          options => window.MeshUI!.start!(options));
+          options => {
+            if (interactiveClaimed || signal.aborted) throw new Error('public_runner_ui_unavailable');
+            interactiveClaimed = true;
+            window.dispatchEvent(new Event('mesh-runner-starting'));
+            signal.addEventListener('abort', () => {
+              if (!currentLifetime.aborted && token) showInteractiveRecovery();
+            }, {once: true});
+            return window.MeshUI!.start!(options);
+          }, () => {
+            if (!signal.aborted) window.dispatchEvent(new Event('mesh-runner-awaiting-control'));
+          });
       },
       followState: (runner, state, attemptSignal) => {
         window.dispatchEvent(new CustomEvent('mesh-runner-follow-state',
           {detail: {runner, state, attemptSignal}}));
-        if (dedicatedInteractive && state === 'failed') showInteractiveRecovery();
+        if (dedicatedInteractive && state === 'failed' && !pairedSelection.canRetry?.(attemptSignal)) showInteractiveRecovery();
       },
     }, currentLifetime, dedicatedInteractive && window.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true
       ? createPublicAccountRenewal(config!.issuer, () => currentLifetime.aborted ? null : token,
@@ -167,6 +181,9 @@ function signedIn(access: PublicAccessToken) {
     },
     selectRegistration,
   }}));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && token === access && access.expiresAt <= Date.now()) signedOut('account.authExpired');
+  }, {signal: currentLifetime});
   expiry = setTimeout(() => signedOut('account.authExpired'), Math.max(0, access.expiresAt - Date.now()));
 }
 
@@ -197,7 +214,12 @@ if (validConfig && section && signIn && signOut && status) {
   signIn.hidden = isCallback;
   status.hidden = false;
   document.querySelectorAll<HTMLElement>('.account-remote-placeholder').forEach(element => { element.hidden = true; });
-  show(isCallback ? 'account.authCompleting' : 'account.authSignedOut');
+  const expired = !isCallback && window.location.hash === '#sign-in-expired';
+  if (expired) window.history.replaceState(null, '', window.location.pathname);
+  show(isCallback ? 'account.authCompleting' : expired ? 'account.authExpired' : 'account.authSignedOut');
+  window.addEventListener('mesh-runner-ui-unavailable', () => {
+    if (interactiveClaimed && token) showInteractiveRecovery();
+  });
   signIn.addEventListener('click', () => {
     if (signIn.disabled) return;
     signIn.disabled = true;

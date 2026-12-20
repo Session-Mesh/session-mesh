@@ -53,7 +53,10 @@ test('public Account sign-in stays disabled without config and is explicit on de
           redirectUri: 'https://app.example.test/app/callback',
         };
       });
+      await page.evaluate(() => history.replaceState(null, '', new URL('./#sign-in-expired', location.href).href));
       await page.reload();
+      await page.waitForFunction(() => document.querySelector('#account-public-auth-status')?.getAttribute('data-i18n') === 'account.authExpired', null, {timeout: 3000});
+      assert.equal(new URL(page.url()).hash, '');
       if (width === 390) {
         await page.locator('#btn-menu').tap();
         await page.locator('#btn-mobile-actions').tap();

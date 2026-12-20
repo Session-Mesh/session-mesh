@@ -25,7 +25,7 @@ const dimension = (value: unknown): value is number =>
  * Requests still require the connection's independently scoped direct provider.
  */
 export async function prepareInteractiveRunnerTransport(connection: BrowserRunnerConnection,
-  signal: AbortSignal): Promise<MeshTransport> {
+  signal: AbortSignal, awaitingControl?: () => void): Promise<MeshTransport> {
   if (!connection.requestInteractive || signal.aborted) throw new TypeError('runner_control_unavailable');
   const session = connection.session;
   const source = connection.transport;
@@ -87,6 +87,7 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
       timer = setTimeout(() => reject(new Error('runner_history_timeout')), HISTORY_TIMEOUT_MS);
     })]).finally(() => {if (timer) clearTimeout(timer);});
     if (closed || channelClosed || linked.aborted) throw new Error('runner_terminal_closed');
+    awaitingControl?.();
     control = await connection.requestInteractive(linked);
     if (closed || channelClosed || linked.aborted || control.state !== 'granted') {
       control.close();

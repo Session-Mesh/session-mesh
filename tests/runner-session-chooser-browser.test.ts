@@ -70,11 +70,12 @@ test('hosted inventory survives selection until disconnect and opens only the co
       await page.evaluate(() => {
         const w = window as any;
         const read = async () => Response.json([{registration_id: 'reg', runner_id: 'run'}]);
-        w.opened = [];
+        w.opened = []; w.listed = false;
         w.controller = new AbortController();
         const panel = w.SessionChooserTest.mountRemoteRunnerDiscovery(document.querySelector('#host'),
           (key: string) => key, read, 5000, 5000, {show() {}, finished() {},
-            open(row: unknown) { w.opened.push(row); return true; }});
+            async refresh() { w.listed = true; },
+            open(row: unknown) { if (!w.listed) return false; w.opened.push(row); return true; }});
         panel.signedIn(async (runner: unknown, signal: AbortSignal) => {
           w.ready = (attempt: AbortSignal = signal) => panel.followState(runner, 'connected', attempt);
           w.selected = await panel.selectRunnerSession(runner,
@@ -91,11 +92,54 @@ test('hosted inventory survives selection until disconnect and opens only the co
       await page.evaluate(() => (window as any).ready(new AbortController().signal));
       assert.deepEqual(await page.evaluate(() => (window as any).opened), []);
       await page.evaluate(() => (window as any).ready());
+      await page.waitForFunction(() => (window as any).opened.length === 1);
       assert.deepEqual(await page.evaluate(() => (window as any).opened), [{name: 'one', created: 1.5}]);
       assert.equal(await rows.count(), 2);
       await page.evaluate(() => (window as any).controller.abort());
       assert.equal(await rows.count(), 0);
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+test('a failed or cancelled control returns to Account and allows a fresh inventory', {skip}, async () => {
+  const bundle = await build({entryPoints: ['static/remote-runner-discovery.ts'], bundle: true,
+    write: false, format: 'iife', globalName: 'SessionChooserTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}, hasTouch: true});
+    await page.setContent('<body class="public-account-auth-enabled"><section id="host"></section><div id="list"></div></body>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    await page.evaluate(() => {
+      const w = window as any;
+      w.attempts = [];
+      w.recoveries = 0;
+      const panel = w.SessionChooserTest.mountRemoteRunnerDiscovery(document.querySelector('#host'),
+        (key: string) => key, async () => Response.json([{registration_id: 'reg', runner_id: 'run'}]),
+        5000, 5000, {show() {}, finished() {}, recover() {w.recoveries++;}, open() {return true;}});
+      panel.signedIn(async (runner: unknown, signal: AbortSignal) => {
+        w.attempts.push({signal, fail: () => panel.followState(runner, 'failed', signal)});
+        void panel.selectRunnerSession(runner, Array.from({length: 44}, (_, i) =>
+          ({name: 'agent-' + i, created: i + 1})), signal);
+        return 'pending';
+      });
+    });
+    const runner = page.locator('button[data-runner-select]');
+    const menu = page.locator('.account-runner-session-menu');
+    const rows = menu.locator('li button');
+    for (const i of [0, 1, 2]) {
+      await runner.tap();
+      assert.equal(await rows.count(), 44);
+      await rows.nth(43 - i).tap();
+      assert.equal(await menu.locator('[role=status]').textContent(), 'account.runnerHistory');
+      await page.evaluate(() => window.dispatchEvent(new Event('mesh-runner-awaiting-control')));
+      assert.equal(await menu.locator('[role=status]').textContent(), 'account.runnerOpening');
+      if (i === 0) await menu.locator('button.btn').tap();
+      else await page.evaluate(() => (window as any).attempts.at(-1).fail());
+      assert.equal(await menu.count(), 0);
+      assert.equal(await runner.isEnabled(), true);
+      assert.equal(await page.evaluate(() => (window as any).attempts.at(-1).signal.aborted), true);
+    }
+    assert.equal(await page.evaluate(() => (window as any).recoveries), 3);
   } finally { await browser.close(); }
 });

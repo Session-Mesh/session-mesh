@@ -7904,6 +7904,8 @@ const remoteRunnerDiscovery = MeshPaneActions.mountRemoteRunnerDiscovery(
         if (document.querySelector(".account-runner-session-menu") && !accounting) openMobileSessions();
       }, 0);
     },
+    recover() { setAccount(true); },
+    refresh() { return refresh(); },
     open(target) {
       const row = data.mesh.find(s => s.id === target.name && s.name === target.name && s.created === target.created);
       if (!meshTransportOpen || meshStopped || !row || !rowAuthoritative(row)) return false;
@@ -7952,6 +7954,7 @@ window.addEventListener('mesh-runner-follow-state', event => {
   if (event.detail?.state === 'connected' || event.detail?.state === 'failed')
     remoteRunnerDiscovery.followState(event.detail.runner, event.detail.state, event.detail.attemptSignal);
 });
+window.addEventListener('mesh-account-expired', () => setAccount(true));
 window.addEventListener('mesh-runner-reload-required', () => {
   remoteRunnerDiscovery.requireReload();
   if (document.body.classList.contains("public-account-auth-enabled")) setAccount(true);
@@ -12771,7 +12774,15 @@ window.addEventListener("pagehide", (event) => {
   if (event.persisted && !meshPageFinal) suspendLocalPage();
   else disposeLocalPage();
 });
-window.addEventListener("pageshow", (event) => {if (event.persisted) void resumeLocalPage();});
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  if (meshContext && document.body.classList.contains("public-account-auth-enabled")) {
+    // The suspended pane closed its single-use terminal. Never attach it again.
+    window.dispatchEvent(new Event("mesh-runner-ui-unavailable"));
+    return;
+  }
+  void resumeLocalPage();
+});
 // Cached or selected terminal focus must not overtake a newer choice while its socket waited.
 document.addEventListener("focusin", () => { meshCacheFocusRevision++; });
 function retirePageInput(preserveDraft = false) {
