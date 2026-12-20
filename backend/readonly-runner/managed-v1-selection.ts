@@ -23,7 +23,7 @@ const MENU_IDLE_MS = 15 * 60_000;
 
 /** Publish inventory only after pairing_ready, retaining its duplicate-ready guard. */
 export async function selectManagedV1Session(channel: SelectionChannel, ready: PairingReadyHandoff,
-  sessions: readonly SessionIdentity[], timeoutMs = MENU_IDLE_MS): Promise<SessionIdentity> {
+  sessions: readonly SessionIdentity[], timeoutMs = MENU_IDLE_MS, signal?: AbortSignal): Promise<SessionIdentity> {
   if (channel.readyState !== 'open' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MENU_IDLE_MS)
     { channel.close(); throw new Error('pairing_selection_invalid'); }
   return await new Promise<SessionIdentity>((resolve, reject) => {
@@ -36,6 +36,7 @@ export async function selectManagedV1Session(channel: SelectionChannel, ready: P
       if (!active) return;
       active = false;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       channel.removeEventListener('close', onClose);
       if (error) { channel.close(); reject(error); }
       else resolve(selected!);
@@ -43,6 +44,9 @@ export async function selectManagedV1Session(channel: SelectionChannel, ready: P
     const onClose = () => finish(replayComplete ? abandoned('data_channel_closed')
       : new Error('data_channel_closed'));
     channel.addEventListener('close', onClose);
+    const onAbort = () => finish(abandoned('session_selection_timeout'));
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener('abort', onAbort, {once: true});
     const onMessage = (event: {data: unknown}) => {
       if (!active) { channel.close(); return; }
       if (selectedCandidate) { finish(new Error('session_selection_invalid')); return; }

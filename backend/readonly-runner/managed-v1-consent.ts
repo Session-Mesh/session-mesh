@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
+import {approvalDigest} from '../../static/browser-renewal-v1.ts';
+import type {LocalPairingDecision, LocalPairingProvider} from './local-pairing-provider.ts';
+import type {SessionIdentity} from './managed-inventory.ts';
 import {timingSafeEqual} from 'node:crypto';
 import type {PairingConsentRequest} from './local-pairing-provider.ts';
 import type {ManagedV1Console} from './managed-v1-console.ts';
@@ -93,4 +96,27 @@ export class ManagedV1ConsentGate {
   }
 
   clear(): void { this.ticket = null; }
+}
+
+/** A local owner grant is scoped to one signed browser approval and the
+ * configured PTY incarnations. Re-read the current approval before opening
+ * each writer, even after a successful pairing proof on this connection. */
+export async function ownerControlAllowed(
+  provider: Pick<LocalPairingProvider, 'authorize'>, decision: LocalPairingDecision,
+  policy: {approval: string; sessions: readonly SessionIdentity[]},
+  request: SessionIdentity & {browserFingerprint: Uint8Array}, signal: AbortSignal,
+): Promise<boolean> {
+  if (signal.aborted || request.browserFingerprint.length !== 32 ||
+      decision.browserFingerprint.length !== 32 ||
+      !timingSafeEqual(request.browserFingerprint, decision.browserFingerprint) ||
+      !policy.sessions.some(row => row.name === request.name && row.created === request.created)) return false;
+  try {
+    if (await approvalDigest(decision.approvalEnvelope) !== policy.approval || signal.aborted) return false;
+    const current = await provider.authorize({registration: decision.registration, runner: decision.runner,
+      browserFingerprint: Uint8Array.from(decision.browserFingerprint)});
+    return !signal.aborted && current?.mode === 'existing' && current.account === decision.account &&
+      current.registration === decision.registration && current.runner === decision.runner &&
+      current.approvalEnvelope === decision.approvalEnvelope &&
+      timingSafeEqual(current.browserFingerprint, decision.browserFingerprint);
+  } catch { return false; }
 }

@@ -8,6 +8,9 @@ import {chmodSync, chownSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, r
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {startManagedV1Interactive} from '../backend/readonly-runner/managed-v1-interactive.ts';
+import {ownerControlAllowed} from '../backend/readonly-runner/managed-v1-consent.ts';
+import {approvalDigest} from '../static/browser-renewal-v1.ts';
 import {createLocalPairingProvider, type LocalPairingDecision} from '../backend/readonly-runner/local-pairing-provider.ts';
 import {decodeBase64url32, encodeApprovalInput, parseApprovalInput, parseSignedEnvelope, sha256Bytes,
   verifySignedEnvelope} from
@@ -792,4 +795,47 @@ test('two independent registrations retain their own browser after restart', asy
     assert.equal(await restarted.hasActiveApproval(own), true);
     assert.equal(await restarted.hasActiveApproval({...own, browserFingerprint: other.browserFingerprint}), false);
   }
+});
+
+test('one owner approval covers two exact sessions across restart and cannot outlive pairing', async t => {
+  const f = fixture(); t.after(() => rmSync(f.root, {recursive: true, force: true}));
+  const first = await createLocalPairingProvider(f.options);
+  const decision = await first.authorize(await invitationRequest(f, first));
+  assert.ok(decision);
+  const sessions = [{name: 'one', created: 1}, {name: 'two', created: 2}];
+  const approval = await approvalDigest(decision.approvalEnvelope);
+  const provider = await createLocalPairingProvider(f.options);
+  const check = (session: typeof sessions[number], digest = approval, browserFingerprint = fingerprint,
+    signal = new AbortController().signal) => ownerControlAllowed(provider, decision,
+    {approval: digest, sessions}, {...session, browserFingerprint}, signal);
+  for (const row of sessions) {
+    const sent: string[] = [];
+    let opened = 0;
+    const channel = {readyState: 'open', bufferedAmount: 0,
+      onmessage: null as ((event: {data: string | Buffer}) => void) | null,
+      addEventListener() {}, removeEventListener() {}, close() {this.readyState = 'closed';},
+      send(frame: string) {sent.push(JSON.parse(frame).t);}};
+    const control = startManagedV1Interactive({channel, selected: row, browserFingerprint: fingerprint,
+      socketPath: '/private/pty', signal: new AbortController().signal,
+      confirm: (request, signal) => ownerControlAllowed(provider, decision, {approval, sessions}, request, signal),
+      openWriter: async (_, session) => {
+        assert.deepEqual(session, row);
+        opened++;
+        return {isOpen: () => true, close() {}, input: async () => true,
+          resize: async (rows, cols) => ({accepted: true, rows, cols, owner: 'you' as const})};
+      }});
+    try {
+      channel.onmessage!({data: JSON.stringify({v: 3, t: 'interactive_request', ...row})});
+      for (let n = 0; !sent.length && n < 100; n++) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.deepEqual(sent, ['interactive_granted']);
+      assert.equal(opened, 1);
+    } finally { control.close(); }
+  }
+  assert.equal(await check({name: 'two', created: 1}), false);
+  assert.equal(await check(sessions[0]!, 'A'.repeat(43)), false);
+  assert.equal(await check(sessions[0]!, approval, new Uint8Array(32)), false);
+  assert.equal(await check(sessions[0]!, approval, fingerprint, AbortSignal.abort()), false);
+  assert.equal(f.confirmations(), 1);
+  f.setNow(1_800_000_000 + 8 * 86400);
+  assert.equal(await check(sessions[1]!), false);
 });

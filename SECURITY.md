@@ -620,8 +620,14 @@ on the runner's local TTY for the fingerprint in the current browser answer befo
 answer. The connected DTLS certificate must match the approved fingerprint; signed pairing proof
 and a readiness exchange precede inventory. The browser then selects one permitted session
 incarnation. A dedicated local extension client needs an explicit List grant for that incarnation
-to project one bounded session row. Terminal input and resize require another local TTY approval
-and native PTY acknowledgements. These controls do not grant a general local API or access to
+to project one bounded session row. Terminal input and resize require native PTY acknowledgements and local authorization.
+The default is a second TTY approval. A foreground machine runner can instead receive an
+explicit local owner grant (`ownerControlV1`) for one signed browser approval. Its digest
+is a selector, never a credential. The runner verifies the connected certificate and proof,
+revalidates the signed approval from local state before opening each writer and restricts
+the grant to the configured session incarnations. Approval or certificate expiry closes
+the channel. Stop the runner to disconnect immediately before removing a grant. A renewed
+or different approval needs a new local grant. These controls do not grant a general local API or access to
 other session rows. The issuer and coordinator remain trusted for account identity, signaling
 availability and the hosted browser code; this mode does not claim resistance to a compromised
 coordinator.
@@ -1045,7 +1051,7 @@ sign-in. On explicit login the tab's pending PKCE transaction also holds the sca
 callback consumption, replacement or tab closure. A successful callback can restore it in
 memory for one selection of the exact registration and runner within five minutes of scanning.
 The runner enforces its own challenge lifetime. No field selects an issuer or changes a grant.
-The operator must still compare the fingerprint and approve control separately.
+The operator must still compare the fingerprint and authorize control locally, per terminal or through an explicit owner grant.
 
 The local Miaou renderer is a trusted executable like the runner. Its path comes from the
 operator's installation or environment. It receives the invitation and local prompts over

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {serveConnections} from '../backend/readonly-runner/runner-credential.ts';
 import {managedDiagnosticCode} from '../backend/readonly-runner/managed-diagnostic.ts';
-import {selectManagedV1Session} from '../backend/readonly-runner/managed-v1-selection.ts';
+import {isUnfinishedChoice, selectManagedV1Session} from '../backend/readonly-runner/managed-v1-selection.ts';
 import type {PairingReadyHandoff} from '../backend/readonly-runner/managed-v1-proof.ts';
 
 const session = {name: 'one', created: 12};
@@ -125,4 +125,13 @@ test('post-consent diagnostics distinguish peer, proof and ready failures withou
     assert.equal(managedDiagnosticCode(new Error(code + ': peer detail')), 'library_error');
   }
   assert.equal(managedDiagnosticCode(new Error('pairing_unknown')), 'library_error');
+});
+
+test('approval expiry closes an idle inventory and returns an unfinished choice', async () => {
+  const f = fixture();
+  const controller = new AbortController();
+  const pending = selectManagedV1Session(f.channel, f.ready, [session], undefined, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, (error: unknown) => isUnfinishedChoice(error));
+  assert.equal(f.channel.readyState, 'closed');
 });
