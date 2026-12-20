@@ -130,11 +130,12 @@ export function createRunnerOutputSource(channel: RunnerOutputChannel, options: 
       try { sessions = parseInventory(data); } catch { finish('unavailable'); return; }
       void options.chooseSession(sessions, options.signal).then(selected => {
         if (closed || options.signal.aborted) throw options.signal.reason ?? new Error('runner_session_selection_cancelled');
-        if (!selected || !isExactRunnerSession(selected) || !sessions.some(row =>
-          row.name === selected.name && row.created === selected.created))
+        const target = selected && sessions.find(row =>
+          row.name === selected.name && row.created === selected.created);
+        if (!target)
           throw new TypeError('runner_session_selection_invalid');
-        channel.send(JSON.stringify({v: 2, t: 'select', name: selected.name, created: selected.created}));
-        session = {name: selected.name, created: selected.created};
+        session = {name: target.name, created: target.created};
+        channel.send(JSON.stringify({v: 2, t: 'select', ...session}));
       }).catch(() => finish('unavailable'));
       return;
     }

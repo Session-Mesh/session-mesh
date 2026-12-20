@@ -236,7 +236,7 @@ test('workspace decorations never become selection authority', async () => {
   const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
     chooseSession: async rows => {
       assert.deepEqual(rows, [{...session, display}]);
-      return {name: rows[0]!.name, created: rows[0]!.created};
+      return rows[0] ?? null;
     }, signal: new AbortController().signal}, async () => new Response());
   channel.emit(JSON.stringify({v: 3, t: 'workspace', sessions: [session], display: [display]}));
   await Promise.resolve();

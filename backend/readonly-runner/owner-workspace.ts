@@ -21,6 +21,12 @@ const text = (s: unknown) => typeof s === 'string' && !/[\x00-\x1f\x7f]/.test(s)
   Buffer.byteLength(s) <= 256 ? s : '';
 const array = (value: unknown) => Array.isArray(value) ? value : [];
 
+function containsDirectory(root: unknown, cwd: string) {
+  if (typeof root !== 'string' || !root.startsWith('/')) return false;
+  const base = root.replace(/\/+$/, '') || '/';
+  return cwd === base || cwd.startsWith(base === '/' ? base : base + '/');
+}
+
 // Project display values only. Never copy a snapshot, agent, pin or project record.
 export async function ownerWorkspace(dir: string, sessions: readonly SessionIdentity[]) {
   const [snapshot, pins, catalog, organization] = await Promise.all(
@@ -30,14 +36,17 @@ export async function ownerWorkspace(dir: string, sessions: readonly SessionIden
     const item = live.find(row => row?.name === name && row.created === created);
     if (!item) return null;
     const saved = organization?.sessions?.[name];
-    const org = saved?.created === created ? saved : item.org;
+    const current = saved?.created === created;
+    const org = current ? saved : item.org;
+    const position = current ? array(organization?.order).lastIndexOf(name) : -1;
+    const rank = position >= 0 ? position : item.org?.rank;
     const pin = array(pins).find(p => typeof item.agent?.session_id === 'string' &&
       p?.agent === item.agent.type && p?.id === item.agent.session_id);
     const cwd = typeof item.cwd === 'string' ? item.cwd : '';
     const match = array(catalog?.projects).find(p => [p?.repository?.local_path,...array(p?.folders)]
-      .some(root => typeof root === 'string' && root.startsWith('/') && (cwd === root || cwd.startsWith(root+'/'))));
+      .some(root => containsDirectory(root, cwd)));
     return {label: text(org?.label) || text(pin?.label), folder: text(org?.folder),
       pinned: !!pin, project: text(item.workProject) || text(match?.title), directory: text(basename(cwd)),
-      agent: text(item.agent?.type), rank: Number.isSafeInteger(org?.rank) ? org.rank : 0};
+      agent: text(item.agent?.type), rank: Number.isSafeInteger(rank) && rank >= 0 ? rank : -1};
   });
 }

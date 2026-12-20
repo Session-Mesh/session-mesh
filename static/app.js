@@ -9539,6 +9539,7 @@ function setProjects(on) {
       if (flowing) setFlow(false);
       if (exploring) setExplorer(false);
       if (managing) setManagement(false);
+      if (tab !== "live" || $("#list").hidden) setTab("live");
       if (narrow()) openMobileSessions();
     }
     if (on && remoteProjects !== workspace) {

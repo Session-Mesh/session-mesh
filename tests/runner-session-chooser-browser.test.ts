@@ -75,9 +75,10 @@ test('hosted inventory survives selection until disconnect and opens only the co
         const display = {label: 'Docs', pinned: true, rank: 2, agent: 'cli', folder: 'Notes', project: 'Build', directory: 'src'};
         w.controller = new AbortController();
         const panel = w.SessionChooserTest.mountRemoteRunnerDiscovery(document.querySelector('#host'),
-          (key: string) => key, read, 5000, 5000, {show() {}, finished() {},
+          (key: string) => (w.language ?? '') + key, read, 5000, 5000, {show() {}, finished() {},
             async refresh() { w.listed = true; },
             open(row: unknown) { if (!w.listed) return false; w.opened.push(row); return true; }});
+        w.translate = () => { w.language = 'fr:'; panel.retranslate(); };
         panel.signedIn(Object.assign(async (runner: unknown, signal: AbortSignal) => {
           w.turn = (w.turn || 0) + 1;
           w.controller = new AbortController();
@@ -104,6 +105,11 @@ test('hosted inventory survives selection until disconnect and opens only the co
       assert.deepEqual(await groups.allTextContents(), ['Build (2)']);
       await page.fill('#filter', 'qa');
       assert.deepEqual(await groups.allTextContents(), ['Build (1)']);
+      await page.evaluate(() => (window as any).translate());
+      assert.equal(await rows.nth(1).getAttribute('aria-label'), 'fr:account.runnerSessionSelect');
+      assert.match(await rows.nth(1).getAttribute('title') ?? '', /fr:account.runnerSessionCreated/);
+      assert.deepEqual(await groups.allTextContents(), ['Build (1)']);
+      assert.equal(await page.locator('.account-runner-session-menu > p:visible').textContent(), 'fr:account.runnerProjectGroups');
       await page.fill('#filter', 'build');
       assert.deepEqual(await groups.allTextContents(), ['Build (2)']);
       await page.fill('#filter', '');

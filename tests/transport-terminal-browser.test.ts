@@ -196,6 +196,7 @@ describe('a terminal through a transport adapter', {skip}, () => {
         if (layout.name === 'phone' && await page.locator('#btn-menu').getAttribute('aria-expanded') !== 'true')
           await page.locator('#btn-menu').tap();
         assert.equal(await group.textContent(), 'Notes (1)');
+        await page.locator('#list').evaluate(el => { (el as HTMLElement).hidden = true; });
         for (const [tab, title] of [['projects','Build (1)'], ['sessions','Notes (1)'], ['projects','Build (1)']]) {
           const button = page.locator('#btn-' + tab);
           if (layout.name === 'phone') await button.tap();

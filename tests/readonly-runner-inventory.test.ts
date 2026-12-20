@@ -39,9 +39,22 @@ test('owner display includes only exact live rows and safe fields', async t => {
   const save = (file: string, value: unknown) => writeFile(dir + '/' + file, JSON.stringify(value));
   await save('sessions-snapshot.json', {live: [{...one, cwd: '/root/src/example', cmd: 'hidden',
     org: {rank: 3, label: 'Review', folder: 'Today'}, agent: {type: 'codex', session_id: 'private-id'}}, two]});
-  await save('mesh.json', {sessions: {[one.name]: {created: 1, label: 'stale'}}});
+  await save('mesh.json', {order: [one.name], sessions: {[one.name]: {created: 1, label: 'stale'}}});
   await save('pinned-sessions.json', [{agent: 'codex', id: 'private-id'}]);
-  await save('projects.json', {projects: [{title: 'Build', folders: ['/root/src']}]});
+  await save('projects.json', {projects: [{title: 'Other', folders: ['/root/s/']}, {title: 'Build', folders: ['/root/src/']}]});
   assert.deepEqual(await ownerWorkspace(dir, [one, {...one, created: 1}]), [
     {label: 'Review', rank: 3, folder: 'Today', pinned: true, agent: 'codex', project: 'Build', directory: 'example'}, null]);
+  const sessions = {[one.name]: {created: one.created, label: 'Pinned'}};
+  await save('mesh.json', {sessions, order: [two.name, one.name]});
+  await save('projects.json', {projects: [{title: 'Repo', repository: {local_path: '/root/src//'}}]});
+  const [row] = await ownerWorkspace(dir, [one]);
+  assert.equal(row?.label, 'Pinned');
+  assert.equal(row?.rank, 1);
+  assert.equal(row?.project, 'Repo');
+  await save('mesh.json', {sessions, order: [two.name]});
+  await save('projects.json', {projects: [{title: 'Root', folders: ['/']}]});
+  const [fallback] = await ownerWorkspace(dir, [one]);
+  assert.equal(fallback?.rank, 3);
+  assert.equal(fallback?.project, 'Root');
+  assert.equal((await ownerWorkspace(dir, [two]))[0]?.rank, -1);
 });
