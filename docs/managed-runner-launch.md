@@ -62,7 +62,7 @@ console as a command of the Runner image. Set `MESH_RUNNER_APP_URL` to the trust
 application root and launch `bin/mesh-readonly-runner --managed-v1` from the bundle.
 
 To build the console separately, run the following in a checkout
-with OCaml, ocamlfind, yojson, miaou-core.helpers, qrc and Node installed.
+with OCaml, ocamlfind, yojson, miaou-core.helpers, miaou-core.widgets.input, qrc and Node installed.
 
 ```sh
 ocaml/runner_console/build.sh

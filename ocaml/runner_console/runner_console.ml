@@ -93,11 +93,25 @@ let prompt cols p =
   in
   List.iter detail context;
   print_newline ();
-  line (ink (p |> member "title" |> to_string));
+  let get k = p |> member k |> to_string in
+  let buttons = cols >= 44 && member "allowButton" p <> `Null in
+  line (ink (get (if buttons then "actionTitle" else "title")));
   (* Keep the comparison and approval together when a short screen scrolls. *)
   List.iter detail fingerprint;
   print_newline ();
-  line (key (p |> member "command" |> to_string) ^ muted "     deny")
+  if buttons then (
+    let module Button = Miaou_widgets_input.Button_widget in
+    let choice = p |> member "choice" |> to_string_option in
+    let button action label =
+      let focus = choice = Some action in
+      let widget = Button.create ~label ~on_click:ignore () in
+      let rendered = Button.render widget ~focus in
+      if focus then mint ("▸ " ^ rendered) else "  " ^ rendered
+    in
+    line (button "deny" ("← " ^ get "denyButton") ^ "  "
+          ^ button "allow" (get "allowButton" ^ " →"));
+    line (muted (get "enterHint")));
+  line (muted (get "command" ^ "   deny"))
 
 let dashboard ~cols ~rows ~labels ~runner d =
   let get k = d |> member k |> to_string in

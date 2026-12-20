@@ -345,6 +345,8 @@ test('Miaou displays the QR and intact consent commands, with a narrow terminal 
           assert.ok(prompt.includes(pin));
           assert.ok(prompt.includes(command));
           assert.ok(prompt.includes('deny'));
+          assert.equal(prompt.includes('[ ← '), cols === 120);
+          assert.equal(prompt.includes(' → ]'), cols === 120);
         }
       }
     } finally {
@@ -481,4 +483,82 @@ test('listening again clears the previous browser and session from the dashboard
     f.console.progress('connecting');
     assert.doesNotMatch(JSON.stringify(f.frames.at(-1)), /old-peer|old-session/);
   } finally { f.console.close(); await f.running; }
+});
+
+test('Miaou arrows only prepare the current consent and never submit it', async () => {
+  const {consentButtons} = await import('../backend/readonly-runner/managed-v1-console.ts');
+  const originalTerm = process.env.TERM;
+  process.env.TERM = 'xterm';
+  const input = new PassThrough();
+  const output = new PassThrough();
+  output.resume();
+  const reader = createInterface({input, output, terminal: true});
+  const buttons = consentButtons(reader, () => {});
+  input.on('keypress', buttons.key);
+  const lines: string[] = [];
+  reader.on('line', line => lines.push(line));
+  try {
+    buttons.prompt('approve 1234567890abcdef');
+    input.write('\x1b[C');
+    assert.equal(buttons.choice, 'allow');
+    assert.equal(reader.line, 'approve 1234567890abcdef');
+    assert.deepEqual(lines, []);
+    input.write('\x1b[D');
+    assert.equal(reader.line, 'deny');
+    input.write('\x1b[C');
+    input.write('\x1b[H');
+    assert.equal(buttons.choice, 'allow');
+    buttons.prompt(undefined);
+    assert.equal(reader.line, '');
+    buttons.prompt('control fedcba0987654321');
+    input.write('\r');
+    assert.deepEqual(lines, ['']);
+    input.write('\x1b[C');
+    input.write('\r');
+    assert.deepEqual(lines, ['', 'control fedcba0987654321']);
+    input.write('\x1b[C');
+    input.write('\x15');
+    assert.equal(buttons.choice, undefined);
+    assert.equal(reader.line, '');
+    input.write('manual');
+    input.write('\x1b[D');
+    assert.equal(reader.line, 'manual');
+  } finally {
+    reader.close();
+    if (originalTerm === undefined) delete process.env.TERM;
+    else process.env.TERM = originalTerm;
+  }
+});
+
+for (const mode of ['wide', 'narrow', 'dumb']) test(`Miaou foreground consent in a real TTY (${mode})`, {
+  skip: process.platform !== 'linux' || !process.env.MESH_RUNNER_CONSOLE,
+}, async () => {
+  const {execFile} = await import('node:child_process');
+  const program = `
+    import {openForegroundPairingConsole} from "./backend/readonly-runner/managed-v1-console.ts";
+    const ui = openForegroundPairingConsole(${JSON.stringify(scope)}, ${JSON.stringify(text)});
+    ui.setProvider({createInvitation: async () => "unused"});
+    const running = ui.run();
+    const approved = await ui.confirm({...${JSON.stringify(scope)}, browserFingerprint:new Uint8Array(32),
+      pairingChallenge:new Uint8Array(32), expiresAtSeconds:Math.floor(Date.now()/1000)+5});
+    ui.close();
+    await running;
+    console.log("DECISION", approved);
+  `;
+  const result = await new Promise<string>((resolve, reject) => {
+    const child = execFile('script', ['-qec',
+      `stty cols ${mode === 'narrow' ? 35 : 100} rows 30; exec node --experimental-strip-types --input-type=module -e '${program}'`,
+      '/dev/null'], {timeout: 9000, env: {...process.env, TERM: mode === 'dumb' ? 'dumb' : 'xterm'}},
+    (error, stdout) => error ? reject(error) : resolve(stdout));
+    let seen = '', sent = false;
+    child.stdout!.on('data', chunk => {
+      seen += chunk;
+      if (!sent && /approve [0-9a-f]{16}/.test(seen)) {
+        sent = true;
+        child.stdin!.write('\x1b[C\r' + (mode === 'wide' ? '' : 'deny\r'));
+      }
+    });
+  });
+  assert.equal(result.includes('[ ← '), mode === 'wide');
+  assert.match(result, mode === 'wide' ? /DECISION true/ : /DECISION false/);
 });
