@@ -11,7 +11,7 @@ import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
 import {createInventoryEnvelope, MAX_INVENTORY_ITEMS, parseAllowedSessions,
   parseLocalInventory, parseSelection, type SessionIdentity} from './managed-inventory.ts';
-import {sendBounded, closeDataChannelGracefully, completedManagedObservation, completedObservationAbort, watchPeerLoss} from './channel-lifecycle.ts';
+import {abandonedChannel, sendBounded, closeDataChannelGracefully, completedManagedObservation, completedObservationAbort, watchPeerLoss} from './channel-lifecycle.ts';
 import {dirname, isAbsolute, resolve} from 'node:path';
 import {createRunnerCoordination} from '../../static/runner-coordination-client.ts';
 import {candidateToSignal, descriptionToSdp, parseSignalMessage, sdpToDescription, signalToCandidate} from '../../static/runner-signaling-v1.ts';
@@ -521,7 +521,9 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
     deadlineMs: performance.now() + 60_000, signal: v1.signal,
   }, renewal) : undefined;
   let renew: RenewalConfirmation;
-  const lostPeer = watchPeerLoss(peer, channel, v1?.foreground === true && typeof config.bearer !== 'string');
+  const persistent = v1?.foreground === true && typeof config.bearer !== 'string';
+  const lostPeer = watchPeerLoss(peer, channel, persistent);
+  let attached = false;
   try {
     managedPhase = 'offer';
     await peer.setLocalDescription(await peer.createOffer());
@@ -656,9 +658,15 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
     await observeManaged(config, channel, ready,
       v1 && observation && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint && authorizeControl ? {signal: observation,
         browserFingerprint: interactiveFingerprint, confirm: authorizeControl} : undefined,
-      observation, v1?.progress);
+      observation, (phase, value) => {
+        if (phase === "viewing") attached = true;
+        v1?.progress(phase, value);
+      });
     managedPhase = 'close';
     await closeDataChannelGracefully(channel, undefined, lostPeer);
+  } catch (error) {
+    if (!attached || !abandonedChannel(error, channel.readyState, persistent)) throw error;
+    reportDiagnostic(error);
   } finally {
     exchange?.close();
     channel.close();

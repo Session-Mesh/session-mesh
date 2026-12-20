@@ -54,8 +54,30 @@ export type BrowserPairedFollowOptions = Readonly<Omit<BrowserFollowOptions,
 export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; session: ExactRunnerSession; close(): void;
   /** Present only after signed approval, attestation, ready and exact session selection. */
   verifiedApprovalEnvelope?: string;
+  networkLoss?: AbortSignal;
   /** Explicit second TTY consent, after pairing proof and exact selection. Absent for legacy. */
   requestInteractive?: (signal: AbortSignal) => Promise<ReturnType<typeof createRunnerInteractiveControl>>}>;
+
+/** Notify the current owner before transport disposal. Never retry a closed channel or a local quit. */
+export function watchNetworkHandoff(peer: Pick<RTCPeerConnection, 'connectionState' | 'addEventListener'>,
+  lifetime: AbortSignal): AbortSignal {
+  const loss = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reset = () => { clearTimeout(timer); timer = undefined; };
+  lifetime.addEventListener('abort', reset, {once: true});
+  peer.addEventListener('connectionstatechange', () => {
+    if (lifetime.aborted || loss.signal.aborted) return;
+    if (peer.connectionState === 'disconnected') {
+      timer ??= setTimeout(() => {
+        if (!lifetime.aborted && peer.connectionState === 'disconnected') loss.abort();
+      }, 8_000);
+    } else {
+      reset();
+      if (peer.connectionState === 'failed') loss.abort();
+    }
+  }, {signal: lifetime});
+  return loss.signal;
+}
 
 const PIN = /^(?:[0-9a-f]{2}:){31}[0-9a-f]{2}$/i;
 const pinBytes = (pin: string): Uint8Array => {
@@ -189,6 +211,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     finally { close(error); }
   };
   linked.addEventListener('abort', () => fail(linked.reason), {once: true});
+  const networkLoss = paired ? watchNetworkHandoff(peer, linked) : undefined;
   peer.addEventListener('connectionstatechange', () => {
     if (peer.connectionState === 'failed' || peer.connectionState === 'closed') failPeer(new Error('runner_peer_closed'));
   });
@@ -338,7 +361,7 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     transport = createReadOnlyRemoteTransport(activeSource);
     clearTimeout(timer);
     return {transport, session, close: () => close(),
-      ...(verifiedApprovalEnvelope ? {verifiedApprovalEnvelope} : {}), ...(paired ? {
+      ...(verifiedApprovalEnvelope && networkLoss ? {verifiedApprovalEnvelope, networkLoss} : {}), ...(paired ? {
       requestInteractive: async (consentSignal: AbortSignal) => {
         if (closed || consentSignal.aborted) throw new Error('runner_interactive_unavailable');
         // Claim the one possible control before constructing it. A duplicate must

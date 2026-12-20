@@ -38,6 +38,7 @@ export type PublicPairedRunnerBridge = Readonly<{
     pairingAccount: string): Promise<void> | void;
   /** A verified chooser can be abandoned before the page owns a transport. */
   canReturnToAccount?(): boolean;
+  networkLost?(attempt: AbortSignal): void;
   followState(runner: RemoteRegistration, state: 'connected' | 'failed', attemptSignal: AbortSignal): void;
 }>;
 
@@ -185,6 +186,13 @@ export function createPublicPairedRunnerSelection(fetcher: PublicAccountFetch,
           report(runner, 'failed', attemptSignal);
         });
         report(runner, 'connected', attemptSignal);
+        if (currentScope && bridge.interactiveMesh && connection.networkLoss) {
+          const recover = () => {
+            if (attached === connection && !linked.aborted) bridge.networkLost?.(attemptSignal);
+          };
+          if (connection.networkLoss.aborted) recover();
+          else connection.networkLoss.addEventListener('abort', recover, {once: true, signal: linked});
+        }
       } catch {
         if (attached === connection) attached = null;
         connection.close();

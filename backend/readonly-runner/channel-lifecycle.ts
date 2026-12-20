@@ -46,6 +46,14 @@ export async function closeDataChannelGracefully(channel: RTCDataChannel, timeou
   });
 }
 
+/** A disappearing data channel may enter closing before its close event.
+ * Only an established persistent observation may return to accepting a NEW
+ * selection. A local PTY error, denial or invalid proof must still propagate. */
+export function abandonedChannel(error: unknown, state: RTCDataChannel['readyState'], persistent: boolean): boolean {
+  return persistent && (state === 'closing' || state === 'closed') && error instanceof Error &&
+    ['data_channel_unavailable', 'data_channel_closed', 'data_channel_close_timeout'].includes(error.message);
+}
+
 const peerLost = Symbol('peerLost');
 
 // A local quit may stop at any point. Peer loss is only a completed observation
@@ -55,17 +63,39 @@ export function completedObservationAbort(signal: AbortSignal | undefined, error
     (signal.reason !== peerLost || historySent);
 }
 
-export function watchPeerLoss(peer: Pick<RTCPeerConnection, 'connectionState' | 'onconnectionstatechange'>,
+export function watchPeerLoss(peer: Pick<RTCPeerConnection, 'connectionState' | 'onconnectionstatechange'> & Partial<Pick<RTCPeerConnection, 'iceConnectionState' | 'oniceconnectionstatechange'>>,
   channel: Pick<RTCDataChannel, 'close'>, persistent: boolean): AbortSignal | undefined {
   const lostPeer = persistent ? new AbortController() : null;
-  peer.onconnectionstatechange = () => {
-    if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') {
-      // A vanished peer cannot acknowledge SCTP shutdown. Release the local observation
-      // even if the data channel remains in "closing" indefinitely.
-      lostPeer?.abort(peerLost);
-      channel.close();
-    }
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  let ended = false;
+  const lose = () => {
+    if (ended) return;
+    ended = true;
+    lostPeer?.abort(peerLost);
+    channel.close();
   };
+  const update = () => {
+    if (ended) return;
+    const ice = peer.iceConnectionState;
+    const failed = peer.connectionState === 'failed' || ice === 'failed';
+    if (!failed && persistent && peer.connectionState !== 'closed' &&
+        (ice === 'disconnected' || (peer.connectionState === 'disconnected' &&
+          ice !== 'connected' && ice !== 'completed' && ice !== 'closed'))) {
+      // A transient ICE interruption is recoverable. Check ICE itself because
+      // some implementations leave the aggregate peer state disconnected.
+      grace ??= setTimeout(() => {
+        grace = undefined;
+        if (peer.connectionState !== 'closed' && peer.iceConnectionState !== 'connected' &&
+            peer.iceConnectionState !== 'completed') lose();
+      }, 12_000);
+      return;
+    }
+    clearTimeout(grace);
+    grace = undefined;
+    if (failed || (!persistent && peer.connectionState === 'disconnected')) lose();
+  };
+  peer.onconnectionstatechange = update;
+  if (persistent) peer.oniceconnectionstatechange = update;
   return lostPeer?.signal;
 }
 

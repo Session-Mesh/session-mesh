@@ -375,6 +375,7 @@
   "account.runnerSelectionRefused": "This runner refused the connection request.",
   "account.runnerFollowUnavailable": "Browser pairing is unavailable. This runner needs an independently provisioned browser certificate.",
   "account.runnerStarting": "Opening terminal {session}…",
+  "account.runnerReconnecting": "Network interrupted. Reconnecting to the same terminal…",
   "account.runnerHistory": "Loading history for {session}…",
   "account.runnerOpening": "Opening {session}… Check the control prompt on the runner computer.",
   "account.runnerSessions": "Runner sessions ({count})",

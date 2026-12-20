@@ -81,12 +81,14 @@ test('hosted inventory survives selection until disconnect and opens only the co
         w.translate = () => { w.language = 'fr:'; panel.retranslate(); };
         panel.signedIn(Object.assign(async (runner: unknown, signal: AbortSignal) => {
           w.turn = (w.turn || 0) + 1;
+          w.resume = () => panel.resumeRunner(signal);
+          w.staleResume = () => panel.resumeRunner(new AbortController().signal);
           w.controller = new AbortController();
           const controller = w.controller;
           signal.addEventListener('abort', () => controller.abort());
           w.ready = (attempt: AbortSignal = signal) => panel.followState(runner, 'connected', attempt);
           w.selected = await panel.selectRunnerSession(runner,
-            [{name: 'one', created: 1, display}, {name: 'one', created: w.turn === 3 ? 2 : 1.5, display: {...display, pinned: false, label: 'QA', rank: 1}}], w.controller.signal);
+            [{name: 'one', created: 1, display}, {name: 'one', created: w.turn === 4 ? 2 : 1.5, display: {...display, pinned: false, label: 'QA', rank: 1}}], w.controller.signal);
           return 'pending';
         }, {beginSwitch: () => true}));
       });
@@ -123,14 +125,23 @@ test('hosted inventory survives selection until disconnect and opens only the co
       await page.waitForFunction(() => (window as any).opened.length === 1);
       assert.deepEqual(await page.evaluate(() => (window as any).opened), [{name: 'one', created: 1.5}]);
       assert.equal(await rows.count(), 2);
+      await page.evaluate(() => (window as any).staleResume());
+      assert.equal(await page.evaluate(() => (window as any).turn), 1);
+      await page.evaluate(() => { const resume = (window as any).resume; resume(); resume(); });
+      await page.waitForFunction(() => (window as any).turn === 2);
+      await page.evaluate(() => (window as any).ready());
+      await page.waitForFunction(() => (window as any).opened.length === 2);
+      assert.deepEqual(await page.evaluate(() => (window as any).opened[1]), {name: 'one', created: 1.5});
+      await page.evaluate(() => (window as any).resume());
+      assert.equal(await page.evaluate(() => (window as any).turn), 2);
       await rows.first().click();
       await page.waitForFunction(() => (window as any).selected?.created === 1, null, {timeout: 3000});
       await page.evaluate(() => (window as any).ready());
-      await page.waitForFunction(() => (window as any).opened.length === 2);
+      await page.waitForFunction(() => (window as any).opened.length === 3);
       await rows.nth(1).click();
-      assert.equal(await page.evaluate(() => (window as any).turn), 3);
+      assert.equal(await page.evaluate(() => (window as any).turn), 4);
       assert.equal(await rows.nth(1).isEnabled(), true);
-      assert.equal(await page.evaluate(() => (window as any).opened.length), 2);
+      assert.equal(await page.evaluate(() => (window as any).opened.length), 3);
       await page.evaluate(() => (window as any).controller.abort());
       assert.equal(await rows.count(), 0);
       await page.close();

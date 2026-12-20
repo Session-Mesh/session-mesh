@@ -14,6 +14,7 @@ type HostWindow = Window & {
   MESH_PUBLIC_RUNNER_V1_CONFIG?: Config;
   MESH_PUBLIC_RUNNER_PAIRING_V1?: {
     enabled: true; interactiveMesh: true;
+    hasScan(): boolean;
     takeScan(): ScannedInvitation | undefined;
     restoreScan(scan?: ScannedInvitation): void;
     resolve(runner: RemoteRegistration, pairingAccount: string, signal: AbortSignal): Promise<TrustedPublicPairing | null>;
@@ -195,7 +196,7 @@ if (host.MESH_PUBLIC_RUNNER_V1_CONFIG?.enabled === true &&
   let pending = takeScan();
   const take = () => { const scan = pending; pending = undefined; return scan; };
   host.MESH_PUBLIC_RUNNER_PAIRING_V1 = Object.freeze({enabled: true, interactiveMesh: true,
-    takeScan: take, restoreScan: (scan?: ScannedInvitation) => { pending = scan; },
+    hasScan: () => !!pending, takeScan: take, restoreScan: (scan?: ScannedInvitation) => { pending = scan; },
     resolve: createPublicRunnerQrResolver(host, document, runner => {
       const invitation = prefill(pending, runner);
       if (invitation || !prefill(pending)) pending = undefined;
