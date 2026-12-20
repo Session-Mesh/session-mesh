@@ -5,7 +5,9 @@ import type {ReadOnlyRemoteSource} from './readonly-remote-transport.ts';
 import {HISTORY_END_FRAME} from './transport-contract.ts';
 import type {TerminalEvents, TerminalOpen, TransportRequestInit} from './transport-contract.ts';
 
-export type ExactRunnerSession = Readonly<{name: string; created: number}>;
+type Display = Readonly<{label: string; folder: string; project: string; directory: string;
+  pinned: boolean; agent: string; rank: number}>;
+export type ExactRunnerSession = Readonly<{name: string; created: number; display?: Display}>;
 export type RunnerSessionChooser = (sessions: readonly ExactRunnerSession[], signal: AbortSignal) =>
   Promise<ExactRunnerSession | null>;
 export type RunnerOutputProtocol = Readonly<{
@@ -49,7 +51,11 @@ const parseInventory = (value: string): readonly ExactRunnerSession[] => {
   try { parsed = JSON.parse(value); } catch { throw new TypeError('runner_inventory_invalid'); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('runner_inventory_invalid');
   const envelope = parsed as Record<string, unknown>;
-  if (Object.keys(envelope).length !== 3 || envelope.v !== 2 || envelope.t !== 'inventory' ||
+  const rich = envelope.v === 3 && envelope.t === 'workspace';
+  const display = envelope.display;
+  if ((rich ? Object.keys(envelope).length !== 4 || !Array.isArray(display) ||
+        !Array.isArray(envelope.sessions) || display.length !== envelope.sessions.length
+      : Object.keys(envelope).length !== 3 || envelope.v !== 2 || envelope.t !== 'inventory') ||
       !Array.isArray(envelope.sessions) || envelope.sessions.length > MAX_INVENTORY_SESSIONS)
     throw new TypeError('runner_inventory_invalid');
   const sessions: ExactRunnerSession[] = [], seen = new Set<string>();
@@ -57,7 +63,13 @@ const parseInventory = (value: string): readonly ExactRunnerSession[] => {
     if (!isExactRunnerSession(candidate)) throw new TypeError('runner_inventory_invalid');
     const key = JSON.stringify([candidate.name, candidate.created]);
     if (seen.has(key)) throw new TypeError('runner_inventory_duplicate');
-    seen.add(key); sessions.push({name: candidate.name, created: candidate.created});
+    const d = rich && Array.isArray(display) ? display[sessions.length] : null;
+    if (d !== null && (!d || typeof d !== 'object' || Object.keys(d).length !== 7 ||
+        typeof d.pinned !== 'boolean' || !Number.isSafeInteger(d.rank) ||
+        !['label','folder','directory','project','agent'].every(k => typeof d[k] === 'string' &&
+          utf8Bytes(d[k]) <= 256 && !/[\x00-\x1f\x7f]/.test(d[k])))) throw new TypeError('runner_inventory_invalid');
+    seen.add(key);
+    sessions.push({name: candidate.name, created: candidate.created, ...(d ? {display: d} : {})});
   }
   return sessions;
 };

@@ -202,6 +202,8 @@ test('v2 inventory rejects extra fields, duplicate pairs, invalid timestamps and
     {v: 2, t: 'inventory', sessions: [{name: 'bad-created', created: -0.5}]},
     {v: 2, t: 'inventory', sessions: Array.from({length: 257}, (_, created) => ({name: `s${created}`, created: created + 1}))},
     {v: 2, t: 'inventory', sessions: [{name: 'é'.repeat(65), created: 1}]},
+    {v: 3, t: 'workspace', sessions: [session], display: []},
+    {v: 3, t: 'workspace', sessions: [session], display: [{label: 'bad'}]},
   ];
   for (const value of invalid) {
     const channel = new Channel();
@@ -226,4 +228,20 @@ test('v2 select is sent only for a pair that appears in the peer inventory', asy
   await assert.rejects(source.ready);
   assert.equal(channel.readyState, 'closed');
   assert.deepEqual(channel.sent, []);
+});
+
+test('workspace decorations never become selection authority', async () => {
+  const channel = new Channel();
+  const display = {label: 'Example', folder: 'Review', directory: 'src', agent: 'cli', project: 'App', pinned: true, rank: 1};
+  const source = createRunnerOutputSource(channelAsRtc(channel), {protocol: 'inventory-v2',
+    chooseSession: async rows => {
+      assert.deepEqual(rows, [{...session, display}]);
+      return {name: rows[0]!.name, created: rows[0]!.created};
+    }, signal: new AbortController().signal}, async () => new Response());
+  channel.emit(JSON.stringify({v: 3, t: 'workspace', sessions: [session], display: [display]}));
+  await Promise.resolve();
+  assert.deepEqual(channel.sent, [JSON.stringify({v: 2, t: 'select', ...session})]);
+  channel.emit('{"v":2,"t":"history_end"}');
+  assert.deepEqual(await source.ready, session);
+  channel.close();
 });

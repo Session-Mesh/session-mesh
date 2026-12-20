@@ -380,6 +380,7 @@
   "account.runnerSessionSource": "Sessions signalées par {runner}, inscription {registration}",
   "account.runnerSessionSelect": "Sélectionner la session {session}, créée le {created}, sur le runner {runner}, inscription {registration}",
   "account.runnerSessionCreated": "Créée le {created}",
+  "account.runnerProjectGroups": "Sessions par projet ou, à défaut, par répertoire de travail.",
   "account.runnerSessionCancel": "Annuler",
   "account.runnerSessionEmpty": "Le runner n'a signalé aucune session.",
   "account.remoteOutput": "Session distante",

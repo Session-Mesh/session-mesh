@@ -6207,7 +6207,7 @@ function renderList(completedDrop = false) {
   const q = $("#filter").value.trim().toLowerCase();
   const match = (s) => !q || [label(s), s.aliases, s.cwd, s.name, s.cmd, s.known_agent, s.agent?.last, s.agent?.said, s.folder].flat().join(" ").toLowerCase().includes(q);
   const all = [...data.mesh, ...data.external];
-  const remoteCount = document.querySelectorAll(".account-runner-session-menu li").length;
+  const remoteCount = document.querySelectorAll(".account-runner-session-menu li button").length;
   const sessionCount = document.body.classList.contains("public-account-auth-enabled") && remoteCount
     ? remoteCount : all.length + remoteCount;
   const by = (st) => all.filter((s) => state(s) === st);
@@ -9289,7 +9289,7 @@ function setExplorer(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && managing) setManagement(false);
   if (on && flowing) setFlow(false);
   exploring = on;
@@ -9313,6 +9313,7 @@ $("#btn-explore").addEventListener("click", () => setExplorer(!exploring));
 // the session marker (tickSessionMarker): it loads the work view's bundle after the first listing and reads the
 // tracker at most once a minute, and a failure shows nothing.
 let projecting = false;
+let remoteProjects = null;
 let projectsReturnFocus = null;
 document.addEventListener('focusin', event => {
   if (!projecting && event.target instanceof HTMLElement && event.target.closest('#panes,#keys,#line')) projectsReturnFocus = event.target;
@@ -9523,6 +9524,31 @@ function openSessionQuestions(id) {
   if (!projecting) pendingWorkTarget = null;   // the view did not open: the target is not kept for a later opening
 }
 function setProjects(on) {
+  const workspace = document.querySelector('.account-runner-session-menu[data-workspace]');
+  if (workspace && !projecting) {
+    if (on) {
+      endDirectLine();
+      if (accounting) setAccount(false);
+      if (flowing) setFlow(false);
+      if (exploring) setExplorer(false);
+      if (managing) setManagement(false);
+      if (narrow()) openMobileSessions();
+    }
+    if (on && remoteProjects !== workspace) {
+      remoteProjects = workspace;
+      workspace.addEventListener("mesh-workspace-end", () => {
+        if (remoteProjects === workspace) setProjects(false);
+      }, {once: true});
+    }
+    if (!on) remoteProjects = null;
+    workspace.dispatchEvent(new CustomEvent("mesh-workspace-view", {detail: on ? "projects" : "sessions"}));
+    for (const id of ["projects", "sessions"]) {
+      const current = on === (id === "projects");
+      $("#btn-" + id).classList.toggle("on", current);
+      $("#btn-" + id).setAttribute("aria-pressed", String(current));
+    }
+    return;
+  }
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
@@ -9574,7 +9600,7 @@ $("#btn-projects").addEventListener("click", () => setProjects(true));
 function setAccount(on) {
   if (accounting === on) return;
   endDirectLine();
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && managing) setManagement(false);
   if (on && flowing) setFlow(false);
@@ -9799,7 +9825,7 @@ function setManagement(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();   // a change of view ends direct writing
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && flowing) setFlow(false);
   managing = on;
@@ -9820,7 +9846,7 @@ async function setFlow(on) {
   if (on && localActionUnavailable()) return;
   if (on && accounting) setAccount(false);
   endDirectLine();
-  if (on && projecting) setProjects(false);
+  if (on && (projecting || remoteProjects)) setProjects(false);
   if (on && exploring) setExplorer(false);
   if (on && managing) setManagement(false);
   flowing = on;

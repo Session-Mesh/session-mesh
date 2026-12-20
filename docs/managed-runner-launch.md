@@ -155,3 +155,24 @@ valid, sites with [browser renewal](features.md#renewing-a-browser-approval)
 enabled can request a new signed approval with local confirmation. Otherwise
 use a fresh invitation. Renewing the machine credential never extends the
 browser approval or grants terminal control.
+
+### Optional owner session display
+
+Deploy the matching web client before enabling `ownerWorkspaceV1`. Older
+clients understand inventory v2 only. The option takes an absolute path to
+a local display directory on an interactive machine runner with
+`ownerControlV1`. Without it the runner sends the original v2 inventory.
+
+After verifying the paired browser approval, the runner joins the authorized
+name and creation time to a live row in `sessions-snapshot.json`. The directory
+may also contain `mesh.json`, `pinned-sessions.json` and `projects.json`.
+Prefer a dedicated read-only projection containing just display fields.
+A live row can include a local `workProject` title for its current task.
+Only the label, folder, directory basename, project title, agent type,
+pin status and rank travel alongside the identities on the encrypted channel.
+The Projects tab groups these sessions by project with a directory fallback.
+It does not provide tracker writes or full task details.
+
+The display is captured at connection time. Missing rows retain their native
+name. Selection and control still require the exact name and creation time.
+Remove the option to disable display sharing on the next launch.
