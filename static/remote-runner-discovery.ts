@@ -72,6 +72,7 @@ export type RemoteDiscoveryTranslate = (key: string, params?: Record<string, unk
 export type RemoteRunnerSelection = ((runner: RemoteRegistration, signal: AbortSignal) =>
   Promise<'accepted' | 'pending' | 'refused' | 'unavailable' | 'unpaired'>) & {
     /** True only after a verified inventory was released before UI startup. */
+    resumeRegistration?: (rows: readonly RemoteRegistration[]) => Promise<RemoteRegistration | undefined>;
     beginSwitch?: (signal: AbortSignal) => boolean;
     canRetry?: (signal: AbortSignal) => boolean;
     /** Optional trusted adapter evidence that its one-shot record was consumed. */
@@ -282,6 +283,8 @@ export function mountRemoteRunnerDiscovery(
   let connectedRunner: RemoteRegistration | null = null;
   let switchTarget: {owner: AbortSignal; session: ExactRunnerSession} | null = null;
   let connectedSignal: AbortSignal | null = null;
+  let resumeCurrent: ((attempt: AbortSignal) => void) | null = null;
+  let lastRecovery = -Infinity;
   const pendingSelections = new Map<string, 'pending' | 'uncertain'>();
   let active: AbortController | null = null;
   let generation = 0;
@@ -488,6 +491,11 @@ export function mountRemoteRunnerDiscovery(
           list.append(item);
         }
         filterRows();
+        if (!preserveSelection && !attachment && !selectionAbort && !connectedRunner && selection?.resumeRegistration) {
+          const runner = await selection.resumeRegistration(result.registrations).catch(() => undefined);
+          if (current !== generation || controller.signal.aborted || selectionAbort || connectedRunner) return;
+          if (runner && result.registrations.includes(runner)) { void choose(runner); return; }
+        }
         if (!preserveSelection) show(followStatus ?? (pendingSelections.size ? ([...pendingSelections.values()].includes('uncertain')
           ? 'account.runnerSelectionUncertain' : 'account.runnerSelectionPending') :
           result.registrations.length ? 'account.runnerRegistered' : 'account.runnerEmpty'));
@@ -497,7 +505,7 @@ export function mountRemoteRunnerDiscovery(
       if (current === generation) { if (!attachment) active = null; refresh.disabled = false; add.disabled = reloadRequired; }
     }
   }
-  function selectRunnerSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[], signal: AbortSignal) {
+  function selectRunnerSession(runner: RemoteRegistration, sessions: readonly ExactRunnerSession[], signal: AbortSignal, resume?: ExactRunnerSession) {
     cancelSessionChoice?.();
     if (!signedIn || signal.aborted || sessions.length > 256) return Promise.resolve(null);
     const anchor = doc.getElementById('list');
@@ -514,6 +522,15 @@ export function mountRemoteRunnerDiscovery(
       registration: runner.registrationId});
     details.append(heading, source);
     const list = doc.createElement('ul');
+    const switchTo = (target: ExactRunnerSession) => {
+      if (!owner || owner.signal !== connectedSignal || selectionAbort || reloadRequired ||
+          !selection?.beginSwitch?.(owner.signal)) return false;
+      connectedSignal = null; connectedRunner = null;
+      owner.abort();
+      remove();
+      void choose(runner, target);
+      return true;
+    };
     const entries = new Map<ExactRunnerSession, HTMLLIElement>();
     const headings = new Map<HTMLElement, {title: string; rows: HTMLLIElement[]}>();
     const filter = doc.querySelector<HTMLInputElement>('#filter');
@@ -577,12 +594,7 @@ export function mountRemoteRunnerDiscovery(
           const target = {name: session.name, created: session.created};
           if (button.hasAttribute('aria-current')) { sidebar?.open?.(target); return; }
           if (settled) {
-            if (!owner || owner.signal !== connectedSignal || selectionAbort || reloadRequired ||
-                !selection?.beginSwitch?.(owner.signal)) return;
-            connectedSignal = null; connectedRunner = null;
-            owner.abort();
-            remove();
-            void choose(runner, target);
+            switchTo(target);
             return;
           }
           finish(target);
@@ -649,7 +661,7 @@ export function mountRemoteRunnerDiscovery(
         if (menu.dataset.workspace) menu.dispatchEvent(new Event('mesh-workspace-end'));
         menu.remove();
         if (cancelSessionChoice === remove) {
-          cancelSessionChoice = null; refreshMenu = null; terminalReady = null;
+          cancelSessionChoice = null; refreshMenu = null; terminalReady = null; resumeCurrent = null;
         }
         if (!settled) { settled = true; resolve(null); }
         sidebar?.finished(false);
@@ -693,6 +705,14 @@ export function mountRemoteRunnerDiscovery(
             status.remove();
             selected.disabled = false;
             if (selection?.beginSwitch) for (const button of buttons) button.disabled = false;
+            resumeCurrent = attempt => {
+              if (attempt !== current || current.aborted || signal.aborted || !menu.isConnected ||
+                  performance.now() - lastRecovery < 30_000) return;
+              if (switchTo(value)) {
+                lastRecovery = performance.now();
+                show('account.runnerReconnecting');
+              }
+            };
             return true;
           };
           // The first listing may settle without a usable snapshot. Refresh
@@ -717,6 +737,7 @@ export function mountRemoteRunnerDiscovery(
         else remove();
       });
       signal.addEventListener('abort', remove, {once: true});
+      if (resume && owner && !switchTarget) switchTarget = {owner: owner.signal, session: resume};
       if (switchTarget && switchTarget.owner === owner?.signal) {
         const requested = switchTarget.session;
         switchTarget = null;
@@ -765,6 +786,7 @@ export function mountRemoteRunnerDiscovery(
   refresh.addEventListener('click', () => { void load(); });
   return {
     followState: reportFollowState,
+    resumeRunner(attempt: AbortSignal) { resumeCurrent?.(attempt); },
     requireReload() {
       if (!signedIn) return;
       reloadRequired = true; add.disabled = true;
@@ -786,6 +808,7 @@ export function mountRemoteRunnerDiscovery(
       cancelSessionChoice?.(); cancelSessionChoice = null;
       connectedRunner = null;
       connectedSignal = null;
+      resumeCurrent = null; lastRecovery = -Infinity;
       switchTarget = null;
       followStatus = null;
       reloadRequired = false;

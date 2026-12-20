@@ -471,7 +471,7 @@ test('account expiry retires discovery but preserves only an established termina
         export function createPublicPairedRunnerSelection(fetcher, bridge, lifetime) {
           window.fixtureLifetime = lifetime;
           return async (runner, signal) => {
-            await bridge.attachTransport({}, runner, signal, 'fixture');
+            await bridge.attachTransport({connection: {}}, runner, signal, 'fixture');
             if (window.delayGrant) {
               // The wall clock advances while the background tab's timer is deferred.
               const late = Date.now() + 301000;
@@ -545,5 +545,72 @@ test('account expiry retires discovery but preserves only an established termina
       await page.waitForFunction(() => window.name === 'closed', null, {timeout: 3000});
       await page.close();
     }
+  } finally { await browser.close(); }
+});
+
+test('after long loss the same tab reauthenticates and finds only the approved runner and exact terminal', {skip}, async () => {
+  const {build} = await import('esbuild');
+  const source = await readFile(new URL('../static/public-account-entry.ts', import.meta.url), 'utf8');
+  const bundle = await build({stdin: {resolveDir: process.cwd() + '/static', loader: 'ts',
+    contents: source + `
+      window.fixtureLogin = () => signedIn({accessToken: 'fixture', tokenType: 'Bearer', expiresAt: Date.now()+300000});
+    `}, bundle: true, write: false, plugins: [{name: 'terminal-fixture', setup(b) {
+      b.onLoad({filter: /public-account-paired-selection\.ts$/}, () => ({contents: `
+        export function createPublicPairedRunnerSelection(fetcher, bridge) {
+          window.fixtureBridge = bridge;
+          return async (runner, signal) => {
+            const connection = {verifiedApprovalEnvelope:'approved',session:{name:'same',created:1.75}};
+            await bridge.attachTransport({connection}, runner, signal, 'fixture');
+            bridge.followState(runner, 'connected', signal);
+            window.lose = () => bridge.networkLost(signal);
+            return 'pending';
+          };
+        }`}));
+      b.onLoad({filter: /public-interactive-mesh\.ts$/}, () => ({contents: `
+        export const startVerifiedPublicMesh = (paired,runner,account,signal,start) => start({});
+      `}));
+    }}]});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}});
+    await page.clock.install();
+    const origin = 'https://app.example.test/app/';
+    await page.route('**/*', route => route.fulfill({contentType:'text/html', body:`
+      <meta name="mesh-public-runner-app" content="v1"><section class="account-remote">
+      <button id="account-public-sign-in"></button><button id="account-public-sign-out"></button>
+      <p id="account-public-auth-status"></p><div id="account-remote-discovery"></div></section>`}));
+    const setup = async () => {
+      await page.goto(origin);
+      await page.evaluate(() => {
+        const w = window as any;
+        w.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG = {enabled: true, issuer: 'https://identity.example.test',
+          clientId: 'mesh-web', redirectUri: 'https://app.example.test/app/callback'};
+        w.MeshUI = {selectRunnerSession: (_r: unknown, _s: unknown, _signal: unknown, target: unknown) => target,
+          start: async () => ({canSwitch: () => true, dispose() {}})};
+        w.MESH_PUBLIC_RUNNER_PAIRING_V1 = {enabled: true, interactiveMesh: true,
+          resolve: async (_r: unknown, _a: string, _s: unknown, retained: boolean) =>
+            retained ? {retainedApproval: 'approved'} : null};
+        window.addEventListener('mesh-login-ready', (event: any) => {w.login = event.detail;});
+      });
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      await page.evaluate(() => (window as any).fixtureLogin());
+    };
+    await setup();
+    await page.evaluate(() => (window as any).login.selectRegistration(
+      {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+    await page.clock.fastForward(301000);
+    await page.evaluate(() => { (window as any).lose(); (window as any).lose(); });
+    await page.waitForURL('https://identity.example.test/app-auth/authorize?**', {timeout: 5000});
+    assert.equal(new URL(page.url()).searchParams.get('code_challenge_method'), 'S256');
+    await setup();
+    assert.deepEqual(await page.evaluate(async () => {
+      const w = window as any, signal = new AbortController().signal;
+      const rows = [{runnerId:'run',registrationId:'other'}, {runnerId:'run',registrationId:'reg'}];
+      const runner = await w.login.selectRegistration.resumeRegistration(rows);
+      const trusted = await w.fixtureBridge.resolve(runner, 'fixture', signal);
+      const target = await w.fixtureBridge.chooseSession(runner,
+        [{name:'same',created:2},{name:'same',created:1.75}], signal);
+      return [runner.registrationId, trusted.retainedApproval, target, !!await w.login.selectRegistration.resumeRegistration(rows)];
+    }), ['reg','approved',{name:'same',created:1.75},false]);
   } finally { await browser.close(); }
 });

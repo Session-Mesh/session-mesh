@@ -11,6 +11,7 @@ import type {PublicPairedRunnerBridge} from './public-account-paired-selection.t
 import type {RemoteRegistration} from './remote-runner-discovery.ts';
 import type {ExactRunnerSession} from './runner-output-source.ts';
 import type {MeshTransport} from './transport-contract.ts';
+import {makeResumeHint, saveResumeHint, takeResumeHint, resumeRegistration, sameResumeApproval, resumeTerminal} from './runner-resume.ts';
 import {authTransactionStorage} from './page-persistence.ts';
 import {mountVerifiedRemotePane} from './verified-remote-pane.ts';
 import type {ScannedInvitation} from './runner-invitation-link.ts';
@@ -23,11 +24,12 @@ declare global {
     MESH_TAKE_PUBLIC_CALLBACK?: () => string | null;
     /** Explicitly configured host bridge. Absent on the normal local page and public site by default. */
     MESH_PUBLIC_RUNNER_PAIRING_V1?: Pick<PublicPairedRunnerBridge, 'enabled' | 'resolve' | 'interactiveMesh'> & {
-      takeScan?: () => ScannedInvitation | undefined; restoreScan?: (scan?: ScannedInvitation) => void;
+      hasScan?: () => boolean; takeScan?: () => ScannedInvitation | undefined; restoreScan?: (scan?: ScannedInvitation) => void;
     };
     MeshI18n?: {t(key: string): string};
     MeshUI?: {selectRunnerSession?: (runner: RemoteRegistration, sessions: readonly ExactRunnerSession[],
-      signal: AbortSignal) => Promise<ExactRunnerSession | null>;
+      signal: AbortSignal, resume?: ExactRunnerSession) => Promise<ExactRunnerSession | null>;
+      resumeRunner?: (attempt: AbortSignal) => void;
       start?: (options: {transport: MeshTransport; storagePrefix: string;
         unauthenticated: null}) => Promise<Started>};
   }
@@ -86,7 +88,12 @@ function show(key: string) {
   window.dispatchEvent(new CustomEvent('mesh-public-auth-status', {detail: {key}}));
 }
 
+function clearResume() {
+  try { takeResumeHint(authTransactionStorage(window)!); } catch { /* Storage is optional. */ }
+}
+
 function signedOut(message = 'account.authSignedOut') {
+  clearResume();
   if (message !== 'account.authFailed') window.MESH_PUBLIC_RUNNER_PAIRING_V1?.restoreScan?.();
   remotePane?.clear();
   interactiveRecovery?.remove(); interactiveRecovery = null;
@@ -117,8 +124,49 @@ function signedIn(access: PublicAccessToken) {
   let connected: AbortSignal | null = null;
   let replacement: AbortSignal | null = null;
   const currentLifetime = lifetime.signal;
-  // The product has no trusted local preselection/continuation adapter yet. Keep
-  // selection unpaired until the QR/retained approval path and post-select proof exist.
+  const hint = (() => {
+    if (window.MESH_PUBLIC_RUNNER_PAIRING_V1?.hasScan?.()) { clearResume(); return null; }
+    try { return takeResumeHint(authTransactionStorage(window)!); } catch { return null; }
+  })();
+  let resumePending = !!hint;
+  let resuming: RemoteRegistration | undefined;
+  let activeTarget: Parameters<typeof makeResumeHint> | undefined;
+  let redirecting = false;
+  const remember = async (target: Parameters<typeof makeResumeHint>) => {
+    try {
+      const row = await makeResumeHint(...target);
+      if (activeTarget === target && connected && !currentLifetime.aborted && !switching && !redirecting)
+        saveResumeHint(authTransactionStorage(window)!, row);
+    } catch { /* Keep the established terminal usable without tab storage. */ }
+  };
+  const reauthenticate = async (target: Parameters<typeof makeResumeHint>) => {
+    if (redirecting || currentLifetime.aborted || signIn?.disabled) return;
+    redirecting = true;
+    if (signIn) signIn.disabled = true;
+    show('account.runnerReconnecting');
+    try {
+      if (navigator.onLine === false) await new Promise<void>(resolve => {
+        const done = () => { currentLifetime.removeEventListener('abort', done); resolve(); };
+        window.addEventListener('online', done, {once: true, signal: currentLifetime});
+        currentLifetime.addEventListener('abort', done, {once: true});
+      });
+      if (currentLifetime.aborted) return;
+      const next = await makeResumeHint(...target);
+      if (currentLifetime.aborted) return;
+      const browser = authBrowser();
+      saveResumeHint(browser.transactionStorage, next);
+      await beginPublicAccountSignIn(config!, {...browser, location: {...browser.location,
+        assign: url => { if (!currentLifetime.aborted) browser.location.assign(url); }}});
+    } catch {
+      if (currentLifetime.aborted) return;
+      redirecting = false;
+      clearResume();
+      expire();
+      if (signIn) signIn.disabled = false;
+      showInteractiveRecovery();
+    }
+  };
+  // A resume hint only chooses a candidate. The bridge verifies the retained approval.
   const bridge = window.MESH_PUBLIC_RUNNER_PAIRING_V1;
   const chooser = window.MeshUI?.selectRunnerSession;
   const dedicatedInteractive = bridge?.enabled === true && bridge.interactiveMesh === true &&
@@ -133,9 +181,32 @@ function signedIn(access: PublicAccessToken) {
   const pairedSelection: ReturnType<typeof createPublicPairedRunnerSelection> = bridge?.enabled === true && chooser && (!bridge.interactiveMesh || dedicatedInteractive)
     ? createPublicPairedRunnerSelection(bearerFetch, {
       ...bridge,
+      async resolve(runner, account, signal, retainedOnly) {
+        const resume = runner === resuming && hint;
+        const trusted = await bridge.resolve(runner, account, signal, retainedOnly || !!resume);
+        if (resume && (!trusted?.retainedApproval || trusted.localQr || trusted.renewalStore ||
+            !await sameResumeApproval(resume, runner, account, trusted.retainedApproval))) {
+          resuming = undefined;
+          return null;
+        }
+        return trusted;
+      },
+      networkLost(attempt) {
+        if (!dedicatedInteractive || connected !== attempt || currentLifetime.aborted || switching) return;
+        if ((!token || token.expiresAt <= Date.now() + 30_000 || navigator.onLine === false) && activeTarget && interactivePage?.canSwitch?.()) {
+          void reauthenticate(activeTarget);
+        } else window.MeshUI?.resumeRunner?.(attempt);
+      },
       canReturnToAccount: () => dedicatedInteractive && !interactiveClaimed && !currentLifetime.aborted,
-      chooseSession: (runner, sessions, signal) => chooser(runner, sessions, signal),
+      chooseSession: async (runner, sessions, signal) => {
+        const automatic = hint && resuming === runner;
+        resuming = undefined;
+        const target = automatic ? await resumeTerminal(hint, sessions) : undefined;
+        return signal.aborted ? null : chooser(runner, sessions, signal, target);
+      },
       attachTransport: async (paired, runner, signal, account) => {
+        const envelope = paired.connection.verifiedApprovalEnvelope;
+        activeTarget = envelope ? [runner, account, envelope, paired.connection.session] : undefined;
         if (!dedicatedInteractive) {remotePane!.attach(paired, runner); return;}
         if ((interactiveClaimed && !switching) || !window.MeshUI?.start) throw new Error('public_runner_ui_unavailable');
         interactivePage = await startVerifiedPublicMesh(paired, runner, account, signal,
@@ -144,7 +215,7 @@ function signedIn(access: PublicAccessToken) {
             interactiveClaimed = true;
             window.dispatchEvent(new Event('mesh-runner-starting'));
             signal.addEventListener('abort', () => {
-              if (!switching && !currentLifetime.aborted && token) showInteractiveRecovery();
+              if (!redirecting && !switching && !currentLifetime.aborted && token) showInteractiveRecovery();
             }, {once: true});
             if (switching) {
               const page = interactivePage!;
@@ -156,6 +227,7 @@ function signedIn(access: PublicAccessToken) {
           });
       },
       followState: (runner, state, attemptSignal) => {
+        if (redirecting) return;
         if (dedicatedInteractive && !currentLifetime.aborted) {
           if (state === 'connected' && !attemptSignal.aborted && interactivePage) {
             // A background tab can deliver the grant before its overdue expiry timer.
@@ -164,7 +236,9 @@ function signedIn(access: PublicAccessToken) {
               return;
             }
             connected = attemptSignal;
+            if (activeTarget) void remember(activeTarget);
           } else if (connected === attemptSignal && state === 'failed') {
+            clearResume();
             connected = null;
             if (!token && interactivePage) { signedOut('account.authExpired'); return; }
           }
@@ -183,12 +257,32 @@ function signedIn(access: PublicAccessToken) {
       if (switching) signal.addEventListener('abort', () => {
         if (replacement === signal && !currentLifetime.aborted && token) showInteractiveRecovery();
       }, {once: true});
+      if (switching && navigator.onLine === false) {
+        const stop = AbortSignal.any([signal, currentLifetime]);
+        await new Promise<void>(resolve => {
+          const done = () => {
+            window.removeEventListener('online', done);
+            stop.removeEventListener('abort', done);
+            resolve();
+          };
+          window.addEventListener('online', done, {once: true});
+          stop.addEventListener('abort', done, {once: true});
+          if (stop.aborted || navigator.onLine) done();
+        });
+        if (stop.aborted) return 'unavailable' as const;
+      }
       const state = await pairedSelection(runner, signal);
       if (switching && state !== 'pending' && !currentLifetime.aborted) showInteractiveRecovery();
       if (state === 'unavailable' && !currentLifetime.aborted &&
           (!signal.aborted || pairedSelection.wasClaimed?.(signal))) showInteractiveRecovery();
       return state;
-    }, {beginSwitch: (signal: AbortSignal) => {
+    }, {async resumeRegistration(rows: readonly RemoteRegistration[]) {
+        if (!hint || !resumePending || currentLifetime.aborted) return;
+        resumePending = false;
+        resuming = await resumeRegistration(hint, rows);
+        return resuming;
+      },
+      beginSwitch: (signal: AbortSignal) => {
         const page = interactivePage;
         if (!page?.canSwitch?.() || !page.suspendForSwitch || !page.replaceForSwitch ||
             currentLifetime.aborted || switching) return false;
@@ -197,6 +291,7 @@ function signedIn(access: PublicAccessToken) {
           return false;
         }
         if (!pairedSelection.beginSwitch?.(signal)) return false;
+        clearResume();
         connected = null;
         switching = true;
         page.suspendForSwitch();
@@ -223,7 +318,7 @@ function signedIn(access: PublicAccessToken) {
   // A verified terminal has its own runner-side lifetime. A bearer timeout
   // ends coordinator access only. Explicit logout and a 401 still close both.
   const expire = () => {
-    if (currentLifetime.aborted || !token) return;
+    if (currentLifetime.aborted || redirecting || !token) return;
     if (token.expiresAt > Date.now()) return;
     if (!connected || connected.aborted || !interactivePage || switching) {
       signedOut('account.authExpired');
@@ -280,6 +375,7 @@ if (validConfig && section && signIn && signOut && status) {
   });
   signIn.addEventListener('click', () => {
     if (signIn.disabled || (interactivePage?.canSwitch && !interactivePage.canSwitch())) return;
+    if (window.MESH_PUBLIC_RUNNER_PAIRING_V1?.hasScan?.()) clearResume();
     signIn.disabled = true;
     show('account.authStarting');
     void Promise.resolve().then(() => beginPublicAccountSignIn(config!,
@@ -287,6 +383,22 @@ if (validConfig && section && signIn && signOut && status) {
       .catch(() => { signIn.disabled = false; show('account.authFailed'); });
   });
   signOut.addEventListener('click', () => signedOut());
+  // An OS-discarded tab has lost all in-memory access. Start a fresh account
+  // transaction only for this top-level tab, never for a new link or scan.
+  if (!isCallback && !hosted && !window.location.hash && !window.location.search &&
+      window.top === window && window.MESH_PUBLIC_RUNNER_PAIRING_V1?.interactiveMesh &&
+      !window.MESH_PUBLIC_RUNNER_PAIRING_V1.hasScan?.() &&
+      ((document as Document & {wasDiscarded?: boolean}).wasDiscarded ||
+        (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload')) {
+    try {
+      const store = authTransactionStorage(window)!;
+      const previous = takeResumeHint(store);
+      if (previous) {
+        saveResumeHint(store, previous);
+        signIn.click();
+      }
+    } catch { /* An explicit sign-in remains available. */ }
+  }
 }
 
 if (isCallback && config?.enabled === true && !hosted) {

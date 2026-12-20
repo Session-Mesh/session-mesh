@@ -176,3 +176,19 @@ It does not provide tracker writes or full task details.
 The display is captured at connection time. Missing rows retain their native
 name. Selection and control still require the exact name and creation time.
 Remove the option to disable display sharing on the next launch.
+
+### Paired browser network recovery
+
+A persistent runner tolerates a temporary ICE disconnect for up to 12 seconds.
+A failed peer is released immediately. The paired browser requests one fresh
+connection after eight seconds disconnected or upon peer failure, subject to
+a 30-second cooldown. The old selection, invitation and terminal input are
+never replayed. A normal terminal close or logout does not initiate a retry.
+
+After web access expires, recovery uses a fresh authorization code and PKCE
+in the same tab. The issuer may require interaction. The tab stores a navigation
+hint for up to seven days, consisting of hashes of the registration, approval
+scope and exact terminal identity and a deadline. An explicit sign-out clears it.
+The hint is consumed once and confers no authority. A new invitation takes
+precedence. Only the same retained approval and a fresh authorized inventory
+can restore the target. Reusing the name of a stopped terminal does not match.

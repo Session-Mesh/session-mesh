@@ -375,6 +375,7 @@
   "account.runnerSelectionRefused": "Ce runner a refusé la demande de connexion.",
   "account.runnerFollowUnavailable": "Le jumelage du navigateur est indisponible. Ce runner exige un certificat de navigateur provisionné séparément.",
   "account.runnerStarting": "Ouverture du terminal {session}…",
+  "account.runnerReconnecting": "Réseau interrompu. Reconnexion au même terminal…",
   "account.runnerHistory": "Chargement de l’historique de {session}…",
   "account.runnerOpening": "Ouverture de {session}… Vérifie la demande de contrôle sur le PC du runner.",
   "account.runnerSessions": "Sessions du runner ({count})",
