@@ -24,7 +24,7 @@ type HostWindow = Window & {
 /** Local operator text only. Neither discovery nor the coordinator may supply this record. */
 export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' | 'MESH_PUBLIC_ACCOUNT_AUTH_CONFIG' | 'MESH_PUBLIC_RUNNER_V1_CONFIG'>,
   doc: Document = document, take: (runner: RemoteRegistration) => string = () => ''): (runner: RemoteRegistration, pairingAccount: string,
-    signal: AbortSignal) => Promise<TrustedPublicPairing | null> {
+    signal: AbortSignal, retainedOnly?: boolean) => Promise<TrustedPublicPairing | null> {
   const t = (key: string) => host.MeshI18n?.t(key) ?? key;
   // Only an explicit operator setting can enable discovery on the issuer host.
   const issuer = host.MESH_PUBLIC_ACCOUNT_AUTH_CONFIG;
@@ -38,7 +38,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
     } catch { /* Invalid site configuration cannot enable STUN. */ }
   }
   let active = false;
-  return async (runner, pairingAccount, signal) => {
+  return async (runner, pairingAccount, signal, retainedOnly = false) => {
     if (active || signal.aborted) return null;
     const certificateStore = createHostedRunnerCertificateStore({accountNamespace: pairingAccount,
       runner, enabled: true});
@@ -48,7 +48,7 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
     const title = doc.createElement('h2'); title.textContent = t('account.runnerQrTitle');
     const help = doc.createElement('p'); help.textContent = t('account.runnerQrHelp');
     const input = doc.createElement('textarea');
-    input.value = take(runner);
+    input.value = retainedOnly ? '' : take(runner);
     input.maxLength = 256; input.rows = 5; input.autocomplete = 'off';
     input.setAttribute('aria-label', t('account.runnerQrInput'));
     const error = doc.createElement('p'); error.setAttribute('role', 'alert'); error.hidden = true;
@@ -89,6 +89,11 @@ export function createPublicRunnerQrResolver(host: Pick<HostWindow, 'MeshI18n' |
         pin.textContent = t('account.runnerQrFingerprint') + ' ' + browserCertificateSha256(saved.browserCertificate);
         pin.hidden = false;
       }
+    }
+    if (retainedOnly) {
+      dialog.remove(); active = false;
+      if (!prepared || signal.aborted) return null;
+      return approvedStun ? {...prepared, rtcConfig: {iceServers: [{urls: approvedStun}]}} : prepared;
     }
     let disposeCamera = prepared ? () => {} : attachCamera(input, prepare, error, runner, t);
     let settled = false;

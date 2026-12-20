@@ -70,6 +70,7 @@ export type RemoteDiscoveryTranslate = (key: string, params?: Record<string, unk
 export type RemoteRunnerSelection = ((runner: RemoteRegistration, signal: AbortSignal) =>
   Promise<'accepted' | 'pending' | 'refused' | 'unavailable' | 'unpaired'>) & {
     /** True only after a verified inventory was released before UI startup. */
+    beginSwitch?: (signal: AbortSignal) => boolean;
     canRetry?: (signal: AbortSignal) => boolean;
     /** Optional trusted adapter evidence that its one-shot record was consumed. */
     wasClaimed?: (signal: AbortSignal) => boolean;
@@ -277,6 +278,7 @@ export function mountRemoteRunnerDiscovery(
   let earlyFollowState: 'connected' | 'failed' | null = null;
   let pendingRunner: RemoteRegistration | null = null;
   let connectedRunner: RemoteRegistration | null = null;
+  let switchTarget: {owner: AbortSignal; session: ExactRunnerSession} | null = null;
   let connectedSignal: AbortSignal | null = null;
   const pendingSelections = new Map<string, 'pending' | 'uncertain'>();
   let active: AbortController | null = null;
@@ -318,13 +320,14 @@ export function mountRemoteRunnerDiscovery(
       item.hidden = filter.value !== '' && item.dataset.runnerId !== filter.value;
   };
   filter.addEventListener('change', filterRows);
-  async function choose(runner: RemoteRegistration) {
+  async function choose(runner: RemoteRegistration, target?: ExactRunnerSession) {
     const runnerKey = runnerRegistrationKey(runner);
     if (!signedIn || !selection || reloadRequired || selectionAbort || pendingSelections.has(runnerKey)) return;
     // Reserve before the connector can issue a one-shot POST. An abort or lost
     // response cannot prove that the coordinator did not accept the request.
     pendingSelections.set(runnerKey, 'uncertain');
     const controller = new AbortController(); selectionAbort = controller;
+    switchTarget = target ? {owner: controller.signal, session: target} : null;
     followStatus = null;
     selectionResolved = false;
     earlyFollowState = null;
@@ -497,6 +500,7 @@ export function mountRemoteRunnerDiscovery(
     if (!signedIn || signal.aborted || sessions.length > 256) return Promise.resolve(null);
     const anchor = doc.getElementById('list');
     if (!anchor) return Promise.resolve(null);
+    let settled = false, remove: () => void;
     const menu = doc.createElement('section');
     menu.className = 'account-runner-session-menu';
     const details = doc.createElement('details');
@@ -547,6 +551,15 @@ export function mountRemoteRunnerDiscovery(
           if (button.disabled || signal.aborted) return;
           const target = {name: session.name, created: session.created};
           if (button.hasAttribute('aria-current')) { sidebar?.open?.(target); return; }
+          if (settled) {
+            if (!owner || owner.signal !== connectedSignal || selectionAbort || reloadRequired ||
+                !selection?.beginSwitch?.(owner.signal)) return;
+            connectedSignal = null; connectedRunner = null;
+            owner.abort();
+            remove();
+            void choose(runner, target);
+            return;
+          }
           finish(target);
         });
         item.dataset.name = session.name.toLowerCase();
@@ -559,9 +572,11 @@ export function mountRemoteRunnerDiscovery(
     filter?.addEventListener('input', applyFilter);
     applyFilter();
     return new Promise<ExactRunnerSession | null>(resolve => {
-      let settled = false;
       const progress = new AbortController();
-      const remove = () => {
+      let removed = false;
+      remove = () => {
+        if (removed) return;
+        removed = true;
         progress.abort();
         signal.removeEventListener('abort', remove);
         filter?.removeEventListener('input', applyFilter);
@@ -610,6 +625,7 @@ export function mountRemoteRunnerDiscovery(
             if (!sidebar.open?.(value)) return false;
             status.remove();
             selected.disabled = false;
+            if (selection?.beginSwitch) for (const button of buttons) button.disabled = false;
             return true;
           };
           // The first listing may settle without a usable snapshot. Refresh
@@ -628,6 +644,12 @@ export function mountRemoteRunnerDiscovery(
         else remove();
       });
       signal.addEventListener('abort', remove, {once: true});
+      if (switchTarget && switchTarget.owner === owner?.signal) {
+        const requested = switchTarget.session;
+        switchTarget = null;
+        const fresh = sessions.find(row => row.name === requested.name && row.created === requested.created);
+        if (fresh) finish(fresh);
+      }
       try { sidebar?.show(); }
       catch { remove(); }
     });
@@ -691,6 +713,7 @@ export function mountRemoteRunnerDiscovery(
       cancelSessionChoice?.(); cancelSessionChoice = null;
       connectedRunner = null;
       connectedSignal = null;
+      switchTarget = null;
       followStatus = null;
       reloadRequired = false;
       pendingSelections.clear();

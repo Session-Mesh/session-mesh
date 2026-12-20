@@ -66,6 +66,11 @@ const source = globalThis.directMarkerTest ? {
   onUnavailable: listener => testTransport.transport.onUnavailable(listener),
   dispose: () => testTransport.transport.dispose(),
 } : null;
+if (globalThis.switchTest) {
+  document.body.classList.add('public-account-auth-enabled');
+  document.head.insertAdjacentHTML('beforeend', '<meta name="mesh-public-runner-app" content="v1">');
+  globalThis.nextAdapter = () => MeshTestTransport.createTestTransport({routes, documents: 'unsupported'});
+}
 globalThis.started = verifiedBridge
   ? RunnerInteractiveBridge.prepareInteractiveRunnerTransport(verifiedBridge, new AbortController().signal)
     .then(transport => MeshUI.start({transport, storagePrefix: 'adapter'}))
@@ -161,6 +166,31 @@ describe('a terminal through a transport adapter', {skip}, () => {
   };
 
   for (const layout of LAYOUTS) {
+    test(`${layout.name}: switch hosted terminal adapters in place`, {timeout: 30_000}, async () => {
+      const page = await browser.newPage({...layout.options, locale: BROWSER_LOCALE});
+      try {
+        await page.addInitScript(() => { (window as any).switchTest = true; });
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        for (const id of ['zqtermsess', 'second', 'zqtermsess']) {
+          await page.evaluate(id => openSession(id), id);
+          await page.waitForFunction(() => testTransport.terminals.length === 1, null, {timeout: 5000});
+          assert.equal(await page.evaluate(() => testTransport.terminals[0]!.spec.name), id);
+          if (id === 'zqtermsess' && await page.evaluate(() => !!listingOverride)) break;
+          await page.evaluate(async name => {
+            const runtime = await started as any;
+            if (!runtime.canSwitch()) throw new Error('switch blocked');
+            runtime.suspendForSwitch();
+            const w = window as any;
+            w.testTransport = w.nextAdapter();
+            w.listingOverride = {mesh: [{id: name, name, created: 1234, kind: 'mesh',
+              pty_capabilities: [], cwd: '/tmp', pid: 7}], external: [], home: '/tmp', now: Date.now() / 1000, management: {state: 'observed', sessions: []}};
+            await runtime.replaceForSwitch({transport: w.testTransport.transport, storagePrefix: 'adapter'});
+          }, id === 'second' ? 'zqtermsess' : 'second');
+        }
+      } finally { await page.close(); }
+    });
+
     test(`${layout.name}: an injected direct channel shows output and an outage leaves local sessions usable`,
       {timeout: 60_000}, async () => {
         const context = await browser.newContext({...layout.options, locale: BROWSER_LOCALE});
