@@ -40,20 +40,20 @@
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:be258305b7ffc0090ffa725fe0a64f0f5bf5e788ccabe26684229ddf79bb5440",
+      "substring": "generic-api-key:sha256:b3e0ff64a3625add5db47cf294a7c45c5f79678f3d0969b01c27acea12715305",
       "reason": "Generated Werift export for RecipientIdentifier. The match contains only minified JavaScript identifiers or assignments to void."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:2d2696260002e15eee674cd165ec9a546ec83db059e5a271bf6a0a88da97efc0",
+      "substring": "generic-api-key:sha256:808ff2d3617748c0b0eb469ceaf00261a9bbd99818f2e01daa302b17581b8f53",
       "reason": "Generated Werift export for id_pbeWithSHAAnd40BitRC4. The match contains only minified JavaScript identifiers or assignments to void."
     },
     {
       "path": "static/vendor/readonly-runner.cjs",
       "rule": "secret",
-      "substring": "generic-api-key:sha256:47a4393e19d1380f6c25694bc7c444a5ec525f0d993ccd86b952b72de4b83395",
-      "reason": "Minified id_SecretBag export assignment in the generated Werift bundle. The match contains only JavaScript identifiers and assignment operators."
+      "substring": "generic-api-key:sha256:7c2f4fba7e2b03a488c520a89914c16e4a62236b2b9aa9ffd354ec1e0edca015",
+      "reason": "Minified id_CRLBag export assignment in the generated Werift bundle. The match contains only JavaScript identifiers and assignment operators."
     }
   ]
 }
