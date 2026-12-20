@@ -10,6 +10,7 @@
   },
   "files": [
     "tools/build.ts",
-    "tools/build-manifest.ts"
+    "tools/build-manifest.ts",
+    "tools/check-app.ts"
   ]
 }

@@ -144,8 +144,8 @@ until each tightening has been tested independently.
 
 ## Application dependencies
 
-At this revision app.js has 12,960 lines and 890 file-scope value bindings.
-It is outside the TypeScript checks. The table groups declarations by dashed
+At 39e52fb5 app.js has 12,960 lines and 890 file-scope value bindings.
+It was outside the TypeScript checks then. The table groups declarations by dashed
 headings. Edges point from use to declaration, including deferred function bodies.
 To reproduce, parse as JavaScript with TypeScript allowJs, noLib and noResolve,
 index source-file local symbols with a value declaration, then resolve identifiers
@@ -215,3 +215,17 @@ the end. Check call order independently of symbol ownership.
   code. Reconcile package inventories, recorded digests and board integrity
   metadata together when bytes change. A successful type check cannot detect
   stale committed bytes.
+
+## Checking the classic app
+
+Run `npm run check:app` for the strict checkJs project. The browser namespaces
+are declared in static/app-globals.d.ts. The initial reference contains 2,357
+diagnostics in app.js plus the matching DOM declaration conflict for frames.
+The emitted site is unchanged.
+
+Each token in tests/app-diagnostics.txt records a diagnostic code and a digest
+of the file name, exact source line, column and diagnostic message. Repeated
+tokens represent repeated occurrences. Moving an unchanged line is allowed.
+A changed line must resolve its errors even if the total would otherwise fall.
+Run `npm run check:app -- --shrink` after removing errors. It refuses to add
+entries. Review the baseline diff alongside source removals.
