@@ -2836,6 +2836,7 @@
   "runnerPairing.pairPrompt": "Comparez les deux empreintes.",
   "runnerPairing.controlPrompt": "Autoriser la saisie et le redimensionnement ?",
   "runnerPairing.consent": "Comparez les deux empreintes. Si elles correspondent, tapez la commande exacte ou deny.",
+  "runnerPairing.conflict": "Autre navigateur approuvé. Utilisez son profil ou attendez la fin de son autorisation.",
   "runnerPairing.denied": "Appairage refusé ou expiré.",
   "runnerPairing.account": "Compte",
   "runnerPairing.registration": "Enregistrement",
