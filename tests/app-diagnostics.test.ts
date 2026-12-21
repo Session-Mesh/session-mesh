@@ -22,7 +22,7 @@ test('the app baseline cannot trade old diagnostics for new ones', t => {
     ['--experimental-strip-types', 'tools/check-app.ts', ...args], {cwd: root, encoding: 'utf8'});
   const leaf = 'const sample = (vel) => vel;';
   const message = "Parameter 'vel' implicitly has an 'any' type.";
-  const digest = createHash('sha256').update(JSON.stringify(['app.js', leaf, leaf.indexOf('vel'), message]))
+  const digest = createHash('sha256').update(JSON.stringify(['app.js', leaf, leaf.indexOf('vel'), message, ['sample']]))
     .digest('hex').slice(0, 20);
   const original = '7006-' + digest + '\n7006-' + digest + '\n';
   writeFileSync(baseline, original);
@@ -39,4 +39,22 @@ test('the app baseline cannot trade old diagnostics for new ones', t => {
   assert.match(check().stderr, /Remove resolved diagnostics/);
   assert.equal(check('--shrink').status, 0);
   assert.equal(readFileSync(baseline, 'utf8'), '');
+
+  const call = '  x.missing();';
+  const scope = (name: string, broken: boolean) =>
+    `function ${name}() {\n  const x = ${broken ? '{}' : '{ missing() {} }'};\n${call}\n}\n`;
+  const detail = "Property 'missing' does not exist on type '{}'.";
+  const hash = createHash('sha256').update(JSON.stringify(['app.js', call, 4, detail, ['first']]))
+    .digest('hex').slice(0, 20);
+  const reference = '2339-' + hash + '\n';
+  writeFileSync(baseline, reference);
+  writeFileSync(app, '\n\n' + scope('first', true) + scope('second', false));
+  assert.equal(check().status, 0);
+  writeFileSync(app, scope('first', false) + scope('second', true));
+  for (const args of [[], ['--shrink']]) {
+    const moved = check(...args);
+    assert.equal(moved.status, 1);
+    assert.match(moved.stderr, /new diagnostics/);
+    assert.equal(readFileSync(baseline, 'utf8'), reference);
+  }
 });

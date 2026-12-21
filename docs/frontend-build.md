@@ -224,7 +224,8 @@ diagnostics in app.js plus the matching DOM declaration conflict for frames.
 The emitted site is unchanged.
 
 Each token in tests/app-diagnostics.txt records a diagnostic code and a digest
-of the file name, exact source line, column and diagnostic message. Repeated
+of the file name, exact source line, column, diagnostic message and names of
+enclosing declarations. Repeated
 tokens represent repeated occurrences. Moving an unchanged line is allowed.
 A changed line must resolve its errors even if the total would otherwise fall.
 Run `npm run check:app -- --shrink` after removing errors. It refuses to add

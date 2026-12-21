@@ -8,6 +8,22 @@ import ts from 'typescript';
 
 const root = join(import.meta.dirname, '..');
 const baseline = join(root, 'tests/app-diagnostics.txt');
+// Named ancestors survive unrelated line shifts and distinguish otherwise
+// identical error sites in separate functions, methods and assigned callbacks.
+function declarationPath(file: ts.SourceFile, position: number) {
+  const names: string[] = [];
+  function visit(node: ts.Node): boolean {
+    if (position < node.pos || position >= node.end) return false;
+    if ((ts.isFunctionLike(node) || ts.isClassLike(node) ||
+        ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) && node.name)
+      names.push(node.name.getText(file));
+    ts.forEachChild(node, visit);
+    return true;
+  }
+  visit(file);
+  return names;
+}
+
 
 function report(d: ts.Diagnostic) {
   const message = ts.flattenDiagnosticMessageText(d.messageText, '\n');
@@ -19,7 +35,8 @@ function report(d: ts.Diagnostic) {
   const source = d.file.text.slice(d.file.getPositionOfLineAndCharacter(line, 0),
     d.file.getLineEndOfPosition(d.start));
   // Ignore shifts after removing a slice, but keep the exact line and column.
-  const key = createHash('sha256').update(JSON.stringify([file, source, character, message]))
+  const identity = [file, source, character, message, declarationPath(d.file, d.start)];
+  const key = createHash('sha256').update(JSON.stringify(identity))
     .digest('hex').slice(0, 20);
   return {key: d.code + '-' + key, text: file + '(' + (line + 1) + ',' + (character + 1) +
     ') TS' + d.code + ': ' + message};
