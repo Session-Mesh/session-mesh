@@ -122,15 +122,13 @@ describe('the Configuration dialog', {skip}, () => {
       assert.ok(text.includes('not seen in this request'));
       assert.ok(text.includes('accepting connections') && text.includes('native'), 'the test host is the native one');
       assert.ok(text.includes(String(mesh.port)));
-      const renewal = dialog.locator(':scope > button#btn-forge-watch-credentials[aria-haspopup="dialog"]');
-      assert.ok(await renewal.isVisible());
-      assert.equal(await renewal.innerText(), 'Forge watch credentials');
+      const renewal = dialog.locator('.config-nav-button[data-section-id=forges]');
+      assert.equal(await renewal.innerText(), 'Forges');
       // Only the open section is in the DOM: check each one in turn.
       await eachSection(page, async id => {
         assert.equal(await dialog.locator('button, a, input, select, textarea').evaluateAll(
           nodes => nodes.filter(node => !node.matches('.config-copy, .config-edit, [data-close-dialog], .config-nav-button, .config-back')
-            && !node.closest('.config-operator, .config-size-takeover')
-            && !node.matches('#dlg-config > button#btn-forge-watch-credentials[aria-haspopup="dialog"]')).length), 0,
+            && !node.closest('.config-operator, .config-size-takeover, .forge-config')).length), 0,
           `unexpected configuration control while showing ${id}`);
         await fits(page);
       });
