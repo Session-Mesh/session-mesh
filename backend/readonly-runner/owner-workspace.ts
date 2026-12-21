@@ -21,10 +21,29 @@ const text = (s: unknown) => typeof s === 'string' && !/[\x00-\x1f\x7f]/.test(s)
   Buffer.byteLength(s) <= 256 ? s : '';
 const array = (value: unknown) => Array.isArray(value) ? value : [];
 
-function containsDirectory(root: unknown, cwd: string) {
-  if (typeof root !== 'string' || !root.startsWith('/')) return false;
-  const base = root.replace(/\/+$/, '') || '/';
-  return cwd === base || cwd.startsWith(base === '/' ? base : base + '/');
+// A session may belong to several projects. Only show a single unambiguous
+// attachment or path match, independent of catalogue order.
+function projectTitle(catalog: {machine_id?: unknown; projects?: unknown} | null, session: SessionIdentity, cwd: string) {
+  const machine = text(catalog?.machine_id);
+  let attached: string | undefined, nearest = '', depth = 0;
+  for (const project of array(catalog?.projects)) {
+    if (machine && array(project?.sessions).some(ref => ref?.machine_id === machine &&
+        ref.name === session.name && ref.created === session.created)) {
+      attached = attached === undefined ? text(project.title) : '';
+    }
+    let longest = 0;
+    for (const root of [project?.repository?.local_path, ...array(project?.folders)]) {
+      if (typeof root !== 'string' || !root.startsWith('/')) continue;
+      const base = root.replace(/\/+$/, '') || '/';
+      if (cwd === base || cwd.startsWith(base === '/' ? base : base + '/'))
+        longest = Math.max(longest, base.length);
+    }
+    if (longest > depth) {
+      nearest = text(project.title);
+      depth = longest;
+    } else if (longest === depth) nearest = '';
+  }
+  return attached || nearest;
 }
 
 // Project display values only. Never copy a snapshot, agent, pin or project record.
@@ -43,10 +62,8 @@ export async function ownerWorkspace(dir: string, sessions: readonly SessionIden
     const pin = array(pins).find(p => typeof item.agent?.session_id === 'string' &&
       p?.agent === item.agent.type && p?.id === item.agent.session_id);
     const cwd = typeof item.cwd === 'string' ? item.cwd : '';
-    const match = array(catalog?.projects).find(p => [p?.repository?.local_path,...array(p?.folders)]
-      .some(root => containsDirectory(root, cwd)));
     return {label: text(org?.label) || text(pin?.label), folder: text(org?.folder),
-      pinned: !!pin, project: text(item.workProject) || text(match?.title), directory: text(basename(cwd)),
+      pinned: !!pin, project: text(item.workProject) || projectTitle(catalog, {name, created}, cwd), directory: text(basename(cwd)),
       agent: text(item.agent?.type), rank: Number.isSafeInteger(rank) && rank >= 0 ? rank : -1};
   });
 }
