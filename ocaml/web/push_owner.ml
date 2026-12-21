@@ -135,6 +135,15 @@ let send_test t (sub : W.Subscription.t) =
 (* webpush.load_subs, under the lock of every read-modify-write *)
 let subs t = Eio.Mutex.use_ro t.subs_lock (fun () -> W.Files.load_subs (subs_file t))
 
+let notify t message = if t.available then send t message (subs t) else 0
+
+let notify_all t message =
+  if not t.available then false
+  else
+    let stored = subs t in
+    let count = List.length stored in
+    count > 0 && send t message stored = count
+
 (* secrets.token_urlsafe(18) *)
 let token t () = Mesh_secrets.token_urlsafe (t.deps.random 18)
 

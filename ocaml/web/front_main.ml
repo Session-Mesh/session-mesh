@@ -152,19 +152,19 @@ let native_mail_wake ~sw ~net ~clock ~mgr ~install_dir ~mail ~account_home
 (* The push notifier's state (Push_owner, Push_routes), with the HTTPS client
    (Push_https) and, given a listing, the notifier (Push_watcher): mesh-web
    gives it the native listing's round; server.py behind it runs no notifier. *)
-let push_routes ~sw ~net ~clock ?push_listing (config : Front_env.t) =
+let push_owner ~net ~clock (config : Front_env.t) =
   let https = Push_https.create ~net ~clock ~log:print_endline in
-  let owner =
-    Push_owner.create
-      {
-        Push_owner.conf_dir = config.conf_dir;
-        getenv = Sys.getenv_opt;
-        post = Push_https.post https;
-        random = Mesh_webpush.Webpush.Files.urandom;
-        now = Wall_clock.now;
-        log = print_endline;
-      }
-  in
+  Push_owner.create
+    {
+      Push_owner.conf_dir = config.conf_dir;
+      getenv = Sys.getenv_opt;
+      post = Push_https.post https;
+      random = Mesh_webpush.Webpush.Files.urandom;
+      now = Wall_clock.now;
+      log = print_endline;
+    }
+
+let push_routes ~sw ~net ~clock ?push_listing ~owner (config : Front_env.t) =
   (match push_listing with
   | Some listing when Push_owner.available owner ->
       Eio.Fiber.fork_daemon ~sw (fun () ->
@@ -633,6 +633,9 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 | exception (Eio.Cancel.Cancelled _ as e) -> raise e
                 | exception _ -> None)
       in
+      let push_owner =
+        if native_push then Some (push_owner ~net ~clock config) else None
+      in
       (* the local session extension (Local_extension_wiring): served only by
          the composition that asks for it, and only with MESH_LOCAL_EXTENSION=1 *)
       let local_extension =
@@ -696,6 +699,7 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 blocking = (fun f -> Eio_unix.run_in_systhread ~label:"forge-watch" f);
               }
             ~wake:!wake ~offers:watch_offers ~getenv:Sys.getenv_opt
+            ?notify:(Option.map (fun owner -> Push_owner.notify_all owner) push_owner)
             ~provide:(fun ~requests ~settings ->
               Option.iter
                 (fun (w : Front_listing_wiring.wired) ->
@@ -721,7 +725,8 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
         @ Session_artifact_routes.routes ~sw ~clock ~mgr ~conf_dir:config.conf_dir ~install_dir
             ~host:(fun body -> Host_request.request pty ~clock body)
         @ forge_watch
-        @ (if native_push then push_routes ~sw ~net ~clock ?push_listing config
+        @ (if native_push then Option.fold ~none:[] ~some:(fun owner ->
+              push_routes ~sw ~net ~clock ?push_listing ~owner config) push_owner
            else [])
         @ G1_routes.routes
             (G1_routes.real_backends ~net ~clock ~mgr ~getenv:Sys.getenv_opt

@@ -67,6 +67,16 @@ val send : t -> Yojson.Safe.t -> Mesh_webpush.Webpush.Subs.t -> int
     each subscription the service refuses for good (401, 403, 404, 410) is
     removed from [push.json] by its own read-modify-write ([remove_sub]). *)
 
+val notify : t -> Yojson.Safe.t -> int
+(** Deliver a notification to the owner's currently subscribed devices. Returns
+    the number of successful deliveries; zero leaves a caller's durable item
+    eligible for retry. *)
+
+val notify_all : t -> Yojson.Safe.t -> bool
+(** True only when at least one device is subscribed and every current
+    subscription accepted the notification. A partial failure remains eligible
+    for retry. *)
+
 val subs : t -> Mesh_webpush.Webpush.Subs.t
 (** [webpush.load_subs()]: the records of [push.json]. *)
 

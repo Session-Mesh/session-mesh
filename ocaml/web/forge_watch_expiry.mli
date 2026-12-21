@@ -1,0 +1,13 @@
+(* SPDX-License-Identifier: AGPL-3.0-or-later *)
+(* Copyright (c) 2026 Atacama <contact@atacama.tech> *)
+
+type threshold = Seven_days | One_day | Six_hours | One_hour
+type warning = { expiry_date : string; threshold : threshold; due_at : float }
+type account = { host : string; alias : string option }
+type t
+
+val threshold_name : threshold -> string
+val valid_date : string -> bool
+val make : path:string -> t
+val warnings : t -> now:float -> account:account -> expiry_date:string -> warning list
+val mark_sent : t -> account:account -> expiry_date:string -> threshold -> (unit, [ `Unavailable ]) result
