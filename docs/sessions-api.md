@@ -115,14 +115,17 @@ read. The count can therefore go back for one round (1, 0, 1 across three genera
 `forgeWatch` is `{"enabled": boolean, "autoApprove": boolean}`, in every answer. `enabled` is `true` when
 the web server started forge watch: it initializes `<MESH_CONF_DIR>/forge-watch/tokens/` if absent; this is a
 directory of the server's user and is not writable by its group or others. `autoApprove` is `true` when
+an explicit account policy enables automatic following or the legacy environment setting
 `MESH_FORGE_WATCH_AUTO_APPROVE` names any host (`*`, or a comma-separated list of host names). One
 invalid item in that list, such as an IP address, a port or `*` beside host names, turns
-auto-approval off for every host, the valid names included, with one line in the log. Both are
-read at the start; `MESH_FORGE_WATCH_CONFIG` is ignored, with one line in the log.
+the legacy setting off for every host, the valid names included, with one line in the log.
+The environment setting is read at startup; `MESH_FORGE_WATCH_CONFIG` is ignored, with one line
+in the log. Account policy changes update the listing's `autoApprove` indication in the running
+server. The Configuration route reports individual account policies, including named accounts.
 
 When forge watch could not start, the owner listing includes `forgeWatch.startupNotice`.
-The code is `credentials-missing` for a missing token directory, `credentials-directory`
-for an unsuitable directory, or `startup-failed` for a failure initializing forge watch.
+The code is `credentials-missing` for a missing credential directory that could not be initialized,
+`credentials-directory` for an unsuitable directory, or `startup-failed` for a failure initializing forge watch.
 The main Mesh page uses the code to show a localized notice. The field is absent when forge
 watch starts successfully.
 
@@ -142,8 +145,10 @@ the log. Each item:
 | `number` | integer | The pull or merge request number. |
 | `created` | number | When the request was first made, in seconds; for a request made again after a stop, when it was made again. |
 
-A request stays listed until the owner decides it, or until the next forge watch poll after its session
-incarnation ended (a decision on it then already answers 404). Its owner routes
+A request stays listed until the owner decides it, or until it is pruned after its session
+incarnation ends. A retained restore offer keeps the request and its account pin until the offer
+is discarded or a verified restore transfers the decision to the new incarnation. A decision on
+a request whose session is absent answers 404. Its owner routes
 (browser cookie, same origin; a session token answers 401, another origin 403; `Cache-Control: no-store`):
 
 | Route | Body | Answers |
@@ -155,7 +160,7 @@ incarnation ended (a decision on it then already answers 404). Its owner routes
 "yes" grants the watch and starts its first read in the background. "no" refuses it and the
 agent's next `register` reports the refusal once. A revocation takes effect at once. A retained
 watch record stays listed in Session Info, stopped, until the owner resumes it or the session
-incarnation ends. If the first baseline failed before Mesh saved a watch record, revocation still
+incarnation ends. A retained restore offer protects this state until verification or discard. If the first baseline failed before Mesh saved a watch record, revocation still
 succeeds, the grant disappears from Session Info, and Resume returns 404. The agent must register
 again. Resuming a retained watch grants it again and starts a fresh baseline read in the background,
 skipping events from the pause. While the watch is stopped, the agent's next `register` of the same
@@ -180,8 +185,8 @@ Session Info (`GET /api/session-info`) shows each approved forge watch of the se
 while its first or fresh baseline read is running or after it failed (the agent's next `register`
 retries it), with
 `"revoke": "<grant id>"` (the id of the revoke route), `"automatic": true` when it was granted by
-`MESH_FORGE_WATCH_AUTO_APPROVE`, and `"notWatchingYet": true` while its watch is not active: the
-page marks that row "not watching yet" and keeps its stop control. A stopped watch has
+the account's automatic-watch policy or the legacy startup setting, and `"notWatchingYet": true`
+while its watch is not active: the page marks that row "not watching yet" and keeps its stop control. A stopped watch has
 `"resume": "<grant id>"` (the id of the resume route) and omits `"automatic"`. If another restart
 request is pending after a refusal, `"restartPending": true` replaces `"resume"` until the owner
 decides. A watch stopped at its event limit is a row with
@@ -189,11 +194,33 @@ decides. A watch stopped at its event limit is a row with
 reached". Named watches also include `account` and retain the same bare forge URL. Rows of
 other providers have none of these forge watch fields.
 
-### Credential renewal
+### Configuration and credential renewal
 
-The local owner interface uses `GET /api/forge-watch/credentials` to list the supported
-credential files. The response is `{"credentials":[{"host":"github.com","revision":"<opaque>"}]}`.
-Named accounts also include `account`. Entries are limited to GitHub.com and GitLab.com.
+`GET /api/forge-watch/configuration` is the owner's Forges configuration read. It admits the
+owner's browser cookie and uses `Cache-Control: no-store`. Its fields are:
+
+| Field | Meaning |
+|---|---|
+| `hosts` | Array of supported configuration hosts (currently `github.com` and `gitlab.com`). |
+| `accounts` | Array of account rows with `host`, `account`, opaque `revision`, `automaticWatch`, and `gitlab`. The account is an alias or `null` for the implicit credential. GitLab metadata contains `available`; when available, it also contains `active`, `expiresAt`, `scopes`, `selfRotate` and `dueReminder`. Dates and reminders may be absent as `null`. Other hosts have `gitlab: null`. |
+| `defaults` | Host default rows with `host` and `account`. |
+| `projects` | Supported forge project rows with `id`, `title`, `host` and `selection`. Selection is `{"mode":"inherit"}` or `{"mode":"account","account": <alias or null>}`. Projects are resolved against a native registry snapshot; an unavailable registry does not authorize an override. |
+
+The following owner routes require a same-origin JSON POST, validate the supplied host and
+account, and return `{"ok":true}` on success or a fixed error code. Credential creation also
+returns the new account's host, alias and revision.
+
+| Route | Body |
+|---|---|
+| `/api/forge-watch/accounts` | `{host, account, token}`; the alias cannot be changed or reused if still referenced. |
+| `/api/forge-watch/accounts/default` | `{host, account}`; the selected credential must be configured. |
+| `/api/forge-watch/accounts/policy` | `{host, account, automatic}` where `automatic` is boolean. |
+| `/api/forge-watch/projects/account` | `{project_id, host, selection}` with the selection objects above. |
+| `/api/forge-watch/credentials/replace` | `{host, account, revision, token}`; `account` may be omitted for the implicit credential. GitLab replacement requires an active old token without rotation scope. |
+
+The older credential listing remains available at `GET /api/forge-watch/credentials`. Its
+response is `{"credentials":[{"host":"github.com","revision":"<opaque>"}]}`; named accounts
+also include `account`. Entries are limited to GitHub.com and GitLab.com.
 
 `POST /api/forge-watch/credentials/renew` requires the owner's browser cookie, a same-origin
 JSON request, and the exact `host`, `account` when named, and `revision` from the listing.

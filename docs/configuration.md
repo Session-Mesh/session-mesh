@@ -65,8 +65,9 @@ its source code. The "Source code" link at the bottom of the sidebar is there fo
 
 ## Forge watch pilot
 
-An agent can ask Mesh to watch one GitHub pull request or GitLab merge request. The owner
-approves each request in the page. Nothing is read from the forge before that.
+An agent can ask Mesh to watch one GitHub pull request or GitLab merge request. Mesh requires
+the owner's approval, either in the page or through a configured automatic-watch policy,
+before reading a PR or MR. Token validation and metadata checks are separate operations.
 
 ### Enable it
 
@@ -81,7 +82,14 @@ a session whose MCP server started earlier does not list them.
 
 ### Credentials
 
-Put each default credential in a private file under `tokens/`, named after the lowercase host, for example
+In **Configuration > Forges > Accounts**, choose **Add account** to enter a GitHub.com or
+GitLab.com token. An empty alias selects the implicit credential. An alias cannot be renamed.
+The host's default account and an individual account's automatic-watch policy can be changed
+here. Under **Projects**, choose a configured account on the project's forge or inherit the
+host default. Existing watch identities and explicit project selections are preserved when
+changing a default. Other HTTPS forge hosts keep the private-file setup below.
+
+Put each implicit credential in a private file under `tokens/`, named after the lowercase host, for example
 `tokens/github.com` or `tokens/gitlab.example.org`. It holds one read-only token on a single
 line. It must be a regular file owned by the user, with no group or other permissions. A
 file that does not meet these rules is not used. Mesh reads the file at each forge read, so you
@@ -104,9 +112,11 @@ An alias starts with a lowercase ASCII letter and contains up to 32 lowercase le
 digits, underscores or hyphens. The alias `default` is reserved.
 
 Tell the agent the alias to use. It passes the alias as `account` in `watch.register`.
-The approval dialog names the selected account. With no alias, Mesh resolves the project's
-configured account or the forge host's default account, falling back to `tokens/<host>` when
-no default is configured. The selected account stays attached to the request on retries.
+The approval dialog names the selected account. With no alias, Mesh resolves any matching
+project's configured account or the forge host's default, falling back to `tokens/<host>` when
+no default is configured. If several projects share the repository, a unique live session
+membership must identify the project. An ambiguous project or unavailable selected account
+requires correction in Configuration. The selected account stays attached to the request on retries.
 With an explicit alias, Mesh uses only its file. A missing file leaves that selection unavailable.
 Watches on the same URL can use different accounts and show their aliases in **Info**.
 Use the same alias when renewing a token for the same account. Give a different account a
@@ -129,12 +139,15 @@ Select the row for the host and account you want to renew.
   token loses access as well.
   For an active token without either rotation scope, Mesh allows manual replacement with a new
   active token belonging to the same GitLab account. The expiry date is shown in Configuration.
-  Mesh sends reminders to subscribed devices seven days, one day, six hours and one hour before
-  the token expires at midnight UTC at the start of the displayed expiry date.
+  Mesh shows the expiry warning in Configuration and sends reminders to subscribed devices
+  when push is enabled, seven days, one day, six hours and one hour before the token expires
+  at midnight UTC at the start of the displayed expiry date. If Mesh was offline when several
+  thresholds passed, it uses the most urgent due reminder. A token with no expiry date has no
+  scheduled reminders.
 
 Mesh saves successful replacements privately and existing watches pick them up on their next read.
-Finish any manual file edit before starting a browser renewal. If the dialog was already open,
-reload it to refresh the file revision. Mesh serializes renewals. A manual editor working
+Finish any manual file edit before starting a browser renewal. If the section was already open,
+close and reopen it to refresh the file revision. Mesh serializes renewals. A manual editor working
 concurrently outside that lock can race with the final write.
 
 If Mesh reports that it could not confirm the directory update, verify the configured credential
@@ -157,10 +170,12 @@ Other forge hosts continue to use the private-file setup.
 
 1. The agent calls `watch.register` with the request URL and the optional account alias.
    If its credential file is unavailable, the answer is `forge_unconfigured`.
-2. Otherwise Mesh answers `pending` and the page shows a dialog naming the session, the
-   repository, the number and the host. A pending request makes no forge request.
-3. The owner approves or refuses. If the owner chooses Later, the dialog comes back after
-   60 seconds.
+2. If the account's automatic-watch policy grants the new request, the watch starts. Otherwise
+   Mesh answers `pending`. The approval names the session, repository, number, host and account.
+   A pending request does not read the PR or MR.
+3. The owner approves or refuses. On a desktop, the dialog can return after 60 seconds if the
+   owner chooses Later. On a phone, open **Sessions > Decisions** and select the request. Choosing
+   Later or closing the dialog keeps the request in Decisions without answering it.
 4. After approval the watch starts at once, with no restart. The first successful poll
    establishes the baseline. Mesh adds notices for later comments and state changes, observed
    pushes and target branch changes, approvals, and available CI results. If the baseline
@@ -176,16 +191,18 @@ again. An agent can have 8 pending requests, and Mesh holds 64 in total. An agen
 have at most 32 requests pending or approved, automatic approvals included, and Mesh holds
 128 in total. Beyond these limits `watch.register` answers `limit`.
 
-An approval lasts as long as the session incarnation. A session that uses a name again needs
-new approvals. The owner can stop a watch from the session's **Info**, with **Stop watching**:
-polls, notices and wakes stop. An existing watch record stays listed in **Info**, marked
+An approval is bound to the session incarnation. A session that uses a name again needs
+new approvals, except when an owner-authorized and verified restore transfers the existing
+watch approvals to the new incarnation of that same conversation. The owner can stop a watch
+from the session's **Info**, with **Stop watching**: polls, notices and wakes stop. An existing watch record stays listed in **Info**, marked
 stopped, with **Resume watching**. Resuming takes a fresh baseline and skips events from the
 pause. If the first baseline failed before Mesh saved a watch record, Stop still revokes the
 approval and the agent must register again to start watching. A `watch.register` for a stopped
-watch asks the owner again even when auto-approve covers the host. Approval resumes the watch the
+watch asks the owner again even when that account has automatic following enabled. Approval resumes the watch the
 same way. After a refused restart, another request keeps the row marked stopped and disables
-**Resume watching** while the approval dialog is pending. Requests and approvals of sessions that
-no longer exist are removed.
+**Resume watching** while the approval is pending. Requests and approvals of sessions that
+no longer exist are removed, except while a retained restore offer protects their watch state. A verified restore
+transfers this state; discarding the offer lets it be removed.
 
 Mesh checks open requests after one minute. Each unchanged check doubles the delay
 up to one hour. A change returns an open request to one minute. Closed and merged
@@ -234,15 +251,17 @@ a successful poll. Opening **Info** uses the local watch data.
 `MESH_FORGE_WATCH_AUTO_APPROVE` makes Mesh approve requests without a dialog. Its value is `*`
 for every host, or a comma-separated list of hosts, for example `github.com,gitlab.example.org`.
 Unset or empty keeps it off. An invalid item turns the whole setting off, and the log says so.
-Mesh reads it at start. Automatic approval applies to the default credential for each
-host. Named accounts require approval by default. Configuration can set automatic watching for
-an individual account; the account policy applies to new requests.
+Mesh reads it at start. This legacy setting supplies an implicit account's policy when no
+account-specific policy is configured. Named accounts require approval by default. In
+**Configuration > Forges > Accounts**, enable or disable automatic following individually
+for each account, including named accounts. The account policy applies to new requests.
 
-Automatic approvals are marked in **Info**, and the Mailbox panel says that forge watch
-requests are approved automatically. They stay valid if you later remove the setting. A refusal
+Automatic approvals are marked in **Info**. The Mailbox panel indicates that automatic
+approval may apply when the legacy startup setting or an explicit account policy is enabled. Existing approvals stay valid
+if you later remove the setting or disable the account policy. A refusal
 is reported to the agent before any automatic approval, and a request for a watch you stopped
-is never approved automatically: you decide it in the dialog, and if you refuse it the watch stays
-stopped.
+is never approved automatically: you decide it in the dialog or in the phone's Decisions view.
+If you refuse it the watch stays stopped.
 
 ### Removed setting
 

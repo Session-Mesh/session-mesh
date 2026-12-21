@@ -191,7 +191,7 @@ let start ~idle ~wake_trigger ~mail ~sw ~env ~(config : Front_env.t) ~static_dir
                 | Some requests ->
                     read_extra ~label:"forge-watch-requests" ~field:"forgeWatchRequests" (fun () ->
                         Result.map_error (fun () -> "store unreadable") (requests ())));
-            (* The startup setting is published before any listing request. *)
+            (* The setting is published before any listing request and refreshed by owner policy changes. *)
             forge_watch = (fun () -> None);
             release_pruning = (fun () -> !release_pruning ());
             history_newest =

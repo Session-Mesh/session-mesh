@@ -142,3 +142,42 @@ test('the native listing lists the pending forge watch requests', {timeout: 180_
     await lab.cleanup();
   }
 });
+
+test('a named account policy updates the automatic-watch listing and survives restart', {timeout: 180_000}, async () => {
+  const lab = await production('forge-watch-policy-', {
+    beforeServer: async where => {
+      delete where.env.MESH_FORGE_WATCH_AUTO_APPROVE;
+      const config = path.join(where.confDir, 'forge-watch');
+      const account = path.join(config, 'tokens', '@work');
+      fs.mkdirSync(account, {recursive: true, mode: 0o700});
+      fs.writeFileSync(path.join(account, 'github.com'), 'fixture\n', {mode: 0o600});
+    },
+  });
+  try {
+    const expect = async (automatic: boolean) => {
+      await waitFor(`automatic watch indication is ${automatic}`, 10000, async () => {
+        const response = await lab.send('GET', '/api/sessions?since=0', 'bearer');
+        assert.equal(response.status, 200);
+        const {forgeWatch} = JSON.parse(response.body) as Listing;
+        return forgeWatch.enabled && forgeWatch.autoApprove === automatic;
+      });
+    };
+    const set = async (automatic: boolean) => {
+      const response = await lab.send('POST', '/api/forge-watch/accounts/policy', 'cookie-origin',
+        JSON.stringify({host: 'github.com', account: 'work', automatic}));
+      assert.equal(response.status, 200, response.body);
+      assert.deepEqual(JSON.parse(response.body), {ok: true});
+    };
+    await expect(false);
+    await set(true);
+    await expect(true);
+    await lab.side.stopServer();
+    await lab.restartServer();
+    await expect(true);
+    await set(false);
+    await expect(false);
+    await lab.side.stopServer();
+    await lab.restartServer();
+    await expect(false);
+  } finally { await lab.cleanup(); }
+});
