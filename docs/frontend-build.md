@@ -247,7 +247,8 @@ fonts, locales and package inventories. Do not treat it as an archive size.
 
 ### A. Keep all generated files
 
-The driver shares selection, emission and freshness checks. Run
+The driver shares selection, emission and freshness checks. Run `npm ci` at the
+repository root first. Even listing destinations requires esbuild. Then run
 `node --experimental-strip-types tools/build.ts --list` to see destinations,
 `--only NAME` to rebuild one group or `--check` to compare all groups without
 updating them. This also covers board assets in temporary storage. A source
