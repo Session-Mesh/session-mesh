@@ -72,7 +72,7 @@ let rec strip_slashes p =
 let home_directories () =
   let given =
     List.filter_map Fun.id
-      [ Sys.getenv_opt "HOME"; (try Some (Unix.getpwuid (Unix.getuid ())).Unix.pw_dir with Not_found -> None) ]
+      [ Mesh_environment.read Mesh_environment.home; (try Some (Unix.getpwuid (Unix.getuid ())).Unix.pw_dir with Not_found -> None) ]
   in
   List.concat_map
     (fun h -> h :: (try [ Unix.realpath h ] with Unix.Unix_error _ -> []))

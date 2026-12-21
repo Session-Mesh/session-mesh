@@ -30,4 +30,9 @@ val opencode_session : string option key
 val wl_timeout_default : float
 val normalize_wl_timeout : float -> float
 val wl_timeout : float key
+val mesh_session : string option key
+val work_debug : bool key
+val claude_code : string option key
+val claude_entrypoint : string option key
+val codex_thread : string option key
 val documentation : unit -> string
