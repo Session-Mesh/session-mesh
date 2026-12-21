@@ -19,4 +19,15 @@ val history_disabled : bool key
 (** Fresh process environment for child process inheritance. *)
 val snapshot : unit -> string array
 
+val home : string option key
+val wl_home : string option key
+val wl_host : string option key
+val wl_now : string option key
+val wl_agent : string option key
+val wl_session : string option key
+val claude_session : string option key
+val opencode_session : string option key
+val wl_timeout_default : float
+val normalize_wl_timeout : float -> float
+val wl_timeout : float key
 val documentation : unit -> string

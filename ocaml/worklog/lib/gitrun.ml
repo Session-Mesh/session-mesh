@@ -23,7 +23,7 @@ let clean_env () =
   let kept =
     List.filter
       (fun kv -> not (List.exists (fun p -> starts_with p kv) scrubbed_prefixes))
-      (Array.to_list (Unix.environment ()))
+      (Array.to_list (Mesh_environment.snapshot ()))
   in
   Array.of_list (kept @ [ "GIT_TERMINAL_PROMPT=0"; "GIT_LITERAL_PATHSPECS=1" ])
 

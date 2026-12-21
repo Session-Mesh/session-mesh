@@ -95,9 +95,43 @@ let history_disabled = {
 
 let snapshot () = Unix.environment ()
 
+let nonempty name help = {
+  name; timing = Per_use; default = None; help;
+  describe = (function None -> "unset" | Some value -> value);
+  parse = (function "" -> None | value -> Some value);
+}
+
+let home = {
+  name = "HOME"; timing = Per_use; default = None;
+  describe = (function None -> "unset" | Some value -> value);
+  parse = Option.some;
+  help = "Raw home directory. Worklog uses the account database if empty or missing.";
+}
+
+let wl_home = nonempty "WL_HOME" "Worklog repository. Empty uses home directory discovery."
+let wl_host = nonempty "WL_HOST" "Host label. Empty uses the system host name."
+let wl_now = nonempty "WL_NOW" "UTC timestamp override. Empty uses the system clock."
+let wl_agent = nonempty "WL_AGENT" "Worklog agent. Empty allows session-based inference."
+let wl_session = nonempty "WL_SESSION" "Session override. Empty allows agent session discovery."
+let claude_session = nonempty "CLAUDE_CODE_SESSION_ID" "Worklog session candidate before OpenCode."
+let opencode_session = nonempty "OPENCODE_SESSION_ID" "Worklog session candidate after Claude."
+
+let wl_timeout_default = 30.
+let normalize_wl_timeout seconds =
+  if Float.is_finite seconds then Float.max 0.0 seconds else wl_timeout_default
+
+let wl_timeout = {
+  name = "WL_LOCK_TIMEOUT"; timing = Per_use; default = wl_timeout_default;
+  describe = string_of_float;
+  help = "Seconds. Invalid or non-finite uses 30. Negative values become zero.";
+  parse = (fun raw ->
+      Option.fold ~none:wl_timeout_default ~some:normalize_wl_timeout (float_of_string_opt raw));
+}
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
-                Key history_command; Key history_disabled]
+                Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
+                Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout]
 
 let documentation () =
   let row (Key k) =
