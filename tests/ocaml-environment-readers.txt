@@ -28,4 +28,3 @@ ocaml/web/front_main.ml
 ocaml/web/history_resume.ml
 ocaml/web/lifecycle/lifecycle_routes.ml
 ocaml/web/session_artifact_routes.ml
-ocaml/work_write/lib/ww_cmd.ml
