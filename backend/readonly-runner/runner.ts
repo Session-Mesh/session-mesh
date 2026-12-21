@@ -5,7 +5,7 @@ import {X509Certificate} from 'node:crypto';
 import {runnerEndpoints} from './runner-renewal-client.ts';
 import {beginSelectionRenewal} from './renewal-lab-exchange.ts';
 type RenewalConfirmation = Awaited<ReturnType<ReturnType<typeof beginSelectionRenewal>['answer']>>;
-import {distinctInvites, serveConnections, issueCredential, machineIdentity} from './runner-credential.ts';
+import {distinctInvites, waitForNetwork, serveConnections, issueCredential, machineIdentity} from './runner-credential.ts';
 import {readFile} from 'node:fs/promises';
 import {connect, type Socket} from 'node:net';
 import {PtyFrameReader, type PtyFrame} from './frame-reader.ts';
@@ -483,12 +483,13 @@ async function runManaged(config: ManagedConfig, v1?: ManagedV1Context): Promise
   if (fingerprints.length !== 1 || pin(fingerprints[0]!.value) !== config.localFingerprint) fail('local_fingerprint_mismatch');
   managedPhase = 'invitation';
   const identity = config.bearer;
+  const persistent = typeof identity !== 'string' && v1?.foreground === true;
   const client = typeof identity === 'string'
     ? {coordination: createRunnerCoordination(config.url, identity), renewal: null}
     : runnerEndpoints(config.url, () => issueCredential(identity, new X509Certificate(certificatePem), v1?.signal),
-        {enabled: config.browserRenewalV1 === true});
+        {enabled: config.browserRenewalV1 === true, pause: persistent ? waitForNetwork : undefined});
   const invitations = {...client, coordination: distinctInvites(client.coordination)};
-  await serveConnections(typeof identity !== 'string' && v1?.foreground === true, v1?.signal,
+  await serveConnections(persistent, v1?.signal,
     () => runSelection(config, certificate, invitations, v1), () => v1?.resetConnection(), reportDiagnostic);
 }
 

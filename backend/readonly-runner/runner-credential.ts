@@ -115,7 +115,19 @@ export function idleLease<T>(issue: () => Promise<T>, now = () => performance.no
   };
 }
 
-// The outer attempt includes peer teardown. Its failure must still stop listening.
+export type Pause = (ms: number, signal: AbortSignal) => Promise<void>;
+export const waitForNetwork: Pause = (ms, signal) => delay(ms, undefined, {signal});
+
+function temporaryPollFailure(error: unknown) {
+  if (!(error instanceof CoordinationError) || error.operation !== 'invite') return false;
+  const cause = error.cause;
+  if (cause instanceof DOMException && cause.name === 'TimeoutError') return true;
+  if (!(cause instanceof TypeError) || !(cause.cause instanceof Error)) return false;
+  const code = (cause.cause as NodeJS.ErrnoException).code;
+  return !!code && ['ECONNRESET', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN',
+    'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT'].includes(code);
+}
+
 export function distinctInvites(coordination: RunnerCoordination): RunnerCoordination {
   let last: string | null = null;
   return {...coordination, async invite(...args) {
@@ -149,9 +161,28 @@ export function leasedCoordination(issue: () => Promise<RunnerCoordination>,
   return coordinationFromLease(idleLease(issue, now));
 }
 
-export function coordinationFromLease(client: () => Promise<RunnerCoordination>): RunnerCoordination {
+export function coordinationFromLease(client: () => Promise<RunnerCoordination>, pause?: Pause): RunnerCoordination {
   return {
-    async invite(...args) { return (await client()).invite(...args); },
+    async invite(...args) {
+      // Resolve once. A retry of this read must never trigger credential issuance.
+      const coordination = await client();
+      const signal = args[2];
+      let backoff = 1000;
+      for (;;) {
+        if (signal?.aborted) throw new CoordinationError('invite', true, signal.reason);
+        try {
+          return await coordination.invite(...args);
+        } catch (error) {
+          if (!pause || !signal || signal.aborted || !temporaryPollFailure(error)) throw error;
+          try { await pause(backoff, signal); }
+          catch (interrupted) {
+            if (signal.aborted) throw new CoordinationError('invite', true, signal.reason);
+            throw interrupted;
+          }
+          backoff = Math.min(30000, backoff * 2);
+        }
+      }
+    },
     async accept(...args) { return (await client()).accept(...args); },
     async submit(...args) { return (await client()).submit(...args); },
     async receive(...args) { return (await client()).receive(...args); },

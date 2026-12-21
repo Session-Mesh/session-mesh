@@ -1556,8 +1556,13 @@ Choose **Check invitation** to display the browser fingerprint, then **Connect**
 the fingerprint with the one in the runner’s local prompt before approving the connection.
 
 After a verified pairing, this browser remembers the runner key alongside the signed approval.
-Select the same runner and confirm to reconnect while the approval and certificate remain valid.
-A different account, runner or browser requires its own pairing. Control still needs local consent.
+If the network changes, the app tries to reopen the same terminal while the pairing
+and certificate remain valid. If web access has expired, you may need to sign in again.
+Mesh never resends your terminal input. See [network recovery](managed-runner-launch.md#paired-browser-network-recovery).
+
+A different account, runner or browser requires its own pairing. A personal runner can
+authorize the paired browser to control all configured sessions through its local configuration. Otherwise,
+the runner asks for local consent before granting control.
 
 ### Renewing a browser approval
 

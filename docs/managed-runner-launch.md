@@ -114,6 +114,13 @@ the runner cancels the wait. Other errors, including HTTP 403, are terminal. A l
 issuance response stops the run and requires operator reconciliation. Pairing,
 session visibility and interactive consent remain separate.
 
+While waiting for a browser, a foreground machine runner retries the pending
+invitation lookup after temporary transport failures. The delay doubles from
+one second up to 30 seconds. Stopping the runner cancels the wait. The lookup
+keeps its original credential even across the renewal boundary. A server
+refusal, including an expired credential, or an invalid reply ends the run.
+This retry never repeats acceptance, signaling writes or terminal input.
+
 For a personal runner the operator may authorize one paired browser to control all
 configured session incarnations. Set `ownerControlV1` in the private launch configuration
 to the base64url SHA-256 digest of the canonical signed approval (the existing
