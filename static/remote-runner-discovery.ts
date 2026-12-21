@@ -73,7 +73,7 @@ export type RemoteRunnerSelection = ((runner: RemoteRegistration, signal: AbortS
   Promise<'accepted' | 'pending' | 'refused' | 'unavailable' | 'unpaired'>) & {
     /** True only after a verified inventory was released before UI startup. */
     resumeRegistration?: (rows: readonly RemoteRegistration[]) => Promise<RemoteRegistration | undefined>;
-    beginSwitch?: (signal: AbortSignal) => boolean;
+    beginSwitch?: (signal: AbortSignal, target?: ExactRunnerSession) => boolean;
     canRetry?: (signal: AbortSignal) => boolean;
     /** Optional trusted adapter evidence that its one-shot record was consumed. */
     wasClaimed?: (signal: AbortSignal) => boolean;
@@ -524,7 +524,7 @@ export function mountRemoteRunnerDiscovery(
     const list = doc.createElement('ul');
     const switchTo = (target: ExactRunnerSession) => {
       if (!owner || owner.signal !== connectedSignal || selectionAbort || reloadRequired ||
-          !selection?.beginSwitch?.(owner.signal)) return false;
+          !selection?.beginSwitch?.(owner.signal, target)) return false;
       connectedSignal = null; connectedRunner = null;
       owner.abort();
       remove();
