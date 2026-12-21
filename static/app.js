@@ -5020,6 +5020,7 @@ function groupAtPaneOffset(at) {
   return right?.group ? workspaceGroups.indexOf(right.group) : workspaceGroups.length;
 }
 
+/** @param {WorkspaceGroup | null | undefined} group */
 function addTab(group, id = null, activate = true) {
   if (!group) return null;
   const p = new Pane();
