@@ -4210,8 +4210,10 @@ function placeWeb(w, anchor) {
     }
   }
   if (narrow() && active) return active;   // one pane on screen: there, so "←" leads back to what was shown
-  if (anchor) return placeNextTo(anchor);
-  return p || [...panes].reverse().find((q) => q !== active) || active;
+  const target = anchor ? placeNextTo(anchor) : p || [...panes].reverse().find((q) => q !== active) || active;
+  if (requested && target && target.group.selected !== target)
+    target.group.select(target, target.group === active?.group);
+  return target;
 }
 
 // Next to `anchor`: a neighbouring web pane (right first) is reused, else a column

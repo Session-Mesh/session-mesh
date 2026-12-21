@@ -41,16 +41,18 @@ export function createDocumentReader(channel: Channel, selected: Terminal, lifet
     const describe = input === '/api/view' ? descriptionRequest(init) : null;
     if ((!describe && (!link || (init.method ?? 'GET') !== 'GET' || init.body != null || init.headers)) ||
         (init.destination !== undefined && init.destination !== 'empty')) return Promise.resolve(new Response(null, {status: 403}));
-    if (closed || init.signal?.aborted || pending || seq >= 0x7fffffff)
+    if (init.signal?.aborted) return Promise.reject(new DOMException('Request aborted', 'AbortError'));
+    if (closed || pending || seq >= 0x7fffffff)
       return Promise.resolve(new Response(null, {status: 503}));
     const id = ++seq;
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       const finish = (status: number, reply?: Response) => {
         if (pending?.seq !== id) return;
         const read = pending;
         pending = null;
         clearTimeout(timer);
         init.signal?.removeEventListener('abort', cancel);
+        if (init.signal?.aborted) { reject(new DOMException('Request aborted', 'AbortError')); return; }
         resolve(reply ?? new Response(status === 200 ? new Blob(read.chunks) : null,
           {status, headers: {'Cache-Control': 'no-store'}}));
       };

@@ -380,7 +380,8 @@ test('a document cancelled during backpressure leaves the next read usable', asy
   const first = reader.request(url, {signal: controller.signal});
   await started.promise;
   controller.abort();
-  assert.equal((await first).status, 503);
+  await assert.rejects(first, {name: 'AbortError'});
+  await assert.rejects(reader.request(url, {signal: controller.signal}), {name: 'AbortError'});
   f.setBufferedAmount(0);
   assert.equal(await (await reader.request(url)).text(), 'ok');
   assert.equal(f.channel.readyState, 'open');

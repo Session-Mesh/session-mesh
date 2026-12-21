@@ -1127,6 +1127,12 @@ let cancel t ~sw conn req target =
           answer_after (fst o.answered)
       | None -> reply t conn req P.Cancel_ok)
 
+let with_upload conn file operation =
+  try operation () with exn ->
+    conn.upload_state <- None;
+    file.abort ();
+    raise exn
+
 let handle t ~sw conn line =
   match P.decode_request_line limits line with
   | Error (req, error) -> send t conn ?req (E.error req error)
@@ -1176,7 +1182,7 @@ let handle t ~sw conn line =
             scoped_request t conn req client session (fun () ->
                 match conn.upload_state with
                 | Some (original, at, file) when same original session && at = offset ->
-                    file.append data;
+                    with_upload conn file (fun () -> file.append data);
                     let next = at + String.length data in
                     conn.upload_state <- Some (original, next, file);
                     Ok (P.Upload_offset next)
@@ -1185,7 +1191,7 @@ let handle t ~sw conn line =
             scoped_request t conn req client session (fun () ->
                 match conn.upload_state with
                 | Some (original, _, file) when same original session ->
-                    let path = file.commit () in
+                    let path = with_upload conn file file.commit in
                     conn.upload_state <- None;
                     Ok (P.Uploaded path)
                 | _ -> Error `Out_of_scope)
