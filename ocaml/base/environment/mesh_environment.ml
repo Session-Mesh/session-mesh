@@ -166,12 +166,18 @@ let session_token = {
 
 let name key = key.name
 
+let conf_dir = {
+  name = "MESH_CONF_DIR"; timing = Per_use; default = None;
+  describe = (function None -> "unset" | Some path -> path); parse = Option.some;
+  help = "Raw configuration directory. Flow requires an absolute path and has no fallback.";
+}
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
                 Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout;
                 Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration;
-                Key session_token]
+                Key session_token; Key conf_dir]
 
 let documentation () =
   let row (Key k) =
