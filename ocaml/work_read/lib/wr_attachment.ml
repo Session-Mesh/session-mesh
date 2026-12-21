@@ -7,9 +7,9 @@ open E
 
 (* Explicit operator identity, with filesystem replacement guards. Never enroll
    from a path/hash, write the tracker, or expose its filesystem location. *)
-let registration ?(getenv = Sys.getenv_opt) root =
+let registration ?getenv root =
   try
-    let file = Option.get (getenv "MESH_WORK_INSTANCE_REGISTRATION") in
+    let file = Option.get (Mesh_environment.read ?getenv Mesh_environment.work_registration) in
     if Filename.is_relative file then raise Exit;
     let root = Unix.realpath root in
     let file_path = Unix.realpath file in
@@ -87,7 +87,7 @@ let registration ?(getenv = Sys.getenv_opt) root =
       (E.make "instance_unavailable"
          "The work source has no matching private instance registration")
 
-let resolve ?(getenv = Sys.getenv_opt) (loaded : Wr_load.t) before project product =
+let resolve ?getenv (loaded : Wr_load.t) before project product =
   let* () =
     match loaded.snapshot.taxonomy with
     | None ->
@@ -101,7 +101,7 @@ let resolve ?(getenv = Sys.getenv_opt) (loaded : Wr_load.t) before project produ
     Error
       (E.make "not_found" "The exact project does not belong to this product")
   else
-    let* again = registration ~getenv loaded.ctx.root in
+    let* again = registration ?getenv loaded.ctx.root in
     if before <> again then
       Error (E.make "instance_unavailable" "The work instance changed")
     else
@@ -114,12 +114,12 @@ let resolve ?(getenv = Sys.getenv_opt) (loaded : Wr_load.t) before project produ
              ("project_created", `String p.created_p);
            ])
 
-let run ?(getenv = Sys.getenv_opt) project product =
+let run ?getenv project product =
   let* ctx =
     Result.map_error of_worklog
-      (W.Ctx.of_env ~getenv ~commit:false ~warn:ignore ())
+      (W.Ctx.of_env ?getenv ~commit:false ~warn:ignore ())
   in
-  let* ((_, root) as before) = registration ~getenv ctx.root in
+  let* ((_, root) as before) = registration ?getenv ctx.root in
   (* Pin snapshot reads to the checked directory even when WL_HOME is a symlink. *)
   let* loaded = Wr_load.load_ctx { ctx with root } in
-  resolve ~getenv loaded before project product
+  resolve ?getenv loaded before project product
