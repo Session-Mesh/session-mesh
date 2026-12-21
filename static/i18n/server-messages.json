@@ -1458,5 +1458,9 @@
   {
     "pattern": "^Session list folder no longer exists: (?<folder>.+)$",
     "key": "server.sessionListFolderGone"
+  },
+  {
+    "pattern": "^Review the YOLO warning in an updated Mesh page before approving$",
+    "key": "server.reviewYoloWarning"
   }
 ]

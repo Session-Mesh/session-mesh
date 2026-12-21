@@ -266,7 +266,9 @@ module Make (E : ENV) = struct
       guard @@ fun () ->
       match created with
       | Error message -> Error (bad_request message)
-      | Ok item -> json_reply ~status:202 ~no_store:true (`Assoc [ ("request", public item) ])
+      | Ok item ->
+          if G7b_py.get_or_null item "state" = `String "approved" then E.schedule (str_of (G7b_py.item item "id"));
+          json_reply ~status:202 ~no_store:true (`Assoc [ ("request", public item) ])
 
   (* ---- the owner's decision and claim ---- *)
 
@@ -277,12 +279,13 @@ module Make (E : ENV) = struct
     let keys = keys_of body in
     if
       has_duplicates body
-      || List.exists (fun k -> not (List.mem k [ "approve"; "claim_nonce"; "options_revision"; "reviewed_details"; "reviewed_title"; "reviewed_folder" ])) keys
+      || List.exists (fun k -> not (List.mem k [ "approve"; "claim_nonce"; "options_revision"; "reviewed_details"; "reviewed_title"; "reviewed_folder"; "reviewed_yolo" ])) keys
       || not (is_bool (G7b_py.get_or_null body "approve"))
       || not (is_str (G7b_py.get_or_null body "claim_nonce"))
       || (List.mem "options_revision" keys && not (is_str (G7b_py.get_or_null body "options_revision")))
       || (List.mem "reviewed_title" keys && not (is_str (G7b_py.get_or_null body "reviewed_title")))
       || (List.mem "reviewed_folder" keys && not (is_str (G7b_py.get_or_null body "reviewed_folder")))
+      || (List.mem "reviewed_yolo" keys && G7b_py.get_or_null body "reviewed_yolo" <> `Bool true)
       || (List.mem "reviewed_details" keys && G7b_py.get_or_null body "reviewed_details" <> `Bool true)
     then Error (bad_request "Invalid decision")
     else
@@ -302,7 +305,12 @@ module Make (E : ENV) = struct
             let create_folder =
               if is_create then Option.fold ~none:`Null ~some:(fun row -> G7b_py.get_or_null row "folder") current else `Null
             in
-            if approve && title <> `Null && G7b_py.get_or_null body "reviewed_title" <> title then
+            let yolo = Option.fold ~none:false ~some:(fun row ->
+              G7b_py.get_or_null row "preset" = `String "codex-yolo" ||
+              G7b_py.get_or_null row "action" = `String "allow_yolo") current in
+            if approve && yolo && G7b_py.get_or_null body "reviewed_yolo" <> `Bool true then
+              Error (bad_request "Review the YOLO warning in an updated Mesh page before approving")
+            else if approve && title <> `Null && G7b_py.get_or_null body "reviewed_title" <> title then
               Error (bad_request "Review the session title in an updated Mesh page before approving")
             else if approve && is_create && create_folder <> `Null && G7b_py.get_or_null body "reviewed_folder" <> create_folder then
               Error (bad_request "Review the session list folder in an updated Mesh page before approving")

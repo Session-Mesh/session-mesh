@@ -247,6 +247,37 @@ let placed_requests () =
     (member "result" recovered |> Yojson.Safe.to_string);
   Alcotest.(check bool) "no second launch" true (Db.begin_execution store id = None)
 
+let yolo_delegation () =
+  with_file @@ fun path ->
+  let source created = `Assoc [ ("id", `String "s"); ("created", `Float created); ("agent", `String "codex") ] in
+  let create store source body =
+    Db.create store ~source body ~enabled_agent:(( = ) "codex-yolo") ~resumable:(( = ) "codex")
+      ~yolo_options:("revision", []) () |> Result.get_ok
+  in
+  let yolo = `Assoc [ ("action", `String "create"); ("preset", `String "codex-yolo") ] in
+  let grant = `Assoc [ ("action", `String "allow_yolo") ] in
+  let state row = Yojson.Safe.Util.(row |> member "state" |> to_string) in
+  let decide store req approve =
+    let id = request_id req in
+    let claim = Db.claim store id ~tab_nonce:(String.make 32 'a') ~claim_nonce:None |> Result.get_ok |> Option.get in
+    Db.decide store id ~approve ~claim_nonce:claim.claim_nonce ~approved_options:None
+      ~options_revision:`Null |> Result.get_ok
+  in
+  with_store path (fun store ->
+      let disabled = create store (source 1.) yolo in
+      Alcotest.(check string) "ungranted launch" "pending" (state disabled);
+      let legacy = Sql.db_open path in
+      Fun.protect ~finally:(fun () -> ignore (Sql.db_close legacy)) (fun () ->
+          Alcotest.(check string) "old writer cannot approve a YOLO launch" "CONSTRAINT"
+            (Sql.exec legacy "UPDATE session_requests SET state = 'approved_options_v1' WHERE preset = 'codex-yolo'"
+             |> Sql.Rc.to_string));
+      Alcotest.(check string) "refused delegation" "rejected" (state (decide store (create store (source 1.) grant) false));
+      Alcotest.(check string) "still pending" "pending" (state (create store (source 1.) yolo));
+      Alcotest.(check string) "grant completed" "completed" (state (decide store (create store (source 1.) grant) true)));
+  with_store path @@ fun store ->
+  Alcotest.(check string) "same incarnation delegated after reopening" "approved" (state (create store (source 1.) yolo));
+  Alcotest.(check string) "replacement must request consent" "pending" (state (create store (source 2.) yolo))
+
 let () =
   Alcotest.run "session request storage"
     [
@@ -258,5 +289,6 @@ let () =
           Alcotest.test_case "configured requests survive reopening and execute at most once" `Quick configured_requests;
           Alcotest.test_case "interrupted title operation preserves the launch receipt" `Quick recover_titled_launch;
           Alcotest.test_case "create requests name a session-list folder" `Quick placed_requests;
+          Alcotest.test_case "YOLO delegation is durable and incarnation scoped" `Quick yolo_delegation;
         ] );
     ]

@@ -7316,6 +7316,11 @@ const sessionRequestPrompt = MeshPaneActions.createConsentPrompt(["no", "yes"], 
   blocked: () => document.querySelector("dialog:modal") !== null,
   describe: (ask) => {
     sessionRequestDescription.textContent = ask.description;
+    const yolo = "yolo" in ask ? ask.yolo : undefined;
+    sessionRequestDescription.classList.toggle("warn", Boolean(yolo));
+    sessionRequestDialog.querySelector('button[value="yes"]').textContent = t(
+      yolo === "always" ? "paneActions.sessionRequest.allowAllFutureYolo"
+        : yolo === "once" ? "paneActions.sessionRequest.allowYoloOnce" : "paneActions.sessionRequest.allow");
     const list = $("#session-request-fields");
     list.replaceChildren();
     list.hidden = !ask.fields;
@@ -7365,7 +7370,7 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle, reviewedFolder) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle, reviewedFolder, reviewedYolo) => {
     try {
       const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -7373,6 +7378,7 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         // and ask again, rather than launch options the owner never saw.
         body: JSON.stringify({ approve, claim_nonce: claimNonce,
           ...(reviewedDetails ? { reviewed_details: true } : {}),
+          ...(reviewedYolo ? { reviewed_yolo: true } : {}),
           ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
           ...(typeof reviewedFolder === "string" ? { reviewed_folder: reviewedFolder } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
