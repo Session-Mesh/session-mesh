@@ -472,6 +472,11 @@ test('account expiry retires discovery but preserves only an established termina
           window.fixtureLifetime = lifetime;
           return async (runner, signal) => {
             await bridge.attachTransport({}, runner, signal, 'fixture');
+            if (window.delayGrant) {
+              // The wall clock advances while the background tab's timer is deferred.
+              const late = Date.now() + 301000;
+              Date.now = () => late;
+            }
             bridge.followState(runner, 'connected', signal);
             return 'pending';
           };
@@ -482,9 +487,13 @@ test('account expiry retires discovery but preserves only an established termina
     }}]});
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
   try {
-    for (const reason of ['logout', 'loss', 'refusal']) {
+    for (const reason of ['logout', 'loss', 'refusal', 'late-grant']) {
       const page = await browser.newPage();
       await page.clock.install();
+      if (reason === 'late-grant') {
+        await page.route('https://app.example.test/**', route => route.fulfill({contentType: 'text/html', body: '<body></body>'}));
+        await page.goto('https://app.example.test/app/');
+      }
       await page.setContent(`<meta name="mesh-public-runner-app" content="v1"><section class="account-remote">
         <button id="account-public-sign-in"></button><button id="account-public-sign-out"></button>
         <p id="account-public-auth-status"></p><div id="account-remote-discovery"></div></section>`);
@@ -500,6 +509,17 @@ test('account expiry retires discovery but preserves only an established termina
         window.addEventListener('mesh-login-ready', (event: any) => {w.login = event.detail;});
       });
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      if (reason === 'late-grant') {
+        await page.evaluate(async () => {
+          const w = window as any;
+          w.delayGrant = true;
+          w.fixtureLifetime.addEventListener('abort', () => {window.name = w.disposed ? 'closed' : 'open';});
+          await w.login.selectRegistration({}, new AbortController().signal);
+        });
+        await page.waitForFunction(() => window.name === 'closed', null, {timeout: 3000});
+        await page.close();
+        continue;
+      }
       await page.evaluate(() => (window as any).login.selectRegistration({}, new AbortController().signal));
       // Only a request begun before the expiry can return a late refusal.
       if (reason === 'refusal') await page.evaluate(() => {

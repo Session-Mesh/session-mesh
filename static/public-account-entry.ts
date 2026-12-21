@@ -157,8 +157,14 @@ function signedIn(access: PublicAccessToken) {
       },
       followState: (runner, state, attemptSignal) => {
         if (dedicatedInteractive && !currentLifetime.aborted) {
-          if (state === 'connected' && !attemptSignal.aborted && interactivePage) connected = attemptSignal;
-          else if (connected === attemptSignal && state === 'failed') {
+          if (state === 'connected' && !attemptSignal.aborted && interactivePage) {
+            // A background tab can deliver the grant before its overdue expiry timer.
+            if (connected !== attemptSignal && (!token || token.expiresAt <= Date.now())) {
+              signedOut('account.authExpired');
+              return;
+            }
+            connected = attemptSignal;
+          } else if (connected === attemptSignal && state === 'failed') {
             connected = null;
             if (!token && interactivePage) { signedOut('account.authExpired'); return; }
           }
