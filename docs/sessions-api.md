@@ -121,11 +121,13 @@ invalid item in that list, such as an IP address, a port or `*` beside host name
 the legacy setting off for every host, the valid names included, with one line in the log.
 The environment setting is read at startup; `MESH_FORGE_WATCH_CONFIG` is ignored, with one line
 in the log. Account policy changes update the listing's `autoApprove` indication in the running
-server. The Configuration route reports individual account policies, including named accounts.
+server. The Mailbox indication reads it when the panel loads. The Configuration route reports
+individual account policies, including named accounts.
 
 When forge watch could not start, the owner listing includes `forgeWatch.startupNotice`.
-The code is `credentials-missing` for a missing credential directory that could not be initialized,
-`credentials-directory` for an unsuitable directory, or `startup-failed` for a failure initializing forge watch.
+The code is `credentials-directory` when initializing the private directories fails or an existing
+directory is unsuitable, `credentials-missing` if a directory is found missing during the subsequent
+validation, or `startup-failed` for a failure initializing forge watch.
 The main Mesh page uses the code to show a localized notice. The field is absent when forge
 watch starts successfully.
 

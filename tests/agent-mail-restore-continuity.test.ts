@@ -800,14 +800,22 @@ describe('the restored session keeps its forge watches', () => {
         const restored = await Lab.start({prepare: (_home, confDir) => {
           const forge = path.join(confDir, 'forge-watch');
           fs.mkdirSync(forge, {mode: 0o700});
-          if (enabled) fs.mkdirSync(path.join(forge, 'tokens'), {mode: 0o700});
+          const tokens = path.join(forge, 'tokens');
+          fs.mkdirSync(tokens, {mode: 0o700});
+          // A missing directory is now provisioned on startup. A present
+          // unsafe directory still disables forge watch without touching its database.
+          if (!enabled) fs.chmodSync(tokens, 0o770);
           const copy = path.join(forge, 'watch.sqlite3');
           fs.copyFileSync(watchDb(before), copy);
           fs.chmodSync(copy, 0o600);
         }});
         try {
-          assert.equal(fs.existsSync(path.join(restored.mesh.confDir, 'forge-watch', 'tokens')), enabled);
-          assert.equal((await restored.sessionsJson()).status, 200);
+          const tokens = path.join(restored.mesh.confDir, 'forge-watch', 'tokens');
+          assert.equal(fs.statSync(tokens).mode & 0o777, enabled ? 0o700 : 0o770);
+          const listing = await restored.sessionsJson();
+          assert.equal(listing.status, 200);
+          assert.equal(listing.json.forgeWatch.enabled, enabled);
+          if (!enabled) assert.equal(listing.json.forgeWatch.startupNotice, 'credentials-directory');
           assertWatch(restored, OLD);
           const answer = await restored.exact(restored.offers.alpha);
           assert.equal(answer.json?.ok, true, answer.text);

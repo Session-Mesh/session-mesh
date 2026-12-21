@@ -928,7 +928,8 @@ collected for them. A second list shows the sessions recently stopped or lost; t
 observations, not exit times, kept 14 days (200 entries at most). There are no filters and no
 control.
 
-"Configuration" next to it opens a read-only dialog with what this mesh is using: the effective
+"Configuration" next to it opens a settings dialog with a section list on a wide screen and
+section-by-section navigation on a phone. System information stays read-only: the effective
 paths (configuration, runtime, terminal host socket, cache and uploads, installation and commands
 folders, launch settings file, `mesh-open`, `mesh-board-mcp`), the page version and the installation
 folder's name, the terminal host (its kind and announced capabilities), the agents found in the server's `PATH`, the port and listening address,
@@ -942,7 +943,8 @@ running sessions announce, so they read "none announced" while no session runs. 
 implementation is detected from the process on Linux only; elsewhere it reads "unknown". It never shows a token,
 a key, a cookie, a file's content or the path of a secret file.
 
-**Editing launch settings.** The dialog opens read-only. Two settings can be changed: the enabled
+**Editing launch settings.** The launch settings are locked when Configuration opens. Two of them
+can be changed: the enabled
 agents (check boxes) and the allowed work folders for "New session" (a list with add and remove).
 Press "Edit" and type the master token: editing is unlocked for 10 minutes, with a countdown and a
 "Lock" button. This is a confirmation against an edit made by mistake, not a protection against
@@ -1103,8 +1105,8 @@ The page's "Message from another agent" dialog names the sender. "Later" leaves 
 "Refuse" deletes it; "Read this time" grants one read; and "Always for this exact session" grants
 standing permission from that exact sending session to that exact receiving session, not in the
 reverse direction. Once a one-read grant is used or standing permission is revoked, another read
-needs a new Mesh grant. Every open window of the mesh asks; the first answer counts, and
-the question closes in the other windows at their next refresh of the session list (the page says
+needs a new Mesh grant. Each desktop window asks; a phone shows the request in Sessions > Decisions.
+The first answer counts, and the question closes in the other windows at their next refresh of the session list (the page says
 "Message request decided elsewhere; the prompt was closed."). The next pending request, if any,
 is then asked, and its prompt says "The previous message request was decided elsewhere; its prompt
 was closed." in its own status line. An answer given in another window before that refresh, or
@@ -1150,7 +1152,8 @@ as a tooltip and to screen readers.
 ## Watch a pull or merge request
 
 An agent can ask to watch a specific GitHub pull request or GitLab merge request with the
-`mesh-board` watch tools. The owner approves the request in the page. New comments, state
+`mesh-board` watch tools. The owner approves the request in the page or enables automatic following for new requests
+using that forge account. New comments, state
 changes, changes to the head commit or target branch, approvals, and available CI results
 appear in that session's watch inbox. An agent can choose a configured account
 by alias when several accounts use the same forge. The session's **Info** lists its watches;
@@ -1161,9 +1164,12 @@ transfer to the session already created. Checks slow from once a minute to once 
 request is quiet. Closed and merged requests are checked hourly. See
 [Forge watch configuration](configuration.md#forge-watch-pilot).
 
-In **Configuration**, the owner can replace a GitHub.com credential for the same account
-or rotate a GitLab.com credential that allows self-rotation.
-[Credential renewal](configuration.md#renew-a-credential).
+In **Configuration > Forges**, add GitHub.com and GitLab.com credentials, set a default per
+host, choose a project account, and change automatic-watch policy for each account. An alias
+is immutable. GitHub replacement and manual GitLab replacement check that the new token belongs
+to the same account. Eligible GitLab tokens can self-rotate; Configuration shows expiry and
+Mesh sends reminders for non-rotatable active tokens when push is enabled and subscribed.
+See [Credential renewal](configuration.md#renew-a-credential).
 
 ## Pi sessions
 
@@ -1641,25 +1647,34 @@ the default hosted configuration leave registration off.
 
 ## Phone
 
-On a narrow screen the page shows one column without the top toolbar. Swipe inward from the left
-edge to open Sessions, or from the right edge to open Panes. The visible "Sessions" and "Panes"
-controls outside the toolbar also work with a tap or keyboard, including over embedded pages.
-Vertical scrolling, long presses and cancelled swipes do not open navigation. "Actions" is in the
-Sessions drawer and applies to the active session. In Projects, "Project navigation" opens its
-sidebar without leaving the view. Each workspace group hides its tab strip when
-it has only one tab, giving that space to the content; adding a second tab brings the strip back.
-On a narrow screen with a document open in the active pane, Mesh asks the browser to contain
-horizontal history edge gestures within the page; browser support can vary. The app's Sessions
-and Panes gestures still work.
+On a narrow screen the compact header shows Sessions, the current session, Panes and Actions.
+Swipe inward from the left edge to open Sessions, or from the right edge to open Panes. The
+header controls also work with a tap or keyboard, including over embedded pages. Vertical
+scrolling, long presses and cancelled swipes do not open navigation. Sessions uses the full
+width, with a search and the All, Decisions and Unread filters. Its decision count covers
+session requests, agent messages and forge watch requests, as well as sessions awaiting input.
+Open a decision when you are ready; Later or closing its dialog leaves the request available
+for another decision without answering it. Actions applies to the active session. In Projects,
+"Project navigation" opens its sidebar without leaving the view. Each workspace group hides
+its tab strip when it has only one tab. Use Panes to switch to an open pane, add a tab, or close
+a pane while its session keeps running. On a narrow screen with a document open in the active
+pane, Mesh asks the browser to contain horizontal history edge gestures within the page;
+browser support can vary.
 
-An input
-line ("Write to the agent… (⏎ sends)") replaces typing into the terminal, and a key bar provides
+The fixed input line ("Write to the agent… (⏎ sends)") replaces typing into the terminal and
+includes the microphone and send controls. The Terminal keys button reveals a key bar with
 Esc, Tab, Ctrl, arrows, "↵ line", ^C, "Copy", "Paste", ✎ (the multi-line composer), 📎 and ⏎.
 A key of the bar other than ✎ and 📎 (which open their own dialog) never opens or closes the
 phone keyboard: the focus stays where it was. With the keyboard closed, the arrows move through
 an agent's menus and lists with the whole screen visible; with it open, it stays open. After
 arming Ctrl with the keyboard closed, tap the input line to type the letter. "Panes" lists the
 open panes and "Actions" contains the existing commands. A long press on a session opens its menu.
+
+Unsent drafts and completed keyboard compositions stay linked to their verified session
+incarnation while you switch sessions or panes. On returning, Mesh restores the text and
+retains the terminal or document scroll position. A replacement incarnation cannot inherit
+an old draft: the text remains available for explicit recovery and is never sent to the
+replacement automatically.
 
 If you tap Send while the session list is loading, Mesh briefly holds the line until it can
 confirm the terminal belongs to the selected session. If you switch sessions while waiting,
