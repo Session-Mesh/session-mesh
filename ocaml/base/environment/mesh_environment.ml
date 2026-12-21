@@ -11,7 +11,9 @@ type 'a key = {
   help : string;
 }
 
-let read ?(getenv = Sys.getenv_opt) key =
+let process_lookup = Sys.getenv_opt
+
+let read ?(getenv = process_lookup) key =
   match getenv key.name with None -> key.default | Some raw -> key.parse raw
 
 let queue_max = 1024
@@ -153,7 +155,7 @@ let work_registration = {
 }
 
 (* Shared Codex hooks must not inherit identity from an earlier session. *)
-let tracker_only ?(getenv = Sys.getenv_opt) name =
+let tracker_only ?(getenv = process_lookup) name =
   if List.mem name [home.name; wl_home.name; wl_host.name; wl_now.name; wl_timeout.name]
   then getenv name
   else None
@@ -216,7 +218,7 @@ let update_debug = {
 }
 
 (* Keep raw values until the settings file has supplied its overrides. *)
-let update_source ?(getenv = Sys.getenv_opt) name =
+let update_source ?(getenv = process_lookup) name =
   if List.mem name [home.name; conf_dir.name; cache_dir.name; update_notice.name;
                     update_check.name; update_debug.name]
   then getenv name
@@ -259,7 +261,7 @@ let event_debug = {
   help = "Only 1 enables diagnostics when an event hook fails.";
 }
 
-let event_source ?(getenv = Sys.getenv_opt) name =
+let event_source ?(getenv = process_lookup) name =
   if name = session_token.name || name = port.name || name = event_debug.name
   then getenv name
   else None
@@ -349,7 +351,7 @@ let history_roots = [
 
 (* Front_history parses the helper and disable switch through this same
    callback. Preserve raw nonempty values, including "0", until then. *)
-let history_source ?(getenv = Sys.getenv_opt) name =
+let history_source ?(getenv = process_lookup) name =
   let allowed = history_command.name :: history_disabled.name ::
     List.map (fun k -> k.name) (home :: xdg_data_home :: history_roots) in
   if List.mem name allowed then
@@ -428,13 +430,13 @@ let cert_dir = raw_setting "SSL_CERT_DIR" Per_use "Certificate directory passed 
 let scoped keys getenv name =
   if List.exists (fun key -> key.name = name) keys then getenv name else None
 
-let executable_source ?(getenv = Sys.getenv_opt) name =
+let executable_source ?(getenv = process_lookup) name =
   scoped executable_settings getenv name
 
-let resume_source ?(getenv = Sys.getenv_opt) name =
+let resume_source ?(getenv = process_lookup) name =
   scoped (platform_command :: path :: wl_home :: executable_settings) getenv name
 
-let artifact_env ?(getenv = Sys.getenv_opt) ~for_work () =
+let artifact_env ?(getenv = process_lookup) ~for_work () =
   let keys =
     if for_work then [home; wl_home; work_registration]
     else [home; notes_url; notes_token_file; cert_file; cert_dir]
@@ -459,13 +461,13 @@ let project_hooks = {
   help = "Switch named by the project context consumer in agent-hooks.json. Trimmed 0, off, false and no disable it, ignoring case.";
 }
 
-let carry_source ?(getenv = Sys.getenv_opt) name =
+let carry_source ?(getenv = process_lookup) name =
   scoped [home; claude_config; codex_home] getenv name
 
-let image_source ?(getenv = Sys.getenv_opt) name =
+let image_source ?(getenv = process_lookup) name =
   scoped [image_test_hosts; cache_dir; home] getenv name
 
-let launch_source ?(getenv = Sys.getenv_opt) name =
+let launch_source ?(getenv = process_lookup) name =
   scoped (claude_tui :: notes_adapter :: trace_journal :: trace_plugin :: executable_settings)
     getenv name
 
@@ -482,7 +484,7 @@ let lifecycle_settings =
   [platform_command; history_helper; wl_home; claude_config; codex_home]
   @ executable_overrides @ pty_inherited
 
-let lifecycle_source ?(getenv = Sys.getenv_opt) name =
+let lifecycle_source ?(getenv = process_lookup) name =
   scoped lifecycle_settings getenv name
 
 let local_client_id = {
@@ -543,7 +545,7 @@ let confirm_seconds = raw_setting "MESH_CLAUDE_WAKE_CONFIRM_SECONDS" Startup
 type front = Listen | Listing | Push | Forge | Dictation | Work | Config | Report
            | Profile | View | Flow | Wake | Discovery | Files
 
-let front_source ?(getenv = Sys.getenv_opt) area =
+let front_source ?(getenv = process_lookup) area =
   let helper = path :: wl_home :: executable_settings in
   let discovery = home :: xdg_data_home :: history_roots in
   let keys = match area with
