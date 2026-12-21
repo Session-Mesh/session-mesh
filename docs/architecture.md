@@ -361,6 +361,11 @@ until a decision is recorded. Do not replace these with a single fallback.
 
 ### Environment access points
 
+The [typed settings reference](../ocaml/base/environment/environment.reference.md)
+is generated from the registry. Run `dune runtest base/environment` inside
+`ocaml/` to check it. Remove a path from `tests/ocaml-environment-readers.txt`
+when its last direct read moves into the registry.
+
 Direct process access and injected lookups are separate. A callback passed at
 startup can still read on every use. The first table identifies direct reads,
 callbacks and environment snapshots by line. The second tracks literal keys,

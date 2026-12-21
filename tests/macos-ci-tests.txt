@@ -336,3 +336,4 @@ tests/listing-parity-variants.test.ts
 tests/ws-scripted-host.test.ts
 tests/build-manifest.test.ts
 tests/app-diagnostics.test.ts
+tests/ocaml-environment.test.ts
