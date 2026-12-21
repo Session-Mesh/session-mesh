@@ -45,4 +45,9 @@ val trace_journal : string option key
 val port : string option key
 val notes_url : string option key
 val notes_token_file : string option key
+val cache_dir : string option key
+val update_notice : string option key
+val update_check : bool key
+val update_debug : bool key
+val update_source : ?getenv:(string -> string option) -> string -> string option
 val documentation : unit -> string

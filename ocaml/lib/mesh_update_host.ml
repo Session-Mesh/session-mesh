@@ -25,9 +25,9 @@ let describe = function
   | _ -> "not a release install"
 
 let loop t ~getenv ~installation ~now ~sleep ~fetch ~log =
-  let debug = getenv "MESH_UPDATE_DEBUG" = Some "1" in
+  let debug = Mesh_environment.read ~getenv Mesh_environment.update_debug in
   let note text = if debug then log ("update check: " ^ text) in
-  let home = getenv "HOME" in
+  let home = Mesh_environment.read ~getenv Mesh_environment.home in
   let was_off = ref false in
   let attempted = ref None in
   let counting ~etag =
@@ -148,7 +148,7 @@ let run_curl ~mgr ~clock ~seconds arguments =
           (Unix.WSIGNALED Sys.sigkill, ""))
 
 let start t ~sw ~mgr ~clock ~log =
-  let getenv = Sys.getenv_opt in
+  let getenv name = Mesh_environment.update_source name in
   let own = R.installation_of_executable Sys.executable_name in
   let installation () = Option.map R.following_current own in
   let fetch ~etag =
