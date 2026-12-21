@@ -60,7 +60,7 @@ let () =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let env : Mesh_session_cli.Event_cli.env =
     {
-      getenv = Sys.getenv_opt;
+      getenv = (fun name -> Mesh_environment.event_source name);
       read_stdin;
       print =
         (fun line ->
