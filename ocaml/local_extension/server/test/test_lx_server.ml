@@ -520,6 +520,62 @@ let not_found_indistinguishable () =
   check_code "host gone" "unavailable" (frame c);
   S.stop t
 
+let with_upload_client w credential upload f =
+  Eio.Switch.run @@ fun sw ->
+  let t = match S.start ~sw { (config w) with upload = Some upload } with
+    | Ok t -> t | Error reason -> Alcotest.fail reason in
+  let c = connect ~sw w in
+  send c (hello ~credential ());
+  ignore (frame c);
+  let call req op fields =
+    let session = `Assoc [ ("name", `String alpha.name); ("created", `Float alpha.created) ] in
+    send c (request ~req op (("session", session) :: fields));
+    frame c
+  in
+  let begin_file req name =
+    let reply = call req "uploads.begin"
+        [ ("approval", `String (String.make 43 'A')); ("name", `String name); ("size", `Int 1) ] in
+    Alcotest.(check bool) "opened" true (member "offset" reply = `Int 0)
+  in
+  let part req = call req "uploads.part" [ ("offset", `Int 0); ("data", `String "YQ==") ] in
+  f sw t c call begin_file part
+
+let upload_high_descriptor () =
+  with_world @@ fun w ->
+  let credential = Lx_vectors.credential in
+  seed w [ (alpha, [ P.List ]) ];
+  w.project_client_id := Some credential.client_id;
+  let fillers = ref [] in
+  Fun.protect ~finally:(fun () -> List.iter Unix.close !fillers) @@ fun () ->
+  let rec fill n =
+    if n = 0 then true
+    else match Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0 with
+      | fd -> fillers := fd :: !fillers; fill (n - 1)
+      | exception Unix.Unix_error (Unix.EMFILE, _, _) -> false
+  in
+  if not (fill 1100) then print_endline "skipped: descriptor limit below 1100"
+  else
+    (* Leave room for the listener, connection and store on tight limits. *)
+    let rec reserve n =
+      match !fillers with
+      | fd :: rest when n > 0 -> fillers := rest; Unix.close fd; reserve (n - 1)
+      | _ -> ()
+    in
+    reserve 64;
+    let linked = ref false in
+    let upload _ _ _ = Some S.{
+      append = ignore;
+      commit = (fun ~publish -> publish (fun () -> linked := true); "/file");
+      abort = ignore;
+    } in
+    with_upload_client w credential upload @@ fun _ t _ call begin_file part ->
+    begin_file 2 "file";
+    ignore (part 3);
+    let result = call 4 "uploads.commit" [] in
+    Alcotest.(check bool) "published" true !linked;
+    Alcotest.(check bool) "path returned" true (member "path" result = `String "/file");
+    S.stop t
+
 let failed_upload_releases_handle () =
   with_world @@ fun w ->
   let credential = Lx_vectors.credential in
@@ -546,23 +602,7 @@ let failed_upload_releases_handle () =
       abort = (fun () -> incr aborted);
     }
   in
-  Eio.Switch.run @@ fun sw ->
-  let t = match S.start ~sw { (config w) with upload = Some upload } with
-    | Ok t -> t | Error reason -> Alcotest.fail reason in
-  let c = connect ~sw w in
-  send c (hello ~credential ());
-  ignore (frame c);
-  let call req op fields =
-    let session = `Assoc [ ("name", `String alpha.name); ("created", `Float alpha.created) ] in
-    send c (request ~req op (("session", session) :: fields));
-    frame c
-  in
-  let begin_file req name =
-    let reply = call req "uploads.begin"
-        [ ("approval", `String (String.make 43 'A')); ("name", `String name); ("size", `Int 1) ] in
-    Alcotest.(check bool) "opened" true (member "offset" reply = `Int 0)
-  in
-  let part req = call req "uploads.part" [ ("offset", `Int 0); ("data", `String "YQ==") ] in
+  with_upload_client w credential upload @@ fun sw t c call begin_file part ->
   begin_file 2 "part";
   check_code "append failed" "unavailable" (part 3);
   Alcotest.(check int) "append released" 1 !aborted;
@@ -2434,6 +2474,7 @@ let () =
           Alcotest.test_case "not_found is one answer" `Quick not_found_indistinguishable;
           Alcotest.test_case "upload errors release the handle" `Quick failed_upload_releases_handle;
           Alcotest.test_case "scoped row requires dedicated List grant" `Quick scoped_projection_requires_dedicated_list_grant;
+          Alcotest.test_case "upload above FD_SETSIZE" `Quick upload_high_descriptor;
         ] );
       ( "pairing",
         [

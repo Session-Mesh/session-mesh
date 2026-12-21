@@ -225,6 +225,11 @@ val foreground_process_group : int -> (int, error) result
     [tpgid] <= 0) the answer is [Error Not_found], so a caller's [kill(-pgid)]
     can never hit its own group or pid 1. *)
 
+val poll : Unix.file_descr -> write:bool -> timeout_ms:int -> bool
+(** Wait for write readiness or, if [write] is false, normal or priority input.
+    Errors and hang-ups count as ready. Zero timeout probes without waiting.
+    Raises [Unix.Unix_error] on poll failure, including interruption. *)
+
 val unix_socket_bound : string -> (bool, error) result
 (** [unix_socket_bound path]: whether a live Unix socket of this network
     namespace is bound to [path]. A socket file left behind by a dead process is
