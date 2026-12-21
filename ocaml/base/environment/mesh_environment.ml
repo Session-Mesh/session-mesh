@@ -415,8 +415,8 @@ let executable_overrides = [
 
 let executable_settings = home :: executable_overrides
 
-let platform_command = raw_setting "MESH_MESH_PLATFORM_CMD" Startup
-    "History resume requires an absolute regular file when set. An empty value disables lookup."
+let platform_command = raw_setting "MESH_MESH_PLATFORM_CMD" Mixed
+    "History resume and session actions require an absolute regular file when set. An empty value disables lookup."
 let artifacts_command = raw_setting "MESH_ARTIFACTS_CMD" Per_use
     "Explicit artifacts worker. If absent, use the board helper."
 let board_command = raw_setting "MESH_BOARD_MCP_CMD" Per_use
@@ -477,6 +477,13 @@ let project_hooks_enabled ?getenv ~normalize name =
     | Some value -> project_hooks.parse value
   in
   read ?getenv { project_hooks with name; parse }
+
+let lifecycle_settings =
+  [platform_command; history_helper; wl_home; claude_config; codex_home]
+  @ executable_overrides @ pty_inherited
+
+let lifecycle_source ?(getenv = Sys.getenv_opt) name =
+  scoped lifecycle_settings getenv name
 
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
