@@ -105,7 +105,7 @@ let home = {
   name = "HOME"; timing = Per_use; default = None;
   describe = (function None -> "unset" | Some value -> value);
   parse = Option.some;
-  help = "Raw home directory. Worklog uses the account database if empty or missing.";
+  help = "Raw home directory. Mesh Read requires an absolute path longer than one character. Worklog uses the account database if empty or missing.";
 }
 
 let wl_home = nonempty "WL_HOME" "Worklog repository. Empty uses home directory discovery."
@@ -169,7 +169,7 @@ let name key = key.name
 let conf_dir = {
   name = "MESH_CONF_DIR"; timing = Per_use; default = None;
   describe = (function None -> "unset" | Some path -> path); parse = Option.some;
-  help = "Raw configuration directory. Flow requires an absolute path and has no fallback.";
+  help = "Raw configuration directory. Flow requires an absolute path. The artifact worker requires a value, including empty. The project store falls back to the effective user’s .config/session-mesh on empty or absent input.";
 }
 
 let xdg_data_home = {
