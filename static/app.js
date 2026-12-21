@@ -4203,7 +4203,7 @@ function placeWeb(w, anchor) {
     if (shared) {
       // Keep the terminal mounted while its channel serves the new tab.
       const origin = anchor || keep;
-      if (origin) return origin.conn ? addTab(origin.group) : origin;
+      if (origin) return origin.conn ? addTab(origin.group, null, narrow() || origin.group === keep?.group) : origin;
     } else if (newColumn) {
       p = addPane();
       setActive(keep);
@@ -5020,13 +5020,13 @@ function groupAtPaneOffset(at) {
   return right?.group ? workspaceGroups.indexOf(right.group) : workspaceGroups.length;
 }
 
-function addTab(group, id = null) {
+function addTab(group, id = null, activate = true) {
   if (!group) return null;
   const p = new Pane();
   panes.push(p);
   group.add(p);
   layout();
-  group.select(p);
+  group.select(p, activate);
   saveLayout();
   if (id && (find(id) || isHist(id))) p.show(id);
   return p;

@@ -126,9 +126,14 @@ configured session incarnations. Set `ownerControlV1` in the private launch conf
 to the base64url SHA-256 digest of the canonical signed approval (the existing
 `approvalDigest` format). This requires a foreground machine identity, `interactiveV1`
 and `scopedLocalV1`. The digest must come from the locally verified approval. Do not
-take it from a link or the coordinator. A mismatch denies input. Remove the setting
-and restart to return to individual prompts. Stop the runner before unpairing to
-close an active terminal immediately. Renewal requires updating the approval digest.
+take it from a link or the coordinator. A mismatch denies input. Stop the runner before unpairing
+to close an active terminal immediately.
+
+To return to individual prompts, stop the runner and remove `ownerControlV1`,
+`ownerDocumentsV1`, `ownerUploadsV1` and `ownerWorkspaceV1`. Remove the corresponding document
+and upload settings on the local Mesh web service. Restart the service first,
+then the runner. After renewal, update every enabled approval digest on both
+sides from the same locally verified approval before restarting them.
 
 ### Reading documents on a personal runner
 
@@ -153,11 +158,17 @@ access only. Closing the terminal ends the document channel.
 For a personal runner with document reading enabled, set `ownerUploadsV1` on the
 runner and `MESH_RUNNER_UPLOAD_APPROVAL` on the local web service to the same approved
 digest as `ownerDocumentsV1`. Restart both processes after configuring them.
-Omit either setting to disable storage. The new channel advertises
+Omit either setting to disable browser uploads. The new channel advertises
 `mesh-terminal-files-v3` and supports the same document reads. A reader-only runner
 continues to advertise `mesh-terminal-documents-v3`.
 
-An upload requires an active terminal grant. Attachments use the existing private upload
+The runner accepts browser uploads only during active terminal control. Enabling
+uploads on the web service also authorizes the dedicated local client to store
+attachments for its listed sessions. Only enable this for a trusted local client.
+The service relies on that client to enforce browser consent and writer lifetime.
+To disable local storage, remove `MESH_RUNNER_UPLOAD_APPROVAL` and restart the service.
+
+Attachments use the existing private upload
 directory and the same 200 MiB limit as a local upload. Each acknowledgement releases at
 most another 64 KiB of data. A stalled transfer times out after 30 seconds.
 

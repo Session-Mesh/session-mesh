@@ -665,19 +665,23 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                   Some (fun approval name size ->
                       if not (String.equal digest approval) || size > Files_routes.upload_max then None
                       else
-                        let file = Upload_store.begin_upload (Upload_store.dir ~cache_dir)
-                            ~day:(Files_routes.local_day (Unix.gettimeofday ()))
-                            (Upload_store.sanitize name) ~size in
+                        let file = Eio.Cancel.protect (fun () ->
+                            Eio_unix.run_in_systhread ~label:"runner upload begin" (fun () ->
+                                Upload_store.begin_upload (Upload_store.dir ~cache_dir)
+                                  ~day:(Files_routes.local_day (Unix.gettimeofday ()))
+                                  (Upload_store.sanitize name) ~size)) in
                         Some Lx_server.{
                           (* The connection reader processes parts in order. Finish each
                              disk operation before cancellation can clean up the handle. *)
                           append = (fun bytes -> Eio.Cancel.protect (fun () ->
                               Eio_unix.run_in_systhread ~label:"runner upload append"
                                 (fun () -> Upload_store.append file bytes)));
-                          commit = (fun () -> Eio.Cancel.protect (fun () ->
+                          commit = (fun ~publish -> Eio.Cancel.protect (fun () ->
                               Eio_unix.run_in_systhread ~label:"runner upload commit"
-                                (fun () -> Upload_store.commit file ~now:(Unix.gettimeofday ()) ~log:prerr_endline)));
-                          abort = (fun () -> Upload_store.abort file);
+                                (fun () -> Upload_store.commit_guarded file ~publish ~now:(Unix.gettimeofday ()) ~log:prerr_endline)));
+                          abort = (fun () -> Eio.Cancel.protect (fun () ->
+                              Eio_unix.run_in_systhread ~label:"runner upload abort"
+                                (fun () -> Upload_store.abort file)));
                         })
               | _, _, (Ok _ | Error _) -> None
             in

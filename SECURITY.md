@@ -656,6 +656,13 @@ file. Grants for document reads alone leave uploads disabled. The per-file size 
 does not cap total disk use. Only enable uploads for a browser trusted to consume that
 storage. Removing a grant does not remove previously stored files.
 
+The local web service trusts the dedicated upload client to enforce browser control.
+Enabling uploads gives that client write access to the private attachment directory
+for sessions with an exact List grant. The approval digest selects the configuration.
+It does not prove a live browser connection. The service checks local authorization
+before each file publication. A local withdrawal waits for any publication already
+in progress. A lost connection can leave a completed upload without a receipt.
+
 ### Documents that send data out
 
 **Open in the viewer only documents you trust, especially with `--tailscale`.**

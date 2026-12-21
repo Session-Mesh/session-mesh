@@ -3,6 +3,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createDocumentReader} from '../static/runner-document-v3.ts';
+import {transportErrorKind} from '../static/transport-contract.ts';
 import {createRunnerUpload, UPLOAD_WINDOW} from '../static/runner-upload-v3.ts';
 import {createUploadReceiver} from '../backend/readonly-runner/managed-v1-upload.ts';
 
@@ -59,7 +61,7 @@ test('selection loss while a file slice is pending discards the upload', async (
       return super.slice();
     }
   }
-  assert.equal((await request(new FileWithLoss(['data']))).status, 503);
+  await assert.rejects(request(new FileWithLoss(['data'])), e => transportErrorKind(e) === 'unavailable');
   assert.equal(state.aborted, 1);
   assert.equal(state.commits, 0);
 });
@@ -119,3 +121,34 @@ test('selection loss while opening storage aborts the sink before advertising a 
   assert.equal(aborted, 1);
   assert.deepEqual(replies, ['upload_error']);
 });
+
+for (const kind of ['document', 'upload'] as const) {
+  test(kind + ' rejects local failures, releases its slot and keeps remote refusals distinct', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const life = new AbortController();
+    const frames: string[] = [];
+    let fail = true;
+    const channel = {send(text: string) {
+      frames.push(JSON.parse(text).t);
+      if (fail) throw new Error('disconnected');
+    }};
+    const transfer = kind === 'document' ? createDocumentReader(channel, session, life.signal)
+      : createRunnerUpload(channel, session, life.signal);
+    const request = () => kind === 'document'
+      ? transfer.request('/view/runner-document/' + 'a'.repeat(32) + '?raw=1')
+      : transfer.request('/api/upload?name=test.md', {method: 'POST', body: new Blob(['a'])});
+    await assert.rejects(request(), e => transportErrorKind(e) === 'network');
+    fail = false;
+    const pending = request();
+    t.mock.timers.tick(30001);
+    await assert.rejects(pending, e => transportErrorKind(e) === 'network');
+    assert.equal(frames.at(-1), kind + '_cancel');
+    const refused = request();
+    transfer.receive({v: 3, t: kind + '_error', seq: 3, reason: 'unavailable'});
+    assert.equal((await refused).status, 503);
+    const last = request();
+    life.abort();
+    await assert.rejects(last, e => transportErrorKind(e) === 'unavailable');
+    await assert.rejects(request(), e => transportErrorKind(e) === 'unavailable');
+  });
+}
