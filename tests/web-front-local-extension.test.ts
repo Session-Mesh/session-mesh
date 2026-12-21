@@ -45,11 +45,19 @@ function host(where: Where): Promise<net.Server> {
   ]);
 }
 
-/** mesh-web announces its port before it claims the extension socket: wait for the socket, and show mesh-web's
- * output when it never comes (a "local extension not started" line). */
+/** bind creates the path before chmod and listen. Probe readiness without sending a request. */
 async function extensionSocket(where: Where, front: Front): Promise<void> {
   try {
-    await waitFor('the extension socket', 30_000, () => fs.existsSync(where.socket));
+    await waitFor('the extension socket', 30_000, () => new Promise<boolean>((resolve, reject) => {
+      const probe = net.connect(where.socket, () => {
+        probe.destroy();
+        resolve(true);
+      });
+      probe.once('error', (error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ECONNREFUSED') resolve(false);
+        else reject(error);
+      });
+    }));
   } catch (error) {
     throw new Error(`${(error as Error).message}\n${front.output()}`);
   }
