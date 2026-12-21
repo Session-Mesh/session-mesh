@@ -63,8 +63,10 @@ test('hosted inventory survives selection until disconnect and opens only the co
     write: false, format: 'iife', globalName: 'SessionChooserTest', target: 'es2022'});
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
   try {
-    for (const width of [390, 1360]) {
+    for (const scenario of ['retry','logout','busy','mobile','desktop']) {
+      const width = scenario === 'desktop' ? 1360 : 390;
       const page = await browser.newPage({viewport: {width, height: 844}, hasTouch: width === 390});
+      await page.clock.install();
       await page.setContent('<body class="public-account-auth-enabled"><section id="host"></section><div id="list"></div></body>');
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       await page.evaluate(() => {
@@ -78,6 +80,7 @@ test('hosted inventory survives selection until disconnect and opens only the co
           (key: string) => (w.language ?? '') + key, read, 5000, 5000, {show() {}, finished() {},
             async refresh() { w.listed = true; },
             open(row: unknown) { if (!w.listed) return false; w.opened.push(row); return true; }});
+        w.logout = () => panel.signedOut();
         w.translate = () => { w.language = 'fr:'; panel.retranslate(); };
         panel.signedIn(Object.assign(async (runner: unknown, signal: AbortSignal) => {
           w.turn = (w.turn || 0) + 1;
@@ -90,7 +93,7 @@ test('hosted inventory survives selection until disconnect and opens only the co
           w.selected = await panel.selectRunnerSession(runner,
             [{name: 'one', created: 1, display}, {name: 'one', created: w.turn === 4 ? 2 : 1.5, display: {...display, pinned: false, label: 'QA', rank: 1}}], w.controller.signal);
           return 'pending';
-        }, {beginSwitch: (_signal: AbortSignal, target: unknown) => { w.requested = target; return true; }}));
+        }, {canResumeSwitch: () => !w.busy, beginSwitch: (_signal: AbortSignal, target: unknown) => { w.requested = target; return true; }}));
       });
       await page.locator('button[data-runner-select]').click();
       const rows = page.locator('.account-runner-session-menu li button');
@@ -132,13 +135,32 @@ test('hosted inventory survives selection until disconnect and opens only the co
       await page.evaluate(() => (window as any).ready());
       await page.waitForFunction(() => (window as any).opened.length === 2);
       assert.deepEqual(await page.evaluate(() => (window as any).opened[1]), {name: 'one', created: 1.5});
-      await page.evaluate(() => (window as any).resume());
-      assert.equal(await page.evaluate(() => (window as any).turn), 2);
+      if (['retry','logout','busy'].includes(scenario)) {
+        await page.evaluate(scenario => {
+          const w = window as any; w.resume(); w.resume();
+          w.controller.abort();
+          if (scenario === 'logout') w.logout();
+          if (scenario === 'busy') w.busy = true;
+        }, scenario);
+        assert.equal(await page.evaluate(() => (window as any).turn), 2);
+        await page.clock.fastForward(30_001);
+        if (scenario !== 'retry') {
+          assert.equal(await page.evaluate(() => (window as any).turn), 2);
+          await page.close();
+          continue;
+        }
+        await page.waitForFunction(() => (window as any).turn === 3);
+        assert.deepEqual(await page.evaluate(() => (window as any).requested), {name:'one',created:1.5});
+        await page.close();
+        continue;
+      }
       await rows.first().click();
       await page.waitForFunction(() => (window as any).selected?.created === 1, null, {timeout: 3000});
       assert.deepEqual(await page.evaluate(() => (window as any).requested), {name: "one", created: 1});
       await page.evaluate(() => (window as any).ready());
       await page.waitForFunction(() => (window as any).opened.length === 3);
+      await page.clock.fastForward(30_001);
+      assert.equal(await page.evaluate(() => (window as any).turn), 3);
       await rows.nth(1).click();
       assert.equal(await page.evaluate(() => (window as any).turn), 4);
       assert.equal(await rows.nth(1).isEnabled(), true);
@@ -189,5 +211,44 @@ test('a failed or cancelled control returns to Account and allows a fresh invent
       assert.equal(await page.evaluate(() => (window as any).attempts.at(-1).signal.aborted), true);
     }
     assert.equal(await page.evaluate(() => (window as any).recoveries), 3);
+  } finally { await browser.close(); }
+});
+
+test('a manual selection that finishes during hint resolution still owns the discovery', {skip}, async () => {
+  const bundle = await build({entryPoints: ['static/remote-runner-discovery.ts'], bundle: true,
+    write: false, format: 'iife', globalName: 'SessionChooserTest', target: 'es2022'});
+  const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<section id="host"></section>');
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    for (const manual of [true, false]) {
+      const flags = await page.evaluate(async manual => {
+        const w = window as any, flags: boolean[] = [];
+        const host = document.querySelector('#host')!;
+        host.replaceChildren();
+        const panel = w.SessionChooserTest.mountRemoteRunnerDiscovery(host, (key: string) => key,
+          async () => Response.json([{registration_id:'reg', runner_id:'run'}]));
+        let finish!: () => void;
+        await new Promise<void>(ready => {
+          panel.signedIn(Object.assign(async (_runner: unknown, _signal: AbortSignal, automatic: boolean) => {
+            flags.push(automatic);
+            return 'unpaired';
+          }, {resumeRegistration: (rows: unknown[]) => new Promise(resolve => {
+            finish = () => resolve(rows[0]);
+            ready();
+          })}));
+        });
+        if (manual) {
+          host.querySelector<HTMLButtonElement>('button[data-runner-select]')!.click();
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        finish();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        panel.signedOut();
+        return flags;
+      }, manual);
+      assert.deepEqual(flags, [!manual]);
+    }
   } finally { await browser.close(); }
 });

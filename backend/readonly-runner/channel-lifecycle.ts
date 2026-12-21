@@ -49,8 +49,8 @@ export async function closeDataChannelGracefully(channel: RTCDataChannel, timeou
 /** A disappearing data channel may enter closing before its close event.
  * Only an established persistent observation may return to accepting a NEW
  * selection. A local PTY error, denial or invalid proof must still propagate. */
-export function abandonedChannel(error: unknown, state: RTCDataChannel['readyState'], persistent: boolean): boolean {
-  return persistent && (state === 'closing' || state === 'closed') && error instanceof Error &&
+export function abandonedChannel(error: unknown, state: RTCDataChannel['readyState'], persistent: boolean, historySent: boolean): boolean {
+  return persistent && historySent && (state === 'closing' || state === 'closed') && error instanceof Error &&
     ['data_channel_unavailable', 'data_channel_closed', 'data_channel_close_timeout'].includes(error.message);
 }
 

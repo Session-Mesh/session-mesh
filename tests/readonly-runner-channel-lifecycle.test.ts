@@ -161,16 +161,19 @@ test('persistent observation survives the channel closing before the close event
   const {serveConnections} = await import('../backend/readonly-runner/runner-credential.ts');
   const stopped = new AbortController();
   const loss = new Error('data_channel_unavailable');
-  assert.equal(abandonedChannel(loss, 'open', true), false);
-  assert.equal(abandonedChannel(loss, 'closing', false), false);
-  assert.equal(abandonedChannel(new Error('pty_stream_ended'), 'closed', true), false);
-  assert.equal(abandonedChannel(new Error('pairing_denied'), 'closed', true), false);
+  assert.equal(abandonedChannel(loss, 'closing', true, false), false);
+  assert.equal(abandonedChannel(loss, 'closed', true, false), false);
+  assert.equal(abandonedChannel(loss, 'closed', true, true), true);
+  assert.equal(abandonedChannel(loss, 'open', true, true), false);
+  assert.equal(abandonedChannel(loss, 'closing', false, true), false);
+  assert.equal(abandonedChannel(new Error('pty_stream_ended'), 'closed', true, true), false);
+  assert.equal(abandonedChannel(new Error('pairing_denied'), 'closed', true, true), false);
   let attempts = 0, resets = 0;
   await serveConnections(true, stopped.signal, async () => {
     if (++attempts === 2) { stopped.abort(); return; }
     const wire = {readyState: 'closing'} as RTCDataChannel;
     try { await sendBounded(wire, Buffer.from('data'), {throwIfFailed() {}} as PtyFrameReader); }
-    catch (error) { if (!abandonedChannel(error, wire.readyState, true)) throw error; }
+    catch (error) { if (!abandonedChannel(error, wire.readyState, true, true)) throw error; }
   }, () => { resets++; });
   assert.equal(attempts, 2);
   assert.equal(resets, 1);

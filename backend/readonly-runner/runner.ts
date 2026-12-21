@@ -165,7 +165,7 @@ async function sendHistoryEnd(channel: RTCDataChannel, marker = HISTORY_END_FRAM
 }
 
 async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPath'>, channel: RTCDataChannel,
-  historyMarker = HISTORY_END_FRAME, managed = false, signal?: AbortSignal): Promise<void> {
+  historyMarker = HISTORY_END_FRAME, managed = false, signal?: AbortSignal, onHistorySent?: () => void): Promise<void> {
   const socket = await connectedSocket(config.socketPath);
   let channelClosed = false, historySent = false;
   let onChannelClose: (() => void) | null = null;
@@ -201,6 +201,7 @@ async function observe(config: Pick<RunnerConfig, 'name' | 'created' | 'socketPa
     }
     await sendHistoryEnd(channel, historyMarker);
     historySent = true;
+    onHistorySent?.();
     for (;;) {
       const frame = await next();
       if (frame.kind === 'D') await sendBounded(channel, frame.payload, reader);
@@ -282,7 +283,8 @@ async function waitForSelection(channel: RTCDataChannel, sessions: readonly Sess
 async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   ready?: PairingReadyHandoff, interactive?: Readonly<{signal: AbortSignal;
     browserFingerprint: Uint8Array;
-    confirm: ManagedV1Context['confirmInteractive'] }>, signal?: AbortSignal, progress?: ManagedV1Context['progress']): Promise<void> {
+    confirm: ManagedV1Context['confirmInteractive'] }>, signal?: AbortSignal, progress?: ManagedV1Context['progress'],
+  onHistorySent?: () => void): Promise<void> {
   managedPhase = 'inventory_read';
   const current = await localInventory(config.socketPath);
   const authorized = current.filter(session => config.allowedSessions.some(allowed =>
@@ -309,7 +311,7 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
       onGranted: () => progress?.('control'), confirm: interactive.confirm, allowInteractive: config.interactiveV1 === true,
       ...(scoped ? {scoped} : {})}) : null;
   try { await observe({...config, name: selected.name, created: selected.created},
-    channel, '{"v":2,"t":"history_end"}', true, signal); }
+    channel, '{"v":2,"t":"history_end"}', true, signal, onHistorySent); }
   finally { control?.close(); }
 }
 
@@ -524,7 +526,7 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
   let renew: RenewalConfirmation;
   const persistent = v1?.foreground === true && typeof config.bearer !== 'string';
   const lostPeer = watchPeerLoss(peer, channel, persistent);
-  let attached = false;
+  let historySent = false;
   try {
     managedPhase = 'offer';
     await peer.setLocalDescription(await peer.createOffer());
@@ -659,14 +661,11 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
     await observeManaged(config, channel, ready,
       v1 && observation && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint && authorizeControl ? {signal: observation,
         browserFingerprint: interactiveFingerprint, confirm: authorizeControl} : undefined,
-      observation, (phase, value) => {
-        if (phase === "viewing") attached = true;
-        v1?.progress(phase, value);
-      });
+      observation, (phase, value) => v1?.progress(phase, value), () => { historySent = true; });
     managedPhase = 'close';
     await closeDataChannelGracefully(channel, undefined, lostPeer);
   } catch (error) {
-    if (!attached || !abandonedChannel(error, channel.readyState, persistent)) throw error;
+    if (!abandonedChannel(error, channel.readyState, persistent, historySent)) throw error;
     reportDiagnostic(error);
   } finally {
     exchange?.close();

@@ -129,7 +129,6 @@ function signedIn(access: PublicAccessToken) {
     try { return takeResumeHint(authTransactionStorage(window)!); } catch { return null; }
   })();
   let resumePending = !!hint;
-  let resuming: RemoteRegistration | undefined;
   let activeTarget: Parameters<typeof makeResumeHint> | undefined;
   let redirecting = false;
   const remember = async (target: Parameters<typeof makeResumeHint>) => {
@@ -139,12 +138,22 @@ function signedIn(access: PublicAccessToken) {
         saveResumeHint(authTransactionStorage(window)!, row);
     } catch { /* Keep the established terminal usable without tab storage. */ }
   };
-  const reauthenticate = async (target: Parameters<typeof makeResumeHint>) => {
+  const reauthenticate = async (target: Parameters<typeof makeResumeHint>, recoveryDelay?: number) => {
     if (redirecting || currentLifetime.aborted || signIn?.disabled) return;
     redirecting = true;
     if (signIn) signIn.disabled = true;
     show('account.runnerReconnecting');
     try {
+      if (recoveryDelay !== undefined) {
+        // A failed peer is disposed synchronously after notifying us. Release
+        // the dead transport now, keeping the page and its work guard alive.
+        interactivePage!.suspendForSwitch!();
+        if (recoveryDelay > 0) await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, recoveryDelay);
+          currentLifetime.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, {once: true});
+        });
+        if (currentLifetime.aborted) return;
+      }
       if (navigator.onLine === false) await new Promise<void>(resolve => {
         const done = () => { currentLifetime.removeEventListener('abort', done); resolve(); };
         window.addEventListener('online', done, {once: true, signal: currentLifetime});
@@ -154,15 +163,22 @@ function signedIn(access: PublicAccessToken) {
       const next = await makeResumeHint(...target);
       if (currentLifetime.aborted) return;
       const browser = authBrowser();
-      saveResumeHint(browser.transactionStorage, next);
-      await beginPublicAccountSignIn(config!, {...browser, location: {...browser.location,
-        assign: url => { if (!currentLifetime.aborted) browser.location.assign(url); }}});
+      await beginPublicAccountSignIn(config!, {...browser, beforeRedirect() {
+        if (currentLifetime.aborted || !(recoveryDelay === undefined
+            ? interactivePage?.canSwitch?.() : interactivePage?.canLeaveAfterLoss?.()))
+          throw new Error('terminal_work_pending');
+        saveResumeHint(browser.transactionStorage, next);
+      }});
     } catch {
       if (currentLifetime.aborted) return;
       redirecting = false;
       clearResume();
       expire();
       if (signIn) signIn.disabled = false;
+      if (recoveryDelay === undefined && interactivePage?.canSwitch?.() === false) {
+        show(token ? 'account.authSignedInRemote' : 'account.authTerminalOnly');
+        return;
+      }
       showInteractiveRecovery();
     }
   };
@@ -181,27 +197,23 @@ function signedIn(access: PublicAccessToken) {
   const pairedSelection: ReturnType<typeof createPublicPairedRunnerSelection> = bridge?.enabled === true && chooser && (!bridge.interactiveMesh || dedicatedInteractive)
     ? createPublicPairedRunnerSelection(bearerFetch, {
       ...bridge,
-      async resolve(runner, account, signal, retainedOnly) {
-        const resume = runner === resuming && hint;
+      async resolve(runner, account, signal, retainedOnly, automatic) {
+        const resume = automatic && hint;
         const trusted = await bridge.resolve(runner, account, signal, retainedOnly || !!resume);
         if (resume && (!trusted?.retainedApproval || trusted.localQr || trusted.renewalStore ||
             !await sameResumeApproval(resume, runner, account, trusted.retainedApproval))) {
-          resuming = undefined;
           return null;
         }
         return trusted;
       },
       networkLost(attempt) {
         if (!dedicatedInteractive || connected !== attempt || currentLifetime.aborted || switching) return;
-        if ((!token || token.expiresAt <= Date.now() + 30_000 || navigator.onLine === false) && activeTarget && interactivePage?.canSwitch?.()) {
-          void reauthenticate(activeTarget);
-        } else window.MeshUI?.resumeRunner?.(attempt);
+        // Discovery owns the cooldown for both replacement and fresh sign-in.
+        window.MeshUI?.resumeRunner?.(attempt);
       },
       canReturnToAccount: () => dedicatedInteractive && !interactiveClaimed && !currentLifetime.aborted,
-      chooseSession: async (runner, sessions, signal) => {
-        const automatic = hint && resuming === runner;
-        resuming = undefined;
-        const target = automatic ? await resumeTerminal(hint, sessions) : undefined;
+      chooseSession: async (runner, sessions, signal, automatic) => {
+        const target = automatic && hint ? await resumeTerminal(hint, sessions) : undefined;
         return signal.aborted ? null : chooser(runner, sessions, signal, target);
       },
       attachTransport: async (paired, runner, signal, account) => {
@@ -252,7 +264,7 @@ function signedIn(access: PublicAccessToken) {
           window.MESH_PUBLIC_RUNNER_V1_CONFIG.browserRenewalV1 === true) : undefined)
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   const selectRegistration: typeof pairedSelection = dedicatedInteractive
-    ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal) => {
+    ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal, automatic?: boolean) => {
       if (switching) replacement = signal;
       if (switching) signal.addEventListener('abort', () => {
         if (replacement === signal && !currentLifetime.aborted && token) showInteractiveRecovery();
@@ -271,7 +283,7 @@ function signedIn(access: PublicAccessToken) {
         });
         if (stop.aborted) return 'unavailable' as const;
       }
-      const state = await pairedSelection(runner, signal);
+      const state = await pairedSelection(runner, signal, automatic);
       if (switching && state !== 'pending' && !currentLifetime.aborted) showInteractiveRecovery();
       if (state === 'unavailable' && !currentLifetime.aborted &&
           (!signal.aborted || pairedSelection.wasClaimed?.(signal))) showInteractiveRecovery();
@@ -279,18 +291,18 @@ function signedIn(access: PublicAccessToken) {
     }, {async resumeRegistration(rows: readonly RemoteRegistration[]) {
         if (!hint || !resumePending || currentLifetime.aborted) return;
         resumePending = false;
-        resuming = await resumeRegistration(hint, rows);
-        return resuming;
+        return resumeRegistration(hint, rows);
       },
-      beginSwitch: (signal: AbortSignal, target?: ExactRunnerSession) => {
+      canResumeSwitch: () => switching && !currentLifetime.aborted && !!interactivePage?.canLeaveAfterLoss?.(),
+      beginSwitch: (signal: AbortSignal, target?: ExactRunnerSession, recoveryDelay?: number) => {
         const page = interactivePage;
         if (!page?.canSwitch?.() || !page.suspendForSwitch || !page.replaceForSwitch ||
             currentLifetime.aborted || switching || redirecting || connected !== signal || signal.aborted) return false;
         // Switching needs a fresh coordinator selection. Keep the current terminal
         // intact until navigation and match the requested incarnation on return.
-        if (target && activeTarget && (!token || token.expiresAt <= Date.now() + 30_000 || navigator.onLine === false)) {
+        if (target && activeTarget && (!token || token.expiresAt <= Date.now() + 30_000 + (recoveryDelay ?? 0) || navigator.onLine === false)) {
           const [runner, account, envelope] = activeTarget;
-          void reauthenticate([runner, account, envelope, target]);
+          void reauthenticate([runner, account, envelope, target], recoveryDelay);
           return false;
         }
         if (!token || token.expiresAt <= Date.now()) {
@@ -386,7 +398,9 @@ if (validConfig && section && signIn && signOut && status) {
     signIn.disabled = true;
     show('account.authStarting');
     void Promise.resolve().then(() => beginPublicAccountSignIn(config!,
-      authBrowser(window.location.href, window.MESH_PUBLIC_RUNNER_PAIRING_V1?.takeScan?.())))
+      {...authBrowser(window.location.href, window.MESH_PUBLIC_RUNNER_PAIRING_V1?.takeScan?.()), beforeRedirect() {
+        if (interactivePage?.canSwitch?.() === false) throw new Error('terminal_work_pending');
+      }}))
       .catch(() => { signIn.disabled = false; show('account.authFailed'); });
   });
   signOut.addEventListener('click', () => signedOut());

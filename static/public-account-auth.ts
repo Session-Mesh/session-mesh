@@ -31,6 +31,7 @@ export type PublicAccessToken = Readonly<{
 }>;
 
 export type AuthBrowser = Readonly<{
+  beforeRedirect?: () => void;
   location: Readonly<{ href: string; assign(url: string): void }>;
   history: Readonly<{ replaceState(data: unknown, unused: string, url?: string | URL | null): void }>;
   transactionStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -104,7 +105,6 @@ async function startRedirect(config: PublicAuthConfig, browser: AuthBrowser): Pr
   const challenge = await sha256(verifier, browser.crypto);
   const pending: PendingTransaction = { ...(browser.scan ? {scan: browser.scan} : {}), state, verifier, clientId: config.clientId,
     redirectUri: checked.redirectUri, issuer: checked.issuer };
-  browser.transactionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
   checked.authorize.searchParams.set('client_id', config.clientId);
   checked.authorize.searchParams.set('redirect_uri', checked.redirectUri);
   checked.authorize.searchParams.set('response_type', 'code');
@@ -112,7 +112,15 @@ async function startRedirect(config: PublicAuthConfig, browser: AuthBrowser): Pr
   checked.authorize.searchParams.set('state', state);
   checked.authorize.searchParams.set('code_challenge', challenge);
   checked.authorize.searchParams.set('code_challenge_method', 'S256');
-  browser.location.assign(checked.authorize.href);
+  // No await between the page work guard, committing PKCE and navigation.
+  browser.beforeRedirect?.();
+  const encoded = JSON.stringify(pending);
+  browser.transactionStorage.setItem(PENDING_KEY, encoded);
+  try { browser.location.assign(checked.authorize.href); }
+  catch (error) {
+    if (browser.transactionStorage.getItem(PENDING_KEY) === encoded) browser.transactionStorage.removeItem(PENDING_KEY);
+    throw error;
+  }
 }
 
 function uniqueParams(params: URLSearchParams): Map<string, string> {

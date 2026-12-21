@@ -69,11 +69,12 @@ export async function discoverRemoteRegistrations(
 }
 
 export type RemoteDiscoveryTranslate = (key: string, params?: Record<string, unknown>) => string;
-export type RemoteRunnerSelection = ((runner: RemoteRegistration, signal: AbortSignal) =>
+export type RemoteRunnerSelection = ((runner: RemoteRegistration, signal: AbortSignal, automatic?: boolean) =>
   Promise<'accepted' | 'pending' | 'refused' | 'unavailable' | 'unpaired'>) & {
     /** True only after a verified inventory was released before UI startup. */
     resumeRegistration?: (rows: readonly RemoteRegistration[]) => Promise<RemoteRegistration | undefined>;
-    beginSwitch?: (signal: AbortSignal, target?: ExactRunnerSession) => boolean;
+    beginSwitch?: (signal: AbortSignal, target?: ExactRunnerSession, recoveryDelay?: number) => boolean;
+    canResumeSwitch?: () => boolean;
     canRetry?: (signal: AbortSignal) => boolean;
     /** Optional trusted adapter evidence that its one-shot record was consumed. */
     wasClaimed?: (signal: AbortSignal) => boolean;
@@ -285,6 +286,8 @@ export function mountRemoteRunnerDiscovery(
   let connectedSignal: AbortSignal | null = null;
   let resumeCurrent: ((attempt: AbortSignal) => void) | null = null;
   let lastRecovery = -Infinity;
+  let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let selectionSerial = 0;
   const pendingSelections = new Map<string, 'pending' | 'uncertain'>();
   let active: AbortController | null = null;
   let generation = 0;
@@ -325,11 +328,12 @@ export function mountRemoteRunnerDiscovery(
       item.hidden = filter.value !== '' && item.dataset.runnerId !== filter.value;
   };
   filter.addEventListener('change', filterRows);
-  async function choose(runner: RemoteRegistration, target?: ExactRunnerSession) {
+  async function choose(runner: RemoteRegistration, target?: ExactRunnerSession, automatic = false) {
     const runnerKey = runnerRegistrationKey(runner);
     if (!signedIn || !selection || reloadRequired || selectionAbort || pendingSelections.has(runnerKey)) return;
     // Reserve before the connector can issue a one-shot POST. An abort or lost
     // response cannot prove that the coordinator did not accept the request.
+    selectionSerial++;
     pendingSelections.set(runnerKey, 'uncertain');
     const controller = new AbortController(); selectionAbort = controller;
     switchTarget = target ? {owner: controller.signal, session: target} : null;
@@ -350,7 +354,7 @@ export function mountRemoteRunnerDiscovery(
         onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
         controller.signal.addEventListener('abort', onAbort, {once: true});
       });
-      const result = await Promise.race([selection(runner, controller.signal), aborted]);
+      const result = await Promise.race([selection(runner, controller.signal, automatic), aborted]);
       if (current === generation && signedIn && !controller.signal.aborted && selectionAbort === controller) {
         if (result === 'pending' || result === 'accepted') pendingSelections.set(runnerKey, 'pending');
         else if (result === 'refused' || result === 'unpaired') pendingSelections.delete(runnerKey);
@@ -492,9 +496,10 @@ export function mountRemoteRunnerDiscovery(
         }
         filterRows();
         if (!preserveSelection && !attachment && !selectionAbort && !connectedRunner && selection?.resumeRegistration) {
+          const before = selectionSerial;
           const runner = await selection.resumeRegistration(result.registrations).catch(() => undefined);
-          if (current !== generation || controller.signal.aborted || selectionAbort || connectedRunner) return;
-          if (runner && result.registrations.includes(runner)) { void choose(runner); return; }
+          if (current !== generation || controller.signal.aborted || selectionAbort || connectedRunner || before !== selectionSerial) return;
+          if (runner && result.registrations.includes(runner)) { void choose(runner, undefined, true); return; }
         }
         if (!preserveSelection) show(followStatus ?? (pendingSelections.size ? ([...pendingSelections.values()].includes('uncertain')
           ? 'account.runnerSelectionUncertain' : 'account.runnerSelectionPending') :
@@ -522,13 +527,24 @@ export function mountRemoteRunnerDiscovery(
       registration: runner.registrationId});
     details.append(heading, source);
     const list = doc.createElement('ul');
-    const switchTo = (target: ExactRunnerSession) => {
+    const switchTo = (target: ExactRunnerSession, recoveryDelay?: number) => {
       if (!owner || owner.signal !== connectedSignal || selectionAbort || reloadRequired ||
-          !selection?.beginSwitch?.(owner.signal, target)) return false;
+          !selection?.beginSwitch?.(owner.signal, target, recoveryDelay)) return false;
       connectedSignal = null; connectedRunner = null;
       owner.abort();
       remove();
-      void choose(runner, target);
+      if (recoveryDelay) {
+        // The lost channel cannot own the timer. The reserved replacement
+        // belongs to this login and is superseded by any later selection.
+        const pending = selection, serial = selectionSerial;
+        recoveryTimer = setTimeout(() => {
+          recoveryTimer = undefined;
+          if (!signedIn || pending !== selection || serial !== selectionSerial ||
+              reloadRequired || selectionAbort || connectedSignal) return;
+          if (pending.canResumeSwitch?.() === false) { show('account.runnerFollowFailed'); return; }
+          void choose(runner, target);
+        }, recoveryDelay);
+      } else void choose(runner, target);
       return true;
     };
     const entries = new Map<ExactRunnerSession, HTMLLIElement>();
@@ -707,11 +723,11 @@ export function mountRemoteRunnerDiscovery(
             if (selection?.beginSwitch) for (const button of buttons) button.disabled = false;
             resumeCurrent = attempt => {
               if (attempt !== current || current.aborted || signal.aborted || !menu.isConnected ||
-                  performance.now() - lastRecovery < 30_000) return;
-              if (switchTo(value)) {
-                lastRecovery = performance.now();
-                show('account.runnerReconnecting');
-              }
+                  connectedSignal !== current || selectionAbort || reloadRequired) return;
+              const now = performance.now();
+              const delay = Math.max(0, Math.ceil(lastRecovery + 30_000 - now));
+              lastRecovery = now + delay;
+              if (switchTo(value, delay)) show('account.runnerReconnecting');
             };
             return true;
           };
@@ -808,6 +824,7 @@ export function mountRemoteRunnerDiscovery(
       cancelSessionChoice?.(); cancelSessionChoice = null;
       connectedRunner = null;
       connectedSignal = null;
+      clearTimeout(recoveryTimer); recoveryTimer = undefined;
       resumeCurrent = null; lastRecovery = -Infinity;
       switchTarget = null;
       followStatus = null;

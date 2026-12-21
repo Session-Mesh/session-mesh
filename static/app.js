@@ -12792,6 +12792,9 @@ async function startMesh(context) {
     dispose: disposeLocalPage,
     ...(document.querySelector('meta[name="mesh-public-runner-app"][content="v1"]') &&
         document.body.classList.contains("public-account-auth-enabled") ? {
+      canLeaveAfterLoss() {
+        return meshPageSuspended && !meshPageFinal && !meshStopped && !reloadHolds().length;
+      },
       canSwitch() {
         if (!localMeshEffectsAllowed() || meshPageFinal) return false;
         const hold = reloadHolds()[0];
