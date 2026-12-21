@@ -384,6 +384,8 @@
   "account.runnerSessionCreated": "Créée le {created}",
   "account.runnerProjectGroups": "Sessions par projet ou, à défaut, par répertoire de travail.",
   "account.runnerSessionCancel": "Annuler",
+  "account.runnerSessionClearFilter": "Effacer le filtre",
+  "account.runnerSessionNoMatch": "Aucune session ne correspond à ce filtre.",
   "account.runnerSessionEmpty": "Le runner n'a signalé aucune session.",
   "account.remoteOutput": "Session distante",
   "account.remoteReplaying": "Chargement de la sortie de la session…",

@@ -118,6 +118,16 @@ test('hosted inventory survives selection until disconnect and opens only the co
       assert.match(await rows.nth(1).getAttribute('title') ?? '', /fr:account.runnerSessionCreated/);
       assert.deepEqual(await groups.allTextContents(), ['Build (1)']);
       assert.equal(await page.locator('.account-runner-session-menu > p:visible').textContent(), 'fr:account.runnerProjectGroups');
+      await page.fill('#filter', 'no such project');
+      const noMatch = page.locator('.account-runner-session-menu .runner-filter-empty');
+      assert.equal(await noMatch.isVisible(), true);
+      assert.match(await noMatch.innerText(), /fr:account.runnerSessionNoMatch/);
+      assert.equal(await rows.first().isVisible(), false);
+      await noMatch.getByRole('button', {name:'fr:account.runnerSessionClearFilter'}).click();
+      assert.equal(await page.inputValue('#filter'), '');
+      assert.equal(await noMatch.isVisible(), false);
+      assert.deepEqual(await groups.allTextContents(), ['Build (2)']);
+      assert.equal(await page.evaluate(() => (window as any).turn), 1);
       await page.fill('#filter', 'build');
       assert.deepEqual(await groups.allTextContents(), ['Build (2)']);
       await page.fill('#filter', '');
