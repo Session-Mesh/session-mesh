@@ -18,7 +18,7 @@ let queue_max = 1024
 
 let queue_limit = {
   name = "MESH_CODEX_QUEUE_MAX_TRACKED";
-  default = queue_max; describe = string_of_int; timing = Per_use;
+  default = queue_max; describe = string_of_int; timing = Startup;
   help = "Trimmed integer from 1 to 1024. Invalid values use the default.";
   parse = (fun raw -> match int_of_string_opt (String.trim raw) with
     | Some n when n >= 1 && n <= queue_max -> n
@@ -36,7 +36,7 @@ let queue_timeout =
 
 let queue_wake = {
   name = "MESH_CODEX_QUEUE_WAKE";
-  default = true; describe = string_of_bool; timing = Per_use;
+  default = true; describe = string_of_bool; timing = Startup;
   help = "Only the exact string 0 disables queue wake.";
   parse = (fun raw -> raw <> "0");
 }

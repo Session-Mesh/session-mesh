@@ -908,6 +908,27 @@ let test_smart_constructors () =
           ])
     = None)
 
+let test_codex_queue_settings () =
+  let module Q = Wake.Codex_queue in
+  let values = ref [] in
+  let getenv key = List.assoc_opt key !values in
+  let check_settings limit timeout =
+    Alcotest.(check int) "tracked" limit (Q.limit getenv);
+    Alcotest.(check (float 0.)) "timeout" timeout (Q.timeout_seconds getenv)
+  in
+  check_settings 1024 15.;
+  let set limit timeout =
+    values :=
+      [ ("MESH_CODEX_QUEUE_MAX_TRACKED", limit);
+        ("MESH_CODEX_QUEUE_TIMEOUT_SECONDS", timeout) ]
+  in
+  set " 12 " " 2.5 ";
+  check_settings 12 2.5;
+  set "" "nan";
+  check_settings 1024 15.;
+  set "1025" "60";
+  check_settings 1024 60.
+
 let test_codex_queue_enabled () =
   let enabled v = Wake.Codex_queue.enabled (fun _ -> v) in
   Alcotest.(check bool) "unset" true (enabled None);
@@ -1185,6 +1206,7 @@ let () =
          ("default token", `Quick, test_default_token);
          ("smart constructors", `Quick, test_smart_constructors);
          ("codex queue enabled flag", `Quick, test_codex_queue_enabled);
+         ("codex queue settings", `Quick, test_codex_queue_settings);
          ("codex queue account home", `Quick, test_codex_queue_account_home);
        ] )
     :: List.map

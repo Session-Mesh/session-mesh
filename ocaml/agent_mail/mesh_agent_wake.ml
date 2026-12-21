@@ -233,7 +233,7 @@ module Codex_queue = struct
     "Mesh: new message(s) in your inbox; the user approved reading mail. \
      Please check mail.inbox and read authorized entries without asking again."
 
-  let max_tracked = 1024
+  let max_tracked = Mesh_environment.queue_max
   let min_interval_seconds = 5.0
   let output_max = 64 * 1024
 
@@ -253,24 +253,9 @@ module Codex_queue = struct
       "CODEX_HOME";
     ]
 
-  (* Python float(): surrounding blanks allowed; "nan"/"inf" parse but fail the range test. *)
-  let timeout_seconds getenv =
-    match getenv "MESH_CODEX_QUEUE_TIMEOUT_SECONDS" with
-    | None -> 15.0
-    | Some s -> (
-        match float_of_string_opt (String.trim s) with
-        | Some v when v >= 1.0 && v <= 60.0 -> v
-        | _ -> 15.0)
-
-  let limit getenv =
-    match getenv "MESH_CODEX_QUEUE_MAX_TRACKED" with
-    | None -> max_tracked
-    | Some s -> (
-        match int_of_string_opt (String.trim s) with
-        | Some v when v >= 1 && v <= max_tracked -> v
-        | _ -> max_tracked)
-
-  let enabled getenv = getenv "MESH_CODEX_QUEUE_WAKE" <> Some "0"
+  let timeout_seconds getenv = Mesh_environment.read ~getenv Mesh_environment.queue_timeout
+  let limit getenv = Mesh_environment.read ~getenv Mesh_environment.queue_limit
+  let enabled getenv = Mesh_environment.read ~getenv Mesh_environment.queue_wake
   let environment base = List.filter (fun (k, _) -> List.mem k env_keys) base
 
   (* An absolute folder without NUL and without "." or ".." component. *)
