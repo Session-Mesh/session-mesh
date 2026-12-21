@@ -157,6 +157,12 @@ let cli_paths () =
       Alcotest.(check (option string)) "no identity" None (source "MESH_SESSION"))
     [None, None; Some "", Some "/"; Some " ", Some " "; Some "/tmp", Some "/tmp"]
 
+let logout_settings () =
+  List.iter (fun (name, key) ->
+      Alcotest.(check (option string)) name (read key) (logout_source name))
+    ["MESH_PORT", port; "HOME", home; "MESH_CONF_DIR", conf_dir; "MESH_CACHE_DIR", cache_dir];
+  Alcotest.(check (option string)) "unrelated" None (logout_source "PATH")
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -171,4 +177,5 @@ let () =
                   Alcotest.test_case "update settings" `Quick update_settings;
                   Alcotest.test_case "runner settings" `Quick runner_settings;
                   Alcotest.test_case "CLI paths" `Quick cli_paths;
+                  Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "observation" `Quick observation]]
