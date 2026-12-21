@@ -35,7 +35,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         for (const mode of ['valid', 'reconnect', 'reconnect_wrong_key', 'reconnect_wrong_cert',
           'scoped', 'scoped_interactive', 'scoped_upload', 'public_scoped', 'public_scoped_reconnect',
-          'public_scoped_rotated', 'public_save_abort', 'renewal_bridge', 'renewal', 'renewal_mismatch',
+          'public_scoped_rotated', 'public_save_abort', 'renewal_bridge', 'renewal', 'renewal_without_inventory', 'renewal_save_failed', 'renewal_mismatch',
           'public_scoped_revoked', 'public_scoped_revoked_scan',
           'mutated_answer', 'foreign_runner', 'aborted']) {
         const result = await page.evaluate(async (mode: string) => {
@@ -156,6 +156,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                 api.parsePairingReadyFrame(String(event.data),
                   api.decodeBase64url32(answerMessage.pairing_v1.attempt_nonce));
                 ready = true;
+                if (mode === 'renewal_without_inventory') { channel.close(); return; }
                 channel.send(JSON.stringify({v: 2, t: 'inventory',
                   sessions: [{name: 'shell', created: 42}]}));
               } else if (value.t === 'select') {
@@ -288,7 +289,12 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                   },
                 };
                 const post = api.createPublicAccountRenewal(transport.issuer, transport.read, true, transport.fetcher);
-                const args = [{...selection, admitted: true}, controller.signal, store, options, signaling];
+                let writes = 0;
+                const storage = mode === 'renewal_save_failed' ? {...store, saveVerifiedApproval: async () => {
+                  writes++;
+                  throw new Error('test storage unavailable');
+                }} : store;
+                const args = [{...selection, admitted: true}, controller.signal, storage, options, signaling];
                 if (api.createBrowserRenewal(selection, controller.signal, store, options, signaling,
                     post) !== null) throw new Error("unconfirmed_selection");
                 if (api.createBrowserRenewal(...args, null) !== null) throw new Error('unexpected_opt_in');
@@ -316,6 +322,23 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
                   const start = api.createBrowserRenewal(...args, post);
                   const pending = start();
                   if (await start().then(() => true, () => false)) throw new Error('duplicate_renewal');
+                  if (mode === 'renewal_save_failed') {
+                    const refused = await pending.then(() => false, () => true);
+                    return {refused, ready, selected, writes, stillExpired: await store.renewalDigest() === digest};
+                  }
+                  if (mode === 'renewal_without_inventory') {
+                    const refused = await pending.then(() => false, () => true);
+                    const encodedKey = api.encodeBase64url32(runnerKey);
+                    // The local owner grant is still pending. No terminal may open,
+                    // but the verified replacement should survive in IndexedDB.
+                    for (let i = 0; i < 100; ++i) {
+                      const fresh = api.createHostedRunnerCertificateStore(config);
+                      if (await fresh.loadApproval(encodedKey) === approvalEnvelope)
+                        return {refused, ready, selected, storedRenewal: true};
+                      await new Promise(resolve => setTimeout(resolve, 10));
+                    }
+                    return {refused, ready, selected, storedRenewal: false};
+                  }
                   connection = await pending;
                 }
               } finally { AbortSignal.timeout = timeout; }
@@ -458,6 +481,17 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
             } else controller.abort();
           }
         }, mode);
+        if (mode === 'renewal_save_failed') {
+          assert.deepEqual(result, {refused:true, ready:true, selected:false, writes:1, stillExpired:true});
+          continue;
+        }
+        if (mode === 'renewal_without_inventory') {
+          assert.equal(result.ready, true);
+          assert.equal(result.refused, true);
+          assert.equal(result.selected, false);
+          assert.equal(result.storedRenewal, true, 'renewed approval survives closure before inventory');
+          continue;
+        }
         if (mode === 'public_save_abort') {
           assert.equal(result.cancelledAfterSave, true);
           assert.equal(result.attachments, 0, 'cancelled save must not attach a replacement');

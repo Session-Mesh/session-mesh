@@ -1580,7 +1580,11 @@ the runner asks for local consent before granting control.
 When the saved approval expires, choose **Renew approval** on the same browser and
 compare the displayed fingerprint with the runner's local prompt. Approve only if they
 match. The browser replaces the saved approval after verifying the runner's new signed
-proof. Terminal control still requires separate consent. If the certificate has expired,
+proof, even if the runner disconnects before sending the session list. If the list
+is missing after renewal, ask the runner owner to check the local grants for the
+renewed approval, then reconnect. Terminal control still requires separate consent.
+
+If the certificate has expired,
 the runner key changed, or the renewal option is unavailable, request a fresh invitation.
 An older runner may have saved the approval without recording when the browser certificate
 expires. If renewal fails after a runner restart, pair once with a fresh invitation so the
