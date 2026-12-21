@@ -1,0 +1,21 @@
+(library
+ (name mesh_environment)
+ (modules mesh_environment))
+
+(executable
+ (name render_environment)
+ (modules render_environment)
+ (libraries mesh_environment))
+
+(rule
+ (target environment.md)
+ (action (with-stdout-to %{target} (run %{exe:render_environment.exe}))))
+
+(rule
+ (alias runtest)
+ (action (diff environment.reference.md environment.md)))
+
+(test
+ (name environment_test)
+ (modules environment_test)
+ (libraries mesh_environment alcotest))
