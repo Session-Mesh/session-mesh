@@ -24,6 +24,7 @@ export type ConfigPorts = Readonly<{
   elevate: LaunchPorts["elevate"]; revoke: LaunchPorts["revoke"]; save: LaunchPorts["save"];
   saveOptions: LaunchPorts["saveOptions"];
   saveSettings: OperatorNamePorts["saveSettings"];
+  forges?: () => ShellSection | null;
 }>;
 
 type Row = Readonly<{ label: string; value: string; copy: string | null; mono: boolean; hint: string | null }>;
@@ -228,6 +229,7 @@ export class ConfigPanel {
   // Where each existing card lives. Nothing moves between cards, only between sections.
   private layout(cards: readonly HTMLElement[], launch: HTMLElement, operator: HTMLElement): ShellSection[] {
     const { t } = this.ports;
+    const forges = this.ports.forges?.();
     const pick = (...ids: string[]) => cards.filter((card) => ids.includes(card.dataset.section ?? ""));
     return [
       { id: "appearance", title: t("config.section.appearance"), cards: [operator, this.soon("appearance")] },
@@ -235,6 +237,7 @@ export class ConfigPanel {
       { id: "notifications", title: t("config.section.notifications"), cards: pick("notifications") },
       { id: "updates", title: t("config.section.updates"), cards: [this.soon("updates")] },
       { id: "agents", title: t("config.section.agents"), cards: [...pick("agents"), launch] },
+      ...(forges ? [forges] : []),
       { id: "system", title: t("config.section.system"), cards: pick("paths", "version", "host", "network") },
     ];
   }
