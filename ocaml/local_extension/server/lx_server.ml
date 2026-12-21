@@ -1206,7 +1206,7 @@ let stage_upload conn session offset run =
   | None -> conn.upload_state <- None; Error `Out_of_scope
   | exception exn -> conn.upload_state <- None; raise exn
 
-let handle t ~sw conn line =
+let handle t ~sw ~reader conn line =
   match P.decode_request_line limits line with
   | Error (req, error) -> send t conn ?req (E.error req error)
   | Ok (envelope, request) -> (
@@ -1261,7 +1261,10 @@ let handle t ~sw conn line =
                 | Some (Ready (original, _, file)) when same original session ->
                     let valid = Atomic.make Available in
                     conn.publication <- Some (session, valid);
-                    let publish = publish_once valid conn.peer_present in
+                    (* The loop cannot read again until commit returns. Snapshot
+                       read-ahead here, before handing publication to storage. *)
+                    let pending = Rpc.Reader.has_buffered_input reader in
+                    let publish = publish_once valid (fun () -> not pending && conn.peer_present ()) in
                     let path = Fun.protect ~finally:(fun () -> conn.publication <- None)
                         (fun () -> with_upload conn file (fun () -> file.commit ~publish)) in
                     conn.upload_state <- None;
@@ -1352,7 +1355,7 @@ let serve_connection t flow =
                     fail t conn None P.Bad_request "the line is over 16 KiB";
                     loop ()
                 | Some (Mesh_jsonl_lines.Line line) ->
-                    if String.trim line <> "" then handle t ~sw conn line;
+                    if String.trim line <> "" then handle t ~sw ~reader conn line;
                     loop ()
                 | exception (Eio.Cancel.Cancelled _ as e) -> raise e
                 | exception _ -> ()

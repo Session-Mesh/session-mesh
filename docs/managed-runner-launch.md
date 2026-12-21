@@ -172,6 +172,11 @@ Attachments use the existing private upload
 directory and the same 200 MiB limit as a local upload. Each acknowledgement releases at
 most another 64 KiB of data. A stalled transfer times out after 30 seconds.
 
+An orderly disconnect removes the temporary file. An abrupt service exit can
+leave a private partial file in the upload directory. A restart does not resume
+the transfer. Each successful upload runs the existing cleanup for day directories
+last modified more than 14 days ago.
+
 ### Foreground operation
 
 In foreground mode with a machine identity, the runner returns to waiting

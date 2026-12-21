@@ -7,6 +7,21 @@
 
 module Envelope = Mesh_jsonl_rpc_envelope
 
+let test_buffered_input () =
+  let module Reader = Mesh_jsonl_rpc.Reader in
+  Eio_mock.Backend.run (fun () ->
+      let check label input =
+        let reader = Reader.create ~max_line_bytes:8 (Eio.Flow.string_source input) in
+        let buffered = Reader.has_buffered_input in
+        Alcotest.(check bool) "no read yet" false (buffered reader);
+        ignore (Reader.next reader);
+        Alcotest.(check bool) label true (buffered reader);
+        ignore (Reader.next reader);
+        Alcotest.(check bool) "drained" false (buffered reader)
+      in
+      check "complete line" "one\ntwo\n";
+      check "partial line" "one\ntwo")
+
 (* Serve [input] with [handler] on in-memory flows and return the output
    lines, decoded as frames. *)
 let exchange ?(config = Mesh_jsonl_rpc.config ()) handler input =
@@ -242,6 +257,7 @@ let () =
         [
           Alcotest.test_case "requests and errors" `Quick test_requests_and_errors;
           Alcotest.test_case "streamed events" `Quick test_stream;
+          Alcotest.test_case "buffered input" `Quick test_buffered_input;
           Alcotest.test_case "line bounds" `Quick test_bounds;
           Alcotest.test_case "hostile lines" `Quick test_hostile_lines;
           Alcotest.test_case "last line without newline" `Quick test_last_line_without_newline;
