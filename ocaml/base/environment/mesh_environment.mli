@@ -35,4 +35,6 @@ val work_debug : bool key
 val claude_code : string option key
 val claude_entrypoint : string option key
 val codex_thread : string option key
+val work_registration : string option key
+val tracker_only : ?getenv:(string -> string option) -> string -> string option
 val documentation : unit -> string
