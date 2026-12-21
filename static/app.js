@@ -4194,7 +4194,7 @@ function placeWeb(w, anchor) {
   const shared = requested && (narrow() || workspaceGroups.length >= MAX_PANES);
   let p = panes.find((q) => isAdjacentPane(q.id));
   const newColumn = !anchor && !p && workspaceGroups.length < MAX_PANES && !narrow();
-  if (same || shared || newColumn) {
+  if (requested || same || newColumn) {
     const keep = active;
     if (same) {
       if (requested) same.group.select(same, narrow() || same.group === keep?.group);
@@ -4204,16 +4204,19 @@ function placeWeb(w, anchor) {
       // Keep the terminal mounted while its channel serves the new tab.
       const origin = anchor || keep;
       if (origin) return origin.conn ? addTab(origin.group) : origin;
-    } else {
+    } else if (newColumn) {
       p = addPane();
       setActive(keep);
+    } else if (requested) {
+      const target = anchor ? placeNextTo(anchor) : p;
+      if (target && target.group.selected !== target)
+        target.group.select(target, target.group === keep?.group);
+      if (target) return target;
     }
   }
   if (narrow() && active) return active;   // one pane on screen: there, so "←" leads back to what was shown
-  const target = anchor ? placeNextTo(anchor) : p || [...panes].reverse().find((q) => q !== active) || active;
-  if (requested && target && target.group.selected !== target)
-    target.group.select(target, target.group === active?.group);
-  return target;
+  if (anchor) return placeNextTo(anchor);
+  return p || [...panes].reverse().find((q) => q !== active) || active;
 }
 
 // Next to `anchor`: a neighbouring web pane (right first) is reused, else a column
