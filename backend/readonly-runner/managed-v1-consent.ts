@@ -4,6 +4,7 @@
 import {approvalDigest} from '../../static/browser-renewal-v1.ts';
 import type {LocalPairingDecision, LocalPairingProvider} from './local-pairing-provider.ts';
 import type {SessionIdentity} from './managed-inventory.ts';
+import type {DocumentAuthority} from './scoped-session-client.ts';
 import {timingSafeEqual} from 'node:crypto';
 import type {PairingConsentRequest} from './local-pairing-provider.ts';
 import type {ManagedV1Console} from './managed-v1-console.ts';
@@ -126,4 +127,19 @@ export async function ownerControlAllowed(
       current.approvalEnvelope === decision.approvalEnvelope &&
       timingSafeEqual(current.browserFingerprint, decision.browserFingerprint);
   } catch { return false; }
+}
+
+/** Recheck the retained approval on each local read. The document grant is
+ * separate from control and mesh-web also checks its own configured binding. */
+export function ownerDocumentAuthority(
+  provider: Pick<LocalPairingProvider, 'authorize'>, decision: LocalPairingDecision,
+  policy: {approval: string; sessions: readonly SessionIdentity[]},
+  browserFingerprint: Uint8Array, documentApproval: string | undefined,
+): DocumentAuthority {
+  const fingerprint = Uint8Array.from(browserFingerprint);
+  return async (session, signal) => {
+    if (!documentApproval || documentApproval !== policy.approval) return null;
+    return await ownerControlAllowed(provider, decision, policy,
+      {...session, browserFingerprint: fingerprint}, signal) ? documentApproval : null;
+  };
 }

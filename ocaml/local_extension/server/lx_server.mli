@@ -63,7 +63,14 @@ type observation = {
   close : unit -> unit;  (** idempotent; the host releases its observer *)
 }
 
+type upload = {
+  append : string -> unit;
+  commit : unit -> string;
+  abort : unit -> unit;
+}
+
 type config = {
+  upload : (string -> string -> int -> upload option) option;
   socket_path : string;
       (** [<runtime>/session-mesh/extension-<port>.sock]; the lock is the same
           path with [.lock] *)
@@ -74,6 +81,9 @@ type config = {
           credentials and pairings wait for a read that succeeds) *)
   live : unit -> live list option;
       (** the PTY host's live incarnations; [None] when it does not answer *)
+  describe_document : (Lx_protocol.session -> string -> string -> string list ->
+    (string * string, [ `Unavailable | `Out_of_scope | `Too_large ]) result) option;
+  document : (Lx_protocol.session -> Lx_protocol.document_read -> (Lx_protocol.document_chunk, [ `Unavailable | `Out_of_scope | `Too_large ]) result) option;
   project_client_id : string option;
       (** Only this separately approved local client may request a scoped row.
           [None] disables [sessions.project]. *)

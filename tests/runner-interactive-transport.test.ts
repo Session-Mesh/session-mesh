@@ -106,6 +106,36 @@ test('hosted account refuses a foreign tuple before transport and disposes after
   assert.ok(f.closed > 0);
 });
 
+test('paired document requests stay on the granted channel and never fall through to inventory', async () => {
+  const url = '/view/runner-document/' + 'a'.repeat(32) + '?raw=1';
+  for (const enabled of [false, true]) {
+    const f = fixture();
+    const abort = new AbortController();
+    let reads = 0;
+    let uploads = 0;
+    const connection = enabled ? {...f.connection, async requestUpload() { uploads++; return new Response(); }, async requestDocument(input: string) {
+      assert.ok(input === url || input === '/api/view');
+      reads++;
+      return new Response('sample');
+    }} : f.connection;
+    const preparing = prepareInteractiveRunnerTransport(connection, abort.signal);
+    await waitForSource(f);
+    f.frame(historyEnd);
+    const transport = await preparing;
+    assert.equal(transport.capabilities.documents, enabled ? 'request' : 'unsupported');
+    assert.equal((await transport.request('/api/upload?name=test', {method: 'POST', body: new Blob(['x'])})).status, enabled ? 200 : 403);
+    assert.equal(uploads, Number(enabled));
+    const response = await transport.request(url, {destination: 'empty'});
+    assert.equal(response.status, enabled ? 200 : 403);
+    assert.equal((await transport.request('/api/view', {method: 'POST'})).status, enabled ? 200 : 403);
+    assert.equal(f.requests, 0);
+    assert.equal(reads, 2 * Number(enabled));
+    abort.abort();
+    assert.throws(() => transport.request(url), /runner_terminal_closed/);
+    assert.equal(reads, 2 * Number(enabled));
+  }
+});
+
 test('one verified direct channel replays history before publishing interactive ACK capability', async () => {
   const f = fixture();
   const aborter = new AbortController();

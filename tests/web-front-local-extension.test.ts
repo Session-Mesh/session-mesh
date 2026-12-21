@@ -15,6 +15,8 @@ import test from 'node:test';
 import {removeScratch, type Scratch, scratchHome} from './mesh-server-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 import {fakePtyHost, type Front, startFront} from './web-front-lib.ts';
+import {createRunnerUpload, UPLOAD_WINDOW} from '../static/runner-upload-v3.ts';
+import {createUploadReceiver} from '../backend/readonly-runner/managed-v1-upload.ts';
 import {createScopedSessionClient} from '../backend/readonly-runner/scoped-session-client.ts';
 
 const ALPHA = {name: 'alpha', created: 1764950400.25};
@@ -37,7 +39,7 @@ async function prepare(): Promise<Where> {
 
 function host(where: Where): Promise<net.Server> {
   return fakePtyHost(path.join(where.runtime, 'session-mesh', 'ptyhost.sock'), () => [
-    {...ALPHA, pid: 10, cwd: '/x', activity: ALPHA.created,
+    {...ALPHA, pid: 10, cwd: path.join(where.home, 'documents'), activity: ALPHA.created,
       meta: {known_agent: 'claude'}, attached: 0},
     {...BETA, pid: 11, cwd: '/y', activity: BETA.created, meta: {}, attached: 0},
   ]);
@@ -261,10 +263,102 @@ test('dedicated runner reads only a fresh authoritative incarnation row', {timeo
       assert.equal(result.row.kind, 'mesh');
       assert.equal(Object.hasOwn(result.row, 'pty_capabilities'), false);
     }
+    const target = path.join(where.home, 'example with spaces.diff');
+    const contents = Buffer.from('@@ -1 +1 @@\n-old\n+new\n'.repeat(2400));
+    fs.writeFileSync(target, contents);
+    const description = await page(where, 'POST', '/api/view', {target});
+    assert.equal(description.status, 200);
+    const url = JSON.parse(description.body).url;
+    const authorize = async () => 'A'.repeat(43);
+    const lifetime = new AbortController();
+    const approval = await authorize();
+    await assert.rejects(reader.beginUpload(ALPHA, approval, 'sample.bin', 3, lifetime.signal));
+    assert.equal((await reader.readDocument(ALPHA, url, authorize)).kind, 'out_of_scope');
+    assert.equal(await reader.describeDocument(ALPHA, target, [], authorize), null);
+    await front.stop();
+    front = await startFront({...env, MESH_RUNNER_LOCAL_CLIENT_ID: credential.client_id,
+      MESH_RUNNER_DOCUMENT_CLIENT_ID: credential.client_id, MESH_RUNNER_DOCUMENT_APPROVAL: approval}, where.port);
+    await extensionSocket(where, front);
+    await assert.rejects(reader.beginUpload(ALPHA, approval, 'sample.bin', 3, lifetime.signal));
+    await front.stop();
+    front = await startFront({...env, MESH_RUNNER_LOCAL_CLIENT_ID: credential.client_id,
+      MESH_RUNNER_DOCUMENT_CLIENT_ID: credential.client_id, MESH_RUNNER_DOCUMENT_APPROVAL: approval,
+      MESH_RUNNER_UPLOAD_APPROVAL: approval}, where.port);
+    await extensionSocket(where, front);
+    await assert.rejects(reader.beginUpload(BETA, approval, 'sample.bin', 3, lifetime.signal));
+    await assert.rejects(reader.beginUpload(ALPHA, 'B'.repeat(42) + 'A', 'sample.bin', 3, lifetime.signal));
+    const aborted = await reader.beginUpload(ALPHA, approval, 'sample.bin', 3, lifetime.signal);
+    await aborted.append(Buffer.from('a'));
+    aborted.abort();
+    const sender = createRunnerUpload({send(text) {
+      queueMicrotask(() => assert.ok(receiver.receive(JSON.parse(text))));
+    }}, ALPHA, lifetime.signal);
+    const receiver = createUploadReceiver({send(text) {
+      queueMicrotask(() => assert.ok(sender.receive(JSON.parse(text))));
+    }}, ALPHA, {
+      async current() { return !lifetime.signal.aborted; },
+      begin: (name, size, signal) => reader.beginUpload(ALPHA, approval, name, size, signal),
+    });
+    try {
+      const bytes = randomBytes(UPLOAD_WINDOW * 2 + 19);
+      const response = await sender.request('/api/upload?name=sample.bin', {method: 'POST', body: new Blob([bytes])});
+      assert.equal(response.status, 200);
+      const stored = (await response.json()).path;
+      assert.equal(path.basename(stored), 'sample.bin');
+      assert.deepEqual(fs.readFileSync(stored), bytes);
+      assert.equal(fs.statSync(stored).mode & 0o777, 0o600);
+      await waitFor('cancelled upload removed', 3000, () => fs.readdirSync(path.dirname(stored)).length === 1);
+    } finally { lifetime.abort(); receiver.close(); }
+    await extensionSocket(where, front);
+    assert.deepEqual(await reader.readDocument(ALPHA, url, async () => 'B'.repeat(42) + 'A'), {kind: 'out_of_scope'});
+    const read = await reader.readDocument(ALPHA, url, authorize);
+    assert.equal(read.kind, 'file');
+    if (read.kind === 'file') assert.ok(read.bytes.equals(contents));
+    const docs = path.join(where.home, 'documents');
+    fs.mkdirSync(docs);
+    const files = [['README.md', '# Title\n'], ['index.html', '<h1>Title</h1>']] as const;
+    for (const [name, body] of files) {
+      const target = path.join(docs, name);
+      fs.writeFileSync(target, body);
+      const directory = JSON.parse((await page(where, 'POST', '/api/view', {target})).body);
+      assert.match(directory.url, /^\/view\/v2\.d\./);
+      const descriptor = await reader.describeDocument(ALPHA, name, [docs], authorize);
+      assert.ok(descriptor);
+      fs.writeFileSync(path.join(where.home, name), 'different file in the home directory');
+      const relative = await reader.describeDocument(ALPHA, name, [], authorize);
+      assert.ok(relative);
+      assert.deepEqual(await reader.readDocument(ALPHA, relative.url, authorize),
+        {kind: 'file', bytes: Buffer.from(body)});
+      assert.match(descriptor.url, /^\/view\/v2\.f\./);
+      assert.equal(descriptor.ext, path.extname(name));
+      assert.deepEqual(await reader.readDocument(ALPHA, descriptor.url, authorize),
+        {kind: 'file', bytes: Buffer.from(body)});
+      assert.equal(await reader.describeDocument(BETA, target, [], authorize), null);
+      assert.equal(await reader.describeDocument(ALPHA, target, [], async () => 'B'.repeat(42) + 'A'), null);
+      assert.deepEqual(await reader.readDocument(ALPHA, directory.url, authorize), {kind: 'out_of_scope'});
+    }
+    // The local view policy narrows session-opened documents to one file.
+    fs.writeFileSync(path.join(where.confDir, 'session-opened-documents.json'), JSON.stringify({
+      version: 1, all_until: 0,
+      paths: Object.fromEntries(files.map(([name]) => [path.join(docs, name), Date.now() / 1000 + 300])),
+    }));
+    for (const [name, body] of files) {
+      const target = path.join(docs, name);
+      const scoped = JSON.parse((await page(where, 'POST', '/api/view', {target})).body);
+      assert.match(scoped.url, /^\/view\/v2\.f\./);
+      assert.deepEqual(await reader.readDocument(ALPHA, scoped.url, authorize),
+        {kind: 'file', bytes: Buffer.from(body)});
+    }
+    assert.equal((await reader.readDocument(BETA, url, authorize)).kind, 'out_of_scope');
+    fs.truncateSync(target, 0);
+    assert.deepEqual(await reader.readDocument(ALPHA, url, authorize), {kind: 'file', bytes: Buffer.alloc(0)});
+    fs.truncateSync(target, 4194305);
+    assert.equal((await reader.readDocument(ALPHA, url, authorize)).kind, 'too_large');
     assert.deepEqual(await reader.project(BETA), {kind: 'out_of_scope'});
     assert.equal((await page(where, 'POST', '/api/local-clients/grant',
       {client_id: credential.client_id, session: ALPHA, rights: []})).status, 200);
     assert.deepEqual(await reader.project(ALPHA), {kind: 'out_of_scope'});
+    assert.equal((await reader.readDocument(ALPHA, url, authorize)).kind, 'out_of_scope');
   } finally {
     await front?.stop();
     pty.close();

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {startManagedV1Interactive} from '../backend/readonly-runner/managed-v1-interactive.ts';
-import {ownerControlAllowed} from '../backend/readonly-runner/managed-v1-consent.ts';
+import {ownerControlAllowed, ownerDocumentAuthority} from '../backend/readonly-runner/managed-v1-consent.ts';
 import {approvalDigest} from '../static/browser-renewal-v1.ts';
 import {createLocalPairingProvider, type LocalPairingDecision} from '../backend/readonly-runner/local-pairing-provider.ts';
 import {decodeBase64url32, encodeApprovalInput, parseApprovalInput, parseSignedEnvelope, sha256Bytes,
@@ -835,7 +835,18 @@ test('one owner approval covers two exact sessions across restart and cannot out
   assert.equal(await check(sessions[0]!, 'A'.repeat(43)), false);
   assert.equal(await check(sessions[0]!, approval, new Uint8Array(32)), false);
   assert.equal(await check(sessions[0]!, approval, fingerprint, AbortSignal.abort()), false);
+  const documents = (grant?: string, pin = fingerprint) =>
+    ownerDocumentAuthority(provider, decision, {approval, sessions}, pin, grant);
+  const live = new AbortController().signal;
+  const read = documents(approval);
+  assert.equal(await documents()(sessions[0]!, live), null);
+  assert.equal(await documents('A'.repeat(43))(sessions[0]!, live), null);
+  assert.equal(await documents(approval, new Uint8Array(32))(sessions[0]!, live), null);
+  assert.equal(await read(sessions[0]!, live), approval);
+  assert.equal(await read({name: 'two', created: 1}, live), null);
+  assert.equal(await read(sessions[1]!, AbortSignal.abort()), null);
   assert.equal(f.confirmations(), 1);
   f.setNow(1_800_000_000 + 8 * 86400);
   assert.equal(await check(sessions[1]!), false);
+  assert.equal(await read(sessions[1]!, live), null);
 });

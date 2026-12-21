@@ -138,6 +138,9 @@ let config ~socket_path ~store_path ~binding ~binding_fails ~live ~observers ~hi
     store_path;
     binding = (fun () -> if !binding_fails then None else Some !binding);
     live = (fun () -> Some !live);
+    upload = None;
+    describe_document = None;
+    document = None;
     project_client_id = None;
     project = (fun _ -> Error `Unavailable);
     observe =

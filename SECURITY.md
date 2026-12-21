@@ -591,6 +591,15 @@ this interface**, nothing more:
   `local-clients.json` that is not a `0600` file of your user, or does not parse, is set aside and
   the web server starts with no paired client.
 
+The optional [personal document binding](docs/managed-runner-launch.md#reading-documents-on-a-personal-runner)
+allows a specific local client to request single-file descriptions and bounded reads while
+its exact session grant is live. This grants access to supported files allowed by the owner's
+view policy, including files outside the session's working directory. The working directory
+is used for path resolution only. Enable this only for a trusted personal runner and browser.
+The runner checks the signed browser approval and active terminal control. The local service
+checks the configured client, approval digest, session and view policy. The signed file link
+stays local. Closing the terminal ends the channel but cannot retract content already delivered.
+
 ### Experimental manual output-only runner
 
 The experimental `mesh-readonly-runner` is a standalone producer, not an Account workspace or
@@ -631,6 +640,21 @@ or different approval needs a new local grant. These controls do not grant a gen
 other session rows. The issuer and coordinator remain trusted for account identity, signaling
 availability and the hosted browser code; this mode does not claim resistance to a compromised
 coordinator.
+
+A personal runner can also opt into [document reads](docs/local-extension.md#experimental-local-document-reads)
+for the same approved browser. This expands what that browser can read. A permitted
+terminal identifies the session and supplies a working directory for relative paths.
+The local view policy determines which files are readable, including absolute paths
+outside that directory. Enable this only for a browser trusted with that scope.
+The runner keeps the signed single-file URL local and serves the isolated viewer over
+the authorized channel. Files already delivered can remain visible after disconnection.
+
+The separate [attachment grant](docs/managed-runner-launch.md#sending-attachments)
+lets that browser create files in the local private uploads directory while terminal
+control is active. The web service chooses the destination and never replaces an existing
+file. Grants for document reads alone leave uploads disabled. The per-file size limit
+does not cap total disk use. Only enable uploads for a browser trusted to consume that
+storage. Removing a grant does not remove previously stored files.
 
 ### Documents that send data out
 

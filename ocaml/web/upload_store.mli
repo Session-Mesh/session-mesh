@@ -54,3 +54,12 @@ val clean_old : dir -> now:float -> log:(string -> unit) -> unit
     last modified more than {!keep_days} before [now] loses its files and
     symbolic links (unlinked, never followed), then is removed; an error on one
     day is logged and the next goes on. Never raises. *)
+
+type pending
+(** A private staging file. The owner must abort it on cancellation or error. *)
+
+val begin_upload : dir -> day:string -> name -> size:int -> pending
+val append : pending -> string -> unit
+val abort : pending -> unit
+val commit : pending -> now:float -> log:(string -> unit) -> string
+(** Publish only a complete file with the same collision policy as {!store}. *)

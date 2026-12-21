@@ -215,18 +215,6 @@ let read_at fd ~offset ~count =
   in
   Bytes.sub_string buf 0 (go 0)
 
-let read_whole fd =
-  ignore (Unix.lseek fd 0 Unix.SEEK_SET : int);
-  let b = Buffer.create 65536 and chunk = Bytes.create 65536 in
-  let rec go () =
-    match Unix.read fd chunk 0 65536 with
-    | 0 -> Buffer.contents b
-    | n ->
-        Buffer.add_subbytes b chunk 0 n;
-        go ()
-  in
-  go ()
-
 let view_headers = View_render.view_headers
 
 let page request ~csp text =
@@ -290,9 +278,8 @@ let framed_html files request fd (served : View_render.served_type) =
           Eio.Buf_write.flush output;
           if keep_alive then `Reusable else `Close))
 
-let respond t request target (opened : View_policy.opened) =
+let respond t request target (opened : View_policy.opened) ~close =
   let fd = opened.fd in
-  let close () = try Unix.close fd with Unix.Unix_error _ -> () in
   let name = View_path.name opened.path in
   let size () = (Unix.fstat fd).Unix.st_size in
   let body =
@@ -308,6 +295,11 @@ let respond t request target (opened : View_policy.opened) =
     close ();
     prerr_endline ("mesh-web: view: " ^ message);
     internal request
+  in
+  let render_bounded limit render =
+    match Fun.protect ~finally:close (fun () -> View_policy.read_bounded opened ~limit) with
+    | Error `Too_large -> refusal request 404 None
+    | Ok bytes -> render bytes
   in
   match View_render.plan r ~name body with
   | View_render.Too_large ->
@@ -328,12 +320,12 @@ let respond t request target (opened : View_policy.opened) =
       missing (match t.files with Error m -> m | Ok _ -> "")
   | View_render.Markdown_page ->
       let files = Result.get_ok t.files in
-      let text = Fun.protect ~finally:close (fun () -> read_whole fd) in
-      let nonce = View_code.Nonce.generate () in
-      page request
-        ~csp:(View_render.markdown_csp nonce)
-        (View_render.markdown_page ~template:files.markdown_template ~name ~text
-           nonce)
+      render_bounded View_render.md_max_bytes (fun text ->
+          let nonce = View_code.Nonce.generate () in
+          page request
+            ~csp:(View_render.markdown_csp nonce)
+            (View_render.markdown_page ~template:files.markdown_template ~name ~text
+               nonce))
   | View_render.Diff_page data ->
       let files = Result.get_ok t.files in
       close ();
@@ -344,16 +336,65 @@ let respond t request target (opened : View_policy.opened) =
            nonce)
   | View_render.Code_page language ->
       let files = Result.get_ok t.files in
-      let data = Fun.protect ~finally:close (fun () -> read_whole fd) in
-      let nonce = View_code.Nonce.generate () in
-      page request
-        ~csp:(View_code.code_csp nonce ~sandbox:View_render.sandbox_doc)
-        (View_code.code_page ~template:files.code_template
-           ~monaco_version:files.monaco_version ~name
-           ~text:(View_code.decode_replace data)
-           nonce ~language)
+      render_bounded View_code.max_bytes (fun data ->
+          let nonce = View_code.Nonce.generate () in
+          page request
+            ~csp:(View_code.code_csp nonce ~sandbox:View_render.sandbox_doc)
+            (View_code.code_page ~template:files.code_template
+               ~monaco_version:files.monaco_version ~name
+               ~text:(View_code.decode_replace data)
+               nonce ~language))
   | View_render.Framed_html served ->
       framed_html (Result.get_ok t.files) request fd served
+
+let view_capability t cap =
+    {
+      View_policy.mode =
+        (match View_capability.mode cap with
+        | View_capability.File -> View_policy.File
+        | View_capability.Directory -> View_policy.Directory);
+      expiry = View_capability.expiry cap;
+      covers = (fun ~scope -> View_capability.covers t.token cap ~scope);
+    }
+
+(* The extension accepts an existing file capability only. The caller cannot
+   use a directory grant or ask the extension to sign a path. *)
+let read_document t (doc : Lx_protocol.document_read) =
+  match View_capability.parse ~now:(Unix.gettimeofday ()) doc.capability with
+  | Error _ -> Error `Out_of_scope
+  | Ok cap when View_capability.mode cap <> View_capability.File -> Error `Out_of_scope
+  | Ok cap ->
+      let capability = view_capability t cap in
+      let rest = String.sub doc.target 1 (String.length doc.target - 1) in
+      match with_policy t (fun p -> View_policy.admit p capability ~rest) with
+      | Error _ -> Error `Out_of_scope
+      | Ok admitted ->
+          match View_accounts.refresh t.accounts with
+          | Error _ -> Error `Unavailable
+          | Ok () ->
+              with_policy t (fun p ->
+                  match View_policy.open_admitted p admitted with
+                  | Error _ -> Error `Out_of_scope
+                  | Ok opened ->
+                      let fd = opened.fd in
+                      Fun.protect ~finally:(fun () -> Unix.close fd) (fun () ->
+                          let before = File_stat.fstat fd in
+                          let total = before.size in
+                          if total > View_render.md_max_bytes then Error `Too_large
+                          else if doc.offset < 0 || (doc.offset >= total && doc.offset <> 0) then
+                            Error `Out_of_scope
+                          else
+                            let count = min Lx_protocol.Bounds.chunk_bytes (total - doc.offset) in
+                            let bytes = read_at fd ~offset:doc.offset ~count in
+                            if String.length bytes <> count || File_stat.fstat fd <> before then
+                              Error `Unavailable
+                            else
+                              let revision =
+                                Printf.sprintf "%d:%d:%d:%d" opened.stats.st_dev opened.stats.st_ino
+                                  total (File_stat.mtime_ns before)
+                                |> Digestif.SHA256.digest_string |> Digestif.SHA256.to_hex
+                              in
+                              Ok { Lx_protocol.bytes; total; revision }))
 
 let view_expired = "Link expired: reopen the document from the mesh"
 
@@ -378,16 +419,7 @@ let view t (proof : Auth.unauthenticated Auth.request)
   | Error `Forbidden -> refusal request 403 None
   | Error `Expired -> refusal request 403 (Some view_expired)
   | Ok cap -> (
-      let capability =
-        {
-          View_policy.mode =
-            (match View_capability.mode cap with
-            | View_capability.File -> View_policy.File
-            | View_capability.Directory -> View_policy.Directory);
-          expiry = View_capability.expiry cap;
-          covers = (fun ~scope -> View_capability.covers t.token cap ~scope);
-        }
-      in
+      let capability = view_capability t cap in
       match
         with_policy t (fun p ->
             View_policy.guard (fun () -> View_policy.admit p capability ~rest))
@@ -399,21 +431,23 @@ let view t (proof : Auth.unauthenticated Auth.request)
               refusal request 503 (Some View_accounts.unavailable_text)
           | Ok () -> (
               let opened =
-                with_policy t (fun p ->
-                    View_policy.guard (fun () ->
-                        Result.bind (View_policy.locate p admitted)
-                          (fun located ->
-                            Result.bind (View_policy.authorize p located)
-                              (fun authorized ->
-                                View_policy.open_checked p authorized))))
+                with_policy t (fun p -> View_policy.open_admitted p admitted)
               in
               match opened with
               | Error e -> policy_refusal request e
               | Ok opened -> (
-                  match respond t request target opened with
+                  (* A renderer can raise after the read has already closed the
+                     descriptor. Never close a reused descriptor number. *)
+                  let closed = ref false in
+                  let close () =
+                    if not !closed then (
+                      closed := true;
+                      try Unix.close opened.fd with Unix.Unix_error _ -> ())
+                  in
+                  match respond t request target opened ~close with
                   | response -> response
                   | exception exn ->
-                      (try Unix.close opened.fd with Unix.Unix_error _ -> ());
+                      close ();
                       raise exn))))
 
 (* ------------------------------------------------------------ /viewlib *)
@@ -466,6 +500,17 @@ let signer t : View_policy.signer =
     | View_policy.File -> View_capability.File
     | View_policy.Directory -> View_capability.Directory)
     ~expiry ~scope
+
+let describe_document t target bases =
+  match View_accounts.refresh t.accounts with
+  | Error _ -> Error `Unavailable
+  | Ok () ->
+      with_policy t (fun p ->
+          View_policy.reload_file_scope p;
+          match View_policy.describe_file p (signer t) target ~bases with
+          | Ok d when List.mem d.ext [ ".md"; ".markdown"; ".html"; ".htm"; ".diff"; ".patch" ] ->
+              Ok (d.url, d.ext)
+          | Ok _ | Error _ -> Error `Out_of_scope)
 
 let api_view t (_ : Auth.owner Auth.request) (ctx : Route_handler.context) =
   read_json ctx (function

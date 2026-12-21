@@ -399,3 +399,9 @@
  (modules shared_pins_test fixture_client)
  (build_if %{lib-available:cohttp-eio})
  (libraries mesh_web_front mesh_clients mesh_g5_routes alcotest yojson unix))
+
+(test
+ (name upload_stream_test)
+ (modules upload_stream_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front test_scratch alcotest unix))

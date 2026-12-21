@@ -42,6 +42,7 @@ val create :
     the route). [now]: the wall clock; the day directory is the local date of
     [now ()]. *)
 
+val local_day : float -> string
 val upload_max : int
 (** 200 MiB ([UPLOAD_MAX]). *)
 

@@ -740,8 +740,9 @@ let quote s =
 
 let mode_letter = function File -> "f" | Directory -> "d"
 
-let view_url t sign path =
+let view_url ?(single_file = false) t sign path =
   let* mode, scope = issue_scope t path in
+  let mode, scope = if single_file then (File, path) else (mode, scope) in
   let expiry = int_of_float (t.now ()) + view_ttl in
   if not (P.is_utf8 (P.to_string path)) then Error Unreadable_name
   else
@@ -998,7 +999,7 @@ let web_url ~ignore_case target =
     || (eq 4 's' && rest 5)
     || (ignore_case && n >= 6 && String.sub target 4 2 = "\xc5\xbf" && rest 6)
 
-let describe_target t sign target ~base ~bases =
+let describe_target ?(single_file = false) t sign target ~base ~bases =
   match target with
   | `String _ -> (
       match clean_path_arg (Some target) with
@@ -1010,7 +1011,7 @@ let describe_target t sign target ~base ~bases =
             let name = P.name path in
             let ext = P.lower (P.suffix name) in
             let served = View_render.content_type name in
-            let* url = view_url t sign path in
+            let* url = view_url ~single_file t sign path in
             Ok
               {
                 target = path;
@@ -1167,9 +1168,40 @@ let view_url t sign path = guard (fun () -> view_url t sign path)
 let resolve_doc t ?base target = guard (fun () -> resolve_doc t ?base target)
 let resolve_relative t target ~bases = guard (fun () -> resolve_relative t target ~bases)
 let clean_bases t ~base ~bases = guard (fun () -> Ok (clean_bases t ~base ~bases))
+let describe_file t sign target ~bases =
+  guard (fun () -> describe_target ~single_file:true t sign (`String target) ~base:None
+    ~bases:(Some (`List (List.map (fun path -> `String path) bases))))
+
 let describe_target t sign target ~base ~bases = guard (fun () -> describe_target t sign target ~base ~bases)
 let describe_request t sign body = guard (fun () -> describe_request t sign body)
 let stat_target t target = guard (fun () -> Ok (stat_target t target))
 let admit t cap ~rest = guard (fun () -> admit t cap ~rest)
 let locate t admitted = guard (fun () -> locate t admitted)
 let authorize t located = guard (fun () -> authorize t located)
+
+let open_admitted t admitted =
+  guard (fun () ->
+      let* located = locate t admitted in
+      let* authorized = authorize t located in
+      open_checked t authorized)
+
+let read_bounded (opened : opened) ~limit =
+  if limit < 0 then invalid_arg "read_bounded";
+  if opened.stats.Unix.st_size > limit then Error `Too_large
+  else
+    let fd = opened.fd in
+    ignore (Unix.lseek fd 0 Unix.SEEK_SET : int);
+    let chunk = Bytes.create 65536 in
+    let result = Buffer.create (min 65536 limit) in
+    let rec loop remaining =
+      (* Probe one byte past the budget even when the file grew after fstat. *)
+      let count = if remaining < Bytes.length chunk then remaining + 1 else Bytes.length chunk in
+      match Unix.read fd chunk 0 count with
+      | 0 -> Ok (Buffer.contents result)
+      | n when n > remaining -> Error `Too_large
+      | n ->
+          Buffer.add_subbytes result chunk 0 n;
+          loop (remaining - n)
+      | exception Unix.Unix_error (Unix.EINTR, _, _) -> loop remaining
+    in
+    loop limit

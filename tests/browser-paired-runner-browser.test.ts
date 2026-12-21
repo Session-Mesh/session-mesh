@@ -34,7 +34,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
         await page.goto('http://localhost:3000/');
         await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         for (const mode of ['valid', 'reconnect', 'reconnect_wrong_key', 'reconnect_wrong_cert',
-          'scoped', 'scoped_interactive', 'public_scoped', 'public_scoped_reconnect',
+          'scoped', 'scoped_interactive', 'scoped_upload', 'public_scoped', 'public_scoped_reconnect',
           'public_scoped_rotated', 'public_save_abort', 'renewal_bridge', 'renewal', 'renewal_mismatch',
           'public_scoped_revoked', 'public_scoped_revoked_scan',
           'mutated_answer', 'foreign_runner', 'aborted']) {
@@ -75,7 +75,8 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           } else browserCert = reconnect && mode !== 'reconnect_wrong_cert' ? previous!.browserCert :
             await RTCPeerConnection.generateCertificate(certificateAlgorithm);
           const runner = new RTCPeerConnection({iceServers: [], certificates: [runnerCert]});
-          const channel = runner.createDataChannel('terminal-output');
+          const channel = runner.createDataChannel('terminal-output', mode === 'scoped_interactive' ?
+            {protocol: 'mesh-terminal-documents-v3'} : mode === 'scoped_upload' ? {protocol: 'mesh-terminal-files-v3'} : {});
           const runnerEvents: any[] = [], browserEvents: any[] = [], pendingCandidates: any[] = [];
           const pinBytes = (cert: RTCCertificate) => {
             const pin = cert.getFingerprints().find(row => row.algorithm?.toLowerCase() === 'sha-256')?.value;
@@ -171,6 +172,22 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
               } else if (value.t === 'interactive_request') {
                 if (!selected || value.name !== 'shell' || value.created !== 42) throw new Error('control_scope_invalid');
                 channel.send(JSON.stringify({v: 3, t: 'interactive_granted', name: 'shell', created: 42}));
+              } else if (value.t === 'upload_begin') {
+                if (!selected || value.session.name !== 'shell' || value.session.created !== 42 ||
+                    value.name !== 'image.png' || value.size !== 3) throw new Error('upload_scope_invalid');
+                channel.send(JSON.stringify({v: 3, t: 'upload_ready', seq: value.seq, offset: 0}));
+              } else if (value.t === 'upload_part') {
+                if (!selected || value.offset !== 0 || atob(value.data) !== 'abc') throw new Error('upload_bytes_invalid');
+                channel.send(JSON.stringify({v: 3, t: 'upload_done', seq: value.seq, path: '/uploads/image.png'}));
+              } else if (value.t === 'document_describe') {
+                if (!selected || value.name !== 'shell' || value.created !== 42 || value.target !== 'sample.md')
+                  throw new Error('document_target_invalid');
+                channel.send(JSON.stringify({v: 3, t: 'document_link', seq: value.seq,
+                  target: '/work/sample.md', ext: '.md', ref: 'b'.repeat(32)}));
+              } else if (value.t === 'document_read') {
+                if (!selected || value.name !== 'shell' || value.created !== 42 || value.ref !== 'b'.repeat(32))
+                  throw new Error('document_scope_invalid');
+                channel.send(JSON.stringify({v: 3, t: 'document_part', seq: value.seq, total: 3, offset: 0, data: btoa('doc')}));
               } else if (value.t === 'input') {
                 if (value.seq !== 1 && value.seq !== 2) throw new Error('input_seq_invalid');
                 channel.send(JSON.stringify({v: 3, t: 'input_ack', seq: value.seq, accepted: true}));
@@ -396,8 +413,18 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
               await connection.transport.request('/api/sessions').then(
               (response: Response) => response.json()) : null;
             let interactive: boolean | null = null, duplicateRefused: boolean | null = null;
-            if (mode === 'scoped_interactive') {
+            if (connection.requestDocument || connection.requestUpload) throw new Error('document_before_grant');
+            if (mode === 'scoped_interactive' || mode === 'scoped_upload') {
               const control = await connection.requestInteractive(new AbortController().signal);
+              const described = await connection.requestDocument('/api/view', {method: 'POST',
+                body: JSON.stringify({target: 'sample.md', bases: ['/work']})});
+              const doc = await connection.requestDocument((await described.json()).url + '?raw=1');
+              if (await doc.text() !== 'doc') throw new Error('document_mismatch');
+              if (mode === 'scoped_upload') {
+                const uploaded = await connection.requestUpload('/api/upload?name=image.png',
+                  {method: 'POST', body: new File(['abc'], 'image.png')});
+                if ((await uploaded.json()).path !== '/uploads/image.png') throw new Error('upload_path_invalid');
+              } else if (connection.requestUpload) throw new Error('upload_unavailable_on_document_channel');
               interactive = await control.input(Uint8Array.of(120));
               try { await connection.requestInteractive(new AbortController().signal); duplicateRefused = false; }
               catch { duplicateRefused = await control.input(Uint8Array.of(121)); }
@@ -440,7 +467,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           continue;
         }
         if (mode !== 'renewal_bridge' && mode !== 'renewal' && mode !== 'valid' && mode !== 'reconnect' && mode !== 'scoped' &&
-            mode !== 'scoped_interactive' && mode !== 'public_scoped' &&
+            mode !== 'scoped_interactive' && mode !== 'scoped_upload' && mode !== 'public_scoped' &&
             mode !== 'public_scoped_reconnect' && mode !== 'public_scoped_rotated' && !mode.startsWith('public_scoped_revoked')) {
           assert.equal(result.rejected, true, `${mode}: ${JSON.stringify(result)}`);
           assert.match(result.reason, mode === 'aborted' ? /cancelled/ :
@@ -468,7 +495,7 @@ test('Chrome desktop and phone connect only after exact signed pairing proof', {
           name: 'shell', created: 42, ready: true}], external: [],
           transport_session_listing: {version: 1, coverage: {kind: 'scoped',
             scope: (mode === 'public_scoped_rotated' ? 'C' : mode === 'public_scoped_reconnect' ? 'B' : 'A').repeat(43)}}});
-        if (mode === 'scoped_interactive') {
+        if (mode === 'scoped_interactive' || mode === 'scoped_upload') {
           assert.equal(result.interactive, true);
           assert.equal(result.duplicateRefused, true);
         }

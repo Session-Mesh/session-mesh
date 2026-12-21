@@ -775,6 +775,17 @@ marker, then an idle terminal, even when the history is empty. See the
 
 ## Documents beside the terminals
 
+On a [personal runner with document reading enabled](managed-runner-launch.md#reading-documents-on-a-personal-runner),
+open a Markdown, HTML, diff or patch path from the connected terminal. On a phone or with
+all three columns in use, the document opens in a tab. Select the terminal tab to return
+to the same connection. The viewer accepts files up to 4 MiB and leaves scripts, linked
+resources and external tabs disabled.
+
+With [attachments enabled](managed-runner-launch.md#sending-attachments), use the same
+file picker in a paired terminal as in a local session. Mesh inserts the path after the
+runner confirms storage. If the connection drops during an upload, check the destination
+before trying again. Mesh never resends the file automatically.
+
 When a connection supplies documents through the request adapter, the isolated document pane
 highlights additions, deletions and headers in `.diff` and `.patch` files. Source mode and diffs
 over 10,000 lines stay plain text. This requires a connection that supports file reads.

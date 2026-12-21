@@ -52,6 +52,7 @@ type world = {
   observed : int ref;  (** [observe] calls *)
   ancestors : (S.peer -> int list) ref;  (** what the server reads of the requester's ancestry *)
   live_yields : bool ref;  (** the host's list takes a while: [live] yields first *)
+  document : (P.session -> P.document_read -> (P.document_chunk, [ `Unavailable | `Out_of_scope | `Too_large ]) result) option ref;
   project_client_id : string option ref;
   project : (P.session -> (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result) ref;
 }
@@ -77,6 +78,9 @@ let config w =
       (fun () ->
         if !(w.live_yields) then for _ = 1 to 20 do Eio.Fiber.yield () done;
         !(w.live));
+    upload = None;
+    describe_document = None;
+    document = !(w.document);
     project_client_id = !(w.project_client_id);
     project = (fun session -> !(w.project) session);
     observe =
@@ -147,6 +151,7 @@ let with_world f =
           observed = ref 0;
           ancestors = ref (fun _ -> []);
           live_yields = ref false;
+          document = ref None;
           project_client_id = ref None;
           project = ref (fun _ -> Error `Unavailable);
         }
@@ -537,6 +542,10 @@ let scoped_projection_requires_dedicated_list_grant () =
   request_row c 3 alpha |> check_code "disabled by default" "forbidden";
   S.stop t;
   w.project_client_id := Some credential.client_id;
+  w.document := Some (fun _ _ ->
+      w.live := live_of [ beta ];
+      Eio.Fiber.yield ();
+      Ok { P.bytes = "sample"; total = 6; revision = String.make 64 'a' });
   let t = start ~sw w in
   let c = connect ~sw w in
   send c (hello ~credential ());
@@ -546,6 +555,12 @@ let scoped_projection_requires_dedicated_list_grant () =
   send c (request ~req:21 "sessions.list" []);
   check_code "dedicated client cannot list globally" "forbidden" (frame c);
   request_row c 3 beta |> check_code "other incarnation" "forbidden";
+  send c (request ~req:29 "documents.read"
+      [ ("session", `Assoc [ ("name", `String alpha.name); ("created", `Float alpha.created) ]);
+        ("approval", `String (String.make 43 'A'));
+        ("target", `String "/sample"); ("capability", `String "fixture"); ("offset", `Int 0) ]);
+  check_code "session removed during document read" "revoked" (frame c);
+  w.live := live_of [ alpha; beta ];
   w.project := (fun _ ->
     w.live := live_of [ beta ];
     Eio.Fiber.yield ();

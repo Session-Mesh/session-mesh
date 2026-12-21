@@ -78,6 +78,11 @@ write it, is accepted; `9007199254740993.0` or `9.007199254740993e15`, which a d
 | `pair.request` | `label` (1 to 64 printable bytes) | event `pair.pending {code, expires_in}`, then `{credential}` once the operator approves |
 | `sessions.list` | none | `{sessions: [{name, created, agent, rights}]}`, at most 256 rows |
 | `sessions.project` | `session: {name, created}` | `{row}` containing one authoritative, allowlisted session row (at most 8 KiB) for the exact incarnation |
+| `uploads.begin` | `session`, `approval`, `name`, `size` | `{offset: 0}` after opening a private staging file |
+| `uploads.part` | `session`, `offset`, `data` | `{offset}` with the next byte position |
+| `uploads.commit` | `session` | `{path}` after publishing the complete file |
+| `documents.describe` | `session`, `approval`, `target`, `bases` | `{url, ext}` with a signed, single-file local view URL |
+| `documents.read` | `session: {name, created}`, `approval`, `capability`, `target`, `offset` | `{data, total, revision}` for one chunk of an existing signed file link |
 | `output.open` | `session: {name, created}`, `replay`: `"snapshot"` or `"none"` | with the `output.admitted` feature, event `output.admitted {session, replay}` once admitted; events `output.data {seq, replay, data}`, then `{reason: "ended" \| "cancelled"}` or an error |
 | `cancel` | `target`: the `req` of a stream | `{}`, after the stream's final frame |
 
@@ -86,13 +91,53 @@ A row of `sessions.list` holds the incarnation (`name` and `created`), the agent
 command line, process id or last message.
 
 `sessions.project` is disabled unless the server is started with an explicitly configured
-`MESH_RUNNER_LOCAL_CLIENT_ID`. That paired client is limited to this operation and `ping`; it
+`MESH_RUNNER_LOCAL_CLIENT_ID`. That paired client is limited by default to this operation and `ping`; it
 must hold exactly the `list` right on the requested incarnation, without `output` or `replay`.
 The server checks the current host listing and grant again before writing the row. A failed
 producer read returns `unavailable`; an incarnation outside the grant or current listing is
 refused. The projected row contains only `kind`, `id`, `name`, `created`, and supported optional
 `ready`, `label`, and `known_agent` fields. It contains no terminal input capability under a
 read-only grant. This operation does not carry any global listing fields.
+
+### Experimental local document reads
+
+The local bridge disables document reads unless `MESH_RUNNER_DOCUMENT_CLIENT_ID` matches
+the configured projection client and `MESH_RUNNER_DOCUMENT_APPROVAL` matches the digest
+of the approved browser envelope. The envelope binds account, runner, registration and
+browser. Its digest identifies a grant and cannot authenticate a client by itself.
+The runner checks the current approval before reading and after each chunk, including
+the last. Any change discards the entire response.
+Each request requires the same exact session and list-only
+grant as projection, checked again before sending the reply.
+
+`documents.describe` takes up to eight base directories. If none are available, relative
+paths use the live terminal’s working directory. Targets and bases are each limited to
+4096 bytes. Mesh applies its normal view policy and narrows the link to file scope.
+The [personal runner](managed-runner-launch.md#reading-documents-on-a-personal-runner)
+keeps that URL local and maps it to a reference for the current selection.
+
+`documents.read` requires the unexpired file capability and matching absolute target.
+Directory links are excluded. The link proves access to a file independently of the
+session grant. It does not establish which session issued it.
+
+Start at byte offset zero and advance in 32 KiB steps. The server returns base64 data,
+the total file size in bytes (up to 4 MiB), and an opaque metadata revision. An empty file
+has zero total and empty data. Discard the whole result on a read error, unexpected chunk
+length, or a change in total or revision. The revision is a consistency check, not a content
+digest.
+
+### Personal runner attachments
+
+Uploads require a separate [local grant](managed-runner-launch.md#sending-attachments).
+Open one authenticated connection per file. Use the same session name and creation time
+throughout. The server checks the live session and its projection grant on each request.
+Begin with a filename and a byte count from 1 through 209715200. Send sequential chunks
+of at most 8192 bytes using standard padded base64. Wait for the next offset before
+sending each chunk. Commit only after the final offset matches the declared size.
+
+The web service chooses the directory and sanitizes the filename using its normal
+upload policy. Closing the socket before commit discards staging. If the commit reply
+is lost, the file may already exist. Check the destination before sending it again.
 
 ### Features
 
