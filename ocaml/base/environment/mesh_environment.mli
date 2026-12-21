@@ -40,4 +40,5 @@ val tracker_only : ?getenv:(string -> string option) -> string -> string option
 val session_token : string option key
 val name : 'a key -> string
 val conf_dir : string option key
+val xdg_data_home : string option key
 val documentation : unit -> string
