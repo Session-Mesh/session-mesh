@@ -548,12 +548,22 @@ end)
   (* the store asks only of the body's preset and the source's agent: both are answered here, in the fiber (the
      launch settings are the configuration owner's, which answers there), before the store's system thread *)
   let create ~source body ~current_account ~conversation ~switch_binding ~unique_active_switch =
+    let preset =
+      if G7b_py.get_or_null body "action" = `String "allow_yolo" then `String "codex-yolo"
+      else G7b_py.get_or_null body "preset"
+    in
     let asked =
       List.filter_map
         (function `String s -> Some s | _ -> None)
-        [ G7b_py.get_or_null body "preset"; G7b_py.get_or_null source "agent" ]
+        [ preset; G7b_py.get_or_null source "agent" ]
     in
     let enabled = List.filter S.agent_enabled asked and resumable = List.filter S.resumable asked in
+    let yolo_options =
+      if t.stopping || G7b_py.get_or_null body "preset" <> `String "codex-yolo" then None
+      else
+        let revision, options = S.launch_options () in
+        Result.to_option (Result.map (fun values -> (revision, values)) (options "codex-yolo"))
+    in
     in_thread (fun () ->
         let folder_exists =
           match (G7b_py.get_or_null body "action", G7b_py.get_or_null body "folder") with
@@ -567,7 +577,7 @@ end)
         else Db.create t.store ~source body ~enabled_agent:(fun p -> List.mem p enabled)
           ~resumable:(fun a -> List.mem a resumable) ?current_account
           ?conversation:(match conversation with Some (`String c) -> Some c | Some _ | None -> None)
-          ?switch_binding ~unique_active_switch ())
+          ?switch_binding ?yolo_options ~unique_active_switch ())
 
   let own id source = in_thread (fun () -> Db.own t.store id source)
   let approve_operator_restart source =

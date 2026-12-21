@@ -27,15 +27,14 @@ let claim_ttl = 45.
 
 (* Older servers must never pick up an operator restart as a plain approved
    agent request. They would skip its conversation and process bindings. *)
-let approved_states = [ "approved"; "approved_options_v1"; "settings_approved"; "native_approved"; "configured_approved"; "folder_approved"; "titled_approved"; "placed_approved"; "operator_restart_approved" ]
-let executing_states = [ "executing"; "settings_executing"; "native_executing"; "configured_executing"; "folder_executing"; "titled_executing"; "placed_executing"; "operator_restart_executing" ]
+let approved_states = [ "approved"; "approved_options_v1"; "settings_approved"; "native_approved"; "configured_approved"; "folder_approved"; "titled_approved"; "placed_approved"; "operator_restart_approved"; "yolo_approved" ]
+let executing_states = [ "executing"; "settings_executing"; "native_executing"; "configured_executing"; "folder_executing"; "titled_executing"; "placed_executing"; "operator_restart_executing"; "yolo_executing" ]
 let active_states = [ "pending"; "claimed" ] @ approved_states @ executing_states
 
 let terminal_states = [ "rejected"; "completed"; "failed"; "execution_unknown" ]
 let switchable_agents = [ "claude"; "codex"; "pi"; "opencode" ]
 let settings_agents = [ "claude"; "codex" ]
 let settings_efforts = [ "low"; "medium"; "high" ]
-let owner_only_presets = [ "codex-yolo" ]
 let file conf = Filename.concat (Lifecycle_stores.conf_dir_path conf) "session-requests.sqlite3"
 
 (* ---- the regular expressions (ASCII classes, fullmatch) ---- *)
@@ -441,6 +440,12 @@ let connect t =
       raise e);
   List.iter (fun suffix -> if lexists (t.path ^ suffix) then private_file (t.path ^ suffix)) [ ""; "-wal"; "-shm" ];
   transaction t (fun db ->
+      exec db "CREATE TABLE IF NOT EXISTS session_yolo_grants (source_json TEXT PRIMARY KEY NOT NULL)" [];
+      exec db
+        "CREATE TRIGGER IF NOT EXISTS yolo_legacy_approval BEFORE UPDATE OF state ON session_requests
+         WHEN (NEW.preset = 'codex-yolo' OR NEW.action = 'allow_yolo') AND NEW.state IN
+         ('approved', 'approved_options_v1', 'configured_approved', 'titled_approved', 'executing', 'configured_executing', 'titled_executing', 'placed_approved', 'placed_executing')
+         BEGIN SELECT RAISE(ABORT, 'YOLO requires a compatible approval'); END" [];
       List.iter
         (fun operation ->
           let trigger = if operation = "INSERT" then "settings_legacy_insert" else "settings_legacy_update" in
@@ -497,7 +502,7 @@ let connect t =
         [ P (encode (`Assoc [ ("error", `String "Settings approval invalidated during upgrade") ])); F (t.clock ()) ];
       exec db
         "UPDATE session_requests SET state = 'completed', terminal_at = ? \
-         WHERE state IN ('titled_executing', 'placed_executing') AND result_json IS NOT NULL"
+         WHERE state IN ('titled_executing', 'placed_executing', 'yolo_executing') AND result_json IS NOT NULL"
         [ F (t.clock ()) ];
       exec db
         ("UPDATE session_requests SET state = 'execution_unknown', result_json = ?, terminal_at = ? WHERE state IN ("
@@ -643,9 +648,13 @@ let validate source body ~enabled_agent ~resumable ~current_account ~conversatio
   let action = get_null body "action" in
   let action =
     match action with
-    | `String (("create" | "restart" | "switch_account" | "settings" | "assign_folder") as a) -> a
+    | `String (("create" | "restart" | "switch_account" | "settings" | "assign_folder" | "allow_yolo") as a) -> a
     | _ -> invalid "Invalid session action"
   in
+  if action = "allow_yolo" then begin
+    if keys body <> [ "action" ] then invalid "Invalid request fields";
+    if not (enabled_agent "codex-yolo") then invalid "Unknown or disabled agent preset"
+  end;
   let folder =
     if action = "assign_folder" then begin
       if keys body <> [ "action"; "folder" ] then invalid "Invalid request fields";
@@ -725,15 +734,10 @@ let validate source body ~enabled_agent ~resumable ~current_account ~conversatio
   in
   let preset, name =
     match action with
-    | "switch_account" | "assign_folder" -> (agent, `Null)
+    | "switch_account" | "assign_folder" | "allow_yolo" -> (agent, `Null)
     | "create" ->
         let preset = match get_null body "preset" with `String p -> p | _ -> invalid "Unknown or disabled agent preset" in
-        if List.mem preset owner_only_presets then
-          invalid
-            (Printf.sprintf
-               "An agent cannot request a %s session: it runs without approvals or sandbox, so only the owner can \
-                start one"
-               preset);
+        if preset = "codex-yolo" && command <> `Null then invalid "Invalid request fields";
         if not (enabled_agent preset) then invalid "Unknown or disabled agent preset";
         let name =
           match (get_null body "identifier", get_null body "name") with
@@ -754,7 +758,7 @@ let validate source body ~enabled_agent ~resumable ~current_account ~conversatio
 let opt_param = function `String s -> P s | `Null -> N | j -> P (Yojson.Safe.to_string j)
 let state_params = strings active_states
 
-let create_request ~operator_restart t ~source body ~enabled_agent ~resumable ?current_account ?conversation
+let create_request ~operator_restart t ~source body ~enabled_agent ~resumable ?current_account ?conversation ?yolo_options
     ?switch_binding ?(unique_active_switch = false) () =
   match validate source body ~enabled_agent ~resumable ~current_account ~conversation ~switch_binding with
   | exception Value_error m -> Error m
@@ -794,6 +798,11 @@ let create_request ~operator_restart t ~source body ~enabled_agent ~resumable ?c
             end;
             if active >= max_active_requests then invalid "Too many active session requests";
             if for_source >= max_active_per_source then invalid "Too many active requests for this session";
+            let delegated =
+              action = "create" && preset = `String "codex-yolo"
+              && folder = `Null && Option.is_some yolo_options
+              && query db "SELECT source_json FROM session_yolo_grants WHERE source_json = ?" [ P source_json ] <> []
+            in
             exec db
               "INSERT INTO session_requests (id, action, source_json, preset, requested_name, model, account, \
                from_account, effort, conversation, switch_binding_json, cwd, command, initial_prompt, folder, requested_title, state, created_at) VALUES (?, ?, ?, ?, ?, ?, \
@@ -806,6 +815,12 @@ let create_request ~operator_restart t ~source body ~enabled_agent ~resumable ?c
                 opt_param cwd; opt_param command; opt_param initial_prompt; opt_param folder; opt_param title;
                 P (if operator_restart then "operator_restart_approved" else "pending"); F now;
               ];
+            if delegated then begin
+              let revision, options = Option.get yolo_options in
+              exec db
+                "UPDATE session_requests SET state = 'yolo_approved', decision = 1, approved_options_json = ?, approved_options_revision = ? WHERE id = ?"
+                [ P (encode (`List (List.map (fun option -> `String option) options))); P revision; P request_id ]
+            end;
             select db request_id)
       with
       | Some row -> Ok (row_json row)
@@ -918,6 +933,8 @@ let decide t request_id ~approve ~claim_nonce ~approved_options ~options_revisio
             | _ ->
                 let state =
                   if not approve then "rejected"
+                  else if action = Some "allow_yolo" then "completed"
+                  else if text row c_preset = Some "codex-yolo" then "yolo_approved"
                   else if action = Some "assign_folder" then "folder_approved"
                   else if create && text row c_folder <> None then "placed_approved"
                   else if text row c_title <> None then "titled_approved"
@@ -937,9 +954,14 @@ let decide t request_id ~approve ~claim_nonce ~approved_options ~options_revisio
                   "UPDATE session_requests SET state = ?, decision = ?, decided_claim_nonce = ?, terminal_at = ?, \
                    approved_options_json = ?, approved_options_revision = ? WHERE id = ?"
                   [
-                    P state; I (if approve then 1 else 0); P claim_nonce; (if approve then N else F now); options;
+                    P state; I (if approve then 1 else 0); P claim_nonce; (if approve && state <> "completed" then N else F now); options;
                     revision; P request_id;
                   ];
+                if approve && action = Some "allow_yolo" then begin
+                  exec db "INSERT OR IGNORE INTO session_yolo_grants (source_json) VALUES (?)" [ P (Option.get (text row c_source)) ];
+                  exec db "UPDATE session_requests SET result_json = ? WHERE id = ?"
+                    [ P (encode (`Assoc [ ("allow_yolo", `Bool true) ])); P request_id ]
+                end;
                 if not approve then prune db now;
                 (* a rejection the terminal budget evicts at once leaves no row to answer with *)
                 Option.fold ~none:(Error `Missing) ~some:(fun row -> Ok (row_json row)) (select db request_id)))
@@ -949,7 +971,7 @@ let begin_execution t request_id =
   transaction t (fun db ->
       prune db (t.clock ());
       exec db
-        ("UPDATE session_requests SET state = CASE WHEN state = 'placed_approved' THEN 'placed_executing' WHEN state = 'titled_approved' THEN 'titled_executing' WHEN state = 'configured_approved' THEN 'configured_executing' WHEN state = 'folder_approved' THEN 'folder_executing' WHEN action = 'settings' THEN 'settings_executing' WHEN state = \
+        ("UPDATE session_requests SET state = CASE WHEN state = 'yolo_approved' THEN 'yolo_executing' WHEN state = 'placed_approved' THEN 'placed_executing' WHEN state = 'titled_approved' THEN 'titled_executing' WHEN state = 'configured_approved' THEN 'configured_executing' WHEN state = 'folder_approved' THEN 'folder_executing' WHEN action = 'settings' THEN 'settings_executing' WHEN state = \
           'native_approved' THEN 'native_executing' WHEN state = 'operator_restart_approved' THEN \
           'operator_restart_executing' ELSE 'executing' END WHERE id = ? AND state IN (" ^ slots approved_states ^ ")")
         (P request_id :: strings approved_states);
@@ -966,7 +988,7 @@ let record_launch_receipt t request_id result =
   sql_failed @@ fun () ->
   transaction t (fun db ->
       exec db
-        "UPDATE session_requests SET result_json = ? WHERE id = ? AND state IN ('titled_executing', 'placed_executing')"
+        "UPDATE session_requests SET result_json = ? WHERE id = ? AND state IN ('titled_executing', 'placed_executing', 'yolo_executing')"
         [ P (encode result); P request_id ];
       Sqlite3.changes db = 1)
 

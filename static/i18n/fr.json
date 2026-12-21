@@ -3033,5 +3033,10 @@
   "server.newSessionIncarnationUnverified": "Impossible de vérifier l’incarnation de la nouvelle session",
   "server.reviewSessionTitle": "Examinez le titre de la session dans une page Mesh à jour avant de l’approuver",
   "server.reviewSessionListFolder": "Examinez le dossier de la liste des sessions dans une page Mesh à jour avant de l’approuver",
-  "server.sessionListFolderGone": "Le dossier de la liste des sessions n’existe plus : {folder}"
+  "server.sessionListFolderGone": "Le dossier de la liste des sessions n’existe plus : {folder}",
+  "server.reviewYoloWarning": "Examinez l’avertissement YOLO dans une page Mesh à jour avant d’approuver",
+  "paneActions.sessionRequest.createYolo": "{agent} demande une session Codex YOLO. Codex pourra exécuter des commandes sans approbation ni bac à sable. Autoriser ce lancement ?",
+  "paneActions.sessionRequest.allowFutureYolo": "{agent} demande à lancer un nombre illimité de sessions Codex YOLO sans nouvelle approbation. Chacune peut exécuter des commandes sans approbation ni bac à sable. Cette autorisation dure jusqu’à la fin de l’incarnation de la session demandeuse.",
+  "paneActions.sessionRequest.allowYoloOnce": "Autoriser ce lancement YOLO",
+  "paneActions.sessionRequest.allowAllFutureYolo": "Autoriser tous les futurs lancements YOLO"
 }

@@ -233,6 +233,38 @@ describe('pane actions in the real app', {skip}, () => {
     await tab.getByText(ui('server.sessionListFolderGone', {folder: 'Brief'}), {exact: true}).waitFor();
   });
 
+  test('YOLO launch and unlimited delegation display distinct owner warnings', async () => {
+    const tab = await newPage({viewport: {width: 390, height: 640}, hasTouch: true, isMobile: true});
+    const decisions: unknown[] = [];
+    const nonce = 'review-claim-nonce-example';
+    await tab.route('**/api/session-actions/*/claim', route => route.fulfill({json: {claim_nonce: nonce}}));
+    await tab.route('**/api/session-actions/*/decision', route => {
+      decisions.push(route.request().postDataJSON());
+      return route.fulfill({json: {}});
+    });
+    await gotoOk(tab, `${mesh.base}/`);
+    await tab.waitForFunction(() => inventoryLoaded);
+    const common = {state: 'pending', model: null, source: {id: 'requester'}};
+    const dialog = tab.getByRole('dialog', {name: ui('paneActions.sessionRequest.title')});
+    const yolo = tab.evaluate(request => sessionRequestGate.consider([request]),
+      {...common, id: 'yolo', action: 'create', preset: 'codex-yolo', options_revision: 'reviewed'});
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('.session-request-description.warn').textContent(),
+      ui('paneActions.sessionRequest.createYolo', {agent: 'requester'}));
+    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allowYoloOnce')}).click();
+    await yolo;
+    assert.deepEqual(decisions[0], {approve: true, claim_nonce: nonce, reviewed_details: true,
+      reviewed_yolo: true, options_revision: 'reviewed'});
+    const grant = tab.evaluate(request => sessionRequestGate.consider([request]),
+      {...common, id: 'grant', action: 'allow_yolo', preset: 'codex'});
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('.session-request-description.warn').textContent(),
+      ui('paneActions.sessionRequest.allowFutureYolo', {agent: 'requester'}));
+    await dialog.getByRole('button', {name: ui('paneActions.sessionRequest.allowAllFutureYolo')}).click();
+    await grant;
+    assert.deepEqual(decisions[1], {approve: true, claim_nonce: nonce, reviewed_details: true, reviewed_yolo: true});
+  });
+
   for (const phone of [false, true]) {
     test(`an attach without a human lease keeps input across reconnect and reload (${phone ? 'phone-line-text' : 'desktop-xterm'})`, async () => {
       // An older host without ACK in its listing accepts legacy input on each new attachment.
