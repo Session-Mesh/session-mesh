@@ -61,4 +61,5 @@ val event_source : ?getenv:(string -> string option) -> string -> string option
 val runtime_source : string -> string option
 val runtime_dir : string option key
 val xdg_runtime_dir : string option key
+val agent_stop_grace : float key
 val documentation : unit -> string

@@ -273,6 +273,17 @@ let runtime_source name =
   else if name = xdg_runtime_dir.name then read xdg_runtime_dir
   else None
 
+let agent_stop_grace =
+  let default = 3. in
+  { name = "MESH_PTYHOST_AGENT_STOP_GRACE"; timing = Startup;
+    default; describe = Printf.sprintf "%g";
+    parse = (fun raw ->
+      match float_of_string_opt (String.trim raw) with
+      | Some seconds when Float.is_finite seconds && seconds >= 0. && seconds <= default ->
+          seconds
+      | _ -> default);
+    help = "Trimmed finite seconds from 0 to 3 inclusive before the PTY host escalates an agent stop. Invalid values use the default." }
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
@@ -281,7 +292,7 @@ let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; K
                 Key session_token; Key conf_dir; Key xdg_data_home; Key trace_journal;
                 Key port; Key notes_url; Key notes_token_file;
                 Key cache_dir; Key update_notice; Key update_check; Key update_debug;
-                Key trace_plugin; Key history_db; Key event_debug; Key runtime_dir; Key xdg_runtime_dir]
+                Key trace_plugin; Key history_db; Key event_debug; Key runtime_dir; Key xdg_runtime_dir; Key agent_stop_grace]
 
 let documentation () =
   let row (Key k) =
