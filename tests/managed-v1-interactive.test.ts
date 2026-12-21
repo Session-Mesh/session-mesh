@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {ownerTerminalDeadline} from '../backend/readonly-runner/managed-v1-consent.ts';
 import {startManagedV1Interactive} from '../backend/readonly-runner/managed-v1-interactive.ts';
 import type {NativeResizeResult} from '../backend/readonly-runner/managed-v1-pty-writer.ts';
 
@@ -11,7 +12,7 @@ const fingerprint = Uint8Array.from({length: 32}, () => 7);
 const request = JSON.stringify({v: 3, t: 'interactive_request', ...selected});
 
 function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boolean> = async () => true,
-  extra: {allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void;
+  extra: {signal?: AbortSignal; allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void;
     setInteractiveGranted?(value: boolean, ready?: () => boolean): void}} = {}) {
   const listeners = new Set<() => void>();
   const sent: unknown[] = [];
@@ -48,6 +49,38 @@ async function until(check: () => boolean) {
   for (let n = 0; n < 100 && !check(); n++) await new Promise(resolve => setTimeout(resolve, 1));
   assert.ok(check());
 }
+
+test('the earlier owner deadline closes a granted writer and its channel without another frame', async t => {
+  t.mock.method(Date, 'now', () => 10_000);
+  const timers: AbortController[] = [];
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    assert.equal(ms, 2000);
+    const timer = new AbortController();
+    timers.push(timer);
+    return timer.signal;
+  });
+  assert.equal(ownerTerminalDeadline(10, 15_000), null);
+  assert.equal(ownerTerminalDeadline(15, 9999), null);
+  assert.equal(ownerTerminalDeadline(15, NaN), null);
+  assert.equal(ownerTerminalDeadline(3_000_000, 3_000_000_000), null);
+  assert.equal(timers.length, 0);
+  for (const [expiry, certificate] of [[12, 15_000], [15, 12_000]] as const) {
+    const deadline = ownerTerminalDeadline(expiry, certificate);
+    assert.ok(deadline);
+    const parent = new AbortController();
+    const f = fixture(undefined, {signal: AbortSignal.any([parent.signal, deadline])});
+    f.receive(request);
+    await until(() => f.sent.length === 1);
+    assert.deepEqual(f.sent[0], {v: 3, t: 'interactive_granted', ...selected});
+    assert.equal(f.writer.isOpen(), true);
+    timers.shift()!.abort();
+    assert.equal(parent.signal.aborted, false);
+    assert.equal(f.channel.readyState, 'closed');
+    assert.equal(f.writer.isOpen(), false);
+    assert.deepEqual(f.events, ['writer_closed']);
+    assert.equal(f.sent.length, 1);
+  }
+});
 
 test('one separate consent gates writer, native input ACK and resize ACK', async () => {
   let confirmed = 0;

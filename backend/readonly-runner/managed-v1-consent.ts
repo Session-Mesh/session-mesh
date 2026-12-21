@@ -98,6 +98,13 @@ export class ManagedV1ConsentGate {
   clear(): void { this.ticket = null; }
 }
 
+/** The shorter of the local approval and observed certificate lifetimes bounds an open terminal. */
+export function ownerTerminalDeadline(approvalExpirySeconds: number, certificateExpiryMs: number): AbortSignal | null {
+  const remaining = Math.min(approvalExpirySeconds * 1000, certificateExpiryMs) - Date.now();
+  if (!Number.isSafeInteger(remaining) || remaining <= 0 || remaining > 2147483647) return null;
+  return AbortSignal.timeout(remaining);
+}
+
 /** A local owner grant is scoped to one signed browser approval and the
  * configured PTY incarnations. Re-read the current approval before opening
  * each writer, even after a successful pairing proof on this connection. */

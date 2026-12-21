@@ -27,7 +27,7 @@ import {managedDiagnosticCode} from './managed-diagnostic.ts';
 import {selectManagedV1Session} from './managed-v1-selection.ts';
 import {openForegroundPairingConsole, supervisePairingConsole} from './managed-v1-console.ts';
 import {approvalDigest} from '../../static/browser-renewal-v1.ts';
-import {ownerControlAllowed, ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
+import {ownerTerminalDeadline, ownerControlAllowed, ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
 import {resolveAllowedCandidate} from './mdns-candidate.ts';
 import {startManagedV1Interactive} from './managed-v1-interactive.ts';
@@ -643,9 +643,8 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
         if (config.ownerWorkspaceV1 && await approvalDigest(decision.approvalEnvelope) !== approval) fail('pairing_denied');
         const envelope = parseSignedEnvelope(decision.approvalEnvelope);
         if (envelope.kind !== 'pairing_approval_v1') fail('pairing_denied');
-        const remaining = Math.min(envelope.approval.expiry * 1000, decision.browserCertificateExpiresMs) - Date.now();
-        if (!Number.isSafeInteger(remaining) || remaining <= 0 || remaining > 2147483647) fail('pairing_denied');
-        ownerDeadline = AbortSignal.timeout(remaining);
+        ownerDeadline = ownerTerminalDeadline(envelope.approval.expiry, decision.browserCertificateExpiresMs)
+          ?? fail('pairing_denied');
         const policy = {approval, sessions: config.allowedSessions};
         authorizeControl = (request, signal) => ownerControlAllowed(v1.provider, decision, policy, request, signal);
       }
