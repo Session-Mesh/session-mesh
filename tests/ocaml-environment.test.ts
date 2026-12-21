@@ -142,3 +142,23 @@ test('only the environment registry reads the process environment', () => {
   assert.deepEqual(allowed, [], 'The migration list must stay empty');
   assert.deepEqual(readers.sort(), [], 'Move new reads to Mesh_environment and remove converted paths');
 });
+
+test('the generated reference covers every inventoried reader exactly once', () => {
+  const map = readFileSync('docs/architecture.md', 'utf8');
+  const inventory = map.split('| Key | Timing |')[1]?.split('\n\n')[0];
+  assert.ok(inventory, 'Missing environment inventory in docs/architecture.md');
+  const reference = readFileSync('ocaml/base/environment/environment.reference.md', 'utf8');
+  const keys = new Set<string>();
+  for (const [, key] of reference.matchAll(/^\| `([A-Z][A-Z0-9_]*)` \|/gm)) {
+    assert.ok(!keys.has(key!), 'Duplicate environment key ' + key);
+    keys.add(key!);
+  }
+  const rows = inventory.split('\n').slice(2);
+  assert.ok(rows.length > 0, 'Empty environment inventory');
+  for (const row of rows) {
+    const [, name, timing] = row.split('|').map(cell => cell.trim());
+    assert.ok(name && timing, 'Invalid environment row ' + row);
+    // Child-only assignments need no process lookup.
+    if (timing !== 'child') assert.ok(keys.has(name), 'Missing environment key ' + name);
+  }
+});
