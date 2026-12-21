@@ -93,11 +93,7 @@ let parse args =
   in
   loop true false false None args
 
-let getenv name =
-  match Sys.getenv_opt name with
-  (* pathlib expands a present but empty HOME to the root directory. *)
-  | Some "" when name = "HOME" -> Some "/"
-  | value -> value
+let getenv name = Mesh_environment.cli_path_source name
 
 let expand_home file =
   match String.split_on_char '/' file with
@@ -203,18 +199,18 @@ let session_by_ancestry () =
       find (Unix.getpid ())
   | _ -> None
 
-let env_token name =
-  getenv name |> Option.value ~default:"" |> Mesh_python_text.strip
+let env_token key =
+  Mesh_environment.read key |> Option.value ~default:"" |> Mesh_python_text.strip
 
 let credential conf =
   let session_only = "in a mesh session only the session token is used" in
-  let token = env_token "MESH_SESSION_TOKEN" in
+  let token = env_token Mesh_environment.session_token in
   let make kind token =
     match kind token with Ok auth -> auth | Error reason -> fail reason
   in
   if token <> "" then (true, make Mesh_local_http.session token)
   else (
-    if env_token "MESH_SESSION" <> "" then
+    if env_token Mesh_environment.mesh_session <> "" then
       fail ("MESH_SESSION is set but MESH_SESSION_TOKEN is not; " ^ session_only);
     (match session_by_ancestry () with
     | Some name ->
