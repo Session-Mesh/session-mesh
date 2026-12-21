@@ -172,12 +172,18 @@ let conf_dir = {
   help = "Raw configuration directory. Flow requires an absolute path and has no fallback.";
 }
 
+let xdg_data_home = {
+  name = "XDG_DATA_HOME"; timing = Per_use; default = None;
+  describe = (function None -> "unset" | Some path -> path); parse = Option.some;
+  help = "Raw data directory. OpenCode launch requires an exact match with the selected profile.";
+}
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
                 Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout;
                 Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration;
-                Key session_token; Key conf_dir]
+                Key session_token; Key conf_dir; Key xdg_data_home]
 
 let documentation () =
   let row (Key k) =
