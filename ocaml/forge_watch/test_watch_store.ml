@@ -1750,6 +1750,53 @@ let transfer_pending_caps () =
           Alcotest.(check bool) "destination request retained" true
             (Mesh_mail_ids.Identity.equal new_ (pending_recipient id))) (List.tl ids))
 
+let migrate_restore_version () =
+  with_path (fun path ->
+      let owner = recipient 1. in
+      let store = ok (open_store path) in
+      ignore (grant_pair store owner binding);
+      let watch = ok (register store ~recipient:owner ~binding ~baseline:[]) in
+      close store;
+      (* Main already migrated restored-watch ids to version 9. That index
+         stays in place while the account pin is added at version 10. *)
+      let db = Sqlite3.db_open path in
+      Alcotest.(check string) "fixture has the version 9 restore schema" "OK"
+        (Sqlite3.exec db "DROP INDEX grants_default_url; ALTER TABLE grants DROP COLUMN default_url; PRAGMA user_version=9"
+         |> Sqlite3.Rc.to_string);
+      ignore (Sqlite3.db_close db);
+      let store = ok (open_store path) in
+      Fun.protect ~finally:(fun () -> close store) (fun () ->
+          Alcotest.(check (option string)) "implicit binding pinned from version 9"
+            (Some binding) (ok (default_binding store ~recipient:owner ~url:binding));
+          match ok (find store ~recipient:owner ~binding) with
+          | `Watching restored -> Alcotest.(check string) "watch id preserved" (id watch) (id restored)
+          | `Approved _ -> Alcotest.fail "existing watch lost its baseline"))
+
+let transfer_default_pin () =
+  with_store (fun _ store ->
+      let old_ = recipient 1. and new_ = recipient 2. in
+      let first = "@work:" ^ binding and second = "@personal:" ^ binding in
+      let ask recipient selected =
+        awaiting_id (ok (request_default store ~recipient ~url:binding ~binding:selected
+                          ~auto:false ~auto_pending:false ~now:1.)) in
+      let old_id = ask old_ first in
+      let new_id = ask new_ second in
+      Alcotest.(check bool) "different pinned accounts for one URL cannot be merged" true
+        (transfer_incarnation store ~old_ ~new_ = Error Invalid);
+      let pinned recipient expected =
+        Alcotest.(check (option string)) "binding pinned to its incarnation"
+          expected (ok (default_binding store ~recipient ~url:binding)) in
+      pinned old_ (Some first); pinned new_ (Some second);
+      ignore (ok (decide store ~id:new_id ~allow:false ~now:2.));
+      (* Consume the refusal, which removes that destination grant. *)
+      Alcotest.(check bool) "destination refusal stays effective" true
+        (is_refused (ok (request_default store ~recipient:new_ ~url:binding ~binding:second
+                        ~auto:true ~auto_pending:true ~now:3.)));
+      ok (transfer_incarnation store ~old_ ~new_);
+      pinned old_ None; pinned new_ (Some first);
+      let retry = ask new_ first in
+      Alcotest.(check string) "pending request identity survives transfer and retry" old_id retry)
+
 let () =
   Alcotest.run "Forge watch store"
     [
@@ -1794,6 +1841,8 @@ let () =
             request_after_stop_capped;
           Alcotest.test_case "one row per pair across handles" `Quick one_row_per_pair;
           Alcotest.test_case "purge of absent incarnations" `Quick purge_absent_incarnations;
+          Alcotest.test_case "version 9 restore migration preserves watch ids" `Quick migrate_restore_version;
+          Alcotest.test_case "restore keeps default account pins and rejects conflicting pins" `Quick transfer_default_pin;
           Alcotest.test_case "restore transfers all watch states and receipts" `Quick restore_incarnation;
           Alcotest.test_case "restore conflicts and limits roll back" `Quick transfer_conflicts;
           Alcotest.test_case "restore pending caps and disjoint destination" `Quick transfer_pending_caps;

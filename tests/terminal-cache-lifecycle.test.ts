@@ -21,6 +21,7 @@ function fixture() {
     projectsGeneration: 0, workGeneration: 0, projectsController: null, workController: null,
     inventoryPoller: null, listBatch: {cancel() {}, request() {}}, pageSignals: null,
     terminalHandles: [], retirePageInput() {}, renderComposeStatus() {}, projecting: false,
+    savePhoneLine() {}, touch: false, active: null, line: {},
     setFlow() {},
     inlineDictation: null, renderInlineDictation() {},
     dictation: null, syncDictationDraft() {},
@@ -60,14 +61,16 @@ test('suspension closes account and Flow controllers; resumption restarts them o
   assert.equal(calls.length, 5);
 });
 
-test('suspension closes the forge controller and its configuration dialog', () => {
+test('suspension saves the phone draft before closing the forge controller and its configuration dialog', () => {
   const {context} = fixture();
-  let closed = 0;
+  let closed = 0, saved = 0;
+  context.savePhoneLine = () => { saved++; assert.equal(context.meshPageSuspended, false); };
   const dialog = {open: true, close() {this.open = false;}};
   context.forgeConfiguration = {close() {closed++; return true;}};
   context.$ = () => dialog;
   context.suspendLocalPage();
   assert.equal(closed, 1);
+  assert.equal(saved, 1);
   assert.equal(dialog.open, false);
 });
 
