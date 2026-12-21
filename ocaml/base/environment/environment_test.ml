@@ -84,6 +84,19 @@ let data_home () =
       Alcotest.(check (option string)) "unmodified profile path" raw (read ~getenv xdg_data_home))
     [None; Some ""; Some "/profile/"; Some " /profile"; Some "/profile"]
 
+let trace_settings () =
+  let check_raw key expected value =
+    let getenv name =
+      Alcotest.(check string) "setting" expected name;
+      value
+    in
+    Alcotest.(check (option string)) "raw input" value (read ~getenv key)
+  in
+  List.iter (fun value ->
+      check_raw trace_journal "MESH_MCP_TRACE_JOURNAL" value;
+      check_raw session_token "MESH_SESSION_TOKEN" value)
+    [None; Some ""; Some " "; Some "relative"; Some "/journal"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -92,4 +105,5 @@ let () =
                   Alcotest.test_case "work identity" `Quick work_identity;
                   Alcotest.test_case "tracker scope" `Quick tracker_scope;
                   Alcotest.test_case "data home" `Quick data_home;
+                  Alcotest.test_case "trace settings" `Quick trace_settings;
                   Alcotest.test_case "observation" `Quick observation]]

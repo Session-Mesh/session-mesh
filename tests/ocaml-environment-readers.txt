@@ -20,7 +20,6 @@ ocaml/runner_commands/profile_native.ml
 ocaml/runner_commands/sessions_native.ml
 ocaml/session_cli/attach_native.ml
 ocaml/session_cli/rename_native.ml
-ocaml/trace/mesh_trace_journal.ml
 ocaml/web/files_routes.ml
 ocaml/web/front_main.ml
 ocaml/web/history_resume.ml

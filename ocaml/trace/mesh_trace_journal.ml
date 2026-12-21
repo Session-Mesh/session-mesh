@@ -96,7 +96,7 @@ let append path line =
           fsync_journal fd))
 
 let make_observer ~server ~identity () =
-  match Sys.getenv_opt "MESH_MCP_TRACE_JOURNAL" with
+  match Mesh_environment.read Mesh_environment.trace_journal with
   | Some path when path <> "" && not (Filename.is_relative path) ->
       let instance = random_instance () in
       let mutex = Mutex.create () in
@@ -134,7 +134,7 @@ let make_observer ~server ~identity () =
   | _ -> ignore
 
 let observer () =
-  match Sys.getenv_opt "MESH_SESSION_TOKEN" with
+  match Mesh_environment.read Mesh_environment.session_token with
   | Some token when token <> "" ->
       let identity = Digestif.SHA256.(to_hex (digest_string token)) in
       make_observer ~server:"mesh-board-mcp" ~identity:(Some identity) ()
