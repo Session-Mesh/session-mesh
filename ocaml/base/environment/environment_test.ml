@@ -54,9 +54,19 @@ let worklog () =
       Alcotest.(check (float 0.)) "lock timeout" expected (read_as raw wl_timeout))
     ["", 30.; "nan", 30.; "-inf", 30.; "-1", 0.; "2.5", 2.5]
 
+let work_identity () =
+  let empty key = read ~getenv:(fun _ -> Some "") key in
+  Alcotest.(check bool) "debug by presence" true (empty work_debug);
+  Alcotest.(check bool) "debug absent" false (read ~getenv:(fun _ -> None) work_debug);
+  Alcotest.(check (option string)) "raw session" (Some "") (empty mesh_session);
+  List.iter (fun key ->
+      Alcotest.(check (option string)) "empty marker" None (empty key))
+    [claude_code; claude_entrypoint; codex_thread]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
                   Alcotest.test_case "lifeline" `Quick lifeline;
                   Alcotest.test_case "worklog" `Quick worklog;
+                  Alcotest.test_case "work identity" `Quick work_identity;
                   Alcotest.test_case "observation" `Quick observation]]
