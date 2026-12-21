@@ -1,7 +1,7 @@
 (library
  (name mesh_conversation_store)
  (modules mesh_conversation_store)
- (libraries unix mesh_worklog))
+ (libraries unix mesh_worklog mesh_environment))
 
 (test
  (name test_conversation_store)

@@ -20,17 +20,10 @@ external descriptor_of_int : int -> Unix.file_descr = "%identity"
    its write end, so EOF means the original caller is gone, even through a
    non-exec wrapper. An absent/replaced descriptor must fail closed. *)
 let parent_guard () =
-  match Sys.getenv_opt "MESH_CONVERSATION_LIFELINE" with
-  | None -> ignore
-  | Some value ->
-      let number, device, inode =
-        match String.split_on_char ':' value with
-        | [number; device; inode] -> (
-            match int_of_string_opt number, int_of_string_opt device, int_of_string_opt inode with
-            | Some number, Some device, Some inode when number > 2 -> number, device, inode
-            | _ -> raise Parent_exited)
-        | _ -> raise Parent_exited
-      in
+  match Mesh_environment.read Mesh_environment.conversation_lifeline with
+  | Absent -> ignore
+  | Invalid -> raise Parent_exited
+  | Pipe (number, device, inode) ->
       let matches number =
         try
           let stat = Unix.fstat (descriptor_of_int number) in

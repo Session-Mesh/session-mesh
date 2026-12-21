@@ -64,8 +64,23 @@ let history_helper = {
   parse = (fun raw -> Some raw);
 }
 
+type lifeline = Absent | Invalid | Pipe of int * int * int
+let conversation_lifeline =
+  let parse raw =
+    match String.split_on_char ':' raw with
+    | [number; device; inode] -> (
+        match int_of_string_opt number, int_of_string_opt device, int_of_string_opt inode with
+        | Some n, Some dev, Some ino when n > 2 -> Pipe (n, dev, ino)
+        | _ -> Invalid)
+    | _ -> Invalid
+  in
+  { name = "MESH_CONVERSATION_LIFELINE"; timing = Per_use; default = Absent;
+    describe = (function Absent -> "no guard" | Invalid -> "invalid" | Pipe _ -> "pipe");
+    help = "Descriptor above 2, device and inode separated by colons. Malformed values refuse the operation.";
+    parse }
+
 type packed = Key : 'a key -> packed
-let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper]
+let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline]
 
 let documentation () =
   let row (Key k) =

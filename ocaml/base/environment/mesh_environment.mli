@@ -11,4 +11,6 @@ val queue_wake : bool key
 val observation_runtime :
   ?getenv:(string -> string option) -> unit -> (string * string) option
 val history_helper : string option key
+type lifeline = Absent | Invalid | Pipe of int * int * int
+val conversation_lifeline : lifeline key
 val documentation : unit -> string
