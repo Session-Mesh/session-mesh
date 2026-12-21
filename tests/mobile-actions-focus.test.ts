@@ -34,50 +34,24 @@ test('mobile actions sheet: an action keeps the focus it moved, dismissal return
       await fixture.optIntoLegacy(page);
       try{
         assert.equal(page.viewportSize()!.width,390);
-        // Hold the drawer offscreen until the reachability assertion has run;
-        // a slow runner must not let the entrance finish first.
+        // The Actions hit target now belongs to the header, independent of the Sessions transition.
+        assert.equal(await mobileActionsReachable(page),true);
         await page.locator('#side').evaluate(side=>{
-          side.style.transitionDuration='0s';
-          document.body.classList.remove('drawer');
-          side.style.transform='translateX(-105%)';
-          void side.offsetWidth;
-        });
-        await page.locator('#btn-menu').click();
-        await page.waitForTimeout(900);
-        assert.equal(await mobileActionsReachable(page),false,'Actions begins outside the viewport during the drawer entrance');
-        await page.locator('#side').evaluate(side=>{
-          void side.offsetWidth;
           side.style.transitionDuration='800ms';
-          side.style.transform='';
           const busyDot=document.createElement('span');
           busyDot.className='dot busy';
           busyDot.style.cssText='position:absolute;left:2px;top:2px;pointer-events:none';
           side.append(busyDot);
         });
-        await page.locator('#btn-mobile-actions').evaluate(button=>{
-          button.addEventListener('click',()=>{
-            const drawer=document.querySelector('#side')!;
-            const animations=drawer.getAnimations({subtree:true}).filter(animation=>animation.playState==='running');
-            const evidence=window as Window & {
-              __drawerTransitionRunningAtActionsClick?:boolean;
-              __busyDescendantAnimationAtActionsClick?:boolean;
-            };
-            evidence.__drawerTransitionRunningAtActionsClick=animations.some(animation=>animation.effect?.target===drawer);
-            evidence.__busyDescendantAnimationAtActionsClick=animations.some(animation=>
-              animation.effect?.target===drawer.querySelector('.dot.busy'));
-          },{capture:true,once:true});
-        });
+        await page.locator('#btn-menu').click();
+        assert.equal(await mobileActionsReachable(page),true,'Actions stays reachable while Sessions opens');
         await openMobileActions(page);
-        assert.equal(await page.evaluate(()=>
-          (window as Window & {__drawerTransitionRunningAtActionsClick?:boolean}).__drawerTransitionRunningAtActionsClick),
-        false,'the Actions click lands after the drawer transform settles');
-        assert.equal(await page.evaluate(()=>
-          (window as Window & {__busyDescendantAnimationAtActionsClick?:boolean}).__busyDescendantAnimationAtActionsClick),
-        true,'an animated busy descendant does not block the Actions click');
         await page.keyboard.press('Escape');
         await dialogClosed(page);
-        assert.equal(await mobileActionsReachable(page),true,'Actions is a visible hit target before activation');
+        assert.equal(await mobileActionsReachable(page),true);
         await page.locator('#side').evaluate(side=>{side.style.transitionDuration='';});
+        assert.equal(await page.locator('body').evaluate(body=>body.classList.contains('drawer')),false,
+          'Actions takes over from Sessions');
 
         await openMobileActions(page);
         const closed=page.evaluate(()=>new Promise<void>(resolve=>{

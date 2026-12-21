@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Atacama <contact@atacama.tech>
 
 import assert from 'node:assert/strict';
-import {test, harness} from '../checks/dictation-browser-fixture.ts';
+import {test, harness, wire} from '../checks/dictation-browser-fixture.ts';
 import type {WebSocketRoute} from 'playwright-core';
 
 declare const active: any;
@@ -133,4 +133,52 @@ test('an unknown listing retains the original unconfirmed attachment without sel
       && !active.conn.replayPending && !active.conn.replaying && !active.conn.draining);
     assert.equal(attempts.length, 1);
   }, false, 'en');
+});
+
+for (const selection of ['direct A', 'B then A']) test(
+  `a cached phone draft cannot be submitted to a recreated A after selecting ${selection}`, async () => {
+    await harness(async (page, api, _sockets, writes) => {
+      const field = page.locator('#line-text');
+      await field.fill('old incarnation draft');
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})));
+      assert.equal(await field.inputValue(), '', 'suspension saves the draft before detaching its connection');
+      api.inventory.mesh.find(row => row.name === 'A')!.created = 3;
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
+      await page.waitForFunction(() => dictationInventoryReady && active.id === 'A' && active.conn === null);
+
+      const select = async (name: string, created: number) => {
+        await page.locator('#btn-menu').click();
+        await page.locator(`#list .item[data-id="${name}"]:not(.todo .item, .pin-row .item)`).click();
+        await page.waitForFunction(({name, created}) => active.conn?.terminal?.isBound(name, created) &&
+          !active.conn.replaying && !active.conn.replayPending && !active.conn.draining, {name, created});
+        assert.equal(await field.inputValue(), '', `the old draft never enters ${name}'s editor`);
+      };
+      if (selection === 'B then A') await select('B', 2);
+      await select('A', 3);
+      await page.locator('#line button.primary').click();
+      assert.ok([...writes.keys()].every(key => !wire(writes, key).join('').includes('old incarnation draft')));
+      await page.locator('#phone-line-status summary').click();
+      assert.equal(await page.locator('#phone-line-status pre').innerText(), 'old incarnation draft');
+      await page.locator('#phone-line-status').getByRole('button', {name:'Discard this result'}).click();
+      await field.fill('new incarnation draft');
+      await page.locator('#line button.primary').click();
+      await page.waitForFunction(() => (document.querySelector('#line-text') as HTMLTextAreaElement).value === '');
+      assert.match(wire(writes, 'A:1').join(''), /new incarnation draft/);
+      assert.ok([...writes.keys()].every(key => !wire(writes, key).join('').includes('old incarnation draft')));
+    }, false, 'en', {rows: 24, cols: 80}, {hasTouch:true, isMobile:true, viewport:{width:390,height:780}});
+  });
+
+test('a cached phone draft returns only to the same confirmed incarnation', async () => {
+  await harness(async (page, _api, _sockets, writes) => {
+    await page.locator('#line-text').fill('keep this draft');
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+      window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
+    });
+    await page.waitForFunction(() => active.conn?.terminal?.isBound('A', 1) &&
+      !active.conn.replayPending && !active.conn.replaying);
+    assert.equal(await page.locator('#line-text').inputValue(), 'keep this draft');
+    assert.equal(await page.locator('#phone-line-status').isVisible(), false);
+    assert.ok([...writes.keys()].every(key => !wire(writes, key).join('').includes('keep this draft')));
+  }, false, 'en', {rows:24, cols:80}, {hasTouch:true, isMobile:true, viewport:{width:390,height:780}});
 });

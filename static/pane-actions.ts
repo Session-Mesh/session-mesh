@@ -1421,6 +1421,7 @@ export function createSessionRequestGate(ports: Readonly<{
   /** Whether the owner can see this page now: visible, focused, and no other modal dialog open. A page that
    * cannot ask must not claim, or the request would be taken from a page that can. */
   canAsk: () => boolean;
+  canChoose?: (id: string) => boolean;
   /** Ask the owner in an in-page dialog. Only "yes" and "no" are answers; "later" (dismissed), null (could not
    * open), "withdrawn" and "overtaken" (the request left the list while shown) never decide anything. */
   choose: (ask: SessionRequestAsk) => Promise<ConsentChoice<"no" | "yes">>;
@@ -1486,7 +1487,10 @@ export function createSessionRequestGate(ports: Readonly<{
   };
   return {
     /** Ask again about the latest list, e.g. once the page becomes visible or focused. */
-    reconsider(): Promise<void> { return this.consider(latest); },
+    reconsider(id?: string): Promise<void> {
+      if (id !== undefined) deferredUntil.delete(id);
+      return this.consider(latest);
+    },
     async consider(values: unknown): Promise<void> {
       if (!Array.isArray(values)) return;
       latest = values;
@@ -1507,6 +1511,7 @@ export function createSessionRequestGate(ports: Readonly<{
         const value = current.get(id);
         if (!value || handled.has(value.id) || inFlight.has(value.id)) continue;
         if (!ports.canAsk()) return;
+        if (!decisions.has(value.id) && ports.canChoose && !ports.canChoose(value.id)) continue;
         if ((deferredUntil.get(value.id) ?? 0) > now()) continue;
         const details = sessionRequestDetails(value);
         const leaseHint = typeof value.lease_expires_at === "number" && Number.isFinite(value.lease_expires_at)

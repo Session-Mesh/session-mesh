@@ -813,6 +813,7 @@ describe('the scroll-to-bottom button in real Chromium', {skip}, () => {
 
   test('on a phone it does not cover the input line, the key bar or the scrollbar', scenario(FLOOD, true, async opened => {
     const {page} = opened;
+    await page.locator('#line-keys').click();
     await swipeScreenDown(opened);
     await waitShown(page);
     await page.waitForTimeout(300);   // the fade ends

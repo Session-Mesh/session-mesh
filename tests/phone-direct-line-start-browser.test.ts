@@ -181,7 +181,10 @@ describe('phone direct writing: how it starts', {skip}, () => {
       return open;
     });
     assert.equal(open, false, 'the case needs a connection that is not open yet');
-    assert.equal(await field(page), '/bc', 'the word stays in the field');
+    assert.equal(await field(page), '', 'the new pane has no copy of that word');
+    await page.locator('#phone-line-status summary').click();
+    assert.equal(await page.locator('#phone-line-status pre').innerText(), '/bc',
+      'text from the original live Direct input is available for recovery');
     assert.equal(await direct(page), false);
     assert.deepEqual(await frames(page), []);
     assert.ok(!(await flashed(page)).includes('not delivered'), await flashed(page));
