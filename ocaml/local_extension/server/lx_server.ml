@@ -119,10 +119,14 @@ type ending =
 
 type publication = Available | Linking of unit Eio.Promise.t | Withdrawn of unit Eio.Promise.t option
 
+(* During a yielding begin or append the request owns cleanup. Between
+   requests the connection owns the file and can release it immediately. *)
+type upload_state = Staging of P.session | Ready of P.session * int * upload
+
 type conn = {
   mutable publication : (P.session * publication Atomic.t) option;
   peer_present : unit -> bool;
-  mutable upload_state : (P.session * int * upload) option;
+  mutable upload_state : upload_state option;
   id : int;
   peer_of : peer;
   sink : Eio.Flow.sink_ty Eio.Resource.t;
@@ -447,18 +451,32 @@ let publish_once gate peer_present link =
          invalid_arg "upload no longer current";
        link ())
 
+let finish_enforcement (pending, discarded) =
+  Eio.Cancel.protect (fun () ->
+    List.iter (fun file -> try file.abort () with _ -> ()) discarded);
+  await_links pending
+
 let enforce t =
+  let discarded = ref [] in
   let pending = List.filter_map (fun c ->
-    match c.state, c.publication with
-    | Paired client, Some (session, _) ->
+    match c.state, c.upload_state with
+    | Paired client, Some (Staging session | Ready (session, _, _)) ->
         let has right = Lx_grants.check t.grants ~client ~live:true session right = Ok () in
-        if not (has P.List) || has P.Output || has P.Replay then withdraw_publication c else None
+        if has P.List && not (has P.Output || has P.Replay) then None
+        else if Option.is_some c.publication then withdraw_publication c
+        else begin
+          (match c.upload_state with
+           | Some (Ready (_, _, file)) -> discarded := file :: !discarded
+           | Some (Staging _) | None -> ());
+          c.upload_state <- None;
+          None
+        end
     | _ -> None) t.conns in
   List.iter
     (fun s ->
       if (not s.retired) && not (Lx_grants.still_admitted t.grants s.ticket) then revoke s)
     (all_streams t);
-  pending
+  pending, !discarded
 
 (* ------------------------------------------------------------------- store *)
 
@@ -761,7 +779,7 @@ let retire t (live : live list) =
           (fun s -> if not (List.exists (same s.session) sessions) then s.retired <- true)
           (all_streams t);
         t.grants <- Lx_grants.retain_live t.grants ~live:sessions;
-        await_links (enforce t)
+        finish_enforcement (enforce t)
     | Error _ -> ()
 
 let sessions_list t conn req client =
@@ -1178,6 +1196,16 @@ let with_upload conn file operation =
     file.abort ();
     raise exn
 
+let stage_upload conn session offset run =
+  conn.upload_state <- Some (Staging session);
+  match run () with
+  | Some file when Option.is_some conn.upload_state ->
+      conn.upload_state <- Some (Ready (session, offset, file));
+      Ok (P.Upload_offset offset)
+  | Some file -> file.abort (); Error `Out_of_scope
+  | None -> conn.upload_state <- None; Error `Out_of_scope
+  | exception exn -> conn.upload_state <- None; raise exn
+
 let handle t ~sw conn line =
   match P.decode_request_line limits line with
   | Error (req, error) -> send t conn ?req (E.error req error)
@@ -1216,26 +1244,21 @@ let handle t ~sw conn line =
         | Paired client, P.Upload_begin (session, approval, name, size) ->
             scoped_request t conn req client session (fun () ->
                 match conn.upload_state, t.config.upload with
-                | None, Some start -> (
-                    match start approval name size with
-                    | Some file ->
-                        conn.upload_state <- Some (session, 0, file);
-                        Ok (P.Upload_offset 0)
-                    | None -> Error `Out_of_scope)
+                | None, Some start ->
+                    stage_upload conn session 0 (fun () -> start approval name size)
                 | _ -> Error `Out_of_scope)
         | Paired client, P.Upload_part (session, offset, data) ->
             scoped_request t conn req client session (fun () ->
                 match conn.upload_state with
-                | Some (original, at, file) when same original session && at = offset ->
-                    with_upload conn file (fun () -> file.append data);
-                    let next = at + String.length data in
-                    conn.upload_state <- Some (original, next, file);
-                    Ok (P.Upload_offset next)
+                | Some (Ready (original, at, file)) when same original session && at = offset ->
+                    stage_upload conn original (at + String.length data) (fun () ->
+                      with_upload conn file (fun () -> file.append data);
+                      Some file)
                 | _ -> Error `Out_of_scope)
         | Paired client, P.Upload_commit session ->
             scoped_request t conn req client session (fun () ->
                 match conn.upload_state with
-                | Some (original, _, file) when same original session ->
+                | Some (Ready (original, _, file)) when same original session ->
                     let valid = Atomic.make Available in
                     conn.publication <- Some (session, valid);
                     let publish = publish_once valid conn.peer_present in
@@ -1309,7 +1332,9 @@ let serve_connection t flow =
       Fun.protect
         ~finally:(fun () ->
           t.conns <- List.filter (fun c -> c.id <> conn.id) t.conns;
-          Option.iter (fun (_, _, file) -> file.abort ()) conn.upload_state)
+          match conn.upload_state with
+          | Some (Ready (_, _, file)) -> file.abort ()
+          | Some (Staging _) | None -> ())
         (fun () ->
           Eio.Fiber.first
             (fun () ->
@@ -1665,7 +1690,7 @@ let set_grant t ~client_id session rights =
                          || (s.replay_unsent > 0 && not (List.mem P.Replay kept)))
                     then revoke s)
                   (all_streams t);
-                await_links pending;
+                finish_enforcement pending;
                 Ok ()
             | Error message -> Error (`Failed message)))
 
