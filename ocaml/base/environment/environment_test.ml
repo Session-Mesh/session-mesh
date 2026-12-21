@@ -108,6 +108,19 @@ let raw_paths () =
         [None; Some ""; Some "/"; Some "relative"; Some " /dir "])
     [home, "HOME"; conf_dir, "MESH_CONF_DIR"]
 
+let connector_settings () =
+  List.iter (fun (key, expected) ->
+      let getenv name =
+        Alcotest.(check string) "connector key" expected name;
+        None
+      in
+      Alcotest.(check (option string)) "absent" None (read ~getenv key);
+      List.iter (fun raw ->
+          Alcotest.(check (option string)) "unchanged" (Some raw) (read ~getenv:(fun _ -> Some raw) key))
+        [""; " "; "0x1e0a"; " /file"; "https://example.invalid/?x"])
+    [port, "MESH_PORT"; notes_url, "MESH_NOTES_MCP_URL";
+     notes_token_file, "MESH_NOTES_TOKEN_FILE"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -118,4 +131,5 @@ let () =
                   Alcotest.test_case "data home" `Quick data_home;
                   Alcotest.test_case "trace settings" `Quick trace_settings;
                   Alcotest.test_case "raw paths" `Quick raw_paths;
+                  Alcotest.test_case "connectors" `Quick connector_settings;
                   Alcotest.test_case "observation" `Quick observation]]

@@ -1,8 +1,6 @@
 ocaml/claude_wake/mesh_claude_policy.ml
 ocaml/client/bin/mesh_client_main.ml
 ocaml/history/mesh_history_index.ml
-ocaml/lib/mesh_board_mcp.ml
-ocaml/lib/mesh_notes_connector.ml
 ocaml/lib/mesh_pty_agent_stop.ml
 ocaml/lib/mesh_ptyhost.ml
 ocaml/lib/mesh_update_host.ml

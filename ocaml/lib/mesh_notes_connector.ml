@@ -36,10 +36,13 @@ let validate_call tool args =
       | _ -> A.fail ()
 
 let configuration () =
-  let url = Sys.getenv "MESH_NOTES_MCP_URL" in
+  let required key =
+    match Mesh_environment.read key with Some value -> value | None -> raise Not_found
+  in
+  let url = required Mesh_environment.notes_url in
   let uri = A.safe_url (A.text 8192 (`String url)) in
   if Uri.fragment uri <> None || Uri.query uri <> [] then A.fail ();
-  let path = Sys.getenv "MESH_NOTES_TOKEN_FILE" in
+  let path = required Mesh_environment.notes_token_file in
   if Filename.is_relative path || Unix.realpath path <> path then A.fail ();
   let fd = A.open_private path [ Unix.O_RDONLY; Unix.O_CLOEXEC ] in
   let ch = Unix.in_channel_of_descr fd in
