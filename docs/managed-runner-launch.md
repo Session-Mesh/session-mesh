@@ -138,9 +138,13 @@ sides from the same locally verified approval before restarting them.
 ### Reading documents on a personal runner
 
 First [enable the local extension](local-extension.md#enabling-it) and pair a dedicated
-client. Set the runner's `scopedLocalV1.clientId` to the same value as
-`MESH_RUNNER_LOCAL_CLIENT_ID` on the local Mesh web service. For each session you want
-to open, grant that client only [the `list` right](local-extension.md#permissions) for
+client. In the runner's private launch configuration, set `scopedLocalV1.socketPath` to
+the local extension socket. When pairing succeeds, save the returned client ID and
+secret together as `scopedLocalV1.clientId` and `scopedLocalV1.secret`. The service sends
+the secret only once. Keep it out of the public profile and the web service environment.
+
+On the local Mesh web service, set `MESH_RUNNER_LOCAL_CLIENT_ID` to that same client ID.
+For each session, grant that client only [the `list` right](local-extension.md#permissions) for
 the exact `(name, created)` pair. The service rejects requests if the client also holds
 `output` or `replay` for that session.
 
