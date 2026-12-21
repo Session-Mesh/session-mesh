@@ -114,9 +114,9 @@ digits, underscores or hyphens. The alias `default` is reserved.
 Tell the agent the alias to use. It passes the alias as `account` in `watch.register`.
 The approval dialog names the selected account. With no alias, Mesh resolves any matching
 project's configured account or the forge host's default, falling back to `tokens/<host>` when
-no default is configured. If several projects share the repository, a unique live session
-membership must identify the project. An ambiguous project or unavailable selected account
-requires correction in Configuration. The selected account stays attached to the request on retries.
+no default is configured. When the host has project overrides, if several projects share the
+repository, a unique live session membership must identify the project. An ambiguous project
+or unavailable selected account requires correction in Configuration. The selected account stays attached to the request on retries.
 With an explicit alias, Mesh uses only its file. A missing file leaves that selection unavailable.
 Watches on the same URL can use different accounts and show their aliases in **Info**.
 Use the same alias when renewing a token for the same account. Give a different account a
@@ -256,8 +256,9 @@ account-specific policy is configured. Named accounts require approval by defaul
 **Configuration > Forges > Accounts**, enable or disable automatic following individually
 for each account, including named accounts. The account policy applies to new requests.
 
-Automatic approvals are marked in **Info**. The Mailbox panel indicates that automatic
-approval may apply when the legacy startup setting or an explicit account policy is enabled. Existing approvals stay valid
+Automatic approvals are marked in **Info**. When opened or reloaded, the Mailbox panel indicates
+that automatic approval may apply if the legacy startup setting or an explicit account policy
+is enabled. Existing approvals stay valid
 if you later remove the setting or disable the account policy. A refusal
 is reported to the agent before any automatic approval, and a request for a watch you stopped
 is never approved automatically: you decide it in the dialog or in the phone's Decisions view.
