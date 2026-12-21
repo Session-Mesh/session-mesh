@@ -669,8 +669,14 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                             ~day:(Files_routes.local_day (Unix.gettimeofday ()))
                             (Upload_store.sanitize name) ~size in
                         Some Lx_server.{
-                          append = Upload_store.append file;
-                          commit = (fun () -> Upload_store.commit file ~now:(Unix.gettimeofday ()) ~log:prerr_endline);
+                          (* The connection reader processes parts in order. Finish each
+                             disk operation before cancellation can clean up the handle. *)
+                          append = (fun bytes -> Eio.Cancel.protect (fun () ->
+                              Eio_unix.run_in_systhread ~label:"runner upload append"
+                                (fun () -> Upload_store.append file bytes)));
+                          commit = (fun () -> Eio.Cancel.protect (fun () ->
+                              Eio_unix.run_in_systhread ~label:"runner upload commit"
+                                (fun () -> Upload_store.commit file ~now:(Unix.gettimeofday ()) ~log:prerr_endline)));
                           abort = (fun () -> Upload_store.abort file);
                         })
               | _, _, (Ok _ | Error _) -> None

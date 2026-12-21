@@ -47,6 +47,7 @@ export function createUploadReceiver(channel: {send(text: string): void}, select
         const sink = await store.begin(name, item.size, signal);
         if (signal.aborted) { sink.abort(); return; }
         item.sink = sink;
+        if (!await store.current(signal) || signal.aborted) return fail(item);
       } else {
         await item.sink!.append(Buffer.concat(item.pending));
         item.pending = [];

@@ -86,3 +86,36 @@ test('a different incarnation, an empty body or a path as a name cannot start st
   assert.equal((await sender.request('/api/upload?name=dir%2Fnote', {method: 'POST', body: new Blob(['x'])})).status, 400);
   assert.equal(state.windows, 0);
 });
+
+test('request cancellation rejects before or during a transfer and releases the slot', async () => {
+  const frames: string[] = [];
+  const sender = createRunnerUpload({send: text => frames.push(JSON.parse(text).t)}, session, new AbortController().signal);
+  const request = (signal: AbortSignal) => sender.request('/api/upload?name=item', {method: 'POST', body: new Blob(['x']), signal});
+  await assert.rejects(request(AbortSignal.abort()), {name: 'AbortError'});
+  assert.deepEqual(frames, []);
+  for (let i = 0; i < 2; i++) {
+    const controller = new AbortController();
+    const pending = request(controller.signal);
+    controller.abort();
+    await assert.rejects(pending, {name: 'AbortError'});
+  }
+  assert.deepEqual(frames, ['upload_begin', 'upload_cancel', 'upload_begin', 'upload_cancel']);
+});
+
+test('selection loss while opening storage aborts the sink before advertising a window', async () => {
+  const replies: string[] = [];
+  let live = true;
+  let aborted = 0;
+  const receiver = createUploadReceiver({send: text => replies.push(JSON.parse(text).t)}, session, {
+    async current() { return live; },
+    async begin() {
+      live = false;
+      return {async append() { assert.fail(); }, async commit() { throw Error('unexpected commit'); }, abort() { aborted++; }};
+    },
+  });
+  assert.equal(receiver.receive({v: 3, t: 'upload_begin', seq: 1, session, name: 'item', size: 1}), true);
+  await new Promise(resolve => setImmediate(resolve));
+  receiver.close();
+  assert.equal(aborted, 1);
+  assert.deepEqual(replies, ['upload_error']);
+});
