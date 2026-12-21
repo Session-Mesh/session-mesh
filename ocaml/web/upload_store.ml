@@ -120,26 +120,32 @@ let stem_suffix name =
       (String.sub name 0 i, String.sub name i (String.length name - i))
   | Some _ | None -> (name, "")
 
-let store d ~day ~now ~log name data =
+let prepare d day =
   let day_dir = Filename.concat d day in
   private_dir d;
   private_dir day_dir;
+  day_dir
+
+let unique day_dir name create =
   let stem, suffix = stem_suffix name in
-  (* O_CREAT|O_EXCL never follows a symbolic link in the last component
-     (EEXIST), as Python's added O_NOFOLLOW: a planted link takes a number *)
-  let rec create path i =
-    match
-      Unix.openfile path
-        [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
-        0o600
-    with
-    | fd -> (path, fd)
+  let rec attempt path i =
+    match create path with
+    | result -> (path, result)
     | exception Unix.Unix_error (Unix.EEXIST, _, _) ->
-        create
+        attempt
           (Filename.concat day_dir (Printf.sprintf "%s-%d%s" stem i suffix))
           (i + 1)
   in
-  let path, fd = create (Filename.concat day_dir name) 2 in
+  attempt (Filename.concat day_dir name) 2
+
+let store d ~day ~now ~log name data =
+  let day_dir = prepare d day in
+  let path, fd =
+    unique day_dir name (fun path ->
+        Unix.openfile path
+          [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL; Unix.O_CLOEXEC ]
+          0o600)
+  in
   let closed = ref false in
   (match
      Unix.fchmod fd 0o600;
@@ -154,3 +160,49 @@ let store d ~day ~now ~log name data =
       raise e);
   clean_old d ~now ~log;
   path
+
+type pending = {
+  dir : dir;
+  day_dir : string;
+  name : name;
+  temporary : string;
+  output : out_channel;
+  mutable remaining : int;
+  mutable finished : bool;
+}
+
+let begin_upload dir ~day name ~size =
+  if size <= 0 || size > 200 * 1024 * 1024 then invalid_arg "upload size";
+  let day_dir = prepare dir day in
+  let temporary, output =
+    Filename.open_temp_file ~temp_dir:day_dir ~mode:[ Open_binary ] ~perms:0o600
+      ".pending-" ".part"
+  in
+  (try Unix.fchmod (Unix.descr_of_out_channel output) 0o600 with exn ->
+     close_out_noerr output;
+     (try Unix.unlink temporary with Unix.Unix_error _ -> ());
+     raise exn);
+  { dir; day_dir; name; temporary; output; remaining = size; finished = false }
+
+let abort file =
+  if not file.finished then begin
+    file.finished <- true;
+    close_out_noerr file.output;
+    try Unix.unlink file.temporary with Unix.Unix_error _ -> ()
+  end
+
+let append file bytes =
+  if file.finished || bytes = "" || String.length bytes > file.remaining then
+    invalid_arg "upload chunk";
+  output_string file.output bytes;
+  file.remaining <- file.remaining - String.length bytes
+
+let commit file ~now ~log =
+  if file.finished || file.remaining <> 0 then invalid_arg "upload incomplete";
+  Fun.protect ~finally:(fun () -> abort file) (fun () ->
+      close_out file.output;
+      (* Link a complete file exclusively. A colliding name never replaces an
+         existing attachment, even when two transfers finish together. *)
+      let path, () = unique file.day_dir file.name (Unix.link file.temporary) in
+      clean_old file.dir ~now ~log;
+      path)

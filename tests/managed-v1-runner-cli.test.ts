@@ -87,8 +87,19 @@ test('owner control needs a pinned approval and a foreground interactive machine
   const machine = {...config, ...grant, bearer: undefined,
     machineIdentityV1: {origin: 'https://example.invalid:9443', certificatePath: '/machine.crt', privateKeyPath: '/machine.key'}};
   for (const value of [{...config, ...grant}, {...machine, interactiveV1: false},
+    {...machine, ownerWorkspaceV1: 'relative', ownerDocumentsV1: grant.ownerControlV1},
+    {...machine, ownerUploadsV1: grant.ownerControlV1},
+    {...machine, ownerDocumentsV1: grant.ownerControlV1, ownerUploadsV1: 'B'.repeat(42) + 'A'},
+    {...machine, ownerDocumentsV1: true}, {...machine, ownerDocumentsV1: 'B'.repeat(42) + 'A'},
+    {...machine, ownerControlV1: undefined, ownerDocumentsV1: grant.ownerControlV1},
     {...machine, scopedLocalV1: undefined}, {...machine, ownerControlV1: true}, {...machine, ownerControlV1: '*'}])
     assert.match((await runCli('--managed-v1', value)).stderr, /phase=config code=managed_config_invalid/);
   assert.match((await runCli('--managed-v1', machine, ['--headless'])).stderr, /phase=config code=managed_config_invalid/);
   assert.match((await runCli('--managed-v1', machine)).stderr, /phase=config code=library_error/);
+  assert.match((await runCli('--managed-v1', {...machine, ownerDocumentsV1: grant.ownerControlV1,
+    ownerUploadsV1: grant.ownerControlV1})).stderr, /phase=config code=library_error/);
+  assert.match((await runCli('--managed-v1', {...machine, ownerWorkspaceV1: '/nonexistent/workspace',
+    ownerDocumentsV1: grant.ownerControlV1})).stderr, /phase=config code=library_error/);
+  assert.match((await runCli('--managed-v1', {...machine, ownerDocumentsV1: grant.ownerControlV1})).stderr,
+    /phase=config code=library_error/);
 });

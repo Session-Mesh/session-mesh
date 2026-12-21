@@ -3,6 +3,8 @@
 
 import {MAX_INTERACTIVE_CONTROL_BYTES, parseInteractiveMessage} from './managed-v1-interactive-protocol.ts';
 import type {SessionIdentity} from './managed-inventory.ts';
+import {createUploadReceiver, type UploadStore} from './managed-v1-upload.ts';
+import {createDocumentSender, type Documents} from './managed-v1-documents.ts';
 import {ManagedV1PtyWriter} from './managed-v1-pty-writer.ts';
 
 const MAX_REPORT_BUFFER_BYTES = 256 * 1024;
@@ -29,6 +31,8 @@ export type InteractiveOptions = Readonly<{
     signal: AbortSignal) => Promise<boolean>;
   onGranted?: () => void;
   allowInteractive?: boolean;
+  documents?: Documents;
+  uploads?: UploadStore;
   scoped?: Readonly<{handle(data: unknown): Promise<void>; close(): void;
     setInteractiveGranted?(value: boolean, ready?: () => boolean): void}>;
   openWriter?: (path: string, selected: SessionIdentity, signal: AbortSignal) => Promise<Writer>;
@@ -43,6 +47,18 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
   const lifetime = new AbortController();
   let state: 'offered' | 'pending' | 'granted' | 'refused' | 'closed' = 'offered';
   let writer: Writer | null = null;
+  const store = options.uploads;
+  const uploads = store && createUploadReceiver(channel, selected, {
+    begin: (...args) => store.begin(...args),
+    current: async signal => state === 'granted' && writer?.isOpen() === true &&
+      await store.current(signal) && state === 'granted' && writer?.isOpen() === true,
+  });
+  const documents = options.documents;
+  const sender = documents && createDocumentSender(channel, selected, {
+    ...documents,
+    current: async signal => state === 'granted' && writer?.isOpen() === true &&
+      await documents.current(signal) && state === 'granted' && writer?.isOpen() === true,
+  }, lifetime.signal);
   let interactiveInFlight = false;
   let scopedInFlight = false;
   let nextResizeSequence = 1;
@@ -53,6 +69,8 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
     if (state === 'closed') return;
     state = 'closed';
     lifetime.abort();
+    uploads?.close();
+    sender?.close();
     options.scoped?.setInteractiveGranted?.(false);
     try { writer?.close(); }
     catch { /* A faulty native writer cannot retain the channel listeners. */ }
@@ -157,6 +175,15 @@ export function startManagedV1Interactive(options: InteractiveOptions): {close()
           Buffer.byteLength(event.data, 'utf8') > MAX_INTERACTIVE_CONTROL_BYTES)
         throw new Error('interactive_frame_invalid');
       const parsed = JSON.parse(event.data) as unknown;
+      if (uploads && parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+          uploads.receive(parsed as Record<string, unknown>)) return;
+      if (sender && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const row = parsed as Record<string, unknown>;
+        if (row.t === 'document_read' || row.t === 'document_cancel' || row.t === 'document_describe') {
+          void sender.handle(row);
+          return;
+        }
+      }
       scoped = !!(parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
         (parsed as Record<string, unknown>).t === 'inventory_snapshot_v1_request');
       if (scoped ? scopedInFlight : interactiveInFlight) {

@@ -57,6 +57,9 @@ let feature_output_admitted = "output.admitted"
 let features = [ feature_output_admitted ]
 let max_features = 16
 
+type document_read = { approval : string; capability : string; target : string; offset : int }
+type document_chunk = { bytes : string; total : int; revision : string }
+
 type request =
   | Hello of {
       versions : int list;
@@ -68,6 +71,11 @@ type request =
   | Pair_request of { label : string }
   | Sessions_list
   | Sessions_project of session
+  | Documents_describe of session * string * string * string list
+  | Upload_begin of session * string * string * int
+  | Upload_part of session * int * string
+  | Upload_commit of session
+  | Documents_read of session * document_read
   | Output_open of { session : session; replay : replay }
   | Cancel of { target : Yojson.Safe.t }
 
@@ -77,6 +85,11 @@ let op_name = function
   | Pair_request _ -> "pair.request"
   | Sessions_list -> "sessions.list"
   | Sessions_project _ -> "sessions.project"
+  | Documents_describe _ -> "documents.describe"
+  | Upload_begin _ -> "uploads.begin"
+  | Upload_part _ -> "uploads.part"
+  | Upload_commit _ -> "uploads.commit"
+  | Documents_read _ -> "documents.read"
   | Output_open _ -> "output.open"
   | Cancel _ -> "cancel"
 
@@ -292,6 +305,14 @@ let features_of_json where = function
 
 let features_to_json names = `List (List.map (fun n -> `String n) names)
 
+let document_approval fields =
+  let approval = text ~maximum:43 "approval" (get "approval" fields) in
+  if String.length approval <> 43
+     || not (String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' -> true | _ -> false) approval)
+     || not (String.contains "AEIMQUYcgkosw048" approval.[42])
+  then invalid "invalid document approval";
+  approval
+
 let decode_fields (request : Envelope.request) =
   let fields = request.fields in
   match request.op with
@@ -336,6 +357,45 @@ let decode_fields (request : Envelope.request) =
   | "sessions.list" ->
       ignore (exact ~required:[] "sessions.list" fields);
       Sessions_list
+  | "uploads.begin" ->
+      let fields = exact ~required:[ "session"; "approval"; "name"; "size" ] "uploads.begin" fields in
+      let name = text ~maximum:255 "name" (get "name" fields) in
+      let size = match get "size" fields with
+        | `Int size when size > 0 && size <= 200 * 1024 * 1024 -> size
+        | _ -> invalid "invalid upload size"
+      in
+      Upload_begin (session_of_json (get "session" fields), document_approval fields, name, size)
+  | "uploads.part" ->
+      let fields = exact ~required:[ "session"; "offset"; "data" ] "uploads.part" fields in
+      (match get "offset" fields, get "data" fields with
+      | `Int offset, `String encoded when offset >= 0 && offset < 200 * 1024 * 1024 ->
+          (match Base64.decode encoded with
+          | Ok bytes when bytes <> "" && String.length bytes <= 8192 && Base64.encode_string bytes = encoded ->
+              Upload_part (session_of_json (get "session" fields), offset, bytes)
+          | _ -> invalid "invalid upload bytes")
+      | _ -> invalid "invalid upload part")
+  | "uploads.commit" ->
+      let fields = exact ~required:[ "session" ] "uploads.commit" fields in
+      Upload_commit (session_of_json (get "session" fields))
+  | "documents.describe" ->
+      let fields = exact ~required:[ "session"; "approval"; "target"; "bases" ] "documents.describe" fields in
+      let bases = match get "bases" fields with
+        | `List xs when List.length xs <= 8 -> List.map (text ~maximum:4096 "base") xs
+        | _ -> invalid "invalid document bases"
+      in
+      Documents_describe (session_of_json (get "session" fields), document_approval fields,
+        text ~maximum:4096 "target" (get "target" fields), bases)
+  | "documents.read" ->
+      let fields = exact ~required:[ "session"; "approval"; "capability"; "target"; "offset" ] "documents.read" fields in
+      let approval = document_approval fields in
+      let capability = text ~maximum:128 "capability" (get "capability" fields) in
+      let target = text ~maximum:4096 "target" (get "target" fields) in
+      let offset = match get "offset" fields with
+        | `Int n when n >= 0 && n <= 4194304 && n mod Bounds.chunk_bytes = 0 -> n
+        | _ -> invalid "invalid document offset"
+      in
+      if target.[0] <> '/' then invalid "expected an absolute document target";
+      Documents_read (session_of_json (get "session" fields), { approval; capability; target; offset })
   | "sessions.project" ->
       let fields = exact ~required:[ "session" ] "sessions.project" fields in
       Sessions_project (session_of_json (get "session" fields))
@@ -459,7 +519,7 @@ let decode_request_line limits line =
       | Error _ -> Error (request.req, error Bad_request "a key is given twice")
       | Ok _ -> (
           match decode_request request with
-          | Ok (Output_open _ | Sessions_project _) when not (exact_created line) ->
+          | Ok (Output_open _ | Sessions_project _ | Documents_describe _ | Documents_read _ | Upload_begin _ | Upload_part _ | Upload_commit _) when not (exact_created line) ->
               Error
                 ( request.req,
                   error Bad_request
@@ -480,6 +540,20 @@ let request_fields = function
           ~some:(fun f -> [ ("features", features_to_json f) ])
           features
   | Ping | Sessions_list -> []
+  | Documents_describe (session, approval, target, bases) ->
+      [ ("session", session_to_json session); ("approval", `String approval);
+        ("target", `String target); ("bases", `List (List.map (fun path -> `String path) bases)) ]
+  | Upload_begin (session, approval, name, size) ->
+      [ ("session", session_to_json session); ("approval", `String approval);
+        ("name", `String name); ("size", `Int size) ]
+  | Upload_part (session, offset, bytes) ->
+      [ ("session", session_to_json session); ("offset", `Int offset);
+        ("data", `String (Base64.encode_string bytes)) ]
+  | Upload_commit session -> [ ("session", session_to_json session) ]
+  | Documents_read (session, doc) ->
+      [ ("session", session_to_json session); ("approval", `String doc.approval);
+        ("capability", `String doc.capability);
+        ("target", `String doc.target); ("offset", `Int doc.offset) ]
   | Sessions_project session -> [ ("session", session_to_json session) ]
   | Pair_request { label } -> [ ("label", `String label) ]
   | Output_open { session; replay } ->
@@ -512,6 +586,10 @@ type reply =
   | Paired of credential
   | Sessions of row list
   | Projected_row of Yojson.Safe.t
+  | Document_link of string * string
+  | Upload_offset of int
+  | Uploaded of string
+  | Document_chunk of document_chunk
   | Output_end of end_reason
   | Cancel_ok
 
@@ -553,6 +631,12 @@ let reply_fields = function
   | Pong | Cancel_ok -> []
   | Paired credential -> [ ("credential", credential_to_json credential) ]
   | Sessions rows -> [ ("sessions", `List (List.map row_to_json rows)) ]
+  | Upload_offset n -> [ ("offset", `Int n) ]
+  | Uploaded path -> [ ("path", `String path) ]
+  | Document_link (url, ext) -> [ ("url", `String url); ("ext", `String ext) ]
+  | Document_chunk doc ->
+      [ ("data", `String (Base64.encode_string doc.bytes)); ("total", `Int doc.total);
+        ("revision", `String doc.revision) ]
   | Projected_row row -> [ ("row", row) ]
   | Output_end reason ->
       [
@@ -678,6 +762,28 @@ let decode_reply ~op fields =
           invalid
             "sessions.list reply: sessions must be a list of at most %d rows"
             Bounds.list_rows)
+  | "uploads.begin" | "uploads.part" ->
+      let fields = exact ~required:[ "offset" ] "upload reply" fields in
+      (match get "offset" fields with
+      | `Int n when n >= 0 && n <= 200 * 1024 * 1024 -> Upload_offset n
+      | _ -> invalid "invalid upload offset")
+  | "uploads.commit" ->
+      let fields = exact ~required:[ "path" ] "upload reply" fields in
+      Uploaded (text ~maximum:4096 "path" (get "path" fields))
+  | "documents.describe" ->
+      let fields = exact ~required:[ "url"; "ext" ] "documents.describe reply" fields in
+      Document_link (text ~maximum:12500 "url" (get "url" fields), text ~maximum:16 "ext" (get "ext" fields))
+  | "documents.read" ->
+      let fields = exact ~required:[ "data"; "total"; "revision" ] "documents.read reply" fields in
+      let revision = text ~maximum:128 "revision" (get "revision" fields) in
+      (match get "data" fields, get "total" fields with
+      | `String encoded, `Int total when total >= 0 && total <= 4194304 ->
+          (match Base64.decode encoded with
+          | Ok bytes when String.length bytes <= min total Bounds.chunk_bytes
+              && (bytes <> "" || total = 0) && Base64.encode_string bytes = encoded ->
+              Document_chunk { bytes; total; revision }
+          | _ -> invalid "invalid document bytes")
+      | _ -> invalid "invalid document chunk")
   | "sessions.project" ->
       let fields = exact ~required:[ "row" ] "sessions.project reply" fields in
       let row = get "row" fields in

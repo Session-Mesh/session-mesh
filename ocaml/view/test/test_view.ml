@@ -139,6 +139,36 @@ let setup fx =
   write (Filename.concat fx.home ".ssh/id_ed25519") "KEY";
   configure fx
 
+let test_document_read fx =
+  let t = setup fx in
+  let path = doc fx in
+  let open_doc () =
+    let admitted = ok (V.admit t (capability V.File path) ~rest:(rest_of path)) in
+    ok (V.open_admitted t admitted)
+  in
+  let check expected opened limit =
+    Alcotest.(check (result string (of_pp (fun ppf `Too_large -> Format.fprintf ppf "too large"))))
+      "bounded bytes" expected (V.read_bounded opened ~limit)
+  in
+  let with_doc f =
+    let opened = open_doc () in
+    Fun.protect ~finally:(fun () -> Unix.close opened.V.fd) (fun () -> f opened)
+  in
+  with_doc (fun opened ->
+      check (Ok "doc") opened 3;
+      check (Error `Too_large) opened 2;
+      Unix.rename path (path ^ ".old");
+      write path "new";
+      check (Ok "doc") opened 3);
+  with_doc (fun opened ->
+      write path "grew";
+      check (Error `Too_large) opened 3);
+  write path "";
+  with_doc (fun opened -> check (Ok "") opened 0);
+  let large = String.make 65537 'x' in
+  write path large;
+  with_doc (fun opened -> check (Ok large) opened 65537)
+
 let mode_of t path =
   match V.issue_scope t (resolved path) with
   | Ok (V.File, _) -> "f"
@@ -809,6 +839,7 @@ let () =
                       fs "relative lookup follows base order" test_relative_base_order ]);
       ( "review follow-ups",
         [
+          fs "bounded document read on the checked descriptor" test_document_read;
           fs "a descriptor closed on an exception" test_descriptor_closed_on_exception;
           fs "a listing hides protected entries" test_listing_hides_protected;
           fs "hidden entries count for truncation" test_listing_truncated_counts_hidden;

@@ -105,7 +105,7 @@ let observe (module Pty : Term_session.PTY) ~clock ~sw (session : Lx_protocol.se
 let random_bytes n =
   In_channel.with_open_bin "/dev/urandom" (fun ic -> really_input_string ic n)
 
-let start ~sw ~net ~clock (config : Front_env.t) ~socket_path ~project_client_id ~project =
+let start ~sw ~net ~clock (config : Front_env.t) ~socket_path ~project_client_id ~upload ~describe_document ~document ~project =
   match Front_auth.read_token (Filename.concat config.conf_dir "token") with
   | Error message -> Error message
   | Ok token ->
@@ -122,6 +122,9 @@ let start ~sw ~net ~clock (config : Front_env.t) ~socket_path ~project_client_id
               | Host_request.Refused _ | Host_request.Refused_not_text
               | Host_request.Unreachable ->
                   None);
+          upload;
+          describe_document;
+          document;
           project_client_id;
           project;
           observe = observe pty ~clock;

@@ -58,6 +58,52 @@ const LAYOUTS = [
 // A load of a document from the page's origin: what "unsupported" forbids.
 const DOCUMENT_LOAD = /^\/(?:view\/|static\/board\.html|demo-scene\/)/;
 
+test('paired file references use the shared reader and never fetch documents from the app origin', {skip}, async () => {
+  const bundle = await build({stdin: {contents: `
+    export {createDocumentReader} from './static/runner-document-v3.ts';
+    export {readDocument} from './static/transport-documents.ts';
+  `, resolveDir: ROOT}, bundle: true, write: false, format: 'iife', globalName: 'PairedDocuments'});
+  const browser = await chromium.launch(chromiumLaunchOptions(CHROMIUM, ['--no-sandbox']));
+  try {
+    for (const {options} of LAYOUTS) {
+      const page = await browser.newPage(options);
+      const requests: string[] = [];
+      page.on('request', request => requests.push(request.resourceType()));
+      await page.setContent('<iframe sandbox=""></iframe>');
+      for (const name of ['marked.min.js', 'purify.min.js'])
+        await page.addScriptTag({path: path.join(STATIC, 'vendor', name)});
+      await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      for (const [ext, text, selector] of [['.md', '# Sample', 'h1'], ['.html', '<h1>Sample</h1>', 'h1'],
+        ['.diff', '+Sample', 'pre.diff']] as const) {
+        const reads = await page.evaluate(async ({ext, text}) => {
+          const api = (window as unknown as {PairedDocuments: typeof import('../static/runner-document-v3.ts')
+            & typeof import('../static/transport-documents.ts')}).PairedDocuments;
+          const ref = 'a'.repeat(32);
+          const sent: string[] = [];
+          const reader = api.createDocumentReader({send(frame) {
+            const row = JSON.parse(frame);
+            sent.push(row.t);
+            if (row.t === 'document_read' && row.ref === ref)
+              queueMicrotask(() => reader.receive({v: 3, t: 'document_part', seq: row.seq,
+                offset: 0, total: text.length, data: btoa(text)}));
+          }}, {name: 'sample', created: 1}, new AbortController().signal);
+          const result = await api.readDocument(reader.request, {kind: 'file', url: '/view/runner-document/' + ref,
+            ext, inert: false, source: false}, {omitted: 'omitted'});
+          reader.close();
+          if (!result.ok) throw new Error(result.refusal);
+          const frame = document.querySelector('iframe')!;
+          await new Promise<void>(resolve => { frame.onload = () => resolve(); frame.srcdoc = result.srcdoc; });
+          return sent;
+        }, {ext, text});
+        assert.deepEqual(reads, ['document_read']);
+        assert.match(await page.frameLocator('iframe').locator(selector).textContent({timeout: 3000}) ?? '', /Sample/);
+      }
+      assert.deepEqual(requests, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('the message exists in English and French', () => {
   assert.ok(MESSAGE.length > 0);
   assert.ok((fr['transport.documentsUnsupported'] ?? '').length > 0);
@@ -116,6 +162,8 @@ declare function find(id: string): {kind: string} | undefined;
 declare const panes: {id: string; el: HTMLElement}[];
 declare const active: {id: string; el: HTMLElement} | null;
 declare const workController: unknown;
+declare function addPane(): unknown;
+declare function setActive(pane: typeof active): void;
 declare function openWeb(target: string): Promise<void>;
 declare function openSession(id: string): void;
 declare function setProjects(on: boolean): void;
@@ -552,9 +600,14 @@ describe('document mode "request"', {skip}, () => {
         const viewRequests = () => page.evaluate(() => testTransport.requests.filter(r => r.path.startsWith('/view/'))
           .map(r => `${r.method} ${r.path} ${r.destination}`));
 
+        await page.evaluate(() => openSession('alpha'));
+        await page.waitForFunction(() => active?.id === 'alpha' && !!(active as any).conn?.terminal);
+        const terminal = await page.evaluateHandle(() => (active as any).conn.terminal);
         // Markdown with a relative image and a relative link: rendered, the image and the link not followed, and said so.
         await page.evaluate(() => openWeb('/tmp/doc/notes.md'));
         const notes = await shown('web:/tmp/doc/notes.md', 'Notes');
+        assert.ok(await page.evaluate(original =>
+          (panes.find(p => p.id === 'alpha') as any)?.conn?.terminal === original, terminal));
         assert.deepEqual(await viewRequests(), ['GET /view/v2.f.capability/tmp/doc/notes.md?raw=1 empty']);
         assert.equal(await notes.content.locator('em').textContent(), 'text');
         assert.equal(await notes.content.getByRole('note').textContent(), OMITTED);
@@ -631,6 +684,35 @@ describe('document mode "request"', {skip}, () => {
         await context.close();
       });
   }
+
+  test('reopening a document in a full workspace keeps the active tab visible and the terminal connected', async () => {
+    const context = await browser.newContext({...LAYOUTS[0].options, locale: BROWSER_LOCALE});
+    try {
+      const page = await context.newPage();
+      await page.addInitScript(`globalThis.transportTestOptions = () => {\n${REQUEST_ROUTES} };`);
+      await page.goto(origin);
+      assert.equal(await page.evaluate(() => startOutcome), 'started');
+      await page.evaluate(() => openSession('alpha'));
+      await page.waitForFunction(() => active?.id === 'alpha' && !!(active as any).conn?.terminal);
+      const result = await page.evaluate(async () => {
+        const original = active;
+        const terminal = (original as any).conn.terminal;
+        addPane();
+        addPane();
+        setActive(original);
+        await openWeb('/tmp/doc/notes.md');
+        const documentPane = active;
+        setActive(original);
+        await openWeb('/tmp/doc/notes.md');
+        return {
+          focused: active === documentPane && active?.id === 'web:/tmp/doc/notes.md',
+          visible: !active?.el.classList.contains('tab-hidden'),
+          preserved: (original as any).conn?.terminal === terminal,
+        };
+      });
+      assert.deepEqual(result, {focused: true, visible: true, preserved: true});
+    } finally { await context.close(); }
+  });
 
   // The attributes and elements that would make a URL live in the frame, checked on its parsed document.
   const LIVE_URLS = (doc: Document = document): string[] => {

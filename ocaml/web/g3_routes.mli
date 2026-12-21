@@ -81,6 +81,14 @@ val accounts : t -> View_accounts.t
 val with_policy : t -> (View_policy.t -> 'a) -> 'a
 (** The function on a system thread, under the policy's lock. *)
 
+val describe_document : t -> string -> string list ->
+  (string * string, [ `Unavailable | `Out_of_scope | `Too_large ]) result
+
+val read_document : t -> Lx_protocol.document_read ->
+  (Lx_protocol.document_chunk, [ `Unavailable | `Out_of_scope | `Too_large ]) result
+(** Read one bounded chunk of a file covered by a current signed file link.
+    The extension separately checks its client and live session grant. *)
+
 val routes : t -> Route_handler.native list
 (** The native routes of the group, in registry order. *)
 
