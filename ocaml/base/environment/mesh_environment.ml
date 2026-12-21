@@ -105,7 +105,7 @@ let home = {
   name = "HOME"; timing = Per_use; default = None;
   describe = (function None -> "unset" | Some value -> value);
   parse = Option.some;
-  help = "Raw home directory. Attach and rename treat an empty value as root. Mesh Read requires an absolute path longer than one character. Worklog uses the account database if empty or missing.";
+  help = "Raw home directory. Attach, rename and open treat an empty value as root. Mesh Read requires an absolute path longer than one character. Worklog uses the account database if empty or missing.";
 }
 
 let wl_home = nonempty "WL_HOME" "Worklog repository. Empty uses home directory discovery."
@@ -132,7 +132,7 @@ let mesh_session = {
   name = "MESH_SESSION"; timing = Per_use; default = None;
   describe = (function None -> "unset" | Some value -> value);
   parse = Option.some;
-  help = "Raw session name. Work identity ignores empty values.";
+  help = "Raw session name. Work identity ignores empty values. Mesh Open strips whitespace before checking for a session.";
 }
 
 let work_debug = {
@@ -161,7 +161,7 @@ let tracker_only ?(getenv = Sys.getenv_opt) name =
 let session_token = {
   name = "MESH_SESSION_TOKEN"; timing = Per_use; default = None;
   describe = (fun _ -> "unset"); parse = Option.some;
-  help = "Board MCP requires a nonempty session credential. Any nonempty value prevents owner-only work writes and supplies the board trace identity. Work traces remain anonymous. Event hooks strip Unicode whitespace before use.";
+  help = "Board MCP requires a nonempty session credential. Any nonempty value prevents owner-only work writes and supplies the board trace identity. Work traces remain anonymous. Event hooks and Mesh Open strip whitespace before use.";
 }
 
 let name key = key.name
@@ -189,7 +189,7 @@ let raw_setting name timing help = {
 }
 
 let port = raw_setting "MESH_PORT" Mixed
-    "Board MCP uses 7690 if absent. Otherwise it parses an OCaml integer in 1–65535. Empty is invalid for Board MCP. Rename and logout use 7690 for an empty value."
+    "Board MCP uses 7690 if absent. Otherwise it parses an OCaml integer in 1–65535. Empty is invalid for Board MCP. Rename, open and logout use 7690 for an empty value."
 
 let notes_url = raw_setting "MESH_NOTES_MCP_URL" Per_use
     "Required Notes endpoint without query or fragment. Validated by the connector."
@@ -238,7 +238,7 @@ let directory_source name =
 let logout_source name =
   if name = port.name then read port else directory_source name
 
-(* Attach and rename expand a present but empty HOME to the root, while
+(* Attach, rename and open expand a present but empty HOME to the root, while
    an absent HOME still triggers the account lookup in Mesh_paths. *)
 let cli_path_source ?getenv name =
   if name = home.name then
