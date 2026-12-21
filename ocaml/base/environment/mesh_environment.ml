@@ -262,6 +262,17 @@ let event_source ?(getenv = Sys.getenv_opt) name =
   then getenv name
   else None
 
+let runtime_dir = raw_setting "MESH_RUNTIME_DIR" Mixed
+    "A nonempty path takes precedence over XDG_RUNTIME_DIR. Server ownership checks stay in the platform resolver."
+
+let xdg_runtime_dir = raw_setting "XDG_RUNTIME_DIR" Per_use
+    "Fallback runtime path. An empty value selects platform discovery when the Mesh override is also absent or empty."
+
+let runtime_source name =
+  if name = runtime_dir.name then read runtime_dir
+  else if name = xdg_runtime_dir.name then read xdg_runtime_dir
+  else None
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
@@ -270,7 +281,7 @@ let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; K
                 Key session_token; Key conf_dir; Key xdg_data_home; Key trace_journal;
                 Key port; Key notes_url; Key notes_token_file;
                 Key cache_dir; Key update_notice; Key update_check; Key update_debug;
-                Key trace_plugin; Key history_db; Key event_debug]
+                Key trace_plugin; Key history_db; Key event_debug; Key runtime_dir; Key xdg_runtime_dir]
 
 let documentation () =
   let row (Key k) =

@@ -60,12 +60,12 @@ let passwd_home () =
   | entry -> Some entry.Unix.pw_dir
   | exception Not_found -> None
 
-let runtime_dir ?(getenv = Sys.getenv_opt) ?(home = passwd_home)
+let runtime_dir ?(getenv = Mesh_environment.runtime_source) ?(home = passwd_home)
     ?(run_user_root = "/run/user") () =
   Runtime_dir.resolve ~getenv ~home ~run_user_root ~platform
     ~euid:(Unix.geteuid ())
 
-let client_socket_path ?(getenv = Sys.getenv_opt) ?(home = passwd_home) () =
+let client_socket_path ?(getenv = Mesh_environment.runtime_source) ?(home = passwd_home) () =
   let explicit name = Runtime_dir.env_nonempty getenv name in
   let path =
     match (explicit "MESH_RUNTIME_DIR", explicit "XDG_RUNTIME_DIR") with
