@@ -173,6 +173,12 @@ describe('a terminal through a transport adapter', {skip}, () => {
         await page.addInitScript(() => { (window as any).switchTest = true; });
         await page.goto(origin);
         assert.equal(await page.evaluate(() => startOutcome), 'started');
+        if (layout.name === 'phone') {
+          await page.evaluate(() => openSession('zqtermsess'));
+          await page.waitForFunction(() => testTransport.terminals.length === 1);
+          await accept(page, 0, 'REMOTE PANEL');
+          await shows(page, 'REMOTE PANEL');
+        }
         const discovery = await build({entryPoints: [path.join(STATIC, 'remote-runner-discovery.ts')],
           bundle: true, write: false, format: 'iife', globalName: 'WorkspaceFixture', target: 'es2022'});
         await page.addScriptTag({content: discovery.outputFiles[0]!.text});
@@ -204,6 +210,21 @@ describe('a terminal through a transport adapter', {skip}, () => {
           assert.equal(await button.getAttribute('aria-pressed'), 'true');
           assert.equal(await group.textContent(), title);
           assert.equal(await page.locator('.account-runner-session-menu button .name').isVisible(), true);
+        }
+        if (layout.name === 'phone') {
+          // Selecting a terminal panel while the remote Projects tab is open
+          // returns the paired workspace to Sessions and shows that terminal.
+          await page.locator('#btn-close-sessions').tap();
+          await page.locator('#btn-mobile-panels').tap();
+          await page.locator('#mobile-panels-list .mobile-panel-row > button:first-child')
+            .filter({hasText: 'zqtermsess'}).tap();
+          assert.equal(await page.locator('#btn-sessions').getAttribute('aria-pressed'), 'true');
+          assert.equal(await page.locator('#btn-projects').getAttribute('aria-pressed'), 'false');
+          assert.equal(await group.textContent(), 'Notes (1)');
+          assert.equal(await page.locator('.pane.active .term').isVisible(), true);
+          await shows(page, 'REMOTE PANEL');
+          await page.locator('#btn-menu').tap();
+          await page.locator('#btn-projects').tap();
         }
         await page.evaluate(() => { window.dispatchEvent(new Event('fixture-disconnect')); });
         assert.equal(await page.locator('.account-runner-session-menu').count(), 0);
