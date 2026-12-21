@@ -81,3 +81,8 @@ val board_command : string option key
 val executable_source : ?getenv:(string -> string option) -> string -> string option
 val resume_source : ?getenv:(string -> string option) -> string -> string option
 val artifact_env : ?getenv:(string -> string option) -> for_work:bool -> unit -> (string * string) list
+val carry_source : ?getenv:(string -> string option) -> string -> string option
+val image_source : ?getenv:(string -> string option) -> string -> string option
+val launch_source : ?getenv:(string -> string option) -> string -> string option
+val project_hooks_enabled : ?getenv:(string -> string option) ->
+  normalize:(string -> string option) -> string -> bool
