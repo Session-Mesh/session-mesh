@@ -79,28 +79,217 @@ let watch b ~recipient ~binding =
       | Ok () -> Ok watch
       | Error e -> Error (Watch.Storage e))
 
+let supported_hosts = [ "github.com"; "gitlab.com" ]
+let supported_host host = List.mem host supported_hosts
+
+let configured_policy b ~account host =
+  if not (supported_host host) then None
+  else match Forge_watch_settings.policy b.settings
+    ~account:{ Forge_watch_settings.host; alias = Option.map Api.account_name account } with
+  | Some policy -> policy
+  | None -> Some false
+
+let legacy_policy b ~account host = account = None && b.auto_approve host
+
 let auto_follow b ~account host =
-  match account with
-  | None -> Option.value ~default:(b.auto_approve host)
-      (Forge_watch_settings.policy b.settings
-         ~account:{ Forge_watch_settings.host = host; alias = None })
-  | Some alias -> Option.value ~default:false
-      (Forge_watch_settings.policy b.settings
-         ~account:{ Forge_watch_settings.host = host; alias = Some (Api.account_name alias) })
+  Option.value ~default:(legacy_policy b ~account host) (configured_policy b ~account host)
+
+let repository_identity = function
+  | `String text when String.length text <= 4096 ->
+      (try
+         let uri = Uri.of_string text in
+         match Uri.scheme uri, Uri.host uri with
+         | Some scheme, Some host
+           when String.lowercase_ascii scheme = "https" && String.lowercase_ascii host = host
+                && Uri.userinfo uri = None && Uri.port uri = None
+                && Uri.verbatim_query uri = None && Uri.fragment uri = None
+                && not (String.contains text '?') && not (String.contains text '#')
+                && supported_host host ->
+             let path = Uri.path uri in
+             let path = if String.ends_with ~suffix:"/" path then
+                 String.sub path 0 (String.length path - 1) else path in
+             let path = if String.ends_with ~suffix:".git" path then
+                 String.sub path 0 (String.length path - 4) else path in
+             if String.starts_with ~prefix:"/" path && String.length path > 1 then
+               let repo = String.sub path 1 (String.length path - 1) in
+               Some (host, repo)
+             else None
+         | _ -> None
+       with Invalid_argument _ -> None)
+  | _ -> None
+
+module Native = Mesh_project_reads.Project_native
+
+let native_header op fields =
+  List.assoc_opt "kind" fields = Some (`String "mesh-project-reply")
+  && List.assoc_opt "version" fields = Some (`Int 1)
+  && List.assoc_opt "op" fields = Some (`String op)
+
+let snapshot fields =
+  let get key = Option.value ~default:`Null (List.assoc_opt key fields) in
+  match Native.Boot.of_json (get "boot"), Native.Revision.of_json (get "revision"),
+        Native.Identifier.of_json (get "machine_id") with
+  | Some boot, Some revision, Some machine -> Some (boot, revision, machine)
+  | _ -> None
+
+let valid_title title =
+  let rec loop offset units =
+    if units > 240 then false
+    else if offset = String.length title then units > 0
+    else
+      let decoded = String.get_utf_8_uchar title offset in
+      let value = Uchar.to_int (Uchar.utf_decode_uchar decoded) in
+      Uchar.utf_decode_is_valid decoded
+      && (value >= 32 && value <> 127 || List.mem value [9; 10; 13])
+      && loop (offset + Uchar.utf_decode_length decoded) (units + if value > 65535 then 2 else 1)
+  in
+  loop 0 0
+
+let read_project b id =
+  match b.identity.host (`Assoc [ ("op", `String "project_read");
+      ("version", `Int 1); ("project_id", `String id) ]) with
+  | Host_request.Reply (`Assoc fields) -> (
+      match List.assoc_opt "status" fields, List.assoc_opt "project" fields with
+      | Some (`String "ok"), Some (`Assoc project)
+        when native_header "project_read" fields && Option.is_some (snapshot fields)
+          && List.assoc_opt "id" project = Some (`String id) -> Some (fields, project)
+      | _ -> None)
+  | Host_request.Reply _ | Host_request.Refused _ | Host_request.Refused_not_text
+  | Host_request.Unreachable -> None
+
+let project_repository project =
+  match List.assoc_opt "repository" project with
+  | Some (`Assoc repository) -> Option.bind (List.assoc_opt "url" repository) repository_identity
+  | _ -> None
+
+let project_detail b id =
+  Option.bind (read_project b id) (fun (_, project) ->
+      Option.map fst (project_repository project))
+
+let read_project_ids b =
+  match b.identity.host (`Assoc [ ("op", `String "project_list"); ("version", `Int 1) ]) with
+  | Host_request.Reply (`Assoc fields) -> (
+      match List.assoc_opt "status" fields, List.assoc_opt "projects" fields with
+      | Some (`String "uninitialized"), Some (`List [])
+        when native_header "project_list" fields &&
+          List.assoc_opt "complete" fields = Some (`Bool true) &&
+          List.assoc_opt "total" fields = Some (`Int 0) -> Some (None, [])
+      | Some (`String "ok"), Some (`List projects)
+        when native_header "project_list" fields && Option.is_some (snapshot fields)
+          && List.length projects <= 100 && List.assoc_opt "complete" fields = Some (`Bool true)
+          && List.assoc_opt "total" fields = Some (`Int (List.length projects)) ->
+          let rows = List.filter_map (function
+              | `Assoc row -> (
+                  match List.assoc_opt "id" row, List.assoc_opt "title" row with
+                  | Some (`String id), Some (`String title)
+                    when Option.is_some (Native.Identifier.of_string id) && valid_title title -> Some (id, title)
+                  | _ -> None)
+              | _ -> None) projects in
+          if List.length rows = List.length projects &&
+             List.length rows = List.length (List.sort_uniq String.compare (List.map fst rows))
+          then Some (snapshot fields, rows) else None
+      | _ -> None)
+  | Host_request.Reply _ | Host_request.Refused _ | Host_request.Refused_not_text
+  | Host_request.Unreachable -> None
+
+let member_of_project (recipient : Mesh_mail_ids.Identity.t) fields project =
+  let matches = function
+    | `Assoc row ->
+        let creation = match List.assoc_opt "created" row with
+          | Some (`Int n) -> Some (float_of_int n)
+          | Some (`Float n) -> Some n | _ -> None in
+        let local = match List.assoc_opt "machine_id" row with
+          | None -> true
+          | Some machine -> Some machine = List.assoc_opt "machine_id" fields in
+        local && List.assoc_opt "name" row = Some (`String (Mesh_mail_ids.Name.to_string recipient.name))
+        && creation = Some (Mesh_mail_ids.Stamp.to_float recipient.created)
+    | _ -> false in
+  let omitted = match List.assoc_opt "omitted_fields" fields with
+    | Some (`List rows) -> List.mem (`String "sessions") rows
+    | _ -> false in
+  if omitted then None
+  else match List.assoc_opt "sessions" project with
+  | Some (`List rows) -> Some (List.exists matches rows)
+  | _ -> None
+
+(* Repository equality identifies the project. If several projects share a
+   repository, a unique live session membership disambiguates them. Never
+   silently fall through to a different account after an ambiguous choice. *)
+let resolve_default b ~recipient (request : Forge_watch_provider.request) =
+  let alias (account : Forge_watch_settings.account) = Option.bind account.alias Api.account in
+  if not (supported_host request.host) then Ok None
+  else match Forge_watch_settings.routing b.settings ~host:request.host with
+    | None -> Error ()
+    | Some (default, []) -> Ok (Option.bind default alias)
+    | Some (default, overrides) ->
+        let _, repository, _ = Mesh_forge_reads.parts request.target in
+        let same_repo (host, path) = host = request.host &&
+          (if host = "github.com" then String.lowercase_ascii path = String.lowercase_ascii repository
+           else path = repository) in
+        let rec candidates expected acc = function
+          | [] -> Ok acc
+          | (id, _) :: rest -> (
+              match read_project b id with
+              | None -> Error ()
+              | Some (fields, _) when snapshot fields <> expected -> Error ()
+              | Some (fields, project) ->
+                  let omitted = match List.assoc_opt "omitted_fields" fields with
+                    | Some (`List rows) -> List.mem (`String "repository") rows
+                    | _ -> false in
+                  if omitted then Error ()
+                  else if Option.fold ~none:false ~some:same_repo (project_repository project) then
+                    candidates expected ((id, member_of_project recipient fields project) :: acc) rest
+                  else candidates expected acc rest) in
+        match read_project_ids b with
+        | None -> Error ()
+        | Some (expected, projects) -> (
+            match candidates expected [] projects with
+            | Error () -> Error ()
+            | Ok _ when read_project_ids b <> Some (expected, projects) -> Error ()
+            | Ok rows ->
+                let selected = match rows with
+                  | [] -> Ok None
+                  | [ (id, _) ] -> Ok (Some id)
+                  | _ when List.exists (fun (_, member) -> Option.is_none member) rows -> Error ()
+                  | _ -> (match List.filter (fun (_, member) -> member = Some true) rows with
+                      | [ (id, _) ] -> Ok (Some id)
+                      | _ -> Error ()) in
+                Result.map (fun id ->
+                    let override = Option.bind id (fun id -> List.assoc_opt id overrides) in
+                    Option.bind (Option.fold ~none:default ~some:Option.some override) alias) selected)
 
 (* Validate and canonicalize, check that the host has a credential file (not
    read here), then the pair's row: nothing reaches the forge before a grant. *)
 let register b ~recipient ~account text =
   match Forge_watch_provider.canonical text with
   | None -> refusal Api.Invalid_request
-  | Some request when not (b.credential ~account request.host) ->
-      refusal Api.Forge_unconfigured
   | Some request -> (
+      let default_request = account = None in
+      let selected = match account with
+        | Some _ -> Ok account
+        | None -> (
+            match b.identity.blocking (fun () -> Store.default_binding b.store ~recipient ~url:request.binding) with
+            | Error e -> Error (storage_error e)
+            | Ok (Some binding) -> (
+                match Forge_watch_provider.selection binding with
+                | Some (previous, account) when previous.binding = request.binding -> Ok account
+                | _ -> Error (storage_error Store.Storage))
+            | Ok None -> Result.map_error (fun () -> refusal Api.Forge_unconfigured)
+                (resolve_default b ~recipient request)) in
+      match selected with
+      | Error response -> response
+      | Ok account when not (b.credential ~account request.host) -> refusal Api.Forge_unconfigured
+      | Ok account ->
       let binding = Forge_watch_provider.binding request account in
+      let policy = configured_policy b ~account request.host in
+      let auto = Option.value ~default:(legacy_policy b ~account request.host) policy in
+      let register = if default_request then
+          Store.request_default ~url:request.binding ~auto_pending:(policy = None)
+        else if policy = None then Store.request else Store.request_configured in
       match
         mutate b (fun () ->
-            Store.request b.store ~recipient ~binding
-              ~auto:(auto_follow b ~account request.host) ~now:(b.now ()))
+            register b.store ~recipient ~binding
+              ~auto ~now:(b.now ()))
       with
       | Error e -> storage_error e
       | Ok (Store.Awaiting_owner grant) ->
@@ -333,8 +522,6 @@ let credentials b _owner (ctx : Route_handler.context) =
   in
   Json_api.respond response
 
-let supported_host = function "github.com" | "gitlab.com" -> true | _ -> false
-
 let credential_account_json = function
   | None -> `Null
   | Some account -> `String (Api.account_name account)
@@ -349,69 +536,31 @@ let has_account b host account =
       Forge_watch_credentials.host_name row.host = host && row.account = account)
     (b.credentials.list ())
 
-let host_of_repository = function
-  | `String text when String.length text <= 4096 ->
-      (try
-         let uri = Uri.of_string text in
-         match Uri.scheme uri, Uri.host uri with
-         | Some scheme, Some host
-           when String.lowercase_ascii scheme = "https" && String.lowercase_ascii host = host
-                && Uri.userinfo uri = None && Uri.port uri = None
-                && Uri.verbatim_query uri = None && Uri.fragment uri = None
-                && Uri.path uri <> "" && not (String.contains text '?') && not (String.contains text '#')
-                && supported_host host -> Some host
-         | _ -> None
-       with Invalid_argument _ -> None)
-  | _ -> None
-
-let project_detail b id =
-  let response = b.identity.host (`Assoc [ ("op", `String "project_read");
-      ("version", `Int 1); ("project_id", `String id) ]) in
-  match response with
-  | Host_request.Reply (`Assoc fields) ->
-      (match List.assoc_opt "status" fields, List.assoc_opt "project" fields with
-      | Some (`String "ok"), Some (`Assoc project) ->
-          (match List.assoc_opt "id" project with
-          | Some (`String project_id) when project_id = id ->
-              (match List.assoc_opt "repository" project with
-              | Some (`Assoc repository) -> Option.bind (List.assoc_opt "url" repository) host_of_repository
-              | _ -> None)
-          | _ -> None)
-      | _ -> None)
-  | Host_request.Reply _ | Host_request.Refused _ | Host_request.Refused_not_text
-  | Host_request.Unreachable -> None
-
-let project_ids b =
-  match b.identity.host (`Assoc [ ("op", `String "project_list"); ("version", `Int 1) ]) with
-  | Host_request.Reply (`Assoc fields) ->
-      (match List.assoc_opt "status" fields, List.assoc_opt "projects" fields with
-      | Some (`String ("ok" | "uninitialized")), Some (`List projects) ->
-          List.filter_map (function
-              | `Assoc row ->
-                  (match List.assoc_opt "id" row, List.assoc_opt "title" row with
-                  | Some (`String id), Some (`String title)
-                    when String.length id <= 80 && String.length title <= 240 -> Some (id, title)
-                  | _ -> None)
-              | _ -> None) projects
-      | _ -> [])
-  | Host_request.Reply _ | Host_request.Refused _ | Host_request.Refused_not_text
-  | Host_request.Unreachable -> []
+let account_referenced b host account =
+  let settings_account = { Forge_watch_settings.host; alias = Option.map Api.account_name account } in
+  match Forge_watch_settings.references b.settings ~account:settings_account with
+  | None -> Error Store.Storage
+  | Some true -> Ok true
+  | Some false ->
+      b.identity.blocking (fun () -> Store.bindings b.store)
+      |> Result.map (List.exists (fun binding ->
+          match Forge_watch_provider.selection binding with
+          | Some (request, selected) -> request.host = host && selected = account
+          | None -> false))
 
 let configuration b _owner (ctx : Route_handler.context) =
   let account_json (row : Forge_watch_credentials.selection) =
     let account = { Forge_watch_settings.host = Forge_watch_credentials.host_name row.host;
                     alias = Option.map Api.account_name row.account } in
-    let automatic = Option.value ~default:(b.auto_approve account.host)
-        (Forge_watch_settings.policy b.settings ~account) in
+    let automatic = auto_follow b ~account:row.account account.host in
     let gitlab = if row.host <> Forge_watch_credentials.Gitlab then `Null else
       match b.credentials.inspect_gitlab ~account:row.account ~revision:row.revision with
       | None -> `Assoc [ ("available", `Bool false) ]
       | Some metadata ->
           let due = match metadata.expires_at with
             | None -> None
-            | Some date -> Forge_watch_expiry.warnings b.expiry ~now:(b.now ())
-                ~account:{ Forge_watch_expiry.host = account.host; alias = account.alias }
-                ~expiry_date:date |> (function item :: _ -> Some item | [] -> None) in
+            | Some _ when not metadata.active || metadata.self_rotate -> None
+            | Some date -> Forge_watch_expiry.due ~now:(b.now ()) ~expiry_date:date in
           `Assoc [ ("available", `Bool true); ("active", `Bool metadata.active);
             ("expiresAt", Option.fold ~none:`Null ~some:(fun date -> `String date) metadata.expires_at);
             ("scopes", `List (List.map (fun scope -> `String scope) metadata.scopes));
@@ -425,26 +574,33 @@ let configuration b _owner (ctx : Route_handler.context) =
   in
   let default_json = match Forge_watch_settings.defaults b.settings with
     | None -> []
-    | Some rows -> List.map (fun (host, account) ->
+    | Some rows -> List.map (fun host ->
+        let account = Option.join (List.assoc_opt host rows) in
         `Assoc [ ("host", `String host); ("account", Option.fold ~none:`Null
           ~some:(fun account -> Option.fold ~none:`Null ~some:(fun a -> `String a)
-            account.Forge_watch_settings.alias) account) ]) rows
+            account.Forge_watch_settings.alias) account) ]) supported_hosts
   in
-  let projects = project_ids b |> List.filter_map (fun (id, title) ->
-      match project_detail b id with
-      | None -> None
-      | Some host ->
+  let projects = match read_project_ids b with
+    | None -> []
+    | Some (expected, projects) ->
+      let rows = projects |> List.filter_map (fun (id, title) ->
+      match read_project b id with
+      | Some (fields, project) when snapshot fields = expected ->
+          Option.map (fun (host, _) ->
           let selected = Forge_watch_settings.project b.settings ~project_id:id ~host in
-          Some (`Assoc [ ("id", `String id); ("title", `String title); ("host", `String host);
+          `Assoc [ ("id", `String id); ("title", `String title); ("host", `String host);
             ("selection", (match selected with
               | Some Forge_watch_settings.Inherit | None -> `Assoc [ ("mode", `String "inherit") ]
               | Some (Forge_watch_settings.Explicit account) ->
                   `Assoc [ ("mode", `String "account"); ("account", Option.fold ~none:`Null
-                    ~some:(fun alias -> `String alias) account.alias) ])) ]) )
+                    ~some:(fun alias -> `String alias) account.alias) ])) ]) (project_repository project)
+      | _ -> None) in
+      if read_project_ids b = Some (expected, projects) then rows else []
   in
   let response =
     if not (Py_request.query_empty (Py_request.query ctx.request)) then error 400 "invalid_fields"
     else reply_json 200 (`Assoc [
+      ("hosts", `List (List.map (fun host -> `String host) supported_hosts));
       ("accounts", `List (List.map account_json (b.credentials.list ())));
       ("defaults", `List default_json);
       ("projects", `List projects);
@@ -531,7 +687,7 @@ let set_default b owner ctx =
       match List.sort compare fields with
       | [ ("account", account); ("host", `String host) ] when supported_host host ->
           (match account_of_json account with
-          | Some selected when Option.fold ~none:true ~some:(fun a -> has_account b host (Some a)) selected ->
+          | Some selected when has_account b host selected ->
               let selected = Option.map (fun a -> { Forge_watch_settings.host; alias = Some (Api.account_name a) }) selected in
               (match Forge_watch_settings.set_default b.settings ~host ~account:selected with
               | Ok () -> ok [] | Error `Invalid -> error 400 "invalid_fields"
@@ -547,7 +703,13 @@ let add_account b owner ctx =
           (match account_of_json account with
           | None -> error 400 "invalid_fields"
           | Some account ->
-              (match b.credentials.add ~host ~account ~token with
+              (* The path may be absent, but its identity can still authorize
+                 an existing grant or be selected by a project. Require
+                 recovery of that credential before its principal can change. *)
+              (match account_referenced b host account with
+              | Error fault -> storage_error fault
+              | Ok true -> error 409 "account_exists"
+              | Ok false -> match b.credentials.add ~host ~account ~token with
               | Error fault ->
                   let status, code = Forge_watch_credentials.response_error fault in error status code
               | Ok () ->

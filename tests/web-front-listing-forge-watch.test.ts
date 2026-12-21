@@ -22,7 +22,7 @@ type Listing = {forgeWatchRequests: Request[]; forgeWatch: {enabled: boolean; au
 const HOST = 'forge.invalid';
 const PULL = `https://${HOST}/example/project/pull/42`;
 
-test('only the owner listing reports why forge watch could not start', {timeout: 180_000}, async () => {
+test('forge watch initializes an empty credential store and reports unsafe stores to the owner', {timeout: 180_000}, async () => {
   const lab = await production('forge-watch-startup-', {
     beforeServer: async where => { where.env.MESH_SESSIONS_WAIT = '0'; },
   });
@@ -35,21 +35,27 @@ test('only the owner listing reports why forge watch could not start', {timeout:
     };
     const forgeConfig = path.join(lab.where.confDir, 'forge-watch');
     const tokens = path.join(forgeConfig, 'tokens');
-    await expectNotice('credentials-missing');
+    const owner = await lab.send('GET', '/api/sessions?since=0', 'bearer');
+    assert.equal(owner.status, 200);
+    assert.equal((JSON.parse(owner.body) as Listing).forgeWatch.enabled, true);
+    assert.equal(fs.statSync(tokens).mode & 0o777, 0o700);
+    const configuration = await lab.send('GET', '/api/forge-watch/configuration', 'cookie-origin');
+    assert.equal(configuration.status, 200);
+    assert.deepEqual(JSON.parse(configuration.body).accounts, []);
     const session = await lab.send('GET', '/api/sessions', 'cx1');
     assert.equal(session.status, 401);
     assert.doesNotMatch(session.body, /credentials-missing/);
 
     await lab.side.stopServer();
-    fs.mkdirSync(forgeConfig, {mode: 0o700});
-    fs.mkdirSync(tokens, {mode: 0o700});
     fs.chmodSync(tokens, 0o770);
     await lab.restartServer();
     await expectNotice('credentials-directory');
 
     await lab.side.stopServer();
     fs.chmodSync(tokens, 0o700);
-    fs.mkdirSync(path.join(forgeConfig, 'watch.sqlite3'), {mode: 0o700});
+    const database = path.join(forgeConfig, 'watch.sqlite3');
+    fs.unlinkSync(database);
+    fs.mkdirSync(database, {mode: 0o700});
     await lab.restartServer();
     await expectNotice('startup-failed');
   } finally {

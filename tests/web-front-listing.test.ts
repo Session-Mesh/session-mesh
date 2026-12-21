@@ -624,6 +624,23 @@ async function scenario(isolated: boolean): Promise<void> {
     }
     const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8')) as Record<string, Record<string, unknown>>;
     const recorded = golden[section]!;
+    // The Forges configuration can now create the first credential on a fresh install. mesh-web
+    // initializes the private empty token store, whereas the reference server disabled the feature
+    // until the directory was created manually. Expect the new exact value and wire representation
+    // without replacing the historical reference-server recording.
+    const withEmptyForgeStore = (answer: Normal): Normal => {
+      if (!answer.value || typeof answer.value !== 'object' || Array.isArray(answer.value)) return answer;
+      const value = answer.value as Record<string, unknown>;
+      if (JSON.stringify(value.forgeWatch) !== '{"enabled":false,"autoApprove":false,"startupNotice":"credentials-missing"}')
+        return answer;
+      return {
+        ...answer,
+        value: {...value, forgeWatch: {enabled: true, autoApprove: false}},
+        skeleton: answer.skeleton.replace(
+          '"forgeWatch": {"enabled": false, "autoApprove": false, "startupNotice": "credentials-missing"}',
+          '"forgeWatch": {"enabled": true, "autoApprove": false}'),
+      };
+    };
     assert.deepEqual(Object.keys(observed), Object.keys(recorded), 'the requests are the recorded ones');
     // Both committed recordings are reference-server outputs. The two lost sessions may be recorded as stopped or
     // recovered on the first answer after restart, depending on whether the management ledger or restart round
@@ -646,10 +663,11 @@ async function scenario(isolated: boolean): Promise<void> {
         if (a.length !== b.length) { failures.push(`${key}: ${a.length} answers recorded, ${b.length} given`); continue; }
         for (let i = 0; i < a.length; i += 1) {
           const name = `${key}${a.length > 1 ? `#${i}` : ''}`;
-          const d = compareResponses(name, a[i]!, b[i]!, isolated);
+          const expected = withEmptyForgeStore(a[i]!);
+          const d = compareResponses(name, expected, b[i]!, isolated);
           const otherSection = isolated ? 'in place' : 'in a PID namespace';
           const alternate = key === 'listing after a host restart' && i === 0
-            ? listingParityAlternative(a[i]!, (golden[otherSection]![key] as Normal[])[0]!, i) : undefined;
+            ? listingParityAlternative(expected, withEmptyForgeStore((golden[otherSection]![key] as Normal[])[0]!), i) : undefined;
           if (d && (!alternate || compareResponses(name, alternate, b[i]!, isolated) !== undefined)) failures.push(d);
         }
       }

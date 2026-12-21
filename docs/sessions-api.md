@@ -113,7 +113,7 @@ read. The count can therefore go back for one round (1, 0, 1 across three genera
 ## Forge watch requests
 
 `forgeWatch` is `{"enabled": boolean, "autoApprove": boolean}`, in every answer. `enabled` is `true` when
-the web server started forge watch: the directory `<MESH_CONF_DIR>/forge-watch/tokens/` exists, is a
+the web server started forge watch: it initializes `<MESH_CONF_DIR>/forge-watch/tokens/` if absent; this is a
 directory of the server's user and is not writable by its group or others. `autoApprove` is `true` when
 `MESH_FORGE_WATCH_AUTO_APPROVE` names any host (`*`, or a comma-separated list of host names). One
 invalid item in that list, such as an IP address, a port or `*` beside host names, turns
@@ -137,7 +137,7 @@ the log. Each item:
 | `recipient` | `{id, created, agent}` | The session incarnation that asked: its name, its `created` stamp and its agent. |
 | `request` | string | The pull or merge request URL in its canonical form (`https://<host>/<path>`, lowercase host, no trailing `/`). |
 | `host` | string | The lowercase forge hostname. |
-| `account` | string, optional | The named credential selected for this watch. Omitted for the default credential. |
+| `account` | string, optional | The named credential selected for this watch. Omitted for the legacy implicit credential. |
 | `repository` | string | `owner/repo` (GitHub) or the project path (GitLab). |
 | `number` | integer | The pull or merge request number. |
 | `created` | number | When the request was first made, in seconds; for a request made again after a stop, when it was made again. |

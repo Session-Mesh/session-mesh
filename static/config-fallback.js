@@ -190,6 +190,7 @@ window.MeshConfigFallback = {
   "forgeConfig.threshold.1h": "1 hour",
   "forgeConfig.gitlabHint": "Create a personal access token on GitLab using the same account.",
   "forgeConfig.gitlabIdentity": "GitLab could not verify the account for the existing token.",
+  "forgeConfig.gitlabRotationRequired": "This token supports rotation. Use Rotate token to renew it.",
   "forgeConfig.gitlabMismatch": "The new token belongs to a different GitLab account.",
   "forgeConfig.accountExists": "An account with this alias already exists on this host.",
   "forgeConfig.tokenRejected": "The forge rejected the token. Check its validity and scopes.",
