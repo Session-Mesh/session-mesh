@@ -158,11 +158,20 @@ let tracker_only ?(getenv = Sys.getenv_opt) name =
   then getenv name
   else None
 
+let session_token = {
+  name = "MESH_SESSION_TOKEN"; timing = Per_use; default = None;
+  describe = (fun _ -> "unset"); parse = Option.some;
+  help = "Raw session credential. Any nonempty value prevents owner-only work writes.";
+}
+
+let name key = key.name
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
                 Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout;
-                Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration]
+                Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration;
+                Key session_token]
 
 let documentation () =
   let row (Key k) =

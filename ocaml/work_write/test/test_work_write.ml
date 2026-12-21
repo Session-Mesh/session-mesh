@@ -255,6 +255,10 @@ let test_concurrent_writers () =
     (List.init n Fun.id)
 
 let test_agent_session_refused () =
+  Alcotest.(check (list string)) "owner write refusal markers"
+    [ "MESH_SESSION"; "MESH_SESSION_TOKEN"; "WL_SESSION"; "WL_AGENT";
+      "CLAUDE_CODE_SESSION_ID"; "OPENCODE_SESSION_ID"; "CODEX_THREAD_ID" ]
+    Work_write.Ww_cmd.session_variables;
   let repo = fixture () in
   List.iter
     (fun name ->
@@ -262,6 +266,8 @@ let test_agent_session_refused () =
       Alcotest.(check int) (name ^ ": exit 9") 9 r.code;
       Alcotest.(check string) (name ^ ": code") "agent_session" (code_of r))
     Work_write.Ww_cmd.session_variables;
+  let whitespace = run ~env:[ ("MESH_SESSION_TOKEN", " ") ] repo (request (qid 0) "yes") in
+  Alcotest.(check int) "token is not trimmed" 9 whitespace.code;
   Alcotest.(check int) "an empty value is unset" 0 (run ~env:[ ("MESH_SESSION", "") ] repo (request (qid 1) "y")).code;
   Alcotest.(check int) "only the last answer written" 1 (List.length (answer_events repo))
 

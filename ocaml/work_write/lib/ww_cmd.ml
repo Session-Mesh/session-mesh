@@ -12,20 +12,15 @@ open E
 
 let schema_version = 1
 
-let session_variables =
-  [
-    "MESH_SESSION";
-    "MESH_SESSION_TOKEN";
-    "WL_SESSION";
-    "WL_AGENT";
-    "CLAUDE_CODE_SESSION_ID";
-    "OPENCODE_SESSION_ID";
-    "CODEX_THREAD_ID";
-  ]
+let session_keys =
+  let open Mesh_environment in
+  [mesh_session; session_token; wl_session; wl_agent; claude_session; opencode_session; codex_thread]
 
-let outside_agent_session getenv =
-  let set name = match getenv name with Some v -> v <> "" | None -> false in
-  if List.exists set session_variables then
+let session_variables = List.map Mesh_environment.name session_keys
+
+let outside_agent_session () =
+  let set key = match Mesh_environment.read key with Some v -> v <> "" | None -> false in
+  if List.exists set session_keys then
     Error
       (E.make "agent_session"
          "work-write runs only for the web server's signed-in owner, not in an agent session; \
@@ -54,10 +49,10 @@ let outcome ~uncommitted = function
    after the event is durable: the answer stands, and the reply says that it
    is not committed (the reason, which may name paths, goes to standard
    error only). *)
-let run ?(getenv = Sys.getenv_opt) (Ww_request.Answer { question; text; edit; choices }) =
+let run ?getenv (Ww_request.Answer { question; text; edit; choices }) =
   let problems = ref [] in
   let warn why = problems := why :: !problems in
-  let* ctx = Result.map_error of_worklog (W.Ctx.of_env ~getenv ~warn ()) in
+  let* ctx = Result.map_error of_worklog (W.Ctx.of_env ?getenv ~warn ()) in
   let* recorded = lift (Q.answer_once ctx ~owner_web:true ~edit ~choices ~question ~text ~by:Q.owner_by ()) in
   List.iter (fun why -> prerr_endline ("work-write: " ^ E.safe_text why)) (List.rev !problems);
   outcome ~uncommitted:(!problems <> []) recorded
@@ -69,7 +64,7 @@ let exit_code (e : E.t) =
   | _ -> Work_read.Wr_out.exit_code e
 
 let of_request () =
-  let* () = outside_agent_session Sys.getenv_opt in
+  let* () = outside_agent_session () in
   let* text = Work_read.Wr_request.read ~max_bytes:Ww_request.max_bytes stdin in
   let* request = Ww_request.parse text in
   run request
