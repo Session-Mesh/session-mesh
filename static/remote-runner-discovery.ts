@@ -569,9 +569,30 @@ export function mountRemoteRunnerDiscovery(
     const entries = new Map<ExactRunnerSession, HTMLLIElement>();
     const headings = new Map<HTMLElement, {title: string; rows: HTMLLIElement[]}>();
     const filter = doc.querySelector<HTMLInputElement>('#filter');
+    const noMatch = doc.createElement('div');
+    noMatch.className = 'runner-filter-empty';
+    const message = doc.createElement('p');
+    message.setAttribute('aria-live', 'polite');
+    const clear = doc.createElement('button');
+    clear.type = 'button';
+    clear.className = 'btn';
+    noMatch.append(message, clear);
+    clear.addEventListener('click', () => {
+      if (!filter || signal.aborted || !menu.isConnected) return;
+      filter.value = '';
+      filter.dispatchEvent(new Event('input', {bubbles: true}));
+      filter.focus({preventScroll: true});
+    });
     const applyFilter = () => {
       const term = filter?.value.trim().toLowerCase() ?? '';
-      for (const item of entries.values()) item.hidden = !item.dataset.name?.includes(term);
+      let matches = 0;
+      for (const item of entries.values()) {
+        item.hidden = !item.dataset.name?.includes(term);
+        if (!item.hidden) matches++;
+      }
+      if (term && entries.size && !matches) {
+        if (!noMatch.parentNode) list.after(noMatch);
+      } else noMatch.remove();
       for (const [heading, {title, rows}] of headings) {
         const visible = rows.filter(row => !row.hidden).length;
         heading.hidden = visible === 0;
@@ -678,6 +699,12 @@ export function mountRemoteRunnerDiscovery(
         menu.addEventListener('mesh-workspace-view', e => renderWorkspace((e as CustomEvent).detail === 'projects'));
         renderWorkspace(false);
       }
+      const translateFilter = () => {
+        message.textContent = t('account.runnerSessionNoMatch');
+        clear.textContent = t('account.runnerSessionClearFilter');
+      };
+      translateFilter();
+      refreshRows.push(translateFilter);
       menu.append(details, list, cancel);
     }
     const owner = selectionAbort;
