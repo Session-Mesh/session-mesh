@@ -644,7 +644,8 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
     ?(renew = fun _ ~token:_ -> Error ())
     ?(with_read = fun _ read -> read ())
     ?(is_serialized = fun _ -> false)
-    ?(now = Unix.gettimeofday) ?(auto_approve = Off) ?(log = prerr_endline) () =
+    ?(now = Unix.gettimeofday) ?(auto_approve = Off) ?(log = prerr_endline)
+    ?(publish_settings = fun _ -> ()) () =
   let ( let* ) = Result.bind in
   let tokens_dir = tokens_dir conf_dir in
   let* connector =
@@ -920,6 +921,7 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
             ~path:(Filename.concat (Filename.dirname tokens_dir) "expiry-reminders.json");
         auto_approve = covers auto_approve;
         auto_approve_on = auto_approve <> Off;
+        publish_settings;
         live;
         connect;
         disconnect;
@@ -957,14 +959,14 @@ let expiry_once ?(can_notify = fun () -> true) (backend : Forge_watch_route.back
         | Some _ | None -> ())
     (backend.credentials.list ())
 
-let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers
+let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers ~publish_settings
     ?(log = prerr_endline) ?(can_notify = fun () -> false)
     ?(notify = fun ~already_sent:_ ~on_sent:_ _ -> false) () =
   let ( let* ) = Result.bind in
   let* (execute, with_read, is_serialized), renew = https ~net ~clock in
   let* backend, poll_once =
     prepare ~sw ~clock ~conf_dir ~identity ~wake ~execute ~renew ~with_read ~offers
-      ~is_serialized ~auto_approve ()
+      ~is_serialized ~auto_approve ~publish_settings ()
   in
   Eio.Fiber.fork_daemon ~sw (fun () ->
       while true do
@@ -1009,15 +1011,18 @@ let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~offers ~getenv ?(log = pre
         auto_approve_setting (getenv "MESH_FORGE_WATCH_AUTO_APPROVE")
       in
       Option.iter log warning;
-      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers ~log ~can_notify ~notify () with
+      let requests = ref None in
+      let publish_settings settings = provide ~requests:!requests ~settings in
+      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers
+              ~log ~can_notify ~notify ~publish_settings () with
       | Error message -> disabled ("startup-failed", message)
       | Ok (backend : Forge_watch_route.backend) ->
+          let settings = Forge_watch_route.settings backend in
           log
-            (if backend.auto_approve_on then
-               "mesh-web: forge watch enabled (requests approved automatically)"
+            (if Yojson.Safe.Util.member "autoApprove" settings = `Bool true then
+               "mesh-web: forge watch enabled (requests may be approved automatically)"
              else "mesh-web: forge watch enabled");
-          provide
-            ~requests:(Some (fun () ->
-              Forge_watch_route.requests backend |> Result.map_error ignore))
-            ~settings:(Forge_watch_route.settings backend);
+          requests := Some (fun () ->
+            Forge_watch_route.requests backend |> Result.map_error ignore);
+          publish_settings settings;
           Some backend)
