@@ -149,6 +149,15 @@ let migrate_v7 =
 let migrate_v8 =
   "CREATE UNIQUE INDEX watches_grant ON watches(grant_id);PRAGMA user_version=9"
 
+(* An omitted-account request pins the resolved account for this URL and
+   incarnation, even if the configured default subsequently changes. Every
+   historical implicit binding came from an omitted-account request. *)
+let migrate_v9 =
+  "ALTER TABLE grants ADD COLUMN default_url TEXT;\
+   UPDATE grants SET default_url=binding WHERE binding NOT LIKE '@%';\
+   CREATE UNIQUE INDEX grants_default_url ON grants(recipient_key,default_url);\
+   PRAGMA user_version=10"
+
 let rec migrate db =
   match query db "PRAGMA user_version" [] with
   | [ [| Db.Data.INT 0L |] ] ->
@@ -178,7 +187,10 @@ let rec migrate db =
   | [ [| Db.Data.INT 8L |] ] ->
       check (Db.exec db migrate_v8);
       migrate db
-  | [ [| Db.Data.INT 9L |] ] -> ()
+  | [ [| Db.Data.INT 9L |] ] ->
+      check (Db.exec db migrate_v9);
+      migrate db
+  | [ [| Db.Data.INT 10L |] ] -> ()
   | _ -> raise (Failure Storage)
 
 let open_store path =
@@ -469,11 +481,34 @@ let pending_full db ~recipient_key =
 let stop_mark db (grant : grant) =
   count db "SELECT stopped FROM grants WHERE id=?" [ text grant.grant_id ]
 
-let request t ~recipient ~binding ~auto ~now =
+let default_binding_in db ~recipient_key ~url =
+  match query db "SELECT binding FROM grants WHERE recipient_key=? AND default_url=?"
+          [ text recipient_key; text url ] with
+  | [] -> None
+  | [ [| Db.Data.TEXT binding |] ] -> Some binding
+  | _ -> raise (Failure Storage)
+
+let default_binding t ~recipient ~url =
+  transaction t (fun db -> default_binding_in db ~recipient_key:(recipient_key recipient) ~url)
+
+let request_selected t ~recipient ~binding ~default_url ~auto ~auto_pending ~now =
   transaction t (fun db ->
       let now = finite now in
       if not (bounded Mesh_forge_watch_api.binding_limit binding) then raise (Failure Invalid);
       let recipient_key = recipient_key recipient in
+      (* The caller checked the chosen credential and policy outside the
+         transaction. A competing request may have pinned another account in
+         the meantime; retry through the resolver, never grant that account
+         using the stale checks. *)
+      Option.iter (fun url ->
+          if not (bounded 1024 url)
+             || Option.map fst (Mesh_forge_watch_api.selection binding) <> Some url
+          then raise (Failure Invalid);
+          match default_binding_in db ~recipient_key ~url with
+          | Some chosen when chosen <> binding -> raise (Failure Storage)
+          | _ ->
+              exec db "UPDATE grants SET default_url=? WHERE recipient_key=? AND binding=?"
+                [ text url; text recipient_key; text binding ]) default_url;
       let grant_auto grant =
         match move db grant ~state:`Granted ~automatic:true ~now with
         | Some grant -> Allowed grant
@@ -514,7 +549,7 @@ let request t ~recipient ~binding ~auto ~now =
           exec db "DELETE FROM grants WHERE id=?" [ text grant.grant_id ];
           Refused
       | Some ({ state = `Pending; _ } as grant) ->
-          if auto && stop_mark db grant = not_stopped then grant_auto grant
+          if auto && auto_pending && stop_mark db grant = not_stopped then grant_auto grant
           else Awaiting_owner grant
       | None ->
           let state = if auto then `Granted else `Pending in
@@ -535,7 +570,7 @@ let request t ~recipient ~binding ~auto ~now =
           in
           exec db
             "INSERT INTO grants(id,recipient,recipient_key,binding,state,auto,\
-             created,decided,request_id,activation) VALUES(?,?,?,?,?,?,?,?,?,?)"
+             created,decided,request_id,activation,default_url) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
             [
               text grant.grant_id;
               text (Yojson.Safe.to_string (Mesh_mail_ids.Identity.to_json recipient));
@@ -547,8 +582,18 @@ let request t ~recipient ~binding ~auto ~now =
               (if auto then Db.Data.FLOAT now else Db.Data.NULL);
               text grant.request_id;
               Db.Data.INT grant.activation;
+              Option.fold ~none:Db.Data.NULL ~some:text default_url;
             ];
           if auto then Allowed grant else Awaiting_owner grant)
+
+let request t ~recipient ~binding ~auto ~now =
+  request_selected t ~recipient ~binding ~default_url:None ~auto ~auto_pending:true ~now
+
+let request_configured t ~recipient ~binding ~auto ~now =
+  request_selected t ~recipient ~binding ~default_url:None ~auto ~auto_pending:false ~now
+
+let request_default t ~recipient ~url ~binding ~auto ~auto_pending ~now =
+  request_selected t ~recipient ~binding ~default_url:(Some url) ~auto ~auto_pending ~now
 
 let granted t ~recipient ~binding =
   transaction t (fun db ->
@@ -615,6 +660,13 @@ let grants t =
   transaction t (fun db ->
       grant_where db "state='granted' ORDER BY created,rowid" [])
 
+let bindings t =
+  transaction t (fun db ->
+      query db "SELECT binding FROM grants UNION SELECT binding FROM watches" []
+      |> List.map (function
+          | [| Db.Data.TEXT binding |] -> binding
+          | _ -> raise (Failure Storage)))
+
 let revoke_ungranted t =
   transaction t (fun db ->
       exec db
@@ -653,7 +705,7 @@ let transfer_incarnation t ~(old_ : Mesh_mail_ids.Identity.t)
         let new_key = text (recipient_key new_) in
         if
           count db
-            "SELECT count(*) FROM grants a JOIN grants b ON a.binding=b.binding \
+            "SELECT count(*) FROM grants a JOIN grants b ON (a.binding=b.binding OR a.default_url=b.default_url) \
              WHERE a.recipient_key=? AND b.recipient_key=?"
             [ old_key; new_key ]
           > 0L

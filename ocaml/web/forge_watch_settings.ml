@@ -116,9 +116,18 @@ let defaults t = Eio.Mutex.use_ro t.lock (fun () ->
         (host, Option.map (fun alias -> { host; alias }) (Some alias))) d.defaults) (read t))
 let default t ~host =
   if not (supported host) then None
-  else match read t with
+  else Eio.Mutex.use_ro t.lock (fun () -> match read t with
     | None -> None
-    | Some d -> Some (Option.map (fun alias -> { host; alias }) (List.assoc_opt host d.defaults))
+    | Some d -> Some (Option.map (fun alias -> { host; alias }) (List.assoc_opt host d.defaults)))
+
+let routing t ~host =
+  if not (supported host) then None
+  else Eio.Mutex.use_ro t.lock (fun () ->
+      Option.map (fun d ->
+          let default = Option.map (fun alias -> { host; alias }) (List.assoc_opt host d.defaults) in
+          let projects = List.filter_map (fun (id, stored_host, alias) ->
+              if stored_host = host then Some (id, { host; alias }) else None) d.projects in
+          (default, projects)) (read t))
 
 let set_default t ~host ~account =
   if not (supported host) || Option.fold ~none:false ~some:(fun a -> not (valid_account a) || a.host <> host) account
@@ -134,9 +143,17 @@ let set_default t ~host ~account =
 let policy t ~account =
   if not (valid_account account) then None
   else Eio.Mutex.use_ro t.lock (fun () ->
-      Option.bind (read t) (fun d ->
+      Option.map (fun d ->
           List.find_map (fun (host, alias, value) ->
-              if host = account.host && alias = account.alias then Some value else None) d.policies))
+              if host = account.host && alias = account.alias then Some value else None) d.policies) (read t))
+
+let references t ~account =
+  Eio.Mutex.use_ro t.lock (fun () ->
+      Option.map (fun d ->
+          List.mem (account.host, account.alias) d.defaults
+          || List.exists (fun (host, alias, _) -> host = account.host && alias = account.alias) d.policies
+          || List.exists (fun (_, host, alias) -> host = account.host && alias = account.alias) d.projects)
+        (read t))
 
 let set_policy t ~account ~automatic =
   if not (valid_account account) then Error `Invalid

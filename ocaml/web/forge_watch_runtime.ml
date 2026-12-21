@@ -104,33 +104,25 @@ let token_text data =
 
 let canonical_host host = Forge_watch_provider.dns_host host = Some host
 
-let named_dir_safe ~tokens_dir = function
-  | None -> true
-  | Some _ as account ->
-      let safe_dir path =
-        match Unix.lstat path with
-        | info ->
-            info.st_kind = Unix.S_DIR && info.st_uid = Unix.geteuid ()
-            && info.st_perm land 0o022 = 0
-        | exception Unix.Unix_error _ -> false
-      in
-      safe_dir tokens_dir
-      && safe_dir (Forge_watch_provider.token_dir ~tokens_dir account)
+let managed_credential ~account host =
+  account <> None || List.mem host [ "github.com"; "gitlab.com" ]
 
 (* Whether the host has a credential file, without reading it. *)
 let credential ~tokens_dir ~account host =
-  canonical_host host && named_dir_safe ~tokens_dir account
-  &&
-  match Unix.lstat (Forge_watch_provider.token_path ~tokens_dir ~account host) with
-  | info ->
-      info.st_kind = Unix.S_REG
-      && (account = None
-          || (info.st_uid = Unix.geteuid () && info.st_perm land 0o077 = 0
-              && info.st_perm land 0o400 <> 0 && info.st_size > 0 && info.st_size <= 4096))
-  | exception Unix.Unix_error _ -> false
+  canonical_host host
+  && (let path = Forge_watch_provider.token_path ~tokens_dir ~account host in
+      if managed_credential ~account host then
+        not (Filename.is_relative tokens_dir)
+        && Forge_watch_credentials.safe_dir tokens_dir
+        && (account = None || Forge_watch_credentials.safe_dir
+              (Forge_watch_provider.token_dir ~tokens_dir account))
+        && Option.is_some (Forge_watch_credentials.private_stat path)
+      else match Unix.lstat path with
+      | info -> info.st_kind = Unix.S_REG
+      | exception Unix.Unix_error _ -> false)
 
 let token ~tokens_dir ~account host =
-  if not (canonical_host host && (account = None || credential ~tokens_dir ~account host))
+  if not (canonical_host host && (not (managed_credential ~account host) || credential ~tokens_dir ~account host))
   then Error ()
   else
     Result.bind
@@ -173,6 +165,22 @@ let enablement path =
       Error ("credentials-missing", "no credential directory")
   | exception Unix.Unix_error _ ->
       Error ("credentials-directory", "its credential directory is unreadable")
+
+(* An empty private store lets the owner provision their first credential in
+   Configuration. Never repair an existing unsafe path or traverse a symlink. *)
+let initialize_tokens path =
+  let create directory =
+    match Unix.mkdir directory 0o700 with
+    | () -> Ok ()
+    | exception Unix.Unix_error (Unix.EEXIST, _, _) -> Ok ()
+    | exception Unix.Unix_error _ ->
+        Error ("credentials-directory", "unable to create its credential directory") in
+  let ( let* ) = Result.bind in
+  let parent = Filename.dirname path in
+  let* () = create parent in
+  let* () = enablement parent in
+  let* () = create path in
+  enablement path
 
 type auto_approve = Off | Every_host | Hosts of string list
 
@@ -920,10 +928,10 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
       },
       poll_once )
 
-let expiry_once (backend : Forge_watch_route.backend) notify =
-  List.iter
+let expiry_once ?(can_notify = fun () -> true) (backend : Forge_watch_route.backend) notify =
+  if can_notify () then List.iter
     (fun (item : Forge_watch_credentials.selection) ->
-      if item.host = Forge_watch_credentials.Gitlab then
+      if item.host = Forge_watch_credentials.Gitlab && can_notify () then
         match backend.credentials.inspect_gitlab ~account:item.account ~revision:item.revision with
         | Some { active = true; self_rotate = false; expires_at = Some expiry; _ } ->
             let account = { Forge_watch_expiry.host = "gitlab.com";
@@ -932,19 +940,26 @@ let expiry_once (backend : Forge_watch_route.backend) notify =
                      ~account ~expiry_date:expiry with
             | [] -> ()
             | warning :: _ ->
+                let threshold = Forge_watch_expiry.threshold_name warning.threshold in
                 let message = `Assoc [ ("title", `String "GitLab token expiry");
                   ("body", `String (Printf.sprintf "GitLab token expires at midnight UTC on %s (%s remaining)."
-                    expiry (Forge_watch_expiry.threshold_name warning.threshold)));
-                  ("id", `String (Printf.sprintf "forge-expiry:%s:%s:%s"
-                    (Option.value ~default:"default" account.alias) expiry
-                    (Forge_watch_expiry.threshold_name warning.threshold))) ] in
-                if notify message then
-                  ignore (Forge_watch_expiry.mark_sent backend.expiry ~account ~expiry_date:expiry
-                            warning.threshold))
+                    expiry threshold));
+                  ("kind", `String "forge-expiry"); ("expiry", `String expiry);
+                  ("threshold", `String threshold); ("id", `String "") ] in
+                (match Forge_watch_expiry.recipients backend.expiry ~account ~expiry_date:expiry warning.threshold with
+                | None -> ()
+                | Some already_sent ->
+                    let on_sent key = Result.is_ok (Forge_watch_expiry.mark_recipient backend.expiry
+                        ~account ~expiry_date:expiry warning.threshold key) in
+                    if notify ~already_sent ~on_sent message then
+                      ignore (Forge_watch_expiry.mark_sent backend.expiry ~account ~expiry_date:expiry
+                                warning.threshold)))
         | Some _ | None -> ())
     (backend.credentials.list ())
 
-let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers ?(notify = fun _ -> false) () =
+let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers
+    ?(log = prerr_endline) ?(can_notify = fun () -> false)
+    ?(notify = fun ~already_sent:_ ~on_sent:_ _ -> false) () =
   let ( let* ) = Result.bind in
   let* (execute, with_read, is_serialized), renew = https ~net ~clock in
   let* backend, poll_once =
@@ -954,17 +969,27 @@ let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers ?(noti
   Eio.Fiber.fork_daemon ~sw (fun () ->
       while true do
         poll_once ();
-        expiry_once backend notify;
+        Eio.Time.sleep clock 60.
+      done);
+  (* Metadata requests can wait for the forge's network timeout, independently
+     of the deadline-ordered polling and receipt processing above. The
+     Configuration endpoint still retrieves its metadata on demand. *)
+  Eio.Fiber.fork_daemon ~sw (fun () ->
+      while true do
+        (try expiry_once ~can_notify backend notify with
+        | Eio.Cancel.Cancelled _ as error -> raise error
+        | _ -> log "mesh-web: forge expiry reminder scan failed");
         Eio.Time.sleep clock 60.
       done);
   Ok backend
 
-(* Forge watch at mesh-web start: on when <conf>/forge-watch/tokens/ is a
-   private directory of this user, read once. The former configuration file
+(* Forge watch at mesh-web start: create an empty store if necessary and run
+   when <conf>/forge-watch/tokens/ is a private directory of this user. The former configuration file
    is never opened. Each outcome is logged and sets the owner's listing
    [forgeWatch] value. Only a running watch provides pending requests. *)
 let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~offers ~getenv ?(log = prerr_endline)
-    ?(notify = fun _ -> false) ~provide () =
+    ?(can_notify = fun () -> false)
+    ?(notify = fun ~already_sent:_ ~on_sent:_ _ -> false) ~provide () =
   if getenv "MESH_FORGE_WATCH_CONFIG" <> None then
     log
       "mesh-web: MESH_FORGE_WATCH_CONFIG is ignored: forge watch requests are \
@@ -977,14 +1002,14 @@ let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~offers ~getenv ?(log = pre
                           ("startupNotice", `String notice) ]);
     None
   in
-  match enablement (tokens_dir conf_dir) with
+  match initialize_tokens (tokens_dir conf_dir) with
   | Error reason -> disabled reason
   | Ok () -> (
       let auto_approve, warning =
         auto_approve_setting (getenv "MESH_FORGE_WATCH_AUTO_APPROVE")
       in
       Option.iter log warning;
-      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers ~notify () with
+      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers ~log ~can_notify ~notify () with
       | Error message -> disabled ("startup-failed", message)
       | Ok (backend : Forge_watch_route.backend) ->
           log

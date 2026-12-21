@@ -748,7 +748,9 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                 blocking = (fun f -> Eio_unix.run_in_systhread ~label:"forge-watch" f);
               }
             ~wake:!wake ~offers:watch_offers ~getenv:Sys.getenv_opt
-            ?notify:(Option.map (fun owner -> Push_owner.notify_all owner) push_owner)
+            ?can_notify:(Option.map (fun owner () ->
+              Push_owner.available owner && Push_owner.subs owner <> []) push_owner)
+            ?notify:(Option.map (fun owner -> Push_owner.notify_pending owner) push_owner)
             ~provide:(fun ~requests ~settings ->
               Option.iter
                 (fun (w : Front_listing_wiring.wired) ->

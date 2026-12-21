@@ -72,10 +72,12 @@ val notify : t -> Yojson.Safe.t -> int
     the number of successful deliveries; zero leaves a caller's durable item
     eligible for retry. *)
 
-val notify_all : t -> Yojson.Safe.t -> bool
-(** True only when at least one device is subscribed and every current
-    subscription accepted the notification. A partial failure remains eligible
-    for retry. *)
+val notify_pending :
+  t -> already_sent:string list -> on_sent:(string -> bool) -> Yojson.Safe.t -> bool
+(** Send only to subscriptions whose opaque fingerprint is not [already_sent].
+    Call [on_sent] immediately for each successful delivery to persist its
+    receipt. Return true after at least one successful receipt and when every
+    still subscribed device has a receipt. *)
 
 val subs : t -> Mesh_webpush.Webpush.Subs.t
 (** [webpush.load_subs()]: the records of [push.json]. *)

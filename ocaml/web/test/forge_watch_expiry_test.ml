@@ -31,18 +31,34 @@ let schedule_and_restart () =
       in
       Alcotest.(check string) "oldest outstanding threshold is selected first" "7d"
         (Forge_watch_expiry.threshold_name seven_day_warning.threshold);
+      let recipient = String.make 64 'a' in
+      Alcotest.(check bool) "record first recipient before completing a reminder" true
+        (Result.is_ok (Forge_watch_expiry.mark_recipient state ~account
+          ~expiry_date:"2027-01-20" seven_day_warning.threshold recipient));
+      let state = Forge_watch_expiry.make ~path in
+      Alcotest.(check (option (list string))) "partial receipt survives restart" (Some [recipient])
+        (Forge_watch_expiry.recipients state ~account ~expiry_date:"2027-01-20" seven_day_warning.threshold);
       Alcotest.(check bool) "sent warning is durably recorded" true
         (Result.is_ok (Forge_watch_expiry.mark_sent state ~account ~expiry_date:"2027-01-20" seven_day_warning.threshold));
       let state = Forge_watch_expiry.make ~path in
+      Alcotest.(check bool) "delivered warning stays visible" true
+        (Option.is_some (Forge_watch_expiry.due ~now:1_799_798_400. ~expiry_date:"2027-01-20"));
       let next =
-        match Forge_watch_expiry.warnings state ~now:1_800_405_000. ~account ~expiry_date:"2027-01-20" with
+        match Forge_watch_expiry.warnings state ~now:1_800_401_400. ~account ~expiry_date:"2027-01-20" with
         | [ item ] -> item
         | _ -> Alcotest.fail "expected the most urgent remaining reminder after restart"
       in
       Alcotest.(check string) "only the 1h reminder is sent after missed thresholds" "1h"
         (Forge_watch_expiry.threshold_name next.threshold);
+      Alcotest.(check bool) "most urgent warning is recorded" true
+        (Result.is_ok (Forge_watch_expiry.mark_sent state ~account ~expiry_date:"2027-01-20" next.threshold));
+      let state = Forge_watch_expiry.make ~path in
+      Alcotest.(check bool) "earlier missed thresholds are never replayed" true
+        (warning state ~now:1_800_401_400. account "2027-01-20" = None);
+      Alcotest.(check bool) "no reminder after expiration" true
+        (warning state ~now:1_800_410_000. account "2027-01-20" = None);
       Alcotest.(check bool) "changed expiry starts a fresh cycle" true
-        (Option.is_some (warning state ~now:1_800_405_000. account "2027-01-21"));
+        (Option.is_some (warning state ~now:1_800_401_400. account "2027-01-21"));
       Alcotest.(check bool) "invalid calendar dates are ignored" true
         (warning state ~now:1_800_405_000. account "2027-02-29" = None))
 
@@ -72,7 +88,7 @@ let account_settings () =
         (Result.is_ok (Forge_watch_settings.set_policy state ~account:named ~automatic:true));
       let restarted = Forge_watch_settings.make ~path:(Filename.concat dir "settings.json") in
       Alcotest.(check bool) "policy survives restart" true
-        (Forge_watch_settings.policy restarted ~account:named = Some true);
+        (Forge_watch_settings.policy restarted ~account:named = Some (Some true));
       Alcotest.(check bool) "clearing project selection returns inheritance" true
         (Result.is_ok (Forge_watch_settings.set_project restarted ~project_id:"P-42" ~host:"github.com"
                          Forge_watch_settings.Inherit));
