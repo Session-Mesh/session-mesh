@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
 import vm from 'node:vm';
+import * as ClientPresentation from '../static/client-presentation.ts';
 import {type HistoryLab, type Kind, KINDS, SIDS, withHistoryLab} from './history-resume-name-lib.ts';
 import {waitFor} from './ptyhost-wire-lib.ts';
 import {FOLDER, type Listed, arrangement, listed, organize, relaunched, restartApproved} from './rename-persistence-lib.ts';
@@ -104,7 +105,7 @@ function shownName(session: Record<string, unknown>): string {
     assert.ok(body, `${name}(s) found in static/app.js`);
     return body[0];
   });
-  const context = {short: (folder: string) => folder, session, renameReceipts: new Map(), meshContext: null, out: ''};
+  const context = {ClientPresentation, short: (folder: string) => folder, session, renameReceipts: new Map(), meshContext: null, out: ''};
   vm.runInNewContext(`${functions.join('\n')}\nout = label(session);`, context);
   return context.out;
 }
