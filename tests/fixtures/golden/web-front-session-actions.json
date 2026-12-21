@@ -14,6 +14,12 @@
   },
   {
    "type": "trigger",
+   "name": "create_folder_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER create_folder_legacy_approval BEFORE UPDATE OF state ON session_requests WHEN NEW.action = 'create' AND NEW.folder IS NOT NULL AND NEW.state IN ('approved', 'approved_options_v1', 'executing', 'configured_approved', 'configured_executing', 'titled_approved', 'titled_executing') BEGIN SELECT RAISE(ABORT, 'session list folder requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
    "name": "folder_legacy_approval",
    "tbl_name": "session_requests",
    "sql": "CREATE TRIGGER folder_legacy_approval BEFORE UPDATE OF state ON session_requests WHEN NEW.action = 'assign_folder' AND NEW.state IN ('approved', 'executing') BEGIN SELECT RAISE(ABORT, 'folder assignment requires a compatible server'); END"
@@ -701,6 +707,12 @@
    "name": "configured_legacy_update",
    "tbl_name": "session_requests",
    "sql": "CREATE TRIGGER configured_legacy_update BEFORE UPDATE OF state, action, cwd, command, initial_prompt, effort, account ON session_requests WHEN (NEW.action = 'create' AND (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "create_folder_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER create_folder_legacy_approval BEFORE UPDATE OF state ON session_requests WHEN NEW.action = 'create' AND NEW.folder IS NOT NULL AND NEW.state IN ('approved', 'approved_options_v1', 'executing', 'configured_approved', 'configured_executing', 'titled_approved', 'titled_executing') BEGIN SELECT RAISE(ABORT, 'session list folder requires a compatible server'); END"
   },
   {
    "type": "trigger",
@@ -3046,6 +3058,12 @@
    "name": "configured_legacy_update",
    "tbl_name": "session_requests",
    "sql": "CREATE TRIGGER configured_legacy_update BEFORE UPDATE OF state, action, cwd, command, initial_prompt, effort, account ON session_requests WHEN (NEW.action = 'create' AND (NEW.cwd IS NOT NULL OR NEW.command IS NOT NULL OR NEW.initial_prompt IS NOT NULL OR NEW.effort IS NOT NULL OR NEW.account IS NOT NULL)) AND NEW.state IN ('approved', 'approved_options_v1', 'executing') BEGIN SELECT RAISE(ABORT, 'configured session request requires a compatible server'); END"
+  },
+  {
+   "type": "trigger",
+   "name": "create_folder_legacy_approval",
+   "tbl_name": "session_requests",
+   "sql": "CREATE TRIGGER create_folder_legacy_approval BEFORE UPDATE OF state ON session_requests WHEN NEW.action = 'create' AND NEW.folder IS NOT NULL AND NEW.state IN ('approved', 'approved_options_v1', 'executing', 'configured_approved', 'configured_executing', 'titled_approved', 'titled_executing') BEGIN SELECT RAISE(ABORT, 'session list folder requires a compatible server'); END"
   },
   {
    "type": "trigger",

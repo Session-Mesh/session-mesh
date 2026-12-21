@@ -212,7 +212,9 @@ let assign_folder t (module H : G7b_host.HOST) item =
         | Some _ | None -> Error (conflict "Requesting session replaced"))
   | _ -> Error (bad_request "Invalid session list folder")
 
-let apply_creation_title t (module H : G7b_host.HOST) ~title ~nonce ~id =
+(* Run [f] on the incarnation this request launched, under the organisation lock: the
+   session list entry must carry the launch nonce, so a replaced session is never touched. *)
+let with_new_incarnation (module H : G7b_host.HOST) ~nonce ~id f =
   Eio.Mutex.use_rw ~protect:false App_locks.organisation @@ fun () ->
   let* listed = H.host (G7b_host.op "list" []) in
   if not (G7b_session_actions.valid_listing listed) then Error (unavailable "Invalid session list")
@@ -224,26 +226,52 @@ let apply_creation_title t (module H : G7b_host.HOST) ~title ~nonce ~id =
     match List.find_opt matches (G7b_py.list_items listed) with
     | None -> Error (conflict "New session incarnation could not be verified")
     | Some row ->
-        let created = G7b_py.item row "created" in
-        let body =
-          `Assoc
-            [ ("op", `String "rename"); ("id", `String id); ("label", `String title); ("expected_created", created) ]
-        in
         let* live = Front_lifecycle.live_of listed in
-        in_thread (fun () ->
-            match Lifecycle_stores.Organize.apply t.conf body live with
-            | Error (`Refused e) -> Error (conflict (Organize_core.error_message e))
-            | Error (`Write_failed e) -> Error (Os_error e)
-            | Ok (_, event) | Error (`View_failed (event, _)) ->
-                (match event with
-                | None -> Ok ()
-                | Some (ev : Organize_core.rename_event) ->
-                    match Lifecycle_stores.conversation t.conf ~op:"rename"
-                        [ ("name", `String ev.r_name); ("created", ev.r_created); ("old", ev.r_old); ("new", `String ev.r_new) ] with
-                    | Ok (Lifecycle_stores.Result _) -> Ok ()
-                    | Ok Lifecycle_stores.Registry_unreadable | Error _ ->
-                        Error (unavailable "Conversation name registry unavailable")))
-        |> Result.join
+        f ~created:(G7b_py.item row "created") ~live
+
+let session_list_has_folder t folder =
+  let* view = in_thread (fun () -> Lifecycle_stores.Organize.view t.conf ~prune:false []) in
+  match view with
+  | Ok view -> Ok (List.mem folder view.Organize_core.view_folders)
+  | Error message -> Error (unavailable message)
+
+(* [Organize_core] refuses a folder that no longer exists: the session then stays where
+   it was created, outside any folder, and the caller reports it. *)
+let apply_creation_folder t host ~folder ~nonce ~id =
+  with_new_incarnation host ~nonce ~id @@ fun ~created ~live ->
+  let body =
+    `Assoc [ ("op", `String "move"); ("id", `String id); ("folder", `String folder); ("expected_created", created) ]
+  in
+  in_thread (fun () ->
+      match Lifecycle_stores.Organize.apply t.conf body live with
+      | Error (`Refused e) -> Error (conflict (Organize_core.error_message e))
+      | Error (`Write_failed e) -> Error (Os_error e)
+      | Error (`View_failed _) ->
+          prerr_endline "session actions: new session placed in its folder but the final view failed";
+          Ok ()
+      | Ok _ -> Ok ())
+  |> Result.join
+
+let apply_creation_title t host ~title ~nonce ~id =
+  with_new_incarnation host ~nonce ~id @@ fun ~created ~live ->
+  let body =
+    `Assoc
+      [ ("op", `String "rename"); ("id", `String id); ("label", `String title); ("expected_created", created) ]
+  in
+  in_thread (fun () ->
+      match Lifecycle_stores.Organize.apply t.conf body live with
+      | Error (`Refused e) -> Error (conflict (Organize_core.error_message e))
+      | Error (`Write_failed e) -> Error (Os_error e)
+      | Ok (_, event) | Error (`View_failed (event, _)) ->
+          (match event with
+          | None -> Ok ()
+          | Some (ev : Organize_core.rename_event) ->
+              match Lifecycle_stores.conversation t.conf ~op:"rename"
+                  [ ("name", `String ev.r_name); ("created", ev.r_created); ("old", ev.r_old); ("new", `String ev.r_new) ] with
+              | Ok (Lifecycle_stores.Result _) -> Ok ()
+              | Ok Lifecycle_stores.Registry_unreadable | Error _ ->
+                  Error (unavailable "Conversation name registry unavailable")))
+  |> Result.join
 
 (* [_run_session_action_once] on the store, the host and the pending execution *)
 let run_once t request_id =
@@ -274,27 +302,50 @@ let run_once t request_id =
     let execute item ~create_nonce =
       if G7b_py.get_or_null item "action" = `String "assign_folder" then assign_folder t (module H) item
       else
+        let text key = match G7b_py.get_or_null item key with `String s -> Some s | _ -> None in
+        let is_create = G7b_py.get_or_null item "action" = `String "create" in
+        let title = if is_create then text "title" else None in
+        let folder = if is_create then text "folder" else None in
+        (* The owner approved this folder: never launch into the list when it has gone. *)
+        let* () =
+          match folder with
+          | None -> Ok ()
+          | Some folder ->
+              let* present = session_list_has_folder t folder in
+              if present then Ok () else Error (conflict ("Session list folder no longer exists: " ^ folder))
+        in
         let* result = W.execute item ~create_nonce in
-        match (G7b_py.get_or_null item "title", create_nonce, result) with
-        | `String title, Some nonce, `Assoc fields -> (
-            match G7b_py.get_or_null result "id" with
-            | `String id ->
-                let title_error = ("title_error", `String "Session started, but its display title could not be confirmed") in
-                let recorded =
-                  in_thread (fun () -> Db.record_titled_launch t.store request_id (`Assoc (fields @ [ title_error ])))
-                in
-                (* The host has already launched the session. Even if the intermediate
-                   receipt write fails, give the terminal transaction the known id. *)
-                let detail =
-                  match recorded with
-                  | Ok true -> (
-                      match apply_creation_title t (module H) ~title ~nonce ~id with
-                      | Ok () -> ("title", `String title)
-                      | Error _ -> title_error)
-                  | Ok false | Error _ -> title_error
-                in
-                Ok (`Assoc (fields @ [ detail ]))
-            | _ -> Ok result)
+        match (create_nonce, result, G7b_py.get_or_null result "id") with
+        | Some nonce, `Assoc fields, `String id when title <> None || folder <> None ->
+            let title_error = ("title_error", `String "Session started, but its display title could not be confirmed") in
+            let folder_error =
+              ("folder_error", `String "Session started, but it could not be placed in its session list folder")
+            in
+            let step requested error apply =
+              match requested with None -> None | Some value -> Some (error, fun () -> apply value)
+            in
+            let steps =
+              List.filter_map Fun.id
+                [
+                  step title title_error (fun title ->
+                      Result.map (fun () -> ("title", `String title))
+                        (apply_creation_title t (module H) ~title ~nonce ~id));
+                  step folder folder_error (fun folder ->
+                      Result.map (fun () -> ("folder", `String folder))
+                        (apply_creation_folder t (module H) ~folder ~nonce ~id));
+                ]
+            in
+            let recorded =
+              in_thread (fun () -> Db.record_launch_receipt t.store request_id (`Assoc (fields @ List.map fst steps)))
+            in
+            (* The host has already launched the session. Even if the intermediate
+               receipt write fails, give the terminal transaction the known id. *)
+            let details =
+              match recorded with
+              | Ok true -> List.map (fun (error, apply) -> match apply () with Ok detail -> detail | Error _ -> error) steps
+              | Ok false | Error _ -> List.map fst steps
+            in
+            Ok (`Assoc (fields @ details))
         | _ -> Ok result
     let flow_record = S.flow_record
     let log line = print_endline line
@@ -506,7 +557,7 @@ end)
     in_thread (fun () ->
         let folder_exists =
           match (G7b_py.get_or_null body "action", G7b_py.get_or_null body "folder") with
-          | `String "assign_folder", `String folder when folder <> "" && Lifecycle_text.clean folder = folder ->
+          | `String ("assign_folder" | "create"), `String folder when folder <> "" && Lifecycle_text.clean folder = folder ->
               (match Lifecycle_stores.Organize.view t.conf ~prune:false [] with
               | Ok view -> List.mem folder view.view_folders
               | Error message -> raise (Db.Store_failed message))

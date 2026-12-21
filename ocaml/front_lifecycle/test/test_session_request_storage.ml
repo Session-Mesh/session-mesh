@@ -186,7 +186,7 @@ let recover_titled_launch () =
     ignore (Db.decide store id ~approve:true ~claim_nonce:claim.claim_nonce ~approved_options:(Some [])
               ~options_revision:(`String "revision") |> Result.get_ok);
     ignore (Db.begin_execution store id |> Option.get);
-    Alcotest.(check bool) "launch recorded" true (Db.record_titled_launch store id outcome);
+    Alcotest.(check bool) "launch recorded" true (Db.record_launch_receipt store id outcome);
     id
   in
   with_store path @@ fun store ->
@@ -195,6 +195,56 @@ let recover_titled_launch () =
     Yojson.Safe.Util.(recovered |> member "state" |> to_string);
   Alcotest.(check string) "launch result preserved" (Yojson.Safe.to_string outcome)
     (Yojson.Safe.Util.member "result" recovered |> Yojson.Safe.to_string);
+  Alcotest.(check bool) "no second launch" true (Db.begin_execution store id = None)
+
+let placed_requests () =
+  with_file @@ fun path ->
+  let source = Yojson.Safe.from_string {|{"id":"s","created":1.0,"agent":"codex","cwd":"/work"}|} in
+  let create store body =
+    Db.create store ~source (`Assoc body) ~enabled_agent:(( = ) "codex") ~resumable:(( = ) "codex") ()
+  in
+  let fields = [ ("action", `String "create"); ("preset", `String "codex") ] in
+  let member = Yojson.Safe.Util.member in
+  let outcome = `Assoc [ ("folder_error", `String "unplaced"); ("id", `String "launched") ] in
+  let id =
+    with_store path @@ fun store ->
+    List.iter
+      (fun (label, folder) ->
+        Alcotest.(check bool) label true
+          (create store (fields @ [ ("folder", folder) ]) = Error "Invalid session list folder"))
+      [ ("empty folder refused", `String ""); ("untrimmed folder refused", `String " Planning");
+        ("non-string folder refused", `Int 1) ];
+    Alcotest.(check bool) "restart cannot name a folder" true
+      (create store [ ("action", `String "restart"); ("folder", `String "Planning") ] = Error "Invalid request fields");
+    let plain = create store fields |> Result.get_ok in
+    Alcotest.(check bool) "omitted folder adds no field" true (member "folder" plain = `Null);
+    let request = create store (fields @ [ ("folder", `String "Planning") ]) |> Result.get_ok in
+    Alcotest.(check bool) "folder shown on the request" true (member "folder" request = `String "Planning");
+    let id = request_id request in
+    let claim = Db.claim store id ~tab_nonce:(String.make 32 'a') ~claim_nonce:None |> Result.get_ok |> Option.get in
+    (* an older server would approve into a state whose execution ignores the folder *)
+    let downgrade = Sql.db_open path in
+    List.iter
+      (fun state ->
+        Alcotest.(check string) ("legacy " ^ state ^ " refused") "CONSTRAINT"
+          (Sql.exec downgrade
+             ("UPDATE session_requests SET state = '" ^ state ^ "' WHERE action = 'create' AND folder IS NOT NULL")
+          |> Sql.Rc.to_string))
+      [ "approved_options_v1"; "configured_approved"; "titled_approved"; "executing" ];
+    ignore (Sql.db_close downgrade);
+    ignore (Db.decide store id ~approve:true ~claim_nonce:claim.claim_nonce ~approved_options:(Some [])
+              ~options_revision:(`String "revision") |> Result.get_ok);
+    let execution = Db.begin_execution store id |> Option.get in
+    Alcotest.(check bool) "folder retained for execution" true (member "folder" execution = `String "Planning");
+    Alcotest.(check bool) "launch recorded" true (Db.record_launch_receipt store id outcome);
+    id
+  in
+  with_store path @@ fun store ->
+  let recovered = Db.status store id |> Option.get in
+  Alcotest.(check string) "completed after interruption" "completed"
+    Yojson.Safe.Util.(recovered |> member "state" |> to_string);
+  Alcotest.(check string) "launch result preserved" (Yojson.Safe.to_string outcome)
+    (member "result" recovered |> Yojson.Safe.to_string);
   Alcotest.(check bool) "no second launch" true (Db.begin_execution store id = None)
 
 let () =
@@ -207,5 +257,6 @@ let () =
           Alcotest.test_case "old schema migrates without a binding" `Quick legacy_schema;
           Alcotest.test_case "configured requests survive reopening and execute at most once" `Quick configured_requests;
           Alcotest.test_case "interrupted title operation preserves the launch receipt" `Quick recover_titled_launch;
+          Alcotest.test_case "create requests name a session-list folder" `Quick placed_requests;
         ] );
     ]

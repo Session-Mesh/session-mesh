@@ -7217,7 +7217,7 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         ? { kind: "claimed", claimNonce: body.claim_nonce } : "retry";
     } catch { return "retry"; }
   },
-  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle) => {
+  decide: async (id, approve, claimNonce, optionsRevision, reviewedDetails, reviewedTitle, reviewedFolder) => {
     try {
       const decide = () => requestLocal(`/api/session-actions/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -7226,11 +7226,12 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         body: JSON.stringify({ approve, claim_nonce: claimNonce,
           ...(reviewedDetails ? { reviewed_details: true } : {}),
           ...(typeof reviewedTitle === "string" ? { reviewed_title: reviewedTitle } : {}),
+          ...(typeof reviewedFolder === "string" ? { reviewed_folder: reviewedFolder } : {}),
           ...(typeof optionsRevision === "string" ? { options_revision: optionsRevision } : {}) }),
       });
       let response = await decide();
       let polls = 0;
-      while (response.status === 202 && approve && typeof reviewedTitle === "string") {
+      while (response.status === 202 && approve && (typeof reviewedTitle === "string" || typeof reviewedFolder === "string")) {
         await response.json().catch(() => null);
         // The decision was accepted. Stop observing it without offering another launch.
         if (polls >= 20) {
@@ -7245,6 +7246,11 @@ const sessionRequestGate = MeshPaneActions.createSessionRequestGate({
         const body = await response.json().catch(() => null);
         const notice = body?.request?.result?.notice;
         if (typeof body?.request?.result?.title_error === "string") flash(t("paneActions.sessionRequest.titleSaveFailed"), 8000);
+        if (typeof body?.request?.result?.folder_error === "string") flash(t("paneActions.sessionRequest.folderPlacementFailed", { folder: reviewedFolder ?? "" }), 8000);
+        // A folder that disappeared before the launch fails the request: say so rather than stay silent.
+        if (typeof reviewedFolder === "string" && body?.request?.state === "failed" && typeof body.request.result?.error === "string") {
+          flash(serverText(body.request.result.error), 8000);
+        }
         if (typeof notice === "string" && notice.length > 0) flash(serverText(notice), 8000);
         return "settled";
       }

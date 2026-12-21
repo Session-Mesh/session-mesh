@@ -234,6 +234,8 @@ install.
     workspace roots and a managed agent launch with a supported account, model, reasoning effort
     or initial prompt. You can also approve a custom shell command to run in the new terminal. It
     runs as a shell command without managed backend launch settings or an initial prompt.
+    A creation can also name an existing session-list folder for the new session; the approval
+    shows it.
     The approved initial prompt is passed in the backend's process arguments, so principals
     with permission to inspect that process's command line may be able to read it;
   - inspect its own execution state and explicit launch settings, or request a model or reasoning

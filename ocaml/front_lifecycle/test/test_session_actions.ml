@@ -957,6 +957,122 @@ let tasks () =
   Alcotest.check json "lost reply result survives reopening" before (Option.get (Db.status reopened lost));
   Alcotest.(check (option json)) "reopening cannot re-execute" None (Db.begin_execution reopened lost)
 
+(* #899: an approved create names an existing session-list folder for the new session *)
+let placed_launch () =
+  let dir = scratch () in
+  Fun.protect ~finally:(fun () -> remove dir) @@ fun () ->
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let conf_dir = Lifecycle_stores.conf_dir dir in
+  let store =
+    match Db.open_store ~retain_terminal:(Front_session_actions.retain_terminal conf_dir) (Db.file conf_dir) with
+    | Ok s -> s
+    | Error _ -> Alcotest.fail "open"
+  in
+  Fun.protect ~finally:(fun () -> Db.close store) @@ fun () ->
+  let source = `Assoc [ ("agent", `String "codex"); ("created", `Float 1.); ("cwd", `String "/w"); ("id", `String "a1") ] in
+  let initial =
+    `List
+      [
+        `Assoc
+          [
+            ("name", `String "a1"); ("pid", `Int 3); ("cwd", `String "/w"); ("created", `Float 1.); ("activity", `Float 1.);
+            ("attached", `Int 0); ("meta", `Assoc [ ("known_agent", `String "codex") ]);
+          ];
+      ]
+  in
+  listed := initial;
+  let organize op fields =
+    match Lifecycle_stores.Organize.apply conf_dir (`Assoc (("op", `String op) :: fields)) [ ("a1", `Float 1.) ] with
+    | Ok _ -> ()
+    | Error _ -> Alcotest.fail "organize"
+  in
+  let launches = ref [] in
+  (* the launch may remove a folder, as an owner could in the page while the host starts the session *)
+  let during_launch = ref (fun () -> ()) in
+  let module Placed = struct
+    include Double (Host)
+    let new_session (start : G7b_launch.start) =
+      launches := start.base :: !launches;
+      !during_launch ();
+      listed :=
+        `List
+          (`Assoc
+             [ ("name", `String start.base); ("pid", `Int 8); ("cwd", `String "/w"); ("created", `Float 9.);
+               ("activity", `Float 9.); ("attached", `Int 0);
+               ("meta", `Assoc [ ("nonce", `String (Option.get start.nonce)) ]) ]
+           :: G7b_py.list_items initial);
+      Ok start.base
+  end in
+  let front =
+    Front_session_actions.create_on_host ~sw ~sleep:(Eio.Time.sleep (Eio.Stdenv.clock env)) ~host:(module Host)
+      ~conf_dir ~store ~pending:(fun _ -> (module Placed : Front_session_actions.PENDING))
+  in
+  let approved ?title name folder =
+    let body =
+      `Assoc
+        ([ ("action", `String "create"); ("preset", `String "codex"); ("identifier", `String name);
+           ("folder", `String folder) ]
+        @ match title with None -> [] | Some t -> [ ("title", `String t) ])
+    in
+    let id =
+      match Db.create store ~source body ~enabled_agent:(fun p -> p = "codex") ~resumable:(fun a -> a = "codex") () with
+      | Ok row -> (match G7b_py.item row "id" with `String i -> i | _ -> "")
+      | Error m -> Alcotest.fail m
+    in
+    let c = Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None)) in
+    ignore (Db.decide store id ~approve:true ~claim_nonce:c.claim_nonce ~approved_options:(Some [])
+              ~options_revision:(`String ""));
+    id
+  in
+  let run id = Result.get_ok (Front_session_actions.run_scheduled front id) in
+  let state r = G7b_py.item r "state" and result r = G7b_py.item r "result" in
+  let folder_of name =
+    Option.bind (Lifecycle_stores.Organize.arrangement conf_dir ~name ~created:(`Float 9.)) (fun a ->
+        match a.a_folder with `String f -> Some f | _ -> None)
+  in
+  organize "folder-add" [ ("name", `String "Planning") ];
+  let placed = approved "placed" "Planning" in
+  Alcotest.check json "approval shows the folder" (`String "Planning")
+    (G7b_py.item (public (Option.get (Db.status store placed))) "folder");
+  let done_ = run placed in
+  Alcotest.check json "placed launch completed" (`String "completed") (state done_);
+  Alcotest.check json "result names the folder"
+    (`Assoc [ ("folder", `String "Planning"); ("id", `String "placed") ]) (result done_);
+  Alcotest.(check (option string)) "new session is in the folder" (Some "Planning") (folder_of "placed");
+  Alcotest.(check (option string)) "the requesting session is not moved" None
+    (Option.bind (Lifecycle_stores.Organize.arrangement conf_dir ~name:"a1" ~created:(`Float 1.)) (fun a ->
+         match a.a_folder with `String f -> Some f | _ -> None));
+  Alcotest.check json "replay reads the same result" done_ (run placed);
+  (* titled and placed together *)
+  let both = run (approved ~title:"Équipe" "both" "Planning") in
+  Alcotest.check json "title and folder applied"
+    (`Assoc [ ("folder", `String "Planning"); ("id", `String "both"); ("title", `String "Équipe") ]) (result both);
+  Alcotest.(check (option string)) "titled session is in the folder" (Some "Planning") (folder_of "both");
+  (* the folder is removed after approval: the request fails and nothing starts *)
+  organize "folder-add" [ ("name", `String "Gone") ];
+  let gone = approved "gone" "Gone" in
+  organize "folder-remove" [ ("name", `String "Gone") ];
+  let before = List.length !launches in
+  let refused = run gone in
+  Alcotest.check json "missing folder fails the request" (`String "failed") (state refused);
+  Alcotest.check json "the failure names the folder"
+    (`String "Session list folder no longer exists: Gone") (G7b_py.item (result refused) "error");
+  Alcotest.(check int) "no session launched" before (List.length !launches);
+  (* the folder disappears during the launch: the session exists, unfiled, and the result says so *)
+  organize "folder-add" [ ("name", `String "Brief") ];
+  let racing = approved "racing" "Brief" in
+  during_launch := (fun () -> organize "folder-remove" [ ("name", `String "Brief") ]);
+  let raced = run racing in
+  during_launch := (fun () -> ());
+  Alcotest.check json "launched session completes" (`String "completed") (state raced);
+  Alcotest.check json "known identifier retained" (`String "racing") (G7b_py.get_or_null (result raced) "id");
+  Alcotest.(check bool) "folder error reported" true (G7b_py.get_or_null (result raced) "folder_error" <> `Null);
+  Alcotest.check json "no folder claimed" `Null (G7b_py.get_or_null (result raced) "folder");
+  Alcotest.(check (option string)) "not placed in another folder" None (folder_of "racing");
+  Alcotest.check json "placement failure does not relaunch" raced (run racing);
+  Alcotest.(check (list string)) "one launch per approval" [ "racing"; "both"; "placed" ] !launches
+
 (* the launch of [Blocking] never returns: the execution is in flight until it is cancelled *)
 module Blocking (H : G7b_host.HOST) : Front_session_actions.PENDING = struct
   include Double (H)
@@ -1469,14 +1585,15 @@ let one_options_reading () =
     in
     (id, (Option.get (Result.get_ok (Db.claim store id ~tab_nonce:(tab 'a') ~claim_nonce:None))).claim_nonce)
   in
-  let decide ?(reviewed = false) ?title id nonce revision =
+  let decide ?(reviewed = false) ?title ?folder id nonce revision =
     let target = "/api/session-actions/" ^ id ^ "/decision" in
     let body =
       Yojson.Safe.to_string
         (`Assoc
            ([ ("approve", `Bool true); ("claim_nonce", `String nonce); ("options_revision", `String revision) ]
             @ (if reviewed then [ ("reviewed_details", `Bool true) ] else [])
-            @ (match title with None -> [] | Some title -> [ ("reviewed_title", `String title) ])))
+            @ (match title with None -> [] | Some title -> [ ("reviewed_title", `String title) ])
+            @ (match folder with None -> [] | Some folder -> [ ("reviewed_folder", `String folder) ])))
     in
     let r = { G7b_action_routes.meth = "POST"; query = []; headers = [ ("Host", "h") ]; body; match_info = [ ("request_id", id) ] } in
     G7b_body.reply_json (Front_session_actions.decision t (owner_proof target) r)
@@ -1527,6 +1644,16 @@ let one_options_reading () =
     (status (decide ~reviewed:true ~title:"Other" id nonce revision) = Some (`Int 400));
   Alcotest.(check bool) "matching title accepted" true
     (List.mem (status (decide ~reviewed:true ~title:"Équipe réseau" id nonce revision)) [ Some (`Int 200); Some (`Int 202) ]);
+  let id, nonce = claimed ~details:[ ("folder", `String "Planning") ] "placed" in
+  let revision = revision_of_save !saved in
+  Alcotest.(check bool) "detailed approval that never showed the folder is refused" true
+    (status (decide ~reviewed:true id nonce revision) = Some (`Int 400));
+  Alcotest.(check bool) "another folder refused" true
+    (status (decide ~reviewed:true ~folder:"Other" id nonce revision) = Some (`Int 400));
+  Alcotest.check json "request remains claimed after a folder mismatch" (`String "claimed")
+    (G7b_py.item (Option.get (Db.status store id)) "state");
+  Alcotest.(check bool) "matching folder accepted" true
+    (List.mem (status (decide ~reviewed:true ~folder:"Planning" id nonce revision)) [ Some (`Int 200); Some (`Int 202) ]);
   (* once the server stops, no approval is written (its execution would wait for the next start): 503, the request
      still claimed *)
   Front_session_actions.stop t;
@@ -1622,6 +1749,7 @@ let () =
         [
           Alcotest.test_case "configure an approved launch" `Quick configured_launch;
           Alcotest.test_case "run once, on doubles" `Quick tasks;
+          Alcotest.test_case "place an approved launch in a session-list folder" `Quick placed_launch;
           Alcotest.test_case "stop cancels the execution in flight" `Quick stop_cancels;
           Alcotest.test_case "a start on an unreadable store fails" `Quick start_unreadable;
         ] );

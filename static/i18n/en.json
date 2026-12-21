@@ -2932,7 +2932,10 @@
   "paneActions.sessionRequest.titleLabel": "Display title",
   "paneActions.sessionRequest.launchPending": "Launch not yet confirmed. Check Sessions before making another request.",
   "paneActions.sessionRequest.titleSaveFailed": "The session started, but its display title could not be confirmed.",
+  "paneActions.sessionRequest.folderPlacementFailed": "The session started, but it could not be placed in the session list folder “{folder}”: it is outside any folder.",
   "server.conversationNameRegistryUnavailable": "Conversation name registry unavailable",
   "server.newSessionIncarnationUnverified": "New session incarnation could not be verified",
-  "server.reviewSessionTitle": "Review the session title in an updated Mesh page before approving"
+  "server.reviewSessionTitle": "Review the session title in an updated Mesh page before approving",
+  "server.reviewSessionListFolder": "Review the session list folder in an updated Mesh page before approving",
+  "server.sessionListFolderGone": "The session list folder no longer exists: {folder}"
 }

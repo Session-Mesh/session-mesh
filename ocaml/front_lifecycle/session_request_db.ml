@@ -27,8 +27,8 @@ let claim_ttl = 45.
 
 (* Older servers must never pick up an operator restart as a plain approved
    agent request. They would skip its conversation and process bindings. *)
-let approved_states = [ "approved"; "approved_options_v1"; "settings_approved"; "native_approved"; "configured_approved"; "folder_approved"; "titled_approved"; "operator_restart_approved" ]
-let executing_states = [ "executing"; "settings_executing"; "native_executing"; "configured_executing"; "folder_executing"; "titled_executing"; "operator_restart_executing" ]
+let approved_states = [ "approved"; "approved_options_v1"; "settings_approved"; "native_approved"; "configured_approved"; "folder_approved"; "titled_approved"; "placed_approved"; "operator_restart_approved" ]
+let executing_states = [ "executing"; "settings_executing"; "native_executing"; "configured_executing"; "folder_executing"; "titled_executing"; "placed_executing"; "operator_restart_executing" ]
 let active_states = [ "pending"; "claimed" ] @ approved_states @ executing_states
 
 let terminal_states = [ "rejected"; "completed"; "failed"; "execution_unknown" ]
@@ -313,7 +313,7 @@ let public_state = function
 let configured_row row =
   (text row c_action = Some "create"
      && List.exists (fun i -> text row i <> None)
-          [ c_cwd; c_command; c_initial_prompt; c_effort; c_account; c_title ])
+          [ c_cwd; c_command; c_initial_prompt; c_effort; c_account; c_title; c_folder ])
 
 (* [Requests._row] *)
 let row_json (row : Sqlite3.Data.t array) =
@@ -324,7 +324,7 @@ let row_json (row : Sqlite3.Data.t array) =
     else
       List.filter_map
         (fun (key, i) -> Option.map (fun v -> (key, `String v)) (text row i))
-        [ ("cwd", c_cwd); ("command", c_command); ("initial_prompt", c_initial_prompt); ("effort", c_effort); ("title", c_title) ]
+        [ ("cwd", c_cwd); ("command", c_command); ("initial_prompt", c_initial_prompt); ("effort", c_effort); ("title", c_title); ("folder", c_folder) ]
   in
   `Assoc
     ([
@@ -478,6 +478,12 @@ let connect t =
          ('approved', 'approved_options_v1', 'executing', 'configured_approved', 'configured_executing') BEGIN
          SELECT RAISE(ABORT, 'session title requires a compatible server'); END" [];
       exec db
+        "CREATE TRIGGER IF NOT EXISTS create_folder_legacy_approval BEFORE UPDATE OF state ON session_requests \
+         WHEN NEW.action = 'create' AND NEW.folder IS NOT NULL AND NEW.state IN \
+         ('approved', 'approved_options_v1', 'executing', 'configured_approved', 'configured_executing', \
+         'titled_approved', 'titled_executing') BEGIN \
+         SELECT RAISE(ABORT, 'session list folder requires a compatible server'); END" [];
+      exec db
         "CREATE TRIGGER IF NOT EXISTS folder_legacy_approval BEFORE UPDATE OF state ON session_requests \
          WHEN NEW.action = 'assign_folder' AND NEW.state IN ('approved', 'executing') BEGIN \
          SELECT RAISE(ABORT, 'folder assignment requires a compatible server'); END" [];
@@ -491,7 +497,7 @@ let connect t =
         [ P (encode (`Assoc [ ("error", `String "Settings approval invalidated during upgrade") ])); F (t.clock ()) ];
       exec db
         "UPDATE session_requests SET state = 'completed', terminal_at = ? \
-         WHERE state = 'titled_executing' AND result_json IS NOT NULL"
+         WHERE state IN ('titled_executing', 'placed_executing') AND result_json IS NOT NULL"
         [ F (t.clock ()) ];
       exec db
         ("UPDATE session_requests SET state = 'execution_unknown', result_json = ?, terminal_at = ? WHERE state IN ("
@@ -646,7 +652,13 @@ let validate source body ~enabled_agent ~resumable ~current_account ~conversatio
       match get_null body "folder" with
       | `String name when name <> "" && Lifecycle_text.clean name = name -> `String name
       | _ -> invalid "Invalid session list folder"
-    end else if mem body "folder" then invalid "Invalid request fields"
+    end
+    else if action = "create" then
+      match get_null body "folder" with
+      | `Null -> `Null
+      | `String name when name <> "" && String.is_valid_utf_8 name && Lifecycle_text.clean name = name -> `String name
+      | _ -> invalid "Invalid session list folder"
+    else if mem body "folder" then invalid "Invalid request fields"
     else `Null
   in
   let agent = get_null source "agent" in
@@ -907,6 +919,7 @@ let decide t request_id ~approve ~claim_nonce ~approved_options ~options_revisio
                 let state =
                   if not approve then "rejected"
                   else if action = Some "assign_folder" then "folder_approved"
+                  else if create && text row c_folder <> None then "placed_approved"
                   else if text row c_title <> None then "titled_approved"
                   else if configured_row row then "configured_approved"
                   else if create then "approved_options_v1"
@@ -936,7 +949,7 @@ let begin_execution t request_id =
   transaction t (fun db ->
       prune db (t.clock ());
       exec db
-        ("UPDATE session_requests SET state = CASE WHEN state = 'titled_approved' THEN 'titled_executing' WHEN state = 'configured_approved' THEN 'configured_executing' WHEN state = 'folder_approved' THEN 'folder_executing' WHEN action = 'settings' THEN 'settings_executing' WHEN state = \
+        ("UPDATE session_requests SET state = CASE WHEN state = 'placed_approved' THEN 'placed_executing' WHEN state = 'titled_approved' THEN 'titled_executing' WHEN state = 'configured_approved' THEN 'configured_executing' WHEN state = 'folder_approved' THEN 'folder_executing' WHEN action = 'settings' THEN 'settings_executing' WHEN state = \
           'native_approved' THEN 'native_executing' WHEN state = 'operator_restart_approved' THEN \
           'operator_restart_executing' ELSE 'executing' END WHERE id = ? AND state IN (" ^ slots approved_states ^ ")")
         (P request_id :: strings approved_states);
@@ -949,11 +962,11 @@ let begin_execution t request_id =
             | `Assoc l when text row c_action = Some "create" -> Some (`Assoc (l @ [ ("_approved_options", decode row.(c_options)) ]))
             | item -> Some item))
 
-let record_titled_launch t request_id result =
+let record_launch_receipt t request_id result =
   sql_failed @@ fun () ->
   transaction t (fun db ->
       exec db
-        "UPDATE session_requests SET result_json = ? WHERE id = ? AND state = 'titled_executing'"
+        "UPDATE session_requests SET result_json = ? WHERE id = ? AND state IN ('titled_executing', 'placed_executing')"
         [ P (encode result); P request_id ];
       Sqlite3.changes db = 1)
 

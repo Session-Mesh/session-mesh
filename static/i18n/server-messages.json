@@ -1450,5 +1450,13 @@
   {
     "pattern": "^Review the session title in an updated Mesh page before approving$",
     "key": "server.reviewSessionTitle"
+  },
+  {
+    "pattern": "^Review the session list folder in an updated Mesh page before approving$",
+    "key": "server.reviewSessionListFolder"
+  },
+  {
+    "pattern": "^Session list folder no longer exists: (?<folder>.+)$",
+    "key": "server.sessionListFolderGone"
   }
 ]

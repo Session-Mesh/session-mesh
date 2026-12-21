@@ -234,7 +234,7 @@ let test_create_forwards_details () =
   in
   let string field value = (field, `String value) in
   let create =
-    [ string "preset" "codex"; string "identifier" "work-id"; string "title" "Équipe réseau"; string "cwd" "/work dir"; string "command" "printf test";
+    [ string "preset" "codex"; string "identifier" "work-id"; string "title" "Équipe réseau"; string "folder" "Planning"; string "cwd" "/work dir"; string "command" "printf test";
       string "account" "travel"; string "initial_prompt" "hello\nworld"; string "effort" "low" ]
   in
   check "create_request" create (string "action" "create" :: create);
