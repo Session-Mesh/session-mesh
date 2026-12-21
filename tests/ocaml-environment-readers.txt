@@ -1,6 +1,3 @@
 ocaml/runner_commands/platform_native.ml
-ocaml/web/files_routes.ml
 ocaml/web/front_main.ml
-ocaml/web/history_resume.ml
 ocaml/web/lifecycle/lifecycle_routes.ml
-ocaml/web/session_artifact_routes.ml

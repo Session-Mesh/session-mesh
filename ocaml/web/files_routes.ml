@@ -162,7 +162,7 @@ let spawner ~sw ~mgr ~executable argv =
         (Unix.openfile "/dev/null" [ Unix.O_RDWR; Unix.O_CLOEXEC ] 0)
     in
     let stdin = Eio_unix.Fd.of_unix ~sw:fds ~close_unix:false Unix.stdin in
-    Eio_unix.Process.spawn_unix ~sw mgr ~env:(Unix.environment ())
+    Eio_unix.Process.spawn_unix ~sw mgr ~env:(Mesh_environment.snapshot ())
       ~fds:[ (0, stdin, `Blocking); (1, null, `Blocking); (2, null, `Blocking) ]
       ~executable argv
   with
