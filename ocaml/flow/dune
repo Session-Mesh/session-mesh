@@ -1,4 +1,4 @@
 (library
  (name mesh_flow)
  (wrapped false)
- (libraries yojson unix))
+ (libraries mesh_environment yojson unix))
