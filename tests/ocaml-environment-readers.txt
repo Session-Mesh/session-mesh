@@ -2,7 +2,6 @@ ocaml/claude_wake/mesh_claude_policy.ml
 ocaml/history/mesh_history_index.ml
 ocaml/lib/mesh_pty_agent_stop.ml
 ocaml/lib/mesh_ptyhost.ml
-ocaml/runner_commands/open_native.ml
 ocaml/runner_commands/platform_native.ml
 ocaml/web/files_routes.ml
 ocaml/web/front_main.ml
