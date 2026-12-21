@@ -90,6 +90,7 @@ val create :
   resumable:(string -> bool) ->
   ?current_account:string ->
   ?conversation:string ->
+  ?yolo_options:(string * string list) ->
   ?switch_binding:json ->
   ?unique_active_switch:bool ->
   unit ->

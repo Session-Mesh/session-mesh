@@ -1298,7 +1298,7 @@ type SessionRequestSource = Readonly<{ id: string; created?: number }>;
 
 type SessionActionRequest = Readonly<{
   id: string;
-  action: "create" | "restart" | "switch_account" | "settings" | "assign_folder";
+  action: "create" | "restart" | "switch_account" | "settings" | "assign_folder" | "allow_yolo";
   state: "pending" | "claimed";
   preset: string | null;
   name?: string | null;
@@ -1375,13 +1375,17 @@ const launchDetailKeys = ["cwd", "command", "account", "initial_prompt", "effort
 
 function sessionRequestDetails(request: SessionActionRequest): SessionRequestDetails | null {
   const agent = inertText(request.source.id);
+  if (request.action === "allow_yolo") {
+    return {description: translate("paneActions.sessionRequest.allowFutureYolo", {agent}), fields: []};
+  }
   if (request.action === "assign_folder" && typeof request.folder === "string") {
     return {
       description: translate("paneActions.sessionRequest.assignFolder", { agent }),
       fields: [["paneActions.sessionRequest.listFolder", request.folder]],
     };
   }
-  if (request.action !== "create" || !launchDetailKeys.some(key => typeof request[key] === "string")) return null;
+  const yolo = request.action === "create" && request.preset === "codex-yolo";
+  if (request.action !== "create" || (!yolo && !launchDetailKeys.some(key => typeof request[key] === "string"))) return null;
   const customCommand = typeof request.command === "string";
   const fields: SessionRequestDetails["fields"] = [
     ["paneActions.sessionRequest.name", request.name],
@@ -1397,7 +1401,7 @@ function sessionRequestDetails(request: SessionActionRequest): SessionRequestDet
     ["paneActions.sessionRequest.initialPrompt", request.initial_prompt],
   ].filter((field): field is [string, string] => typeof field[1] === "string");
   return {
-    description: customCommand
+    description: yolo ? translate("paneActions.sessionRequest.createYolo", {agent}) : customCommand
       ? translate(typeof request.cwd === "string" ? "paneActions.sessionRequest.createCommandAtDestination"
         : "paneActions.sessionRequest.createCommand", { agent })
       : translate(typeof request.cwd === "string" ? "paneActions.sessionRequest.createAtDestination"
@@ -1415,7 +1419,7 @@ export function sessionDecisionFailure(status: number, error: unknown): "stale" 
   return error === "lease-lost" || error == null ? "lost" : "retry";
 }
 
-export type SessionRequestAsk = Readonly<{ id: string; description: string; fields?: SessionRequestDetails["fields"] }>;
+export type SessionRequestAsk = Readonly<{ id: string; description: string; fields?: SessionRequestDetails["fields"]; yolo?: "once" | "always" }>;
 type SessionRequestClaim = Readonly<{kind: "claimed"; claimNonce: string}>;
 type SessionRequestBusy = Readonly<{kind: "busy"; leaseExpiresAt: number | null}>;
 
@@ -1433,7 +1437,7 @@ export function createSessionRequestGate(ports: Readonly<{
   choose: (ask: SessionRequestAsk) => Promise<ConsentChoice<"no" | "yes">>;
   /** Close the open dialog of this request: it was decided elsewhere or withdrawn. */
   withdraw?: (id: string) => void | Promise<void>;
-  decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string, reviewedDetails?: boolean, reviewedTitle?: string, reviewedFolder?: string) => Promise<"settled" | "stale" | "lost" | "retry">;
+  decide: (id: string, approve: boolean, claimNonce: string, optionsRevision?: string, reviewedDetails?: boolean, reviewedTitle?: string, reviewedFolder?: string, reviewedYolo?: boolean) => Promise<"settled" | "stale" | "lost" | "retry">;
   notify: (message: string) => void;
   onPendingChange?: () => void;
   now?: () => number;
@@ -1502,7 +1506,7 @@ export function createSessionRequestGate(ports: Readonly<{
     const folder = request.action !== "assign_folder" || (typeof request.folder === "string" && request.folder.length > 0);
     return typeof request.id === "string" && request.id.length > 0
       && (request.action === "create" || request.action === "restart"
-        || request.action === "switch_account" || request.action === "settings" || request.action === "assign_folder")
+        || request.action === "switch_account" || request.action === "settings" || request.action === "assign_folder" || request.action === "allow_yolo")
       && switchNames && settings && create && folder
       && (request.state === "pending" || request.state === "claimed") && !!request.source
       && typeof request.source.id === "string";
@@ -1559,7 +1563,10 @@ export function createSessionRequestGate(ports: Readonly<{
           decisions.delete(value.id);
           shown = value.id;
           let choice: ConsentChoice<"no" | "yes">;
-          try { choice = await ports.choose({ id: value.id, description: details?.description ?? description, ...(details ? { fields: details.fields } : {}) }); } finally { if (shown === value.id) shown = null; }
+          const yolo = value.action === "allow_yolo" ? "always"
+            : value.action === "create" && value.preset === "codex-yolo" ? "once" : undefined;
+          try { choice = await ports.choose({ id: value.id, description: details?.description ?? description,
+            ...(details ? {fields: details.fields} : {}), ...(yolo ? {yolo} : {}) }); } finally { if (shown === value.id) shown = null; }
           if (choice === "withdrawn" || choice === "overtaken") {
             // Decided elsewhere or withdrawn while shown: nothing to answer.
             markHandled(value.id);
@@ -1612,7 +1619,8 @@ export function createSessionRequestGate(ports: Readonly<{
         claims.set(value.id, claim.claimNonce);
         const outcome = await ports.decide(value.id, answer.approve, claim.claimNonce, revision,
           answer.approve && details !== null, answer.approve && typeof value.title === "string" ? value.title : undefined,
-          answer.approve && value.action === "create" && typeof value.folder === "string" ? value.folder : undefined);
+          answer.approve && value.action === "create" && typeof value.folder === "string" ? value.folder : undefined,
+          answer.approve && (value.action === "allow_yolo" || (value.action === "create" && value.preset === "codex-yolo")));
         if (outcome === "settled") markHandled(value.id);
         if (outcome === "stale") {
           markHandled(value.id);

@@ -1778,8 +1778,8 @@ let session_create_request_tool client =
       "Request creation of a known Mesh agent session. Optional fields are cwd, \
        command, account alias (default when omitted), initial prompt, reasoning \
        effort, identifier, display title, model and folder (the exact name of an existing Mesh session-list folder that receives the new session). The deprecated name field is an alias for identifier. The directory defaults to this session's folder. \
-       Mesh must obtain explicit owner approval before creating the session. \
-       The codex-yolo preset is owner-only."
+       Mesh obtains explicit owner approval before creating the session, except for delegated YOLO launches. \
+       The codex-yolo preset requires dedicated owner consent unless the calling session has received a YOLO delegation."
     ~input_schema:session_create_input_schema ~output_schema:agent_output_schema
     "create_request" (fun args ->
       Result.bind (string_arg "preset" args) (fun preset ->
@@ -1789,8 +1789,25 @@ let session_create_request_tool client =
                 (Client.session_action_request client
                    (("action", `String "create") :: ("preset", `String preset)
                   :: fields))
-                (agent_output
-                   "Session creation requested; waiting for owner approval."))))
+                (fun value ->
+                  let summary =
+                    match value with
+                    | `Assoc fields -> (
+                        match List.assoc_opt "request" fields with
+                        | Some (`Assoc request) when List.assoc_opt "state" request = Some (`String "approved") ->
+                            "Session creation authorized by the calling session's YOLO delegation."
+                        | _ -> "Session creation requested; waiting for owner approval.")
+                    | _ -> "Session creation requested; waiting for owner approval."
+                  in
+                  agent_output summary value))))
+
+let session_allow_yolo_request_tool client =
+  Mcp_kit.Tool.make
+    ~description:"Ask the owner to allow all future Codex YOLO launches from this calling session, without further approval. YOLO runs without approvals or sandbox. This delegation ends when this session incarnation ends."
+    ~input_schema:(Mcp_kit.Schema.object_ ~properties:[] ~additional_properties:false ()) ~output_schema:agent_output_schema
+    "allow_yolo_request" (fun _ ->
+      Result.bind (Client.session_action_request client [ ("action", `String "allow_yolo") ])
+        (agent_output "YOLO delegation requested; waiting for dedicated owner approval."))
 
 let session_assign_folder_request_tool client =
   let input_schema =
@@ -2043,6 +2060,7 @@ let session_group client =
     "session"
     [
       session_create_request_tool client;
+      session_allow_yolo_request_tool client;
       session_assign_folder_request_tool client;
       session_restart_request_tool client;
       session_action_status_tool client;

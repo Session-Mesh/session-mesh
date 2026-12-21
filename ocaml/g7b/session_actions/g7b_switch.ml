@@ -1037,7 +1037,7 @@ module Make (E : ENV) = struct
     else
       let* () = match create_field item "cwd" with Some cwd -> create_folder cwd | None -> Ok () in
       match G7b_py.get_or_null item "preset" with
-      | `String preset when preset <> "codex-yolo" && E.agent_enabled preset ->
+      | `String preset when E.agent_enabled preset ->
           Result.map ignore (create_mode item preset)
       | _ -> Error (bad_request "Unknown or disabled agent preset")
 

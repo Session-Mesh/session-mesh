@@ -3091,5 +3091,10 @@
   "workspaces.nativeUnconfirmed": "The workspace may have changed. Check the native project before retrying because the change may already be saved there.",
   "workspaces.nativeLinkFailed": "The session started. The workspace may have changed and the session may already be linked to the native project. Check before retrying.",
   "workspaces.linkFailed": "The session started, but its project link could not be saved.",
-  "workspaces.retryLink": "Retry project link"
+  "workspaces.retryLink": "Retry project link",
+  "server.reviewYoloWarning": "Review the YOLO warning in an updated Mesh page before approving",
+  "paneActions.sessionRequest.createYolo": "{agent} requests a Codex YOLO session. Codex will run without command approvals or sandboxing. Approve this launch?",
+  "paneActions.sessionRequest.allowFutureYolo": "{agent} asks to launch unlimited Codex YOLO sessions without asking again. Each can run commands without approvals or sandboxing. This permission lasts until the requesting session incarnation ends.",
+  "paneActions.sessionRequest.allowYoloOnce": "Allow this YOLO launch",
+  "paneActions.sessionRequest.allowAllFutureYolo": "Allow all future YOLO launches"
 }
