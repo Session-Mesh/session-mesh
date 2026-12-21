@@ -26,7 +26,7 @@ let sessions () =
 
 let run args =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
-  let conf_dir = match Mesh_paths.conf_dir Sys.getenv_opt with Ok dir -> dir | Error message -> die message in
+  let conf_dir = match Mesh_paths.conf_dir Mesh_environment.directory_source with Ok dir -> dir | Error message -> die message in
   let env =
     {
       Demo_maintain.conf_dir;
