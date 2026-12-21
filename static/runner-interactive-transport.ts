@@ -104,6 +104,8 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
     });
   } catch (error) { close(); throw error; }
 
+  const requestUpload = connection.requestUpload;
+  const requestDocument = connection.requestDocument;
   let disposed = false, capabilityPublished = false, nextInputSeq = 1;
   let pendingSize: {rows: number; cols: number} | null = null;
   const jobs: {bytes: number; run: () => Promise<void>}[] = [];
@@ -189,11 +191,21 @@ export async function prepareInteractiveRunnerTransport(connection: BrowserRunne
   };
   return {
     version: 1,
-    capabilities: Object.freeze({documents: 'unsupported', push: false,
+    capabilities: Object.freeze({documents: requestDocument ? 'request' as const : 'unsupported' as const, push: false,
       terminalMode: 'interactive', terminalHistory: 'blocks', terminalSizeTakeover: false}),
     async open() { if (closed || disposed) throw new Error('runner_terminal_closed'); },
     request(input, init) {
       if (closed || disposed) throw new Error('runner_terminal_closed');
+      if (input === '/api/upload' || input.startsWith('/api/upload?')) {
+        if (!requestUpload || control.state !== 'granted' || linked.aborted)
+          return Promise.resolve(new Response(null, {status: 403}));
+        return requestUpload(input, init);
+      }
+      if (input === '/api/view' || input.startsWith('/view/')) {
+        if (!requestDocument || control.state !== 'granted' || linked.aborted)
+          return Promise.resolve(new Response(null, {status: 403}));
+        return requestDocument(input, init);
+      }
       return source.request(input, init);
     },
     openTerminal(spec, events) {

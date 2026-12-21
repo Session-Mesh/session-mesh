@@ -130,6 +130,38 @@ take it from a link or the coordinator. A mismatch denies input. Remove the sett
 and restart to return to individual prompts. Stop the runner before unpairing to
 close an active terminal immediately. Renewal requires updating the approval digest.
 
+### Reading documents on a personal runner
+
+Document access is a separate opt-in. Set `ownerDocumentsV1` to the same locally verified
+digest as `ownerControlV1`. On the local Mesh web service, set `MESH_RUNNER_DOCUMENT_CLIENT_ID`
+to the configured `MESH_RUNNER_LOCAL_CLIENT_ID` and `MESH_RUNNER_DOCUMENT_APPROVAL` to that
+digest. Leave these settings absent to keep reading disabled. Configure them only for a
+browser allowed to read files under the owner's Mesh document policy. Session visibility
+alone does not grant file access.
+
+After the terminal grant, the browser can request a Markdown, HTML, diff or patch file.
+Mesh resolves relative paths against the supplied bases or the selected terminal's
+working directory. It applies the local view policy and signs a single file. The signed
+link stays on the runner. The browser receives a temporary reference for this selection
+and renders up to 4 MiB in an isolated pane. Script execution, linked resources, downloads
+and external tabs are unavailable in this mode. Older runners continue with terminal
+access only. Closing the terminal ends the document channel.
+
+### Sending attachments
+
+For a personal runner with document reading enabled, set `ownerUploadsV1` on the
+runner and `MESH_RUNNER_UPLOAD_APPROVAL` on the local web service to the same approved
+digest as `ownerDocumentsV1`. Restart both processes after configuring them.
+Omit either setting to disable storage. The new channel advertises
+`mesh-terminal-files-v3` and supports the same document reads. A reader-only runner
+continues to advertise `mesh-terminal-documents-v3`.
+
+An upload requires an active terminal grant. Attachments use the existing private upload
+directory and the same 200 MiB limit as a local upload. Each acknowledgement releases at
+most another 64 KiB of data. A stalled transfer times out after 30 seconds.
+
+### Foreground operation
+
 In foreground mode with a machine identity, the runner returns to waiting
 after a completed terminal connection. It finishes closing the previous peer
 before accepting another selection. Each connection checks the session

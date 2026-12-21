@@ -75,11 +75,21 @@ type observation = {
   close : unit -> unit;
 }
 
+type upload = {
+  append : string -> unit;
+  commit : unit -> string;
+  abort : unit -> unit;
+}
+
 type config = {
+  upload : (string -> string -> int -> upload option) option;
   socket_path : string;
   store_path : string;
   binding : unit -> string option;
   live : unit -> live list option;
+  describe_document : (P.session -> string -> string -> string list ->
+    (string * string, [ `Unavailable | `Out_of_scope | `Too_large ]) result) option;
+  document : (P.session -> P.document_read -> (P.document_chunk, [ `Unavailable | `Out_of_scope | `Too_large ]) result) option;
   project_client_id : string option;
   project : P.session -> (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result;
   observe :
@@ -108,6 +118,7 @@ type ending =
           data is dropped *)
 
 type conn = {
+  mutable upload_state : (P.session * int * upload) option;
   id : int;
   peer_of : peer;
   sink : Eio.Flow.sink_ty Eio.Resource.t;
@@ -730,7 +741,7 @@ let sessions_list t conn req client =
         in
         reply t conn req (P.Sessions rows)
 
-let sessions_project t conn req client session =
+let scoped_request t conn req client session produce =
   if Some client <> t.config.project_client_id then
     fail t conn req P.Forbidden "scoped projection is not granted to this client"
   else
@@ -750,7 +761,7 @@ let sessions_project t conn req client session =
         if not (current live) then fail t conn req P.Forbidden "the incarnation is not authorized"
         else
           let projected =
-            try t.config.project session with
+            try produce () with
             | Eio.Cancel.Cancelled _ as e -> raise e
             | _ -> Error `Unavailable
           in
@@ -764,10 +775,10 @@ let sessions_project t conn req client session =
               | Some latest when not (current latest) ->
                   P.encode_error req P.Revoked "the incarnation is no longer authorized"
               | Some _ -> (match projected with
-                  | Ok row -> P.encode_reply req (P.Projected_row row)
+                  | Ok payload -> P.encode_reply req payload
                   | Error `Unavailable -> P.encode_error req P.Unavailable "the listing is unavailable"
                   | Error `Out_of_scope -> P.encode_error req P.Forbidden "the incarnation is out of scope"
-                  | Error `Too_large -> P.encode_error req P.Too_large "the projected row is too large")
+                  | Error `Too_large -> P.encode_error req P.Too_large "the scoped response is too large")
             in Some frame))
 
 let msg_replay = "replay is not granted for this session"
@@ -1127,7 +1138,7 @@ let handle t ~sw conn line =
         match (conn.state, request) with
         | Fresh, P.Hello { versions; credential; features; client = _ } ->
             hello t conn req ~versions ~credential ~features
-        | Fresh, (P.Ping | P.Pair_request _ | P.Sessions_list | P.Sessions_project _ | P.Output_open _ | P.Cancel _) ->
+        | Fresh, (P.Ping | P.Pair_request _ | P.Sessions_list | P.Sessions_project _ | P.Documents_describe _ | P.Documents_read _ | P.Upload_begin _ | P.Upload_part _ | P.Upload_commit _ | P.Output_open _ | P.Cancel _) ->
             fail t conn req P.Unauthenticated "hello is the first request"
         | (Unpaired | Paired _), P.Hello _ ->
             fail t conn req P.Bad_request "hello was already sent"
@@ -1138,11 +1149,52 @@ let handle t ~sw conn line =
         | (Unpaired | Paired _), P.Pair_request { label } ->
             pair_request t ~sw conn req ~label
         | (Unpaired | Paired _), P.Cancel { target } -> cancel t ~sw conn req target
-        | Unpaired, (P.Sessions_list | P.Sessions_project _ | P.Output_open _) ->
+        | Unpaired, (P.Sessions_list | P.Sessions_project _ | P.Documents_describe _ | P.Documents_read _ | P.Upload_begin _ | P.Upload_part _ | P.Upload_commit _ | P.Output_open _) ->
             fail t conn req P.Not_paired msg_not_paired
         | Paired client, P.Sessions_list -> sessions_list t conn req client
         | Paired client, P.Sessions_project session ->
-            sessions_project t conn req client session
+            scoped_request t conn req client session (fun () ->
+                Result.map (fun row -> P.Projected_row row) (t.config.project session))
+        | Paired client, P.Documents_describe (session, approval, target, bases) -> (
+            match t.config.describe_document with
+            | None -> fail t conn req P.Forbidden "document descriptions are disabled"
+            | Some describe ->
+                scoped_request t conn req client session (fun () ->
+                    Result.map (fun (url, ext) -> P.Document_link (url, ext))
+                      (describe session approval target bases)))
+        | Paired client, P.Upload_begin (session, approval, name, size) ->
+            scoped_request t conn req client session (fun () ->
+                match conn.upload_state, t.config.upload with
+                | None, Some start -> (
+                    match start approval name size with
+                    | Some file ->
+                        conn.upload_state <- Some (session, 0, file);
+                        Ok (P.Upload_offset 0)
+                    | None -> Error `Out_of_scope)
+                | _ -> Error `Out_of_scope)
+        | Paired client, P.Upload_part (session, offset, data) ->
+            scoped_request t conn req client session (fun () ->
+                match conn.upload_state with
+                | Some (original, at, file) when same original session && at = offset ->
+                    file.append data;
+                    let next = at + String.length data in
+                    conn.upload_state <- Some (original, next, file);
+                    Ok (P.Upload_offset next)
+                | _ -> Error `Out_of_scope)
+        | Paired client, P.Upload_commit session ->
+            scoped_request t conn req client session (fun () ->
+                match conn.upload_state with
+                | Some (original, _, file) when same original session ->
+                    let path = file.commit () in
+                    conn.upload_state <- None;
+                    Ok (P.Uploaded path)
+                | _ -> Error `Out_of_scope)
+        | Paired client, P.Documents_read (session, doc) -> (
+            match t.config.document with
+            | None -> fail t conn req P.Forbidden "document reads are disabled"
+            | Some read ->
+                scoped_request t conn req client session (fun () ->
+                    Result.map (fun chunk -> P.Document_chunk chunk) (read session doc)))
         | Paired client, P.Output_open { session; replay } ->
             output_open t ~sw conn req client session replay)
 
@@ -1175,6 +1227,7 @@ let serve_connection t flow =
         shutdown;
         state = Fresh;
         features = [];
+        upload_state = None;
         in_flight = 0;
         streams = [];
         openings = [];
@@ -1190,7 +1243,9 @@ let serve_connection t flow =
     else begin
       t.conns <- conn :: t.conns;
       Fun.protect
-        ~finally:(fun () -> t.conns <- List.filter (fun c -> c.id <> conn.id) t.conns)
+        ~finally:(fun () ->
+          t.conns <- List.filter (fun c -> c.id <> conn.id) t.conns;
+          Option.iter (fun (_, _, file) -> file.abort ()) conn.upload_state)
         (fun () ->
           Eio.Fiber.first
             (fun () ->

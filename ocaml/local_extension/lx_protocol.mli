@@ -124,6 +124,9 @@ val feature_output_admitted : string
 val features : string list
 (** The features this side knows: [[feature_output_admitted]]. *)
 
+type document_read = { approval : string; capability : string; target : string; offset : int }
+type document_chunk = { bytes : string; total : int; revision : string }
+
 type request =
   | Hello of {
       versions : int list;
@@ -139,13 +142,18 @@ type request =
   | Sessions_list
   | Sessions_project of session
       (** One exact-incarnation, read-only row for a dedicated runner client. *)
+  | Documents_describe of session * string * string * string list
+  | Upload_begin of session * string * string * int
+  | Upload_part of session * int * string
+  | Upload_commit of session
+  | Documents_read of session * document_read
   | Output_open of { session : session; replay : replay }
   | Cancel of { target : Yojson.Safe.t }
       (** [target]: the [req] of the stream to cancel. *)
 
 val op_name : request -> string
 (** ["hello"], ["ping"], ["pair.request"], ["sessions.list"],
-    ["sessions.project"], ["output.open"] or ["cancel"]. *)
+    ["sessions.project"], ["documents.read"], ["output.open"] or ["cancel"]. *)
 
 type code =
   | Bad_request
@@ -238,6 +246,10 @@ type reply =
   | Sessions of row list
   | Projected_row of Yojson.Safe.t
       (** The already filtered authoritative row; no global listing fields. *)
+  | Document_link of string * string
+  | Upload_offset of int
+  | Uploaded of string
+  | Document_chunk of document_chunk
   | Output_end of end_reason  (** The final frame of an [output.open]. *)
   | Cancel_ok
 

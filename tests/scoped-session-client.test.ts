@@ -146,3 +146,76 @@ test('abort during a pending projection ignores a late local reply', async () =>
     await waitForEvent(serverClosed.promise, 'scoped_client_socket_not_closed');
   });
 });
+
+test('document reads discard all bytes when the revision changes between chunks', async () => {
+  const offsets: number[] = [];
+  await withSocket((request, socket) => {
+    if (request.op === 'hello') {
+      send(socket, {v: 1, req: 1, ok: true, version: 1, paired: true});
+      return;
+    }
+    assert.equal(request.op, 'documents.read');
+    assert.equal(request.approval, 'A'.repeat(43));
+    assert.deepEqual(request.session, session);
+    offsets.push(Number(request.offset));
+    send(socket, {v: 1, req: 2, ok: true, total: 32769,
+      data: Buffer.alloc(request.offset === 0 ? 32768 : 1).toString('base64'),
+      revision: (request.offset === 0 ? 'a' : 'b').repeat(64)});
+  }, async path => {
+    const client = createScopedSessionClient(path, credential);
+    const link = '/view/v2.f.2000000000.' + 'a'.repeat(32) + '/fixture.diff';
+    assert.deepEqual(await client.readDocument(session, link, async () => 'A'.repeat(43)), {kind: 'unavailable'});
+  });
+  assert.deepEqual(offsets, [0, 32768]);
+});
+
+test('document approval is checked before, between and after chunks', async () => {
+  const link = '/view/v2.f.2000000000.' + 'a'.repeat(32) + '/fixture.diff';
+  const approval = 'A'.repeat(43);
+  const offsets: number[] = [];
+  await withSocket((request, socket) => {
+    if (request.op === 'hello') return send(socket, {v: 1, req: 1, ok: true, version: 1, paired: true});
+    assert.equal(request.approval, approval);
+    offsets.push(Number(request.offset));
+    send(socket, {v: 1, req: 2, ok: true, total: 32769, revision: 'a'.repeat(64),
+      data: Buffer.alloc(request.offset === 0 ? 32768 : 1).toString('base64')});
+  }, async path => {
+    const client = createScopedSessionClient(path, credential);
+    for (const failAt of [1, 2, 3]) {
+      offsets.length = 0;
+      let checks = 0;
+      const result = await client.readDocument(session, link, async selected => {
+        assert.deepEqual(selected, session);
+        return ++checks === failAt ? null : approval;
+      });
+      assert.deepEqual(result, {kind: 'out_of_scope'});
+      assert.deepEqual(offsets, [0, 32768].slice(0, failAt - 1));
+    }
+  });
+});
+
+test('aborting a document read discards buffered data and frees the client for projection', async () => {
+  const link = '/view/v2.f.2000000000.' + 'a'.repeat(32) + '/fixture.diff';
+  const abort = new AbortController();
+  const offsets: number[] = [];
+  await withSocket((request, socket) => {
+    if (request.op === 'hello') return send(socket, {v: 1, req: 1, ok: true, version: 1, paired: true});
+    if (request.op === 'sessions.project') return send(socket, {v: 1, req: 2, ok: true, row: projected});
+    offsets.push(Number(request.offset));
+    if (request.offset === 32768) return abort.abort();
+    send(socket, {v: 1, req: 2, ok: true, total: 32769, revision: 'a'.repeat(64),
+      data: Buffer.alloc(32768).toString('base64')});
+  }, async path => {
+    const client = createScopedSessionClient(path, credential);
+    const current = async () => 'A'.repeat(43);
+    await assert.rejects(client.readDocument(session, link, current, AbortSignal.abort()), /scoped_client_aborted/);
+    const checking = new AbortController();
+    await assert.rejects(client.readDocument(session, link, async () => {
+      checking.abort();
+      return null;
+    }, checking.signal), /scoped_client_aborted/);
+    await assert.rejects(client.readDocument(session, link, current, abort.signal), /scoped_client_aborted/);
+    assert.deepEqual(offsets, [0, 32768]);
+    assert.deepEqual(await client.project(session), {kind: 'row', row: projected});
+  });
+});

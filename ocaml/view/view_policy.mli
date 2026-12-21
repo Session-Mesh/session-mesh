@@ -231,7 +231,7 @@ val authorize : t -> located -> (authorized, error) result
 
 val authorized_path : authorized -> View_path.resolved View_path.t
 
-type opened = { fd : Unix.file_descr; path : View_path.resolved View_path.t; stats : Unix.stats }
+type opened = private { fd : Unix.file_descr; path : View_path.resolved View_path.t; stats : Unix.stats }
 
 val open_checked : t -> authorized -> (opened, error) result
 (** [_open_checked]: opened once with [O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC]
@@ -243,6 +243,15 @@ val open_checked : t -> authorized -> (opened, error) result
     the same identity; elsewhere: never). [Not_found] otherwise;
     [Identity_unavailable] when the fresh read fails. The caller closes
     [fd]. *)
+
+val open_admitted : t -> admitted -> (opened, error) result
+(** After refreshing account protection, locate, authorize and open the
+    admitted document. The caller owns the returned descriptor. *)
+
+val read_bounded : opened -> limit:int -> (string, [ `Too_large ]) result
+(** Read from the start of the already checked descriptor without reopening
+    the path. Reject excess bytes even after file growth. The caller keeps
+    ownership of the descriptor, including on an I/O exception. *)
 
 val descriptor_is : Unix.file_descr -> string -> bool
 (** [_descriptor_is]. *)
@@ -278,6 +287,9 @@ type description = {
   opens_sessions : bool;
   keeps_scroll : bool;
 }
+
+val describe_file : t -> signer -> string -> bases:string list -> (description, error) result
+(** Same path policy as [describe_target], narrowed to a single file even for markup. *)
 
 val describe_target :
   t -> signer -> Yojson.Safe.t -> base:Yojson.Safe.t option -> bases:Yojson.Safe.t option ->

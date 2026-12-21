@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ownerTerminalDeadline} from '../backend/readonly-runner/managed-v1-consent.ts';
 import {startManagedV1Interactive} from '../backend/readonly-runner/managed-v1-interactive.ts';
+import {createDocumentReader} from '../static/runner-document-v3.ts';
+import type {Documents} from '../backend/readonly-runner/managed-v1-documents.ts';
+import type {UploadStore} from '../backend/readonly-runner/managed-v1-upload.ts';
 import type {NativeResizeResult} from '../backend/readonly-runner/managed-v1-pty-writer.ts';
 
 const selected = {name: 'one', created: 12};
@@ -12,7 +15,7 @@ const fingerprint = Uint8Array.from({length: 32}, () => 7);
 const request = JSON.stringify({v: 3, t: 'interactive_request', ...selected});
 
 function fixture(confirm: (request: unknown, signal: AbortSignal) => Promise<boolean> = async () => true,
-  extra: {signal?: AbortSignal; allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void;
+  extra: {signal?: AbortSignal; uploads?: UploadStore; documents?: Documents; allowInteractive?: boolean; scoped?: {handle(data: unknown): Promise<void>; close(): void;
     setInteractiveGranted?(value: boolean, ready?: () => boolean): void}} = {}) {
   const listeners = new Set<() => void>();
   const sent: unknown[] = [];
@@ -308,4 +311,112 @@ test('writer cleanup failure cannot retain a channel listener', async () => {
   assert.doesNotThrow(() => f.channel.close());
   assert.equal(f.channel.onmessage, null);
   assert.equal(f.aborter.signal.aborted, false);
+});
+
+test('file requests share the granted terminal without consuming input sequences', async () => {
+  const ref = 'a'.repeat(32);
+  const url = '/view/runner-document/' + ref + '?raw=1';
+  const content = Buffer.alloc(32769, 65);
+  let live = true;
+  let reads = 0;
+  const f = fixture(undefined, {documents: {
+    async current() {return live;},
+    async describe(target, bases) {
+      return target === 'notes.md' && bases[0] === '/work' ?
+        {target: '/work/notes.md', ext: '.md', ref} : null;
+    },
+    async read(id) {
+      reads++;
+      return id === ref ? {kind: 'file', bytes: content} : {kind: 'out_of_scope'};
+    },
+  }});
+  const reader = createDocumentReader({send: text => f.receive(text)}, selected, f.aborter.signal);
+  const sent = f.channel.send.bind(f.channel);
+  f.channel.send = text => {
+    assert.ok(Buffer.byteLength(text) <= 16384);
+    if (!reader.receive(JSON.parse(text))) sent(text);
+  };
+  assert.equal((await reader.request(url)).status, 403);
+  const describe = () => reader.request('/api/view', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({target: 'notes.md', base: '/work', bases: ['/work']})});
+  assert.equal((await describe()).status, 403);
+  assert.equal(reads, 0);
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  assert.equal((await reader.request('/api/view')).status, 403);
+  const description = await describe();
+  assert.equal(description.status, 200);
+  assert.deepEqual(await description.json(), {kind: 'file', target: '/work/notes.md', ext: '.md',
+    url: '/view/runner-document/' + ref, sandbox: '', inert: false});
+  assert.equal((await reader.request(url, {method: 'POST'})).status, 403);
+  assert.equal((await reader.request(url.replace(ref, 'b'.repeat(32)))).status, 403);
+  assert.equal((await reader.request(url, {destination: 'iframe'})).status, 403);
+  const response = await reader.request(url, {method: 'GET', destination: 'empty', cache: 'no-store', redirect: 'error'});
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), content);
+  live = false;
+  assert.equal((await describe()).status, 403);
+  assert.equal((await reader.request(url)).status, 403);
+  f.receive(JSON.stringify({v: 3, t: 'input', seq: 1, data: 'YQ'}));
+  await until(() => f.sent.length === 2);
+  assert.deepEqual(f.sent[1], {v: 3, t: 'input_ack', seq: 1, accepted: true});
+  assert.equal(f.channel.readyState, 'open');
+  reader.close();
+  f.control.close();
+});
+
+test('a document cancelled during backpressure leaves the next read usable', async () => {
+  const url = '/view/runner-document/' + 'a'.repeat(32) + '?static=1';
+  const started = Promise.withResolvers<void>();
+  const f = fixture(undefined, {documents: {
+    async current() {return true;},
+    async read() {started.resolve(); return {kind: 'file', bytes: Buffer.from('ok')};},
+  }});
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  const reader = createDocumentReader({send: text => f.receive(text)}, selected, f.aborter.signal);
+  f.channel.send = text => { assert.ok(reader.receive(JSON.parse(text))); };
+  f.setBufferedAmount(100000);
+  const controller = new AbortController();
+  const first = reader.request(url, {signal: controller.signal});
+  await started.promise;
+  controller.abort();
+  assert.equal((await first).status, 503);
+  f.setBufferedAmount(0);
+  assert.equal(await (await reader.request(url)).text(), 'ok');
+  assert.equal(f.channel.readyState, 'open');
+  reader.close();
+  f.control.close();
+});
+
+test('a stalled upload and late frames do not close a granted terminal or block the next file', async t => {
+  let checks = 0;
+  let writes = 0;
+  const f = fixture(undefined, {uploads: {
+    async current() { return ++checks === 1 ? new Promise<boolean>(() => {}) : true; },
+    async begin() { return {
+      async append() { writes++; }, async commit() { return '/uploads/a'; }, abort() {},
+    }; },
+  }});
+  f.receive(request);
+  await until(() => f.sent.length === 1);
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const begin = (seq: number) => f.receive(JSON.stringify({v: 3, t: 'upload_begin', seq, session: selected, name: 'a', size: 1}));
+  const part = (seq: number) => f.receive(JSON.stringify({v: 3, t: 'upload_part', seq, offset: 0, data: 'YQ=='}));
+  begin(1);
+  t.mock.timers.tick(30001);
+  assert.deepEqual(f.sent[1], {v: 3, t: 'upload_error', seq: 1});
+  part(1);
+  f.receive(JSON.stringify({v: 3, t: 'upload_cancel', seq: 2}));
+  begin(3);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(f.sent[2], {v: 3, t: 'upload_ready', seq: 3, offset: 0});
+  part(1);
+  part(3);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(writes, 1);
+  assert.deepEqual(f.sent[3], {v: 3, t: 'upload_done', seq: 3, path: '/uploads/a'});
+  f.receive(JSON.stringify({v: 3, t: 'input', seq: 1, data: 'YQ'}));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(f.sent[4], {v: 3, t: 'input_ack', seq: 1, accepted: true});
+  f.control.close();
 });

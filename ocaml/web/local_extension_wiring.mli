@@ -28,6 +28,11 @@ val start :
   Front_env.t ->
   socket_path:string ->
   project_client_id:string option ->
+  upload:(string -> string -> int -> Lx_server.upload option) option ->
+  describe_document:(Lx_protocol.session -> string -> string -> string list ->
+    (string * string, [ `Unavailable | `Out_of_scope | `Too_large ]) result) option ->
+  document:(Lx_protocol.session -> Lx_protocol.document_read ->
+    (Lx_protocol.document_chunk, [ `Unavailable | `Out_of_scope | `Too_large ]) result) option ->
   project:(Lx_protocol.session ->
     (Yojson.Safe.t, [ `Unavailable | `Out_of_scope | `Too_large ]) result) ->
   (Lx_server.t, string) result

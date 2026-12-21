@@ -224,6 +224,7 @@ tests/transport-docs.test.ts
 tests/transport-documents.test.ts
 tests/transport-ratchet.test.ts
 tests/transport-terminal.test.ts
+tests/runner-upload.test.ts
 tests/upload-modes.test.ts
 tests/vendor-checksums.test.ts
 tests/vibe-config-merge.test.ts

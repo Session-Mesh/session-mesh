@@ -647,25 +647,64 @@ let run ?(argv = Sys.argv) ?(extra_native : extra_native option)
                     | _ -> false) id -> Some id
               | _ -> None
             in
+            let host_rows () =
+              match Host_request.request pty ~clock (`Assoc [ ("op", `String "list") ]) with
+              | Host_request.Reply raw -> Listing_rows.valid_host_list raw
+              | Host_request.Refused _ | Host_request.Refused_not_text | Host_request.Unreachable -> None
+            in
+            let document_approval =
+              match project_client_id, Sys.getenv_opt "MESH_RUNNER_DOCUMENT_CLIENT_ID",
+                    Sys.getenv_opt "MESH_RUNNER_DOCUMENT_APPROVAL" with
+              | Some id, Some approved, Some digest when String.equal id approved -> Some digest
+              | _ -> None
+            in
+            let upload =
+              match document_approval, Sys.getenv_opt "MESH_RUNNER_UPLOAD_APPROVAL",
+                    Mesh_paths.cache_dir Sys.getenv_opt with
+              | Some digest, Some approved, Ok cache_dir when String.equal digest approved ->
+                  Some (fun approval name size ->
+                      if not (String.equal digest approval) || size > Files_routes.upload_max then None
+                      else
+                        let file = Upload_store.begin_upload (Upload_store.dir ~cache_dir)
+                            ~day:(Files_routes.local_day (Unix.gettimeofday ()))
+                            (Upload_store.sanitize name) ~size in
+                        Some Lx_server.{
+                          append = Upload_store.append file;
+                          commit = (fun () -> Upload_store.commit file ~now:(Unix.gettimeofday ()) ~log:prerr_endline);
+                          abort = (fun () -> Upload_store.abort file);
+                        })
+              | _, _, (Ok _ | Error _) -> None
+            in
             match
               Local_extension_wiring.start ~sw ~net
                 ~clock:(clock :> float Eio.Time.clock_ty Eio.Resource.t)
                 config ~socket_path
-                ~project_client_id
+                ~project_client_id ~upload
+                ~describe_document:(Option.map (fun digest (session : Lx_protocol.session) approval target bases ->
+                    if not (String.equal digest approval) then Error `Out_of_scope
+                    else if bases <> [] || not (Filename.is_relative target) then
+                      G3_routes.describe_document g3 target bases
+                    else
+                      let open Yojson.Safe.Util in
+                      let cwd row =
+                        if member "name" row = `String session.name &&
+                           Listing_rows.num_equal (member "created" row) (`Float session.created)
+                        then to_string_option (member "cwd" row) else None
+                      in
+                      match Option.bind (host_rows ()) (List.find_map cwd) with
+                      | Some path when not (Filename.is_relative path) ->
+                          G3_routes.describe_document g3 target [path]
+                      | Some _ | None -> Error `Unavailable) document_approval)
+                ~document:(Option.map (fun digest _session (doc : Lx_protocol.document_read) ->
+                    if String.equal digest doc.approval then G3_routes.read_document g3 doc
+                    else Error `Out_of_scope) document_approval)
                 ~project:(fun (session : Lx_protocol.session) ->
                   (* A scoped reader needs one native incarnation, not a full
                      application listing (which also discovers external agents,
                      histories and projects). Keep the host result authoritative
                      and let the pure projector enforce exact name/incarnation. *)
                   let open Yojson.Safe.Util in
-                  let host_rows =
-                    match Host_request.request pty ~clock
-                      (`Assoc [ ("op", `String "list") ]) with
-                    | Host_request.Reply raw -> Listing_rows.valid_host_list raw
-                    | Host_request.Refused _ | Host_request.Refused_not_text
-                    | Host_request.Unreachable -> None
-                  in
-                  match host_rows with
+                  match host_rows () with
                   | None -> Error `Unavailable
                   | Some raw ->
                       let rows = List.map (fun item ->

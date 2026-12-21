@@ -27,11 +27,14 @@ import {managedDiagnosticCode} from './managed-diagnostic.ts';
 import {selectManagedV1Session} from './managed-v1-selection.ts';
 import {openForegroundPairingConsole, supervisePairingConsole} from './managed-v1-console.ts';
 import {approvalDigest} from '../../static/browser-renewal-v1.ts';
-import {ownerTerminalDeadline, ownerControlAllowed, ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
+import {ownerTerminalDeadline, ownerControlAllowed, ownerDocumentAuthority, ManagedV1ConsentGate, type PreConsentAttempt} from './managed-v1-consent.ts';
+import {selectedDocuments} from './managed-v1-documents.ts';
+import {UPLOAD_PROTOCOL} from '../../static/runner-upload-v3.ts';
+import {DOCUMENT_PROTOCOL} from '../../static/runner-document-v3.ts';
 import {installManagedV1Answer} from './managed-v1-answer-install.ts';
 import {resolveAllowedCandidate} from './mdns-candidate.ts';
 import {startManagedV1Interactive} from './managed-v1-interactive.ts';
-import {createScopedSessionClient} from './scoped-session-client.ts';
+import {createScopedSessionClient, type DocumentAuthority} from './scoped-session-client.ts';
 import {createManagedV1ScopedControl} from './managed-v1-scoped-control.ts';
 import type {PairingReadyHandoff} from './managed-v1-proof.ts';
 import en from '../../static/i18n/en.json' with {type: 'json'};
@@ -73,6 +76,8 @@ type ManagedConfig = Omit<RunnerConfig, 'name' | 'created' | 'remoteFingerprint'
   interactiveV1?: boolean;
   ownerControlV1?: string;
   ownerWorkspaceV1?: string;
+  ownerDocumentsV1?: string;
+  ownerUploadsV1?: string;
   browserRenewalV1?: boolean;
   scopedLocalV1?: Readonly<{socketPath: string; clientId: string; secret: string}>;
 };
@@ -282,6 +287,7 @@ async function waitForSelection(channel: RTCDataChannel, sessions: readonly Sess
 
 async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
   ready?: PairingReadyHandoff, interactive?: Readonly<{signal: AbortSignal;
+    documentAuthority?: DocumentAuthority;
     browserFingerprint: Uint8Array;
     confirm: ManagedV1Context['confirmInteractive'] }>, signal?: AbortSignal, progress?: ManagedV1Context['progress'],
   onHistorySent?: () => void): Promise<void> {
@@ -309,6 +315,14 @@ async function observeManaged(config: ManagedConfig, channel: RTCDataChannel,
     startManagedV1Interactive({channel, selected, socketPath: config.socketPath,
       browserFingerprint: interactive.browserFingerprint, signal: interactive.signal,
       onGranted: () => progress?.('control'), confirm: interactive.confirm, allowInteractive: config.interactiveV1 === true,
+      ...(interactive.documentAuthority && config.scopedLocalV1 && config.ownerUploadsV1 ? {uploads: {
+        current: async signal => await interactive.documentAuthority!(selected, signal) === config.ownerUploadsV1,
+        begin: (name, size, signal) => createScopedSessionClient(config.scopedLocalV1!.socketPath, config.scopedLocalV1!)
+          .beginUpload(selected, config.ownerUploadsV1!, name, size, signal),
+      }} : {}),
+      ...(interactive.documentAuthority && config.scopedLocalV1 ? {documents: selectedDocuments(selected,
+        createScopedSessionClient(config.scopedLocalV1.socketPath, config.scopedLocalV1),
+        interactive.documentAuthority)} : {}),
       ...(scoped ? {scoped} : {})}) : null;
   try { await observe({...config, name: selected.name, created: selected.created},
     channel, '{"v":2,"t":"history_end"}', true, signal, onHistorySent); }
@@ -368,6 +382,8 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
   if (v1) allowed.add('interactiveV1');
   if (v1) allowed.add('ownerControlV1');
   if (v1) allowed.add('ownerWorkspaceV1');
+  if (v1) allowed.add('ownerDocumentsV1');
+  if (v1) allowed.add('ownerUploadsV1');
   if (v1) allowed.add('scopedLocalV1');
   if (Object.keys(row).some(key => !allowed.has(key)) || row.version !== 1) fail('managed_config_invalid');
   const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -390,6 +406,10 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
         !isAbsolute(row.ownerWorkspaceV1))) fail('managed_config_invalid');
     if (row.ownerControlV1 !== undefined && (!machine || row.interactiveV1 !== true || !row.scopedLocalV1 ||
         typeof row.ownerControlV1 !== 'string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(row.ownerControlV1)))
+      fail('managed_config_invalid');
+    if (row.ownerUploadsV1 !== undefined && row.ownerUploadsV1 !== row.ownerDocumentsV1)
+      fail('managed_config_invalid');
+    if (row.ownerDocumentsV1 !== undefined && row.ownerDocumentsV1 !== row.ownerControlV1)
       fail('managed_config_invalid');
     const raw = asObject(row.pairingV1);
     if (Object.keys(raw).length !== 2 || !Object.hasOwn(raw, 'account') || !Object.hasOwn(raw, 'statePath') ||
@@ -439,6 +459,8 @@ function managedConfig(value: unknown, v1 = false): ManagedConfig {
     ...(pairingV1 ? {pairingV1} : {}),
     ...(v1 && typeof row.ownerWorkspaceV1 === "string" ? {ownerWorkspaceV1: row.ownerWorkspaceV1} : {}),
     ...(v1 && typeof row.ownerControlV1 === 'string' ? {ownerControlV1: row.ownerControlV1} : {}),
+    ...(v1 && typeof row.ownerUploadsV1 === 'string' ? {ownerUploadsV1: row.ownerUploadsV1} : {}),
+    ...(v1 && typeof row.ownerDocumentsV1 === 'string' ? {ownerDocumentsV1: row.ownerDocumentsV1} : {}),
     ...(row.browserRenewalV1 === true ? {browserRenewalV1: true} : {}),
     ...(v1 && row.interactiveV1 === true ? {interactiveV1: true} : {}),
     ...(scopedLocalV1 ? {scopedLocalV1} : {}),
@@ -517,7 +539,7 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
     catch { fail('remote_fingerprint_unavailable'); }
   }
   const peer = new RTCPeerConnection({iceServers: config.iceServers ?? [], certificates: [certificate]});
-  const channel = peer.createDataChannel('terminal-output');
+  const channel = peer.createDataChannel('terminal-output', config.ownerDocumentsV1 ? {protocol: config.ownerUploadsV1 ? UPLOAD_PROTOCOL : DOCUMENT_PROTOCOL} : {});
   channel.onmessage = () => channel.close();
   const exchange = v1 && renewal ? beginSelectionRenewal(v1.provider, {
     id: selection, registration: config.registrationId, runner: config.runnerId,
@@ -625,6 +647,7 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
     let ready: PairingReadyHandoff | undefined;
     let interactiveFingerprint: Uint8Array | undefined;
     let authorizeControl = v1?.confirmInteractive;
+    let documentAuthority: DocumentAuthority | undefined;
     let ownerDeadline: AbortSignal | undefined;
     if (v1) {
       if (!answerSdp || !pairing || !config.pairingV1) fail('pairing_answer_invalid');
@@ -652,6 +675,8 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
           ?? fail('pairing_denied');
         const policy = {approval, sessions: config.allowedSessions};
         authorizeControl = (request, signal) => ownerControlAllowed(v1.provider, decision, policy, request, signal);
+        if (config.ownerDocumentsV1) documentAuthority = ownerDocumentAuthority(v1.provider, decision,
+          policy, interactiveFingerprint, config.ownerDocumentsV1);
       }
       v1.progress('paired', Buffer.from(interactiveFingerprint).toString('hex').toUpperCase());
     }
@@ -660,7 +685,8 @@ async function runSelection(config: ManagedConfig, certificate: RTCCertificate,
       ...(ownerDeadline ? [ownerDeadline] : [])]) : undefined;
     await observeManaged(config, channel, ready,
       v1 && observation && (config.interactiveV1 || config.scopedLocalV1) && interactiveFingerprint && authorizeControl ? {signal: observation,
-        browserFingerprint: interactiveFingerprint, confirm: authorizeControl} : undefined,
+        browserFingerprint: interactiveFingerprint, confirm: authorizeControl,
+        ...(documentAuthority ? {documentAuthority} : {})} : undefined,
       observation, (phase, value) => v1?.progress(phase, value), () => { historySent = true; });
     managedPhase = 'close';
     await closeDataChannelGracefully(channel, undefined, lostPeer);

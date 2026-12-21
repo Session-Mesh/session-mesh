@@ -4170,7 +4170,7 @@ async function describeWeb(target, base, opts = {}) {
   const bases = Array.isArray(base) ? base : base ? [base] : [];
   const { path, line } = splitLine(target);
   const r = await requestLocal("/api/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: path, base: bases[0], bases }) });
-  if (!r.ok) { flash(serverText(await r.text())); return null; }
+  if (!r.ok) { flash(serverText(await r.text()) || t("transport.documentFailed")); return null; }
   const d = await r.json();
   const id = `web:${d.target}`;
   // a re-signed document keeps what the page learned about it: whether it is watched, and where it was scrolled
@@ -4190,15 +4190,27 @@ async function describeWeb(target, base, opts = {}) {
 // web pane, a new column, or the rightmost other pane.
 function placeWeb(w, anchor) {
   const same = panes.find((q) => q.id === w.id);
-  if (same) return same;
+  const requested = documentMode() === "request";
+  const shared = requested && (narrow() || workspaceGroups.length >= MAX_PANES);
+  let p = panes.find((q) => isAdjacentPane(q.id));
+  const newColumn = !anchor && !p && workspaceGroups.length < MAX_PANES && !narrow();
+  if (same || shared || newColumn) {
+    const keep = active;
+    if (same) {
+      if (requested) same.group.select(same, narrow() || same.group === keep?.group);
+      return same;
+    }
+    if (shared) {
+      // Keep the terminal mounted while its channel serves the new tab.
+      const origin = anchor || keep;
+      if (origin) return origin.conn ? addTab(origin.group) : origin;
+    } else {
+      p = addPane();
+      setActive(keep);
+    }
+  }
   if (narrow() && active) return active;   // one pane on screen: there, so "←" leads back to what was shown
   if (anchor) return placeNextTo(anchor);
-  let p = panes.find((q) => isAdjacentPane(q.id));
-  if (!p && workspaceGroups.length < MAX_PANES && !narrow()) {
-    const keep = active;
-    p = addPane();
-    setActive(keep);
-  }
   return p || [...panes].reverse().find((q) => q !== active) || active;
 }
 

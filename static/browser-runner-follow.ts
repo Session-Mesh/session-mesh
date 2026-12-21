@@ -10,6 +10,8 @@ import {createReadOnlyRemoteTransport} from './readonly-remote-transport.ts';
 import {createRunnerOutputSource} from './runner-output-source.ts';
 import {createRunnerInteractiveControl} from './runner-interactive-v3.ts';
 import {createRunnerInventoryControl} from './runner-inventory-v3.ts';
+import {createRunnerUpload, UPLOAD_PROTOCOL} from './runner-upload-v3.ts';
+import {createDocumentReader, DOCUMENT_PROTOCOL} from './runner-document-v3.ts';
 import type {ExactRunnerSession, RunnerOutputProtocol, RunnerSessionChooser, ScopedRunnerRequest} from './runner-output-source.ts';
 import {descriptionToSdp, localCandidateToSignal, parseSignalMessage, localAnswerToDescription, signalToCandidate} from
   './runner-signaling-v1.ts';
@@ -55,6 +57,9 @@ export type BrowserRunnerConnection = Readonly<{transport: MeshTransport; sessio
   /** Present only after signed approval, attestation, ready and exact session selection. */
   verifiedApprovalEnvelope?: string;
   networkLoss?: AbortSignal;
+  /** Scoped to the selected terminal and available only for a live interactive grant. */
+  readonly requestUpload?: MeshTransport['request'] | undefined;
+  readonly requestDocument?: MeshTransport['request'] | undefined;
   /** Explicit second TTY consent, after pairing proof and exact selection. Absent for legacy. */
   requestInteractive?: (signal: AbortSignal) => Promise<ReturnType<typeof createRunnerInteractiveControl>>}>;
 
@@ -342,12 +347,18 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
     const session = await withAbort(activeSource.ready, linked);
     await withAbort(localEndSubmitted, linked);
     if (paired && !verifiedApprovalEnvelope) throw new Error('browser_pairing_approval_missing');
+    let uploads: ReturnType<typeof createRunnerUpload> | undefined;
+    let documents: ReturnType<typeof createDocumentReader> | undefined;
     if (directScoped) {
       scopedInventory = createRunnerInventoryControl(channel, session, selection.id, linked);
       activeSource.attachControl({
         receive(text) {
           let envelope: unknown;
           try { envelope = JSON.parse(text); } catch { return false; }
+          if (uploads && envelope && typeof envelope === 'object' && !Array.isArray(envelope) &&
+              uploads.receive(envelope as Record<string, unknown>)) return true;
+          if (documents && envelope && typeof envelope === 'object' && !Array.isArray(envelope) &&
+              documents.receive(envelope as Record<string, unknown>)) return true;
           if (envelope && typeof envelope === 'object' && !Array.isArray(envelope) &&
               (envelope as Record<string, unknown>).v === 3 &&
               typeof (envelope as Record<string, unknown>).t === 'string' &&
@@ -355,12 +366,18 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
             return scopedInventory!.receive(text);
           return interactiveControl?.receive(text) ?? false;
         },
-        close() { scopedInventory?.close(); interactiveControl?.close(); },
+        close() { uploads?.close(); documents?.close(); scopedInventory?.close(); interactiveControl?.close(); },
       });
     }
     transport = createReadOnlyRemoteTransport(activeSource);
     clearTimeout(timer);
     return {transport, session, close: () => close(),
+      get requestUpload() {
+        return interactiveControl?.state === 'granted' ? uploads?.request : undefined;
+      },
+      get requestDocument() {
+        return interactiveControl?.state === 'granted' ? documents?.request : undefined;
+      },
       ...(verifiedApprovalEnvelope && networkLoss ? {verifiedApprovalEnvelope, networkLoss} : {}), ...(paired ? {
       requestInteractive: async (consentSignal: AbortSignal) => {
         if (closed || consentSignal.aborted) throw new Error('runner_interactive_unavailable');
@@ -375,6 +392,11 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
             interactiveControl = control;
           } else activeSource.attachControl(control);
           if (!await control.request()) throw new Error('runner_interactive_refused');
+          if (directScoped && (channel.protocol === DOCUMENT_PROTOCOL || channel.protocol === UPLOAD_PROTOCOL)) {
+            const lifetime = AbortSignal.any([linked, consentSignal]);
+            documents = createDocumentReader(channel, session, lifetime);
+            if (channel.protocol === UPLOAD_PROTOCOL) uploads = createRunnerUpload(channel, session, lifetime);
+          }
           return control;
         } catch (error) { control.close(); throw error; }
       },
