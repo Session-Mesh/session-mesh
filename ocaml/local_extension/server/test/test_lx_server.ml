@@ -576,6 +576,54 @@ let upload_high_descriptor () =
     Alcotest.(check bool) "path returned" true (member "path" result = `String "/file");
     S.stop t
 
+let staged_upload_cleanup ~during_begin () =
+  with_world @@ fun w ->
+  let credential = Lx_vectors.credential in
+  seed w [ (alpha, [ P.List ]) ];
+  w.project_client_id := Some credential.client_id;
+  let aborted = ref 0 in
+  let inside, notify = Eio.Promise.create () in
+  let resume, release = Eio.Promise.create () in
+  let pause () = Eio.Promise.resolve notify (); Eio.Promise.await resume in
+  let upload _ name _ =
+    if during_begin && name = "pending" then pause ();
+    Some S.{
+    append = (fun _ -> if not during_begin && name = "pending" then pause ());
+    commit = (fun ~publish -> publish ignore; "/file");
+    abort = (fun () -> incr aborted);
+  } in
+  with_upload_client w credential upload @@ fun _ t c call begin_file part ->
+  let grant rights =
+    Alcotest.(check bool) "grant updated" true
+      (S.set_grant t ~client_id:credential.client_id alpha rights = Ok ())
+  in
+  begin_file 2 "idle";
+  ignore (part 3);
+  grant [];
+  Alcotest.(check int) "idle staging released without another request" 1 !aborted;
+  grant [ P.List ];
+  if not during_begin then begin_file 4 "pending";
+  let session = `Assoc [ ("name", `String alpha.name); ("created", `Float alpha.created) ] in
+  if during_begin then
+    send c (request ~req:5 "uploads.begin"
+      [ ("session", session); ("approval", `String (String.make 43 'A'));
+        ("name", `String "pending"); ("size", `Int 1) ])
+  else
+    send c (request ~req:5 "uploads.part"
+      [ ("session", session); ("offset", `Int 0); ("data", `String "YQ==") ]);
+  Eio.Promise.await inside;
+  grant [];
+  Alcotest.(check int) "active operation retains ownership" 1 !aborted;
+  Eio.Promise.resolve release ();
+  check_code "staging ended" "revoked" (frame c);
+  Alcotest.(check int) "operation releases staging on return" 2 !aborted;
+  grant [ P.List ];
+  begin_file 6 "fresh";
+  ignore (part 7);
+  Alcotest.(check bool) "connection still usable" true
+    (member "path" (call 8 "uploads.commit" []) = `String "/file");
+  S.stop t
+
 let failed_upload_releases_handle () =
   with_world @@ fun w ->
   let credential = Lx_vectors.credential in
@@ -2474,6 +2522,8 @@ let () =
           Alcotest.test_case "not_found is one answer" `Quick not_found_indistinguishable;
           Alcotest.test_case "upload errors release the handle" `Quick failed_upload_releases_handle;
           Alcotest.test_case "scoped row requires dedicated List grant" `Quick scoped_projection_requires_dedicated_list_grant;
+          Alcotest.test_case "staged upload cleanup during begin" `Quick (staged_upload_cleanup ~during_begin:true);
+          Alcotest.test_case "staged upload cleanup during append" `Quick (staged_upload_cleanup ~during_begin:false);
           Alcotest.test_case "upload above FD_SETSIZE" `Quick upload_high_descriptor;
         ] );
       ( "pairing",
