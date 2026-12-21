@@ -573,7 +573,8 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
     await closePages();
   });
 
-  for (const scenario of ['desktop', 'desktop without ACK', 'phone', 'phone with a second replacement'] as const) test(`retained text from a previous incarnation is dropped without replay or panel (${scenario})`, async () => {
+  for (const scenario of ['desktop', 'desktop without ACK', 'phone', 'phone with a second replacement',
+    'phone with a second replacement before discard'] as const) test(`retained text from a previous incarnation is dropped without replay or panel (${scenario})`, async () => {
     const phone = scenario.startsWith('phone');
     const legacy = scenario === 'desktop without ACK';
     const page = await open(phone);
@@ -618,10 +619,23 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       assert.equal(await page.evaluate(() => window.__v2Frames.filter(f => f.kind === 'binary').length), 1,
         'Send cannot deliver a recovered draft to the replacement');
     }
+    async function discardLocalDraft() {
+      await page.locator('#phone-line-status').getByRole('button', {name: 'Discard this result'}).click();
+      await checkEmptyEditor();
+    }
+    async function checkEmptyEditor() {
+      assert.equal(await page.locator('#phone-line-status').isVisible(), false);
+      assert.equal(await page.locator('#line-text').inputValue(), '', 'discarding the local draft never imports old ACK input');
+      assert.equal(await page.locator('#line-text').evaluate(el => (el as HTMLTextAreaElement).readOnly), false);
+      assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
+      assert.equal(await page.locator('#dlg-compose').isVisible(), false);
+    }
+    const pendingRecovery = scenario === 'phone with a second replacement before discard';
     if (phone) {
       await checkLocalDraftRecovery();
+      if (!pendingRecovery) await discardLocalDraft();
     }
-    if (scenario === 'phone with a second replacement') {
+    if (scenario.startsWith('phone with a second replacement')) {
       const sockets = await page.evaluate(() => window.__v2Sockets.length);
       nextCreated++;
       await page.evaluate(() => refresh());
@@ -630,15 +644,15 @@ describe('v2 ACK browser binding against a fake bridge and real Chromium', {skip
       assert.equal(await page.locator('#line-text').inputValue(), '');
       assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
       assert.equal(await page.locator('#dlg-compose').isVisible(), false);
-      await checkLocalDraftRecovery();
-    }
-    if (phone) {
-      await page.locator('#phone-line-status').getByRole('button', {name: 'Discard this result'}).click();
-      assert.equal(await page.locator('#phone-line-status').isVisible(), false);
-      assert.equal(await page.locator('#line-text').inputValue(), '', 'discarding the local draft never imports old ACK input');
-      assert.equal(await page.locator('#line-text').evaluate(el => (el as HTMLTextAreaElement).readOnly), false);
-      assert.equal(await page.locator('.pane.active .p-input-review').count(), 0);
-      assert.equal(await page.locator('#dlg-compose').isVisible(), false);
+      if (pendingRecovery) {
+        await checkLocalDraftRecovery();
+        await discardLocalDraft();
+      } else {
+        // The original ordering: discard the local draft, then replace again
+        // while the editor is available. The retained ACK copy still must
+        // never appear in that editor.
+        await checkEmptyEditor();
+      }
     }
     assert.equal(await page.evaluate(() => window.__v2Frames.filter(frame => frame.kind === 'binary').length), 1,
       'the replacement never replays the previous input');
