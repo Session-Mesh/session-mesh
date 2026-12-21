@@ -16,7 +16,7 @@ module Config = struct
     else Error "MESH_READ_HOME must be an absolute directory"
 
   let from_env () =
-    match Sys.getenv_opt "HOME" with
+    match Mesh_environment.read Mesh_environment.home with
     | Some home -> make_for_test ~home
     | None -> Error "HOME is required"
 end

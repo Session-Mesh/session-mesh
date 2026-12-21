@@ -59,7 +59,7 @@ let with_intent t key f =
   Fun.protect ~finally:(fun () -> change (-1)) f
 
 let startup_root () =
-  match Sys.getenv_opt "MESH_CONF_DIR" with
+  match Mesh_environment.read Mesh_environment.conf_dir with
   | Some s when s <> "" -> s
   | Some _ | None -> (
       try
