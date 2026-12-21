@@ -130,7 +130,7 @@ let where_of (ctx : W.Ctx.t) getenv (id : Work_mcp.Work_identity.t) :
   {
     host = ctx.host;
     cwd = id.cwd;
-    home = getenv "HOME";
+    home = Mesh_environment.read ?getenv Mesh_environment.home;
     session = Work_mcp.Work_identity.session_id id;
     repo = Option.bind s (fun (s : W.Session.t) -> s.repo);
     branch = Option.bind s (fun (s : W.Session.t) -> s.branch);
@@ -148,14 +148,14 @@ let questions_of ~now name questions =
   ( List.length (List.filter Q.is_open mine),
     List.length (List.filter recent mine) )
 
-let summarise ~getenv () =
-  match getenv "MESH_SESSION" with
+let summary ?getenv () =
+  match Mesh_environment.read ?getenv Mesh_environment.mesh_session with
   | None | Some "" -> None
   | Some _ -> (
-      let id = Work_mcp.Work_identity.of_env ~getenv () in
+      let id = Work_mcp.Work_identity.of_env ?getenv () in
       match
         ( Work_mcp.Work_identity.session_id id,
-          W.Ctx.of_env ~getenv ~commit:false ~warn:ignore () )
+          W.Ctx.of_env ?getenv ~commit:false ~warn:ignore () )
       with
       | None, _ | _, Error _ -> None
       | Some name, Ok ctx -> (
@@ -192,6 +192,8 @@ let summarise ~getenv () =
                   open_questions;
                   answered_questions;
                 }))
+
+let summarise ~getenv () = summary ~getenv ()
 
 (* Codex. Its hooks may be run by one shared process per Codex home, with the
    environment of the first session it served, so no session identity is read
@@ -248,13 +250,8 @@ let codex_folder text =
   | _ -> None
   | exception _ -> None
 
-let tracker_variables = [ "HOME"; "WL_HOME"; "WL_HOST"; "WL_NOW"; "WL_LOCK_TIMEOUT" ]
-
-let tracker_only getenv name =
-  if List.mem name tracker_variables then getenv name else None
-
-let summarise_folder ~getenv cwd =
-  let getenv = tracker_only getenv in
+let summarise_folder cwd =
+  let getenv name = Mesh_environment.tracker_only name in
   match
     ( W.Ctx.of_env ~getenv ~commit:false ~warn:ignore (),
       W.Session.resolve ~getenv ~agent:"codex" ~cwd () )
@@ -268,7 +265,7 @@ let summarise_folder ~getenv cwd =
             {
               host = ctx.host;
               cwd;
-              home = getenv "HOME";
+              home = Mesh_environment.read ~getenv Mesh_environment.home;
               session = None;
               repo = field (fun (s : W.Session.t) -> s.repo);
               branch = field (fun (s : W.Session.t) -> s.branch);
@@ -292,7 +289,7 @@ let summarise_folder ~getenv cwd =
 
 let codex_context () =
   Option.bind (Option.bind (read_input ()) codex_folder) (fun cwd ->
-      Option.bind (summarise_folder ~getenv:Sys.getenv_opt cwd) (render Codex))
+      Option.bind (summarise_folder cwd) (render Codex))
 
 (* The cap. The read runs in a worker, a child process in a session (so a
    process group) of its own: every process it starts, the git the library
@@ -389,7 +386,7 @@ let main args =
            match format with
            | Codex -> codex_context
            | Claude | Vibe | Text | Json ->
-               fun () -> Option.bind (summarise ~getenv:Sys.getenv_opt ()) (render format)
+               fun () -> Option.bind (summary ()) (render format)
          in
          match bounded compute with
          | Some line ->

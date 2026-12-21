@@ -63,10 +63,21 @@ let work_identity () =
       Alcotest.(check (option string)) "empty marker" None (empty key))
     [claude_code; claude_entrypoint; codex_thread]
 
+let tracker_scope () =
+  let getenv name = Some name in
+  List.iter (fun name ->
+      Alcotest.(check (option string)) "tracker setting" (Some name) (tracker_only ~getenv name))
+    ["HOME"; "WL_HOME"; "WL_HOST"; "WL_NOW"; "WL_LOCK_TIMEOUT"];
+  List.iter (fun name ->
+      Alcotest.(check (option string)) "identity never queried" None
+        (tracker_only ~getenv:(fun _ -> Alcotest.fail "unexpected identity lookup") name))
+    ["MESH_SESSION"; "WL_SESSION"; "WL_AGENT"; "CODEX_THREAD_ID"; "OTHER"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
                   Alcotest.test_case "lifeline" `Quick lifeline;
                   Alcotest.test_case "worklog" `Quick worklog;
                   Alcotest.test_case "work identity" `Quick work_identity;
+                  Alcotest.test_case "tracker scope" `Quick tracker_scope;
                   Alcotest.test_case "observation" `Quick observation]]

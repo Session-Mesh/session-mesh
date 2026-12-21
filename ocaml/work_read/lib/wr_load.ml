@@ -24,8 +24,8 @@ let load_ctx ctx =
   let attempts, attempt_warnings = Work_mcp.Work_attempts.of_events_report snapshot.loaded.events in
   Ok { ctx; snapshot; questions; attempts; warnings = snapshot.warnings @ collisions @ attempt_warnings }
 
-let load ?(getenv = Sys.getenv_opt) () =
-  let* ctx = Result.map_error of_worklog (W.Ctx.of_env ~getenv ~commit:false ~warn:ignore ()) in
+let load ?getenv () =
+  let* ctx = Result.map_error of_worklog (W.Ctx.of_env ?getenv ~commit:false ~warn:ignore ()) in
   load_ctx ctx
 
 let world t = t.snapshot.loaded.world

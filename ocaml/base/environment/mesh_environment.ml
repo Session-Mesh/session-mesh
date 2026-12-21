@@ -145,11 +145,24 @@ let claude_code = nonempty "CLAUDECODE" "Nonempty Claude marker for work identit
 let claude_entrypoint = nonempty "CLAUDE_CODE_ENTRYPOINT" "Nonempty Claude entry point for work identity."
 let codex_thread = nonempty "CODEX_THREAD_ID" "Nonempty Codex thread marker for work identity."
 
+let work_registration = {
+  name = "MESH_WORK_INSTANCE_REGISTRATION"; timing = Per_use; default = None;
+  describe = (function None -> "unset" | Some path -> path);
+  parse = Option.some;
+  help = "Private instance registration file. Read again before returning an attachment.";
+}
+
+(* Shared Codex hooks must not inherit identity from an earlier session. *)
+let tracker_only ?(getenv = Sys.getenv_opt) name =
+  if List.mem name [home.name; wl_home.name; wl_host.name; wl_now.name; wl_timeout.name]
+  then getenv name
+  else None
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
                 Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout;
-                Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread]
+                Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration]
 
 let documentation () =
   let row (Key k) =
