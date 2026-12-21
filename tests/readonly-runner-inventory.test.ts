@@ -58,3 +58,28 @@ test('owner display includes only exact live rows and safe fields', async t => {
   assert.equal(fallback?.project, 'Root');
   assert.equal((await ownerWorkspace(dir, [two]))[0]?.rank, -1);
 });
+
+test('owner project display prefers an exact local attachment and the nearest directory', async t => {
+  const {ownerWorkspace} = await import('../backend/readonly-runner/owner-workspace.ts');
+  const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
+  const dir = await mkdtemp((await import('node:os')).tmpdir() + '/mesh-display-');
+  t.after(() => rm(dir, {recursive: true, force: true}));
+  const display = async (projects: unknown[], workProject = '', machine_id = 'here') => {
+    const live = [{...one, cwd: '/root/src/example', workProject}];
+    await writeFile(dir + '/sessions-snapshot.json', JSON.stringify({live}));
+    await writeFile(dir + '/projects.json', JSON.stringify({machine_id, projects}));
+    return (await ownerWorkspace(dir, [one]))[0]?.project;
+  };
+  const root = {title: 'Root', folders: ['/']};
+  const repo = {title: 'Repository', repository: {local_path: '/root/src//'}};
+  const linked = {title: 'Linked', sessions: [{...one, machine_id: 'here'}]};
+  const stale = {title: 'Stale', sessions: [{...one, machine_id: 'here', created: one.created - 1}]};
+  const foreign = {title: 'Remote', sessions: [{...one, machine_id: 'elsewhere'}]};
+  assert.equal(await display([root, repo, linked]), 'Linked');
+  assert.equal(await display([root, repo, linked], 'Task'), 'Task');
+  assert.equal(await display([foreign, stale, root, repo]), 'Repository');
+  assert.equal(await display([repo, root]), 'Repository');
+  assert.equal(await display([linked, root], '', ''), 'Root');
+  assert.equal(await display([linked, {...linked, title: 'Also linked'}, repo]), 'Repository');
+  assert.equal(await display([repo, {title: 'Same folder', folders: ['/root/src']}]), '');
+});
