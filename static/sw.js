@@ -12,7 +12,11 @@ self.addEventListener("install", () => self.skipWaiting());
 
 // Interface text: the catalog of the chosen language, mirrored into the Cache
 // API by the page (static/i18n.js); English when the page never mirrored one.
-const ENGLISH = { "sw.replyNotSent": "Reply not sent", "sw.unreachable": "mesh unreachable: {error}" };
+const ENGLISH = { "sw.replyNotSent": "Reply not sent", "sw.unreachable": "mesh unreachable: {error}",
+  "sw.forgeExpiry.title": "GitLab token expiry",
+  "sw.forgeExpiry.body": "A GitLab token expires on {date} at midnight UTC ({threshold} reminder). Check Forges in Configuration.",
+  "forgeConfig.threshold.7d": "7 days", "forgeConfig.threshold.1d": "1 day",
+  "forgeConfig.threshold.6h": "6 hours", "forgeConfig.threshold.1h": "1 hour" };
 async function translate(key, params = {}) {
   let strings = {};
   try {
@@ -30,6 +34,17 @@ self.addEventListener("push", (e) => {
   let m = {};
   try { m = e.data ? e.data.json() : {}; } catch {}
   e.waitUntil((async () => {
+    if (m?.kind === "forge-expiry") {
+      const valid = typeof m.expiry === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.expiry) && ["7d", "1d", "6h", "1h"].includes(m.threshold);
+      if (!valid) return;
+      const threshold = await translate(`forgeConfig.threshold.${m.threshold}`);
+      // Account notices are generic. Separate accounts with the same expiry still warrant separate notices.
+      await self.registration.showNotification(await translate("sw.forgeExpiry.title"), {
+        body: await translate("sw.forgeExpiry.body", {date: m.expiry, threshold}),
+        icon: "/static/icons/icon-192.png?v=6f13fb609ae0fc2c", data: {id: ""},
+      });
+      return;
+    }
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     if (m.id && wins.some((w) => w.focused && w.visibilityState === "visible")) return;
     await self.registration.showNotification(m.title || "Session Mesh", {

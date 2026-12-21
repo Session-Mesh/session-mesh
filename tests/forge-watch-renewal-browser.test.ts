@@ -13,6 +13,15 @@ const skip = !chromiumPath && !process.env.MESH_REQUIRE_BROWSER ? 'set MESH_CHRO
 const staticDir = path.resolve(import.meta.dirname, '../static');
 const origin = 'https://mesh.test';
 const api = '/api/forge-watch/credentials';
+const config = '/api/forge-watch/configuration';
+const forges = '#dlg-config .config-nav-button[data-section-id=forges]';
+const panel = '#forge-watch-credentials-panel';
+type CredentialFixture = {host: string; account: string | null; revision: string; automaticWatch: boolean;
+  gitlab: {available: boolean; active: boolean; expiresAt: string | null; selfRotate: boolean; dueReminder: string | null} | null};
+function fixtureConfiguration(credentials: {host: string; account?: string; revision: string}[]) {
+  return {hosts: ['github.com', 'gitlab.com'], accounts: credentials.map((row): CredentialFixture => ({...row, account: row.account ?? null,
+    automaticWatch: false, gitlab: row.host === 'gitlab.com' ? {available: true, active: true, expiresAt: null, selfRotate: true, dueReminder: null} : null})), defaults: [], projects: []};
+}
 const fixtureToken = 'github_pat_fixture_new';
 
 const customEntry = `
@@ -20,7 +29,7 @@ globalThis.MeshUI.start({
   storagePrefix: 'fixture-adapter',
   transport: {
     version: 1, capabilities: {documents: 'unsupported', push: false}, open: async () => {},
-    request: async (target) => new Response(JSON.stringify(target === '/api/sessions' ? {mesh: [], external: [], home: '/tmp'} : {})),
+    request: async (target) => new Response(JSON.stringify(target === '/api/sessions' ? {mesh: [], external: [], home: '/tmp'} : {}), {headers: {'Content-Type': 'application/json'}}),
     openTerminal: () => { throw new Error('unexpected-terminal'); }, onUnavailable: () => () => {}, dispose: () => {},
   },
 });
@@ -30,10 +39,11 @@ async function servePage(page: Page, credentials: (route: Route) => Promise<void
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     assert.equal(url.origin, origin);
-    if (url.pathname === api || url.pathname === api + '/renew') {
+    if (url.pathname === config || url.pathname === api + '/renew' || url.pathname === api + '/replace' || url.pathname.startsWith('/api/forge-watch/accounts') || url.pathname === '/api/forge-watch/projects/account') {
       assert.equal(url.search, '');
       return credentials(route);
     }
+    if (url.pathname === '/api/config') return route.fulfill({json: {}});
     if (url.pathname === '/api/sessions') return route.fulfill({json: {mesh: [], external: [], home: '/tmp'}});
     if (custom && url.pathname === '/static/local-entry.js') {
       return route.fulfill({contentType: 'text/javascript', body: customEntry});
@@ -51,8 +61,8 @@ async function servePage(page: Page, credentials: (route: Route) => Promise<void
 
 async function openRenewal(page: Page) {
   await page.locator('#btn-config').click();
-  await page.locator('#btn-forge-watch-credentials').click();
-  return page.locator('#dlg-forge-watch-credentials');
+  await page.locator(forges).click();
+  return page.locator(panel);
 }
 
 test('renews exact hosted credentials and keeps GitHub token input transient', {skip, timeout: 30_000}, async () => {
@@ -73,10 +83,10 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     await servePage(page, async route => {
       if (route.request().method() === 'GET') {
         reads.push(route.request().url());
-        return route.fulfill({json: {credentials: [
+        return route.fulfill({json: fixtureConfiguration([
           {host: 'github.com', revision: 'c'.repeat(64)},
           {...github, revision: namedRevision}, gitlab, {host: 'forge.invalid', revision: 'self-hosted'},
-        ]}});
+        ])});
       }
       assert.equal(route.request().method(), 'POST');
       assert.equal(route.request().headers()['content-type'], 'application/json');
@@ -97,7 +107,7 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     assert.deepEqual(reads, []);
     const dialog = await openRenewal(page);
     const named = dialog.getByRole('button', {name: 'Replace token · github.com · Account work'});
-    const unnamed = dialog.getByRole('button', {name: 'Replace token · github.com · Default account'});
+    const unnamed = dialog.getByRole('button', {name: 'Replace token · github.com · Implicit account'});
     const input = dialog.getByLabel('New token', {exact: true});
     await named.click();
     assert.equal(await dialog.getByRole('heading', {name: /forge.invalid/}).count(), 0);
@@ -116,12 +126,13 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     await unnamed.click();
     assert.equal(await input.inputValue(), '');
     await input.fill(fixtureToken);
+    const closedInput = await input.elementHandle();
     await page.keyboard.press('Escape');
     await dialog.waitFor({state: 'hidden'});
-    assert.equal(await input.inputValue(), '');
+    assert.equal(await closedInput!.evaluate(node => (node as HTMLInputElement).value), '');
     assert.deepEqual(bodies, []);
 
-    await page.locator('#btn-forge-watch-credentials').click();
+    await openRenewal(page);
     await named.click();
     await input.fill(fixtureToken);
     assert.ok(!(await page.content()).includes(fixtureToken));
@@ -152,8 +163,8 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     assert.ok(await named.isDisabled(), 'a rejected revision cannot be submitted again');
     assert.ok(await unnamed.isEnabled(), 'other accounts remain available');
     assert.deepEqual(bodies.at(-1), {...github, revision: 'd'.repeat(64), token: fixtureToken});
-    await dialog.getByRole('button', {name: 'Close', exact: true}).click();
-    await page.locator('#btn-forge-watch-credentials').click();
+    await page.locator('#dlg-config button[data-close-dialog]').click();
+    await openRenewal(page);
     await named.waitFor();
     assert.equal(await stale.count(), 0);
     assert.equal(await dialog.getByText('Credential renewed.', {exact: true}).count(), 0);
@@ -174,15 +185,16 @@ test('renews exact hosted credentials and keeps GitHub token input transient', {
     assert.ok(await rotate.isDisabled());
     assert.equal(bodies.length, 5);
     assert.deepEqual(bodies.at(-1), gitlab);
-    await dialog.getByRole('button', {name: 'Close', exact: true}).click();
-    await page.locator('#btn-forge-watch-credentials').click();
+    await page.locator('#dlg-config button[data-close-dialog]').click();
+    await openRenewal(page);
     await rotate.waitFor();
     assert.ok(await rotate.isDisabled(), 'closing the panel does not permit a second ambiguous rotation');
     await named.click();
     await input.fill(fixtureToken);
+    const suspendedInput = await input.elementHandle();
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: false})));
     await dialog.waitFor({state: 'hidden'});
-    assert.equal(await input.inputValue(), '');
+    assert.equal(await suspendedInput!.evaluate(node => (node as HTMLInputElement).value), '');
   } finally { await browser.close(); }
 });
 
@@ -195,12 +207,12 @@ test('French mobile configuration handles missing routes and hides renewal on cu
     await mobile.locator('#btn-menu').click();
     await mobile.locator('#btn-mobile-actions').click();
     await mobile.locator('[data-mobile-action="btn-config"]').click();
-    const entry = mobile.getByRole('button', {name: 'Identifiants de suivi de forge', exact: true});
+    const entry = mobile.locator(forges);
     await entry.click();
-    const dialog = mobile.getByRole('dialog', {name: 'Identifiants de suivi de forge'});
-    await dialog.getByText('Aucun identifiant ne peut être renouvelé ici.').waitFor();
+    const dialog = mobile.locator(panel);
+    await dialog.getByText('Impossible de charger les identifiants de suivi de forge.').waitFor();
     assert.equal(await dialog.locator('.forge-credential').count(), 0);
-    await dialog.getByRole('button', {name: 'Fermer', exact: true}).click();
+    await mobile.locator('#dlg-config .config-back').click();
     status = 500;
     await entry.click();
     await dialog.getByText('Impossible de charger les identifiants de suivi de forge.').waitFor();
@@ -209,9 +221,9 @@ test('French mobile configuration handles missing routes and hides renewal on cu
     await servePage(custom, async () => assert.fail('custom transport reached owner renewal'), true);
     await custom.locator('#btn-config').click();
     await custom.locator('#dlg-config').waitFor();
-    assert.ok(await custom.locator('#btn-forge-watch-credentials').isHidden());
-    await custom.locator('#btn-forge-watch-credentials').evaluate(element => (element as HTMLButtonElement).click());
-    assert.ok(await custom.locator('#dlg-forge-watch-credentials').isHidden());
+    await custom.locator('#dlg-config .config-shell').waitFor();
+    assert.equal(await custom.locator(forges).count(), 0);
+    assert.equal(await custom.locator(panel).count(), 0);
   } finally { await browser.close(); }
 });
 
@@ -227,7 +239,7 @@ test('a failed refresh preserves confirmed rotation but an initial failure does 
         return route.fulfill({json: {ok: true}});
       }
       if (rotated) return route.fulfill({status: 503, json: {}});
-      return route.fulfill({json: {credentials: [{host: 'gitlab.com', revision: 'a'.repeat(64)}]}});
+      return route.fulfill({json: fixtureConfiguration([{host: 'gitlab.com', revision: 'a'.repeat(64)}])});
     });
     const dialog = await openRenewal(page);
     const status = dialog.locator('#forge-watch-credentials-status');
@@ -235,8 +247,8 @@ test('a failed refresh preserves confirmed rotation but an initial failure does 
     await dialog.getByRole('button', {name: /Rotate token/}).click();
     await dialog.getByText(failure, {exact: false}).waitFor();
     assert.equal(await status.innerText(), 'Credential renewed. ' + failure);
-    await dialog.getByRole('button', {name: 'Close', exact: true}).click();
-    await page.locator('#btn-forge-watch-credentials').click();
+    await page.locator('#dlg-config button[data-close-dialog]').click();
+    await openRenewal(page);
     await dialog.getByText(failure, {exact: true}).waitFor();
     assert.equal(await status.innerText(), failure);
   } finally { await browser.close(); }
@@ -252,7 +264,7 @@ test('uncertain credential writes keep provider-specific recovery state', {skip,
     let githubRevision = github.revision;
     await servePage(page, async route => {
       if (route.request().method() === 'GET') {
-        return route.fulfill({json: {credentials: [{...github, revision: githubRevision}, gitlab]}});
+        return route.fulfill({json: fixtureConfiguration([{...github, revision: githubRevision}, gitlab])});
       }
       bodies.push(route.request().postDataJSON());
       return route.fulfill({status: 503, json: {error: 'credential_durability_unknown'}});
@@ -264,8 +276,8 @@ test('uncertain credential writes keep provider-specific recovery state', {skip,
     const githubWarning = dialog.getByText('The replacement is visible now, but Mesh could not confirm it will survive a restart. Check the configured credential file, then reopen this panel to reload it.', {exact: true});
     const gitlabWarning = dialog.getByText('The replacement is visible now, but Mesh could not confirm it will survive a restart. Check the configured credential file and the recovery marker before rotating again.', {exact: true});
     const reopen = async () => {
-      await dialog.getByRole('button', {name: 'Close', exact: true}).click();
-      await page.locator('#btn-forge-watch-credentials').click();
+      await page.locator('#dlg-config button[data-close-dialog]').click();
+      await openRenewal(page);
       await replace.waitFor();
     };
     await replace.click();
@@ -303,7 +315,7 @@ test('a late rejection blocks only the submitted revision after reopening', {ski
     }));
     await servePage(page, async route => {
       if (route.request().method() === 'GET') {
-        return route.fulfill({json: {credentials: [{...selected, revision}, other]}});
+        return route.fulfill({json: fixtureConfiguration([{...selected, revision}, other])});
       }
       const {received, release} = attempts[posts++];
       received.resolve(route.request().postDataJSON().revision);
@@ -312,7 +324,7 @@ test('a late rejection blocks only the submitted revision after reopening', {ski
     });
     const dialog = await openRenewal(page);
     const named = dialog.getByRole('button', {name: 'Replace token · github.com · Account work'});
-    const defaultAccount = dialog.getByRole('button', {name: 'Replace token · github.com · Default account'});
+    const defaultAccount = dialog.getByRole('button', {name: 'Replace token · github.com · Implicit account'});
     const stale = dialog.getByText('This credential changed. Close and reopen the panel to reload it.', {exact: true});
     const submit = async () => {
       await named.click();
@@ -320,8 +332,8 @@ test('a late rejection blocks only the submitted revision after reopening', {ski
       await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
     };
     const reopen = async () => {
-      await dialog.getByRole('button', {name: 'Close', exact: true}).click();
-      await page.locator('#btn-forge-watch-credentials').click();
+      await page.locator('#dlg-config button[data-close-dialog]').click();
+      await openRenewal(page);
       await named.waitFor();
     };
 
@@ -364,7 +376,7 @@ test('a shared GitLab token can be corrected while failed marker cleanup blocks 
     let revision = selected.revision;
     await servePage(page, async route => {
       if (route.request().method() === 'GET') {
-        return route.fulfill({json: {credentials: [{...selected, revision}, other]}});
+        return route.fulfill({json: fixtureConfiguration([{...selected, revision}, other])});
       }
       const body = route.request().postDataJSON();
       bodies.push(body);
@@ -380,8 +392,8 @@ test('a shared GitLab token can be corrected while failed marker cleanup blocks 
     const shared = dialog.getByText('Another configured account uses this GitLab token. Configure a separate token for each account, then reopen this panel before rotating.', {exact: true});
     const cleanup = dialog.getByText('The replacement is installed. Check and clear the GitLab recovery marker, then reload this page before attempting another rotation.', {exact: true});
     const reopen = async () => {
-      await dialog.getByRole('button', {name: 'Close', exact: true}).click();
-      await page.locator('#btn-forge-watch-credentials').click();
+      await page.locator('#dlg-config button[data-close-dialog]').click();
+      await openRenewal(page);
       await rotation.waitFor();
     };
 
@@ -418,7 +430,7 @@ test('a reload after GitLab marker unlink requires an explicit rotation of the n
       const method = route.request().method();
       if (method === 'GET') {
         requests.push({method, credential});
-        return route.fulfill({json: {credentials: [credential]}});
+        return route.fulfill({json: fixtureConfiguration([credential])});
       }
       assert.equal(method, 'POST');
       const body = route.request().postDataJSON();
@@ -463,15 +475,15 @@ test('provider-specific errors are read only for their own forge', {skip, timeou
     const gitlab = {host: 'gitlab.com', revision: 'b'.repeat(64)};
     await servePage(page, async route => {
       if (route.request().method() === 'GET') {
-        return route.fulfill({json: {credentials: [github, gitlab]}});
+        return route.fulfill({json: fixtureConfiguration([github, gitlab])});
       }
       const {host} = route.request().postDataJSON();
       const error = host === 'github.com' ? 'gitlab_marker_cleanup_required' : 'github_token_rejected';
       return route.fulfill({status: 503, json: {error}});
     });
     const dialog = await openRenewal(page);
-    const replace = dialog.getByRole('button', {name: 'Replace token · github.com · Default account'});
-    const rotate = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Default account'});
+    const replace = dialog.getByRole('button', {name: 'Replace token · github.com · Implicit account'});
+    const rotate = dialog.getByRole('button', {name: 'Rotate token · gitlab.com · Implicit account'});
     await replace.click();
     await dialog.getByLabel('New token', {exact: true}).fill(fixtureToken);
     await dialog.getByRole('button', {name: 'Save token', exact: true}).click();
@@ -482,5 +494,129 @@ test('provider-specific errors are read only for their own forge', {skip, timeou
     await dialog.getByText(/The old GitLab token may already be revoked/).waitFor();
     assert.ok(await rotate.isDisabled());
     assert.equal(await dialog.getByText('GitHub rejected the new token.', {exact: true}).count(), 0);
+  } finally { await browser.close(); }
+});
+
+test('configuration manages multiple accounts, defaults, project selection and manual GitLab replacement', {skip, timeout: 30_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block', viewport: {width: 1200, height: 900}});
+    page.setDefaultTimeout(5000);
+    const initial = fixtureConfiguration([
+      {host: 'github.com', revision: 'a'.repeat(64)},
+      {host: 'github.com', account: 'work', revision: 'b'.repeat(64)},
+      {host: 'github.com', account: 'audit', revision: 'c'.repeat(64)},
+      {host: 'gitlab.com', account: 'work', revision: 'd'.repeat(64)},
+      {host: 'gitlab.com', account: 'team', revision: 'e'.repeat(64)},
+    ]);
+    const state = {...initial,
+      defaults: [{host: 'github.com', account: 'work'}, {host: 'gitlab.com', account: 'team'}],
+      projects: [{id: 'p-42', title: 'Project 42', host: 'github.com', selection: {mode: 'inherit'} as {mode: string; account?: string | null}}],
+    };
+    state.accounts[3]!.gitlab = {available: true, active: true, selfRotate: false, expiresAt: '2027-01-20', dueReminder: '7d'};
+    const writes: unknown[] = [];
+    const messages: string[] = [];
+    page.on('console', message => messages.push(message.text()));
+    await servePage(page, async route => {
+      if (route.request().method() === 'GET') return route.fulfill({json: state});
+      const target = new URL(route.request().url()).pathname;
+      const payload = route.request().postDataJSON(); writes.push({target, payload});
+      assert.equal(route.request().headers().origin, origin);
+      assert.equal(route.request().headers()['content-type'], 'application/json');
+      if (target.endsWith('/accounts/default')) state.defaults.find(item => item.host === payload.host)!.account = payload.account;
+      else if (target.endsWith('/accounts/policy')) state.accounts.find(item => item.host === payload.host && item.account === payload.account)!.automaticWatch = payload.automatic;
+      else if (target.endsWith('/projects/account')) state.projects[0]!.selection = payload.selection;
+      else if (target.endsWith('/accounts')) state.accounts.push({host: payload.host, account: payload.account,
+        revision: 'f'.repeat(64), automaticWatch: false, gitlab: null});
+      else if (target.endsWith('/credentials/replace')) {
+        const account = state.accounts.find(item => item.host === payload.host && item.account === payload.account)!;
+        account.revision = '1'.repeat(64);
+        account.gitlab = {available: true, active: true, expiresAt: '2027-04-20', selfRotate: false, dueReminder: null};
+      } else assert.fail(target);
+      return route.fulfill({json: {ok: true}});
+    });
+    const accounts = await openRenewal(page);
+    await accounts.getByText('Expires on 2027-01-20 at midnight UTC').waitFor();
+    assert.equal(await accounts.locator('.forge-credential').count(), 5);
+    assert.equal(await accounts.getByText(/Expiry reminder due: 7 days/).count(), 1);
+    const defaults = accounts.getByLabel('Default account for github.com', {exact: true});
+    const project = page.getByLabel('Forge account for Project 42');
+    assert.equal(await project.locator('option:checked').innerText(), 'Inherit default (Account work)');
+    await project.selectOption({label: 'Implicit account'});
+    await accounts.getByText('Configuration saved.').waitFor();
+    assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement)?.dataset.forgeAction), 'project');
+    await defaults.selectOption({label: 'Account audit'});
+    await accounts.getByText('Configuration saved.').waitFor();
+    assert.equal(await project.locator('option:checked').innerText(), 'Implicit account');
+    await project.selectOption('inherit');
+    await accounts.getByText('Configuration saved.').waitFor();
+    assert.equal(await project.locator('option:checked').innerText(), 'Inherit default (Account audit)');
+    const policy = accounts.getByRole('checkbox', {name: 'Follow new watch requests automatically for github.com · Account work'});
+    await policy.check();
+    await accounts.getByText('Configuration saved.').waitFor();
+    assert.ok(await policy.isChecked());
+
+    const replace = accounts.getByRole('button', {name: 'Replace token · gitlab.com · Account work'});
+    await replace.click();
+    await accounts.getByLabel('New token', {exact: true}).fill(fixtureToken);
+    await accounts.getByRole('button', {name: 'Save token', exact: true}).click();
+    await accounts.getByText('Expires on 2027-04-20 at midnight UTC').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), await replace.getAttribute('aria-label'));
+    assert.equal(await accounts.getByText(/Expiry reminder due/).count(), 0);
+    assert.deepEqual(writes.at(-1), {target: api + '/replace', payload: {host: 'gitlab.com', account: 'work', revision: 'd'.repeat(64), token: fixtureToken}});
+
+    await accounts.getByRole('button', {name: 'Add account'}).click();
+    await accounts.getByLabel('Forge host', {exact: true}).selectOption('github.com');
+    await accounts.getByLabel(/Account alias/).fill('personal');
+    await accounts.getByLabel('New token', {exact: true}).fill(fixtureToken);
+    await accounts.getByRole('button', {name: 'Save token', exact: true}).click();
+    await accounts.getByText('Account added.', {exact: true}).waitFor();
+    assert.equal(await accounts.locator('.forge-credential').count(), 6);
+    assert.equal(await accounts.getByLabel(/Account alias/).isVisible(), false);
+    assert.deepEqual(writes.at(-1), {target: '/api/forge-watch/accounts', payload: {host: 'github.com', account: 'personal', token: fixtureToken}});
+    assert.equal(await accounts.getByLabel('New token', {exact: true}).inputValue(), '');
+    assert.ok(!(await page.content()).includes(fixtureToken));
+    assert.ok(messages.every(message => !message.includes(fixtureToken)));
+    for (const width of [390, 320]) {
+      await page.setViewportSize({width, height: 780});
+      const fits = await page.locator('#dlg-config').evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth);
+      assert.ok(fits, `configuration fits at ${width}px`);
+      assert.ok((await replace.boundingBox())!.height >= 44);
+    }
+  } finally { await browser.close(); }
+});
+
+test('an empty host can add its implicit account and a missing project override can be cleared', {skip, timeout: 15_000}, async () => {
+  const browser = await chromium.launch(chromiumLaunchOptions(chromiumPath, ['--no-sandbox']));
+  try {
+    const page = await browser.newPage({locale: 'en-US', serviceWorkers: 'block'});
+    const state = {...fixtureConfiguration([]), defaults: [{host: 'github.com', account: null}, {host: 'gitlab.com', account: null}],
+      projects: [{id: 'p-42', title: 'Project 42', host: 'github.com', selection: {mode: 'account', account: 'missing'}}]};
+    const writes: unknown[] = [];
+    await servePage(page, async route => {
+      if (route.request().method() === 'GET') return route.fulfill({json: state});
+      const target = new URL(route.request().url()).pathname;
+      const payload = route.request().postDataJSON(); writes.push(payload);
+      if (target.endsWith('/projects/account')) state.projects[0]!.selection = payload.selection;
+      else if (target.endsWith('/accounts')) state.accounts.push({host: payload.host, account: payload.account,
+        revision: 'a'.repeat(64), automaticWatch: false, gitlab: null});
+      else assert.fail(target);
+      return route.fulfill({json: {ok: true}});
+    });
+    const accounts = await openRenewal(page);
+    await accounts.getByText('No account configured for this host.').first().waitFor();
+    const selection = page.getByLabel('Forge account for Project 42');
+    assert.equal(await selection.locator('option:checked').innerText(), 'Account missing (unavailable)');
+    await selection.selectOption('inherit');
+    await accounts.getByText('Configuration saved.').waitFor();
+    assert.equal(await selection.locator('option:checked').innerText(), 'Inherit default (Implicit account (unavailable))');
+    await accounts.getByRole('button', {name: 'Add account'}).click();
+    assert.deepEqual(await accounts.getByLabel('Forge host', {exact: true}).locator('option').allTextContents(), ['github.com', 'gitlab.com']);
+    await accounts.getByLabel('New token', {exact: true}).fill(fixtureToken);
+    await accounts.getByRole('button', {name: 'Save token', exact: true}).click();
+    await accounts.getByText('Account added.', {exact: true}).waitFor();
+    assert.deepEqual(writes, [{project_id: 'p-42', host: 'github.com', selection: {mode: 'inherit'}}, {host: 'github.com', account: null, token: fixtureToken}]);
+    assert.equal(await selection.locator('option:checked').innerText(), 'Inherit default (Implicit account)');
+    assert.equal(await accounts.locator('.forge-credential').count(), 1);
   } finally { await browser.close(); }
 });

@@ -141,7 +141,8 @@ describe('the Configuration dialog layout', {skip}, () => {
   });
   test('offline configuration strings match the English catalog', async () => {
     const source = fs.readFileSync(path.join(REPO, 'static/i18n/en.json'), 'utf8');
-    const expected = Object.fromEntries(Object.entries(JSON.parse(source)).filter(([key]) => key.startsWith('config.') || key.startsWith('common.')));
+    const expected = Object.fromEntries(Object.entries(JSON.parse(source)).filter(([key]) => key.startsWith('config.') || key.startsWith('common.') || key.startsWith('forgeConfig.')
+      || key.startsWith('forgeRenew.') || key === 'forgeWatch.createGitLabToken'));
     const {page} = await signedIn('en-US', 900);
     const actual = await page.evaluate(() => (window as unknown as {MeshConfigFallback: unknown}).MeshConfigFallback);
     assert.deepEqual(actual, expected);

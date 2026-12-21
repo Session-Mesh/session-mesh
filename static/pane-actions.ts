@@ -21,6 +21,7 @@ export { SIZE_TAKEOVER_KEY, listenForActivation, shouldTakeSize, showsSizeBanner
 // as itself. Text is always translated when it is produced, never at load.
 export * from "./mailbox-panel.ts";
 export * from "./config-panel.ts";
+export { ForgeConfigPanel } from "./forge-config.ts";
 export * from "./backend-account-panel.ts";
 export { createBackendAccountApi } from "./backend-account-api.ts";
 export { mountRemoteRunnerDiscovery } from "./remote-runner-discovery.ts";

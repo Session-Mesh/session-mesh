@@ -12,7 +12,7 @@
 // A short window (a phone held sideways) gets the same drill-down: its cards area would otherwise be a few lines high.
 export const PHONE_QUERY = "(max-width: 760px), (max-height: 500px)";
 
-export type ShellSection = Readonly<{ id: string; title: string; cards: readonly HTMLElement[] }>;
+export type ShellSection = Readonly<{ id: string; title: string; cards: readonly HTMLElement[]; activate?: () => void; deactivate?: () => void }>;
 export type ShellLabels = Readonly<{ nav: string; back: string }>;
 
 let counter = 0;
@@ -50,7 +50,8 @@ export class SettingsShell {
     this.doc = doc; this.sections = sections;
     this.media = doc.defaultView!.matchMedia(PHONE_QUERY);
     const known = selected !== null && sections.some((section) => section.id === selected);
-    this.current = known ? selected : this.media.matches ? null : sections[0]?.id ?? null;
+    const initial = known ? selected : this.media.matches ? null : sections[0]?.id ?? null;
+    this.current = null;
     const prefix = `config-shell-${++counter}`;
     this.element = this.make("div", "config-shell");
     const nav = this.nav = this.make("nav", "config-nav");
@@ -74,12 +75,15 @@ export class SettingsShell {
     this.element.append(nav, panel);
     this.element.addEventListener("focusin", (event) => { this.lastFocus = event.target as Node; });
     this.media.addEventListener("change", this.onMedia);
-    this.select(this.current, false);
+    this.select(initial, false);
   }
 
   get selected(): string | null { return this.current; }
 
-  dispose(): void { this.media.removeEventListener("change", this.onMedia); }
+  dispose(): void {
+    this.sections.find(section => section.id === this.current)?.deactivate?.();
+    this.media.removeEventListener("change", this.onMedia);
+  }
 
   private make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, content?: string): HTMLElementTagNameMap[K] {
     const node = this.doc.createElement(tag);
@@ -119,6 +123,7 @@ export class SettingsShell {
   // control that has just been hidden.
   select(id: string | null, move: boolean): void {
     const previous = this.current;
+    if (previous !== id) this.sections.find(section => section.id === previous)?.deactivate?.();
     this.current = id;
     const section = this.sections.find((candidate) => candidate.id === id) ?? null;
     this.element.dataset.view = section === null ? "list" : "section";
@@ -127,7 +132,8 @@ export class SettingsShell {
     }
     this.tabStop(id ?? previous ?? this.sections[0]?.id ?? "");
     this.title.textContent = section?.title ?? "";
-    this.cards.replaceChildren(...(section?.cards ?? []));
+    if (previous !== id || !this.cards.childElementCount) this.cards.replaceChildren(...(section?.cards ?? []));
+    if (previous !== id) section?.activate?.();
     if (!move) return;
     if (section !== null && this.media.matches) this.title.focus();
     if (section === null) this.buttons.get(previous ?? "")?.focus();
