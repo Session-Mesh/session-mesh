@@ -81,6 +81,7 @@
  (flags
   (:standard -w +4+8+9+11+26+27+32..39 -warn-error +a -open Mesh_server_auth))
  (libraries
+  mesh_environment
   mesh_platform
   mesh_cli
   mesh_wire
