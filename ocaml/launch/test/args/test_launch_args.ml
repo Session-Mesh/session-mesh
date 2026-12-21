@@ -399,7 +399,15 @@ let test_install () =
     (commands later);
   Alcotest.(check int)
     "project hook after load" 1
-    (List.length (Launch_install.project_hooks later Claude))
+    (List.length (Launch_install.project_hooks later Claude));
+  let disabled =
+    load (function
+      | "MESH_BIN_DIR" -> Some bin
+      | "MESH_PROJECT_HOOKS" -> Some "\u{00a0}OfF\u{2003}"
+      | _ -> None)
+  in
+  Alcotest.(check int) "Unicode whitespace around the project switch" 0
+    (List.length (Launch_install.project_hooks disabled Claude))
 
 (* A source checkout without bin/mesh-event (no Python script there): the
    state hook is the opam switch's native mesh-event, and a hook an earlier
