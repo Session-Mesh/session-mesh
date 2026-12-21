@@ -53,48 +53,7 @@ let not_resumable_here = function
        from its folder with the command on the card"
   | A.Claude | A.Codex | A.Pi | A.Opencode | A.Copilot | A.Vibe -> ""
 
-(* [repr(str)] for the ASCII and printable text a variable holds *)
-let py_repr s =
-  let quote = if String.contains s '\'' && not (String.contains s '"') then '"' else '\'' in
-  let b = Buffer.create (String.length s + 2) in
-  Buffer.add_char b quote;
-  String.iter
-    (fun c ->
-      match c with
-      | '\\' -> Buffer.add_string b "\\\\"
-      | '\n' -> Buffer.add_string b "\\n"
-      | '\r' -> Buffer.add_string b "\\r"
-      | '\t' -> Buffer.add_string b "\\t"
-      | c when c = quote -> Buffer.add_char b '\\'; Buffer.add_char b c
-      | c when Char.code c < 32 || Char.code c = 127 ->
-          Buffer.add_string b (Printf.sprintf "\\x%02x" (Char.code c))
-      | c -> Buffer.add_char b c)
-    s;
-  Buffer.add_char b quote;
-  Buffer.contents b
-
-(* ---------------------------------------------------------------- grace *)
-
-let grace_of_env raw =
-  let default = 20. and low = 1. and high = 60. in
-  match raw with
-  | None -> (default, None)
-  | Some r when String.trim r = "" -> (default, None)
-  | Some r ->
-      let t = String.trim r in
-      let value =
-        if String.exists (fun c -> c = 'x' || c = 'X') t then Float.nan
-        else Option.value (float_of_string_opt t) ~default:Float.nan
-      in
-      if Float.is_finite value && low <= value && value <= high then
-        (value, None)
-      else
-        ( default,
-          Some
-            (Printf.sprintf
-               "MESH_HISTORY_RESUME_GRACE=%s ignored: expected a number of \
-                seconds from %g to %g; using %g"
-               (py_repr r) low high default) )
+let grace_of_env = Mesh_environment.grace_of_env
 
 (* ---------------------------------------------------------------- body *)
 
@@ -419,7 +378,7 @@ module Make (L : LAUNCH) = struct
   let build ~live_where ~restore_lock ~organisation_lock ~holds ~sw ~env
       ~(config : Front_env.t) ~install_dir ~history ~accounts =
     let mgr = Eio.Stdenv.process_mgr env and clock = Eio.Stdenv.clock env in
-    let getenv = Sys.getenv_opt in
+    let getenv = Mesh_environment.resume_source in
     let home =
       match getenv "HOME" with
       | Some h -> h
@@ -439,7 +398,7 @@ module Make (L : LAUNCH) = struct
         ~env:(Mesh_work_api.child_env ~getenv)
         ~conf_dir:config.conf_dir
     in
-    let grace, message = grace_of_env (getenv "MESH_HISTORY_RESUME_GRACE") in
+    let grace, message = Mesh_environment.(read history_resume_grace) in
     Option.iter print_endline message;
     routes
       {

@@ -229,6 +229,40 @@ let history_paths () =
   value := "";
   Alcotest.(check (option string)) "empty PATH" (Some "") (read ~getenv path)
 
+let web_workers () =
+  let rows = String.split_on_char '\n' (documentation ()) in
+  List.iter (fun k ->
+      let prefix = "| `" ^ k ^ "` |" in
+      Alcotest.(check int) k 1
+        (List.length (List.filter (String.starts_with ~prefix) rows)))
+    ["MESH_HISTORY_RESUME_GRACE"; "MESH_MESH_PLATFORM_CMD"; "MESH_ARTIFACTS_CMD";
+     "MESH_BOARD_MCP_CMD"; "SSL_CERT_FILE"; "SSL_CERT_DIR"; "MESH_BIN_DIR";
+     "MESH_OPAM_SWITCH"; "OPAM_SWITCH_PREFIX"; "OPAMROOT"; "HOME"];
+  let getenv key = Some (if key = "WL_HOME" then "" else key) in
+  let check_env for_work names =
+    let expected = List.map (fun k -> k, Option.get (getenv k)) names in
+    Alcotest.(check (list (pair string string))) "child environment" expected
+      (artifact_env ~getenv ~for_work ())
+  in
+  check_env true ["HOME"; "WL_HOME"; "MESH_WORK_INSTANCE_REGISTRATION"];
+  check_env false ["HOME"; "MESH_NOTES_MCP_URL"; "MESH_NOTES_TOKEN_FILE";
+                   "SSL_CERT_FILE"; "SSL_CERT_DIR"];
+  Alcotest.(check (list (pair string string))) "absent" []
+    (artifact_env ~getenv:(fun _ -> None) ~for_work:true ());
+  List.iter (fun k ->
+      Alcotest.(check (option string)) "resolver" (getenv k) (executable_source ~getenv k);
+      Alcotest.(check (option string)) "resume" (getenv k) (resume_source ~getenv k))
+    ["HOME"; "MESH_BIN_DIR"; "MESH_OPAM_SWITCH"; "OPAM_SWITCH_PREFIX"; "OPAMROOT"];
+  List.iter (fun k ->
+      Alcotest.(check (option string)) "resolver excludes" None (executable_source ~getenv k);
+      Alcotest.(check (option string)) "resume only" (getenv k) (resume_source ~getenv k))
+    ["WL_HOME"; "PATH"; "MESH_MESH_PLATFORM_CMD"];
+  Alcotest.(check (option string)) "no credential" None (resume_source ~getenv "MESH_SESSION_TOKEN");
+  List.iter (fun raw ->
+      Alcotest.(check (pair (float 0.) (option string))) "resume grace" (grace_of_env raw)
+        (read ~getenv:(fun _ -> raw) history_resume_grace))
+    [None; Some ""; Some " 2.5 "; Some "0x1"; Some "61"]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -246,6 +280,7 @@ let () =
                   Alcotest.test_case "logout" `Quick logout_settings;
                   Alcotest.test_case "event settings" `Quick event_settings;
                   Alcotest.test_case "runtime directories" `Quick runtime_paths;
+                  Alcotest.test_case "web workers" `Quick web_workers;
                   Alcotest.test_case "history paths" `Quick history_paths;
                   Alcotest.test_case "PTY host" `Quick pty_settings;
                   Alcotest.test_case "agent stop grace" `Quick stop_grace;

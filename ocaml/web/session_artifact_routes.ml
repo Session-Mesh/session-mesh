@@ -16,17 +16,16 @@ let identity name created = `Assoc [ ("name", str name); ("created", created) ]
 let request op fields = `Assoc (("op", str op) :: fields)
 
 let worker ~clock ~mgr ~conf_dir ~install_dir body =
-  let getenv = Sys.getenv_opt in
   let path, args =
-    match getenv "MESH_ARTIFACTS_CMD" with
+    match Mesh_environment.(read artifacts_command) with
     | Some path -> (path, [])
     | None ->
         let path =
-          match getenv "MESH_BOARD_MCP_CMD" with
+          match Mesh_environment.(read board_command) with
           | Some path -> path
           | None -> (
               let bundled =
-                Launch_install.mesh_executable ~env:getenv
+                Launch_install.mesh_executable ~env:Mesh_environment.executable_source
                   ~source_dir:install_dir "mesh-board-mcp"
                 |> Result.to_option
               in
@@ -39,22 +38,8 @@ let worker ~clock ~mgr ~conf_dir ~install_dir body =
         (path, [ "--artifacts-worker" ])
   in
   let for_work = A.get "op" body = str "work-tools" in
-  let keys =
-    if for_work then [ "HOME"; "WL_HOME"; "MESH_WORK_INSTANCE_REGISTRATION" ]
-    else
-      [
-        "HOME";
-        "MESH_NOTES_MCP_URL";
-        "MESH_NOTES_TOKEN_FILE";
-        "SSL_CERT_FILE";
-        "SSL_CERT_DIR";
-      ]
-  in
   let env =
-    ("MESH_CONF_DIR", conf_dir)
-    :: List.filter_map
-         (fun name -> Option.map (fun v -> (name, v)) (getenv name))
-         keys
+    ("MESH_CONF_DIR", conf_dir) :: Mesh_environment.artifact_env ~for_work ()
   in
   let timeout = if A.get "op" body = str "notes-call" then 28. else 3. in
   if Filename.is_relative path then None
