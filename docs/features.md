@@ -114,6 +114,10 @@ digits, `-` and `_`. The "Codex" preset starts Codex with its own approvals and 
 adoption and `mesh-board` treat them alike, and resuming a session keeps the option it was started
 with. Fresh and resumed Codex sessions use ordinary rich rendering with
 `--no-alt-screen`; saved commands from older Mesh versions no longer force raw output.
+When an agent requests the enabled Codex YOLO preset through MCP, Mesh shows a dedicated
+approval with the warning that Codex runs without approvals or sandboxing. An agent can also ask
+the owner to authorize all future YOLO launches from its current session. That delegation ends
+with the requesting session incarnation and does not propagate to the sessions it creates.
 Claude, Codex, Pi, OpenCode, Gemini CLI, Copilot CLI and Mistral Vibe started by a preset receive the
 mesh's MCP server, `mesh-board`, without losing their other MCP servers (Antigravity has it through its plugin, see below); it provides the
 whiteboard, demos and agent messages described below. Its `control` group can read the session's
