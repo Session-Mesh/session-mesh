@@ -2,4 +2,4 @@
  (name mesh_client_main)
  (public_name mesh-client)
  (modules mesh_client_main)
- (libraries mesh_session_cli mesh_cli unix))
+ (libraries mesh_environment mesh_session_cli mesh_cli unix))
