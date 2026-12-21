@@ -152,3 +152,30 @@ for (const kind of ['document', 'upload'] as const) {
     await assert.rejects(request(), e => transportErrorKind(e) === 'unavailable');
   });
 }
+
+test('a late receipt after timeout cannot supply the path for the next attachment', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const sent: {t: string; seq: number}[] = [];
+  const upload = createRunnerUpload({send(text) { sent.push(JSON.parse(text)); }},
+    session, new AbortController().signal);
+  const send = async (seq: number) => {
+    const result = upload.request('/api/upload?name=notes.md', {method: 'POST', body: new Blob(['a'])});
+    upload.receive({v: 3, t: 'upload_ready', seq, offset: 0});
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(sent.at(-1)?.t, 'upload_part');
+    assert.equal(sent.at(-1)?.seq, seq);
+    return {result};
+  };
+
+  const first = await send(1);
+  t.mock.timers.tick(30_001);
+  await assert.rejects(first.result, error => transportErrorKind(error) === 'network');
+  const second = await send(2);
+  upload.receive({v: 3, t: 'upload_done', seq: 1, path: '/uploads/first.md'});
+  upload.receive({v: 3, t: 'upload_done', seq: 2, path: '/uploads/second.md'});
+  assert.deepEqual(await (await second.result).json(), {path: '/uploads/second.md'});
+  assert.deepEqual(sent.map(row => [row.t, row.seq]), [
+    ['upload_begin', 1], ['upload_part', 1], ['upload_cancel', 1],
+    ['upload_begin', 2], ['upload_part', 2],
+  ]);
+});
