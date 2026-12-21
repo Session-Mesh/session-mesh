@@ -186,6 +186,15 @@ describe('static app artifact', () => {
     assert.ok(manifest, 'app artifact manifest missing');
     assert.equal(manifest.schema_version, 1);
     assert.match(manifest.source_commit, /^[0-9a-f]{40,64}$/);
+    const revision = manifest.source_commit.slice(0, 12);
+    for (const entry of ['app/index.html', 'app/callback.html', 'app/preview/index.html']) {
+      const html = fs.readFileSync(path.join(appStaged, entry), 'utf8');
+      assert.ok(html.includes(`<meta name="client-version" content="${revision}">`), entry);
+      assert.ok(!html.includes('__CLIENT_VERSION__'), entry);
+      for (const asset of ['i18n.js', 'config-fallback.js']) {
+        assert.ok(html.includes(`/static/${asset}?v=${revision}"`), entry + ' ' + asset);
+      }
+    }
     assert.ok(manifest.files.length > 10);
     assert.ok(!manifest.files.some((file) => file.path === 'app/preview/manifest.json'));
     assert.ok(!manifest.files.some((file) => file.path === 'static/sw.js' || file.path === 'manifest.webmanifest'));

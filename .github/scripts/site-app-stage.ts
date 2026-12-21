@@ -119,6 +119,7 @@ for (const [page, parent] of [
     : APP_INDEX_CSP;
   const policyTag = Buffer.from(`<meta http-equiv="Content-Security-Policy" content="${csp}">`, 'utf8');
   const rewritten = sourceText
+    .replaceAll('__CLIENT_VERSION__', sourceCommit.slice(0, 12))
     .replace(manifestLink, runnerProfile === 'managed-v1' && page === 'app/index.html'
       ? '<link rel="manifest" href="../static/managed.webmanifest">'
       : '<!-- PWA manifest omitted on the static site. -->')
