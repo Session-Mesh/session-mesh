@@ -135,6 +135,18 @@ let update_settings () =
       Alcotest.(check (option string)) "level" raw (read ~getenv update_notice))
     [None; Some ""; Some "0"; Some "1"; Some " 0"; Some "1 "; Some "off"]
 
+let runner_settings () =
+  List.iter (fun (key, expected) ->
+      List.iter (fun raw ->
+          let getenv name =
+            Alcotest.(check string) "runner key" expected name;
+            raw
+          in
+          Alcotest.(check (option string)) "unmodified" raw (read ~getenv key))
+        [None; Some ""; Some " "; Some "relative"; Some "/file"])
+    [trace_plugin, "MESH_MCP_TRACE_PLUGIN"; history_db, "MESH_HISTORY_DB"];
+  Alcotest.(check (option string)) "unrelated" None (directory_source "PATH")
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
@@ -147,4 +159,5 @@ let () =
                   Alcotest.test_case "raw paths" `Quick raw_paths;
                   Alcotest.test_case "connectors" `Quick connector_settings;
                   Alcotest.test_case "update settings" `Quick update_settings;
+                  Alcotest.test_case "runner settings" `Quick runner_settings;
                   Alcotest.test_case "observation" `Quick observation]]

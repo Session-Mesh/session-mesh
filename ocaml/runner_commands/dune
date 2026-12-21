@@ -2,6 +2,7 @@
  (name mesh_runner_commands)
  (modules history_native open_native profile_native wake_native provision_capability platform_native ptyhost_native web_native sessions_native board_mcp_native demo_maintain_native)
  (libraries
+  mesh_environment
   mesh_history
   mesh_flow
   conversation_protocol

@@ -5,13 +5,8 @@ ocaml/lib/mesh_pty_agent_stop.ml
 ocaml/lib/mesh_ptyhost.ml
 ocaml/platform/mesh_platform.ml
 ocaml/runner/bin/mesh_runner_main.ml
-ocaml/runner_commands/board_mcp_native.ml
-ocaml/runner_commands/demo_maintain_native.ml
-ocaml/runner_commands/history_native.ml
 ocaml/runner_commands/open_native.ml
 ocaml/runner_commands/platform_native.ml
-ocaml/runner_commands/profile_native.ml
-ocaml/runner_commands/sessions_native.ml
 ocaml/session_cli/attach_native.ml
 ocaml/session_cli/rename_native.ml
 ocaml/web/files_routes.ml
