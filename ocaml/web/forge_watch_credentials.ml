@@ -32,6 +32,7 @@ type error =
   | Gitlab_identity_unverified
   | Gitlab_token_rejected
   | Gitlab_account_mismatch
+  | Gitlab_rotation_required
 
 let response_error = function
   | Not_found -> (404, "not_found")
@@ -50,6 +51,7 @@ let response_error = function
   | Account_exists -> (409, "account_exists")
   | Account_token_rejected -> (422, "account_token_rejected")
   | Gitlab_identity_unverified -> (422, "gitlab_identity_unverified")
+  | Gitlab_rotation_required -> (409, "gitlab_rotation_required")
   | Gitlab_token_rejected -> (422, "gitlab_token_rejected")
   | Gitlab_account_mismatch -> (422, "gitlab_account_mismatch")
 
@@ -153,28 +155,49 @@ let gitlab_metadata send token =
   match send Gitlab_self ~token with
   | Ok (200, body) ->
       let fields = object_fields body in
-      let active = List.assoc_opt "active" fields = Some (`Bool true) in
+      let known_scopes = [
+        "api"; "read_api"; "read_repository"; "write_repository"; "read_registry";
+        "write_registry"; "self_rotate"; "read_virtual_registry"; "write_virtual_registry";
+        "create_runner"; "manage_runner"; "ai_features"; "k8s_proxy"; "admin_mode";
+        "read_service_ping"; "sudo"; "read_user"
+      ] in
       let expires_at = match List.assoc_opt "expires_at" fields with
-        | Some (`String date) when Forge_watch_expiry.valid_date date -> Some date
+        | Some (`String date) when Forge_watch_expiry.valid_date date -> Some (Some date)
+        | Some `Null -> Some None
         | _ -> None in
-      let scopes = match List.assoc_opt "scopes" fields with
-        | Some (`List values) -> List.filter_map (function
-            | `String scope when scope <> "" && String.length scope <= 64
-                && String.for_all (fun c -> c >= '!' && c <= '~') scope -> Some scope
-            | _ -> None) values
-        | _ -> [] in
-      let self_rotate = active && List.exists (fun scope -> scope = "self_rotate" || scope = "api") scopes in
-      Some { active; expires_at; scopes; self_rotate }
+      (match List.assoc_opt "active" fields, List.assoc_opt "scopes" fields, expires_at with
+      | Some (`Bool active), Some (`List values), Some expires_at
+        when List.for_all (function `String _ -> true | _ -> false) values ->
+          (* Only documented scope names may cross the browser boundary. *)
+          let scopes = List.filter_map (function
+              | `String scope when List.mem scope known_scopes -> Some scope
+              | _ -> None) values |> List.sort_uniq String.compare in
+          let self_rotate = active && List.exists (fun scope -> scope = "self_rotate" || scope = "api") scopes in
+          Some { active; expires_at; scopes; self_rotate }
+      | _ -> None)
   | Ok _ | Error () -> None
+
+let gitlab_principal fields =
+  match List.assoc_opt "active" fields, List.assoc_opt "user_id" fields with
+  | Some (`Bool true), Some (`Int id) when id > 0 -> Some id
+  | _ -> None
 
 let gitlab_identity send token =
   match send Gitlab_self ~token with
+  | Ok (200, body) -> gitlab_principal (object_fields body)
+  | Ok _ | Error () -> None
+
+let gitlab_manual_identity send token =
+  match send Gitlab_self ~token with
   | Ok (200, body) ->
       let fields = object_fields body in
-      (match List.assoc_opt "active" fields, List.assoc_opt "id" fields with
-      | Some (`Bool true), Some (`Int id) when id > 0 -> Some id
-      | _ -> None)
-  | Ok _ | Error () -> None
+      (match gitlab_principal fields, List.assoc_opt "scopes" fields with
+      | Some id, Some (`List scopes)
+        when List.for_all (function `String _ -> true | _ -> false) scopes ->
+          if List.exists (function `String ("self_rotate" | "api") -> true | _ -> false) scopes
+          then Error Gitlab_rotation_required else Ok id
+      | _ -> Error Gitlab_identity_unverified)
+  | Ok _ | Error () -> Error Gitlab_identity_unverified
 
 let token_active send host token =
   match send (if host = "github.com" then Github_user else Gitlab_self) ~token with
@@ -182,7 +205,9 @@ let token_active send host token =
       let fields = object_fields body in
       if host = "github.com" then
         (match List.assoc_opt "id" fields with Some (`Int id) when id > 0 -> true | _ -> false)
-      else List.assoc_opt "active" fields = Some (`Bool true)
+      else (match List.assoc_opt "active" fields, List.assoc_opt "user_id" fields with
+        | Some (`Bool true), Some (`Int id) when id > 0 -> true
+        | _ -> false)
   | Ok _ | Error () -> false
 
 let close fd = os (fun () -> Unix.close fd) ()
@@ -446,12 +471,20 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
               else install_new ~account host token)))
   in
   let inspect_gitlab ~account ~revision:expected =
-    identity.blocking (fun () ->
-        match snapshot ~account ~expected Gitlab with
-        | Error _ -> None
-        | Ok original ->
-            let metadata = gitlab_metadata send (snd original) in
-            if unchanged ~account Gitlab original then metadata else None)
+    match snapshot ~account ~expected Gitlab with
+    | Error _ -> None
+    | Ok original ->
+        let metadata = gitlab_metadata send (snd original) in
+        if identity.blocking (fun () -> unchanged ~account Gitlab original) then metadata else None
+  in
+  let marker_clear ~account =
+    let marker = Filename.concat (Filename.dirname (path ~account Gitlab)) ".gitlab.com.renewal" in
+    try
+      ignore (Unix.lstat marker);
+      Error Gitlab_recovery_required
+    with
+    | Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
+    | Unix.Unix_error _ -> Error Write_failed
   in
   let replace_gitlab ~account ~revision:expected ~token =
     if not (token_valid token) then Error Gitlab_token_rejected
@@ -464,16 +497,17 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
               else os (fun () -> open_lock tokens_dir) (Error Write_failed)) in
           Fun.protect ~finally:(fun () -> identity.blocking (fun () -> close lock_fd))
             (fun () ->
+              let* () = identity.blocking (fun () -> marker_clear ~account) in
               let* original = snapshot ~account ~expected Gitlab in
               let old = snd original in
               if old = token then Error Gitlab_token_rejected
               else
-                match gitlab_identity send old, gitlab_identity send token with
-                | None, _ -> Error Gitlab_identity_unverified
-                | _, None -> Error Gitlab_token_rejected
-                | Some old_id, Some new_id when old_id <> new_id -> Error Gitlab_account_mismatch
-                | Some _, Some _ ->
+                let* old_id = gitlab_manual_identity send old in
+                let* new_id = Option.to_result ~none:Gitlab_token_rejected (gitlab_identity send token) in
+                if old_id <> new_id then Error Gitlab_account_mismatch
+                else
                     identity.blocking (fun () ->
+                        let* () = marker_clear ~account in
                         if not (unchanged ~account Gitlab original) then Error Changed
                         else
                           os
@@ -562,20 +596,11 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
                         result)
               (Error Write_failed))
     in
-    let marker_present () =
-      identity.blocking (fun () ->
-          try
-            ignore (Unix.lstat marker);
-            Error Gitlab_recovery_required
-          with
-          | Unix.Unix_error (Unix.ENOENT, _, _) -> Ok ()
-          | Unix.Unix_error _ -> Error Write_failed)
-    in
     (* A successful rotate invalidates the old token immediately. Keep the
        private marker on uncertain outcomes and retain any recovered token
        until the replacement's directory entry has been synced. *)
     Eio.Cancel.protect (fun () ->
-        let* () = marker_present () in
+        let* () = identity.blocking (fun () -> marker_clear ~account) in
         let* () = gitlab_is_dedicated ~account old in
         let* dir_fd, fd, snapshot = preflight () in
         let expected = Some snapshot in

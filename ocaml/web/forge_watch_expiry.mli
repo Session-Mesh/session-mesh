@@ -9,5 +9,9 @@ type t
 val threshold_name : threshold -> string
 val valid_date : string -> bool
 val make : path:string -> t
+val due : now:float -> expiry_date:string -> warning option
+(** Visible warning, independent of delivery state. *)
 val warnings : t -> now:float -> account:account -> expiry_date:string -> warning list
+val recipients : t -> account:account -> expiry_date:string -> threshold -> string list option
+val mark_recipient : t -> account:account -> expiry_date:string -> threshold -> string -> (unit, [ `Unavailable ]) result
 val mark_sent : t -> account:account -> expiry_date:string -> threshold -> (unit, [ `Unavailable ]) result

@@ -1158,6 +1158,18 @@ let unsafe_credential () =
   Alcotest.(check (list string)) "no forge request carries the token" [] !(h.calls);
   Alcotest.(check (list string)) "the log names the watch only"
     [ "mesh-web: forge watch " ^ watch ^ ": unable to complete forge read" ] !(h.logs);
+  let bad_request url =
+    let response = h.agent (register_fields url) in
+    (fst response, error_code response) in
+  Alcotest.(check (pair int string)) "unsafe implicit credential cannot authorize a new request"
+    (409, "forge_unconfigured") (bad_request "https://github.com/team/repo/pull/18");
+  let path = Filename.concat h.tokens "github.com" in
+  Unix.chmod path 0o600;
+  Unix.truncate path 0;
+  Alcotest.(check (pair int string)) "empty implicit credential cannot authorize a new request"
+    (409, "forge_unconfigured") (bad_request "https://github.com/team/repo/pull/19");
+  Alcotest.(check int) "unsafe requests did not create pending grants" 0 (List.length (ok (Store.requests store)));
+  Alcotest.(check int) "existing watch is retained" 1 (List.length (ok (Store.subscriptions store)));
   Unix.unlink (Filename.concat h.tokens "github.com");
   h.poll_once ();
   Alcotest.(check (list string)) "a removed credential fails closed too" [] !(h.calls);
@@ -1279,7 +1291,7 @@ let ignored_line =
   "mesh-web: MESH_FORGE_WATCH_CONFIG is ignored: forge watch requests are \
    approved in the page and credentials are read from forge-watch/tokens/<host>"
 
-(* AC-9: without tokens/ the feature is off; the former variable is only
+(* AC-9: without tokens/ the feature initializes an empty private store; the former variable is only
    reported as ignored, its file never read. *)
 let production_disabled binary () =
   with_front @@ fun ~dir ~raw_master:_ ~master:_ ~config:_ ~env ~sw ~listing:_
@@ -1295,11 +1307,13 @@ let production_disabled binary () =
   Fun.protect ~finally:(fun () ->
     Eio.Process.signal child Sys.sigterm;
     ignore (Eio.Process.await child)) (fun () ->
-    let before = read_log ~clock logs "mesh-web: forge watch disabled: no credential directory" in
+    let before = read_log ~clock logs "mesh-web: forge watch enabled" in
     Alcotest.(check bool) "the former variable is reported as ignored" true
       (List.mem ignored_line before);
-    Alcotest.(check bool) "no watch store without the feature" false
-      (Sys.file_exists (Filename.concat dir "forge-watch/watch.sqlite3")))
+    Alcotest.(check bool) "fresh installation has a watch store" true
+      (Sys.file_exists (Filename.concat dir "forge-watch/watch.sqlite3"));
+    Alcotest.(check int) "fresh token directory is private" 0o700
+      (Unix.stat (Runtime.tokens_dir dir)).st_perm)
 
 let production_session_info binary () =
   with_front @@ fun ~dir ~raw_master:_ ~master ~config:_ ~env ~sw ~listing
@@ -2571,6 +2585,15 @@ let renewal_durability_unknown () =
         (rotate ());
       Alcotest.(check int) "only the original POST reached GitLab" 1 !posts)
 
+let project_response ?(revision = String.make 64 'b') op fields =
+  Host_request.Reply (`Assoc ([
+      ("kind", `String "mesh-project-reply"); ("version", `Int 1); ("op", `String op);
+      ("boot", `String (String.make 64 'a')); ("machine_id", `String "fixture-machine");
+      ("revision", `String ("cfg1_" ^ revision)); ("status", `String "ok");
+    ] @ fields))
+
+let fixture_project_title = String.concat "" (List.init 120 (fun _ -> "漢"))
+
 let owner_configuration_settings () =
   with_runtime ~credential:false (fun h ->
       let work = Filename.concat h.tokens "@work" in
@@ -2579,12 +2602,12 @@ let owner_configuration_settings () =
       private_write (Filename.concat h.tokens "github.com") "ghp_default";
       let projects = function
         | `Assoc [("op", `String "project_read"); ("version", `Int 1); ("project_id", `String "P-42")] ->
-            Host_request.Reply (`Assoc [ ("status", `String "ok");
+            project_response "project_read" [
               ("project", `Assoc [ ("id", `String "P-42");
-                ("repository", `Assoc [ ("url", `String "https://github.com/acme/demo") ]) ]) ])
+                ("repository", `Assoc [ ("url", `String "https://github.com/acme/demo") ]) ]) ]
         | `Assoc [("op", `String "project_list"); ("version", `Int 1)] ->
-            Host_request.Reply (`Assoc [ ("status", `String "ok");
-              ("projects", `List [ `Assoc [ ("id", `String "P-42"); ("title", `String "Demo") ] ]) ])
+            project_response "project_list" [ ("complete", `Bool true); ("total", `Int 1);
+              ("projects", `List [ `Assoc [ ("id", `String "P-42"); ("title", `String fixture_project_title) ] ]) ]
         | _ -> Host_request.Refused "unsupported fixture request"
       in
       let backend = { h.backend with identity = { h.backend.identity with host = projects } } in
@@ -2614,9 +2637,99 @@ let owner_configuration_settings () =
           ("selection", `Assoc [ ("mode", `String "inherit") ]) ])));
       let _, body = configuration_get h in
       let projects = J.from_string body |> U.member "projects" |> U.to_list in
+      Alcotest.(check string) "long multibyte title is valid native text" fixture_project_title
+        (U.to_string (U.member "title" (List.hd projects)));
       let selection = List.hd projects |> U.member "selection" in
       Alcotest.(check bool) "explicit implicit-account override survives the default change" true
         (U.member "mode" selection = `String "account" && U.member "account" selection = `Null))
+
+let configured_registration () =
+  with_runtime ~auto_approve:Runtime.Every_host (fun h ->
+      List.iter (fun alias ->
+          let dir = Filename.concat h.tokens ("@" ^ alias) in
+          private_directory dir;
+          private_write (Filename.concat dir "github.com") "fixture") [ "work"; "audit" ];
+      let detail_revision = ref (String.make 64 'b') in
+      let duplicate = ref false and omit_sessions = ref false in
+      let project_details id sessions omitted =
+        project_response ~revision:!detail_revision "project_read" [
+          ("project", `Assoc ([ ("id", `String id);
+            ("repository", `Assoc [ ("url", `String "https://github.com/team/repo.git") ]) ] @ sessions));
+          ("omitted_fields", `List omitted) ] in
+      let host request = match request with
+        | `Assoc [("op", `String "project_read"); ("version", `Int 1); ("project_id", `String "P-42")] ->
+            project_details "P-42" [
+              ("sessions", `List [ `Assoc [ ("name", `String "agent"); ("created", `Int 1);
+                ("machine_id", `String "fixture-machine") ] ]) ] []
+        | `Assoc [("op", `String "project_read"); ("version", `Int 1); ("project_id", `String "P-43")] when !duplicate ->
+            if !omit_sessions then project_details "P-43" [] [`String "sessions"]
+            else project_details "P-43" [ ("sessions", `List []) ] []
+        | `Assoc [("op", `String "project_list"); ("version", `Int 1)] ->
+            let rows = `Assoc [ ("id", `String "P-42"); ("title", `String fixture_project_title) ]
+              :: (if !duplicate then [ `Assoc [ ("id", `String "P-43"); ("title", `String "Other") ] ] else []) in
+            project_response "project_list" [ ("complete", `Bool true); ("total", `Int (List.length rows));
+              ("projects", `List rows) ]
+        | request -> h.backend.identity.host request in
+      let backend = { h.backend with identity = { h.backend.identity with host } } in
+      let address = serve_backend ~env:h.env ~sw:h.sw h.config backend in
+      let agent = request ~sw:h.sw ~net:(Eio.Stdenv.net h.env) ~clock:(Eio.Stdenv.clock h.env)
+          address (Some ("MeshSession " ^ issue h.master ~nonce:old_nonce)) in
+      let h = { h with address; backend; agent } in
+      let account alias = { Forge_watch_settings.host = "github.com"; alias = Some alias } in
+      let settings = backend.settings and store = backend.store in
+      let set_default alias = ok (Forge_watch_settings.set_default settings ~host:"github.com" ~account:(Some (account alias))) in
+      let set_project selection = ok (Forge_watch_settings.set_project settings ~project_id:"P-42" ~host:"github.com" selection) in
+      let pending_account id =
+        let grant = Option.get (ok (Store.awaiting store ~id)) in
+        let _, alias = Option.get (Forge_watch_provider.selection grant.request) in
+        Option.map Mesh_forge_watch_api.account_name alias in
+      let ask url = pending_id (agent (register_fields url)) in
+      let pr n = Printf.sprintf "https://github.com/team/repo/pull/%d" n in
+      let _, body = configuration_get h in
+      let rows = J.from_string body |> U.member "accounts" |> U.to_list in
+      let row alias = List.find (fun row -> U.member "account" row = alias) rows in
+      Alcotest.(check bool) "legacy auto-approve applies to implicit only" true
+        (U.member "automaticWatch" (row `Null) = `Bool true &&
+         U.member "automaticWatch" (row (`String "work")) = `Bool false);
+      set_default "audit";
+      let first = ask (pr 17) in
+      Alcotest.(check (option string)) "inherit selects the configured account" (Some "audit") (pending_account first);
+      ok (Forge_watch_settings.set_policy settings ~account:(account "audit") ~automatic:true);
+      Alcotest.(check string) "enabling policy does not approve an earlier pending request" first (ask (pr 17));
+      ok (Forge_watch_settings.set_policy settings ~account:(account "audit") ~automatic:false);
+      set_project (Forge_watch_settings.Explicit (account "work"));
+      detail_revision := String.make 64 'c';
+      Alcotest.(check (pair int string)) "mixed project revisions fail closed" (409, "forge_unconfigured")
+        (let answer = agent (register_fields (pr 18)) in (fst answer, error_code answer));
+      detail_revision := String.make 64 'b';
+      Alcotest.(check string) "pending omitted-account retry keeps identity" first (ask (pr 17));
+      let second = ask (pr 18) in
+      Alcotest.(check (option string)) "project override beats host default" (Some "work") (pending_account second);
+      ignore (ok (Store.decide store ~id:second ~allow:true ~now:1.));
+      let grant = Option.get (ok (Store.granted store ~recipient:(identity 1)
+          ~binding:("@work:" ^ pr 18))) in
+      ignore (ok (Store.revoke_grant store ~id:grant.grant_id ~now:2.));
+      ok (Forge_watch_settings.set_policy settings ~account:(account "work") ~automatic:true);
+      set_project Forge_watch_settings.Inherit;
+      let third = ask (pr 18) in
+      Alcotest.(check (option string)) "stopped omitted-account retry keeps stopped account" (Some "work") (pending_account third);
+      let fourth = ask (pr 19) in
+      Alcotest.(check (option string)) "clearing project override affects new requests" (Some "audit") (pending_account fourth);
+      set_project (Forge_watch_settings.Explicit (account "work"));
+      ok (Forge_watch_settings.set_policy settings ~account:(account "work") ~automatic:false);
+      duplicate := true;
+      omit_sessions := true;
+      Alcotest.(check (pair int string)) "duplicate project with missing membership evidence fails closed"
+        (409, "forge_unconfigured")
+        (let answer = agent (register_fields (pr 20)) in (fst answer, error_code answer));
+      omit_sessions := false;
+      let fifth = ask (pr 20) in
+      Alcotest.(check (option string)) "complete membership disambiguates the project"
+        (Some "work") (pending_account fifth);
+      duplicate := false;
+      Unix.unlink (Filename.concat (Filename.concat h.tokens "@work") "github.com");
+      Alcotest.(check (pair int string)) "missing override fails closed" (409, "forge_unconfigured")
+        (let answer = agent (register_fields (pr 21)) in (fst answer, error_code answer)))
 
 let add_forge_account () =
   let renew operation ~token =
@@ -2642,19 +2755,52 @@ let add_forge_account () =
       Alcotest.(check int) "alias cannot be rebound in place" 409
         (fst (add (`String "work") "github_pat_other"));
       Alcotest.(check int) "malformed alias rejected before provider lookup" 400
-        (fst (add (`String "Work") "github_pat_other")))
+        (fst (add (`String "Work") "github_pat_other"));
+      let policy = { Forge_watch_settings.host = "github.com"; alias = Some "work" } in
+      ok (Forge_watch_settings.set_policy h.backend.settings ~account:policy ~automatic:false);
+      Unix.unlink token_path;
+      Alcotest.(check int) "an orphaned alias referenced by policy cannot be rebound" 409
+        (fst (add (`String "work") "github_pat_other"));
+      Alcotest.(check int) "a missing implicit account cannot be made default" 409
+        (fst (forge_post h "/api/forge-watch/accounts/default"
+          {|{"host":"github.com","account":null}|})))
+
+let corrupt_policy () =
+  with_runtime ~auto_approve:Runtime.Every_host (fun h ->
+      let account = { Forge_watch_settings.host = "github.com"; alias = None } in
+      ok (Forge_watch_settings.set_policy h.backend.settings ~account ~automatic:false);
+      let first = pending_id (h.agent (register_fields h.request)) in
+      private_write (Filename.concat (Filename.dirname h.tokens) "accounts.json") "{malformed";
+      Alcotest.(check string) "corrupt policy cannot auto-approve a pinned pending watch" first
+        (pending_id (h.agent (register_fields h.request))))
+
+let orphaned_grant () =
+  with_runtime (fun h ->
+      ignore (pending_id (h.agent (register_fields h.request)));
+      Unix.unlink (Filename.concat h.tokens "github.com");
+      Alcotest.(check int) "a missing token bound to an existing grant cannot be rebound" 409
+        (fst (forge_post h "/api/forge-watch/accounts"
+          {|{"host":"github.com","account":null,"token":"ghp_fixture_other"}|})))
 
 let replace_gitlab_account () =
   let renew operation ~token =
     match operation, token with
     | Forge_watch_credentials.Gitlab_self, "fixture-gitlab-old" ->
-        Ok (200, {|{"id":71,"active":true,"scopes":["read_api"],"expires_at":"2027-01-20"}|})
+        Ok (200, {|{"id":71,"user_id":42,"active":true,"scopes":["read_api"],"expires_at":"2027-01-20"}|})
     | Forge_watch_credentials.Gitlab_self, "fixture-gitlab-new" ->
-        Ok (200, {|{"id":71,"active":true,"scopes":["read_api"],"expires_at":"2027-06-20"}|})
+        Ok (200, {|{"id":72,"user_id":42,"active":true,"scopes":["read_api"],"expires_at":"2027-06-20"}|})
     | Forge_watch_credentials.Gitlab_self, "fixture-gitlab-other" ->
-        Ok (200, {|{"id":72,"active":true,"scopes":["api"]}|})
+        Ok (200, {|{"id":73,"user_id":43,"active":true,"scopes":["api"]}|})
     | Forge_watch_credentials.Gitlab_self, "fixture-gitlab-inactive" ->
-        Ok (200, {|{"id":71,"active":false,"scopes":["read_api"]}|})
+        Ok (200, {|{"id":74,"user_id":42,"active":false,"scopes":["read_api"]}|})
+    | Forge_watch_credentials.Gitlab_self, "fixture-gitlab-malformed" ->
+        Ok (200, {|{"id":72,"active":true,"scopes":["read_api"]}|})
+    | Forge_watch_credentials.Gitlab_self, "fixture-gitlab-api" ->
+        Ok (200, {|{"id":75,"user_id":42,"active":true,"scopes":["api"]}|})
+    | Forge_watch_credentials.Gitlab_self, "fixture-gitlab-rotate" ->
+        Ok (200, {|{"id":76,"user_id":42,"active":true,"scopes":["read_api","self_rotate"]}|})
+    | Forge_watch_credentials.Gitlab_self, "fixture-gitlab-unknown-scopes" ->
+        Ok (200, {|{"id":77,"user_id":42,"active":true}|})
     | _ -> Alcotest.fail "unexpected GitLab request"
   in
   with_runtime ~credential:false ~renew (fun h ->
@@ -2673,29 +2819,74 @@ let replace_gitlab_account () =
       Alcotest.(check int) "different GitLab principal is rejected" 422
         (fst (replacement "fixture-gitlab-other"));
       Alcotest.(check int) "inactive GitLab token is rejected" 422
-        (fst (replacement "fixture-gitlab-inactive")))
+        (fst (replacement "fixture-gitlab-inactive"));
+      Alcotest.(check int) "missing user identity is rejected" 422
+        (fst (replacement "fixture-gitlab-malformed"));
+      List.iter (fun old ->
+          private_write target old;
+          credential_error "eligible token must use the rotation operation" 409 "gitlab_rotation_required"
+            (replacement "fixture-gitlab-new");
+          Alcotest.(check string) "eligible credential remains unchanged" old
+            (ok (Runtime.token ~tokens_dir:h.tokens ~account:None "gitlab.com")))
+        ["fixture-gitlab-api"; "fixture-gitlab-rotate"];
+      private_write target "fixture-gitlab-unknown-scopes";
+      credential_error "uncertain scopes cannot be manually replaced" 422 "gitlab_identity_unverified"
+        (replacement "fixture-gitlab-new");
+      private_write target "fixture-gitlab-old";
+      let marker = Filename.concat h.tokens ".gitlab.com.renewal" in
+      private_write marker "fixture-recovery";
+      credential_error "unfinished rotation blocks manual replacement" 503 "gitlab_recovery_required"
+        (replacement "fixture-gitlab-new");
+      Alcotest.(check string) "the recovery marker is preserved" "fixture-recovery"
+        (In_channel.with_open_bin marker In_channel.input_all);
+      Alcotest.(check string) "the old credential is preserved" "fixture-gitlab-old"
+        (ok (Runtime.token ~tokens_dir:h.tokens ~account:None "gitlab.com")))
 
 let expiry_reminder_delivery () =
+  let provider = ref {|{"id":71,"user_id":42,"active":true,"scopes":["read_api","fixture-gitlab-reminder"],"expires_at":"2027-01-20"}|} in
+  let metadata_reads = ref 0 in
   let renew operation ~token:_ =
     match operation with
     | Forge_watch_credentials.Gitlab_self ->
-        Ok (200, {|{"id":71,"active":true,"scopes":["read_api"],"expires_at":"2027-01-20"}|})
+        incr metadata_reads;
+        Eio.Fiber.yield ();
+        Ok (200, !provider)
     | _ -> Alcotest.fail "rotation must not be used for a read-only token"
   in
   with_runtime ~credential:false ~renew (fun h ->
       private_write (Filename.concat h.tokens "gitlab.com") "fixture-gitlab-reminder";
-      let backend = { h.backend with now = (fun () -> 1_799_798_400.) } in
+      let identity = { h.backend.identity with blocking = (fun f -> Eio_unix.run_in_systhread f) } in
+      let credentials = Forge_watch_credentials.make ~tokens_dir:h.tokens
+          ~read:(Runtime.token ~tokens_dir:h.tokens) ~now:h.backend.now ~identity renew in
+      let backend = { h.backend with now = (fun () -> 1_799_798_400.); credentials } in
+      let item = List.hd (credentials.list ()) in
+      let metadata = Option.get (credentials.inspect_gitlab ~account:item.account ~revision:item.revision) in
+      Alcotest.(check (list string)) "untrusted scope names are never returned" ["read_api"] metadata.scopes;
+      provider := {|{"error":"unavailable"}|};
+      Alcotest.(check bool) "malformed 200 metadata is unavailable" true
+        (credentials.inspect_gitlab ~account:item.account ~revision:item.revision = None);
+      provider := {|{"active":true,"scopes":["read_api"],"expires_at":"2027-01-20"}|};
       let delivered = ref [] in
-      let send message = delivered := message :: !delivered; true in
+      let device = String.make 64 'a' in
+      let send ~already_sent ~on_sent message =
+        if not (List.mem device already_sent) then delivered := message :: !delivered;
+        on_sent device in
+      let before = !metadata_reads in
+      Runtime.expiry_once ~can_notify:(fun () -> false) backend send;
+      Alcotest.(check int) "without a push recipient no metadata request is made" before !metadata_reads;
       Runtime.expiry_once backend send;
       Runtime.expiry_once backend send;
       Alcotest.(check int) "one reminder per account/expiry/threshold" 1 (List.length !delivered);
-      Alcotest.(check string) "first due threshold is seven days" "forge-expiry:default:2027-01-20:7d"
-        (J.from_string (J.to_string (List.hd !delivered)) |> U.member "id" |> U.to_string);
+      Alcotest.(check string) "first due threshold is seven days" "7d"
+        (List.hd !delivered |> U.member "threshold" |> U.to_string);
+      Alcotest.(check string) "the reminder has no session routing id" ""
+        (List.hd !delivered |> U.member "id" |> U.to_string);
       Alcotest.(check bool) "reminder is persisted after successful push" true
         (Forge_watch_expiry.warnings backend.expiry ~now:1_799_798_400.
            ~account:{ Forge_watch_expiry.host = "gitlab.com"; alias = None }
-           ~expiry_date:"2027-01-20" = []))
+           ~expiry_date:"2027-01-20" = []);
+      Alcotest.(check bool) "the due warning remains visible after a delivery" true
+        (Option.is_some (Forge_watch_expiry.due ~now:1_799_798_400. ~expiry_date:"2027-01-20")))
 
 let () =
   let binary = Sys.argv.(1) and web = Sys.argv.(2) in
@@ -2710,7 +2901,7 @@ let () =
         [
           Alcotest.test_case "production session Info, approval and revocation" `Quick
             (production_session_info web);
-          Alcotest.test_case "production without tokens/ stays off" `Quick
+          Alcotest.test_case "production initializes missing tokens/ privately" `Quick
             (production_disabled web);
           Alcotest.test_case "request, decision, refusal, approval, revocation" `Quick
             approval_contract;
@@ -2735,7 +2926,11 @@ let () =
             `Quick gitlab_tokens_are_independently_renewable;
           Alcotest.test_case "host defaults, account policy and project account" `Quick
             owner_configuration_settings;
+          Alcotest.test_case "configured accounts are used and pinned to omitted requests" `Quick
+            configured_registration;
           Alcotest.test_case "account creation and immutable alias" `Quick add_forge_account;
+          Alcotest.test_case "corrupt policy fails closed" `Quick corrupt_policy;
+          Alcotest.test_case "orphaned watch account cannot be rebound" `Quick orphaned_grant;
           Alcotest.test_case "GitLab manual replacement preserves principal" `Quick replace_gitlab_account;
           Alcotest.test_case "GitLab expiry reminder pushes once" `Quick expiry_reminder_delivery;
           Alcotest.test_case "GitLab reserves data before rotating and checks marker cleanup"

@@ -98,11 +98,20 @@ let test_send () =
   Alcotest.(check bool) "retry device" false (Push_owner.add t retry ~detail:None);
   Alcotest.(check int) "sent" 1 (Push_owner.send_test t ok);
   Alcotest.(check int) "refused for good" 0 (Push_owner.send_test t gone);
-  Alcotest.(check bool) "partial expiry notification stays eligible for retry" false
-    (Push_owner.notify_all t (`Assoc [ ("title", `String "Expiry"); ("body", `String "Expires") ]));
+  let sent = ref [] in
+  let notification = `Assoc [ ("title", `String "Expiry"); ("body", `String "Expires") ] in
+  let notify t = Push_owner.notify_pending t ~already_sent:!sent
+      ~on_sent:(fun key -> sent := key :: !sent; true) notification in
+  Alcotest.(check bool) "partial expiry notification stays eligible for retry" false (notify t);
+  Alcotest.(check int) "one durable receipt for the successful device" 1 (List.length !sent);
+  let previous = List.length !posts in
   retry_status := 201;
+  let t, _ = owner ~retry_status ~posts dir in
   Alcotest.(check bool) "retry succeeds after the refused subscription is removed" true
-    (Push_owner.notify_all t (`Assoc [ ("title", `String "Expiry"); ("body", `String "Expires") ]));
+    (notify t);
+  Alcotest.(check int) "the successful device is not sent a duplicate after restart" (previous + 1)
+    (List.length !posts);
+  Alcotest.(check int) "two successful opaque receipts" 2 (List.length !sent);
   let stored = W.Files.load_subs (Filename.concat dir "push.json") in
   Alcotest.(check (list string))
     "the refused device is dropped"

@@ -137,12 +137,28 @@ let subs t = Eio.Mutex.use_ro t.subs_lock (fun () -> W.Files.load_subs (subs_fil
 
 let notify t message = if t.available then send t message (subs t) else 0
 
-let notify_all t message =
+let recipient_key sub =
+  let endpoint = W.Endpoint.to_string (W.Subs.endpoint sub) in
+  let keys = match W.Subs.keys sub with
+    | Some (public, auth) -> [ public; auth ]
+    | None -> [] in
+  Digestif.SHA256.(to_hex (digest_string (Yojson.Safe.to_string
+    (`List (List.map (fun x -> `String x) (endpoint :: keys))))))
+
+let notify_pending t ~already_sent ~on_sent message =
   if not t.available then false
   else
     let stored = subs t in
-    let count = List.length stored in
-    count > 0 && send t message stored = count
+    let sent = ref already_sent in
+    let durable = ref true in
+    List.iter (fun sub ->
+        let key = recipient_key sub in
+        if !durable && not (List.mem key !sent) && send t message [sub] = 1 then
+          if on_sent key then sent := key :: !sent else durable := false)
+      stored;
+    (* Permanent refusals have been removed from the current subscription list. *)
+    !durable && !sent <> []
+    && List.for_all (fun sub -> List.mem (recipient_key sub) !sent) (subs t)
 
 (* secrets.token_urlsafe(18) *)
 let token t () = Mesh_secrets.token_urlsafe (t.deps.random 18)

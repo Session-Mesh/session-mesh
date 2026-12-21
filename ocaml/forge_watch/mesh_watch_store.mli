@@ -80,6 +80,21 @@ val request :
     beyond {!max_grants_per_recipient} for the recipient or {!max_grants}
     in all, a stopped row asked again included. Nothing is evicted. *)
 
+val default_binding : t -> recipient:Mesh_mail_ids.Identity.t -> url:string -> (string option, error) result
+(** The account binding previously selected for a request without an explicit alias. *)
+
+val request_default :
+  t -> recipient:Mesh_mail_ids.Identity.t -> url:string -> binding:string ->
+  auto:bool -> auto_pending:bool -> now:float -> (answer, error) result
+(** Like [request], pin the selected account for future omitted-account
+    requests. If another request has pinned a different binding meanwhile,
+    return [Error Storage]; the caller must resolve and check it again. *)
+
+val request_configured : t -> recipient:Mesh_mail_ids.Identity.t -> binding:string ->
+  auto:bool -> now:float -> (answer, error) result
+(** Apply the current per-account policy to a new pair. An already pending
+    pair still requires its owner's decision. *)
+
 val granted :
   t -> recipient:Mesh_mail_ids.Identity.t -> binding:string ->
   (grant option, error) result
@@ -116,6 +131,9 @@ val requests : t -> (grant list, error) result
 
 val grants : t -> (grant list, error) result
 (** The granted rows, oldest first. *)
+
+val bindings : t -> (string list, error) result
+(** All retained identities, including pending and stopped watches. *)
 
 val revoke_ungranted : t -> (unit, error) result
 (** Revoke every active watch without a granted row (boot reconciliation). *)
