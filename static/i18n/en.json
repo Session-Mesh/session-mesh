@@ -384,6 +384,8 @@
   "account.runnerSessionCreated": "Created {created}",
   "account.runnerProjectGroups": "Sessions by project or working directory when no project is linked.",
   "account.runnerSessionCancel": "Cancel",
+  "account.runnerSessionClearFilter": "Clear filter",
+  "account.runnerSessionNoMatch": "No sessions match this filter.",
   "account.runnerSessionEmpty": "The runner did not report any sessions.",
   "account.remoteOutput": "Remote session",
   "account.remoteReplaying": "Loading session output…",
