@@ -161,7 +161,7 @@ let tracker_only ?(getenv = Sys.getenv_opt) name =
 let session_token = {
   name = "MESH_SESSION_TOKEN"; timing = Per_use; default = None;
   describe = (fun _ -> "unset"); parse = Option.some;
-  help = "Raw session credential. Any nonempty value prevents owner-only work writes.";
+  help = "Raw session credential. Any nonempty value prevents owner-only work writes and supplies the board trace identity. Work traces remain anonymous.";
 }
 
 let name key = key.name
@@ -178,12 +178,18 @@ let xdg_data_home = {
   help = "Raw data directory. OpenCode launch requires an exact match with the selected profile.";
 }
 
+let trace_journal = {
+  name = "MESH_MCP_TRACE_JOURNAL"; timing = Startup; default = None;
+  describe = (fun _ -> "unset"); parse = Option.some;
+  help = "Raw journal path at observer creation. Only absolute paths enable journal writes.";
+}
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
                 Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout;
                 Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread; Key work_registration;
-                Key session_token; Key conf_dir; Key xdg_data_home]
+                Key session_token; Key conf_dir; Key xdg_data_home; Key trace_journal]
 
 let documentation () =
   let row (Key k) =
