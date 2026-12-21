@@ -90,7 +90,10 @@ async function update(page: Page, change: Partial<State>): Promise<void> {
 async function typed(page: Page, expected: string, phone = false): Promise<void> {
   await page.waitForFunction(() => active.inputAck?.state === 'ready' && !active.inputAck.pendingBytes);
   await page.evaluate(() => { window.__policyData = []; active.term.focus(); });
-  if (phone) await page.locator('#keys [data-k="nl"]').tap();
+  if (phone) {
+    if (await page.locator('#line-keys').getAttribute('aria-expanded') !== 'true') await page.locator('#line-keys').tap();
+    await page.locator('#keys [data-k="nl"]').tap();
+  }
   else await page.keyboard.press('Shift+Enter');
   await page.waitForFunction(() => window.__policyData.length > 0);
   assert.equal(await page.evaluate(() => window.__policyData.join('')), expected, 'actual user shortcut bytes');

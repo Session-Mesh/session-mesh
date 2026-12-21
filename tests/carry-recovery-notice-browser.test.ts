@@ -47,6 +47,11 @@ test('the owner sees the translated recovery warning on desktop and phone', {ski
         // Use the serialized inventory poller. Injecting the request directly can race
         // an older empty listing, which permanently withdraws the open request.
         await page.evaluate(() => refresh());
+        if (width <= 760) {
+          await page.locator('#btn-menu').click();
+          await page.locator('[data-session-filter="decisions"]').click();
+          await page.locator('[data-mobile-decision="session"]').click();
+        }
         await page.locator('#dlg-session-request[open]').waitFor();
         await page.locator('#dlg-session-request button[value="yes"]').click();
         const flash = page.locator('#flash');

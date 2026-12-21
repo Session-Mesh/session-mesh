@@ -26,8 +26,8 @@
     <header class="side-head">
       <div class="brand"><svg class="brand-logo" viewBox="0 0 240 130" fill="none" aria-hidden="true" focusable="false"><defs><mask id="smui-mask-left"><rect x="0" y="0" width="240" height="130" fill="white"/><line x1="100" y1="59" x2="145" y2="104" stroke="black" stroke-width="21" stroke-linecap="butt"/></mask><mask id="smui-mask-right"><rect x="0" y="0" width="240" height="130" fill="white"/><line x1="95" y1="26" x2="140" y2="71" stroke="black" stroke-width="21" stroke-linecap="butt"/></mask></defs><polygon points="24,42 40,26 95,26 134,65 95,104 40,104 24,88" stroke="#1CE838" stroke-width="11" stroke-linejoin="round" mask="url(#smui-mask-left)"/><polygon points="145,26 200,26 216,42 216,88 200,104 145,104 106,65" stroke="currentColor" stroke-width="11" stroke-linejoin="round" mask="url(#smui-mask-right)"/><polyline points="52,48 69,65 52,82" stroke="#1CE838" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><polyline points="169,48 186,65 169,82" stroke="currentColor" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg> session mesh</div>
       <button id="btn-new" class="btn primary" title="New session (n)" data-i18n-title="side.newTitle" data-i18n="side.new">+ New</button>
+      <div class="mobile-drawer-controls"><button id="btn-close-sessions" class="btn ghost" type="button" data-i18n="common.close" data-i18n-aria-label="mobile.closeSessions" aria-label="Close Sessions">Close</button></div>
     </header>
-    <div class="mobile-drawer-controls"><button id="btn-mobile-actions" class="btn ghost" aria-controls="mobile-actions-sheet" aria-expanded="false" data-i18n="mobile.actions">Actions</button><button id="btn-close-sessions" class="btn ghost" type="button" data-i18n="common.close" data-i18n-aria-label="mobile.closeSessions" aria-label="Close Sessions">Close</button></div>
     <nav class="main-modes" aria-label="Main workspace" data-i18n-aria-label="projectWorkspace.modes">
       <button id="btn-sessions" aria-label="Sessions mode" data-i18n-aria-label="projectWorkspace.sessionsMode" type="button" class="btn on" aria-pressed="true" data-i18n="bar.sessions">Sessions</button>
       <button id="btn-projects" aria-label="Projects mode" data-i18n-aria-label="projectWorkspace.projectsMode" type="button" class="btn" aria-pressed="false" title="Projects" data-i18n-title="projects.title"><span data-i18n="projects.title">Projects</span><span class="projects-question-badge" aria-hidden="true" hidden></span></button>
@@ -46,6 +46,11 @@
     </div>
     <div id="restore" class="restore" hidden></div>
     <input id="filter"class="filter" placeholder="Filter…" data-i18n-placeholder="side.filter" title="Search sessions: Ctrl+K (Cmd+K on macOS) outside a terminal, Ctrl+Shift+K from anywhere" data-i18n-title="side.filterTitle" autocomplete="off">
+    <div id="mobile-session-filters" role="group" data-i18n-aria-label="mobile.filters">
+      <button class="btn" type="button" data-session-filter="all" aria-pressed="true" data-i18n="mobile.allSessions">All</button>
+      <button class="btn" type="button" data-session-filter="decisions" aria-pressed="false"><span data-i18n="mobile.decisions">Decisions</span> <span id="mobile-count-decisions" class="n"></span></button>
+      <button class="btn" type="button" data-session-filter="unread" aria-pressed="false"><span data-i18n="mobile.unread">Unread</span> <span id="mobile-count-unread" class="n"></span></button>
+    </div>
     <div id="hchips" class="chips" hidden></div>
     <section id="tree" class="tree" hidden>
       <div class="tree-head">
@@ -66,7 +71,13 @@
   <div id="side-grip" class="grip" title="Drag to widen" data-i18n-title="side.grip"></div>
 
   <main id="main">
-    <nav class="mobile-navigation" aria-label="Mobile navigation" data-i18n-aria-label="mobile.navigation"><button id="btn-menu" class="btn" aria-controls="side" aria-expanded="false" data-i18n="bar.sessions">Sessions</button><button id="btn-mobile-panels" class="btn ghost" aria-label="Open panes" aria-controls="mobile-panels-sheet" aria-expanded="false" title="Choose a pane; the session goes on" data-i18n-aria-label="mobile.panelsAria" data-i18n-title="mobile.panelsTitle" data-i18n="mobile.panels">Panes</button></nav>
+    <nav class="mobile-navigation" aria-label="Mobile navigation" data-i18n-aria-label="mobile.navigation">
+      <button id="btn-menu" class="btn" aria-controls="side" aria-expanded="false" aria-describedby="mobile-decision-description" data-i18n="bar.sessions">Sessions</button>
+      <span id="mobile-decision-description" class="sr-only"></span>
+      <span id="mobile-current-session" class="mobile-current-session"></span>
+      <button id="btn-mobile-panels" class="btn ghost" aria-label="Open panes" aria-controls="mobile-panels-sheet" aria-expanded="false" title="Choose a pane; the session goes on" data-i18n-aria-label="mobile.panelsAria" data-i18n-title="mobile.panelsTitle" data-i18n="mobile.panels">Panes</button>
+      <button id="btn-mobile-actions" class="btn ghost" aria-controls="mobile-actions-sheet" aria-expanded="false" aria-label="Actions" data-i18n-aria-label="mobile.actions">⋯</button>
+    </nav>
     <div class="bar">
       <div class="bar-title mute" id="bar-hint" data-i18n="bar.hint">Click a session to open it in the active pane</div>
       <div class="bar-actions">
@@ -104,7 +115,7 @@
     </dialog>
 
     <dialog id="mobile-panels-sheet" aria-labelledby="mobile-panels-title">
-      <div class="mobile-actions-head"><h2 id="mobile-panels-title" data-i18n="mobile.panelsAria">Open panes</h2><button class="btn ghost" type="button" value="cancel" aria-label="Close the panes" data-i18n-aria-label="mobile.closePanels" data-i18n="common.close">Close</button></div>
+      <div class="mobile-actions-head"><h2 id="mobile-panels-title" data-i18n="mobile.panelsAria">Open panes</h2><button class="btn ghost" type="button" id="mobile-add-panel" data-i18n="pane.addTab">Add a tab</button><button class="btn ghost" type="button" value="cancel" aria-label="Close the panes" data-i18n-aria-label="mobile.closePanels" data-i18n="common.close">Close</button></div>
       <div id="mobile-panels-list" class="mobile-actions-list"></div>
     </dialog>
 
@@ -211,10 +222,13 @@
     </section>
 
     <form id="line" class="line" hidden>
+      <button type="button" class="btn ghost" id="line-keys" aria-controls="keys" aria-expanded="false" aria-label="Terminal keys" data-i18n-aria-label="mobile.terminalKeys">⌨</button>
       <textarea id="line-text" rows="1" enterkeyhint="send" placeholder="Write to the agent… (⏎ sends)" aria-label="Write in the terminal" data-i18n-placeholder="line.placeholder" data-i18n-aria-label="line.aria"></textarea>
       <button type="button" id="line-direct" class="btn ghost sm line-direct" hidden title="Direct writing: what you type goes straight to the agent and this field stays empty. Tap to go back to the input line; the agent line keeps what was typed." aria-label="Direct writing: what you type goes straight to the agent and this field stays empty. Tap to go back to the input line; the agent line keeps what was typed." data-i18n-title="line.directTitle" data-i18n-aria-label="line.directTitle" data-i18n="line.direct">Direct</button>
-      <button class="btn primary" aria-label="Send" data-i18n-aria-label="common.send">⏎</button>
+      <button type="button" class="btn ghost" id="line-mic" data-act="dictate" aria-pressed="false" aria-disabled="true" aria-describedby="mobile-mic-status" data-i18n-aria-label="dictation.holdLabel">🎙</button>
+      <button class="btn primary" type="submit" aria-label="Send" data-i18n-aria-label="common.send">⏎</button>
     </form>
+    <p id="mobile-mic-status" role="status" aria-live="polite" hidden></p>
     <div id="keys" class="keys" hidden>
       <div class="key-segment" role="group" aria-label="Main keys" data-i18n-aria-label="keys.main">
         <button data-k="esc">Esc</button><button data-k="tab">Tab</button>
