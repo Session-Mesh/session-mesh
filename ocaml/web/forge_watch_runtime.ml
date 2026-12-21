@@ -906,6 +906,10 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
         credential = credential ~tokens_dir;
         credentials =
           Forge_watch_credentials.make ~tokens_dir ~read:(token ~tokens_dir) ~now ~identity renew;
+        settings = Forge_watch_settings.make
+            ~path:(Filename.concat (Filename.dirname tokens_dir) "accounts.json");
+        expiry = Forge_watch_expiry.make
+            ~path:(Filename.concat (Filename.dirname tokens_dir) "expiry-reminders.json");
         auto_approve = covers auto_approve;
         auto_approve_on = auto_approve <> Off;
         live;
@@ -916,7 +920,31 @@ let prepare ~sw ~clock ~conf_dir ~(identity : G4_routes.backends) ~wake ~execute
       },
       poll_once )
 
-let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers =
+let expiry_once (backend : Forge_watch_route.backend) notify =
+  List.iter
+    (fun (item : Forge_watch_credentials.selection) ->
+      if item.host = Forge_watch_credentials.Gitlab then
+        match backend.credentials.inspect_gitlab ~account:item.account ~revision:item.revision with
+        | Some { active = true; self_rotate = false; expires_at = Some expiry; _ } ->
+            let account = { Forge_watch_expiry.host = "gitlab.com";
+                            alias = Option.map Mesh_forge_watch_api.account_name item.account } in
+            (match Forge_watch_expiry.warnings backend.expiry ~now:(backend.now ())
+                     ~account ~expiry_date:expiry with
+            | [] -> ()
+            | warning :: _ ->
+                let message = `Assoc [ ("title", `String "GitLab token expiry");
+                  ("body", `String (Printf.sprintf "GitLab token expires at midnight UTC on %s (%s remaining)."
+                    expiry (Forge_watch_expiry.threshold_name warning.threshold)));
+                  ("id", `String (Printf.sprintf "forge-expiry:%s:%s:%s"
+                    (Option.value ~default:"default" account.alias) expiry
+                    (Forge_watch_expiry.threshold_name warning.threshold))) ] in
+                if notify message then
+                  ignore (Forge_watch_expiry.mark_sent backend.expiry ~account ~expiry_date:expiry
+                            warning.threshold))
+        | Some _ | None -> ())
+    (backend.credentials.list ())
+
+let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers ?(notify = fun _ -> false) () =
   let ( let* ) = Result.bind in
   let* (execute, with_read, is_serialized), renew = https ~net ~clock in
   let* backend, poll_once =
@@ -926,6 +954,7 @@ let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers =
   Eio.Fiber.fork_daemon ~sw (fun () ->
       while true do
         poll_once ();
+        expiry_once backend notify;
         Eio.Time.sleep clock 60.
       done);
   Ok backend
@@ -935,7 +964,7 @@ let start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers =
    is never opened. Each outcome is logged and sets the owner's listing
    [forgeWatch] value. Only a running watch provides pending requests. *)
 let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~offers ~getenv ?(log = prerr_endline)
-    ~provide () =
+    ?(notify = fun _ -> false) ~provide () =
   if getenv "MESH_FORGE_WATCH_CONFIG" <> None then
     log
       "mesh-web: MESH_FORGE_WATCH_CONFIG is ignored: forge watch requests are \
@@ -955,7 +984,7 @@ let enable ~sw ~net ~clock ~conf_dir ~identity ~wake ~offers ~getenv ?(log = pre
         auto_approve_setting (getenv "MESH_FORGE_WATCH_AUTO_APPROVE")
       in
       Option.iter log warning;
-      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers with
+      match start ~sw ~net ~clock ~conf_dir ~identity ~wake ~auto_approve ~offers ~notify () with
       | Error message -> disabled ("startup-failed", message)
       | Ok (backend : Forge_watch_route.backend) ->
           log

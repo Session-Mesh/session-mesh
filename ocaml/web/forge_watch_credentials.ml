@@ -6,6 +6,12 @@ module Api = Mesh_forge_watch_api
 type host = Github | Gitlab
 type selection = { host : host; account : Api.account option; revision : string }
 type renewal = Replace_github of string | Rotate_gitlab
+type gitlab_metadata = {
+  active : bool;
+  expires_at : string option;
+  scopes : string list;
+  self_rotate : bool;
+}
 
 type error =
   | Not_found
@@ -21,6 +27,11 @@ type error =
   | Durability_unknown
   | Gitlab_recovery_required
   | Gitlab_marker_cleanup_required
+  | Account_exists
+  | Account_token_rejected
+  | Gitlab_identity_unverified
+  | Gitlab_token_rejected
+  | Gitlab_account_mismatch
 
 let response_error = function
   | Not_found -> (404, "not_found")
@@ -36,6 +47,11 @@ let response_error = function
   | Durability_unknown -> (503, "credential_durability_unknown")
   | Gitlab_recovery_required -> (503, "gitlab_recovery_required")
   | Gitlab_marker_cleanup_required -> (503, "gitlab_marker_cleanup_required")
+  | Account_exists -> (409, "account_exists")
+  | Account_token_rejected -> (422, "account_token_rejected")
+  | Gitlab_identity_unverified -> (422, "gitlab_identity_unverified")
+  | Gitlab_token_rejected -> (422, "gitlab_token_rejected")
+  | Gitlab_account_mismatch -> (422, "gitlab_account_mismatch")
 
 let host_name = function Github -> "github.com" | Gitlab -> "gitlab.com"
 
@@ -53,6 +69,9 @@ let github_pat text =
 
 type backend = {
   list : unit -> selection list;
+  add : host:string -> account:Api.account option -> token:string -> (unit, error) result;
+  inspect_gitlab : account:Api.account option -> revision:string -> gitlab_metadata option;
+  replace_gitlab : account:Api.account option -> revision:string -> token:string -> (unit, error) result;
   renew : account:Api.account option -> revision:string -> renewal -> (unit, error) result;
 }
 
@@ -128,6 +147,42 @@ let gitlab_ready send token =
       | Some (`Bool true), Some (`List scopes) ->
           List.exists (function `String ("self_rotate" | "api") -> true | _ -> false) scopes
       | _ -> false)
+  | Ok _ | Error () -> false
+
+let gitlab_metadata send token =
+  match send Gitlab_self ~token with
+  | Ok (200, body) ->
+      let fields = object_fields body in
+      let active = List.assoc_opt "active" fields = Some (`Bool true) in
+      let expires_at = match List.assoc_opt "expires_at" fields with
+        | Some (`String date) when Forge_watch_expiry.valid_date date -> Some date
+        | _ -> None in
+      let scopes = match List.assoc_opt "scopes" fields with
+        | Some (`List values) -> List.filter_map (function
+            | `String scope when scope <> "" && String.length scope <= 64
+                && String.for_all (fun c -> c >= '!' && c <= '~') scope -> Some scope
+            | _ -> None) values
+        | _ -> [] in
+      let self_rotate = active && List.exists (fun scope -> scope = "self_rotate" || scope = "api") scopes in
+      Some { active; expires_at; scopes; self_rotate }
+  | Ok _ | Error () -> None
+
+let gitlab_identity send token =
+  match send Gitlab_self ~token with
+  | Ok (200, body) ->
+      let fields = object_fields body in
+      (match List.assoc_opt "active" fields, List.assoc_opt "id" fields with
+      | Some (`Bool true), Some (`Int id) when id > 0 -> Some id
+      | _ -> None)
+  | Ok _ | Error () -> None
+
+let token_active send host token =
+  match send (if host = "github.com" then Github_user else Gitlab_self) ~token with
+  | Ok (200, body) ->
+      let fields = object_fields body in
+      if host = "github.com" then
+        (match List.assoc_opt "id" fields with Some (`Int id) when id > 0 -> true | _ -> false)
+      else List.assoc_opt "active" fields = Some (`Bool true)
   | Ok _ | Error () -> false
 
 let close fd = os (fun () -> Unix.close fd) ()
@@ -315,6 +370,121 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
               os (fun () -> sync_dir dir_fd; Ok ()) (Error Durability_unknown))))
       (Error Write_failed)
   in
+  let active = ref false in
+  let create_account_dir account =
+    match account with
+    | None -> if safe_dir tokens_dir then Ok () else Error Write_failed
+    | Some _ ->
+        let target = Forge_watch_provider.token_dir ~tokens_dir account in
+        (match os (fun () -> Some (Unix.lstat target)) None with
+        | Some st when safe_dir_stat st -> Ok ()
+        | Some _ -> Error Write_failed
+        | None ->
+            os
+              (fun () ->
+                Unix.mkdir target 0o700;
+                let parent = open_dir tokens_dir in
+                Fun.protect ~finally:(fun () -> close parent) (fun () ->
+                    sync_dir parent;
+                    if safe_dir target then Ok () else Error Write_failed))
+              (Error Write_failed))
+  in
+  let install_new ~account host token =
+    let target_host = if host = "github.com" then Github else Gitlab in
+    let target = path ~account target_host in
+    let dir = Filename.dirname target in
+    identity.blocking (fun () ->
+        match create_account_dir account with
+        | Error _ as result -> result
+        | Ok () ->
+            (match os (fun () -> let _ = Unix.lstat target in `Exists) `Missing with
+            | `Exists -> Error Account_exists
+            | `Missing ->
+                os
+                  (fun () ->
+                    let stage, out = Filename.open_temp_file ~temp_dir:dir ~perms:0o600
+                        ("." ^ host ^ ".") ".new" in
+                    let fd = Unix.descr_of_out_channel out in
+                    Fun.protect ~finally:(fun () -> remove_stage fd stage; close_out_noerr out)
+                      (fun () ->
+                        Unix.fchmod fd 0o600;
+                        write_replacement ~sync_file fd token;
+                        let dir_fd = open_dir dir in
+                        Fun.protect ~finally:(fun () -> close dir_fd) (fun () ->
+                            if not (stage_matches fd stage) then Error Write_failed
+                            else
+                              try
+                                Unix.link stage target;
+                                remove stage;
+                                os (fun () -> sync_dir dir_fd; Ok ()) (Error Durability_unknown)
+                              with Unix.Unix_error (Unix.EEXIST, _, _) -> Error Account_exists)))
+                  (Error Write_failed)))
+  in
+  let add ~host ~account ~token =
+    if not (List.mem host [ "github.com"; "gitlab.com" ]) || not (token_valid token)
+       || (host = "github.com" && not (github_pat token))
+    then Error Account_token_rejected
+    else if !active then Error Busy
+    else (
+      active := true;
+      Fun.protect ~finally:(fun () -> active := false) (fun () ->
+          let* lock_fd = identity.blocking (fun () ->
+              if not (safe_dir tokens_dir) || not (Option.fold ~none:true
+                  ~some:(fun a -> Option.is_some (Api.account (Api.account_name a))) account)
+              then Error Write_failed
+              else os (fun () -> open_lock tokens_dir) (Error Write_failed)) in
+          Fun.protect ~finally:(fun () -> identity.blocking (fun () -> close lock_fd))
+            (fun () ->
+              let target = path ~account (if host = "github.com" then Github else Gitlab) in
+              let exists = identity.blocking (fun () ->
+                  try ignore (Unix.lstat target); Ok true with
+                  | Unix.Unix_error (Unix.ENOENT, _, _) -> Ok false
+                  | Unix.Unix_error _ -> Error Write_failed) in
+              let* exists = exists in
+              if exists then Error Account_exists
+              else if not (token_active send host token) then Error Account_token_rejected
+              else install_new ~account host token)))
+  in
+  let inspect_gitlab ~account ~revision:expected =
+    identity.blocking (fun () ->
+        match snapshot ~account ~expected Gitlab with
+        | Error _ -> None
+        | Ok original ->
+            let metadata = gitlab_metadata send (snd original) in
+            if unchanged ~account Gitlab original then metadata else None)
+  in
+  let replace_gitlab ~account ~revision:expected ~token =
+    if not (token_valid token) then Error Gitlab_token_rejected
+    else if !active then Error Busy
+    else (
+      active := true;
+      Fun.protect ~finally:(fun () -> active := false) (fun () ->
+          let* lock_fd = identity.blocking (fun () ->
+              if not (dirs ~account) then Error Not_found
+              else os (fun () -> open_lock tokens_dir) (Error Write_failed)) in
+          Fun.protect ~finally:(fun () -> identity.blocking (fun () -> close lock_fd))
+            (fun () ->
+              let* original = snapshot ~account ~expected Gitlab in
+              let old = snd original in
+              if old = token then Error Gitlab_token_rejected
+              else
+                match gitlab_identity send old, gitlab_identity send token with
+                | None, _ -> Error Gitlab_identity_unverified
+                | _, None -> Error Gitlab_token_rejected
+                | Some old_id, Some new_id when old_id <> new_id -> Error Gitlab_account_mismatch
+                | Some _, Some _ ->
+                    identity.blocking (fun () ->
+                        if not (unchanged ~account Gitlab original) then Error Changed
+                        else
+                          os
+                            (fun () ->
+                              let dir = Filename.dirname (path ~account Gitlab) in
+                              let dir_fd = open_dir dir in
+                              Fun.protect ~finally:(fun () -> close dir_fd) (fun () ->
+                                  install ~account Gitlab original ~dir_fd
+                                    ~target:(path ~account Gitlab) token))
+                            (Error Write_failed)))))
+  in
   let github ~account token original =
     let* () = if token = snd original then Error Github_token_rejected else Ok () in
     let* old_id = Option.to_result ~none:Github_identity_unverified (github_user send (snd original)) in
@@ -455,7 +625,6 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
                       | _ -> Error Gitlab_rotation_unknown)
                   | Ok _ | Error () -> Error Gitlab_rotation_unknown))
   in
-  let active = ref false in
   let renew ~account ~revision operation =
     let host =
       match operation with
@@ -479,4 +648,4 @@ let make ?(sync_dir = Unix.fsync) ?(sync_file = Unix.fsync) ?(unlink_marker = Un
                   | Replace_github token -> github ~account token original
                   | Rotate_gitlab -> gitlab ~account original))))
   in
-  { list; renew }
+  { list; add; inspect_gitlab; replace_gitlab; renew }
