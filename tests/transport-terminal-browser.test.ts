@@ -202,6 +202,14 @@ describe('a terminal through a transport adapter', {skip}, () => {
         if (layout.name === 'phone' && await page.locator('#btn-menu').getAttribute('aria-expanded') !== 'true')
           await page.locator('#btn-menu').tap();
         assert.equal(await group.textContent(), 'Notes (1)');
+        const filters = page.locator('#mobile-session-filters');
+        if (layout.name === 'phone') {
+          assert.equal(await filters.isVisible(), false, 'paired rows have no decision or unread state');
+          await page.locator('#filter').fill('absent');
+          assert.equal(await group.isVisible(), false);
+          await page.locator('#filter').fill('');
+          assert.equal(await group.isVisible(), true);
+        }
         await page.locator('#list').evaluate(el => { (el as HTMLElement).hidden = true; });
         for (const [tab, title] of [['projects','Build (1)'], ['sessions','Notes (1)'], ['projects','Build (1)']]) {
           const button = page.locator('#btn-' + tab);
@@ -228,6 +236,10 @@ describe('a terminal through a transport adapter', {skip}, () => {
         }
         await page.evaluate(() => { window.dispatchEvent(new Event('fixture-disconnect')); });
         assert.equal(await page.locator('.account-runner-session-menu').count(), 0);
+        if (layout.name === 'phone') {
+          await page.locator('#list').evaluate(el => { (el as HTMLElement).hidden = false; });
+          assert.equal(await filters.isVisible(), true, 'native filters return with the local list');
+        }
         assert.equal(await page.locator('#btn-sessions').getAttribute('aria-pressed'), 'true');
         assert.equal(await page.locator('#btn-projects').getAttribute('aria-pressed'), 'false');
       } finally { await page.close(); }
