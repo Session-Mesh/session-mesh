@@ -35,7 +35,7 @@ let sub endpoint =
   | Ok s -> s
   | Error _ -> Alcotest.fail "subscription"
 
-let owner ?(buttons = false) ~posts dir =
+let owner ?(buttons = false) ?retry_status ~posts dir =
   let clock = ref 1_000_000. in
   ( Push_owner.create
       {
@@ -46,7 +46,10 @@ let owner ?(buttons = false) ~posts dir =
         post =
           (fun ~url ~headers ~body ->
             posts := (url, headers, String.length body) :: !posts;
-            if String.ends_with ~suffix:"/gone" url then 410 else 201);
+            if String.ends_with ~suffix:"/gone" url then 410
+            else if String.ends_with ~suffix:"/retry" url then
+              Option.fold ~none:201 ~some:(fun status -> !status) retry_status
+            else 201);
         random = W.Files.urandom;
         now = (fun () -> !clock);
         log = ignore;
@@ -85,20 +88,29 @@ let test_send () =
   Eio_main.run @@ fun _ ->
   let dir = temp_dir () in
   let posts = ref [] in
-  let t, _ = owner ~posts dir in
+  let retry_status = ref 503 in
+  let t, _ = owner ~retry_status ~posts dir in
   let ok = sub "https://fcm.googleapis.com/fcm/send/ok"
-  and gone = sub "https://fcm.googleapis.com/fcm/send/gone" in
+  and gone = sub "https://fcm.googleapis.com/fcm/send/gone"
+  and retry = sub "https://fcm.googleapis.com/fcm/send/retry" in
   Alcotest.(check bool) "new device: minimal" false (Push_owner.add t ok ~detail:None);
   Alcotest.(check bool) "flag kept" true (Push_owner.add t gone ~detail:(Some true));
+  Alcotest.(check bool) "retry device" false (Push_owner.add t retry ~detail:None);
   Alcotest.(check int) "sent" 1 (Push_owner.send_test t ok);
   Alcotest.(check int) "refused for good" 0 (Push_owner.send_test t gone);
+  Alcotest.(check bool) "partial expiry notification stays eligible for retry" false
+    (Push_owner.notify_all t (`Assoc [ ("title", `String "Expiry"); ("body", `String "Expires") ]));
+  retry_status := 201;
+  Alcotest.(check bool) "retry succeeds after the refused subscription is removed" true
+    (Push_owner.notify_all t (`Assoc [ ("title", `String "Expiry"); ("body", `String "Expires") ]));
   let stored = W.Files.load_subs (Filename.concat dir "push.json") in
   Alcotest.(check (list string))
     "the refused device is dropped"
-    [ "https://fcm.googleapis.com/fcm/send/ok" ]
+    [ "https://fcm.googleapis.com/fcm/send/ok";
+      "https://fcm.googleapis.com/fcm/send/retry" ]
     (List.map (fun s -> W.Endpoint.to_string (W.Subs.endpoint s)) stored);
-  (match !posts with
-  | [ (url, headers, size); _ ] ->
+  (match List.find_opt (fun (url, _, _) -> String.ends_with ~suffix:"/gone" url) !posts with
+  | Some (url, headers, size) ->
       Alcotest.(check string) "url" "https://fcm.googleapis.com/fcm/send/gone" url;
       Alcotest.(check (option string))
         "encoding" (Some "aes128gcm")
@@ -109,7 +121,7 @@ let test_send () =
         (match List.assoc_opt "Authorization" headers with
         | Some v -> String.starts_with ~prefix:"vapid t=" v
         | None -> false)
-  | _ -> Alcotest.fail "two posts");
+  | None -> Alcotest.fail "gone endpoint was not contacted");
   let key = Push_owner.public_key t in
   Alcotest.(check bool) "key kept" true (key = Push_owner.public_key t);
   Alcotest.(check int)

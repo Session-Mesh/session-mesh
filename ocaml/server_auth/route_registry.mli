@@ -210,6 +210,12 @@ val post_api_forge_watch_grants_id_revoke : Auth.browser_owner Auth.request Rout
 val post_api_forge_watch_grants_id_resume : Auth.browser_owner Auth.request Route.t
 val get_api_forge_watch_credentials : Auth.browser_owner Auth.request Route.t
 val post_api_forge_watch_credentials_renew : Auth.browser_owner Auth.request Route.t
+val get_api_forge_watch_configuration : Auth.browser_owner Auth.request Route.t
+val post_api_forge_watch_accounts : Auth.browser_owner Auth.request Route.t
+val post_api_forge_watch_credentials_replace : Auth.browser_owner Auth.request Route.t
+val post_api_forge_watch_accounts_default : Auth.browser_owner Auth.request Route.t
+val post_api_forge_watch_accounts_policy : Auth.browser_owner Auth.request Route.t
+val post_api_forge_watch_projects_account : Auth.browser_owner Auth.request Route.t
 
 val native_only : Route.packed list
 (** Browser-only routes served by [mesh-web] that the old server did not

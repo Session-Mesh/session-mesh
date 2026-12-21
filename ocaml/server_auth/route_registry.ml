@@ -659,6 +659,30 @@ let post_api_forge_watch_credentials_renew =
   make Http_method.Post ~head:false
     (Parts [ Literal "/api/forge-watch/credentials/renew" ]) Auth.Owner_browser
 
+let get_api_forge_watch_configuration =
+  make Http_method.Get ~head:true
+    (Parts [ Literal "/api/forge-watch/configuration" ]) Auth.Owner_browser
+
+let post_api_forge_watch_accounts =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/accounts" ]) Auth.Owner_browser
+
+let post_api_forge_watch_credentials_replace =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/credentials/replace" ]) Auth.Owner_browser
+
+let post_api_forge_watch_accounts_default =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/accounts/default" ]) Auth.Owner_browser
+
+let post_api_forge_watch_accounts_policy =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/accounts/policy" ]) Auth.Owner_browser
+
+let post_api_forge_watch_projects_account =
+  make Http_method.Post ~head:false
+    (Parts [ Literal "/api/forge-watch/projects/account" ]) Auth.Owner_browser
+
 let native_only =
   [
     Route.Route post_api_session_actions_operator_restart;
@@ -674,6 +698,12 @@ let native_only =
     Route.Route post_api_forge_watch_grants_id_resume;
     Route.Route get_api_forge_watch_credentials;
     Route.Route post_api_forge_watch_credentials_renew;
+    Route.Route get_api_forge_watch_configuration;
+    Route.Route post_api_forge_watch_accounts;
+    Route.Route post_api_forge_watch_credentials_replace;
+    Route.Route post_api_forge_watch_accounts_default;
+    Route.Route post_api_forge_watch_accounts_policy;
+    Route.Route post_api_forge_watch_projects_account;
   ]
 
 let get_ws_name =

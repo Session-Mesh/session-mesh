@@ -392,6 +392,12 @@
   unix
   yojson))
 
+(test
+ (name forge_watch_expiry_test)
+ (modules forge_watch_expiry_test)
+ (build_if %{lib-available:cohttp-eio})
+ (libraries mesh_web_front alcotest eio_main unix))
+
 ; Independent CLIENT fixture shared with the client contract tests, never installed.
 (copy_files ../../clients/test/fixture_client.ml)
 
