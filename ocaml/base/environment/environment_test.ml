@@ -33,7 +33,20 @@ let observation () =
   check "startup pair" (Some ("/runtime", "/entry")) startup;
   check "next startup" None (observation_runtime ~getenv ())
 
+let lifeline () =
+  let parse value =
+    read ~getenv:(fun name ->
+        Alcotest.(check string) "key" "MESH_CONVERSATION_LIFELINE" name;
+        value) conversation_lifeline
+  in
+  Alcotest.(check bool) "missing" true (parse None = Absent);
+  List.iter (fun raw ->
+      Alcotest.(check bool) "refused" true (parse (Some raw) = Invalid))
+    [""; "2:1:2"; "3:x:1"; "3:1"; "3:1:2:3"; "3:1:"];
+  Alcotest.(check bool) "pipe" true (parse (Some "3:4:5") = Pipe (3, 4, 5))
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
+                  Alcotest.test_case "lifeline" `Quick lifeline;
                   Alcotest.test_case "observation" `Quick observation]]
