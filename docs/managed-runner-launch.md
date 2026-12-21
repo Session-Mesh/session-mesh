@@ -135,7 +135,8 @@ close an active terminal immediately. Renewal requires updating the approval dig
 Document access is a separate opt-in. Set `ownerDocumentsV1` to the same locally verified
 digest as `ownerControlV1`. On the local Mesh web service, set `MESH_RUNNER_DOCUMENT_CLIENT_ID`
 to the configured `MESH_RUNNER_LOCAL_CLIENT_ID` and `MESH_RUNNER_DOCUMENT_APPROVAL` to that
-digest. Leave these settings absent to keep reading disabled. Configure them only for a
+digest. Restart the local Mesh web service and the runner after configuring them.
+Leave these settings absent to keep reading disabled. Configure them only for a
 browser allowed to read files under the owner's Mesh document policy. Session visibility
 alone does not grant file access.
 

@@ -520,6 +520,46 @@ let not_found_indistinguishable () =
   check_code "host gone" "unavailable" (frame c);
   S.stop t
 
+let failed_upload_releases_handle () =
+  with_world @@ fun w ->
+  let credential = Lx_vectors.credential in
+  seed w [ (alpha, [ P.List ]) ];
+  w.project_client_id := Some credential.client_id;
+  let aborted = ref 0 in
+  let upload _ name _ =
+    Some S.{
+      append = (fun _ -> if name = "part" then failwith "append failed");
+      commit = (fun () -> failwith "commit failed");
+      abort = (fun () -> incr aborted);
+    }
+  in
+  Eio.Switch.run @@ fun sw ->
+  let t = match S.start ~sw { (config w) with upload = Some upload } with
+    | Ok t -> t | Error reason -> Alcotest.fail reason in
+  let c = connect ~sw w in
+  send c (hello ~credential ());
+  ignore (frame c);
+  let call req op fields =
+    let session = `Assoc [ ("name", `String alpha.name); ("created", `Float alpha.created) ] in
+    send c (request ~req op (("session", session) :: fields));
+    frame c
+  in
+  let begin_file req name =
+    let reply = call req "uploads.begin"
+        [ ("approval", `String (String.make 43 'A')); ("name", `String name); ("size", `Int 1) ] in
+    Alcotest.(check bool) "opened" true (member "offset" reply = `Int 0)
+  in
+  let part req = call req "uploads.part" [ ("offset", `Int 0); ("data", `String "YQ==") ] in
+  begin_file 2 "part";
+  check_code "append failed" "unavailable" (part 3);
+  Alcotest.(check int) "append released" 1 !aborted;
+  begin_file 4 "commit";
+  Alcotest.(check bool) "accepted" true (member "offset" (part 5) = `Int 1);
+  check_code "commit failed" "unavailable" (call 6 "uploads.commit" []);
+  Alcotest.(check int) "commit released" 2 !aborted;
+  begin_file 7 "next";
+  S.stop t
+
 let scoped_projection_requires_dedicated_list_grant () =
   with_world @@ fun w ->
   let credential = Lx_vectors.credential in
@@ -2354,6 +2394,7 @@ let () =
         [
           Alcotest.test_case "unauthenticated is one answer" `Quick unauthenticated_indistinguishable;
           Alcotest.test_case "not_found is one answer" `Quick not_found_indistinguishable;
+          Alcotest.test_case "upload errors release the handle" `Quick failed_upload_releases_handle;
           Alcotest.test_case "scoped row requires dedicated List grant" `Quick scoped_projection_requires_dedicated_list_grant;
         ] );
       ( "pairing",

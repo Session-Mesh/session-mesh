@@ -164,7 +164,7 @@ declare const active: {id: string; el: HTMLElement} | null;
 declare const workController: unknown;
 declare function addPane(): unknown;
 declare function setActive(pane: typeof active): void;
-declare function openWeb(target: string): Promise<void>;
+declare function openWeb(target: string, base?: string, options?: {anchor: typeof active}): Promise<void>;
 declare function openSession(id: string): void;
 declare function setProjects(on: boolean): void;
 declare function followLink(kind: string, text: string, event: {ctrlKey?: boolean; metaKey?: boolean}, pane: unknown): void;
@@ -547,6 +547,33 @@ describe('document mode "request"', {skip}, () => {
     await browser?.close();
     server?.close();
   });
+
+  for (const anchored of [false, true]) {
+    test(`opening a different file after widening reveals the reused tab (anchor ${anchored})`, async () => {
+      const context = await browser.newContext({...LAYOUTS[1].options, locale: BROWSER_LOCALE});
+      try {
+        const page = await context.newPage();
+        await page.addInitScript(`globalThis.transportTestOptions = () => {\n${REQUEST_ROUTES} };`);
+        await page.goto(origin);
+        assert.equal(await page.evaluate(() => startOutcome), 'started');
+        await page.evaluate(() => openSession('alpha'));
+        await page.waitForFunction(() => active?.id === 'alpha' && !!(active as any).conn?.terminal);
+        await page.evaluate(() => openWeb('/tmp/doc/notes.md'));
+        await page.waitForFunction(() => active?.id === 'web:/tmp/doc/notes.md');
+        await page.evaluate(() => {
+          const terminal = panes.find(p => p.id === 'alpha')!;
+          (terminal as any).group.select(terminal);
+        });
+        await page.setViewportSize({width: 1100, height: 800});
+        await page.waitForFunction(() => matchMedia('(min-width: 761px)').matches);
+        await page.evaluate(anchored => openWeb('/tmp/doc/evil.html', undefined, anchored ? {anchor: active} : {}), anchored);
+        assert.ok(await page.evaluate(() => {
+          const doc = panes.find(p => p.id === 'web:/tmp/doc/evil.html');
+          return doc && !doc.el.classList.contains('tab-hidden') && doc.el.getClientRects().length > 0;
+        }));
+      } finally { await context.close(); }
+    });
+  }
 
   for (const layout of LAYOUTS) {
     test(`${layout.name}: documents are read through the adapter into a sandboxed srcdoc frame, and nothing loads from the origin`,
