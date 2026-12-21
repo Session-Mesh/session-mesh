@@ -131,9 +131,13 @@ to close an active terminal immediately.
 
 To return to individual prompts, stop the runner and remove `ownerControlV1`,
 `ownerDocumentsV1`, `ownerUploadsV1` and `ownerWorkspaceV1`. Remove the corresponding document
-and upload settings on the local Mesh web service. Restart the service first,
-then the runner. After renewal, update every enabled approval digest on both
-sides from the same locally verified approval before restarting them.
+and upload settings on the local Mesh web service. If you use `ownerSessionsFileV1`,
+replace it with an explicit `allowedSessions` list of the terminals you want to keep.
+Restart the service first, then the runner.
+
+After renewal, update every enabled approval digest on both sides from the same
+locally verified approval before restarting them. When using a session file, update
+its `approval` field too. Verify the list of allowed terminals before restarting.
 
 ### Refreshing a personal runner's session list
 
