@@ -21,6 +21,8 @@ async function mode(sockets: Sockets, name: string): Promise<void> {
   const socket = sockets.get(name)?.[0]; assert.ok(socket, `original ${name} socket exists`);
   socket.send(Buffer.from('\x1b[?2004h'));
 }
+const visibleMic = (page: Page) => page.locator('.pane.active [data-act="dictate"]:visible, #line-mic:visible');
+const visibleMicStatus = (page: Page) => page.locator('.pane.active .p-inline-dictation-status:visible, #mobile-mic-status:visible');
 const captures = new WeakMap<Page, Map<string, {created: number; previous: string | null}>>();
 async function hold(page: Page, name = 'A'): Promise<void> {
   const capture = await page.evaluate(name => {
@@ -29,7 +31,7 @@ async function hold(page: Page, name = 'A'): Promise<void> {
   }, name);
   if (!captures.has(page)) captures.set(page, new Map());
   captures.get(page)!.set(name, capture);
-  const mic = page.locator(`.pane.active [data-act="dictate"]`);
+  const mic = visibleMic(page);
   assert.equal(await mic.count(), 1); assert.equal(await mic.isVisible(), true);
   await mic.focus(); await page.keyboard.down('Enter');
   await page.waitForFunction(({name, created}) => inlineDictation.session(name, created).state === 'recording', {name, created: capture.created});
@@ -65,8 +67,8 @@ for (const locale of ['en', 'fr']) for (const phone of [false, true]) {
         await page.reload();
         const key = codes.includes(reason as string) ? `dictation.inline.${reason}` : 'dictation.message.unavailable';
         const expected = catalog[key]; assert.equal(typeof expected, 'string');
-        const mic = page.locator('.pane.active [data-act="dictate"]');
-        const status = page.locator('.pane.active .p-inline-dictation-status');
+        const mic = visibleMic(page);
+        const status = visibleMicStatus(page);
         await page.waitForFunction(expected => document.querySelector('.pane.active [data-act="dictate"]')
           ?.getAttribute('title') === expected, expected);
         assert.equal(await mic.isVisible(), true); assert.equal(await status.isVisible(), true);
@@ -97,8 +99,8 @@ for (const phone of [false, true]) test(`worker loss while polling explains the 
     status: route.request().url().endsWith('/config') ? 200 : 503}));
     api.ack('A');
     await page.waitForFunction(() => inlineDictation.disabledReason() === 'worker_failed');
-    const mic = page.locator('.pane.active [data-act="dictate"]');
-    const status = page.locator('.pane.active .p-inline-dictation-status');
+    const mic = visibleMic(page);
+    const status = visibleMicStatus(page);
     assert.match(await mic.getAttribute('title') || '', /worker stopped or failed to start/);
     assert.equal(await status.textContent(), await mic.getAttribute('title'));
     assert.equal(await mic.getAttribute('aria-disabled'), 'true');
@@ -114,7 +116,7 @@ for (const phone of [false, true]) test(`worker loss while polling explains the 
 test('the native microphone icon is painted in compact desktop and touch headers', async () => {
   for (const width of [1280, 390]) {
     await harness(async (page, api, sockets) => {
-      const mic = page.locator('.pane.active [data-act="dictate"]');
+      const mic = visibleMic(page);
       const icon = () => mic.evaluate(button => {
         const style = getComputedStyle(button, '::before');
         return {content: style.content, fontSize: parseFloat(style.fontSize), display: style.display,
@@ -168,7 +170,7 @@ for (const backend of KNOWN_AGENT_TYPES) for (const phone of [false, true]) {
       await mode(sockets, 'A');
       await page.waitForFunction(backend => find('A')?.agent?.type === backend && find('A')?.agent?.status === 'busy'
         && active.conn.terminal.dictationMode.value === true, backend);
-      const mic = page.locator('.pane.active [data-act="dictate"]');
+      const mic = visibleMic(page);
       assert.equal(await mic.getAttribute('aria-disabled'), 'false', await mic.getAttribute('title') ?? '');
       await hold(page); await finish(page, api, 'A', 'next message');
       if (phone) {
@@ -198,7 +200,7 @@ for (const backend of ['opencode', 'gemini', 'agy', 'copilot', 'vibe']) {
       await page.evaluate(() => refresh());
       await mode(sockets, 'A');
       await page.waitForFunction(() => active.conn.terminal.dictationMode.value === true);
-      const mic = page.locator('.pane.active [data-act="dictate"]');
+      const mic = visibleMic(page);
       assert.equal(await mic.getAttribute('aria-disabled'), 'false', await mic.getAttribute('title') ?? '');
       await hold(page); await finish(page, api, 'A', 'bonjour');
       assert.deepEqual(payload(writes, 'A:0'), [Buffer.from('\x1b[200~bonjour\x1b[201~')]);
@@ -212,7 +214,7 @@ test('additional backend on a phone leaves an editable draft until manual Send',
     await page.evaluate(() => refresh());
     await mode(sockets, 'A');
     await page.waitForFunction(() => active.conn.terminal.dictationMode.value === true);
-    const mic = page.locator('.pane.active [data-act="dictate"]');
+    const mic = visibleMic(page);
     assert.equal(await mic.getAttribute('aria-disabled'), 'false', await mic.getAttribute('title') ?? '');
     await hold(page); await finish(page, api, 'A', 'bonjour');
     const line = page.locator('#line-text');
@@ -231,7 +233,7 @@ test('additional backend handoff during dictation sends nothing on the still-ope
     await page.evaluate(() => refresh());
     await mode(sockets, 'A');
     await page.waitForFunction(() => active.conn.terminal.dictationMode.value === true);
-    const mic = page.locator('.pane.active [data-act="dictate"]');
+    const mic = visibleMic(page);
     assert.equal(await mic.getAttribute('aria-disabled'), 'false', await mic.getAttribute('title') ?? '');
     await hold(page);
     await waitFor('original audio admission', 5000, () => api.jobs.length === 1);
@@ -248,11 +250,12 @@ test('staged phone dictation keeps its exact origin through corrections and anot
     await page.evaluate(() => {(window as any).originalPane = active; addPane('B');});
     await page.waitForFunction(() => active.id === 'B' && active.conn?.terminal?.isOpen()
       && !active.conn.replaying && !active.conn.replayPending && !active.conn.draining);
-    const line = page.locator('#line-text'); await line.fill('corrected A');
-    await page.locator('#line button.primary').click();
-    assert.equal(await line.inputValue(), 'corrected A');
+    const line = page.locator('#line-text');
+    assert.equal(await line.inputValue(), '', 'B has its own draft');
     assert.deepEqual(payload(writes, 'A:0'), []); assert.deepEqual(payload(writes, 'B:0'), []);
     await page.evaluate(() => setActive((window as any).originalPane));
+    assert.equal(await line.inputValue(), 'from A');
+    await line.fill('corrected A');
     await page.locator('#line button.primary').click();
     await waitFor('original exact destination manually submitted', 5000,
       () => Buffer.concat(payload(writes, 'A:0')).toString().endsWith('\r'));
@@ -267,11 +270,15 @@ test('a staged phone draft cannot submit to a replacement incarnation, but expli
     api.inventory.mesh[0]!.created = 11; await page.evaluate(() => refresh());
     await page.waitForFunction(() => active.conn?.created === 11 && active.conn.terminal?.isOpen()
       && !active.conn.replaying && !active.conn.replayPending && !active.conn.draining);
-    const line = page.locator('#line-text'); await line.fill('corrected old A');
+    const line = page.locator('#line-text');
+    assert.equal(await line.inputValue(), '');
+    assert.equal(await line.getAttribute('readonly'), '');
+    await page.locator('#phone-line-status summary').click();
+    assert.equal(await page.locator('#phone-line-status pre').innerText(), 'old A');
     await page.locator('#line button.primary').click();
-    assert.equal(await line.inputValue(), 'corrected old A');
     assert.deepEqual(payload(writes, 'A:0'), []); assert.deepEqual(payload(writes, 'A:1'), []);
-    await line.fill(''); await line.fill('ordinary new A');
+    await page.locator('#phone-line-status').getByRole('button', {name:'Discard this result'}).click();
+    await line.fill('ordinary new A');
     await page.locator('#line button.primary').click();
     await waitFor('ordinary replacement input', 5000, () => Buffer.concat(payload(writes, 'A:1')).toString().endsWith('\r'));
     assert.equal(Buffer.concat(payload(writes, 'A:1')).toString(), 'ordinary new A\r');
@@ -373,7 +380,7 @@ test('phone dictation refuses pre-existing Direct or owned native input before p
     assert.equal(await page.locator('#line-direct').isVisible(), true);
     assert.equal(await page.evaluate(() => active.inputLease.inputDirty), true);
     if (leaveDirect) await page.locator('#line-direct').click();
-    const mic = page.locator('.pane.active [data-act="dictate"]');
+    const mic = visibleMic(page);
     await mic.focus(); await page.keyboard.down('Space'); await page.keyboard.up('Space');
     assert.equal(await page.evaluate(() => (window as any).micCalls), 0, 'pending native input blocks microphone acquisition');
     assert.equal(api.uploads.length, 0);
@@ -412,10 +419,11 @@ test('phone dictation never stages a draft while the keyboard Ctrl mode is armed
   for (const duringRecognition of [false, true]) await harness(async (page, api, sockets, writes) => {
     await mode(sockets, 'A');
     if (duringRecognition) await hold(page);
+    await page.locator('#line-keys').click();
     await page.locator('#keys [data-k="ctrl"]').click();
     if (duringRecognition) await finish(page, api, 'A', 'must remain local and editable');
     else {
-      const mic = page.locator('.pane.active [data-act="dictate"]');
+      const mic = visibleMic(page);
       await mic.focus(); await page.keyboard.down('Space'); await page.keyboard.up('Space');
       assert.equal(await page.evaluate(() => (window as any).micCalls), 0);
     }
@@ -444,6 +452,7 @@ test('AC-2: phone editable prompt and support boundary', async () => {
     assert.equal(Buffer.concat(payload(writes, 'A:0')).toString(), '\x1b[200~bonjour A\x1b[201~\r/typed natively', 'ordinary Direct typing still uses the original channel');
     await line.press('Backspace');
     assert.ok(Buffer.concat(payload(writes, 'A:0')).toString().endsWith('\x7f'), 'DEL reaches native input');
+    await page.locator('#line-keys').click();
     await page.locator('#keys [data-k="left"]').click();
     assert.ok(Buffer.concat(payload(writes, 'A:0')).toString().endsWith('\x1b[D'), 'native arrow reaches original channel');
     await page.locator('#keys [data-k="enter"]').click();
@@ -458,12 +467,12 @@ test('AC-2: phone editable prompt and support boundary', async () => {
     assert.equal(await page.locator('#line-direct').isVisible(), false);
     await line.fill('keep me');
     assert.equal(await line.inputValue(), 'keep me', 'ordinary phone text is still present before microphone');
-    const mic = page.locator('.pane.active [data-act="dictate"]');
+    const mic = visibleMic(page);
     await mic.focus(); await page.keyboard.down('Space');
     assert.equal(await page.evaluate(() => (window as any).micCalls), 1, 'occupied phone field prevents additional media permission');
     assert.equal(await page.locator('#line-text').inputValue(), 'keep me', 'occupied field is preserved');
-    assert.ok((await page.locator('.pane.active .p-inline-dictation-status').innerText()).trim());
-    assert.equal(await page.locator('.pane.active [data-act="dictate"]').isVisible(), true);
+    assert.ok((await visibleMicStatus(page).innerText()).trim());
+    assert.equal(await visibleMic(page).isVisible(), true);
     assert.equal(api.uploads.length, 1);
     assert.deepEqual(Buffer.concat(payload(writes, 'A:0')), before, 'occupied phone text is neither erased nor transferred');
   }, false, 'fr', {rows:24, cols:80}, {hasTouch:true, isMobile:true, viewport:{width:390,height:844}});
@@ -472,7 +481,7 @@ test('AC-2: phone editable prompt and support boundary', async () => {
     // Change only the fake peer's inventory response, then reload so production consumes it.
     api.inventory.mesh[0]!.agent.foreground = false;
     await page.reload(); await page.waitForFunction(() => dictationInventoryReady);
-    const mic = page.locator('.pane.active [data-act="dictate"]');
+    const mic = visibleMic(page);
     assert.equal(await mic.isVisible(), true); assert.equal(await mic.getAttribute('aria-disabled'), 'true');
     assert.ok((await mic.getAttribute('title'))?.trim(), 'unsupported target reason is visible');
     await mic.focus(); await page.keyboard.down('Space'); await page.keyboard.up('Space');
@@ -497,11 +506,11 @@ test('AC-8: released channel retention and capture detachment', async () => {
     assert.deepEqual(payload(writes,'A:0'), [Buffer.from('\x1b[200~late A\x1b[201~')]);
     assert.deepEqual(payload(writes,'B:0'), [Buffer.from('\x1b[200~late B\x1b[201~')]); assert.deepEqual(payload(writes,'C:0'), []);
     assert.equal(api.jobs[0]!.session,'A'); assert.ok(sockets.get('A')?.length === 1, 'no replacement socket');
-    assert.equal(await page.locator('.pane.active [data-act="dictate"]').isVisible(), true);
+    assert.equal(await visibleMic(page).isVisible(), true);
     assert.equal(cPane, await page.locator('.pane.active').getAttribute('data-pane-id').catch(() => null));
 
     // A separate unreleased hold is cancelled by hiding its page context; late capture cannot upload.
-    await select(page,'C'); await mode(sockets,'C'); await page.locator('.pane.active [data-act="dictate"]').focus();
+    await select(page,'C'); await mode(sockets,'C'); await visibleMic(page).focus();
     await page.keyboard.down('Space'); await page.waitForFunction(() => inlineDictation.session('C',3).state === 'recording');
     await page.evaluate(() => {Object.defineProperty(document, 'hidden', {configurable:true, value:true}); document.dispatchEvent(new Event('visibilitychange'));});
     await page.waitForFunction(() => inlineDictation.session('C',3).state !== 'recording');
@@ -541,7 +550,7 @@ test('AC-9: input interference and authenticated lifecycle cleanup', async () =>
     const prior = await page.evaluate(() => (window as any).micCalls);
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     api.jobs[0]!.state = 'ready'; api.jobs[0]!.text = 'late after final disposal'; api.ack('A');
-    const mic = page.locator('.pane.active [data-act="dictate"]');
+    const mic = visibleMic(page);
     await mic.focus(); await page.keyboard.press('Space');
     assert.equal(await page.evaluate(() => (window as any).micCalls), prior, 'a new hold cannot request media after final disposal');
     assert.deepEqual(payload(writes, 'A:0'), []); assert.equal(sockets.get('A')?.length, 1);
@@ -557,7 +566,7 @@ test('AC-9: input interference and authenticated lifecycle cleanup', async () =>
     assert.equal(await page.evaluate(() => (window as any).micStreams[0].getTracks().every((t:MediaStreamTrack)=>t.readyState==='ended')), true);
     assert.deepEqual(payload(writes,'A:0'), []); assert.equal(api.uploads.length,0);
     const calls = await page.evaluate(() => (window as any).micCalls);
-    const mic=page.locator('.pane.active [data-act="dictate"]'); await mic.focus(); await page.keyboard.down('Space'); await page.keyboard.up('Space');
+    const mic=visibleMic(page); await mic.focus(); await page.keyboard.down('Space'); await page.keyboard.up('Space');
     assert.equal(await page.evaluate(() => (window as any).micCalls),calls,'auth refusal prevents another media acquisition');
   });
   // Page-cache suspension revokes the retained insertion authority while allowing only old-job controls.

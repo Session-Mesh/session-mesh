@@ -119,10 +119,16 @@ async function requestRowsFit(page: Page): Promise<number> {
 async function pendingRequest(page: Page, text: string): Promise<string> {
   const id = await lab.send(lab.agents.alpha!, beta, text);
   await page.evaluate(() => refresh());
-  await page.locator('#dlg-agent-mail-consent[open]').waitFor();
-  await page.locator('#dlg-agent-mail-consent button[value="later"]').click();
   const request = (await lab.consent()).requests.find(item => item.message_id === id);
   assert.ok(request, 'sending created an approval request');
+  if ((page.viewportSize()?.width ?? Infinity) <= 760) {
+    await page.locator('#btn-menu').click();
+    await page.locator('[data-session-filter="decisions"]').click();
+    await page.locator(`[data-mobile-decision="mail"][data-request-id="${request.id}"]`).click();
+  }
+  await page.locator('#dlg-agent-mail-consent[open]').waitFor();
+  await page.locator('#dlg-agent-mail-consent button[value="later"]').click();
+  if ((page.viewportSize()?.width ?? Infinity) <= 760) await page.locator('#btn-menu').click();
   return request.id;
 }
 

@@ -22,6 +22,7 @@ export type ConsentGatePorts<Request extends ConsentRequest, Decision extends st
   decide: (id: string, decision: Decision, request: Request) => Promise<"settled" | "stale" | "retry">;
   withdraw?: (id: string) => void | Promise<void>;
   answeredElsewhere?: () => void;
+  canChoose?: (id: string) => boolean;
   now?: () => number;
   deferMs?: number;
 }>;
@@ -65,10 +66,11 @@ export function validAgentMailConsentRequest(value: unknown): value is AgentMail
     && typeof request.target.created === "number" && Number.isFinite(request.target.created);
 }
 
-function nextRequest<Request extends ConsentRequest>(state: GateState<Request>,
-  skip: ReadonlySet<string>): Request | undefined {
+function nextRequest<Request extends ConsentRequest, Decision extends string>(state: GateState<Request>,
+  skip: ReadonlySet<string>, ports: ConsentGatePorts<Request, Decision>): Request | undefined {
   for (const value of state.latest) {
     if (!state.valid(value) || state.handled.has(value.id) || skip.has(value.id)) continue;
+    if (ports.canChoose && !ports.canChoose(value.id)) continue;
     const deferred = state.deferredUntil.get(value.id);
     if (deferred === undefined || state.now() >= deferred) return value;
   }
@@ -134,7 +136,7 @@ async function run<Request extends ConsentRequest, Decision extends string>(stat
   const skip = new Set<string>();
   let notice: ConsentNotice = null;
   try {
-    for (let request = nextRequest(state, skip); request !== undefined; request = nextRequest(state, skip)) {
+    for (let request = nextRequest(state, skip, ports); request !== undefined; request = nextRequest(state, skip, ports)) {
       const step: Step = await ask(state, ports, request, skip, notice);
       if (step.stop) return;
       notice = step.notice;
@@ -164,6 +166,10 @@ export function createConsentGate<Request extends ConsentRequest, Decision exten
   };
   const pending = (id: string) => state.latest.some((value) => valid(value) && value.id === id);
   return {
+    reconsider(id: string): Promise<void> {
+      state.deferredUntil.delete(id);
+      return state.running ? Promise.resolve() : run(state, ports);
+    },
     consider(values: unknown): Promise<void> {
       if (!Array.isArray(values)) return Promise.resolve();
       state.latest = values;

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
 import type {Page} from 'playwright-core';
-import {TerminalMesh, withForegroundAgents} from './terminal-browser-lib.ts';
+import {TerminalMesh, withForegroundAgents, withoutSince} from './terminal-browser-lib.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const active: any, panes: any[], workspaceGroups: any[], projecting: boolean;
@@ -20,6 +20,7 @@ declare function setProjects(on: boolean): void;
 declare function setExplorer(on: boolean): void;
 declare function setManagement(on: boolean): void;
 declare function setFlow(on: boolean): void;
+declare function setAccount(on: boolean): void;
 declare function openWeb(target: string): Promise<void>;
 declare function refresh(): Promise<void>;
 declare function find(id: string): any;
@@ -32,7 +33,6 @@ const focusedVisible = (p: Page) => p.evaluate(() => {
   return el !== document.body && !!r?.width && !!r.height && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
 });
 async function actions(p: Page) {
-  if (!await drawer(p)) await p.locator('#btn-menu').click();
   await p.locator('#btn-mobile-actions').click();
   await p.locator('#mobile-actions-sheet').waitFor({state: 'visible'});
 }
@@ -138,13 +138,14 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     assert.equal(await drawer(p), false);
   },
   'AC-4': async (p, mesh) => {
-    for (const view of ['projects','explorer','management','flow','sessions']) {
+    for (const view of ['projects','explorer','management','flow','account','sessions']) {
       await p.evaluate(view => {
-        setProjects(false); setExplorer(false); setManagement(false); setFlow(false);
+        setProjects(false); setExplorer(false); setManagement(false); setFlow(false); setAccount(false);
         if(view==='projects') setProjects(true);
         if(view==='explorer') setExplorer(true);
         if(view==='management') setManagement(true);
         if(view==='flow') setFlow(true);
+        if(view==='account') setAccount(true);
       }, view);
       const classes = await p.locator('body').getAttribute('class');
       await p.locator('#btn-mobile-panels').focus();
@@ -159,6 +160,17 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
       assert.ok(await drawer(p));
       await p.locator('#btn-close-sessions').tap();
     }
+    await p.evaluate(() => setAccount(true));
+    await p.locator('#btn-menu').tap();
+    assert.equal(await p.locator('body').evaluate(body => body.classList.contains('accounting')), false);
+    assert.ok(await p.locator('#mobile-session-filters').isVisible());
+    await p.locator('#btn-close-sessions').tap();
+    await p.evaluate(() => setProjects(true));
+    await p.locator('#btn-mobile-panels').tap();
+    await p.locator('#mobile-add-panel').tap();
+    assert.ok(await p.locator('.pane.active').isVisible(), 'adding from another mode returns to Sessions');
+    assert.equal(await p.evaluate(() => projecting), false);
+    await p.evaluate(() => closePane(active));
     const documentPath = path.join(mesh.home, 'navigation.html');
     fs.writeFileSync(documentPath, '<!doctype html><html><body style="margin:0;height:1000px"><label>Document input<input id="document-input"></label><p>Interactive document</p></body></html>');
     await p.evaluate(target => openWeb(target), documentPath);
@@ -191,7 +203,6 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     await actions(p);
     assert.equal(await p.evaluate(() => active.id), 'swipe-a');
     await p.keyboard.press('Escape');
-    await p.locator('#btn-close-sessions').click();
     await p.locator('#btn-mobile-panels').click();
     await p.locator('#mobile-panels-list .mobile-panel-row > button:first-child').last().click();
     await actions(p);
@@ -220,7 +231,7 @@ const checks: Record<string, (p: Page, mesh: TerminalMesh) => Promise<void>> = {
     }
   },
   'AC-7': async p => {
-    assert.equal(await p.locator('#btn-mobile-actions').evaluate(el => !!el.closest('#side')), true, 'Actions lives in Sessions');
+    assert.equal(await p.locator('#btn-mobile-actions').evaluate(el => !!el.closest('.mobile-navigation')), true, 'Actions lives in the compact header');
     for (const how of ['Escape', 'Close']) {
       await actions(p);
       if (how === 'Escape') await p.keyboard.press('Escape');
@@ -301,7 +312,17 @@ async function run(id: string) {
     await mesh.start({forgeWatchUnconfigured: id === 'AC-3'});
     await mesh.newShell('swipe-a');
     await mesh.newShell('swipe-b');
-    const routes = id === 'AC-6' ? withForegroundAgents(new Map([['swipe-b', 'pi']])) : undefined;
+    const routes = id === 'AC-6' ? withForegroundAgents(new Map([['swipe-b', 'pi']])) : id === 'AC-3' ?
+      async (page: Page) => {
+        // The layout check needs a startup banner, independently of whether
+        // this tree's forge backend chooses to report a missing credential.
+        await page.route('**/api/sessions*', async route => {
+          const response = await route.fetch({url: withoutSince(route.request().url())});
+          const listing = await response.json();
+          listing.forgeWatch = {enabled: false, startupNotice: 'credentials-missing'};
+          await route.fulfill({response, json: listing});
+        });
+      } : undefined;
     const page = await mesh.openPage('swipe-a', mobile, undefined, undefined, {phone: true, routes});
     await page.evaluate(() => { (window as any).__mobileAcceptanceDocument = true; });
     let mainNavigations = 0;

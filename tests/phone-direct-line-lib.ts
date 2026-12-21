@@ -147,6 +147,8 @@ export function useMesh(): {
       // Right after the server starts, the list is a skeleton (management "pending"): a paste then has no
       // observed target. Wait for the first described listing, as a page does at its next poll.
       await page.waitForFunction(() => data.management?.state === 'observed', null, {timeout: 15000});
+      await page.locator('#line-keys').tap();
+      await page.waitForFunction(() => document.activeElement === document.querySelector('#line-text'));
       await forget(page);
       return page;
     },
