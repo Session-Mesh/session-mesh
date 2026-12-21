@@ -7,11 +7,7 @@
 
 (* mesh-rename: rename a mesh session or file it in a folder (see Rename_cli). *)
 
-let getenv name =
-  match Sys.getenv_opt name with
-  (* pathlib expands a present but empty HOME to the root directory. *)
-  | Some "" when name = "HOME" -> Some "/"
-  | value -> value
+let getenv name = Mesh_environment.cli_path_source name
 
 let die message =
   prerr_endline message;
@@ -41,7 +37,7 @@ let run args =
   let env : Rename_cli.env =
     {
       host;
-      getenv = Sys.getenv_opt;
+      getenv = Mesh_environment.session_name_source;
       pid = Unix.getpid ();
       parent =
         (fun pid ->
