@@ -28,8 +28,10 @@ The table follows the script tags in `static/index.html` at `39e52fb5`. The them
 
 ## Build outputs and consumers
 
-Paths below are relative to `static/` unless rooted with `./`. Build names expand to
-`tools/build-NAME.mjs`. For a bare stem the input is STEM.ts and output STEM.js.
+Paths below are relative to `static/` unless rooted with `./`. Run
+`node --experimental-strip-types tools/build.ts --list` for current groups and outputs.
+Use `--only NAME` to rebuild one group or add `--check` to compare without writing.
+The manifest is `tools/build-manifest.ts`. For a bare stem the input is STEM.ts and output STEM.js.
 Numbers refer to the page above. The globals listed are application interfaces,
 excluding standard browser and Node APIs and private names inside a bundle.
 
@@ -71,7 +73,7 @@ own imports. A source import ending in .js can resolve to TypeScript at build ti
 
 | Build | Entry → output | Format, timing and application globals |
 | --- | --- | --- |
-| flow (inline package.json script) | flow-view | Browser ESM loaded on demand by management, exports mountFlowView. check:flow checks flow-model.ts and flow-view.ts with inline strict TypeScript options and compares stdout with the committed bundle |
+| flow | flow-view | Browser ESM loaded on demand by management, exports mountFlowView. check:flow checks flow-model.ts and flow-view.ts with tsconfig.flow.json and compares the build with the committed bundle |
 | account-host-connector | account-host-connector | Browser ESM for a host import, outside the local page script chain |
 | public-account | public-account-callback-bootstrap | Site callback IIFE captures the URL and defines MESH_TAKE_PUBLIC_CALLBACK before Account starts |
 | public-account | public-runner-provider | Site IIFE after runner config reads MESH_PUBLIC_ACCOUNT_AUTH_CONFIG and MESH_PUBLIC_RUNNER_V1_CONFIG and conditionally publishes MESH_PUBLIC_RUNNER_PAIRING_V1 |
@@ -97,8 +99,8 @@ as a generated set since file counts vary with dependencies.
   runnerPairing keys from both languages), provenance banners and package inventories.
 - Board needs its production definitions, asset loaders, free font selection,
   patched content hash, linked legal comments and metafile for the isolated page.
-  Its build script writes directly even with `--check`. The board syntax check
-  does not establish byte parity. Compare regenerated assets in isolation.
+  The driver stages board assets in a temporary directory for `--check`.
+  It compares bytes and rejects obsolete assets.
 - Treat implicit versus explicit browser platform, working directory selection,
   target array syntax, temporary check files versus in-memory checks, implicit
   esnext on demo-input and differing codec minification as accidental variation.

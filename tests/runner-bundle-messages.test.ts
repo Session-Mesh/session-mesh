@@ -33,4 +33,14 @@ test('web-only edits leave the runner byte-identical while pairing edits invalid
   assert.notEqual(build('second', 'updated'), original);
   const output = execFileSync(process.execPath, ['static/vendor/readonly-runner.cjs'], {cwd, encoding: 'utf8'});
   assert.deepEqual(JSON.parse(output), [{'runnerPairing.example':'enupdated'}, {'runnerPairing.example':'frupdated'}]);
+
+  const bundle = join(cwd, 'static/vendor/readonly-runner.cjs');
+  const inventory = join(cwd, 'static/vendor/readonly-runner-packages.json');
+  const before = [readFileSync(bundle), readFileSync(inventory)];
+  writeFileSync(join(cwd, 'tools/third-party/board-inventory.mjs'), `
+    export function packagesFromMetafile() { throw new Error('invalid package metadata'); }
+    export function formatInventory() { return ''; }
+  `);
+  assert.throws(() => build('second', 'changed'), /invalid package metadata/);
+  assert.deepEqual([readFileSync(bundle), readFileSync(inventory)], before);
 });

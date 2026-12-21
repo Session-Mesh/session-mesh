@@ -77,10 +77,13 @@ async function run(entry: Output) {
   });
   const file = result.outputFiles.find(f => f.path === join(root, entry.output));
   if (!file || result.outputFiles.length !== 1) throw new Error('Unexpected outputs for ' + entry.input);
-  await emit(entry, entry.output, file.contents);
+  let inventory: string | undefined;
   if (runner) {
     const {formatInventory, packagesFromMetafile} = await import('./third-party/board-inventory.mjs');
-    const inventory = formatInventory(packagesFromMetafile(result.metafile, root));
+    inventory = formatInventory(packagesFromMetafile(result.metafile, root));
+  }
+  await emit(entry, entry.output, file.contents);
+  if (inventory !== undefined) {
     await emit(entry, 'static/vendor/readonly-runner-packages.json', Buffer.from(inventory));
   }
 }
