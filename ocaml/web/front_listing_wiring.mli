@@ -67,7 +67,7 @@ type wired = {
     requests:(unit -> (Yojson.Safe.t, unit) result) option -> settings:Yojson.Safe.t -> unit;
       (** The pending requests reader ([forgeWatchRequests], read in a system
           thread; a failure is logged and keeps the last value) and the
-          [forgeWatch] setting published at startup. Until this setter is
+          [forgeWatch] setting published at startup and after policy changes. Until this setter is
           called, the listing has no requests and reports
           [{"enabled": false, "autoApprove": false}] *)
 }

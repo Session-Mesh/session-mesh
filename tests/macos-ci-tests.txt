@@ -90,6 +90,7 @@ tests/login-path-fixture.test.ts
 tests/flow-build.test.ts
 tests/flow-events.test.ts
 tests/flow-model.test.ts
+tests/forge-expiry-push.test.ts
 tests/forge-watch-request-gate.test.ts
 tests/forge-watch-request-prompt.test.ts
 tests/harness-backend.test.ts
