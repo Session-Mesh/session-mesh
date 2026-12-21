@@ -63,7 +63,7 @@ test('hosted inventory survives selection until disconnect and opens only the co
     write: false, format: 'iife', globalName: 'SessionChooserTest', target: 'es2022'});
   const browser = await chromium.launch(chromiumLaunchOptions(chrome, ['--no-sandbox']));
   try {
-    for (const scenario of ['retry','logout','busy','mobile','desktop']) {
+    for (const scenario of ['retry','offline','offline-logout','logout','busy','mobile','desktop']) {
       const width = scenario === 'desktop' ? 1360 : 390;
       const page = await browser.newPage({viewport: {width, height: 844}, hasTouch: width === 390});
       await page.clock.install();
@@ -135,7 +135,7 @@ test('hosted inventory survives selection until disconnect and opens only the co
       await page.evaluate(() => (window as any).ready());
       await page.waitForFunction(() => (window as any).opened.length === 2);
       assert.deepEqual(await page.evaluate(() => (window as any).opened[1]), {name: 'one', created: 1.5});
-      if (['retry','logout','busy'].includes(scenario)) {
+      if (['retry','offline','offline-logout','logout','busy'].includes(scenario)) {
         await page.evaluate(scenario => {
           const w = window as any; w.resume(); w.resume();
           w.controller.abort();
@@ -143,8 +143,16 @@ test('hosted inventory survives selection until disconnect and opens only the co
           if (scenario === 'busy') w.busy = true;
         }, scenario);
         assert.equal(await page.evaluate(() => (window as any).turn), 2);
+        if (scenario.startsWith('offline')) await page.context().setOffline(true);
         await page.clock.fastForward(30_001);
-        if (scenario !== 'retry') {
+        if (scenario.startsWith('offline')) {
+          await page.clock.fastForward(15_000);
+          assert.equal(await page.evaluate(() => (window as any).turn), 2, 'no selection while offline');
+          if (scenario === 'offline-logout') await page.evaluate(() => (window as any).logout());
+          await page.context().setOffline(false);
+          await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        }
+        if (scenario !== 'retry' && scenario !== 'offline') {
           assert.equal(await page.evaluate(() => (window as any).turn), 2);
           await page.close();
           continue;

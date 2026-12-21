@@ -558,14 +558,14 @@ test('after expiry network recovery and explicit switches restore only the reque
       b.onLoad({filter: /public-account-paired-selection\.ts$/}, () => ({contents: `
         export function createPublicPairedRunnerSelection(fetcher, bridge) {
           window.fixtureBridge = bridge;
-          return async (runner, signal) => {
+          return Object.assign(async (runner, signal) => {
             const connection = {verifiedApprovalEnvelope:'approved',session:{name:'same',created:1.75}};
             await bridge.attachTransport({connection}, runner, signal, 'fixture');
             bridge.followState(runner, 'connected', signal);
             window.lose = () => bridge.networkLost(signal);
             window.switchTo = (target, delay) => window.login.selectRegistration.beginSwitch(signal, target, delay);
             return 'pending';
-          };
+          }, {beginSwitch: () => true});
         }`}));
       b.onLoad({filter: /public-interactive-mesh\.ts$/}, () => ({contents: `
         export const startVerifiedPublicMesh = (paired,runner,account,signal,start) => start({});
@@ -645,6 +645,42 @@ test('after expiry network recovery and explicit switches restore only the reque
         [{name:'same',created:2},{name:'same',created:1.75}], signal, true);
       return [runner.registrationId, trusted.retainedApproval, target, !!await w.login.selectRegistration.resumeRegistration(rows)];
     }), ['reg','approved',{name:'same',created:1.75},false]);
+
+    // The device goes offline during the cooldown. The expired access token
+    // must not discard the verified terminal before the network comes back.
+    await setup();
+    await page.evaluate(() => (window as any).login.selectRegistration(
+      {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+    assert.equal(await page.evaluate(() => { const w = window as any; w.lose(); return w.suspended; }), true);
+    await page.context().setOffline(true);
+    await page.clock.fastForward(301000);
+    assert.equal(page.url(), origin);
+    await page.context().setOffline(false);
+    await page.waitForURL('https://identity.example.test/app-auth/authorize?**', {timeout: 5000});
+    await setup();
+    assert.deepEqual(await page.evaluate(async () => {
+      const w = window as any, signal = new AbortController().signal;
+      const runner = await w.login.selectRegistration.resumeRegistration([{runnerId:'run',registrationId:'reg'}]);
+      return w.fixtureBridge.chooseSession(runner,
+        [{name:'same',created:2},{name:'same',created:1.75}], signal, true);
+    }), {name:'same',created:1.75});
+
+    // The network may return just before expiry, too late to start a selection.
+    await setup();
+    await page.evaluate(() => (window as any).login.selectRegistration(
+      {runnerId:'run',registrationId:'reg'}, new AbortController().signal));
+    await page.evaluate(() => (window as any).lose());
+    await page.context().setOffline(true);
+    await page.clock.fastForward(295000);
+    await page.context().setOffline(false);
+    assert.equal(await page.evaluate(() => (window as any).login.selectRegistration.canResumeSwitch()), 'redirecting');
+    await page.waitForURL('https://identity.example.test/app-auth/authorize?**', {timeout: 5000});
+    await setup();
+    assert.equal(await page.evaluate(async () => {
+      const w = window as any;
+      const runner = await w.login.selectRegistration.resumeRegistration([{runnerId:'run',registrationId:'reg'}]);
+      return runner.registrationId;
+    }), 'reg');
 
     // Switch to another row after the bearer expires, without waiting for a network loss.
     await page.evaluate(() => (window as any).login.selectRegistration(

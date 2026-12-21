@@ -74,7 +74,7 @@ export type RemoteRunnerSelection = ((runner: RemoteRegistration, signal: AbortS
     /** True only after a verified inventory was released before UI startup. */
     resumeRegistration?: (rows: readonly RemoteRegistration[]) => Promise<RemoteRegistration | undefined>;
     beginSwitch?: (signal: AbortSignal, target?: ExactRunnerSession, recoveryDelay?: number) => boolean;
-    canResumeSwitch?: () => boolean;
+    canResumeSwitch?: () => boolean | 'redirecting';
     canRetry?: (signal: AbortSignal) => boolean;
     /** Optional trusted adapter evidence that its one-shot record was consumed. */
     wasClaimed?: (signal: AbortSignal) => boolean;
@@ -287,6 +287,11 @@ export function mountRemoteRunnerDiscovery(
   let resumeCurrent: ((attempt: AbortSignal) => void) | null = null;
   let lastRecovery = -Infinity;
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let recoveryOnline: AbortController | undefined;
+  const cancelRecovery = () => {
+    clearTimeout(recoveryTimer); recoveryTimer = undefined;
+    recoveryOnline?.abort(); recoveryOnline = undefined;
+  };
   let selectionSerial = 0;
   const pendingSelections = new Map<string, 'pending' | 'uncertain'>();
   let active: AbortController | null = null;
@@ -333,6 +338,7 @@ export function mountRemoteRunnerDiscovery(
     if (!signedIn || !selection || reloadRequired || selectionAbort || pendingSelections.has(runnerKey)) return;
     // Reserve before the connector can issue a one-shot POST. An abort or lost
     // response cannot prove that the coordinator did not accept the request.
+    cancelRecovery();
     selectionSerial++;
     pendingSelections.set(runnerKey, 'uncertain');
     const controller = new AbortController(); selectionAbort = controller;
@@ -537,13 +543,24 @@ export function mountRemoteRunnerDiscovery(
         // The lost channel cannot own the timer. The reserved replacement
         // belongs to this login and is superseded by any later selection.
         const pending = selection, serial = selectionSerial;
-        recoveryTimer = setTimeout(() => {
+        const resume = () => {
           recoveryTimer = undefined;
           if (!signedIn || pending !== selection || serial !== selectionSerial ||
               reloadRequired || selectionAbort || connectedSignal) return;
-          if (pending.canResumeSwitch?.() === false) { show('account.runnerFollowFailed'); return; }
+          const recovery = pending.canResumeSwitch?.();
+          if (recovery === 'redirecting') return;
+          if (recovery === false) { show('account.runnerFollowFailed'); return; }
+          // Do not start the one-shot selection's timeout during an outage.
+          // Recheck identity, logout and pending work when connectivity returns.
+          const view = doc.defaultView;
+          if (view?.navigator.onLine === false) {
+            recoveryOnline ??= new AbortController();
+            view.addEventListener('online', resume, {once: true, signal: recoveryOnline.signal});
+            return;
+          }
           void choose(runner, target);
-        }, recoveryDelay);
+        };
+        recoveryTimer = setTimeout(resume, recoveryDelay);
       } else void choose(runner, target);
       return true;
     };
@@ -824,7 +841,7 @@ export function mountRemoteRunnerDiscovery(
       cancelSessionChoice?.(); cancelSessionChoice = null;
       connectedRunner = null;
       connectedSignal = null;
-      clearTimeout(recoveryTimer); recoveryTimer = undefined;
+      cancelRecovery();
       resumeCurrent = null; lastRecovery = -Infinity;
       switchTarget = null;
       followStatus = null;

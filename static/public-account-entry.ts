@@ -130,6 +130,7 @@ function signedIn(access: PublicAccessToken) {
   })();
   let resumePending = !!hint;
   let activeTarget: Parameters<typeof makeResumeHint> | undefined;
+  let delayedRecovery: Parameters<typeof makeResumeHint> | undefined;
   let redirecting = false;
   const remember = async (target: Parameters<typeof makeResumeHint>) => {
     try {
@@ -147,7 +148,7 @@ function signedIn(access: PublicAccessToken) {
       if (recoveryDelay !== undefined) {
         // A failed peer is disposed synchronously after notifying us. Release
         // the dead transport now, keeping the page and its work guard alive.
-        interactivePage!.suspendForSwitch!();
+        if (!switching) interactivePage!.suspendForSwitch!();
         if (recoveryDelay > 0) await new Promise<void>(resolve => {
           const timer = setTimeout(resolve, recoveryDelay);
           currentLifetime.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, {once: true});
@@ -265,6 +266,7 @@ function signedIn(access: PublicAccessToken) {
     : createPublicAccountSelection(bearerFetch, undefined, currentLifetime);
   const selectRegistration: typeof pairedSelection = dedicatedInteractive
     ? Object.assign(async (runner: RemoteRegistration, signal: AbortSignal, automatic?: boolean) => {
+      delayedRecovery = undefined;
       if (switching) replacement = signal;
       if (switching) signal.addEventListener('abort', () => {
         if (replacement === signal && !currentLifetime.aborted && token) showInteractiveRecovery();
@@ -293,7 +295,21 @@ function signedIn(access: PublicAccessToken) {
         resumePending = false;
         return resumeRegistration(hint, rows);
       },
-      canResumeSwitch: () => switching && !currentLifetime.aborted && !!interactivePage?.canLeaveAfterLoss?.(),
+      canResumeSwitch: () => {
+        if (redirecting) return 'redirecting' as const;
+        if (!switching || currentLifetime.aborted || !interactivePage?.canLeaveAfterLoss?.()) {
+          delayedRecovery = undefined;
+          return false;
+        }
+        // A background tab may deliver online before its overdue expiry timer.
+        if (delayedRecovery && (!token || token.expiresAt <= Date.now() + 30_000)) {
+          const target = delayedRecovery;
+          delayedRecovery = undefined;
+          void reauthenticate(target, 0);
+          return 'redirecting' as const;
+        }
+        return true;
+      },
       beginSwitch: (signal: AbortSignal, target?: ExactRunnerSession, recoveryDelay?: number) => {
         const page = interactivePage;
         if (!page?.canSwitch?.() || !page.suspendForSwitch || !page.replaceForSwitch ||
@@ -313,6 +329,10 @@ function signedIn(access: PublicAccessToken) {
         clearResume();
         connected = null;
         switching = true;
+        if (recoveryDelay && target && activeTarget) {
+          const [runner, account, envelope] = activeTarget;
+          delayedRecovery = [runner, account, envelope, target];
+        }
         page.suspendForSwitch();
         return true;
       }, wasClaimed: (signal: AbortSignal) => pairedSelection.wasClaimed?.(signal) ?? false})
@@ -339,6 +359,14 @@ function signedIn(access: PublicAccessToken) {
   const expire = () => {
     if (currentLifetime.aborted || redirecting || !token) return;
     if (token.expiresAt > Date.now()) return;
+    // The verified terminal was suspended before the cooldown. No replacement
+    // has been selected yet. Resume through sign-in after the network returns.
+    if (delayedRecovery && interactivePage?.canLeaveAfterLoss?.()) {
+      const target = delayedRecovery;
+      delayedRecovery = undefined;
+      void reauthenticate(target, 0);
+      return;
+    }
     if (!connected || connected.aborted || !interactivePage || switching) {
       signedOut('account.authExpired');
       return;
