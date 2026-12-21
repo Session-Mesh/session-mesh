@@ -528,7 +528,7 @@ let exec_opencode_profile ~uid ~file ~profile ~revision ~executable ~args =
   in
   match List.assoc_opt "data" context.roots with
   | Some data when not (Filename.is_relative executable)
-                  && Sys.getenv_opt "XDG_DATA_HOME" = Some data ->
+                  && Mesh_environment.read Mesh_environment.xdg_data_home = Some data ->
       Carry_target.with_lock ~shared:true ~uid ~target:data opencode_profile_lock (fun fd ->
           try
             Unix.clear_close_on_exec fd;
