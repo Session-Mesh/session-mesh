@@ -57,12 +57,12 @@ let non_empty = function Some "" | None -> None | Some v -> Some v
 
 let env_session getenv =
   List.find_map
-    (fun (var, agent) -> Option.map (fun v -> (v, agent)) (non_empty (getenv var)))
-    [ ("CLAUDE_CODE_SESSION_ID", "claude"); ("OPENCODE_SESSION_ID", "opencode") ]
+    (fun (var, agent) -> Option.map (fun v -> (v, agent)) (Mesh_environment.read ?getenv var))
+    [ (Mesh_environment.claude_session, "claude"); (Mesh_environment.opencode_session, "opencode") ]
 
-let resolve ?(getenv = Sys.getenv_opt) ?agent ?session ?cwd () =
+let resolve ?getenv ?agent ?session ?cwd () =
   let session_arg = non_empty session in
-  let from_wl = match session_arg with Some s -> Some s | None -> non_empty (getenv "WL_SESSION") in
+  let from_wl = match session_arg with Some s -> Some s | None -> Mesh_environment.read ?getenv Mesh_environment.wl_session in
   let session, inferred =
     match from_wl with
     | Some s -> (Some s, None)
@@ -72,7 +72,7 @@ let resolve ?(getenv = Sys.getenv_opt) ?agent ?session ?cwd () =
   let agent =
     match non_empty agent with
     | Some a -> Some a
-    | None -> ( match non_empty (getenv "WL_AGENT") with Some a -> Some a | None -> inferred)
+    | None -> ( match Mesh_environment.read ?getenv Mesh_environment.wl_agent with Some a -> Some a | None -> inferred)
   in
   match (agent, session) with
   | None, Some _ -> Error (Err.make Err.Usage "session id given but agent unknown; pass an agent or set WL_AGENT")

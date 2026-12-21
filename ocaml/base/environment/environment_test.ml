@@ -45,8 +45,18 @@ let lifeline () =
     [""; "2:1:2"; "3:x:1"; "3:1"; "3:1:2:3"; "3:1:"];
   Alcotest.(check bool) "pipe" true (parse (Some "3:4:5") = Pipe (3, 4, 5))
 
+let worklog () =
+  let read_as raw key = read ~getenv:(fun _ -> Some raw) key in
+  Alcotest.(check (option string)) "raw empty home" (Some "") (read_as "" home);
+  Alcotest.(check (option string)) "empty override" None (read_as "" wl_home);
+  Alcotest.(check (option string)) "spaces preserved" (Some " ") (read_as " " wl_agent);
+  List.iter (fun (raw, expected) ->
+      Alcotest.(check (float 0.)) "lock timeout" expected (read_as raw wl_timeout))
+    ["", 30.; "nan", 30.; "-inf", 30.; "-1", 0.; "2.5", 2.5]
+
 let () =
   Alcotest.run "typed environment"
     ["settings", [Alcotest.test_case "queue" `Quick queue;
                   Alcotest.test_case "lifeline" `Quick lifeline;
+                  Alcotest.test_case "worklog" `Quick worklog;
                   Alcotest.test_case "observation" `Quick observation]]

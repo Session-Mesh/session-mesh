@@ -1,5 +1,6 @@
 (library
  (name mesh_environment)
+ (package session_mesh)
  (libraries unix)
  (modules mesh_environment))
 

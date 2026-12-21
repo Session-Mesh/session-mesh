@@ -33,11 +33,10 @@ let sanitize_host raw =
 let host_name raw =
   sanitize_host (match String.index_opt raw '.' with Some i -> String.sub raw 0 i | None -> raw)
 
-let default_lock_timeout = 30.0
+let default_lock_timeout = Mesh_environment.wl_timeout_default
 
 (* A non-finite timeout (nan, inf) would wait forever: use the default. *)
-let sane_timeout seconds =
-  if Float.is_finite seconds then Float.max 0.0 seconds else default_lock_timeout
+let sane_timeout = Mesh_environment.normalize_wl_timeout
 
 let make ~root ?host ?(now = fun () -> int_of_float (Unix.time ())) ?rng ?(commit = true)
     ?(lock_timeout = default_lock_timeout) ?(warn = fun _ -> ()) () =
@@ -49,9 +48,6 @@ let events_dir t = Filename.concat t.root "events"
 let tasks_dir t = Filename.concat t.root "tasks"
 let taxonomy_path t = Filename.concat t.root "taxonomy.yaml"
 let lock_path t = Filename.concat t.root ".wl.lock"
-
-let non_empty getenv name =
-  match getenv name with Some "" | None -> None | Some v -> Some v
 
 (* [home] is only evaluated when needed: [WL_HOME] may be absolute. *)
 let expand_home ~home raw =
@@ -69,9 +65,9 @@ let expand_home ~home raw =
 
 (* The home directory: [HOME], else the account database; never empty. *)
 let home_dir getenv =
-  match non_empty getenv "HOME" with
-  | Some h -> h
-  | None -> (
+  match Mesh_environment.read ?getenv Mesh_environment.home with
+  | Some h when h <> "" -> h
+  | Some _ | None -> (
       match (Unix.getpwuid (Unix.getuid ())).Unix.pw_dir with
       | "" -> Err.fail Err.Repo "cannot determine the home directory (HOME is empty); set WL_HOME"
       | dir -> dir
@@ -81,7 +77,7 @@ let is_root dir = Safefs.is_file_following (Filename.concat dir "taxonomy.yaml")
 
 let resolve_root getenv =
   let home () = home_dir getenv in
-  match non_empty getenv "WL_HOME" with
+  match Mesh_environment.read ?getenv Mesh_environment.wl_home with
   | Some raw -> expand_home ~home raw
   | None -> (
       let home = home () in
@@ -102,23 +98,18 @@ let resolve_root getenv =
                legacy))
 
 let clock_of getenv =
-  match non_empty getenv "WL_NOW" with
+  match Mesh_environment.read ?getenv Mesh_environment.wl_now with
   | None -> None
   | Some text -> (
       match Tstamp.parse text with
       | Some seconds -> Some (fun () -> seconds)
       | None -> Err.usage "WL_NOW must be YYYY-MM-DDTHH:MM:SSZ, got %S" text)
 
-let timeout_of getenv =
-  match Option.bind (non_empty getenv "WL_LOCK_TIMEOUT") float_of_string_opt with
-  | Some seconds -> seconds
-  | None -> default_lock_timeout
-
-let of_env ?(getenv = Sys.getenv_opt) ?commit ?warn () =
+let of_env ?getenv ?commit ?warn () =
   Err.protect (fun () ->
       let root = resolve_root getenv in
       if not (is_root root) then
         Err.fail Err.Repo
           (Printf.sprintf "not a worklog repo (no taxonomy.yaml): %s; set WL_HOME" root);
-      make ~root ?host:(non_empty getenv "WL_HOST") ?now:(clock_of getenv) ?commit
-        ~lock_timeout:(timeout_of getenv) ?warn ())
+      make ~root ?host:(Mesh_environment.read ?getenv Mesh_environment.wl_host) ?now:(clock_of getenv) ?commit
+        ~lock_timeout:(Mesh_environment.read ?getenv Mesh_environment.wl_timeout) ?warn ())

@@ -8,7 +8,7 @@
 (library
  (name mesh_worklog)
  (public_name session_mesh.worklog)
- (libraries unix yojson)
+ (libraries unix yojson mesh_environment)
  (foreign_stubs
   (language c)
   (names flock_stubs)

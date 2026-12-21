@@ -37,6 +37,3 @@ ocaml/work_read/lib/wr_attachment.ml
 ocaml/work_read/lib/wr_context.ml
 ocaml/work_read/lib/wr_load.ml
 ocaml/work_write/lib/ww_cmd.ml
-ocaml/worklog/lib/ctx.ml
-ocaml/worklog/lib/gitrun.ml
-ocaml/worklog/lib/session.ml
