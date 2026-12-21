@@ -195,14 +195,18 @@ let append file bytes =
   if file.finished || bytes = "" || String.length bytes > file.remaining then
     invalid_arg "upload chunk";
   output_string file.output bytes;
-  file.remaining <- file.remaining - String.length bytes
+  file.remaining <- file.remaining - String.length bytes;
+  (* Return the last offset only after closing the staged data. *)
+  if file.remaining = 0 then close_out file.output
 
-let commit file ~now ~log =
+let commit_guarded file ~publish ~now ~log =
   if file.finished || file.remaining <> 0 then invalid_arg "upload incomplete";
   Fun.protect ~finally:(fun () -> abort file) (fun () ->
-      close_out file.output;
       (* Link a complete file exclusively. A colliding name never replaces an
          existing attachment, even when two transfers finish together. *)
-      let path, () = unique file.day_dir file.name (Unix.link file.temporary) in
+      let path, () = unique file.day_dir file.name (fun destination ->
+          publish (fun () -> Unix.link file.temporary destination)) in
       clean_old file.dir ~now ~log;
       path)
+
+let commit file ~now ~log = commit_guarded file ~publish:(fun link -> link ()) ~now ~log

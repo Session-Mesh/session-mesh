@@ -131,7 +131,10 @@ test('paired document requests stay on the granted channel and never fall throug
     assert.equal(f.requests, 0);
     assert.equal(reads, 2 * Number(enabled));
     abort.abort();
-    assert.throws(() => transport.request(url), /runner_terminal_closed/);
+    await assert.rejects(transport.request(url), {name: 'TransportUnavailableError'});
+    await assert.rejects(transport.request('/api/upload?name=test', {method: 'POST', body: new Blob(['x'])}),
+      {name: 'TransportUnavailableError'});
+    assert.equal(uploads, Number(enabled));
     assert.equal(reads, 2 * Number(enabled));
   }
 });

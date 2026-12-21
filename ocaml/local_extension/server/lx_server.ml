@@ -77,7 +77,7 @@ type observation = {
 
 type upload = {
   append : string -> unit;
-  commit : unit -> string;
+  commit : publish:((unit -> unit) -> unit) -> string;
   abort : unit -> unit;
 }
 
@@ -117,7 +117,11 @@ type ending =
       (** [revoked], [slow_consumer], [unavailable], [shutting_down]: pending
           data is dropped *)
 
+type publication = Available | Linking of unit Eio.Promise.t | Withdrawn of unit Eio.Promise.t option
+
 type conn = {
+  mutable publication : (P.session * publication Atomic.t) option;
+  peer_present : unit -> bool;
   mutable upload_state : (P.session * int * upload) option;
   id : int;
   peer_of : peer;
@@ -414,11 +418,47 @@ let all_streams t = List.concat_map (fun c -> c.streams) t.conns
    once, before the change is acknowledged. A stream whose incarnation was
    retired ends with the host's own end instead, unless the owner revokes
    that incarnation for its client ([set_grant]) or unpairs the client. *)
+(* Invalidate the whole batch before yielding to an in-flight link. A second
+   withdrawal observes the same promise until that link has finished. *)
+let withdraw_publication c =
+  let rec withdraw gate =
+    match Atomic.get gate with
+    | Withdrawn pending -> pending
+    | (Available | Linking _) as current ->
+        let pending = match current with Linking p -> Some p | _ -> None in
+        if Atomic.compare_and_set gate current (Withdrawn pending) then pending
+        else withdraw gate
+  in
+  Option.bind c.publication (fun (_, gate) -> withdraw gate)
+
+let await_links = List.iter Eio.Promise.await
+
+let publish_once gate peer_present link =
+  let done_, notify = Eio.Promise.create () in
+  let linking = Linking done_ in
+  if not (Atomic.compare_and_set gate Available linking) then
+    invalid_arg "upload no longer current";
+  Fun.protect
+    ~finally:(fun () ->
+      ignore (Atomic.compare_and_set gate linking Available);
+      Eio.Promise.resolve notify ())
+    (fun () ->
+       if not (peer_present ()) || Atomic.get gate != linking then
+         invalid_arg "upload no longer current";
+       link ())
+
 let enforce t =
+  let pending = List.filter_map (fun c ->
+    match c.state, c.publication with
+    | Paired client, Some (session, _) ->
+        let has right = Lx_grants.check t.grants ~client ~live:true session right = Ok () in
+        if not (has P.List) || has P.Output || has P.Replay then withdraw_publication c else None
+    | _ -> None) t.conns in
   List.iter
     (fun s ->
       if (not s.retired) && not (Lx_grants.still_admitted t.grants s.ticket) then revoke s)
-    (all_streams t)
+    (all_streams t);
+  pending
 
 (* ------------------------------------------------------------------- store *)
 
@@ -437,6 +477,8 @@ let persist t store =
    once their final frames are written (a stalled writer breaks it within
    10 s anyway). The caller has already removed the client's grants. *)
 let close_client_connections t client_id =
+  let pending = List.filter_map (fun c ->
+    if c.state = Paired client_id then withdraw_publication c else None) t.conns in
   List.iter
     (fun c ->
       if c.state = Paired client_id then begin
@@ -449,7 +491,8 @@ let close_client_connections t client_id =
               List.iter Eio.Promise.await finals;
               c.shutdown ())
       end)
-    t.conns
+    t.conns;
+  await_links pending
 
 (* Forget every paired client: an owner decision (logout of every device or a
    new token revokes local clients), kept in this one function. *)
@@ -468,7 +511,9 @@ let forget_all t ~binding ~reason =
     List.fold_left
       (fun g (c : Lx_store.client) -> Lx_grants.revoke_client g ~client:c.client_id)
       t.grants forgotten;
+  let pending = List.filter_map withdraw_publication t.conns in
   List.iter (fun (c : Lx_store.client) -> close_client_connections t c.client_id) forgotten;
+  await_links pending;
   let waiting = t.pending in
   t.pending <- [];
   List.iter (fun p -> p.resolve Refused) waiting;
@@ -716,7 +761,7 @@ let retire t (live : live list) =
           (fun s -> if not (List.exists (same s.session) sessions) then s.retired <- true)
           (all_streams t);
         t.grants <- Lx_grants.retain_live t.grants ~live:sessions;
-        enforce t
+        await_links (enforce t)
     | Error _ -> ()
 
 let sessions_list t conn req client =
@@ -1191,7 +1236,11 @@ let handle t ~sw conn line =
             scoped_request t conn req client session (fun () ->
                 match conn.upload_state with
                 | Some (original, _, file) when same original session ->
-                    let path = with_upload conn file file.commit in
+                    let valid = Atomic.make Available in
+                    conn.publication <- Some (session, valid);
+                    let publish = publish_once valid conn.peer_present in
+                    let path = Fun.protect ~finally:(fun () -> conn.publication <- None)
+                        (fun () -> with_upload conn file (fun () -> file.commit ~publish)) in
                     conn.upload_state <- None;
                     Ok (P.Uploaded path)
                 | _ -> Error `Out_of_scope)
@@ -1233,6 +1282,17 @@ let serve_connection t flow =
         shutdown;
         state = Fresh;
         features = [];
+        publication = None;
+        (* The runner waits for a commit reply without pipelining. A disconnected
+           peer or any unexpected pending input cancels publication. *)
+        peer_present = (fun () ->
+          match Eio_unix.Resource.fd_opt flow with
+          | None -> false
+          | Some fd ->
+              Eio_unix.Fd.use_exn "upload peer" fd (fun socket ->
+                match Unix.select [socket] [] [socket] 0. with
+                | [], [], [] -> true
+                | _ -> false));
         upload_state = None;
         in_flight = 0;
         streams = [];
@@ -1375,12 +1435,14 @@ let start ~sw config =
 let stop t =
   if not t.stopping then begin
     t.stopping <- true;
+    let pending = List.filter_map withdraw_publication t.conns in
     let waiting = t.pending in
     t.pending <- [];
     List.iter (fun p -> p.resolve Shutting_down) waiting;
     let streams = all_streams t in
     List.iter (fun s -> finish s (Failed (P.Shutting_down, msg_stopping))) streams;
     let drain () =
+      await_links pending;
       List.iter (fun s -> Eio.Promise.await (fst s.final_written)) streams;
       (* no yield between the check and the wait *)
       while t.answering > 0 do
@@ -1587,7 +1649,7 @@ let set_grant t ~client_id session rights =
             match persist t { t.store with clients = List.map edit t.store.clients } with
             | Ok () ->
                 t.grants <- grants;
-                enforce t;
+                let pending = enforce t in
                 (* Before the acknowledgement, on this client's streams of
                    this incarnation: a stream of a retired incarnation has no
                    grant left to check, so the owner's revocation ends it
@@ -1605,6 +1667,7 @@ let set_grant t ~client_id session rights =
                          || (s.replay_unsent > 0 && not (List.mem P.Replay kept)))
                     then revoke s)
                   (all_streams t);
+                await_links pending;
                 Ok ()
             | Error message -> Error (`Failed message)))
 

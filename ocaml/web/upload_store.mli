@@ -63,3 +63,6 @@ val append : pending -> string -> unit
 val abort : pending -> unit
 val commit : pending -> now:float -> log:(string -> unit) -> string
 (** Publish only a complete file with the same collision policy as {!store}. *)
+
+val commit_guarded : pending -> publish:((unit -> unit) -> unit) -> now:float -> log:(string -> unit) -> string
+(** Check live authority before every exclusive link, including after a name collision. *)

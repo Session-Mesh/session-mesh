@@ -65,7 +65,7 @@ type observation = {
 
 type upload = {
   append : string -> unit;
-  commit : unit -> string;
+  commit : publish:((unit -> unit) -> unit) -> string;
   abort : unit -> unit;
 }
 
