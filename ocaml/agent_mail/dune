@@ -21,6 +21,7 @@
   mesh_pi_wake)
  (libraries
   mesh_mail_ids
+  mesh_environment
   yojson
   unix
   threads.posix
