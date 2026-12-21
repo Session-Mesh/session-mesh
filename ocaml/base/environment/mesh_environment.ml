@@ -128,10 +128,28 @@ let wl_timeout = {
       Option.fold ~none:wl_timeout_default ~some:normalize_wl_timeout (float_of_string_opt raw));
 }
 
+let mesh_session = {
+  name = "MESH_SESSION"; timing = Per_use; default = None;
+  describe = (function None -> "unset" | Some value -> value);
+  parse = Option.some;
+  help = "Raw session name. Work identity ignores empty values.";
+}
+
+let work_debug = {
+  name = "WORK_MCP_DEBUG"; timing = Per_use; default = false;
+  describe = string_of_bool; parse = (fun _ -> true);
+  help = "Presence enables diagnostic messages, even when empty.";
+}
+
+let claude_code = nonempty "CLAUDECODE" "Nonempty Claude marker for work identity."
+let claude_entrypoint = nonempty "CLAUDE_CODE_ENTRYPOINT" "Nonempty Claude entry point for work identity."
+let codex_thread = nonempty "CODEX_THREAD_ID" "Nonempty Codex thread marker for work identity."
+
 type packed = Key : 'a key -> packed
 let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper; Key conversation_lifeline;
                 Key history_command; Key history_disabled; Key home; Key wl_home; Key wl_host;
-                Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout]
+                Key wl_now; Key wl_agent; Key wl_session; Key claude_session; Key opencode_session; Key wl_timeout;
+                Key mesh_session; Key work_debug; Key claude_code; Key claude_entrypoint; Key codex_thread]
 
 let documentation () =
   let row (Key k) =

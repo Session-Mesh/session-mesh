@@ -28,11 +28,6 @@ ocaml/web/front_main.ml
 ocaml/web/history_resume.ml
 ocaml/web/lifecycle/lifecycle_routes.ml
 ocaml/web/session_artifact_routes.ml
-ocaml/work_mcp/lib/work_err.ml
-ocaml/work_mcp/lib/work_identity.ml
-ocaml/work_mcp/lib/work_render.ml
-ocaml/work_mcp/lib/work_repo.ml
-ocaml/work_mcp/lib/work_tools_read.ml
 ocaml/work_read/lib/wr_attachment.ml
 ocaml/work_read/lib/wr_context.ml
 ocaml/work_read/lib/wr_load.ml

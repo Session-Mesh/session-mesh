@@ -26,7 +26,7 @@ let take_warnings () =
 let non_empty = function Some "" | None -> None | Some v -> Some v
 
 let home getenv =
-  match non_empty (getenv "HOME") with
+  match non_empty (Mesh_environment.read ?getenv Mesh_environment.home) with
   | Some h -> Some h
   | None -> ( try Some (Unix.getpwuid (Unix.getuid ())).Unix.pw_dir with Not_found -> None)
 
@@ -40,7 +40,7 @@ let target_root getenv =
     else if p <> "" && p.[0] = '~' then None
     else Some p
   in
-  match non_empty (getenv "WL_HOME") with
+  match Mesh_environment.read ?getenv Mesh_environment.wl_home with
   | Some p -> expand p
   | None -> Option.map (fun h -> Filename.concat h "worklog-data") (home getenv)
 
@@ -84,7 +84,7 @@ let in_creation getenv =
 
 let read_again getenv =
   let rec go tries =
-    match W.Ctx.of_env ~getenv ~warn () with
+    match W.Ctx.of_env ?getenv ~warn () with
     | Ok ctx -> Ok ctx
     | Error _ when tries > 0 && in_creation getenv ->
         Unix.sleepf 0.1;
@@ -98,8 +98,8 @@ let creation_failed (e : W.Err.t) =
   Work_err.make "repository"
     ("the data repository could not be created at first use: " ^ Work_err.sanitise e.message)
 
-let context ?(getenv = Sys.getenv_opt) () =
-  match W.Ctx.of_env ~getenv ~warn () with
+let context ?getenv () =
+  match W.Ctx.of_env ?getenv ~warn () with
   | Ok ctx -> Ok ctx
   | Error { W.Err.kind = W.Err.Repo; _ } as first -> (
       (* Init refuses an existing repository, so a race with another first

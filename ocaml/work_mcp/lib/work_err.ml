@@ -122,7 +122,7 @@ let strip_controls = Work_text.strip_controls
 let safe_text message = Work_text.clean (sanitise (Work_text.repair message))
 
 let debug_detail code raw =
-  if Sys.getenv_opt "WORK_MCP_DEBUG" <> None then prerr_endline ("work-mcp: " ^ code ^ ": " ^ raw)
+  if Mesh_environment.read Mesh_environment.work_debug then prerr_endline ("work-mcp: " ^ code ^ ": " ^ raw)
 
 let repository_text =
   "the worklog data repository is missing, invalid or ambiguous; check WL_HOME (the location is not returned)"

@@ -63,7 +63,7 @@ let where_of (ctx : W.Ctx.t) (id : Work_identity.t) : W.Resume.where =
   {
     host = ctx.host;
     cwd = id.cwd;
-    home = Sys.getenv_opt "HOME";
+    home = Mesh_environment.read Mesh_environment.home;
     session = Work_identity.session_id id;
     repo = Option.bind s (fun (s : W.Session.t) -> s.repo);
     branch = Option.bind s (fun (s : W.Session.t) -> s.branch);

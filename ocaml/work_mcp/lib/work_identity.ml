@@ -9,29 +9,29 @@ module W = Mesh_worklog
 
 type t = { cwd : string; session : W.Session.t option; problem : string option }
 
-let non_empty getenv name = match getenv name with Some "" | None -> None | Some v -> Some v
+let session_name getenv = match Mesh_environment.read ?getenv Mesh_environment.mesh_session with Some "" | None -> None | Some v -> Some v
 
 let first_set getenv pairs =
-  List.find_map (fun (name, agent) -> Option.map (fun _ -> agent) (non_empty getenv name)) pairs
+  List.find_map (fun (name, agent) -> Option.map (fun _ -> agent) (Mesh_environment.read ?getenv name)) pairs
 
 (* The agent kind. An agent the Mesh starts gets WL_AGENT (read by the
    library) in the server entry, which wins when set; otherwise it is read from
    the markers the agents leave in their own environment. *)
 let agent_kind getenv =
-  if non_empty getenv "WL_AGENT" <> None then None
+  if Mesh_environment.read ?getenv Mesh_environment.wl_agent <> None then None
   else
     match
       first_set getenv
         [
-          ("CLAUDECODE", "claude");
-          ("CLAUDE_CODE_ENTRYPOINT", "claude");
-          ("CLAUDE_CODE_SESSION_ID", "claude");
-          ("OPENCODE_SESSION_ID", "opencode");
-          ("CODEX_THREAD_ID", "codex");
+          (Mesh_environment.claude_code, "claude");
+          (Mesh_environment.claude_entrypoint, "claude");
+          (Mesh_environment.claude_session, "claude");
+          (Mesh_environment.opencode_session, "opencode");
+          (Mesh_environment.codex_thread, "codex");
         ]
     with
     | Some a -> Some a
-    | None -> if non_empty getenv "MESH_SESSION" <> None then Some "agent" else None
+    | None -> if session_name getenv <> None then Some "agent" else None
 
 let real_cwd () = try Unix.realpath (Sys.getcwd ()) with Unix.Unix_error _ | Sys_error _ -> Sys.getcwd ()
 
@@ -40,14 +40,14 @@ let real_cwd () = try Unix.realpath (Sys.getcwd ()) with Unix.Unix_error _ | Sys
    nothing is linked or attributed to it. *)
 let resolve_session getenv cwd =
   let attempt session =
-    W.Session.resolve ~getenv ?agent:(agent_kind getenv) ?session ~cwd ()
+    W.Session.resolve ?getenv ?agent:(agent_kind getenv) ?session ~cwd ()
   in
   let result =
-    match non_empty getenv "MESH_SESSION" with Some name -> attempt (Some name) | None -> attempt None
+    match session_name getenv with Some name -> attempt (Some name) | None -> attempt None
   in
   match result with Ok s -> (s, None) | Error (e : W.Err.t) -> (None, Some e.message)
 
-let of_env ?(getenv = Sys.getenv_opt) () =
+let of_env ?getenv () =
   let cwd = real_cwd () in
   let session, problem = resolve_session getenv cwd in
   { cwd; session; problem }
