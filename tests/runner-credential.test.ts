@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import {CoordinationError} from '../static/runner-coordination-client.ts';
-import {distinctInvites, serveConnections, leasedCoordination, idleLease, machineIdentity, parseLease} from '../backend/readonly-runner/runner-credential.ts';
+import {coordinationFromLease, distinctInvites, serveConnections, leasedCoordination, idleLease, machineIdentity, parseLease} from '../backend/readonly-runner/runner-credential.ts';
 
 test('machine credentials use authenticated loopback TLS and stop after failed issuance', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'runner-mtls-'));
@@ -248,4 +248,69 @@ test('one-shot invitation cancellation still propagates', async () => {
     controller.abort(reason);
     throw error;
   }, () => assert.fail('unexpected reset')), (caught: unknown) => caught === error);
+});
+
+test('only an idle machine invitation poll can recover after a temporary network outage', async () => {
+  const waits: number[] = [];
+  const calls: string[] = [];
+  const failure = new CoordinationError('invite', true,
+    new TypeError('fetch failed', {cause: Object.assign(new Error(), {code: 'ECONNRESET'})}));
+  const replies = [failure, failure, null, failure, 'selected', failure, 'selected'];
+  const client = distinctInvites(coordinationFromLease(async () => ({
+    async invite() { calls.push('invite'); const next = replies.shift(); if (next instanceof Error) throw next; return next ?? null; },
+    async accept() { calls.push('accept'); throw new CoordinationError('accept', true); },
+    async submit() { calls.push('submit'); throw new CoordinationError('submit', true); },
+    async receive() { return []; },
+  }), async ms => { waits.push(ms); }));
+  const signal = new AbortController().signal;
+  assert.equal(await client.invite('r', 'reg', signal), null);
+  assert.equal(await client.invite('r', 'reg', signal), 'selected');
+  await assert.rejects(client.accept('selected'), CoordinationError);
+  await assert.rejects(client.submit('selected', 1, {}), CoordinationError);
+  await assert.rejects(client.invite('r', 'reg', signal), /coordination_invite_response_invalid/);
+  assert.deepEqual(waits, [1000, 2000, 1000, 1000]);
+  assert.equal(calls.filter(v => v === 'accept').length, 1);
+  assert.equal(calls.filter(v => v === 'submit').length, 1);
+});
+
+test('one-shot, invalid, refused and cancelled invitation waits do not poll again', async () => {
+  const timeout = new CoordinationError('invite', true, new DOMException('timeout', 'TimeoutError'));
+  const api = (error: Error) => ({
+    async invite(): Promise<null> { throw error; },
+    async accept() { return null; }, async submit() {}, async receive() { return []; },
+  });
+  const stop = new AbortController();
+  const noPause = async () => assert.fail('unexpected retry');
+  await assert.rejects(coordinationFromLease(async () => api(timeout)).invite('r', 'reg', stop.signal), timeout);
+  for (const error of [new CoordinationError('invite', true), new CoordinationError('invite', true, new SyntaxError()),
+    new CoordinationError('accept', true, timeout.cause), new Error('runner_credential_unavailable')]) {
+    await assert.rejects(coordinationFromLease(async () => api(error), noPause).invite('r', 'reg', stop.signal), error);
+  }
+  let waits = 0;
+  const client = coordinationFromLease(async () => api(timeout), async () => { if (++waits === 7) stop.abort(); });
+  await assert.rejects(client.invite('r', 'reg', stop.signal), (error: unknown) =>
+    error instanceof CoordinationError && error.cause === stop.signal.reason);
+  assert.equal(waits, 7);
+});
+
+test('a pending lookup crossing the lease boundary keeps its client until the next distinct call', async () => {
+  const {runnerEndpoints} = await import('../backend/readonly-runner/runner-renewal-client.ts');
+  let now = 0, issued = 0;
+  const trace: string[] = [];
+  const {coordination} = runnerEndpoints('https://login.example', async () => 'synthetic-' + ++issued, {
+    now: () => now,
+    async pause(ms) { now += ms; },
+    async fetcher(input, init) {
+      trace.push(new Request(input, init).headers.get('authorization')!);
+      if (trace.length === 2) throw new DOMException('timeout', 'TimeoutError');
+      return Response.json({id: 'selected'});
+    },
+  });
+  const poll = () => coordination.invite('runner', 'registration', AbortSignal.timeout(5000));
+  await poll();
+  now = 239_500;
+  assert.equal(await poll(), 'selected');
+  assert.equal(issued, 1);
+  await poll();
+  assert.deepEqual(trace, ['Bearer synthetic-1', 'Bearer synthetic-1', 'Bearer synthetic-1', 'Bearer synthetic-2']);
 });

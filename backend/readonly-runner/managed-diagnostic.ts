@@ -4,7 +4,7 @@
 import {UnapprovedPrompt} from './managed-v1-consent.ts';
 
 const MANAGED_DIAGNOSTIC_CODES = new Set([
-  'runner_credential_unavailable',
+  'runner_credential_unavailable', 'coordination_invite_failed_outcome_unknown', 'coordination_invite_response_invalid',
   'pairing_denied', 'pairing_peer_certificate_invalid', 'pairing_scope_invalid', 'pairing_answer_invalid',
   'pairing_local_approval_invalid', 'pairing_channel_closed', 'pairing_channel_failed',
   'pairing_proof_invalid', 'pairing_proof_cancelled', 'pairing_proof_timeout', 'pairing_proof_send_failed',
