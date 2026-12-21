@@ -92,6 +92,19 @@ let test_missing_override () =
   Alcotest.(check (option string)) "the whiteboard" None
     (Mesh_native_frame.board ~getenv ~conf_dir:dir ~in_process:(fun f -> Some f) "{}")
 
+let test_override_per_frame () =
+  let override = ref None in
+  let getenv name =
+    Alcotest.(check string) "override key" "MESH_MESH_HISTORY_CMD" name;
+    !override
+  in
+  let board () =
+    Mesh_native_frame.board ~getenv ~conf_dir:dir ~in_process:(fun f -> Some f) "{}"
+  in
+  Alcotest.(check (option string)) "unset" (Some "{}") (board ());
+  override := Some "";
+  Alcotest.(check (option string)) "empty override refused" None (board ())
+
 let test_board () =
   let helper = script "board" {|[ "$1" = --board-store ] && cat >/dev/null && echo '{"version":1,"result":7}'|} in
   let getenv = function "MESH_MESH_HISTORY_CMD" -> Some helper | _ -> None in
@@ -120,6 +133,7 @@ let () =
           Alcotest.test_case "frame and environment" `Quick test_frame_and_environment;
           Alcotest.test_case "refusals" `Quick test_refusals;
           Alcotest.test_case "missing override" `Quick test_missing_override;
+          Alcotest.test_case "override per frame" `Quick test_override_per_frame;
           Alcotest.test_case "whiteboard" `Quick test_board;
           Alcotest.test_case "unreadable registry" `Quick test_registry_unreadable;
         ] );

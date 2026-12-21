@@ -9,8 +9,8 @@ type source = In_process | Command of string | Missing
 
 (* helper_command("mesh-history"): an explicit override must be an absolute
    path to a file (os.path.isfile follows links) *)
-let source ~getenv =
-  match getenv "MESH_MESH_HISTORY_CMD" with
+let resolve_source getenv =
+  match Mesh_environment.read ?getenv Mesh_environment.history_helper with
   | None -> In_process
   | Some command -> (
       if Filename.is_relative command then Missing
@@ -19,6 +19,8 @@ let source ~getenv =
         | Unix.S_REG -> Command command
         | _ -> Missing
         | exception (Unix.Unix_error _ | Invalid_argument _) -> Missing)
+
+let source ~getenv = resolve_source (Some getenv)
 
 let required ~what = Printf.sprintf "mesh-history with %s support is required" what
 let close_quiet fd = try Unix.close fd with Unix.Unix_error _ -> ()
@@ -141,9 +143,9 @@ let registry_unreadable = function
       = [ ("error", `String "registry_unreadable"); ("version", `Int 1) ]
   | _ -> false
 
-let conversation ?(getenv = Sys.getenv_opt) ~conf_dir request =
+let conversation ?getenv ~conf_dir request =
   let what = "conversation-name" in
-  match source ~getenv with
+  match resolve_source getenv with
   | In_process -> (
       match
         Conversation_protocol.execute ~path:(Filename.concat conf_dir "conversation-names.json") request
@@ -156,8 +158,8 @@ let conversation ?(getenv = Sys.getenv_opt) ~conf_dir request =
       | exception (Yojson.Json_error _ | Invalid_argument _) -> Error conversation_failed
       | text -> exchange ~command ~flag:"--conversation-names" ~what ~conf_dir text)
 
-let board ?(getenv = Sys.getenv_opt) ~conf_dir ~in_process frame =
-  match source ~getenv with
+let board ?getenv ~conf_dir ~in_process frame =
+  match resolve_source getenv with
   | In_process -> in_process frame
   | Missing -> None
   | Command command -> (

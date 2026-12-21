@@ -57,8 +57,15 @@ let observation_runtime ?getenv () =
   | Some exe, Some script -> Some (exe, script)
   | _ -> None
 
+let history_helper = {
+  name = "MESH_MESH_HISTORY_CMD"; timing = Per_use; default = None;
+  describe = (fun _ -> "in process");
+  help = "Absolute path to a regular file for registry and board requests. Empty or invalid overrides disable the operation.";
+  parse = (fun raw -> Some raw);
+}
+
 type packed = Key : 'a key -> packed
-let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime]
+let registry = [Key queue_limit; Key queue_timeout; Key queue_wake; Key entry; Key runtime; Key history_helper]
 
 let documentation () =
   let row (Key k) =
