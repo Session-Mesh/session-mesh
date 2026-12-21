@@ -5822,7 +5822,7 @@ function pinnedHtml(query) {
         <div class="pin-actions">
           <button type="button" class="pin-remove" data-unpin-agent="${esc(p.agent)}" data-unpin-id="${esc(p.id)}" data-unpin-scope="${scope}" aria-label="${esc(t("pins.unpinLabel", { label: shownLabel }))}" title="${esc(t("pins.unpin"))}">×</button>
           ${persistsInBrowser() ? `<button type="button" class="pin-remove pin-scope" data-pin-scope-agent="${esc(p.agent)}" data-pin-scope-id="${esc(p.id)}" data-pin-scope="${scope === "device" ? "shared" : "device"}" aria-pressed="${scope === "shared"}" aria-label="${esc(t("pins.shareAcrossDevices", { label: shownLabel }))}" title="${esc(changeLabel)}">
-            <span class="pin-share-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/></svg></span>
+            <span class="pin-share-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14-5L3 9M3 3v6h6"/><path d="M4 13a8 8 0 0 0 14 5l3-3M21 21v-6h-6"/></svg></span>
           </button>` : ""}
         </div>
       </div>`;

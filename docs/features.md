@@ -578,10 +578,10 @@ same account.
   terminal; once closed it opens the conversation's History card, which shows what it is before it is
   resumed (and says "not found" if the agent's store no longer holds it). Resume from the card follows the
   rules of the History section above. Pins made by earlier versions for Copilot and OpenCode keep working:
-  they open a card too. Live pins show the session's status and location. The share icon below
-  Unpin is highlighted for shared pins and muted for pins kept on this device. Drag a pinned row
-  with the mouse or hold a pinned session briefly before dragging it on a touchscreen. The order
-  stays in this browser after reopening Sessions or reloading, including with a custom transport.
+  they open a card too. Live pins show the session's status and location. The synchronization
+  icon below Unpin is highlighted for shared pins and muted for pins kept on this device. Drag a
+  pinned row with the mouse or hold a pinned session briefly before dragging it on a touchscreen.
+  The order stays in this browser after reopening Sessions or reloading, including with a custom transport.
   A newly pinned or re-pinned conversation appears first. On a touchscreen, swipe over a session
   title to scroll or tap to open the session. Releasing a held pin ends the reorder gesture.
   With a search filter, dropping a pin inserts it before or after the target in the complete list.

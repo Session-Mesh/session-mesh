@@ -678,7 +678,12 @@ const checks: Record<string, {phone?: boolean; locale?: string; check: (fixture:
     const shareBox = await scope.boundingBox(), unpinBox = await unpin.boundingBox();
     assert.ok(shareBox && unpinBox && shareBox.x === unpinBox.x && shareBox.y >= unpinBox.y + unpinBox.height);
     assert.equal(await scope.getAttribute('aria-pressed'), 'false');
-    assert.equal(await scope.locator('svg').count(), 1, 'the share control has an icon');
+    const icon = scope.locator('svg');
+    assert.equal(await icon.count(), 1, 'the share control has an icon');
+    assert.deepEqual(await icon.locator('path').evaluateAll(paths => paths.map(path => path.getAttribute('d'))),
+      ['M20 11a8 8 0 0 0-14-5L3 9M3 3v6h6', 'M4 13a8 8 0 0 0 14 5l3-3M21 21v-6h-6'],
+      'the synchronization icon shows two opposing curved arrows');
+    assert.equal(await icon.locator('circle').count(), 0, 'the three-node share glyph is gone');
     const shareBackground = () => scope.locator('.pin-share-icon').evaluate(el => getComputedStyle(el).backgroundColor);
     const deviceBackground = await shareBackground();
     await scope.click();
