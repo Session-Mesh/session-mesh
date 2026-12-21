@@ -46,6 +46,8 @@ export type BrowserPairedFollowOptions = Readonly<Omit<BrowserFollowOptions,
   /** Dormant until the runner's direct scoped snapshot protocol is qualified. */
   directScopedInventory?: boolean;
   saveVerifiedApproval?: (envelope: string) => Promise<boolean>;
+  /** Only the negotiated renewal can replace an expired approval before inventory. */
+  saveRenewedApproval?: (envelope: string) => Promise<boolean>;
   pairing: Readonly<{
     account: string;
     runnerPublicKey: string;
@@ -246,10 +248,16 @@ async function connectRunner(options: BrowserFollowOptions | BrowserPairedFollow
       ...(options.pairing.retainedApproval === undefined ? {} : {retainedApproval: options.pairing.retainedApproval}),
       signal: linked}).then(handoff => {
       verifiedApprovalEnvelope = handoff.approvalEnvelope;
+      // The runner has committed its new approval and may still need a separate
+      // owner grant before it sends inventory. Persist the verified renewal now.
+      // Attach output synchronously so incoming frames remain ordered.
+      const renewed = !linked.aborted && options.saveRenewedApproval
+        ? options.saveRenewedApproval(handoff.approvalEnvelope).catch(() => false) : undefined;
       source = handoff.attachOutput({protocol: 'inventory-v2', signal: linked,
         async chooseSession(sessions, signal) {
           // Only a verified pairing can enter the longer, idle sidebar phase.
           if (signal.aborted || !handoff.approvalEnvelope) return null;
+          if (renewed && !await renewed) return null;
           if (options.saveVerifiedApproval && !await options.saveVerifiedApproval(handoff.approvalEnvelope))
             return null;
           if (signal.aborted) return null;

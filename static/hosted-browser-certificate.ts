@@ -62,7 +62,7 @@ export type HostedRunnerCertificateStore = Readonly<{
   /** Read only an active signed approval for this exact account, runner and stored certificate. */
   loadRetained(): Promise<ActivePairing | null>;
   loadApproval(runnerPublicKey: string): Promise<string | null>;
-  /** Persist an approval only after the browser verified proof, ready and exact session selection. */
+  /** Persist a verified approval after proof and ready. New invitations also require inventory. */
   saveVerifiedApproval(runnerPublicKey: string, envelope: string): Promise<boolean>;
 }>;
 

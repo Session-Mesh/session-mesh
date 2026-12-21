@@ -14,12 +14,12 @@ import {connectPairedRunner, type BrowserPairedFollowOptions, type RunnerSelecti
 export async function followRenewal(selection: RunnerSelection, channel: RenewalChannel,
   store: HostedRunnerCertificateStore,
   options: Omit<BrowserPairedFollowOptions, 'selection' | 'signal' | 'protocol' | 'pairing' |
-    'browserCertificate' | 'signaling'>,
+    'browserCertificate' | 'signaling' | 'saveVerifiedApproval' | 'saveRenewedApproval'>,
   signaling: (selection: RunnerSelection) => ScopedSignaling) {
   const handshake = await store.prepareRenewal(selection, channel);
   if (!handshake || channel.signal.aborted) throw new Error('renewal_unavailable');
   return connectPairedRunner({...options, ...handshake, signal: channel.signal,
-    saveVerifiedApproval: async envelope => !channel.signal.aborted &&
+    saveRenewedApproval: async envelope => !channel.signal.aborted &&
       await store.saveVerifiedApproval(handshake.pairing.runnerPublicKey, envelope) && !channel.signal.aborted,
     protocol: 'inventory-v2', signaling: signaling(handshake.selection)});
 }
