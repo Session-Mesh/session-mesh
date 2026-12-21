@@ -194,7 +194,7 @@ test('a pane header updates dictation presentation for only that pane, not every
   const queries = [0, 0, 0], panes = queries.map((_count, index) => ({id: String(index), conn: null, el: {querySelector() {
     queries[index]++; return {dataset: {}};
   }}}));
-  const context = vm.createContext({outputOnlyTerminal: () => false, panes, find: () => ({kind: 'mesh'}), inlineDictation: null, dictation: null});
+  const context = vm.createContext({outputOnlyTerminal: () => false, panes, active: null, $: () => ({}), find: () => ({kind: 'mesh'}), inlineDictation: null, dictation: null});
   vm.runInContext(source.slice(source.indexOf('function renderInlineDictation('), source.indexOf('function renderComposeStatus(')), context);
   context.renderDictationBadges(panes[1]);
   assert.deepEqual(queries, [0, 3, 0]);
@@ -426,18 +426,26 @@ test('compose app channel releases the original terminal when pre-factory mode l
 });
 
 test('inline header marks recording only after permission and recorder startup', () => {
-  const attributes = new Map<string,string>(), button = {setAttribute(key: string,value: string) {attributes.set(key,value);}};
+  const attributes = new Map<string,string>(), mobile = new Map<string,string>();
+  const button = {setAttribute(key: string,value: string) {attributes.set(key,value);}, getAttribute(key: string) {return attributes.get(key);}};
+  const controls = new Map<string,object>([
+    ['#line', {hidden: false}], ['#mobile-mic-status', {dataset: {}}],
+    ['#line-mic', {setAttribute(key: string,value: string) {mobile.set(key,value);}}],
+  ]);
   const status = {id: 'native-status', dataset: {}}, session = {state: 'requesting'};
   const pane = {id: 'A',conn: {name: 'A',created: 1},el: {querySelector(selector: string) {return selector.includes('dictate') ? button : status;}}};
-  const context = vm.createContext({outputOnlyTerminal: () => false, panes: [pane],touch: false,t: (key: string) => key,
+  const context = vm.createContext({outputOnlyTerminal: () => false, panes: [pane], active: pane, $: (selector: string) => controls.get(selector), touch: false,t: (key: string) => key,
     find: () => ({kind: 'mesh'}),inlineContext: () => ({}),inlineContextReason: () => '',inlineContexts: new WeakMap(),
     inlineStateLabel: () => '',inlineReasonText: () => '',inlineDictation: {
       holds: () => [session],session: () => session,reason: () => '',disabledReason: () => null}});
   vm.runInContext(source.slice(source.indexOf('function renderInlineDictation('),source.indexOf('function renderDictationBadges(')),context);
   context.renderInlineDictation();
+  assert.equal(mobile.get('aria-pressed'), 'false');
   assert.equal(attributes.get('aria-pressed'),'false','permission-pending is not recording');
   assert.equal(attributes.get('aria-disabled'),'false','the pending hold remains cancellable');
   assert.equal(attributes.get('aria-describedby'), 'native-status');
   session.state = 'recording'; context.renderInlineDictation(); assert.equal(attributes.get('aria-pressed'),'true');
+  assert.equal(mobile.get('aria-pressed'), 'true');
   session.state = 'idle'; context.renderInlineDictation(); assert.equal(attributes.get('aria-pressed'),'false');
+  assert.equal(mobile.get('aria-pressed'), 'false');
 });
