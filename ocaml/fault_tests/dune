@@ -72,7 +72,7 @@
  ; No interface: the accessors the test does not use would raise warning 32.
  (flags
   (:standard -w -32))
- (libraries mcp-kit yojson digestif unix threads))
+ (libraries mesh_environment mcp-kit yojson digestif unix threads))
 
 (test
  (name fault_backup_test)
